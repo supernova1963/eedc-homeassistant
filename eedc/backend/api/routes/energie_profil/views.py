@@ -19,7 +19,8 @@ GET /api/energie-profil/{anlage_id}/monat — Heatmap + KPIs + Peaks + Kategorie
 
 GET /api/energie-profil/{anlage_id}/debug-rohdaten          — Rohdaten TagesEnergieProfil (7 Tage)
 GET /api/energie-profil/{anlage_id}/verfuegbare-monate      — Jahr/Monat-Kombis mit Daten
-GET /api/energie-profil/{anlage_id}/stats                   — Datenbestand fuer Settings
+GET /api/energie-profil/{anlage_id}/verfuegbare-tage        — alle Tage mit Tageswerten (#448)
+GET /api/energie-profil/{anlage_id}/stats                  — Datenbestand fuer Settings
 GET /api/energie-profil/{anlage_id}/reaggregate-tag/preview — Diff-Vorschau Reaggregate
 GET /api/energie-profil/{anlage_id}/kraftstoffpreis-status  — Anzahl offener Zeilen
 
@@ -65,6 +66,7 @@ from backend.api.routes.energie_profil.diagnose import (  # noqa: F401 — Re-Ex
     router as _diagnose_router,
     get_debug_rohdaten,
     verfuegbare_monate,
+    verfuegbare_tage,
     get_anlage_stats,
     reaggregate_tag_preview,
     kraftstoffpreis_status,
@@ -98,6 +100,7 @@ __all__ = [
     "get_monatsauswertung",
     "get_debug_rohdaten",
     "verfuegbare_monate",
+    "verfuegbare_tage",
     "get_anlage_stats",
     "reaggregate_tag_preview",
     "kraftstoffpreis_status",

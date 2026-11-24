@@ -2,7 +2,8 @@
 
 GET /api/energie-profil/{anlage_id}/debug-rohdaten          — Rohdaten TagesEnergieProfil (7 Tage)
 GET /api/energie-profil/{anlage_id}/verfuegbare-monate      — Jahr/Monat-Kombis mit Daten
-GET /api/energie-profil/{anlage_id}/stats                   — Datenbestand fuer Settings
+GET /api/energie-profil/{anlage_id}/verfuegbare-tage        — alle Tage mit Tageswerten (#448)
+GET /api/energie-profil/{anlage_id}/stats                  — Datenbestand fuer Settings
 GET /api/energie-profil/{anlage_id}/reaggregate-tag/preview — Diff-Vorschau Reaggregate
 GET /api/energie-profil/{anlage_id}/kraftstoffpreis-status  — Anzahl offener Zeilen
 """
@@ -12,6 +13,7 @@ GET /api/energie-profil/{anlage_id}/kraftstoffpreis-status  — Anzahl offener Z
 
 from datetime import date, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.exceptions import not_found
@@ -115,6 +117,37 @@ async def verfuegbare_monate(
         {"jahr": int(r.jahr), "monat": int(r.monat), "tage": int(r.tage)}
         for r in rows
     ]
+
+
+class VerfuegbareTageResponse(BaseModel):
+    """Alle Tage mit Tageswerten einer Anlage — nur die Datumsangaben, aufsteigend."""
+    tage: list[date]
+
+
+@router.get("/{anlage_id}/verfuegbare-tage", response_model=VerfuegbareTageResponse)
+async def verfuegbare_tage(
+    anlage_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Liefert jeden Tag mit einer TagesZusammenfassung-Zeile, aufsteigend (#448).
+
+    Für die Tages-Navigation in Cockpit → Tag: «ältester Tag mit Daten», «voriger/nächster
+    Tag mit Daten» und «~7 Tage» blättern über ALLE Tage mit Tageswerten, nicht nur über die
+    90-Tage-Liste der Tagesleiste; die Datumsauswahl beginnt am ältesten dieser Tage.
+    Dieselbe Quelle wie `verfuegbare-monate`, nur lesend (kein Self-Healing).
+    """
+    result = await db.execute(select(Anlage).where(Anlage.id == anlage_id))
+    if not result.scalar_one_or_none():
+        raise not_found("Anlage", anlage_id)
+
+    tage = (await db.execute(
+        select(TagesZusammenfassung.datum)
+        .where(TagesZusammenfassung.anlage_id == anlage_id)
+        .distinct()
+        .order_by(TagesZusammenfassung.datum)
+    )).scalars().all()
+    return VerfuegbareTageResponse(tage=list(tage))
 
 @router.get("/{anlage_id}/stats")
 async def get_anlage_stats(

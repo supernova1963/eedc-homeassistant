@@ -3,7 +3,8 @@
  * Desktop behält die {@link TagesRail}; mobil:
  *   ⏮ ältester · ⏪ −7 Tage · ◀ −1 Tag · [Datum ▾ → Liste + Date-Picker] · ▶ +1 Tag · ⏩ +7 Tage · ⏭ neuester
  * Tag-Spezifika: ISO-Datums-Navigation + ein Date-Picker als Direktsprung (Tage
- * sind viele — anders als Monate/Jahre).
+ * sind viele — anders als Monate/Jahre). Die Pfeile blättern über alle Tage mit
+ * Tageswerten (`alleTage`, #448), die Aufklapp-Liste zeigt die letzten 90 Tage.
  */
 import { useMemo } from 'react'
 import { ChevronFirst, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, ChevronLast } from 'lucide-react'
@@ -16,9 +17,11 @@ interface TagStepperProps {
   entries: TagRailEintrag[]
   datum: string
   onSelect: (datum: string) => void
-  /** Ältester verfügbarer Tag (jenseits der 90-Tage-Liste) — Untergrenze für die
-   *  Datumsauswahl, damit ALLE vorhandenen Tage direkt anspringbar sind. */
-  aeltesterTag?: string
+  /** #448: ALLE Tage mit Tageswerten (`YYYY-MM-DD`, aus `verfuegbare-tage`). Die Pfeile
+   *  blättern über diese Tage ∪ die Liste (heute eingeschlossen), auch vor der 90-Tage-
+   *  Liste; der älteste ist Ziel von „ältester Tag mit Daten" und Untergrenze der
+   *  Datumsauswahl. Fehlt sie (lädt noch / Abruf gescheitert), gilt die Liste allein. */
+  alleTage?: string[]
   /** D10-2: im Fokus/Vollbild-Kopf auf jeder Breite sichtbar (durchgereicht). */
   immerSichtbar?: boolean
 }
@@ -32,19 +35,23 @@ const label = (iso: string) => {
   return `${WT_KURZ[d.getDay()]} ${d.getDate()}. ${d.toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })}`
 }
 
-export function TagStepper({ entries, datum, onSelect, aeltesterTag, immerSichtbar }: TagStepperProps) {
+export function TagStepper({ entries, datum, onSelect, alleTage, immerSichtbar }: TagStepperProps) {
   const desc = useMemo(() => [...entries].sort((a, b) => (a.datum < b.datum ? 1 : -1)), [entries])
   // Aufsteigende, deduplizierte Liste der navigierbaren Tage = Tage MIT Daten ∪ heute
   // (CockpitTagV4 hängt heute immer an `entries` an). Die Stepper-Pfeile springen NUR
   // zu diesen Tagen → kein Landen auf echten Lücken-Tagen (detLAN-Vollbild-Bug
-  // 2026-06-30); heute bleibt als rechter Anschlag immer erreichbar.
-  const ascDaten = useMemo(() => [...new Set(entries.map((e) => e.datum))].sort(), [entries])
+  // 2026-06-30); heute bleibt als rechter Anschlag immer erreichbar. #448: mit
+  // `alleTage` reichen sie bis zum ältesten Tag mit Tageswerten, nicht nur über die
+  // 90-Tage-Liste (die bleibt die Schnellauswahl im Aufklapp-Menü).
+  const ascDaten = useMemo(
+    () => [...new Set([...(alleTage ?? []), ...entries.map((e) => e.datum)])].sort(),
+    [entries, alleTage],
+  )
   const oldest = ascDaten[0] ?? datum
   const newest = ascDaten[ascDaten.length - 1] ?? datum
-  // Untergrenze NUR für die Datumsauswahl (Picker erreicht ALLE Tage, auch vor der
-  // 90-Tage-Liste, R5-F2); die Pfeile bleiben auf den Daten-Tagen.
-  const untergrenze = aeltesterTag && aeltesterTag < oldest ? aeltesterTag : oldest
-  const clamp = (iso: string) => (iso < untergrenze ? untergrenze : iso > newest ? newest : iso)
+  // Untergrenze der Datumsauswahl = ältester navigierbarer Tag (mit `alleTage` der
+  // genaue älteste Tag mit Tageswerten, R5-F2/#448).
+  const clamp = (iso: string) => (iso < oldest ? oldest : iso > newest ? newest : iso)
 
   // Nachbar-Tage MIT Daten (überspringt Lücken). ±7 = Kalender-Ziel, auf den
   // nächstgelegenen Daten-Tag in Blätter-Richtung gefangen.
@@ -91,7 +98,7 @@ export function TagStepper({ entries, datum, onSelect, aeltesterTag, immerSichtb
         // Custom-DatumPicker (SoT), Portal-Popover → nicht mehr vom overflow-hidden-
         // Dropdown abgeschnitten (löst auch D12-9-Fokus-Ring-Clip).
         <DatumPicker
-          modus="tag" ariaLabel="Datum wählen" value={datum} max={newest} min={untergrenze}
+          modus="tag" ariaLabel="Datum wählen" value={datum} max={newest} min={oldest}
           onChange={(v) => { onSelect(clamp(v)); close() }} className="w-full text-sm"
         />
       )}

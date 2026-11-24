@@ -287,6 +287,15 @@ auf einer durchgehenden Zeitachse:
 
 Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgewählter Kalendertag mit Stunden-Auflösung. Über die Datums-Navigation blätterst du zu beliebigen Tagen.
 
+> **Die Datums-Navigation.** Am Desktop steht links die Tagesleiste mit den **letzten 90 Tagen**, darüber die
+> Datumsauswahl. Auf dem Smartphone – und am Desktop im Fokus/Vollbild eines Blocks (⤢,
+> [§1.3](#13-das-block-modell-klappen-fokussieren-umsortieren-parken)) – steht oben eine Leiste mit sechs Pfeilen:
+> **„ältester Tag mit Daten"**, **„~7 Tage zurück"**, **„voriger Tag mit Daten"**, **„nächster Tag mit Daten"**,
+> **„~7 Tage vor"** und **„neuester Tag"**. Sie springen nur zu Tagen mit Tageswerten (und zu heute), überspringen Lücken
+> und reichen bis zum **ältesten Tag mit Tageswerten** – auch vor die 90 Tage. Ein Tipp auf das Datum in der Mitte öffnet
+> die Liste der letzten 90 Tage, darüber die Datumsauswahl und „↺ Zurücksetzen (neuester Tag)". Die Datumsauswahl
+> (Desktop wie Smartphone) erreicht jeden Tag ab dem ältesten Tag mit Tageswerten.
+
 - **Stunden-Verlauf** von Erzeugung, Verbrauch und Speicher — die graue Fläche **Restverbrauch** ist der Verbrauch, den
   kein einzeln erfasstes Gerät erklärt
 - **Stundenwerte-Tabelle** mit den Spalten **Gesamtverbrauch** (= Eigenverbrauch + Netzbezug) und **Restverbrauch**

@@ -49,7 +49,7 @@ vi.mock('../api/energie_profil', () => ({
     // Leere Tagessicht: keine Zeile für den gewählten Tag, keine Stunden.
     getStunden: vi.fn(() => Promise.resolve({ stunden: [], serien: [] })),
     getTageWerte: vi.fn(() => Promise.resolve([])),
-    getVerfuegbareMonate: vi.fn(() => Promise.resolve([])),
+    getVerfuegbareTage: vi.fn(() => Promise.resolve({ tage: [] })),
     getTagDetail: vi.fn(() => Promise.resolve(null)),
     getTagStatus: (anlageId: number, datum: string) => getTagStatus(anlageId, datum),
     reaggregateTag: (...args: unknown[]) => reaggregateTag(...args),

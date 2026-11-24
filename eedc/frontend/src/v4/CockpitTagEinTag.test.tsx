@@ -83,7 +83,7 @@ vi.mock('../api/energie_profil', () => ({
       tagWerte(TAG_A, { erzeugung: PV_KWH[TAG_A] }),
       tagWerte(TAG_B, { erzeugung: PV_KWH[TAG_B] }),
     ])),
-    getVerfuegbareMonate: vi.fn(() => Promise.resolve([])),
+    getVerfuegbareTage: vi.fn(() => Promise.resolve({ tage: [] })),
     getTagDetail: vi.fn((_id: number, datum: string) => Promise.resolve({
       datum, wp_strom_heizen_kwh: 3.0, wp_strom_warmwasser_kwh: 1.2,
     })),

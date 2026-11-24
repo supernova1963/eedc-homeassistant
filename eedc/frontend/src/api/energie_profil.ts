@@ -600,6 +600,11 @@ export interface VerfuegbarerMonat {
   tage: number
 }
 
+/** `GET /energie-profil/{id}/verfuegbare-tage` (#448) — jeder Tag mit Tageswerten, aufsteigend. */
+export interface VerfuegbareTage {
+  tage: string[]
+}
+
 export interface AnlageStats {
   stundenwerte: number
   tageszusammenfassungen: number
@@ -980,6 +985,10 @@ export const energieProfilApi = {
 
   getVerfuegbareMonate: (anlageId: number): Promise<VerfuegbarerMonat[]> =>
     api.get(`/energie-profil/${anlageId}/verfuegbare-monate`),
+
+  /** #448: alle Tage mit Tageswerten (`YYYY-MM-DD`, aufsteigend) — Tages-Navigation in Cockpit → Tag. */
+  getVerfuegbareTage: (anlageId: number): Promise<VerfuegbareTage> =>
+    api.get(`/energie-profil/${anlageId}/verfuegbare-tage`),
 
   deleteRohdatenAnlage: (anlageId: number): Promise<ProfildatenLoeschResult> =>
     api.delete(`/energie-profil/${anlageId}/rohdaten`),

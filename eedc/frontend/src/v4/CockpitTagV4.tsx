@@ -15,10 +15,10 @@
  *  - KPI/Bilanz aus dem Tages-Werte-SoT `getTageWerte` (`TagWerte`, wie Monat-SoT,
  *    NICHT aus Stunden summiert). 90-Tage-Fenster liefert Tag + Vortag + Ø-Wochentag.
  *  - Stundenverlauf/Stundenwerte + Komponenten-Energie/WP-Counter aus `getStunden`.
- *  - Rail-/Stepper-Liste = letzte 90 Tage (Schnellauswahl); ALLE verfügbaren Tage
- *    erreicht man über die Datumsauswahl im Stepper (Date-Input ab dem ältesten Tag)
- *    + „Zurücksetzen" auf den neuesten Tag. Das 90-Tage-`FENSTER` dient zugleich dem
- *    Ø-gleicher-Wochentag-Rückblick ab dem gewählten Tag.
+ *  - Rail-/Stepper-Liste = letzte 90 Tage (Schnellauswahl); ALLE Tage mit Tageswerten
+ *    (`verfuegbare-tage`, #448) erreichen die Stepper-Pfeile und die Datumsauswahl (ab dem
+ *    genauen ältesten Tag) + „Zurücksetzen" auf den neuesten Tag. Das 90-Tage-`FENSTER`
+ *    dient zugleich dem Ø-gleicher-Wochentag-Rückblick ab dem gewählten Tag.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -55,8 +55,8 @@ function vorTagen(iso: string, tage: number): string { return verschiebeIsoTage(
 function wochentagOf(iso: string): number { return new Date(iso + 'T12:00:00').getDay() }
 
 // (a) Gernot 2026-06-26: Picker/Liste (Rail) = letzte 90 Tage; ALLE verfügbaren
-// Tage erreicht man über die Datumsauswahl (Date-Input, ältester Tag aus
-// `verfuegbare-monate`) + „Zurücksetzen". Dasselbe 90-Fenster dient dem Ø-gleicher-
+// Tage erreicht man über die Datumsauswahl (ab dem ältesten Tag aus `verfuegbare-tage`)
+// und die Stepper-Pfeile (#448) + „Zurücksetzen". Dasselbe 90-Fenster dient dem Ø-gleicher-
 // Wochentag-Rückblick ab dem gewählten Tag (das `tage-werte`-Backend deckelt 366 T).
 const FENSTER_TAGE = 90
 
@@ -137,19 +137,17 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
     }
   }, [railQ.data])
 
-  // (a) Ältester verfügbarer Tag für die Datumsauswahl-Untergrenze — aus den
-  // verfügbaren Monaten (uncapped, leichtgewichtig); erster Tag des frühesten Monats.
-  const aeltesterQ = useApiData(
-    async () => {
-      const ms = await energieProfilApi.getVerfuegbareMonate(anlageId!)
-      if (ms.length === 0) return null
-      const frueh = [...ms].sort((a, b) => (a.jahr !== b.jahr ? a.jahr - b.jahr : a.monat - b.monat))[0]
-      return `${frueh.jahr}-${String(frueh.monat).padStart(2, '0')}-01`
-    },
+  // #448: ALLE Tage mit Tageswerten (aufsteigend, `verfuegbare-tage`) — die Stepper-
+  // Pfeile blättern damit auch vor der 90-Tage-Liste, und die Datumsauswahl beginnt am
+  // genauen ältesten Tag (vorher der Erste des frühesten Monats). Lädt die Liste noch
+  // oder scheitert der Abruf, gilt die 90-Tage-Liste wie bisher.
+  const alleTageQ = useApiData(
+    async () => (await energieProfilApi.getVerfuegbareTage(anlageId!)).tage,
     [anlageId],
-    { enabled: !!anlageId, swrKey: `v4-tag-aeltester:${anlageId}` },
+    { enabled: !!anlageId, swrKey: `v4-tag-alle-tage:${anlageId}` },
   )
-  const aeltesterTag = aeltesterQ.data ?? undefined
+  const alleTage = alleTageQ.data ?? undefined
+  const aeltesterTag = alleTage?.[0]
 
   // Tages-Daten (Stunden + Fenster + Detail) in einem Zug. keepPreviousData:
   // Tageswechsel aktualisiert in-place statt Skeleton (D12-1) — das frühere
@@ -383,7 +381,7 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
     <div ref={rootRef} className="p-3 sm:p-6 max-w-[1920px] mx-auto">
       {/* Mobil: schwebender Player-Stepper — direktes Kind der voll-hohen Wurzel
           (NICHT in der kurzen Rail-Spalte), damit `sticky` beim Scrollen hält. */}
-      <TagStepper entries={railEntries} datum={datum} onSelect={waehle} aeltesterTag={aeltesterTag} />
+      <TagStepper entries={railEntries} datum={datum} onSelect={waehle} alleTage={alleTage} />
 
       <div className="lg:flex lg:gap-6">
         {/* Desktop: Rail-Sidebar (links) */}
@@ -425,7 +423,7 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
               sortierbar
               /* D10-2: im Vollbild läuft die Tages-Nav oben mit (auf jeder Breite). */
               fokusKopf={
-                <TagStepper entries={railEntries} datum={datum} onSelect={waehle} aeltesterTag={aeltesterTag} immerSichtbar />
+                <TagStepper entries={railEntries} datum={datum} onSelect={waehle} alleTage={alleTage} immerSichtbar />
               }
             />
           )}

@@ -26,6 +26,11 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   aus der Meldung vorbelegt; ausgeführt wird erst nach Vorschau und Bestätigung. Der Weg über „Summe anpassen“ in Home
   Assistant bleibt beschrieben: danach gleicht eedc nachts ab, sofort mit „Aus Home Assistant neu übernehmen“ in der
   Reparatur-Werkbank.
+- **Cockpit → Tag: die Pfeile blättern bis zum ältesten Tag mit Tageswerten** (#448). Auf dem Smartphone und im
+  Fokus/Vollbild sprang „ältester Tag mit Daten“ nur zum ältesten Tag der letzten 90 Tage, und vor diesen 90 Tagen waren
+  „voriger Tag mit Daten“ und „~7 Tage zurück“ ohne Funktion. Jetzt springt der Knopf zum ältesten Tag mit Tageswerten,
+  und alle Pfeile blättern über jeden Tag mit Tageswerten, Lücken übersprungen. Die Datumsauswahl beginnt genau an diesem
+  Tag statt am Ersten seines Monats. Tagesleiste und Liste unter dem Datum zeigen weiter die letzten 90 Tage.
 
 ## [4.3.2] - 2026-11-24
 

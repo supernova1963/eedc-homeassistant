@@ -15,6 +15,8 @@
 
 **„Zählerstand springt“ bei gefahrenen Kilometern: der Knopf passt zum Weg.** Beginnt Home Assistant die Summe des Kilometerstands neu, heißt der Knopf jetzt „Werte davor verwerfen“: er öffnet die Reparatur-Werkbank mit „Werte eines Felds vor einem Zeitpunkt verwerfen“, Feld, Tag und Stunde aus der Meldung sind eingetragen – erst nach der Vorschau und deinem Klick auf „Operation ausführen“ ändert sich etwas. Berichtigst du stattdessen die Summe in Home Assistant („Summe anpassen“), gleicht eedc nachts ab oder sofort mit „Aus Home Assistant neu übernehmen“ in der Reparatur-Werkbank. [Daten-Checker §4.8h](HANDBUCH_DATEN_CHECKER.md#48h-zaehlerstaende--zaehlerstand-springt)
 
+**Cockpit → Tag: blättern bis zum ältesten Tag (#448).** Auf dem Smartphone und im Fokus/Vollbild springt „ältester Tag mit Daten“ jetzt zum ältesten Tag mit Tageswerten, nicht mehr nur zum ältesten der letzten 90 Tage, und „voriger Tag mit Daten“, „nächster Tag mit Daten“ und „~7 Tage zurück/vor“ blättern auch vor diesen 90 Tagen weiter – Tage ohne Werte überspringen sie. Die Datumsauswahl beginnt genau am ältesten Tag mit Tageswerten. Tagesleiste und Liste unter dem Datum bleiben bei den letzten 90 Tagen. [Bedienung §2.2](HANDBUCH_BEDIENUNG.md#22-tag)
+
 ---
 
 ## v4.3.2 — 24. November 2026
