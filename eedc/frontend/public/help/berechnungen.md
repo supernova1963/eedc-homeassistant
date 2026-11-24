@@ -5407,7 +5407,10 @@ der Vergleich Home Assistant je Feld aus der Quelle, die laut `kanal_quelle` in 
 der eedc den Tageswert zeigt) — jede Stunde das Delta EINER Entität in ihrer eigenen Einheit; der Tag eines Quellenwechsels
 zählt stückweise je Quelle. Führt Home Assistant die damalige Quelle an einem Tag gar nicht (Lücke über den ganzen Tag) oder kam
 sie nicht aus HA, wird dieses Feld an dem Tag nicht verglichen; die übrigen Felder schon. An einem Bestandstag bleibt die
-heutige Zuordnung, ein verzeichneter Wechsel (B-0) behält seinen Weg. Dieselbe Stelle lesen «Tage ohne Werte trotz zugeordnetem
+heutige Zuordnung, ein verzeichneter Wechsel (B-0) behält seinen Weg. Der Platzhalter von «Daten vor der Änderung löschen»
+(Quelle ohne Sensor) zählt nicht als Quelle — gelesen wird der Sensor der gültigen Quelle. Zeit, die die Werkbank verworfen hat
+(«Werte eines Felds vor einem Zeitpunkt verwerfen», «… vor dem Sensorbeginn verwerfen»), wird für dieses Feld nicht verglichen;
+am Tag des Zeitpunkts fällt das Feld ganz aus dem Vergleich (benannte Grenze), die übrigen Felder des Tages werden verglichen. Dieselbe Stelle lesen «Tage ohne Werte trotz zugeordnetem
 Zähler» und «Batterie-Vorzeichen in der Historie» (`daten_checker/datenquelle/ha_vergleich.py`). Die **PV-Achse bleibt
 beim Fenster**: PV erzeugt zwischen 23 und 24 Uhr nichts, was die Schwelle erreicht (Produktiv-Kopie 15.11.2026: höchster Wert
 0,0 kWh in 739 Nächten); dort bleiben die Grenzen 1 (Rest) und 2 im Abschnitt «Benannte Grenzen des Sensorwechsels». Code: `services/daten_checker/datenquelle/quellen.py::QuellenChecks._check_datenquelle_drift` (Phasen

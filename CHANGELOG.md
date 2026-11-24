@@ -19,6 +19,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   zeigt, in dessen eigener Einheit (Wh oder kWh); den Tag des Tauschs Stunde für Stunde mit dem jeweils geltenden Sensor.
   Führt Home Assistant den damaligen Sensor an einem Tag gar nicht, vergleicht eedc dieses Feld an dem Tag nicht. Eine echte
   Abweichung am damaligen Sensor meldet der Daten-Checker weiter, und „Aus Home Assistant neu übernehmen“ beseitigt sie.
+  Werte, die du in der Reparatur-Werkbank mit „Werte eines Felds vor einem Zeitpunkt verwerfen“ verworfen hast, nennt
+  der Daten-Checker nicht mehr als Abweichung oder „Tage ohne Werte“ (bisher je Tag ein Befund mit „Tag neu aufbauen“, der
+  nichts änderte); am Tag des Zeitpunkts vergleicht er dieses Feld nicht, die übrigen Felder schon.
 - **Daten-Checker „Zählerstand springt“, gefahrene Kilometer: der Knopf führt in die Reparatur-Werkbank.** Beginnt
   Home Assistant die Summe des Kilometerstands neu, während der Stand weiterläuft, hieß der Knopf „Aus Home Assistant neu
   übernehmen“ — er änderte nichts, solange die Summe in Home Assistant nicht berichtigt war. Jetzt heißt er „Werte davor

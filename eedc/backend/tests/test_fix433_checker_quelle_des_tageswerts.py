@@ -213,6 +213,11 @@ async def test_f1_bestandstag_liest_die_heutige_zuordnung(db, monkeypatch, stehe
     ({"k": [(100, "spiegel", "sensor.a")]}, {}),                                           # eine Quelle: nichts zu tun
     ({"k": [(7200, "spiegel", "sensor.b"), (0, "spiegel", "sensor.a")]}, {"k": ["sensor.a", "sensor.b"]}),
     ({"k": [(0, "mitschrift", "inv/2/x"), (7200, "spiegel", "sensor.b")]}, {"k": ["mqtt", "sensor.b"]}),
+    # Nachtrag (Option A): Platzhalter von «Daten vor der Änderung löschen» (Spiegel ohne Sensor) ist keine Quelle — der
+    # Vergleich liest den Sensor der neuen Quelle wie vor F1 (Erwartung «Drift am Tag der Änderung» in
+    # test_sensorwechsel_wegb_loeschen_proben::test_a_importierte_statistik_zeigt_den_sprung_wie_ha bleibt).
+    ({"k": [(0, "spiegel", None), (7200, "spiegel", "sensor.b")]}, {}),
+    ({"k": [(0, "spiegel", None), (3600, "spiegel", "sensor.a"), (7200, "spiegel", "sensor.b")]}, {"k": ["sensor.a", "sensor.b"]}),
 ])
 def test_f1_spiegel_wechsel_aus_quellen(quellen, erwartet):
     from backend.services.daten_checker.datenquelle.ha_vergleich import spiegel_wechsel_aus_quellen
@@ -221,3 +226,189 @@ def test_f1_spiegel_wechsel_aus_quellen(quellen, erwartet):
     assert {k: [w.vorher.get("entity_id") or w.vorher["art"] for w in v] for k, v in aus.items()} == erwartet
     for liste in aus.values():                               # die Vorquelle gilt bis einschließlich der Stunde vor G
         assert liste[0].ab_ts == datetime.fromtimestamp(7200) + timedelta(hours=1)
+
+
+# ═══ Nachtrag (Master 24.11.): Reichweite über die Feldarten — je Feldart (a) Quellenwechsel ohne Befund, (b) echte
+# Abweichung an der damaligen Quelle gemeldet und vom Knopf beseitigt, (c) Werkbank «Werte eines Felds vor einem Zeitpunkt
+# verwerfen» ohne Befund, dessen Knopf nichts ändert. Gerät = Investition 2 der Welt (Typ und Zuordnung je Feldart), Bilanz =
+# ``basis``-Zuordnung. Alter Sensor kWh mit Lücke, neuer Sensor Wh mit eigener Vorgeschichte (wie oben). ════════════════════
+
+ALT_X, NEU_X, NEBEN = "sensor.x_alt", "sensor.x_neu", "sensor.x_neben"
+#: Feldart → (Investition-Typ, Parameter, Feld, Kanal-Schlüssel, Komponenten-Schlüssel, Nebenfeld oder None)
+FELDARTEN = {
+    "bilanz_netzbezug": (None, None, "netzbezug", "basis:netzbezug", "netzbezug", None),
+    "speicher_ladung": ("speicher", {}, "ladung_kwh", "inv:2:ladung_kwh", "batterie_2", "entladung_kwh"),
+    "wp_gesamt": ("waermepumpe", {}, "stromverbrauch_kwh", "inv:2:stromverbrauch_kwh", "waermepumpe_2", None),
+    "wp_heizen": ("waermepumpe", {"getrennte_strommessung": True}, "strom_heizen_kwh", "inv:2:strom_heizen_kwh",
+                  "waermepumpe_2", "strom_warmwasser_kwh"),
+    "sonstiges_verbraucher": ("sonstiges", {"kategorie": "verbraucher"}, "verbrauch_sonstig_kwh",
+                              "inv:2:verbrauch_sonstig_kwh", "sonstige_2", None),
+    "wallbox": ("wallbox", {}, "ladung_kwh", "inv:2:ladung_kwh", "wallbox_2", None),
+}
+#: Raten je Stunde: alter Sensor (kWh), neuer Sensor (Wh, eigene Geschichte), Nebenfeld (kWh). Beim Speicher Entladung 2,0
+#: und Ladung 1,32 (Netto +16,3 je Tag); der neue Ladezähler 3 000 Wh/h kehrte das Netto um (−24).
+RATEN = {"speicher_ladung": (1.32, 3000.0, 2.0)}
+VERGLEICH_CODES = ("drift_tag", "drift_komponente", "tageswerte_fehlen_tag", "tageswerte_fehlen_tage",
+                   "batterie_vorzeichen_tage", "batterie_vorzeichen_tag")
+
+
+def _zuordnen(a, art: str, sensor: str, feld: str | None = None) -> None:
+    typ, _param, f, _key, _komp, _neben = FELDARTEN[art]
+    if typ is None:
+        a.sensor_mapping.setdefault("basis", {})[feld or f] = {"strategie": "sensor", "sensor_id": sensor}
+    else:
+        a.sensor_mapping["investitionen"].setdefault("2", {"felder": {}})["felder"][feld or f] = {
+            "strategie": "sensor", "sensor_id": sensor}
+    flag_modified(a, "sensor_mapping")
+
+
+async def _welt_feldart(db, monkeypatch, art: str, *, wechsel: bool):
+    from backend.models.investition import Investition
+
+    typ, param, _f, _key, _komp, neben = FELDARTEN[art]
+    r_alt, r_neu, r_neben = RATEN.get(art, (1.32, 1100.0, 0.3))
+    v = P.ep(P.START) - 5 * P.STUNDE
+    serien = {P.ALT: (v, lambda _e: 0.6), P.PVC: (v, lambda _e: 2.0), ALT_X: (v, lambda _e, r=r_alt: r),
+              NEU_X: (v, lambda _e, r=r_neu: r)}
+    if neben:
+        serien[NEBEN] = (v, lambda _e, r=r_neben: r)
+    w = await P.mach_welt(db, monkeypatch, serien, {"pv": P.ALT, "pvk": P.PVC}, mqtt=False)
+    with w.svc._engine.begin() as c:
+        c.execute(text("update statistics_meta set unit_of_measurement = 'Wh' where id = :m"), {"m": w.mids[NEU_X]})
+    if typ is not None:
+        inv = (await db.execute(text("select id from investitionen where id = 2"))).scalar_one()
+        g = await db.get(Investition, inv)
+        g.typ, g.parameter = typ, dict(param)
+    a = await P.anlage(w)
+    _zuordnen(a, art, ALT_X)
+    if neben:
+        _zuordnen(a, art, NEBEN, neben)
+    await db.commit()
+    P.frisch(w)
+    if wechsel:
+        echt = w.ha_bis
+
+        def ha_bis(b: int) -> None:
+            echt(b)
+            with w.svc._engine.begin() as c:
+                c.execute(text("delete from statistics where metadata_id = :m and start_ts between :a and :b"),
+                          {"m": w.mids[ALT_X], "a": P.ep(LUECKE[0]), "b": P.ep(LUECKE[1])})
+        w.ha_bis = ha_bis
+    monkeypatch.setattr("backend.core.database.get_session", w.sitzungen)
+
+    async def _ohne_boerse(*_a, **_k):
+        return None
+    monkeypatch.setattr("backend.services.strompreis_markt_service.fetch_marktpreise", _ohne_boerse)
+    if wechsel:
+        await P.betrieb_bis(w, P.START, WECHSEL.replace(minute=0))
+        P.UHR.stelle(WECHSEL)
+        a = await P.anlage(w)
+        _zuordnen(a, art, NEU_X)                      # ohne verzeichneten Wechsel
+        await w.db.commit()
+        P.frisch(w)
+        await P.betrieb_bis(w, WECHSEL.replace(minute=0) + timedelta(hours=1), ENDE)
+    else:
+        await P.betrieb_bis(w, P.START, ENDE)
+    P.UHR.stelle(ENDE + timedelta(minutes=20))
+    return w
+
+
+async def _befundliste(w) -> list:
+    from backend.services.daten_checker import DatenChecker
+
+    P.frisch(w)
+    res = await DatenChecker(w.db).check_anlage(w.a.id)
+    out = [e for e in res.ergebnisse if str(getattr(e.schwere, "value", e.schwere)) != "ok"]
+    await w.db.rollback()
+    P.frisch(w)
+    return out
+
+
+async def _knopf(w, aktion) -> None:
+    from backend.services.repair_orchestrator import RepairOperationRequest, RepairOperationType, execute, plan
+
+    P.frisch(w)
+    p = await plan(RepairOperationRequest(anlage_id=w.a.id, operation=RepairOperationType(aktion.operation),
+                                          params=dict(aktion.params)), w.db)
+    r = await execute(p.plan_id, w.db)
+    await w.db.commit()
+    assert r.operation_summary.get("fehlgeschlagen", 0) == 0, r.operation_summary
+    await P.laeufe()
+    P.frisch(w)
+
+
+@pytest.mark.parametrize("art", [a for a in FELDARTEN if a != "wallbox"])
+async def test_feldart_a_quellenwechsel_ohne_befund(db, monkeypatch, stehende_uhr, art):  # noqa: F811
+    w = await _welt_feldart(db, monkeypatch, art, wechsel=True)
+    quellen = (await w.db.execute(text(
+        "select q.statistic_id from kanal_quelle q join kanal k on k.id = q.kanal_id where k.anlage_id = :a and k.key = :k "
+        "order by q.gueltig_ab"), {"a": w.a.id, "k": FELDARTEN[art][3]})).scalars().all()
+    assert list(quellen) == [ALT_X, NEU_X], quellen
+    befunde = await _befundliste(w)
+    treffer = [f"{e.code}: {e.meldung}" for e in befunde if e.code in VERGLEICH_CODES
+               and not e.meldung.startswith(P.WELTBEGINN.isoformat())]
+    assert not treffer, treffer
+
+
+#: Feldarten, deren echte Abweichung eine Prüfung meldet, und der Code: der Speicher nur, wenn das Netto die Richtung wechselt.
+#: Der Speicher steht nicht hier: «Batterie-Vorzeichen» meldet die Abweichung an der damaligen Quelle (Test unten), sein Knopf
+#: «Tag neu aufbauen» liest an einem Kanal-Tag aber nicht neu aus Home Assistant — gemessen 24.11.2026, an den Master gemeldet
+#: (Bericht FIX-433 «Punkt 2»), nicht in diesem Päckchen gebaut.
+ABWEICHUNG = {"bilanz_netzbezug": ("drift_komponente", 6.0), "wp_gesamt": ("drift_komponente", 6.0),
+              "wp_heizen": ("drift_komponente", 6.0), "sonstiges_verbraucher": ("drift_komponente", 6.0)}
+
+
+@pytest.mark.parametrize("art", list(ABWEICHUNG))
+async def test_feldart_b_echte_abweichung_an_der_damaligen_quelle_gemeldet_und_beseitigt(db, monkeypatch, stehende_uhr, art):  # noqa: F811
+    code, menge = ABWEICHUNG[art]
+    w = await _welt_feldart(db, monkeypatch, art, wechsel=True)
+    with w.svc._engine.begin() as c:
+        c.execute(text("update statistics set sum = sum + :x, state = state + :x where metadata_id = :m and start_ts >= :t"),
+                  {"x": menge, "m": w.mids[ALT_X], "t": P.ep(datetime(2026, 10, 31, 12))})
+    befunde = [e for e in await _befundliste(w) if e.code == code]
+    assert len(befunde) == 1 and "2026-10-31" in (befunde[0].meldung + str(befunde[0].werte)), \
+        [f"{e.code}: {e.meldung}" for e in await _befundliste(w)]
+    await _knopf(w, befunde[0].action)
+    assert not [e for e in await _befundliste(w) if e.code == code]
+
+
+async def test_feldart_b_speicher_abweichung_an_der_damaligen_quelle_wird_gemeldet(db, monkeypatch, stehende_uhr):  # noqa: F811
+    """Speicher: +40 kWh am damaligen Ladezähler am 31.10. kippen das Netto ⇒ «Batterie-Vorzeichen» nennt genau diesen Tag
+    (der Vergleich liest die damalige Quelle; am Tag des Wechsels und davor sonst kein Befund — Fall (a))."""
+    w = await _welt_feldart(db, monkeypatch, "speicher_ladung", wechsel=True)
+    with w.svc._engine.begin() as c:
+        c.execute(text("update statistics set sum = sum + 40.0, state = state + 40.0 where metadata_id = :m and start_ts >= :t"),
+                  {"m": w.mids[ALT_X], "t": P.ep(datetime(2026, 10, 31, 12))})
+    tage = [e.werte.get("datum") for e in await _befundliste(w) if e.code == "batterie_vorzeichen_tag"]
+    assert tage == ["2026-10-31"], tage
+
+
+@pytest.mark.parametrize("art", list(FELDARTEN))
+async def test_feldart_c_werkbank_verwerfen_ohne_befund_mit_knopf_der_nichts_aendert(db, monkeypatch, stehende_uhr, art):  # noqa: F811
+    from backend.services.repair_orchestrator import RepairOperationRequest, RepairOperationType, execute, plan
+
+    w = await _welt_feldart(db, monkeypatch, art, wechsel=False)
+    vorher = {(e.code, e.meldung) for e in await _befundliste(w)}
+    P.frisch(w)
+    try:
+        p = await plan(RepairOperationRequest(anlage_id=w.a.id, operation=RepairOperationType.VERWERFEN_VOR_ZEITPUNKT,
+                                              params={"kanal": FELDARTEN[art][3], "zeitpunkt": "2026-10-31T12:00"}), w.db)
+    except ValueError as e:                              # die Werkbank lehnt ab, wo ein Bestandstag den Wert zurückschriebe
+        assert "nicht möglich" in str(e) and art in ABGELEHNT, (art, str(e))
+        return
+    assert art not in ABGELEHNT
+    await execute(p.plan_id, w.db)
+    await w.db.commit()
+    await P.laeufe()
+    neu = [e for e in await _befundliste(w) if (e.code, e.meldung) not in vorher]
+    assert not [e for e in neu if e.code in VERGLEICH_CODES], [f"{e.code}: {e.meldung}" for e in neu]
+    for e in [e for e in neu if e.action is not None]:   # jeder neue Befund mit Knopf: der Knopf beseitigt ihn
+        await _knopf(w, e.action)
+        assert (e.code, e.meldung) not in {(x.code, x.meldung) for x in await _befundliste(w)}, e.meldung
+    assert {e.code for e in neu} <= NEU_OHNE_KNOPF, [f"{e.code}: {e.meldung}" for e in neu]
+
+
+#: Feldarten, an denen die Werkbank in dieser Welt ablehnt (gemessen; Grund im Text der Ablehnung).
+ABGELEHNT = {"wallbox", "wp_gesamt", "wp_heizen", "sonstiges_verbraucher"}
+#: Neue Befunde ohne Knopf nach der Operation (gemessen, im Bericht wörtlich).
+NEU_OHNE_KNOPF = {"tage_ohne_kanal_deckung"}

@@ -117,30 +117,41 @@ def _ohne(tag: dict, schluessel: set) -> dict:
                           erste_stunde={k: v for k, v in getattr(tag, "erste_stunde", {}).items() if k not in schluessel})
 
 
-def _beschreibung(familie: str, statistic_id: Optional[str]) -> dict:
+def _beschreibung(familie: str, statistic_id: Optional[str], verworfen_ts: Optional[int] = None) -> dict:
+    """Die Quelle für ``quelle_am``: eine Spiegel-Quelle mit Sensor ⇒ HA; eine **verworfene** Quelle (Werkbank «Werte eines
+    Felds vor einem Zeitpunkt verwerfen» bzw. «… vor dem Sensorbeginn verwerfen», ``verworfen_ts`` gesetzt) ⇒ «keine» — ihre
+    Zeit hat eedc bewusst geleert, sie wird nicht mit Home Assistant verglichen; sonst MQTT (nicht aus HA)."""
     from backend.models.kanal import FAMILIE_SPIEGEL
-    from backend.services.zuordnung_wechsel.quelle import ART_HA, ART_MQTT
+    from backend.services.zuordnung_wechsel.quelle import ART_HA, ART_KEINE, ART_MQTT
 
+    if verworfen_ts is not None:
+        return {"art": ART_KEINE}
     if familie == FAMILIE_SPIEGEL and statistic_id:
         return {"art": ART_HA, "entity_id": statistic_id}
     return {"art": ART_MQTT}
 
 
-def spiegel_wechsel_aus_quellen(quellen: dict[str, list[tuple[int, str, Optional[str]]]]) -> dict:
-    """``{Kanal-Schlüssel: [(gueltig_ab, familie, statistic_id), …]}`` → ``{Kanal-Schlüssel: [Wechsel, …]}`` für
-    ``quelle_am``: je Quellgrenze ein Wechsel, dazu einer am Ende (die jüngste Quelle gilt bis heute, auch wenn die heutige
-    Zuordnung schon woanders hinzeigt). Die Quelle mit ``gueltig_ab`` G gilt ab der Stunde, die um G beginnt — der Slot mit
+def spiegel_wechsel_aus_quellen(quellen: dict[str, list[tuple]]) -> dict:
+    """``{Kanal-Schlüssel: [(gueltig_ab, familie, statistic_id[, verworfen_ts]), …]}`` → ``{Kanal-Schlüssel: [Wechsel, …]}`` für
+    ``quelle_am`` (ohne Spiegel-Platzhalter ohne Sensor): je Quellgrenze ein Wechsel, dazu einer am Ende (die jüngste Quelle
+    gilt bis heute, auch wenn die heutige Zuordnung schon woanders hinzeigt). Eine verworfene Quelle mit Sensor (Werkbank) ist
+    «keine Quelle» (``_beschreibung``): ein Tag mit verworfener Zeit vergleicht dieses Feld nicht — auch der Tag des Zeitpunkts
+    (benannte Grenze; die übrigen Felder des Tages werden verglichen). Die Quelle mit ``gueltig_ab`` G gilt ab der Stunde, die um G beginnt — der Slot mit
     dem Stand um G (Stunde G − 1 h … G) gehört noch der Vorquelle, daher ``ab_ts`` = G + 1 h."""
+    from backend.models.kanal import FAMILIE_SPIEGEL
     from backend.services.zuordnung_wechsel.zeitpunkt import Wechsel
 
     aus: dict = {}
     for key, liste in quellen.items():
-        liste = sorted(liste)
+        # Nachtrag (Option A, Master 24.11.): ein Spiegel-Platzhalter ohne Sensor («Daten vor der Änderung löschen» setzt
+        # `statistic_id` NULL) ist keine Quelle — seine Zeit hat eedc gelöscht, der Tag zeigt nur den Sensor der nächsten
+        # Quelle, und genau den liest dann auch der Vergleich (HA führt ihn vor seinem Beginn nicht).
+        liste = sorted((tuple(q) + (None,))[:4] for q in liste if not (q[1] == FAMILIE_SPIEGEL and not q[2]))
         if len(liste) < 2:
             continue
         wechsel = [Wechsel(key, datetime.fromtimestamp(ab) + timedelta(hours=1), _beschreibung(*vorher[1:]),
-                           _beschreibung(fam, sid))
-                   for vorher, (ab, fam, sid) in zip(liste, liste[1:])]
+                           _beschreibung(fam, sid, verworfen))
+                   for vorher, (ab, fam, sid, verworfen) in zip(liste, liste[1:])]
         wechsel.append(Wechsel(key, _ENDE, _beschreibung(*liste[-1][1:]), None))
         aus[key] = wechsel
     return aus
@@ -170,7 +181,8 @@ async def _spiegel_quellen(db, anlage_id: int) -> dict:
         return {}
     try:
         rows = (await db.execute(
-            select(Kanal.key, KanalQuelle.gueltig_ab, KanalQuelle.familie, KanalQuelle.statistic_id)
+            select(Kanal.key, KanalQuelle.gueltig_ab, KanalQuelle.familie, KanalQuelle.statistic_id,
+                   KanalQuelle.verworfen_ts)
             .join(KanalQuelle, KanalQuelle.kanal_id == Kanal.id)
             .where(Kanal.anlage_id == anlage_id, Kanal.art == ART_SUM)
         )).all()
@@ -179,6 +191,6 @@ async def _spiegel_quellen(db, anlage_id: int) -> dict:
             raise
         return {}
     aus: dict = {}
-    for key, ab, fam, sid in rows:
-        aus.setdefault(key, []).append((int(ab), fam, sid))
+    for key, ab, fam, sid, verworfen in rows:
+        aus.setdefault(key, []).append((int(ab), fam, sid, verworfen))
     return aus
