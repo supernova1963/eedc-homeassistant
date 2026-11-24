@@ -6,6 +6,13 @@
    "feld",
    "geraet"
   ],
+  "einstellungen/daten#energieprofil": [
+   "block",
+   "kanal",
+   "karte",
+   "operation",
+   "zeitpunkt"
+  ],
   "einstellungen/daten#monatsdaten": [
    "block"
   ],
@@ -59,6 +66,20 @@
     "anker": "erfassung_stillstand"
    },
    "pfad": "/einstellungen/daten?block=datenchecker&befund=erfassung_stillstand"
+  },
+  {
+   "ziel": {
+    "bereich": "daten",
+    "block": "energieprofil",
+    "params": {
+     "karte": "werkbank",
+     "operation": "verwerfen_vor_zeitpunkt",
+     "kanal": "inv:1:km_gefahren",
+     "zeitpunkt": "2026-01-01T10:00"
+    },
+    "anker": "werkbank"
+   },
+   "pfad": "/einstellungen/daten?block=energieprofil&karte=werkbank&operation=verwerfen_vor_zeitpunkt&kanal=inv:1:km_gefahren&zeitpunkt=2026-01-01T10:00"
   },
   {
    "ziel": {

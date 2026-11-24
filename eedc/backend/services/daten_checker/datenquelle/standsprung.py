@@ -37,8 +37,11 @@ und dessen Monatswert die Summe (``SUMME_NEU_FELDER``: ``km_gefahren`` — ``lad
 aus dem Kanal), beginnt die Summe in HA mitten in der Reihe neu, während der Stand weiterläuft (``zaehlerstand_sprung.
 finde_summe_neu``). Tag und Tabelle zählen den Stand, der Monatswert (Monatsabschluss-Vorschlag, «Aus HA laden») die Summe — für
 denselben Monat zwei Zahlen. Die Zeile nennt den Tag mit beiden Tageszahlen. Lösungsweg an der Quelle: «Summe anpassen» in HA an
-der genannten Stunde auf die Zunahme des Stands, danach «Aus Home Assistant neu übernehmen» — dann zählen Tag, Tabelle und
-Monatswert dieselbe Zahl. Warnung mit Aktion wie ein Mengen-Fund.
+der genannten Stunde auf die Zunahme des Stands, danach gleicht eedc nachts ab (oder sofort mit «Aus Home Assistant neu
+übernehmen» in der Reparatur-Werkbank) — dann zählen Tag, Tabelle und Monatswert dieselbe Zahl. Warnung. **Fix 4.3.3 (F2):** der
+Knopf dieses Falls ist ein Sprung in die Reparatur-Werkbank («Werte davor verwerfen», ``ziel_werkbank`` mit Operation «Werte eines
+Felds vor einem Zeitpunkt verwerfen», Feld und Stunde vorbelegt, nichts ausgeführt) — «Aus Home Assistant neu übernehmen» am Befund
+änderte nichts, solange die Summe in HA nicht berichtigt war. Steht in derselben Zeile ein Mengen-Fund, trägt sie dessen Aktion.
 
 Der Kanalwert eines Mengen-Kanals ist ``sum + offset``; die Differenz zweier Zeilen derselben Quelle ist Δ ``sum`` — der Kern
 liest ``sum`` und ``state`` wörtlich.
@@ -71,6 +74,7 @@ from backend.services.daten_checker.kategorien import (
     CheckSeverity,
     aktion_spiegel_abgleich_tag,
 )
+from backend.services.daten_checker.ziele import ziel_werkbank
 
 #: Wie viele Funde die Meldung beim Namen nennt.
 BEISPIELE = 5
@@ -211,12 +215,16 @@ SATZ_STAND = ("Bei Zählerständen (Gas, Wasser, Öl, Kilometerstand) rechnen Ta
 SATZ_SUMME_NEU = ("An einem Zählerstand, dessen Monatswert eedc aus der Summe der Statistik liest (gefahrene Kilometer), hat Home "
                   "Assistant die Summe neu begonnen, während der Stand weiterlief — meist nach einer Lücke in der Statistik. Tag "
                   "und Tabelle zählen die Zunahme des Stands, der Monatswert (Vorschlag im Monatsabschluss, „Aus HA laden“) "
-                  "nur die Summe: für denselben Monat stehen zwei Zahlen. Gefunden: {namen}. Lösung in Home Assistant: "
+                  "nur die Summe: für denselben Monat stehen zwei Zahlen. Gefunden: {namen}. Weg 1 in Home Assistant: "
                   "Einstellungen → Werkzeuge → Statistik (in älteren Home-Assistant-Versionen: Entwicklerwerkzeuge → Statistik) "
                   "→ den Sensor suchen → beim Symbol „Summe anpassen“ unter „Zeitpunkt auswählen“ die genannte Stunde wählen, "
-                  "bei „Neuer Wert“ die Zunahme des Stands in dieser Stunde eintragen und „Anpassen“ drücken. Danach hier „Aus "
-                  "Home Assistant neu übernehmen“ — dann zählen Tag, Tabelle und Monatswert dieselbe Zahl. Gespeicherte Monate "
-                  "ändern sich nicht von allein: im Monatsabschluss neu übernehmen oder von Hand berichtigen.")
+                  "bei „Neuer Wert“ die Zunahme des Stands in dieser Stunde eintragen und „Anpassen“ drücken. eedc gleicht die "
+                  "berichtigte Statistik beim nächsten nächtlichen Abgleich von selbst ab — oder sofort in der Reparatur-Werkbank "
+                  "mit der Operation „Aus Home Assistant neu übernehmen“ für den genannten Tag; dann zählen Tag, Tabelle und "
+                  "Monatswert dieselbe Zahl. Weg 2, wenn die Kilometer davor ohnehin nicht stimmen: in der Reparatur-Werkbank "
+                  "„Werte eines Felds vor einem Zeitpunkt verwerfen“ mit diesem Feld und dieser Stunde — der Knopf „Werte davor "
+                  "verwerfen“ öffnet sie vorbelegt, die Vorschau nennt, was gelöscht wird. Gespeicherte Monate ändern sich nicht "
+                  "von allein: im Monatsabschluss neu übernehmen oder von Hand berichtigen.")
 
 
 class ZaehlerstandSpringtChecks:
@@ -237,8 +245,9 @@ class ZaehlerstandSpringtChecks:
         mengen = [f for f in funde if not f.stand]
         staende = [f for f in funde if f.stand and not f.summe_neu]
         summe_neu = [f for f in funde if f.summe_neu]
-        # Fund-Päckchen G: «Summe beginnt neu» hat wie ein Mengen-Fund einen Weg in HA und den Schritt danach in eedc.
-        mit_aktion = mengen or summe_neu
+        # Fix 4.3.3 (F2): «Aus Home Assistant neu übernehmen» nur für Mengen-Funde; «Summe beginnt neu» allein springt in die
+        # Werkbank (Werte davor verwerfen, vorbelegt) — der Abgleich änderte dort nichts, solange HA nicht berichtigt war.
+        mit_aktion = mengen
         teile = ([SATZ_WAS] if mengen or staende else []) + (
             [SATZ_BEGINN] if any(f.sprung.art == BEGINN for f in funde) else [])
         if mengen:
@@ -250,12 +259,15 @@ class ZaehlerstandSpringtChecks:
         return [CheckErgebnis(
             kategorie=CheckKategorie.HA_ZAEHLERSTAND_SPRINGT.value,
             # Ohne Mengen-Fund wirkt kein Handgriff in eedc: Auskunft mit Info (W-6).
-            schwere=CheckSeverity.WARNING if mit_aktion else CheckSeverity.INFO,
+            schwere=CheckSeverity.WARNING if mit_aktion or summe_neu else CheckSeverity.INFO,
             meldung=_meldung(len(funde), len(summe_neu)),
             details=" ".join(teile),
             # Der Schritt nach der Berichtigung in HA (wie `ha_zaehlersprung`): Abgleich + Tag des größten Mengen-Funds.
             action=(aktion_spiegel_abgleich_tag(anlage.id, datetime.fromtimestamp(mit_aktion[0].sprung.start_ts).date())
                     if mit_aktion else None),
+            ziel=((ziel_werkbank(operation="verwerfen_vor_zeitpunkt", kanal=summe_neu[0].key,
+                                 zeitpunkt=datetime.fromtimestamp(summe_neu[0].sprung.start_ts).isoformat(timespec="minutes"))
+                   if summe_neu else None) if not mit_aktion else None),
             code="ha_zaehlerstand_springt",
             werte={"stunden": len(funde), "funde": [
                 {"feld": f.key, "sensor": f.sensor, "art": f.sprung.art, "stand_zaehler": f.stand,

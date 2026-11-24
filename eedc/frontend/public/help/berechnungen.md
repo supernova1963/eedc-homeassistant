@@ -5402,7 +5402,13 @@ Achsen. **Kalendertag (N-815):** die Wahl je Tag und Gruppe liest `kanal_gruppen
 je Kanal-Tag, dessen Folgetag die Schleife nicht liest, liest die Prüfung diesen Folgetag einmal nach — **im Normalbetrieb
 einmal je Lauf** (für gestern den Tag von heute, seine Slot 0 ist gestern 23–24 Uhr), dazu je Lücke der Tageszeilen einen
 (Entscheid Master H-E2 (a): ein echter Fehler am Kanal-Tag bleibt Befund, N-790/N-791); jeder Folgetag höchstens einmal
-(`daten_checker/datenquelle/drift_kalendertag.py`). Die **PV-Achse bleibt
+(`daten_checker/datenquelle/drift_kalendertag.py`). **Quelle des Vergleichswerts (Fix 4.3.3):** an einem Kanal-Tag der Gruppe liest
+der Vergleich Home Assistant je Feld aus der Quelle, die laut `kanal_quelle` in der jeweiligen Stunde galt (dieselbe Quelle, aus
+der eedc den Tageswert zeigt) — jede Stunde das Delta EINER Entität in ihrer eigenen Einheit; der Tag eines Quellenwechsels
+zählt stückweise je Quelle. Führt Home Assistant die damalige Quelle an einem Tag gar nicht (Lücke über den ganzen Tag) oder kam
+sie nicht aus HA, wird dieses Feld an dem Tag nicht verglichen; die übrigen Felder schon. An einem Bestandstag bleibt die
+heutige Zuordnung, ein verzeichneter Wechsel (B-0) behält seinen Weg. Dieselbe Stelle lesen «Tage ohne Werte trotz zugeordnetem
+Zähler» und «Batterie-Vorzeichen in der Historie» (`daten_checker/datenquelle/ha_vergleich.py`). Die **PV-Achse bleibt
 beim Fenster**: PV erzeugt zwischen 23 und 24 Uhr nichts, was die Schwelle erreicht (Produktiv-Kopie 15.11.2026: höchster Wert
 0,0 kWh in 739 Nächten); dort bleiben die Grenzen 1 (Rest) und 2 im Abschnitt «Benannte Grenzen des Sensorwechsels». Code: `services/daten_checker/datenquelle/quellen.py::QuellenChecks._check_datenquelle_drift` (Phasen
 `_drift_pv_achse`, `_drift_komponenten_achse`, `_drift_tageszeilen`, `_drift_komponentenzeilen`, RF-64). Meldungen und

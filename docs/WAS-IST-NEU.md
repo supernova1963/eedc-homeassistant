@@ -9,6 +9,14 @@
 
 ---
 
+## Unveröffentlicht
+
+**Daten-Checker nach einem Sensortausch.** Hat ein Feld im Lauf der Zeit zwei Sensoren – etwa die Wallbox mit einem neuen Zähler, der in Home Assistant eine eigene Vorgeschichte hat –, vergleicht der Daten-Checker jeden Tag jetzt mit dem Sensor, dessen Werte eedc für diesen Tag zeigt, in dessen eigener Einheit. Bisher nahm er auch für die Tage vor dem Tausch den heutigen Sensor und meldete „Abweichung zu Home Assistant“ oder „Tage ohne Werte“, die kein Knopf beseitigen konnte. Den Tag des Tauschs vergleicht er Stunde für Stunde mit dem jeweils geltenden Sensor; führt Home Assistant den damaligen Sensor an einem Tag gar nicht, vergleicht er dieses Feld an dem Tag nicht. [Daten-Checker §4.17](HANDBUCH_DATEN_CHECKER.md#417-datenquellen-drift)
+
+**„Zählerstand springt“ bei gefahrenen Kilometern: der Knopf passt zum Weg.** Beginnt Home Assistant die Summe des Kilometerstands neu, heißt der Knopf jetzt „Werte davor verwerfen“: er öffnet die Reparatur-Werkbank mit „Werte eines Felds vor einem Zeitpunkt verwerfen“, Feld, Tag und Stunde aus der Meldung sind eingetragen – erst nach der Vorschau und deinem Klick auf „Operation ausführen“ ändert sich etwas. Berichtigst du stattdessen die Summe in Home Assistant („Summe anpassen“), gleicht eedc nachts ab oder sofort mit „Aus Home Assistant neu übernehmen“ in der Reparatur-Werkbank. [Daten-Checker §4.8h](HANDBUCH_DATEN_CHECKER.md#48h-zaehlerstaende--zaehlerstand-springt)
+
+---
+
 ## v4.3.2 — 24. November 2026
 
 **Reparatur-Werkbank: Werte eines Felds vor einem Zeitpunkt verwerfen.** Für **ein** Feld mit Zähler oder Stand verwirfst du alle Werte vor einem Tag und einer vollen Stunde, die du wählst – als wäre die Quelle erst ab dann zugeordnet; etwa die gefahrenen Kilometer vor dem richtigen Sensor. Weg ist nur dieses Feld vor dem Zeitpunkt (HA-Spiegel, Zählerstände, Stunden- und Tageswerte, auch in Monaten mit Abschluss, und seine verzeichneten Sensorwechsel bis dahin); Wetter, Preise und die gespeicherten Monatswerte bleiben. Den Tag des Zeitpunkts bildet eedc für alle Felder neu – bei jeder Quelle, auch bei 00:00 Uhr –, dort können sich auch Werte anderer Felder ändern; an den übrigen Tagen, die eedc neu bildet, ändert sich an ihnen nur, was auch „Tag neu aggregieren“ ändern würde. Die Vorschau sagt es. Die Vorschau nennt vorher, was gelöscht wird, was bleibt und welche Monate gespeichert sind – rückgängig machen lässt es sich nicht. Der Lösungsweg „Zählerstand springt“ („die Summe beginnt neu“) nennt sie als zweiten Weg. [Energieprofil §4](HANDBUCH_ENERGIEPROFIL.md#4-reparatur--pflege)

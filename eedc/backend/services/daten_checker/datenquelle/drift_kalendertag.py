@@ -75,11 +75,9 @@ async def lade_kalendertag(db, ctx: "_DriftKontext") -> None:
 
 async def _lts_folgetag(ctx: "_DriftKontext", tag: date) -> Optional[dict]:
     """Der LTS-Read des Tages nach dem letzten geprüften (heute) — nur seine Randstunde Slot 0 wird gelesen."""
-    from backend.services.snapshot.lts_aggregator import get_komponenten_tageskwh_lts
-
     invs_by_id = {str(inv.id): inv for inv in ctx.alle_invs if inv.ist_aktiv_an(tag)}
     try:
-        return await get_komponenten_tageskwh_lts(ctx.anlage, invs_by_id, tag, **ctx.wechsel_kw)
+        return await ctx.vergleich.tag(invs_by_id, tag)
     except Exception as e:  # noqa: BLE001 — wie die Achse 1: nicht gelesen ist kein Wert (#311)
         logger.debug(f"Drift-Check Anlage {ctx.anlage.id} {tag}: HA-LTS-Read fehlgeschlagen: {type(e).__name__}: {e}")
         return None

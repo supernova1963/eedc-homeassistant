@@ -73,7 +73,7 @@ class TageChecks:
         """
         from datetime import date, timedelta as _td
         from backend.services.ha_statistics_service import get_ha_statistics_service
-        from backend.services.snapshot.lts_aggregator import get_komponenten_tageskwh_lts, wechsel_kwargs
+        from backend.services.daten_checker.datenquelle.ha_vergleich import lade_ha_vergleich
         from backend.services.snapshot.komponenten_beitraege import (
             erwartete_komponenten_keys, komponenten_key_label,
         )
@@ -199,6 +199,8 @@ class TageChecks:
         # (datum, {key: ha_kwh})
         befunde: list[tuple[date, dict[str, float]]] = []
         SCHWELLE_KWH = 1.0
+        # Fix 4.3.3 (F1): an einem Kanal-Tag liest der Vergleich HA aus der Quelle, aus der der Tageswert entstand.
+        vergleich = None   # geladen beim ersten Lesezugriff, Kanal-Gruppen über die geprüften Tage
         for datum_, leere_keys in gepruefte:
             try:
                 # N-619: am Tag aktive Investitionen — dieselbe Menge wie
@@ -207,10 +209,11 @@ class TageChecks:
                 # Tag noch nicht gab, und verlor dafür den Wert eines Geräts,
                 # das der Lauf schreibt (Balkonkraftwerk vor der Anschaffung
                 # seiner Modul-Kinder: „Balkon" fehlte in der Liste).
-                ha_komp = await get_komponenten_tageskwh_lts(
-                    anlage,
+                vergleich = vergleich or await lade_ha_vergleich(
+                    self.db, anlage, min(d for d, _ in gepruefte), max(d for d, _ in gepruefte))
+                ha_komp = await vergleich.tag(
                     {k: v for k, v in invs_by_id.items() if v.ist_aktiv_an(datum_)},
-                    datum_, **await wechsel_kwargs(self.db, anlage.id),   # B-0 (§8 Nr. 22 c)
+                    datum_,   # B-0 (§8 Nr. 22 c), Quelle des Tageswerts (F1)
                 )
             except Exception as e:
                 logger.debug(

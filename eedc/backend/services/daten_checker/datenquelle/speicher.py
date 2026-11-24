@@ -47,7 +47,7 @@ class SpeicherChecks:
         """
         from datetime import date, timedelta as _td
         from backend.services.ha_statistics_service import get_ha_statistics_service
-        from backend.services.snapshot.lts_aggregator import get_komponenten_tageskwh_lts, wechsel_kwargs
+        from backend.services.daten_checker.datenquelle.ha_vergleich import lade_ha_vergleich
         from backend.services.repair_orchestrator import REAGGREGATE_RANGE_MAX_DAYS
         from backend.core.berechnungen import summe_batterie_netto_kwh
         from backend.models.tages_energie_profil import TagesZusammenfassung
@@ -89,6 +89,7 @@ class SpeicherChecks:
         # raus, sonst kippt das Vorzeichen zufällig → Fehlalarm. 1 kWh ist
         # konservativ (ein realer Speicher lädt/entlädt deutlich mehr/Tag).
         SCHWELLE_KWH = 1.0
+        vergleich = None   # Fix 4.3.3 (F1): HA aus der Quelle des Tageswerts — geladen beim ersten Lesezugriff
         hat_batterie = False
         konflikt_tage: list[date] = []
         for tz in tz_list:
@@ -115,9 +116,8 @@ class SpeicherChecks:
                 str(inv.id): inv for inv in alle_invs if inv.ist_aktiv_an(tz.datum)
             }
             try:
-                ha_komp = await get_komponenten_tageskwh_lts(
-                    anlage, invs_by_id, tz.datum, **await wechsel_kwargs(self.db, anlage.id),   # B-0 (§8 Nr. 22 c)
-                )
+                vergleich = vergleich or await lade_ha_vergleich(self.db, anlage, von, bis)
+                ha_komp = await vergleich.tag(invs_by_id, tz.datum)   # B-0 (§8 Nr. 22 c), Quelle des Tageswerts (F1)
             except Exception as e:
                 logger.debug(
                     f"Vorzeichen-Check Anlage {anlage.id} {tz.datum}: "

@@ -30,7 +30,8 @@ BAUER = {n for n in ziele.__all__ if n.startswith("ziel_")}
 #: Platzhalter für Laufzeit-Argumente, deren Wert der Bauer nicht prüft (Ids, Monate, Datum).
 _PLATZHALTER = {("ziel_monat", 0): 2026, ("ziel_monat", 1): 1, ("ziel_monat_label", 0): "01/2026",
                 ("ziel_komponente", 0): 1, ("ziel_tarif", 0): 1, ("ziel_datenquelle_schluessel", 0): "inv:1:aktiv"}
-_UNGEPRUEFTE_KW = {"geraet": 1, "ab": "2026-01-01", "getauscht": "2026-01-01T10:20"}
+_UNGEPRUEFTE_KW = {"geraet": 1, "ab": "2026-01-01", "getauscht": "2026-01-01T10:20", "kanal": "inv:1:km_gefahren",
+                   "zeitpunkt": "2026-01-01T10:00"}
 #: Feld-Ausdrücke, die zur Laufzeit entstehen und anderswo geprüft werden (Name → Grund).
 DYNAMISCH = {"pflicht_feld": "Aufrufer übergeben Literale — test_pflichtfeld_der_aufrufer_in_der_registry"}
 
@@ -252,7 +253,10 @@ def test_ziel_und_aktion_zugleich_gezaehlt():
     beide = [s for s in stellen() if "ziel" in s.kw and "action" in s.kw]
     # E5 (E4 ⚑1, Master-Entscheid): zwei Aktion-Codes springen im Zweig ohne Reparaturweg auf das fehlende Feld — an der
     # Stelle stehen beide Schlüsselwörter, aber zur Laufzeit nie beide: `action=… if B else None`, `ziel=… if not B else None`.
-    assert Counter(s.code for s in beide) == Counter({"tageswerte_fehlen_tage": 1, "tage_vor_umbau_ohne_regelmarke": 1})
+    # Fix 4.3.3 (F2): «Zählerstand springt» — Aktion bei einem Mengen-Fund, sonst bei «Summe beginnt neu» der Sprung in die
+    # Werkbank (Werte davor verwerfen, vorbelegt); dieselbe Form.
+    assert Counter(s.code for s in beide) == Counter({"tageswerte_fehlen_tage": 1, "tage_vor_umbau_ohne_regelmarke": 1,
+                                                     "ha_zaehlerstand_springt": 1})
     for s in beide:
         a, z = s.kw["action"], s.kw["ziel"]
         assert isinstance(a, ast.IfExp) and isinstance(z, ast.IfExp), s.code

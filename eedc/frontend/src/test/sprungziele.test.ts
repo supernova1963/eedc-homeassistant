@@ -41,9 +41,10 @@ const LESESTELLEN: Record<string, Lesestelle[]> = {
   'komponenten/speicher': [{ datei: 'hooks/useDeepLinkFokus.ts' }],
 }
 
-/** Ziel-Bauer ohne Erzeuger-Stelle (heute nur aus Aktionen erreichbar): `ziel_werkbank(karte, plan)`. */
+/** Parameter eines Ziel-Bauers, die keine Erzeuger-Stelle setzt (heute nur aus Aktionen erreichbar): `plan` von
+ *  `ziel_werkbank` (Fix 4.3.3: die Vorbelegung `operation`/`kanal`/`zeitpunkt` setzt «Zählerstand springt»). */
 const OHNE_ERZEUGER: Record<string, string[]> = {
-  'einstellungen/daten#energieprofil': ['block', 'karte', 'plan'],
+  'einstellungen/daten#energieprofil': ['block', 'kanal', 'karte', 'operation', 'plan', 'zeitpunkt'],
   // N-799 S2: `ziel_befund(code)` — Verweis aus Tagestabelle und Tagessicht, kein Befund erzeugt ihn.
   'einstellungen/daten#datenchecker': ['befund', 'block'],
 }

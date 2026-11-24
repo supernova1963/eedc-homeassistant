@@ -54,8 +54,9 @@ class _DriftKontext:
     # N-791: je Tag die Gruppen mit Wahl ``kanal`` (``kanal_gruppen_der_tage``, nur mit Spiegel und Drift geladen) —
     # an einem Bestand-Tag der Gruppe sagt der Text, dass ein gespeicherter Leistungsverlauf stehen bleibt.
     kanal_gruppen: dict = field(default_factory=dict)
-    #: Sensorwechsel S2 (§8 Nr. 22 c): die verzeichneten Wechsel für den LTS-Tag (``lts_aggregator.wechsel_kwargs``).
-    wechsel_kw: dict = field(default_factory=dict)
+    #: Der HA-Leser der Prüfung (Fix 4.3.3, ``ha_vergleich.py``): verzeichnete Wechsel (Sensorwechsel S2, §8 Nr. 22 c) und
+    #: an Kanal-Tagen die Spiegel-Quelle, aus der der Tageswert entstand.
+    vergleich: object = None
     #: Fund-Päckchen E (N-815, ``drift_kalendertag.py``): je Kanal-Tag die Ziel-Schlüssel der Bilanz-Zähler (nur mit
     #: ``sonstige_``-Schlüssel geladen) und der LTS-Read des Tages nach dem letzten geprüften ({Tag: Read}, nur wenn dieser
     #: ein Kanal-Tag ist) — für den Vergleich gegen HAs Kalendertag.
@@ -445,11 +446,11 @@ class QuellenChecks:
         )
         alle_invs = list(inv_result.scalars().all())
 
-        from backend.services.snapshot.lts_aggregator import wechsel_kwargs
+        from backend.services.daten_checker.datenquelle.ha_vergleich import lade_ha_vergleich
 
         ctx = _DriftKontext(
             anlage=anlage, kat=kat, tz_list=tz_list, komp_je_tag=komp_je_tag, alle_invs=alle_invs,
-            wechsel_kw=await wechsel_kwargs(self.db, anlage.id),
+            vergleich=await lade_ha_vergleich(self.db, anlage, von, bis + _td(days=1)),
         )
         await self._drift_pv_achse(ctx)
         # N-815 (Fund-Päckchen E): Spiegel, Wahl je Tag und Gruppe und die Randstunde nach dem letzten Tag — vor der zweiten
@@ -490,8 +491,6 @@ class QuellenChecks:
         verglichen nur über die PV-/BKW-Keys, die der LTS-Read liefern konnte; ein Tag mit beiden Seiten ≤ 0 fällt
         heraus. Drift bei ``Δ ≥ 2 kWh UND Δ/max ≥ 5 %`` ⇒ ``ctx.drift_pro_tag``.
         """
-        from backend.services.snapshot.lts_aggregator import get_komponenten_tageskwh_lts
-
         anlage, alle_invs, komp_je_tag = ctx.anlage, ctx.alle_invs, ctx.komp_je_tag
         tz_list, drift_pro_tag, ha_komp_je_tag = ctx.tz_list, ctx.drift_pro_tag, ctx.ha_komp_je_tag
         for tz in tz_list:
@@ -522,9 +521,7 @@ class QuellenChecks:
                 str(inv.id): inv for inv in alle_invs if inv.ist_aktiv_an(tz.datum)
             }
             try:
-                ha_komp = await get_komponenten_tageskwh_lts(
-                    anlage, invs_by_id, tz.datum, **ctx.wechsel_kw,   # B-0 (§8 Nr. 22 c)
-                )
+                ha_komp = await ctx.vergleich.tag(invs_by_id, tz.datum)   # B-0 (§8 Nr. 22 c), Quelle des Tageswerts (F1)
             except Exception as e:
                 logger.debug(
                     f"Drift-Check Anlage {anlage.id} {tz.datum}: "

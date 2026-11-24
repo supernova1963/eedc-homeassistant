@@ -7,6 +7,26 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Daten-Checker: kein falscher Befund mehr nach einem Sensortausch.** Hat ein Feld im Lauf der Zeit zwei Sensoren
+  (etwa die Wallbox: bis zum Tausch der alte Zähler, danach ein neuer mit eigener Vorgeschichte), verglichen „Abweichung zu
+  Home Assistant“ und „Tage ohne Werte trotz zugeordnetem Zähler“ die Tage vor dem Tausch mit dem heutigen Sensor — eedc
+  zeigt dort aber die Werte des Sensors, der damals galt. Es standen Abweichungen und „Tage ohne Werte“ in der Liste, die
+  kein Knopf beseitigen konnte. Jetzt vergleicht der Daten-Checker jeden Tag mit dem Sensor, aus dem eedc den Tageswert
+  zeigt, in dessen eigener Einheit (Wh oder kWh); den Tag des Tauschs Stunde für Stunde mit dem jeweils geltenden Sensor.
+  Führt Home Assistant den damaligen Sensor an einem Tag gar nicht, vergleicht eedc dieses Feld an dem Tag nicht. Eine echte
+  Abweichung am damaligen Sensor meldet der Daten-Checker weiter, und „Aus Home Assistant neu übernehmen“ beseitigt sie.
+- **Daten-Checker „Zählerstand springt“, gefahrene Kilometer: der Knopf führt in die Reparatur-Werkbank.** Beginnt
+  Home Assistant die Summe des Kilometerstands neu, während der Stand weiterläuft, hieß der Knopf „Aus Home Assistant neu
+  übernehmen“ — er änderte nichts, solange die Summe in Home Assistant nicht berichtigt war. Jetzt heißt er „Werte davor
+  verwerfen“ und öffnet die Reparatur-Werkbank mit „Werte eines Felds vor einem Zeitpunkt verwerfen“, Feld, Tag und Stunde
+  aus der Meldung vorbelegt; ausgeführt wird erst nach Vorschau und Bestätigung. Der Weg über „Summe anpassen“ in Home
+  Assistant bleibt beschrieben: danach gleicht eedc nachts ab, sofort mit „Aus Home Assistant neu übernehmen“ in der
+  Reparatur-Werkbank.
+
 ## [4.3.2] - 2026-11-24
 
 Wechselst du die Quelle eines Felds, fragt eedc jetzt, was mit den bisherigen Werten geschieht. In der Reparatur-Werkbank kannst du die Werte eines Felds vor einem Zeitpunkt verwerfen. Zählerlücken zeigt eedc wie Home Assistant: Die Menge steht in der ersten Stunde danach, nichts wird verteilt. Wetter, Börsenpreis und Stundenwerte bleiben beim Neu-Aggregieren und dauerhaft gespeichert. Dazu Korrekturen an Heimladung, Wärmepumpe, Daten-Checker und am Datei-Upload bei gesetzter PIN.

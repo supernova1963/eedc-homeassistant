@@ -58,7 +58,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'connector_monatswert_fehlt': Handgriff(SPRUNG, 'Zum Connector', '411-geraete-connector-ohne-monatswert'),  # Nr 1
     'ha_zaehler_rueckgang': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '48c-zaehlerstaende--rueckgang-in-home-assistant'),  # Nr 2
     'ha_zaehlersprung': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '48b-zaehlerstaende--sprung-in-home-assistant'),  # Nr 3
-    'ha_zaehlerstand_springt': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '48h-zaehlerstaende--zaehlerstand-springt'),  # Sensorwechsel U2 Lauf c (F12); nur Stand-Zähler ⇒ Auskunft (INFO)
+    'ha_zaehlerstand_springt': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '48h-zaehlerstaende--zaehlerstand-springt', knopf_sprung='Werte davor verwerfen'),  # Sensorwechsel U2 Lauf c (F12); nur Stand-Zähler ⇒ Auskunft (INFO); Fix 4.3.3: «Summe beginnt neu» allein ⇒ Sprung in die Werkbank
     'klima_modus_wert_unbekannt': Handgriff(AUSKUNFT, 'Was gilt', '414a-betriebsmodus--unbekannter-wert'),  # Nr 4
     'klima_kuehlanteil_geschaetzt': Handgriff(SPRUNG, 'Sensor zuordnen', '414-klimaanlage--betriebsmodus'),  # Nr 5
     'klima_modus_ok': Handgriff(OK, None, '414-klimaanlage--betriebsmodus'),  # Nr 6

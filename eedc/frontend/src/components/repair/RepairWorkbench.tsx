@@ -161,7 +161,11 @@ export default function RepairWorkbench({ anlageId, anlagenname }: Props) {
   }, [anlageId])
 
   // E3: «Details in der Werkbank» aus dem Daten-Checker — der vorhandene Plan (`plan=<id>`) erscheint in der Vorschau.
-  useWerkbankPlanAusUrl(anlageId, (p) => { setSelectedOp(p.operation); setExecuteResult(null); setPlan(p) })
+  // Fix 4.3.3 (F2): ein Befund öffnet die Werkbank mit vorbelegter Operation — Formular gefüllt, kein Plan.
+  useWerkbankPlanAusUrl(anlageId, (p) => { setSelectedOp(p.operation); setExecuteResult(null); setPlan(p) }, (v) => {
+    handleOpChange(v.operation)
+    setParams((p) => ({ ...p, verwerfenZeit: { kanal: v.kanal, datum: v.datum, stunde: v.stunde } }))
+  })
 
   // #235 detLAN: Bei Parameter-Änderung Execute-Result-Banner verwerfen,
   // sonst bleibt der "Plan erstellen"-Button hinter dem letzten Result
