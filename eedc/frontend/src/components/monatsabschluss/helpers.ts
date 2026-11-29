@@ -41,6 +41,8 @@ export function getQuelleLabel(quelle: string): string {
     mqtt_inbound: 'MQTT Energy',
     portal_import: 'Portal-Import',
     cloud_import: 'Cloud-Import',
+    gespeichert: 'Gespeicherte Werte des Monats',
+    gespeichert_teil: 'Gespeicherte Werte (Teil des Monats)',
     vormonat: 'Vormonat',
     vorjahr: 'Vorjahr',
     berechnung: 'Berechnet',

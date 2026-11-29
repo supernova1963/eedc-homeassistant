@@ -355,6 +355,10 @@ class BlockMonat:
     ladevorgaenge_ungedeckt: int = 0
     #: Ladevorgänge mit gebündelter Wallbox-Stunde (W-A).
     ladevorgaenge_mit_luecke: int = 0
+    #: Teil 2t (Punkt 4): im Monat eines Wechsels der E-Mob-Gruppe nimmt der Monat die Tage (Q1 aus 2s) — der Block ist dort
+    #: nicht die Messung des Autos (Menge, Anteil, Speicher), er trägt nur die Ladevorgänge der Tage, an denen seine Quelle
+    #: gemessen hat (``monats_aus_tagen.emob_je_auto_monate``; ``emob_heimladung_phasen._eingaenge_des_monats`` trennt sie).
+    nur_vorgaenge: bool = False
 
     def addiere(self, kwh: float, pv: Optional[float]) -> None:
         self.kwh += kwh

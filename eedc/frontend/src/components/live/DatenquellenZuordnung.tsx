@@ -65,7 +65,7 @@ import {
   type DatenquellenVerfuegbarkeit,
   type GatewayQuelleConfig,
 } from '../../api/datenquellen'
-import KorrekturFortschritt, { WartendeWechsel } from './KorrekturFortschritt'
+import KorrekturFortschritt from './KorrekturFortschritt'
 import ZaehlerGetauschtDialog, { ZG_TITEL } from './ZaehlerGetauschtDialog'
 import { useQuellenWechsel } from './useQuellenWechsel'
 
@@ -877,7 +877,6 @@ export default function DatenquellenZuordnung({ sprung = null, onSprungFertig, o
       {wechsel.laeufe.map((l) => (
         <KorrekturFortschritt key={l.lauf} anlageId={selectedAnlageId} lauf={l.lauf} label={l.label} />
       ))}
-      <WartendeWechsel liste={wechsel.wartende} />
 
       <BlockShell persistKey="v4-einst-datenquellen" bloecke={[...bloecke, topicBlock]}
         oeffneBeimMount={oeffneBlock ?? (sprungZiel ? `dq-${sprungZiel.gruppe.typ}` : undefined)} oeffnenAnlass={oeffnenAnlass} />

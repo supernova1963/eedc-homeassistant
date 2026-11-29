@@ -14,20 +14,26 @@ import type { SolarPrognoseTag } from '../../api/wetter'
 const heute = (over: Partial<LiveDashboardResponse> = {}): LiveDashboardResponse =>
   ({
     heute_pv_kwh: 20, heute_einspeisung_kwh: 5, heute_netzbezug_kwh: 2,
-    heute_eigenverbrauch_kwh: 8, gestern_pv_kwh: null, gestern_einspeisung_kwh: null,
+    heute_eigenverbrauch_kwh: 8, heute_autarkie_prozent: 80, heute_eigenverbrauch_quote_prozent: 40,
+    gestern_pv_kwh: null, gestern_einspeisung_kwh: null,
     gestern_netzbezug_kwh: null, gestern_eigenverbrauch_kwh: null,
     heute_kwh_pro_komponente: null, warmwasser_temperatur_c: null, gauges: [],
     ...over,
   }) as unknown as LiveDashboardResponse
 
 describe('LiveHeuteKacheln', () => {
-  it('rendert PV-Erzeugung, Einspeisung + abgeleitete Autarkie/EV-Quote', () => {
+  it('rendert PV-Erzeugung, Einspeisung + Autarkie/EV-Quote aus dem Backend', () => {
     render(<LiveHeuteKacheln data={heute()} />)
     expect(screen.getByText('PV-Erzeugung')).toBeInTheDocument()
     expect(screen.getByText('Einspeisung')).toBeInTheDocument()
     expect(screen.getByText('Autarkie')).toBeInTheDocument()
     expect(screen.getByText('20,0')).toBeInTheDocument() // PV heute (de-DE)
-    expect(screen.getByText('80')).toBeInTheDocument()    // Autarkie 8/(8+2)
+    expect(screen.getByText('80')).toBeInTheDocument()    // Autarkie: Feld `heute_autarkie_prozent` (Layer)
+  })
+
+  it('Teil 2u: der Client rechnet Autarkie und Quote nicht selbst', () => {
+    render(<LiveHeuteKacheln data={heute({ heute_autarkie_prozent: null, heute_eigenverbrauch_quote_prozent: null })} />)
+    expect(screen.queryByText('Autarkie')).not.toBeInTheDocument()
   })
 
   it('rendert nichts, wenn keine Tageswerte vorliegen', () => {

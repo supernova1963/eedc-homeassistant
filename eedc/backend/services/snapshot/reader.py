@@ -27,6 +27,7 @@ from backend.services.ha_statistics_service import get_ha_statistics_service
 
 from backend.services.snapshot.keys import (
     KUMULATIVE_COUNTER_FELDER,
+    QUELLE_EINGEFROREN_ENERGY,
     QUELLE_KEINE_ENERGY,
     _mqtt_key_to_sensor_key,
     _sensor_key_to_mqtt_key,
@@ -435,6 +436,25 @@ async def _get_mqtt_snapshot_at(
     return row[0] if row else None
 
 
+_AUSSERHALB = object()
+
+
+async def _stand_regel_null(db: AsyncSession, anlage_id: int, sensor_key: str, zeitpunkt: datetime):
+    """K1 «Keine», Abschnitt 2i (``feld_bis_grenze.null_spannen``): liegt ``zeitpunkt`` nach der Grenze eines Felds auf «Keine»
+    mit «bleiben», steht sein Zähler — der Stand ist der letzte gespeicherte vor der Grenze (Zuwachs 0; ein später
+    geschriebener Stand, etwa aus der Live-Mitschrift, gilt dort nicht). Sonst ``_AUSSERHALB``."""
+    from backend.services.snapshot.feld_bis_grenze import in_spanne, null_spannen
+    from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel
+
+    g = in_spanne(null_spannen((await lade_wechsel(db, anlage_id)).get(sensor_key)), int(zeitpunkt.timestamp()))
+    if g is None:
+        return _AUSSERHALB
+    return (await db.execute(select(SensorSnapshot.wert_kwh).where(and_(
+        SensorSnapshot.anlage_id == anlage_id, SensorSnapshot.sensor_key == sensor_key,
+        SensorSnapshot.zeitpunkt < datetime.fromtimestamp(g))).order_by(SensorSnapshot.zeitpunkt.desc()).limit(1))
+    ).scalar_one_or_none()
+
+
 async def get_snapshot(
     db: AsyncSession,
     anlage_id: int,
@@ -482,6 +502,10 @@ async def get_snapshot(
         )
         if not behalten:
             return None  # „keine"-Zuordnung → kein Wert (auch kein DB-Altbestand)
+        if (quellen_energy.get(sensor_key) or (None, None))[0] == QUELLE_EINGEFROREN_ENERGY:
+            steht = await _stand_regel_null(db, anlage_id, sensor_key, zeitpunkt)
+            if steht is not _AUSSERHALB:
+                return steht
 
     von = zeitpunkt - timedelta(minutes=toleranz_minuten)
     bis = zeitpunkt + timedelta(minutes=toleranz_minuten)
@@ -502,6 +526,8 @@ async def get_snapshot(
     row = result.scalar_one_or_none()
     if row is not None:
         return row
+    if quellen_energy and (quellen_energy.get(sensor_key) or (None, None))[0] == QUELLE_EINGEFROREN_ENERGY:
+        return None     # K1 (Abschnitt 2h): ein Feld auf «Keine» bis zur Grenze — nur Gespeichertes, nie geheilt
 
     # B-0 (Sensorwechsel mit Grund): geheilt wird nur aus der Quelle, die UM `zeitpunkt` galt — eine frühere HA-Entität
     # ohne MQTT-Rückfall, eine frühere MQTT-Quelle ohne HA; unbekannt oder «keine» ⇒ nichts schreiben (Messblatt S0 M-B (2):

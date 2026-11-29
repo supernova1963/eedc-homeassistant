@@ -5,7 +5,7 @@ eedc übernimmt die Langzeitstatistik von Home Assistant so, wie das Energie-Das
 Stunde. Meldet ein Sensor kurz 0 (Wechselrichter nachts „nicht verfügbar“, Neustart) und springt danach in einer Stunde
 auf seinen alten Stand zurück, hält Home Assistant das für einen neuen Zähler und bucht beim Zurückkehren den ganzen
 Zählerstand als Zuwachs dieser Stunde. Dieser Sprung steht dann in Tag, Monat und Jahr und in der Stunde des
-Tagesverlaufs — in eedc wie in Home Assistant. Geprüft werden die letzten 30 Tage.
+Tagesverlaufs — in eedc wie in Home Assistant. Geprüft werden die letzten 90 Tage — dasselbe Fenster wie der Vergleich mit Home Assistant (§4.17), damit eine Spitze an einem Tag aus den gespeicherten Stundenwerten nicht stumm bleibt.
 
 **Was kein Befund ist.** Ein Zähler, der nach dem Zurücksetzen wieder hochzählt (ein neuer Zähler nach einem Tausch):
 dort entsteht kein Sprung. Ein **Tageszähler** (PV-Tagesertrag, Verbrauchszähler „heute“), auch wenn seine erste helle

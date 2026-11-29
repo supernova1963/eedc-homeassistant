@@ -137,9 +137,11 @@ class DatenChecker(
             self.db, anlage_id,
             seit=datetime.now() - timedelta(days=MQTT_AKTIV_TAGE),
         )
-        ergebnisse.extend(
-            self._check_energieprofil_abdeckung(anlage, monatsdaten, mqtt_zaehler)
-        )
+        from datetime import date
+
+        from backend.services.snapshot.feld_bis_grenze import mapping_des_tags   # K1 2i: Zuordnung des heutigen Tags
+        ergebnisse.extend(self._check_energieprofil_abdeckung(
+            anlage, monatsdaten, mqtt_zaehler, await mapping_des_tags(self.db, anlage, date.today(), vor_beginn=False)))
         ergebnisse.extend(await self._check_energieprofil_plausibilitaet(anlage))
         # E7 (Zählerlücken wie HA): Bestandstage ohne Regelmarke + Reparaturweg.
         ergebnisse.extend(await self._check_bestandstage_ohne_regelmarke(anlage))
@@ -163,6 +165,13 @@ class DatenChecker(
         ergebnisse.extend(await self._check_mqtt_zaehlerstand_springt(anlage))
         # Sensorwechsel Weg B: «Daten vor der Änderung löschen» — Auskunft je Feld (gelöscht vor …, HA führt den Sensor seit …).
         ergebnisse.extend(await self._check_daten_vor_aenderung_geloescht(anlage))
+        # Ein Sensor je Feld, K1 «Keine» (2j): Feld ohne Zeile auf «Keine» mit gespeicherten Werten — «Werte löschen».
+        ergebnisse.extend(await self._check_feld_keine_mit_werten(anlage))
+        # Ein Sensor je Feld, L6 (Abschnitt 4a): Felder mit behaltenen Werten — «Quelle gewechselt», doppelt gezählte Menge,
+        # Tage, die eedc deshalb nicht neu bildet, Sensor ohne Langzeitstatistik.
+        ergebnisse.extend(await self._check_behaltene_werte(anlage))
+        # Ein Sensor je Feld, H33 (a): Gerät auf «Keine», nicht stillgelegt, die Anlage zählt weiter — «Sensor zuordnen».
+        ergebnisse.extend(await self._check_keine_geraet_zaehlt_weiter(anlage))
         # Sensorwechsel U3 a (G2): gespeicherter Monatswert eines vom Wechsel berührten Monats, der nicht mehr zur Quelle passt
         # — «Monat öffnen».
         ergebnisse.extend(await self._check_monatswert_ueberholt(anlage))
@@ -174,9 +183,13 @@ class DatenChecker(
         ergebnisse.extend(await self._check_datenquelle_status(anlage))
         ergebnisse.extend(await self._check_zeitzone_ha(anlage))
         ergebnisse.extend(await self._check_datenquelle_drift(anlage))
+        # Ein Sensor je Feld, C1: gespeicherte Stundenwerte je Feld gegen Home Assistant (die Werte aus dem Kanal).
+        ergebnisse.extend(await self._check_stundenwerte_gegen_ha(anlage))
         ergebnisse.extend(await self._check_connector_monatswert(anlage))
         ergebnisse.extend(await self._check_batterie_vorzeichen_historie(anlage))
         ergebnisse.extend(await self._check_soc_nur_ein_speicher(anlage))
+        # Teil 2u (Regel 3): der Speicher lädt aus dem Netz, ein Netzlade-Zähler ist nicht zugeordnet.
+        ergebnisse.extend(await self._check_speicher_netzladung_ohne_zaehler(anlage))
         ergebnisse.extend(await self._check_klima_modus_sensor(anlage))
         # P-433-0 (Konzept #433 E12 b): der zugeordnete Modus-Sensor liefert einen Wert außerhalb der Werte-Tabelle.
         ergebnisse.extend(await self._check_klima_modus_wert(anlage))

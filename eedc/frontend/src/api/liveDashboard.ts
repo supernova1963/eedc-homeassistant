@@ -159,6 +159,11 @@ export interface LiveDashboardResponse {
   heute_einspeisung_kwh: number | null
   heute_netzbezug_kwh: number | null
   heute_eigenverbrauch_kwh: number | null
+  /** Teil 2u: Autarkie und Eigenverbrauchsquote des Tages aus dem Backend (Layer) — der Client rechnet sie nicht. */
+  heute_autarkie_prozent?: number | null
+  heute_eigenverbrauch_quote_prozent?: number | null
+  /** Teil 2u: Netz-Anteil der Speicher-Entladung (mit Netzlade-Zähler) — kein Eigenverbrauch. */
+  heute_netzstrom_ueber_speicher_kwh?: number | null
 
   gestern_pv_kwh: number | null
   gestern_einspeisung_kwh: number | null

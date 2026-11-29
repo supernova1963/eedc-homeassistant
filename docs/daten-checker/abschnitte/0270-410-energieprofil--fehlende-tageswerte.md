@@ -9,7 +9,7 @@
 
 **Kein Knopf ohne Deckung.** Braucht der Tages-Lauf für diese Anlage etwas, das nicht da ist — eine Leistungs-Zuordnung (W) bzw. MQTT-Energie —, dann erscheint der Befund weiterhin, aber **ohne** Reparatur-Knopf; er springt stattdessen mit «Sensor zuordnen» auf das Feld, das zuerst zuzuordnen ist, und Einzeltag-Zeilen entfallen.
 
-**Tage aus dem HA-Spiegel** bzw. den eigenen Zählerständen vergleicht die Prüfung mit den Mengen, die die Tagesansicht im Cockpit dort zeigt (PV, Netz und Speicher aus dem Spiegel) — eine leere gespeicherte Tageszeile ist an einem solchen Tag kein Befund; Wärmepumpe, Wallbox und Sonstiges ohne Kanal prüft sie wie bisher.
+**Tage aus den gespeicherten Stundenwerten aus Home Assistant** bzw. den eigenen Zählerständen vergleicht die Prüfung mit den Mengen, die die Tagesansicht im Cockpit dort zeigt (PV, Netz und Speicher aus den gespeicherten Stundenwerten) — eine leere gespeicherte Tageszeile ist an einem solchen Tag kein Befund; Wärmepumpe, Wallbox und Sonstiges ohne Kanal prüft sie wie bisher.
 
 **Reichweite:** Die Tagesreparatur heilt Tages- und Stundenwerte, **nicht** die Monatswerte. Für abgeschlossene Monate danach *Einstellungen → Integration → Statistik-Import*.
 

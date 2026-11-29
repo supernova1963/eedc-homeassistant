@@ -8,7 +8,7 @@ Die Meldung nennt den Zeitraum, die Details die betroffenen Komponenten.
 
 ## Lösungsweg
 1. Am Befund **«Tage neu aufbauen»** klicken, die Vorschau lesen und **«Anwenden»** — eedc holt die Tage aus der Statistik
-   von Home Assistant nach, höchstens 31 Tage je Lauf; ältere Tage bleiben für einen zweiten Lauf stehen. Einzelne Tage baut
+   von Home Assistant nach. Die Details nennen die Tage, die der Knopf neu aufbaut (höchstens 31 je Lauf, die jüngsten) — genau diese, keinen Tag dazwischen; Tage, die eedc wegen behaltener Werte nach einem Sensorwechsel nicht neu bildet, nimmt er nicht. Weitere Tage bleiben für einen zweiten Lauf stehen. Einzelne Tage baut
    die Zeile «… Tage ohne Tageswerte, Home Assistant hat Werte» mit einem Glied je Tag neu auf.
 2. Steht am Befund stattdessen **«Sensor zuordnen»**, kann eedc die Tage noch nicht nachholen: Der Tages-Lauf braucht
    zusätzlich eine Leistungs-Zuordnung (W). Der Knopf öffnet die
@@ -26,4 +26,5 @@ an die Adresse aus unserer Antwort schicken.
 
 ## Was ohne Handlung gilt
 Die Tage bleiben in eedc leer: Tagesansicht im Cockpit, Stundenwerte und Energieprofil zeigen für sie nichts, obwohl Home
-Assistant Werte hat. Die Monatswerte sind davon nicht berührt.
+Assistant Werte hat. Reichen die Tageswerte eines Monats ohne Abschluss bis zum Monatsersten zurück, fehlen diese Tage auch in
+der Monatsansicht im Cockpit (die Summe der Tage); ein gespeicherter Monatsabschluss ist davon nicht berührt.

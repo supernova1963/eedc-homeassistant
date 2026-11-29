@@ -22,7 +22,12 @@ den Datenquellen den Dialog «Zähler getauscht (gleiche Quelle)» mit vorbelegt
 (`daten_vor_aenderung_geloescht`, Auskunft 20: «Daten vor der Änderung löschen» je Feld); **seit Weg B, Sitzung B2 189**
 (`zuordnung_grund_fehlt` entfernt mit «Grund nachtragen» an einem verzeichneten Wechsel, Sprung 120); **seit Weg B, Sitzung B3a 187**
 (`zaehler_versatz` entfernt mit der Korrektur am versetzten Abschnitt, Sprung 119; `zaehler_zeit_verworfen` entfernt mit der
-verworfenen Zeit, Auskunft 19).
+verworfenen Zeit, Auskunft 19). **Seit «Ein Sensor je Feld», Abschnitt 2j 188** (`feld_keine_mit_werten`, Sprung 120 «Werte löschen»:
+öffnet die Werkbank «Werte eines Felds vor einem Zeitpunkt verwerfen» mit dem Feld eines Bestandsfelds auf «Keine»). **Seit «Ein Sensor
+je Feld», Abschnitt 4a 194** (`quelle_gewechselt` und `tage_mit_behaltenen_werten`, Auskunft 21; `quelle_gewechselt_doppelt` «Zur
+Werkbank», `feld_wartet_auf_statistik` und `keine_geraet_zaehlt_weiter` «Sensor zuordnen», Sprung 124). **Seit Abschnitt 4b 197**
+(`stundenwerte_weichen_von_ha_ab` «Aus Home Assistant neu übernehmen» und `tageswert_ohne_betrieb` «Tage neu aufbauen», Aktion 21;
+`stundenwerte_ha_fuehrt_teil_nicht`, Auskunft 22).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -58,7 +63,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'connector_monatswert_fehlt': Handgriff(SPRUNG, 'Zum Connector', '411-geraete-connector-ohne-monatswert'),  # Nr 1
     'ha_zaehler_rueckgang': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '48c-zaehlerstaende--rueckgang-in-home-assistant'),  # Nr 2
     'ha_zaehlersprung': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '48b-zaehlerstaende--sprung-in-home-assistant'),  # Nr 3
-    'ha_zaehlerstand_springt': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '48h-zaehlerstaende--zaehlerstand-springt', knopf_sprung='Werte davor verwerfen'),  # Sensorwechsel U2 Lauf c (F12); nur Stand-Zähler ⇒ Auskunft (INFO); Fix 4.3.3: «Summe beginnt neu» allein ⇒ Sprung in die Werkbank
+    'ha_zaehlerstand_springt': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '48h-zaehlerstaende--zaehlerstand-springt'),  # Sensorwechsel U2 Lauf c (F12); nur Stand-Zähler ⇒ Auskunft (INFO); Fix 4.3.3: «Summe beginnt neu» allein ⇒ Sprung in die Werkbank; seit E1 (Ein Sensor je Feld) Auskunft, der Sprung-Knopf entfällt
     'klima_modus_wert_unbekannt': Handgriff(AUSKUNFT, 'Was gilt', '414a-betriebsmodus--unbekannter-wert'),  # Nr 4
     'klima_kuehlanteil_geschaetzt': Handgriff(SPRUNG, 'Sensor zuordnen', '414-klimaanlage--betriebsmodus'),  # Nr 5
     'klima_modus_ok': Handgriff(OK, None, '414-klimaanlage--betriebsmodus'),  # Nr 6
@@ -80,15 +85,26 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'drift_ok': Handgriff(OK, None, '417-datenquellen-drift'),  # Nr 22
     'drift_tag': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '417-datenquellen-drift'),  # Nr 24
     'drift_komponente': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '417-datenquellen-drift'),  # Nr 25
+    # Ein Sensor je Feld, Abschnitt 4b (C1): gespeicherte Stundenwerte gegen Home Assistant; Tageswert ohne Zuordnung.
+    'stundenwerte_weichen_von_ha_ab': Handgriff(AKTION, 'Aus Home Assistant neu übernehmen', '417-datenquellen-drift'),
+    'stundenwerte_ha_fuehrt_teil_nicht': Handgriff(AUSKUNFT, 'Was gilt', '417-datenquellen-drift'),
+    'tageswert_ohne_betrieb': Handgriff(AKTION, 'Tage neu aufbauen', '417-datenquellen-drift'),
     'zaehler_ruecksprung': Handgriff(SPRUNG, 'Sensor wechseln', '48a-zaehlerstaende--ruecksprung'),  # Nr 26
     'monatswert_ueberholt': Handgriff(SPRUNG, 'Monat öffnen', '48j-zaehlerstaende--gespeicherter-monatswert-passt-nicht-mehr'),  # Sensorwechsel U3 a (G2)
     'mqtt_zaehlerstand_springt': Handgriff(SPRUNG, 'Zähler getauscht', '48k-zaehlerstaende--zaehlerstand-springt-mqtt'),  # Sensorwechsel U3 b (G4)
     'daten_vor_aenderung_geloescht': Handgriff(AUSKUNFT, 'Was gilt', '48l-zaehlerstaende--daten-vor-der-aenderung-geloescht'),  # Weg B (Nr. 179)
+    'feld_keine_mit_werten': Handgriff(SPRUNG, 'Werte löschen', '48m-zaehlerstaende--feld-auf-keine-mit-gespeicherten-werten'),  # Ein Sensor je Feld, K1 «Keine» (Abschnitt 2j): Bestand ohne Zeile
+    'keine_geraet_zaehlt_weiter': Handgriff(SPRUNG, 'Sensor zuordnen', '48m-zaehlerstaende--feld-auf-keine-mit-gespeicherten-werten'),  # H33 (a): Gerät auf «Keine», nicht stillgelegt, die Anlage zählt weiter
+    'quelle_gewechselt': Handgriff(AUSKUNFT, 'Was gilt', '48n-zaehlerstaende--behaltene-werte'),  # Ein Sensor je Feld, L6 (Abschnitt 4a)
+    'quelle_gewechselt_doppelt': Handgriff(SPRUNG, 'Zur Werkbank', '48n-zaehlerstaende--behaltene-werte'),  # L6 Warn-Form: dieselbe Menge in zwei Feldern
+    'tage_mit_behaltenen_werten': Handgriff(AUSKUNFT, 'Was gilt', '48n-zaehlerstaende--behaltene-werte'),  # L6: Tage, die eedc wegen behaltener Werte nicht neu bildet
+    'feld_wartet_auf_statistik': Handgriff(SPRUNG, 'Sensor zuordnen', '48n-zaehlerstaende--behaltene-werte'),  # L6: Sensor ohne Langzeitstatistik hält den Lauf auf
     'batterie_vorzeichen_ok': Handgriff(OK, None, '421-batterie-vorzeichen-historie'),  # Nr 27
     'batterie_vorzeichen_tage': Handgriff(AKTION, 'Tage neu aufbauen', '421-batterie-vorzeichen-historie'),  # Nr 28
     'batterie_vorzeichen_tag': Handgriff(AKTION, 'Tag neu aufbauen', '421-batterie-vorzeichen-historie'),  # Nr 29
     'soc_ok': Handgriff(OK, None, '422-ladestand-mehrere-speicher'),  # Nr 31
     'soc_nur_ein_speicher_tage': Handgriff(AKTION, 'Tage neu aufbauen', '422-ladestand-mehrere-speicher'),  # Nr 32
+    'speicher_netzladung_ohne_zaehler': Handgriff(SPRUNG, 'Sensor zuordnen', '422a-speicher--netzladung-ohne-zaehler'),  # Teil 2u (Regel 3): Netzlade-Zähler am Speicher zuordnen
     'tageswerte_ok': Handgriff(OK, None, '410-energieprofil--fehlende-tageswerte'),  # Nr 33
     'tageswerte_fehlen_tage': Handgriff(AKTION, 'Tage neu aufbauen', '410-energieprofil--fehlende-tageswerte', knopf_sprung='Sensor zuordnen'),  # Nr 35
     'tageswerte_fehlen_tag': Handgriff(AKTION, 'Tag neu aufbauen', '410-energieprofil--fehlende-tageswerte'),  # Nr 36

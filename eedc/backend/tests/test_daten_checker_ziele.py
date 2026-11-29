@@ -253,10 +253,9 @@ def test_ziel_und_aktion_zugleich_gezaehlt():
     beide = [s for s in stellen() if "ziel" in s.kw and "action" in s.kw]
     # E5 (E4 ⚑1, Master-Entscheid): zwei Aktion-Codes springen im Zweig ohne Reparaturweg auf das fehlende Feld — an der
     # Stelle stehen beide Schlüsselwörter, aber zur Laufzeit nie beide: `action=… if B else None`, `ziel=… if not B else None`.
-    # Fix 4.3.3 (F2): «Zählerstand springt» — Aktion bei einem Mengen-Fund, sonst bei «Summe beginnt neu» der Sprung in die
-    # Werkbank (Werte davor verwerfen, vorbelegt); dieselbe Form.
-    assert Counter(s.code for s in beide) == Counter({"tageswerte_fehlen_tage": 1, "tage_vor_umbau_ohne_regelmarke": 1,
-                                                     "ha_zaehlerstand_springt": 1})
+    # Fix 4.3.3 (F2) trug «Zählerstand springt» bei «Summe beginnt neu» den Sprung in die Werkbank; seit «Ein Sensor je Feld»
+    # (E1 a, Abschnitt 1) liegt der Lösungsweg dort in Home Assistant — die Stelle trägt nur noch die Aktion (Mengen-Fund).
+    assert Counter(s.code for s in beide) == Counter({"tageswerte_fehlen_tage": 1, "tage_vor_umbau_ohne_regelmarke": 1})
     for s in beide:
         a, z = s.kw["action"], s.kw["ziel"]
         assert isinstance(a, ast.IfExp) and isinstance(z, ast.IfExp), s.code

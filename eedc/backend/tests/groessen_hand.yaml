@@ -208,6 +208,12 @@ monatsgroesse:
   "SpeicherFakten.netzladung_kwh":
     abschnitt: "BERECHNUNGEN.md#ladung-entladung-und-netzladung-des-monats"
     test: "backend/tests/test_monats_fakten_schicht.py"
+  "SpeicherFakten.netzstrom_aus_tagen_kwh":
+    abschnitt: "BERECHNUNGEN.md#ladung-entladung-und-netzladung-des-monats"
+    test: "backend/tests/test_teil2u_netzstrom_ueber_speicher.py"
+  "SpeicherFakten.wirkungsgrad_prozent":
+    abschnitt: "BERECHNUNGEN.md#der-nutzen-in-euro--spread-nicht-voll-strompreis"
+    test: "backend/tests/test_teil2u_netzstrom_ueber_speicher.py"
   "SpeicherFakten.netzladung_preis_summe_cent_kwh":
     abschnitt: "BERECHNUNGEN.md#der-nutzen-in-euro--spread-nicht-voll-strompreis"
   "TarifFakten.einspeiseverguetung_cent":

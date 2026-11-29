@@ -9,7 +9,8 @@ in **beiden Schichten, feldgenau, ohne eine Zeile zu löschen** (außer den Kana
 * **Bestand** (hier): für die Tage, deren Tagesfenster ganz vor ``t`` liegt, in ``TagesEnergieProfil`` (Stunden) und
   ``TagesZusammenfassung`` (Tag) **nur die Schlüssel dieses Feldes** leeren, über die Provenance-Schreiber mit Quelle
   ``verworfen:werkbank``: den ``komponenten_kwh``-Eintrag (Beitragsschicht ``komponenten_beitraege``: genau die Ziel-Schlüssel,
-  in die dieses Feld schreibt), bei ``basis:einspeisung``/``basis:netzbezug`` dazu die Achsenspalte der Stunde und den
+  in die **allein** dieses Feld schreibt — einen Schlüssel, den ein anderes Feld derselben Investition speist, lässt sie stehen,
+  Abschnitt 2p, P1), bei ``basis:einspeisung``/``basis:netzbezug`` dazu die Achsenspalte der Stunde und den
   ``spannen``-Eintrag der Achse; bei ``basis:pv_gesamt`` statt der geteilten Spalte ``pv_kw`` die aus dem Anlagenwert
   zerlegten Geräte-Einträge (#406-Marke ``kwp_anteil``; ⛔ H-5 im Bericht E-S3-5).
   **Monate mit Abschluss bleiben unberührt** — eedc erkennt den Abschluss an der ``Monatsdaten``-Zeile des Monats
@@ -28,7 +29,7 @@ in **beiden Schichten, feldgenau, ohne eine Zeile zu löschen** (außer den Kana
 verwerfen». **Kein Rückweg in eedc:** die Vorschau nennt die Sicherung der eedc-Datenbank. Aktivität in derselben Sitzung
 (N-532). Seit dem Rückbau des Korrektur-Kerns (Sensorwechsel Weg B, Sitzung B3a) wieder der Weg von v4.3.1; die Bestands-Bausteine
 (``bestand_ziele``, ``leere_bestand``, ``abschluss_monate``, ``_tz_zeilen``) teilt sie mit «Daten vor der Änderung löschen»
-(``services/feld_loeschen.py``) und dem Ansetzen eines Wechsels «bleiben» (``zuordnung_wechsel/korrektur.tage_neu_bilden_liste``).
+(``services/feld_loeschen.py``).
 
 Schwesterdateien: ``services/kanal/verwerfen.py``, ``services/repair_orchestrator.py`` (``_plan_/_execute_verwerfen_…``),
 Tests ``test_werkbank_verwerfen_vor_quellbeginn.py``, ``test_werkbank_verwerfen_kommt_nicht_zurueck.py``.
@@ -76,10 +77,18 @@ class BestandZiele:
     tz_keys: frozenset[str] = frozenset()
     #: ``basis:pv_gesamt``: dazu die aus dem Anlagenwert zerlegten Sub-Keys (#406-Marke).
     pv_aggregat: bool = False
-    #: Andere Felder, die in dieselben ``komponenten_kwh``-Schlüssel schreiben (der Eintrag wird als Ganzes geleert).
+    #: Andere Felder, die in dieselben ``komponenten_kwh``-Schlüssel schreiben. Ohne ``nur_eigene`` wird der Eintrag als Ganzes
+    #: geleert; mit ``nur_eigene`` sind es die Felder, deretwegen die Schlüssel in ``geteilt`` stehen bleiben.
     mitbetroffen: tuple[str, ...] = ()
     #: Investition (für die Zählung des Leistungspfads, der stehen bleibt — H-3).
     inv_id: Optional[int] = None
+    #: «Ein Sensor je Feld», Abschnitt 2p (P1, Regel «die Entscheidung trifft nur dieses Feld»): ``komponenten_kwh``-Schlüssel,
+    #: die auch ein anderes Feld derselben Investition speist — sie bleiben stehen und werden nicht geleert (nur mit
+    #: ``nur_eigene``; ``tz_keys`` trägt sie dann nicht).
+    geteilt: frozenset[str] = frozenset()
+    #: Teil 2t (Q4): ein Stand-Feld (``KUMULATIVE_COUNTER_FELDER``) trägt seinen Tageswert in ``komponenten_starts[feld][inv]``
+    #: der Tageszeile — ``(feld, inv_id, letzter Kalendertag mit Stunden vor t oder None)``; er gehört allein diesem Feld.
+    starts: Optional[tuple[str, str, Optional[date]]] = None
 
 
 def _basis_ziele(feld: str) -> BestandZiele:
@@ -97,23 +106,43 @@ def _basis_ziele(feld: str) -> BestandZiele:
     return BestandZiele(spalte=_SPALTE_JE_ACHSE.get(achse or ""), spannen_achse=achse, tz_keys=frozenset({feld}))
 
 
-def _inv_ziele(inv: Investition, mapping_inv: dict, feld: str, kanal_keys: set[str]) -> BestandZiele:
+def _inv_ziele(inv: Investition, mapping_inv: dict, feld: str, kanal_keys: set[str], *,
+               nur_eigene: bool = False) -> BestandZiele:
     """Ziel-Schlüssel über ``investition_beitraege`` — mit der Verfügbarkeit, die die Anlage heute hat (Feld mit Kanal
-    oder HA-Sensor), damit Stufen- und Ersatzregeln (Wärmepumpe K3, E-Auto, Sonstiges) wie im Lauf entscheiden."""
+    oder HA-Sensor), damit Stufen- und Ersatzregeln (Wärmepumpe K3, E-Auto, Sonstiges) wie im Lauf entscheiden.
+
+    ``nur_eigene`` (Abschnitt 2p, P1 — **die Entscheidung trifft nur dieses Feld**): ein Schlüssel, den ein anderes Feld
+    derselben Investition speist, gehört nicht diesem Feld allein — er bleibt stehen (``geteilt``). «Speist» heißt: das andere
+    Feld schreibt nach der Regel des Typs in ihn, mit dem Feld (geteilter Eintrag, etwa Speicher ``batterie_<id>`` aus Ladung
+    und Entladung) oder ohne es (das Feld steht auf «Keine» und ein anderes trägt den Schlüssel heute, etwa ``eauto_<id>`` aus
+    ``ladung_kwh`` neben «Heim: Netz»)."""
     from backend.services.snapshot.komponenten_beitraege import _is_sensor_mapping, investition_beitraege
 
     felder = (mapping_inv or {}).get("felder", {}) or {}
 
-    def verfuegbar(f: str) -> bool:
-        return f == feld or f"inv:{inv.id}:{f}" in kanal_keys or _is_sensor_mapping(felder.get(f))
+    def hat_quelle(f: str) -> bool:
+        return f"inv:{inv.id}:{f}" in kanal_keys or _is_sensor_mapping(felder.get(f))
 
-    beitraege = investition_beitraege(inv, mapping_inv or {}, ist_verfuegbar=verfuegbar)
+    from backend.services.snapshot.keys import KUMULATIVE_COUNTER_FELDER
+
+    starts = (feld, str(inv.id), None) if feld in KUMULATIVE_COUNTER_FELDER.get(inv.typ, ()) else None
+    beitraege = investition_beitraege(inv, mapping_inv or {}, ist_verfuegbar=lambda f: f == feld or hat_quelle(f))
     ziele = frozenset(b.target_key for b in beitraege if b.feld == feld)
-    mit = tuple(sorted({f"inv:{inv.id}:{b.feld}" for b in beitraege if b.feld != feld and b.target_key in ziele}))
-    return BestandZiele(tz_keys=ziele, mitbetroffen=mit, inv_id=inv.id)
+    andere = [b for b in beitraege if b.feld != feld]
+    if nur_eigene:
+        andere += investition_beitraege(inv, mapping_inv or {}, ist_verfuegbar=lambda f: f != feld and hat_quelle(f))
+    mit = tuple(sorted({f"inv:{inv.id}:{b.feld}" for b in andere if b.target_key in ziele}))
+    if not nur_eigene:
+        return BestandZiele(tz_keys=ziele, mitbetroffen=mit, inv_id=inv.id, starts=starts)
+    geteilt = frozenset(b.target_key for b in andere if b.target_key in ziele)
+    return BestandZiele(tz_keys=ziele - geteilt, mitbetroffen=mit, inv_id=inv.id, geteilt=geteilt, starts=starts)
 
 
-async def bestand_ziele(db: AsyncSession, anlage: Anlage, key: str) -> BestandZiele:
+async def bestand_ziele(db: AsyncSession, anlage: Anlage, key: str, *, nur_eigene: bool = False,
+                        t: Optional[int] = None) -> BestandZiele:
+    """Die Bestand-Schlüssel des Felds ``key``. ``nur_eigene`` (Abschnitt 2p, P1): nur, was allein dieses Feld trägt — die
+    Lese- und Löschwege der Entscheidung über EIN Feld (Werkbank, «Werte löschen», «Daten vor der Änderung löschen»); ohne
+    die bisherige Zuordnung (Zähler getauscht, ``zaehler_getauscht.tag_fest``)."""
     teile = key.split(":")
     if teile[0] == "basis":
         return _basis_ziele(teile[1])
@@ -123,7 +152,11 @@ async def bestand_ziele(db: AsyncSession, anlage: Anlage, key: str) -> BestandZi
         return BestandZiele()
     kanal_keys = set((await db.execute(select(Kanal.key).where(Kanal.anlage_id == anlage.id))).scalars().all())
     mapping_inv = ((anlage.sensor_mapping or {}).get("investitionen") or {}).get(str(inv.id)) or {}
-    return _inv_ziele(inv, mapping_inv, teile[2], kanal_keys)
+    z = _inv_ziele(inv, mapping_inv, teile[2], kanal_keys, nur_eigene=nur_eigene)
+    if z.starts and t is not None:     # Teil 2t (Q4): der Tageswert ist der Kalendertag — betroffen bis zum Tag der Stunde vor t
+        from dataclasses import replace
+        z = replace(z, starts=(*z.starts[:2], datetime.fromtimestamp(t - 3600).date()))
+    return z
 
 
 def feld_label(key: str, invs: dict[int, Investition]) -> str:
@@ -175,6 +208,10 @@ def _tz_bedingung(ziele: BestandZiele):
     teile = [_hat(TagesZusammenfassung.komponenten_kwh, k) for k in sorted(ziele.tz_keys)]
     if ziele.pv_aggregat:
         teile.append(TagesZusammenfassung.source_provenance.like(f"%{_PV_AGGREGAT_MARKE}%"))
+    if ziele.starts:
+        feld, inv, bis = ziele.starts
+        b = func.json_type(TagesZusammenfassung.komponenten_starts, f'$."{feld}"."{inv}"').is_not(None)
+        teile.append(and_(b, TagesZusammenfassung.datum <= bis) if bis is not None else b)
     return or_(*teile) if teile else None
 
 
@@ -193,6 +230,18 @@ def tz_keys_der_zeile(row: TagesZusammenfassung, ziele: BestandZiele) -> list[st
     return keys
 
 
+def starts_der_zeile(row: TagesZusammenfassung, ziele: BestandZiele) -> bool:
+    """Teil 2t (Q4): trägt die Tageszeile den Tageswert des Stand-Felds (``komponenten_starts[feld][inv]``)?"""
+    if not ziele.starts or (ziele.starts[2] is not None and row.datum > ziele.starts[2]):
+        return False
+    return ziele.starts[1] in ((row.komponenten_starts or {}).get(ziele.starts[0]) or {})
+
+
+def traegt_feld(row: TagesZusammenfassung, ziele: BestandZiele) -> bool:
+    """Trägt die Tageszeile einen Wert, der allein diesem Feld gehört (Mengen-Schlüssel oder Stand-Feld)?"""
+    return bool(tz_keys_der_zeile(row, ziele)) or starts_der_zeile(row, ziele)
+
+
 @dataclass
 class BestandZaehlung:
     """Was der Bestand vor ``t`` von diesem Feld trägt (Monate mit Abschluss getrennt gezählt)."""
@@ -203,6 +252,10 @@ class BestandZaehlung:
     abschluss_tage: set[date] = field(default_factory=set)
     #: Stunden, in denen der Leistungspfad (``komponenten``) einen Eintrag des Geräts trägt — bleibt stehen (H-3).
     leistungspfad_stunden: int = 0
+    #: Abschnitt 2p (P1): Tage (alle Monate) mit einem geteilten Schlüssel (``BestandZiele.geteilt``) — er bleibt stehen —
+    #: und die Namen der Felder, die ihn auch tragen.
+    geteilt_tage: set[date] = field(default_factory=set)
+    geteilt_namen: tuple[str, ...] = ()
 
 
 async def _tep_daten(db: AsyncSession, anlage_id: int, bis_tag: date, ziele: BestandZiele) -> list[date]:
@@ -247,7 +300,7 @@ async def zaehle_bestand(db: AsyncSession, anlage_id: int, ziele: BestandZiele, 
         z.tage.add(d)
         z.stundenzeilen += 1
     for row in await _tz_zeilen(db, anlage_id, bis_tag, ziele):
-        if not tz_keys_der_zeile(row, ziele):
+        if not traegt_feld(row, ziele):
             continue
         if _im_abschluss(row.datum, abschluss):
             z.abschluss_tage.add(row.datum)
@@ -255,6 +308,10 @@ async def zaehle_bestand(db: AsyncSession, anlage_id: int, ziele: BestandZiele, 
         z.tage.add(row.datum)
         z.tageszeilen += 1
     z.leistungspfad_stunden = await _leistungspfad_stunden(db, anlage_id, bis_tag, ziele.inv_id)
+    if ziele.geteilt:
+        z.geteilt_tage = {row.datum for row in await _tz_zeilen(db, anlage_id, bis_tag, BestandZiele(tz_keys=ziele.geteilt))}
+        invs = await _investitionen(db, anlage_id)
+        z.geteilt_namen = tuple(feld_label(k, invs) for k in ziele.mitbetroffen)
     return z
 
 
@@ -283,7 +340,23 @@ async def _leere_tz_zeile(db: AsyncSession, row: TagesZusammenfassung, ziele: Be
         await remove_json_subkey_with_provenance(db, row, "komponenten_kwh", key, source=QUELLE, writer=WRITER,
                                                  decision_reason=_GRUND)
         n += 1
+    if starts_der_zeile(row, ziele):
+        n += await _leere_starts(db, row, *ziele.starts[:2])
     return n
+
+
+async def _leere_starts(db: AsyncSession, row: TagesZusammenfassung, feld: str, inv: str) -> int:
+    """Teil 2t (Q4): den Tageswert des Stand-Felds aus ``komponenten_starts[feld]`` nehmen (die anderen Geräte bleiben)."""
+    from backend.services.provenance import remove_json_subkey_with_provenance, write_json_subkey_with_provenance
+
+    rest = {k: v for k, v in ((row.komponenten_starts or {}).get(feld) or {}).items() if k != inv}
+    if rest:
+        await write_json_subkey_with_provenance(db, row, "komponenten_starts", feld, rest, QUELLE, WRITER,
+                                                force_override=True)
+    else:
+        await remove_json_subkey_with_provenance(db, row, "komponenten_starts", feld, source=QUELLE, writer=WRITER,
+                                                 decision_reason=_GRUND)
+    return 1
 
 
 async def leere_bestand(db: AsyncSession, anlage_id: int, ziele: BestandZiele, bis_tag: date,
@@ -326,6 +399,9 @@ class Lage:
     #: V-H4-4 (16.10.2026): Tage vor ``t``, die die Bilanz-Gruppe NUR aus dem Kanal tragen (Kanal-Tag ohne Tages- und
     #: Stundenzeile im Bestand) — unabhängig vom Monatsabschluss; leer, wenn das Feld nicht zur Bilanz-Gruppe gehört.
     nur_kanal: tuple[date, ...] = ()
+    #: «Ein Sensor je Feld» (L8): das Feld trägt behaltene Werte vor T1 — die Operation ist «Behaltene Werte löschen», fest an
+    #: T1, und wirkt wie «Daten vor der Änderung löschen» im Dialog (Platzhalter, danach zieht ältere Statistik ein).
+    behaltene: bool = False
 
     @property
     def bis_tag(self) -> date:
@@ -355,24 +431,27 @@ class Lage:
 
 async def lage(db: AsyncSession, anlage_id: int, params: dict[str, Any]) -> Lage:
     """Eingaben prüfen und beide Schichten zählen (kein Schreiben)."""
+    from backend.services.zuordnung_wechsel.einzug import t1_der_zeile
+
     key = params.get("kanal")
     if not key or not isinstance(key, str):
         raise ValueError("Verwerfen braucht params.kanal (das zugeordnete Feld, z. B. basis:einspeisung)")
-    if not params.get("zeitpunkt"):
+    t1 = await t1_der_zeile(db, anlage_id, key)
+    if t1 is None and not params.get("zeitpunkt"):
         raise ValueError("Verwerfen braucht params.zeitpunkt (JJJJ-MM-TTTHH:MM, volle Stunde)")
-    t = kv.zeitpunkt_aus_text(str(params["zeitpunkt"]))
+    t = t1 if t1 is not None else kv.zeitpunkt_aus_text(str(params["zeitpunkt"]))
     anlage = (await db.execute(select(Anlage).where(Anlage.id == anlage_id))).scalar_one_or_none()
     if anlage is None:
         raise LookupError(f"Anlage {anlage_id} nicht gefunden")
     kanal, quellen = await kv.lade_kanal(db, anlage_id, key)
     kv.pruefe_zeitpunkt(key, quellen, t)
     kanal_v = await kv.vorschau(db, kanal, quellen, t)
-    ziele = await bestand_ziele(db, anlage, key)
+    ziele = await bestand_ziele(db, anlage, key, nur_eigene=True, t=t)      # Abschnitt 2p (P1)
     abschluss = await abschluss_monate(db, anlage_id)
     bestand = await zaehle_bestand(db, anlage_id, ziele, kanal_v.letzter_ganzer_bestandstag, abschluss)
     nur_kanal = await _nur_kanal_tage(db, anlage_id, key, kanal_v)
     return Lage(anlage, key, feld_label(key, await _investitionen(db, anlage_id)), t, kanal_v, ziele, bestand, abschluss,
-                nur_kanal)
+                nur_kanal, behaltene=t1 is not None)
 
 
 async def _nur_kanal_tage(db: AsyncSession, anlage_id: int, key: str, kanal_v: kv.KanalVorschau) -> tuple[date, ...]:
@@ -401,6 +480,11 @@ def _zeit(ts: Optional[int]) -> str:
 def _quelle_satz(q: kv.QuelleInfo, t: int) -> str:
     art = "alter Sensor" if q.familie == "spiegel" else "alte Mitschrift" if q.familie == "mitschrift" else "alte Quelle"
     name = f" {q.statistic_id}" if q.statistic_id else ""
+    if q.familie == "eingefroren":     # «Ein Sensor je Feld»: behaltene Werte, die Kennung trägt den Vorsatz «eingefroren:»
+        frueher = (q.statistic_id or "").removeprefix("eingefroren:")
+        if frueher.startswith("sensor_snapshots:"):     # Abschnitt 2k (N6): eedcs Mitschrift in Anwender-Sprache, keine Kennung
+            frueher = "eedcs eigene Mitschrift der Zählerstände"
+        art, name = "behaltene Werte", f" (früher {frueher})" if frueher else ""
     ende = min(q.bis, t) if q.bis is not None else t
     marke = f" (schon verworfen am {_zeit(q.verworfen_ts)})" if q.verworfen_ts is not None else ""
     return (f"{art}{name} von {_zeit(q.gueltig_ab)} bis {_zeit(ende)}: {fmt_zahl(q.zeilen)} Stunden im Kanal"
@@ -420,7 +504,7 @@ def _monate_text(monate: list[tuple[int, int]]) -> str:
 
 
 def _saetze_kanal(la: Lage) -> list[str]:
-    s = [f"Verworfen werden die Werte von «{la.label}» ({la.key}) vor {_zeit(la.t)} — Beginn der jüngsten Quelle "
+    s = [f"Verworfen werden die Werte von «{la.label}» vor {_zeit(la.t)} — Beginn der jüngsten Quelle "
          f"{la.kanal.juengste.statistic_id or ''} am {_zeit(la.kanal.juengste.gueltig_ab)}."]
     s += [_quelle_satz(q, la.t) for q in la.kanal.aeltere]
     if la.kanal.zeilen:
@@ -442,9 +526,7 @@ def _saetze_bestand(la: Lage) -> list[str]:
     if monate:
         s.append(f"{_anzahl(len(monate), 'Monat mit Abschluss bleibt', 'Monate mit Abschluss bleiben')} im Bestand "
                  f"unberührt: {_monate_text(monate)}.")
-    if la.ziele.mitbetroffen:
-        s.append(f"Der Tageswert {', '.join(sorted(la.ziele.tz_keys))} trägt auch {', '.join(la.ziele.mitbetroffen)} "
-                 "— er wird als Ganzes geleert.")
+    s += [x for x in [satz_geteilt(la.ziele, b)] if x]     # 2r/2s (H61): beide Formen bilden die Tage geprüft neu
     if b.leistungspfad_stunden:
         s.append(f"Die Leistungswerte des Geräts in {_anzahl(b.leistungspfad_stunden, 'Stundenzeile', 'Stundenzeilen')} "
                  "kommen von seinem "
@@ -457,6 +539,28 @@ def _anzahl(n: int, eins: str, mehr: str) -> str:
     return f"{fmt_zahl(n)} {eins if n == 1 else mehr}"
 
 
+#: Abschnitt 2p (P1), Wortlaut 2q (Anwender-Sprache, ohne Kennung): der gemeinsame Tageswert des Geräts. Seit 2r (H53 = A) bildet
+#: jeder Lösch-Weg die Tage geprüft neu (``SATZ_GETEILT_NEU``, ``feld_loeschen_geteilt``) — seit 2s (H61 = A) auch die
+#: Werkbank-Form ohne behaltene Werte (``fuehre_aus``).
+SATZ_GETEILT = "An {tage} ({spanne}) hat eedc für das Gerät nur einen gemeinsamen Tageswert gespeichert, den auch {andere} trägt."
+SATZ_GETEILT_NEU = ("eedc bildet diese Tage danach im Hintergrund neu, damit dort nur noch {andere} zählt. Ein Tag bleibt stehen, "
+                    "wie er ist, wenn {andere} dort danach keinen Wert hätte oder sich beim Neubilden ein anderer Wert des "
+                    "Tages ändern würde. Wie viele Tage neu gebildet werden und wie viele stehen bleiben, nennt eedc, sobald "
+                    "es damit fertig ist.")
+
+
+def satz_geteilt(ziele: BestandZiele, b: BestandZaehlung) -> str:
+    """Abschnitt 2p (P1): der Satz zu den Tagen mit einem gemeinsamen Tageswert, den auch ein anderes Feld derselben
+    Investition trägt — beide Werkbank-Formen und der Dialog «Daten vor der Änderung löschen» (``feld_loeschen.angaben``);
+    jeder Weg bildet die Tage danach geprüft neu (2r H53, 2s H61). Leer, wenn kein Tag einen solchen Schlüssel trägt."""
+    if not ziele.geteilt or not b.geteilt_tage:
+        return ""
+    tage = sorted(b.geteilt_tage)
+    andere = ", ".join(f"«{n}»" for n in b.geteilt_namen) or "ein anderes Feld des Geräts"
+    weiter = SATZ_GETEILT_NEU.format(andere=andere)
+    return SATZ_GETEILT.format(tage=_anzahl(len(tage), "Tag", "Tagen"), spanne=_spanne(tage), andere=andere) + " " + weiter
+
+
 def _saetze_danach(la: Lage) -> list[str]:
     s = []
     ohne = la.lesart1_ohne_werte()
@@ -464,8 +568,8 @@ def _saetze_danach(la: Lage) -> list[str]:
         s.append(f"Danach {'hat' if len(ohne) == 1 else 'haben'} {_anzahl(len(ohne), 'Tag', 'Tage')} ({_spanne(ohne)}) "
                  "keinen Wert dieses Feldes mehr: kein Kanal, und der Bestand trägt das Feld nicht mehr.")
     if la.nur_kanal:
-        s.append(f"An {_anzahl(len(la.nur_kanal), 'Tag', 'Tagen')} ({_spanne(list(la.nur_kanal))}), die nur der HA-Spiegel "
-                 "(bzw. die eigene Summe) trägt, gilt das Feld danach als nicht erfasst — die übrigen Felder des Tages bleiben "
+        s.append(f"An {_anzahl(len(la.nur_kanal), 'Tag', 'Tagen')} ({_spanne(list(la.nur_kanal))}), die nur die gespeicherten "
+                 "Stundenwerte aus Home Assistant (bzw. die eigene Summe) tragen, gilt das Feld danach als nicht erfasst — die übrigen Felder des Tages bleiben "
                  "(auch in Monaten mit Abschluss).")
     mit = la.lesart1_mit_bestand()
     if mit:
@@ -480,10 +584,17 @@ def _saetze_danach(la: Lage) -> list[str]:
 SATZ_RUECKWEG = "Das Verwerfen lässt sich in eedc nicht rückgängig machen — der Rückweg ist eine Sicherung der eedc-Datenbank."
 
 
+SATZ_BEHALTENE = ("«Behaltene Werte löschen»: «{label}» trägt Werte aus der Zeit vor {t1}, als ein anderer Sensor bzw. eine "
+                  "andere Quelle galt. Sie werden gelöscht wie mit «Daten vor der Änderung löschen» im Dialog — danach gilt der "
+                  "zugeordnete Sensor, und führt Home Assistant für ihn Statistik vor {t1}, übernimmt eedc sie im Hintergrund.")
+
+
 def klartext(la: Lage) -> list[str]:
+    if la.behaltene:
+        return [SATZ_BEHALTENE.format(label=la.label, t1=_zeit(la.t))] + _saetze_kanal(la) + _saetze_bestand(la)
     if la.nichts_zu_tun:
         return [f"Nichts zu verwerfen — vor {_zeit(la.t)} tragen weder der Kanal noch der Bestand (außerhalb von Monaten "
-                f"mit Abschluss) Werte von «{la.label}» ({la.key})."]
+                f"mit Abschluss) Werte von «{la.label}»."]
     return _saetze_kanal(la) + _saetze_bestand(la) + _saetze_danach(la)
 
 
@@ -509,7 +620,8 @@ def vorschau_daten(la: Lage) -> dict[str, Any]:
         "tage_mit_bestand": [d.isoformat() for d in la.lesart1_mit_bestand()],
         "tage_nur_kanal": [d.isoformat() for d in la.nur_kanal],
         "bestand_ziele": {"spalte": la.ziele.spalte, "spannen": la.ziele.spannen_achse,
-                          "komponenten_kwh": sorted(la.ziele.tz_keys), "pv_aggregat": la.ziele.pv_aggregat},
+                          "komponenten_kwh": sorted(la.ziele.tz_keys), "pv_aggregat": la.ziele.pv_aggregat,
+                          **({"geteilt": sorted(la.ziele.geteilt)} if la.ziele.geteilt else {})},
     }
 
 
@@ -522,6 +634,9 @@ async def fuehre_aus(db: AsyncSession, anlage_id: int, params: dict[str, Any]) -
     from backend.services.activity_service import log_activity
 
     la = await lage(db, anlage_id, params)
+    if la.behaltene:
+        return await _behaltene_loeschen(db, anlage_id, la)
+    geteilt = await _geteilt_auftrag(db, la)     # 2s (H61): vor dem Löschen
     bestand = await leere_bestand(db, anlage_id, la.ziele, la.bis_tag, la.abschluss)
     geloescht = await kv.loesche_zeilen(db, la.kanal.kanal_id, la.t)
     markiert = await kv.markiere_quellen(db, la.kanal.kanal_id, la.t, int(datetime.now().timestamp())) if geloescht else 0
@@ -536,12 +651,64 @@ async def fuehre_aus(db: AsyncSession, anlage_id: int, params: dict[str, Any]) -
     if geloescht or bestand["felder_geleert"]:
         await log_activity(
             kategorie="repair", aktion=f"Werte vor dem Sensorbeginn verworfen: {la.label}", erfolg=True,
-            details=(f"{la.key} vor {_zeit(la.t)}: {fmt_zahl(geloescht)} Kanalzeilen gelöscht, "
+            details=(f"vor {_zeit(la.t)}: {fmt_zahl(geloescht)} Stundenwerte gelöscht, "
                      f"{fmt_zahl(bestand['stundenzeilen_geleert'])} Stunden- und "
                      f"{fmt_zahl(bestand['tageszeilen_geleert'])} Tageszeilen feldgenau geleert."),
             details_json=summary, anlage_id=anlage_id, db=db,
         )
+    lauf = await _geteilt_lauf(db, anlage_id, la, geteilt)
+    if lauf:
+        summary["lauf"] = lauf
     await db.commit()
+    if lauf:
+        from backend.core.database import get_session
+        from backend.services.zuordnung_wechsel import korrektur_lauf
+        from backend.services.zuordnung_wechsel.korrektur import sitzungen_wie
+
+        korrektur_lauf.starten(lauf, sitzungen=sitzungen_wie(db, get_session))
+    return summary
+
+
+async def _geteilt_auftrag(db: AsyncSession, la: "Lage") -> Optional[dict]:
+    """Teil 2s (H61 = A): der Auftrag für die Tage mit gemeinsamem Tageswert — dieselbe Stelle und dieselben Tage wie jeder
+    Lösch-Weg (``feld_loeschen_geteilt.auftrag``; der Satz der Vorschau zählt sie ebenso, ``zaehle_bestand.geteilt_tage``)."""
+    from backend.services import feld_loeschen_geteilt
+
+    return await feld_loeschen_geteilt.auftrag(db, la.anlage, la.key, la.ziele, la.bis_tag, set())
+
+
+async def _geteilt_lauf(db: AsyncSession, anlage_id: int, la: "Lage", geteilt: Optional[dict]) -> Optional[str]:
+    """Teil 2s (H61 = A): die Tage mit einem gemeinsamen Tageswert des Geräts bildet derselbe Lauf geprüft neu wie bei jedem
+    anderen Lösch-Weg (``feld_loeschen.lauf_anlegen`` mit ``geteilt``, ohne Nachlauf — es kommt kein neuer Sensor dazu)."""
+    from backend.services import feld_loeschen
+
+    if not geteilt:
+        return None
+    g = feld_loeschen.Geloescht(key=la.key, t=datetime.fromtimestamp(la.t), geteilt=geteilt)
+    return await feld_loeschen.lauf_anlegen(db, anlage_id, g, mit_ha=False, jetzt=datetime.now().replace(microsecond=0),
+                                            nachlauf=False)
+
+
+async def _behaltene_loeschen(db: AsyncSession, anlage_id: int, la: Lage) -> dict[str, Any]:
+    """L8: wie «Daten vor der Änderung löschen» (``feld_loeschen.loesche_vor`` mit Platzhalter, alle Wechsel des Felds, Marke
+    des Nachfüllens weg), fest an T1; der Lauf holt aus Home Assistant, was es vor T1 führt, und bildet die Tage neu."""
+    from backend.core.database import get_session
+    from backend.services import feld_loeschen
+    from backend.services.activity_service import log_activity
+    from backend.services.zuordnung_wechsel import korrektur_lauf
+    from backend.services.zuordnung_wechsel.korrektur import ha_eingerichtet, sitzungen_wie
+
+    jetzt = datetime.now().replace(microsecond=0)
+    g = await feld_loeschen.loesche_vor(db, la.anlage, la.key, datetime.fromtimestamp(la.t), auch_abschluss=True,
+                                        zum_platzhalter=True, jetzt=jetzt)
+    lauf = await feld_loeschen.lauf_anlegen(db, anlage_id, g, mit_ha=ha_eingerichtet(), jetzt=jetzt)
+    summary = {"kanal": la.key, "zeitpunkt": kv.text_aus_zeitpunkt(la.t), "behaltene_geloescht": True,
+               "kanalzeilen_geloescht": g.kanalzeilen, "zaehlerstaende_geloescht": g.staende + g.rohstaende,
+               "wechsel_geloescht": g.wechsel, "tage_neu": len(g.tage), "lauf": lauf}
+    await log_activity(kategorie="repair", aktion=f"Behaltene Werte gelöscht: {la.label}", erfolg=True,
+                       details=f"vor {_zeit(la.t)}", details_json=summary, anlage_id=anlage_id, db=db)
+    await db.commit()
+    korrektur_lauf.starten(lauf, sitzungen=sitzungen_wie(db, get_session))
     return summary
 
 

@@ -620,7 +620,7 @@ class EmobChecks:
         ``komponenten_kwh`` kann diese Prüfung nicht bewerten.
         """
         from backend.models.tages_energie_profil import TagesZusammenfassung
-        from backend.services.repair_orchestrator import REAGGREGATE_RANGE_MAX_DAYS
+        from backend.services.daten_checker.datenquelle.neu_aufbau import aktion_tage, liste_text, tagesliste
 
         kat = CheckKategorie.EMOB_DOPPELZAEHLUNG_TAGE.value
 
@@ -663,6 +663,7 @@ class EmobChecks:
                      if k in ea_keys and isinstance(v, (int, float)))
             if min(wb, ea) >= self.EMOB_DOPPEL_MIN_KWH_PRO_TAG:
                 befunde.append((tz.datum, wb, ea))
+        befunde = await _ohne_tag_der_grenze(self.db, anlage, befunde)
 
         if not befunde:
             return [CheckErgebnis(
@@ -675,10 +676,8 @@ class EmobChecks:
 
         summe_zuviel = sum(min(wb, ea) for _d, wb, ea in befunde)
         aeltester, neuester = befunde[0][0], befunde[-1][0]
-        range_von = max(
-            aeltester, neuester - timedelta(days=REAGGREGATE_RANGE_MAX_DAYS - 1)
-        )
-        rest_aelter = sum(1 for d, _w, _e in befunde if d < range_von)
+        # C2 («Ein Sensor je Feld»): Tagesliste (höchstens 31 je Lauf), ohne heute und ohne gehaltene Tage.
+        liste, rest_aelter, n_gehalten = await tagesliste(self.db, anlage, [d for d, _w, _e in befunde])
 
         details = (
             f"An {len(befunde)} Tag(en) tragen Wallbox und E-Auto beide eine "
@@ -686,16 +685,8 @@ class EmobChecks:
             f"Tagesverlauf doppelt erscheinen. eedc zählt eine Ladung "
             f"inzwischen nur noch einmal (die Wallbox ist die Quelle); diese Tage "
             f"wurden vorher geschrieben und bleiben stehen, bis sie neu "
-            f"berechnet werden. "
-            f"„Tage neu aufbauen“ holt {range_von.isoformat()} bis "
-            f"{neuester.isoformat()} nach (max. "
-            f"{REAGGREGATE_RANGE_MAX_DAYS} Tage/Lauf)."
+            f"berechnet werden. " + liste_text(liste, rest_aelter, n_gehalten)
         )
-        if rest_aelter > 0:
-            details += (
-                f" {rest_aelter} ältere(r) Tag(e) liegen außerhalb des "
-                f"Fensters — nach dem Lauf erneut prüfen."
-            )
         details += (
             " Reichweite: der Lauf heilt Tages- und Stundenwerte, NICHT die "
             "Monatswerte."
@@ -713,10 +704,7 @@ class EmobChecks:
                 f"({aeltester.isoformat()} … {neuester.isoformat()})"
             ),
             details=f"{details} Größte Fälle: {beispiele}.",
-            action=Aktion("reaggregate_range", {
-                "von": range_von.isoformat(),
-                "bis": neuester.isoformat(),
-            }),
+            action=aktion_tage(liste),
         )]
 
     async def _check_vergleichspreis_fehlt(self, anlage: Anlage) -> list[CheckErgebnis]:
@@ -849,3 +837,16 @@ def _meldung_emob_kennung_unbekannt(name: str, inv_id: int, text: str, eauto_id:
               else ziel_komponente()),
         investition_id=inv_id,
     )
+
+
+async def _ohne_tag_der_grenze(db, anlage, befunde: list) -> list:
+    """K1 «Keine», Abschnitt 2l: am Tag des Wechsels der Wallbox auf «Keine» (Antwort ``bis_grenze``) tragen Wallbox und
+    E-Auto getrennte Stunden derselben Kategorie (``feld_bis_grenze.zaehlt_das_eauto``) — keine Doppelzählung. Ohne Zeile
+    «Keine» an der Anlage dieselbe Liste."""
+    from backend.services.snapshot.feld_bis_grenze import grenzen, mapping_am_tag
+    from backend.services.snapshot.komponenten_beitraege import BIS_GRENZE, wallbox_deckung
+
+    if not befunde or not (g := await grenzen(db, anlage.id)):
+        return befunde
+    return [b for b in befunde if wallbox_deckung(
+        anlage.investitionen, mapping_am_tag(anlage.sensor_mapping or {}, g, b[0]), datum=b[0]).art != BIS_GRENZE]

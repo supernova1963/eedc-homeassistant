@@ -322,3 +322,13 @@ def bezug_pv_anteil_prozent(bezug_pv_kwh: Optional[float], bezug_netz_kwh: Optio
     """
     pv = bezug_pv_kwh or 0.0
     return pv_anteil_prozent(pv, pv + (bezug_netz_kwh or 0.0))
+
+
+def netzladung_als_rest_kwh(ladung_kwh: float, pv_kwh: float) -> float:
+    """Netz-Anteil einer Ladung als Rest: ``max(0, Ladung − PV)`` (Nachtrag N8, 28.11.2026).
+
+    Dieselbe Regel wie der Import (``api/routes/data_import.py::_wallbox_verbrauch``, #262). Einziger Aufrufer:
+    ``services/emob_netz_rest.py`` — die Netz-Ladung einer Wallbox-Monatszeile folgt «Ladung» und «Ladung PV», weil das
+    Formular der Wallbox kein Netz-Feld hat. PV über der Ladung ergibt 0, nicht eine negative Netz-Ladung.
+    """
+    return max(0.0, ladung_kwh - pv_kwh)

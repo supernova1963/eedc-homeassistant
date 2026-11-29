@@ -204,9 +204,21 @@ async def get_monatsauswertung(
     # Spitzen und die stundengepaarten Größen lesen sie wie Stundenzeilen; gebündelte Stunden fallen wie bisher heraus
     # (`zeile_gebuendelt` auf den Kanal-Spannen). Ohne Kanal-Tag bleibt die Liste dieselbe.
     stunden_rows = await _stunden_mit_kanaelen(db, anlage_id, stunden_rows, kanal_je_tag, folgetag_rows)
-    st = _stunden_auswerten(stunden_rows)
+    # Ein Sensor je Feld 2t-N (H62 = A): ein Bestandstag an der Naht zum Kanal-Tag mit seiner Randstunde
+    # (`kanal/tagesnaht.py`) — die Tagesbilanz mit Zeile 24, Heatmap und Profil (je Stunde 0…23) nur ohne Slot 0.
+    from backend.services.kanal import tagesnaht
 
-    mb = _monatsbilanz(stunden_rows, tag_rows, kanal_je_tag)
+    naht = await tagesnaht.naehte(db, anlage_id, {r.datum for r in stunden_rows})
+    st = _stunden_auswerten(tagesnaht.zeilenfolge(stunden_rows, naht, mit_rand=False))
+
+    # Teil 2u, Nachtrag N3 (R2/R3): die Tage mit der Netzstrom-Kette (dieselbe wie die Tagesliste, samt Bestand vom
+    # Vormonat) — der Monat ohne Abschluss ist Σ der Tages-Teilungen.
+    from backend.services.energie_profil.netzstrom_im_speicher import lade_netzstrom_kette
+
+    _speicher = (await db.execute(select(Investition).where(
+        Investition.anlage_id == anlage_id, Investition.typ == "speicher"))).scalars().all()
+    mb = _monatsbilanz(tagesnaht.zeilenfolge(stunden_rows, naht), tag_rows, kanal_je_tag,
+                       await lade_netzstrom_kette(db, anlage, _speicher, von, min(bis, date.today())))
     kpi = _kpis(mb, st)
     pv_best, pv_schlecht, pv_schnitt = _pv_tagesverteilung(st.pv_pro_tag, kanal_je_tag)
     tagesprofil = _tagesprofil(st.profil_pv, st.profil_verbrauch)
@@ -367,7 +379,7 @@ def _stunde_spitzen(st: _Stunden, r) -> None:
             )
 
 
-def _monatsbilanz(stunden_rows, tag_rows, kanal_je_tag):
+def _monatsbilanz(stunden_rows, tag_rows, kanal_je_tag, kette=None):
     """Der Monat aus Tagesbilanzen (R8) — je Tag die Quellenwahl der Bilanz-Gruppe (HA-Bauform E4a-2)."""
     # ── KPIs ──
     # Beide Quoten über den Layer-SoT (ADR-001) statt inline: die Formeln standen
@@ -403,7 +415,9 @@ def _monatsbilanz(stunden_rows, tag_rows, kanal_je_tag):
     def _tagesbilanz(d):
         b = bilanz_aus_stundenrows(stunden_je_tag.get(d, []),
                                    verworfen=(tz_je_tag[d].verworfen if d in tz_je_tag else None))
-        return mische_bilanz(kanal_je_tag[d].bilanz, b) if d in kanal_je_tag else b
+        b = mische_bilanz(kanal_je_tag[d].bilanz, b) if d in kanal_je_tag else b
+        # Teil 2u/N3: die Kette des Netzstroms (``None`` ohne Zähler ⇒ unverändert); der Monat summiert die Teilungen.
+        return kette.anwenden(d, b) if kette is not None else b
 
     return monatsbilanz_aus_tagen(
         _tagesbilanz(d) for d in sorted(set(stunden_je_tag) | set(kanal_je_tag))

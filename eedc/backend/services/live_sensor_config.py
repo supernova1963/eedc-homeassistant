@@ -5,9 +5,12 @@ Ausgelagert aus live_power_service.py (Schritt 1 des Refactorings).
 Enthält nur reine Daten und Logik ohne I/O.
 """
 
+import functools
 import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from typing import Callable, Container, Iterable, Mapping, Optional, Sequence
 
 from backend.core.field_definitions import (
@@ -252,6 +255,41 @@ def _pool_schutz(
     return dedupliziert
 
 
+#: Nachtrag N10 (Regel 6, Entscheid Master 28.11.2026, Weg b): je Wallbox (``inv_id``) der bestätigte Beginn ihres
+#: Leistungs-Kanals (Unix-Zeit) — gesetzt von den Aufrufern mit Datenbank (``mit_leistungsbeginn``), gelesen nur von
+#: ``emob_auto_verdraengt``. Ohne Eintrag gilt die Regel wie bisher.
+_LEISTUNG_BEGINN: ContextVar[Optional[Mapping[str, int]]] = ContextVar("eedc_leistung_beginn", default=None)
+
+
+@contextmanager
+def mit_leistungsbeginn(beginn: Optional[Mapping[str, int]]):
+    """Für die Dauer des Blocks gilt ``beginn`` (``leistung_beginn_der_wallboxen``) in ``emob_auto_verdraengt``."""
+    token = _LEISTUNG_BEGINN.set(beginn)
+    try:
+        yield
+    finally:
+        _LEISTUNG_BEGINN.reset(token)
+
+
+async def leistung_beginn_der_wallboxen(db, anlage_id: int) -> dict[str, int]:
+    """**Nachtrag N10, Regel 6:** ``{inv_id: Unix-Zeit}`` — je Wallbox der bestätigte Beginn ihres Leistungs-Kanals
+    (``kanal/bilanz_adapter.leistung_beginn_der_wallboxen``; aus der Datenbank, kein Abruf an Home Assistant)."""
+    from backend.services.kanal.bilanz_adapter import leistung_beginn_der_wallboxen as _laden
+
+    return await _laden(db, anlage_id)
+
+
+def leistungsbeginn_je_anfrage(fn):
+    """Dekorator für einen Aufrufer ``fn(anlage, db, …)``: die Regel 6 sieht den Beginn der Leistungs-Kanäle der Wallboxen
+    (``mit_leistungsbeginn``) — ohne die Signatur von ``fn`` zu ändern."""
+    @functools.wraps(fn)
+    async def _mit(anlage, db, *args, **kwargs):
+        beginn = await leistung_beginn_der_wallboxen(db, anlage.id) if db is not None else {}
+        with mit_leistungsbeginn(beginn):
+            return await fn(anlage, db, *args, **kwargs)
+    return _mit
+
+
 def emob_auto_verdraengt(
     serien: Iterable[tuple[str, str]],
     investitionen: Mapping[str, object],
@@ -294,7 +332,16 @@ def emob_auto_verdraengt(
             return True
         return inv.ist_aktiv_an(tag)
 
-    return any(kategorie == "wallbox" and _in_betrieb(inv_id) for kategorie, inv_id in serien)
+    # ⭐ Nachtrag N10, Regel 6 (Weg b): eine Wallbox-Serie, deren Leistungs-Kanal erst nach dem Tag beginnt (bestätigter
+    # Beginn, ``leistung_beginn_der_wallboxen``), verdrängt die Kurve des E-Autos an diesem Tag nicht — bis der neue Sensor
+    # liefert, zählt, was vorher galt. Ab dem Tag des Beginns gilt die Regel unverändert; eine Lücke danach ändert nichts.
+    beginn = _LEISTUNG_BEGINN.get() or {}
+
+    def _begonnen(inv_id: str) -> bool:
+        b = beginn.get(str(inv_id))
+        return b is None or tag is None or b < datetime.combine(tag + timedelta(days=1), time.min).timestamp()
+
+    return any(kategorie == "wallbox" and _in_betrieb(inv_id) and _begonnen(inv_id) for kategorie, inv_id in serien)
 
 
 def _emob_quelle(

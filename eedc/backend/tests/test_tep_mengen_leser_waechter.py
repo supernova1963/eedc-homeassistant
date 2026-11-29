@@ -67,6 +67,9 @@ ERLAUBT: dict[str, str] = {
     "api/routes/repair.py": "Werkbank-Reparatur (repair*)",
     "services/repair_orchestrator.py": "Werkbank-Reparatur (repair*)",
     "services/verwerfen_vor_quellbeginn.py": "Werkbank «Werte vor dem Sensorbeginn verwerfen» (schreibt die Zeilen)",
+    "services/zuordnung_wechsel/einzug_rest.py::_lade_tag": (
+        "«Ein Sensor je Feld» 2g (K2): der Rest eines haltenden Felds wird aus der GESPEICHERTEN Stunden- und Tageszeile "
+        "gebildet (wie ``snapshot/eingefroren._gespeichert``) — Gegenstand ist die gespeicherte Zeile, nicht die Sicht"),
     "api/routes/energie_profil/diagnose.py::get_debug_rohdaten": "zeigt bewusst die gespeicherte Zeile (§10a)",
     "services/diagnose_paket/auszug.py": (
         "Diagnose-Paket v4: der Auszug liest die gespeicherten Zeilen roh (sqlite3, Speicherform) — keine Menge, keine "

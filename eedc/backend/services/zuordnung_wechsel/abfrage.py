@@ -6,11 +6,18 @@ der ``quellen``-Eintrag). Gefragt wird, wenn
 
 * der Schlüssel **eigene Werte** hat (Zählerstände der Reihe oder Kanalzeilen — ohne sie ist nichts zu schützen, Bauplan §8
   Nr. 17: weder gefragt noch verzeichnet),
-* die neue Quelle **Werte liefern kann** (alles außer «Keine» — der Wechsel nach «Keine» wird ohne Frage verzeichnet) und
-* sie sich von der **letzten Quelle mit Werten** unterscheidet: A → «Keine» → B fragt bei B, A → «Keine» → A nicht.
+* die neue Quelle «Keine» ist (**K1, Entscheid Gernot 25.11.2026: der Wechsel auf «Keine» ist ein Quellenwechsel** —
+  ``zuordnung_wechsel/keine.py``) oder
+* die neue Quelle Werte liefern kann und sich von der **letzten Quelle mit Werten** unterscheidet. Nach «Keine» mit «bleiben»
+  ist das die Art ``eingefroren`` der Zeile: A → «Keine» → A und → B fragen beide (der Wechsel zurück ist der Einzug bzw.
+  ein Wechsel wie jeder andere). Nach einer Zeile «Keine» ohne Grund (vor K1 verzeichnet) gilt deren frühere Quelle:
+  A → «Keine» → A fragt dort nicht.
 
 **Die zwei Antworten** (Weg B, Entscheid Gernot 21.11.2026, Bauplan Nr. 174–180): ``fortsetzung`` — «Bisherige Werte
-bleiben»: die Wechsel-Zeile trägt den Grund, die Leser überbrücken die Naht (Sitzung 2); ``loeschen`` — «Daten vor der Änderung
+bleiben»: die Wechsel-Zeile trägt den Grund; auf einen HA-Sensor ist das der Einzug ab T1 («Ein Sensor je Feld», ``einzug.py``;
+die Prüf-Antwort sagt es in ``bleiben``, ``bleiben.angaben`` — ohne Werte vor T1 keine Frage, nur Bestätigung; führt Home
+Assistant noch keine Statistik für den Sensor, lehnen Prüf- und Schreib-Route «bleiben» ab, Entscheid H3), auf MQTT überbrücken
+die Leser die Naht (Sitzung 2), auf «Keine» friert ``keine.py`` die Werte ein; ``loeschen`` — «Daten vor der Änderung
 löschen»: die Daten dieses Felds vor der Änderung gehen weg (``services/feld_loeschen.py``), das Feld verhält sich danach, als
 wäre der neue Sensor von Anfang an zugeordnet; gespeicherte Monatswerte bleiben, die Prüf-Antwort nennt sie (``loeschen``).
 Die frühere Wahl «verwerfen» mit «Falsch seit», «Grund nachtragen» an einem verzeichneten Wechsel (Weg B, Sitzung B2) und der
@@ -33,7 +40,7 @@ from sqlalchemy import and_, distinct, func, select
 
 from backend.models.zuordnung_wechsel import GRUND_FORTSETZUNG
 from backend.services.zuordnung_wechsel.quelle import ART_HA, ART_KEINE, aenderungen, lade_wirksame_quellen
-from backend.services.zuordnung_wechsel.zeitpunkt import ab_ts_aus, lade_wechsel
+from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +75,9 @@ class Frage:
     loeschen: Optional[dict] = None
     #: U2 Lauf b (F9): was «bleiben» zwischen zwei HA-Sensoren tut (``bleiben.angaben``; ``None`` bei jeder anderen Quelle).
     bleiben: Optional[dict] = None
+    #: K1: beim Wechsel auf «Keine» das Ende der Werte, die «bleiben» behält — die Stunde, bis zu der wirklich gezählt wird
+    #: (Abschnitt 2m, M5: ``keine.werte_bis``; Wechsel 10:20 ⇒ 10:00).
+    werte_bis: Optional[datetime] = None
 
 
 def kann_werte_liefern(q: Optional[dict]) -> bool:
@@ -94,18 +104,19 @@ async def letzte_quelle_mit_werten(db, anlage_id: int, sensor_key: str, aktuell:
 
 
 def frage_noetig(nachher: Optional[dict], letzte: Optional[dict]) -> bool:
-    """Die Regel «wann wird gefragt» bei eigenen Werten: die neue Quelle kann Werte liefern und ist nicht die letzte Quelle
-    mit Werten (unbekannt ⇒ gefragt)."""
+    """Die Regel «wann wird gefragt» bei eigenen Werten: die neue Quelle ist «Keine» (K1), oder sie kann Werte liefern und
+    ist nicht die letzte Quelle mit Werten (unbekannt ⇒ gefragt)."""
+    from backend.services.zuordnung_wechsel.keine import ist_keine
+
+    if ist_keine(nachher):
+        return True
     return kann_werte_liefern(nachher) and (letzte is None or not _gleich(letzte, nachher))
 
 
 async def pruefe(db, anlage, vorher: dict[str, dict], nachher: dict[str, dict], *, details: bool = True,
-                 ha_svc=None, jetzt: Optional[datetime] = None,
-                 zaehlt_ab: Optional[dict[str, datetime]] = None) -> list[Frage]:
+                 ha_svc=None, jetzt: Optional[datetime] = None) -> list[Frage]:
     """Die Prüf-Funktion aller Wege: je Schlüssel mit eigenen Werten, dessen wirksame Quelle sich ändert, eine ``Frage``
-    (``grund_erforderlich`` nach dem Modul-Docstring). Ein Schlüssel ohne eigene Werte fehlt (nicht gefragt, nicht verzeichnet).
-    ``zaehlt_ab`` (je Schlüssel oder ``ALLE``): «Der neue Sensor zählt ab» für die Angaben zu «bleiben» — ein Wert, den eedc
-    nicht annimmt, wirft ``bleiben.ZaehltAbAbgelehnt``."""
+    (``grund_erforderlich`` nach dem Modul-Docstring). Ein Schlüssel ohne eigene Werte fehlt (nicht gefragt, nicht verzeichnet)."""
     aus: list[Frage] = []
     for a in await aenderungen(db, anlage, vorher, nachher):
         if not a.eigene_werte:
@@ -114,32 +125,20 @@ async def pruefe(db, anlage, vorher: dict[str, dict], nachher: dict[str, dict], 
         noetig = frage_noetig(a.nachher, letzte)
         f = Frage(a.sensor_key, a.vorher, a.nachher, noetig)
         if noetig and details:
-            await _details(db, anlage.id, f, ha_svc, jetzt or datetime.now(), _je_key(zaehlt_ab or {}, f.sensor_key))
+            await _details(db, anlage.id, f, ha_svc, jetzt or datetime.now())
         aus.append(f)
-    _zaehlt_ab_ohne_frage(aus, zaehlt_ab)
     return aus
 
 
-def _zaehlt_ab_nur_bleiben(fragen: list[Frage], grund: dict, zaehlt_ab: Optional[dict[str, datetime]]) -> None:
-    """«Der neue Sensor zählt ab» gehört zu «bleiben» — mit «löschen» ⇒ 422."""
-    from backend.services.zuordnung_wechsel.bleiben import SATZ_NUR_BLEIBEN, ZaehltAbAbgelehnt
+def pruefe_gruende(fragen: list[Frage], gruende: dict[str, str]) -> None:
+    """Die Prüf-Route mit Grund (Entscheid H3): «bleiben» auf einen Sensor, für den Home Assistant noch keine Statistik führt,
+    lehnt sie wie die Schreib-Route ab (``bleiben.BleibenAbgelehnt``; der Satz steht im Kopf der Angaben)."""
+    from backend.services.zuordnung_wechsel.bleiben import BleibenAbgelehnt
 
     for f in fragen:
-        if (f.grund_erforderlich and _je_key(zaehlt_ab or {}, f.sensor_key) is not None
-                and grund[f.sensor_key] != GRUND_FORTSETZUNG):
-            raise ZaehltAbAbgelehnt(SATZ_NUR_BLEIBEN)
-
-
-def _zaehlt_ab_ohne_frage(fragen: list[Frage], zaehlt_ab: Optional[dict[str, datetime]]) -> None:
-    """«Der neue Sensor zählt ab» für einen Schlüssel ohne Wechsel «bleiben» zwischen zwei HA-Sensoren ⇒ 422."""
-    from backend.services.zuordnung_wechsel.bleiben import SATZ_NUR_HA, ZaehltAbAbgelehnt, ist_ha_zu_ha
-
-    for key, wert in (zaehlt_ab or {}).items():
-        if wert is None:
-            continue
-        treffer = [f for f in fragen if f.grund_erforderlich and (key == ALLE or f.sensor_key == key)]
-        if not treffer or not all(ist_ha_zu_ha(f.vorher, f.nachher) for f in treffer):
-            raise ZaehltAbAbgelehnt(SATZ_NUR_HA)
+        b = f.bleiben or {}
+        if f.grund_erforderlich and _je_key(gruende, f.sensor_key) == GRUND_FORTSETZUNG and b.get("moeglich") is False:
+            raise BleibenAbgelehnt(" ".join(b.get("kopf") or []))
 
 
 # ── Angaben für den Dialog (lesend) ─────────────────────────────────────────────────────────────────────────
@@ -186,11 +185,11 @@ def _dienst(ha_svc):
     return get_ha_statistics_service()
 
 
-async def _details(db, anlage_id: int, f: Frage, ha_svc, jetzt: datetime, zaehlt_ab: Optional[datetime] = None) -> None:
+async def _details(db, anlage_id: int, f: Frage, ha_svc, jetzt: datetime) -> None:
     """Die Angaben des Dialogs: erster eigener Wert und Tage (Reihe, sonst Kanal), der letzte Zählerstand (``state``) des
     bisherigen Sensors aus dem Kanal (ein Schlüssel ohne Kanal hat hier keinen), der Zählerstand der neuen HA-Entität jetzt;
-    zwischen zwei HA-Sensoren die Angaben zu «bleiben» (``bleiben.angaben``, U2 Lauf b); was «löschen» tut
-    (``loeschen_angaben``, Weg B)."""
+    bei einem HA-Sensor als neuer Quelle die Angaben zu «bleiben» (``bleiben.angaben``: T1, Werte davor, Monate ab T1 — L7);
+    was «löschen» tut (``loeschen_angaben``, Weg B)."""
     from backend.services.kanal.angaben import angaben, kanal_des_schluessels
     from backend.services.zuordnung_wechsel import bleiben
 
@@ -208,15 +207,18 @@ async def _details(db, anlage_id: int, f: Frage, ha_svc, jetzt: datetime, zaehlt
     if alt_jetzt is not None:
         f.stand_alt = alt_jetzt
     f.loeschen = await loeschen_angaben(db, anlage_id, f, jetzt)
-    f.bleiben = await bleiben.angaben(db, anlage_id, f.sensor_key, f.vorher, f.nachher, ab_ts=ab_ts_aus(jetzt),
-                                      erklaert_ts=jetzt, jetzt=jetzt, zaehlt_ab=zaehlt_ab, ha_svc=ha_svc)
+    from backend.services.zuordnung_wechsel.keine import ist_keine, werte_bis
+
+    f.werte_bis = await werte_bis(db, anlage_id, f.sensor_key, jetzt) if ist_keine(f.nachher) else None
+    f.bleiben = await bleiben.angaben(db, anlage_id, f.sensor_key, f.nachher, jetzt=jetzt, erster_wert=f.erster_wert,
+                                      ha_svc=ha_svc)
 
 
 async def loeschen_angaben(db, anlage_id: int, f: Frage, jetzt: datetime) -> dict[str, Any]:
     """Weg B: was «Daten vor der Änderung löschen» für diesen Schlüssel tut (``feld_loeschen.angaben``)."""
     from backend.services.feld_loeschen import angaben
 
-    return await angaben(db, anlage_id, f.nachher, f.erster_wert, jetzt)
+    return await angaben(db, anlage_id, f.nachher, f.erster_wert, jetzt, key=f.sensor_key)
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:
@@ -224,18 +226,25 @@ def _iso(dt: Optional[datetime]) -> Optional[str]:
 
 
 def antwort(f: Optional[Frage], label: Optional[str] = None) -> dict[str, Any]:
-    """Die Antwort der Prüf-Route je Schlüssel (Bauplan B-2: ``grund_erforderlich, erster_wert, tage, stand_alt, stand_neu``)."""
+    """Die Antwort der Prüf-Route je Schlüssel (Bauplan B-2: ``grund_erforderlich, erster_wert, tage, stand_alt, stand_neu``).
+    «Ein Sensor je Feld», Abschnitt 3: ``ziel`` = Art der neuen Quelle (``ha`` · ``mqtt`` · ``keine``; der Dialog wählt danach
+    die Beschriftungen), ``frage`` = ob der Dialog behalten/löschen fragt (ohne Werte vor T1 nur Bestätigung, ``bleiben.angaben``)."""
     if f is None:
-        return {"grund_erforderlich": False, "erster_wert": None, "tage": 0, "stand_alt": None, "stand_neu": None,
-                "sensor_key": None, "label": label, "verzeichnet": False, "bleiben": None, "bleiben_satz": None,
-                "loeschen": None}
+        return {"grund_erforderlich": False, "frage": False, "ziel": None, "erster_wert": None, "tage": 0, "stand_alt": None,
+                "stand_neu": None, "sensor_key": None, "label": label, "verzeichnet": False, "bleiben": None,
+                "bleiben_satz": None, "loeschen": None, "werte_bis": None}
+    from backend.services.zuordnung_wechsel.keine import bleiben_satz_keine, ist_keine
     from backend.services.zuordnung_wechsel.rohstand import bleiben_satz
 
-    return {"grund_erforderlich": f.grund_erforderlich, "erster_wert": _iso(f.erster_wert), "tage": f.tage,
+    return {"grund_erforderlich": f.grund_erforderlich,
+            "frage": f.grund_erforderlich and (f.bleiben or {}).get("frage", True),
+            "ziel": (f.nachher or {}).get("art") if isinstance(f.nachher, dict) else None,
+            "erster_wert": _iso(f.erster_wert), "tage": f.tage,
             "stand_alt": f.stand_alt, "stand_neu": f.stand_neu, "sensor_key": f.sensor_key, "label": label,
-            "verzeichnet": True, "bleiben": f.bleiben, "loeschen": f.loeschen,
-            # U3 b (G5, E5): was «bleiben» bei MQTT bzw. zwischen Home Assistant und MQTT tut.
-            "bleiben_satz": None if f.bleiben else bleiben_satz(f.vorher, f.nachher, f.sensor_key)}
+            "verzeichnet": True, "bleiben": f.bleiben, "loeschen": f.loeschen, "werte_bis": _iso(f.werte_bis),
+            # U3 b (G5, E5): was «bleiben» bei MQTT bzw. zwischen Home Assistant und MQTT tut; K1: bei «Keine».
+            "bleiben_satz": None if f.bleiben else (bleiben_satz_keine(f.werte_bis) if ist_keine(f.nachher)
+                                                    else bleiben_satz(f.vorher, f.nachher, f.sensor_key))}
 
 
 @dataclass
@@ -243,32 +252,20 @@ class Vollzug:
     fragen: list[Frage]
     #: Weg B: je Schlüssel mit «Daten vor der Änderung löschen» ``(feld_loeschen.Geloescht, Lauf)``.
     geloescht: list[tuple[Any, str]] = field(default_factory=list)
-    #: Sensorwechsel U2 a2: die Wechsel-Zeilen «bleiben» zwischen zwei HA-Sensoren (``ansatz = offen``), die nach dem Commit
-    #: angesetzt werden (``ansatz.setze_an``), mit der Uhr der Erklärung und Sitzungen an derselben Datenbank.
-    ansaetze: list[int] = field(default_factory=list)
+    #: Die Uhr der Erklärung und Sitzungen an derselben Datenbank (Läufe nach dem Commit).
     jetzt: Optional[datetime] = None
     sitzungen: Any = None
-    #: Je Wechsel «bleiben» das Ergebnis von ``ansatz.setze_an`` nach dem Commit (U2 Lauf b: Lauf bzw. Wartegrund).
-    angesetzt: list[dict] = field(default_factory=list)
+    #: «Ein Sensor je Feld» (L1): je Wechsel «bleiben» auf einen HA-Sensor ``(sensor_key, Lauf)`` des Einzugs.
+    einzuege: list[tuple[str, str]] = field(default_factory=list)
 
     def zusammenfassung(self, labels: Optional[dict[str, str]] = None) -> list[dict]:
-        """Je «löschen» der Lauf für die Antwort der Route (Fortschritt an der Fläche, ``art = loeschen``); dazu je angesetztem
-        Wechsel «bleiben» sein Lauf mit ``art = ansetzen`` (U2 Lauf b)."""
+        """Je «löschen» der Lauf für die Antwort der Route (Fortschritt an der Fläche, ``art = loeschen``); dazu je Wechsel
+        «bleiben» auf einen HA-Sensor der Lauf des Einzugs (``art = einzug``)."""
         laeufe = [{"lauf": lauf, "sensor_key": g.key, "label": _je_key(labels or {}, g.key, g.key), "art": "loeschen",
                    "tage_neu": len(g.tage), "zaehlerstaende_geloescht": g.staende + g.rohstaende}
                   for g, lauf in self.geloescht]
-        return laeufe + [z for e in self.angesetzt for z in self._ergebnis(e, labels)[0]]
-
-    def wartet(self, labels: Optional[dict[str, str]] = None) -> list[dict]:
-        """Je Wechsel «bleiben», der noch nicht wie Home Assistant gerechnet wird, der Grund in Anwender-Sprache."""
-        return [z for e in self.angesetzt for z in self._ergebnis(e, labels)[1]]
-
-    @staticmethod
-    def _ergebnis(e: dict, labels: Optional[dict[str, str]]) -> tuple[list[dict], list[dict]]:
-        from backend.services.zuordnung_wechsel.bleiben import ergebnis_der_route
-
-        key = e["sensor_key"]
-        return ergebnis_der_route(e, key, _je_key(labels or {}, key, key), e.get("vorher"), e.get("nachher"))
+        return laeufe + [{"lauf": lauf, "sensor_key": key, "label": _je_key(labels or {}, key, key), "art": "einzug"}
+                         for key, lauf in self.einzuege]
 
 
 def _je_key(d: dict, key: str, sonst=None):
@@ -280,28 +277,29 @@ def offene_fragen(fragen: list[Frage], gruende: dict[str, str]) -> list[Frage]:
 
 
 async def vollziehe(db, anlage, vorher: dict[str, dict], gruende: dict[str, str], *,
-                    labels: Optional[dict[str, str]] = None, jetzt: Optional[datetime] = None,
-                    zaehlt_ab: Optional[dict[str, datetime]] = None) -> Vollzug:
+                    labels: Optional[dict[str, str]] = None, jetzt: Optional[datetime] = None) -> Vollzug:
     """Nach der Änderung (in der Sitzung des Aufrufers, vor seinem Commit): prüfen, verzeichnen bzw. löschen.
 
     ``gruende``: je Schlüssel (oder ``ALLE``) ``fortsetzung`` oder ``loeschen``. Fehlt für eine fragepflichtige Änderung der
-    Grund ⇒ ``GrundFehlt``. «löschen» (Weg B): die Daten des Felds vor ``jetzt`` gehen weg (``feld_loeschen.loesche_vor`` mit
-    Platzhalter, alle Monate), es wird nichts verzeichnet, und ein Lauf (Nachfüllen, abgeleitete Kanäle, Tage) startet nach dem
-    Commit. ``zaehlt_ab`` (je Schlüssel oder ``ALLE``): «Der neue Sensor zählt ab» an einem Wechsel «bleiben» zwischen zwei
-    HA-Sensoren mit Überlappung (``bleiben.setze_zaehlt_ab``); sonst ``bleiben.ZaehltAbAbgelehnt`` (ein ``GrundFehlt`` — die
-    Route antwortet 422)."""
+    Grund ⇒ ``GrundFehlt``. «bleiben» auf einen HA-Sensor, für den Home Assistant noch keine Statistik führt ⇒
+    ``bleiben.BleibenAbgelehnt`` (Entscheid H3; ein ``GrundFehlt`` — die Route antwortet 422). «löschen» (Weg B): die Daten des
+    Felds vor ``jetzt`` gehen weg (``feld_loeschen.loesche_vor`` mit Platzhalter, alle Monate), es wird nichts verzeichnet, und
+    ein Lauf (Nachfüllen, abgeleitete Kanäle, Tage) startet nach dem Commit."""
     from backend.services import feld_loeschen
+    from backend.services.zuordnung_wechsel.bleiben import pruefe_bleiben
     from backend.services.zuordnung_wechsel.korrektur import ha_eingerichtet
     from backend.services.zuordnung_wechsel.verzeichnen import verzeichne
 
     labels = labels or {}
     jetzt = (jetzt or datetime.now()).replace(microsecond=0)
-    fragen = await pruefe(db, anlage, vorher, await lade_wirksame_quellen(db, anlage), details=False, zaehlt_ab=zaehlt_ab)
+    fragen = await pruefe(db, anlage, vorher, await lade_wirksame_quellen(db, anlage), details=False)
     offen = offene_fragen(fragen, gruende)
     if offen:
         raise GrundFehlt(SATZ_GRUND_FEHLT.format(felder=" · ".join(_je_key(labels, f.sensor_key, f.sensor_key) for f in offen)))
     grund = {f.sensor_key: _je_key(gruende, f.sensor_key) for f in fragen if f.grund_erforderlich}
-    _zaehlt_ab_nur_bleiben(fragen, grund, zaehlt_ab)
+    for f in fragen:
+        if f.grund_erforderlich and grund[f.sensor_key] == GRUND_FORTSETZUNG:
+            await pruefe_bleiben(f.nachher, jetzt)
     v = Vollzug(fragen)
     loeschen = [f for f in fragen if f.grund_erforderlich and grund[f.sensor_key] == GRUND_LOESCHEN]
     for f in loeschen:
@@ -316,29 +314,29 @@ async def vollziehe(db, anlage, vorher: dict[str, dict], gruende: dict[str, str]
         v.sitzungen = sitzungen_wie(db, get_session)
     fort = {k: GRUND_FORTSETZUNG for k, g in grund.items() if g == GRUND_FORTSETZUNG}
     zeilen = await verzeichne(db, anlage, vorher, jetzt=jetzt, gruende=fort, auslassen={f.sensor_key for f in loeschen})
-    await _ansatz_offen(db, v, zeilen, jetzt, zaehlt_ab or {})
+    await _keine_einfrieren(db, zeilen)
+    await _einzug_anlegen(db, v, zeilen, jetzt)
     return v
 
 
-async def _ansatz_offen(db, v: Vollzug, zeilen, jetzt: datetime, zaehlt_ab: dict[str, datetime]) -> None:
-    """Sensorwechsel U2 a2 (Rechenweg F3): eine Fortsetzung zwischen zwei HA-Sensoren bekommt ``ansatz = offen`` — nach dem
-    Commit setzt der Dienst sie an, wenn HA den neuen schon führt, sonst der nächste Stundenlauf. Mit «Der neue Sensor zählt
-    ab» (U2 Lauf b, F9) ``offen_schnitt`` an der gewählten Stunde (``bleiben.setze_zaehlt_ab``)."""
-    from backend.models.zuordnung_wechsel import ANSATZ_OFFEN
-    from backend.services.zuordnung_wechsel.ansatz import wird_angesetzt
-    from backend.services.zuordnung_wechsel.bleiben import setze_zaehlt_ab
-    from backend.services.zuordnung_wechsel.korrektur import sitzungen_wie
-    from backend.services.zuordnung_wechsel.zeitpunkt import vergiss
+async def _keine_einfrieren(db, zeilen) -> None:
+    """K1: eine Zeile «Keine» mit «bleiben» wird die Grenze des Felds (``keine.einfrieren``)."""
+    from backend.services.zuordnung_wechsel.keine import einfrieren, ist_keine
 
     for row in zeilen:
-        if wird_angesetzt(row):
-            row.ansatz = ANSATZ_OFFEN
-            wert = _je_key(zaehlt_ab, row.sensor_key)
-            if wert is not None:
-                await setze_zaehlt_ab(db, row, wert, jetzt=jetzt)
-                vergiss(db, row.anlage_id)
-            v.ansaetze.append(row.id)
-    if v.ansaetze:
+        if row.grund == GRUND_FORTSETZUNG and ist_keine(row.nachher):
+            await einfrieren(db, row)
+
+
+async def _einzug_anlegen(db, v: Vollzug, zeilen, jetzt: datetime) -> None:
+    """«Ein Sensor je Feld» (L1): «bleiben» auf einen HA-Sensor ist der Einzug ab T1 — kein Ansatz, keine Stundenwahl."""
+    from backend.services.zuordnung_wechsel import einzug
+    from backend.services.zuordnung_wechsel.korrektur import sitzungen_wie
+
+    for row in zeilen:
+        if row.grund == GRUND_FORTSETZUNG and (row.nachher or {}).get("art") == ART_HA:
+            v.einzuege.append((row.sensor_key, await einzug.lauf_anlegen(db, row.anlage_id, row.sensor_key, anlass="bleiben")))
+    if v.einzuege:
         from backend.core.database import get_session
 
         await db.flush()
@@ -346,22 +344,14 @@ async def _ansatz_offen(db, v: Vollzug, zeilen, jetzt: datetime, zaehlt_ab: dict
 
 
 async def nach_dem_commit(v: Vollzug) -> None:
-    """Nach dem Commit des Aufrufers: je «löschen» den Hintergrund-Lauf starten (Nachfüllen, abgeleitete Kanäle, Tage); je
-    Wechsel «bleiben» ansetzen (U2 a2)."""
+    """Nach dem Commit des Aufrufers: je «löschen» und je Einzug («bleiben») den Hintergrund-Lauf starten."""
     from backend.core.database import get_session
     from backend.services.zuordnung_wechsel import korrektur_lauf
-    from backend.services.zuordnung_wechsel.ansatz import setze_an
 
     for _g, lauf in v.geloescht:
         korrektur_lauf.starten(lauf, sitzungen=v.sitzungen or get_session)
-    quellen = {f.sensor_key: (f.vorher, f.nachher) for f in v.fragen}
-    for wechsel_id in v.ansaetze:
-        e = await setze_an(v.sitzungen, wechsel_id, jetzt=v.jetzt)
-        key = (e.get("lage") or {}).get("sensor_key") or e.get("sensor_key")
-        if key is None:
-            continue
-        vorher, nachher = quellen.get(key, (None, None))
-        v.angesetzt.append({**e, "sensor_key": key, "vorher": vorher, "nachher": nachher})
+    for _key, lauf in v.einzuege:
+        korrektur_lauf.starten(lauf, sitzungen=v.sitzungen or get_session)
 
 
 def _anzahl(n: int, eins: str, mehr: str) -> str:

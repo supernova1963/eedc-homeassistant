@@ -147,6 +147,37 @@ async def _stundenlauf(sitzungen, aid, svc, zeitpunkt):
         return await schreibe_spiegel(s, a, zeitpunkt, ha_svc=svc)
 
 
+async def einzug_laufen(sitzungen, svc, monkeypatch, tmp_path) -> list[dict]:
+    """«Ein Sensor je Feld» (L1): die offenen Läufe so anstoßen, wie es der Stundenlauf tut (``korrektur_lauf.offene_anstossen``),
+    und warten — ein angelegter Einzug läuft dabei wirklich (Home Assistant = ``svc``, Sicherung unter ``tmp_path``). Der Lauf
+    liest die Wanduhr (``einzug.nachlauf`` ohne ``jetzt``); die HA-Zeilen der Fixture enden vor ``JETZT``, das Ergebnis hängt
+    davon nicht ab. Returns: die Zustände der Läufe der Art ``einzug``."""
+    import backend.models.mqtt_gateway_mapping  # noqa: F401 — der Einzug liest die Zuordnung samt Gateway (``lade_wirksame_quellen``)
+    from backend.core.database import Base
+    from backend.models.settings import Settings
+    from backend.services.zuordnung_wechsel import einzug, korrektur_lauf
+
+    monkeypatch.setattr("backend.services.ha_statistics_service.get_ha_statistics_service", lambda: svc)
+    monkeypatch.setattr(einzug, "sicherungs_ordner", lambda: tmp_path / "sicherung-sensoruebernahme")
+    async with sitzungen() as s:          # die Datei-DB der Fixture kennt nur die Tabellen, deren Modelle beim Anlegen geladen waren
+        await s.run_sync(lambda ss: Base.metadata.create_all(ss.connection()))
+    await korrektur_lauf.offene_anstossen(sitzungen=sitzungen)
+    for t in list(korrektur_lauf._AUFGABEN.values()):
+        if not t.done():
+            await t
+    async with sitzungen() as s:
+        zustaende = [r.value for r in (await s.execute(select(Settings).where(
+            Settings.key.like(korrektur_lauf.PRAEFIX + "%")))).scalars().all()]
+    return [z for z in zustaende if isinstance(z, dict) and (z.get("fuellen") or {}).get("art") == einzug.ART]
+
+
+async def _wechsel_zeilen(sitzungen, aid: int) -> list:
+    from backend.models.zuordnung_wechsel import ZuordnungWechsel
+
+    async with sitzungen() as s:
+        return list((await s.execute(select(ZuordnungWechsel).where(ZuordnungWechsel.anlage_id == aid))).scalars().all())
+
+
 def _bis_jetzt(reihe: dict) -> dict:
     grenze = _ts(JETZT.replace(minute=0) - timedelta(hours=1))
     return {ts: w for ts, w in reihe.items() if ts <= grenze}
@@ -249,9 +280,16 @@ async def test_abgebrochener_lauf_setzt_fort_und_endet_gleich(ha, datei):
     assert [(q.gueltig_ab, q.offset) for q in await _quellen(sitzungen, aid, "basis:einspeisung")] == [(_ts(ZEIT), 0.0)]
 
 
-async def test_vorgeschichte_einer_anderen_quelle_wird_nicht_gefuellt(ha, datei):
-    """Beginnt der Kanal mit einer Mitschrift (MQTT), gehört HAs Vorgeschichte nicht in diese Reihe."""
-    svc, _ = ha
+async def test_vorgeschichte_einer_anderen_quelle_fuellt_der_einzug(ha, datei, monkeypatch, tmp_path):
+    """Beginnt der Kanal mit einer Mitschrift (MQTT) und ist heute ein HA-Sensor zugeordnet, füllt das Nachfüllen nichts — es
+    legt den Einzug an (Grund ``einzug``, keine Marke; bis «Ein Sensor je Feld» Grund ``vorgeschichte_andere_quelle``, und die
+    Reihe blieb so). Der Einzug (L1/L3): T1 = HAs erste Stunde von ``sensor.einsp`` = ``ZEIT``; vor T1 hat eedc nichts (die
+    Mitschrift beginnt am Tag 20) ⇒ keine Zeile, keine Marke, der Sensor gilt für alle Zeit — der Kanal trägt HAs 912 Zeilen
+    (40 × 24 − 48 Lücke) wörtlich, eine Quelle ab ``ZEIT`` mit Versatz 0, die Mitschrift ist ersetzt."""
+    from backend.services.kanal.nachfuellen import GRUND_EINZUG
+    from backend.services.zuordnung_wechsel import einzug
+
+    svc, reihen = ha
     sitzungen, _pfad, aid, _ = datei
     t0 = _ts(ZEIT + timedelta(days=20))
     async with sitzungen() as s:
@@ -262,8 +300,25 @@ async def test_vorgeschichte_einer_anderen_quelle_wird_nicht_gefuellt(ha, datei)
                           statistic_id="basis/einspeisung", offset=0.0))
         s.add(KanalStatistik(kanal_id=k.id, start_ts=t0, sum=1.0, state=1.0, familie=FAMILIE_MITSCHRIFT))
     erg = await nachfuellen_spiegel(sitzungen, aid, jetzt=JETZT, ha_svc=svc)
-    assert erg.uebersprungen["vorgeschichte_andere_quelle"] == 1
+    assert erg.uebersprungen[GRUND_EINZUG] == 1 and "vorgeschichte_andere_quelle" not in erg.uebersprungen
     assert list(await _zeilen(sitzungen, aid, "basis:einspeisung")) == [t0]
+    async with sitzungen() as s:
+        assert await einzug.offener_lauf(s, aid, "basis:einspeisung") is not None
+    assert "sensor.einsp" not in {sid for sid, _e in (await _marken(sitzungen)).values()}
+
+    laeufe = await einzug_laufen(sitzungen, svc, monkeypatch, tmp_path)
+    assert [(z["status"], z["fuellen"]["anlass"], z["fuellen"]["einzug"], z["fuellen"]["t1"]) for z in laeufe] == [
+        ("fertig", "nachfuellen", "fertig", _ts(ZEIT))]
+    zeilen = await _zeilen(sitzungen, aid, "basis:einspeisung")
+    assert {t: (r.sum, r.familie) for t, r in zeilen.items()} == {
+        t: (w["sum"], FAMILIE_SPIEGEL) for t, w in reihen["sensor.einsp"].items()} and len(zeilen) == 912
+    assert [(q.gueltig_ab, q.familie, q.statistic_id, q.offset)
+            for q in await _quellen(sitzungen, aid, "basis:einspeisung")] == [(_ts(ZEIT), FAMILIE_SPIEGEL, "sensor.einsp", 0.0)]
+    assert await _wechsel_zeilen(sitzungen, aid) == []
+    marke = {sid: e for sid, e in (await _marken(sitzungen)).values()}["sensor.einsp"]
+    # N6 (P1): dazu die Spur der Übernahme (ohne Werte davor) — `zuordnung_wechsel/uebernahme.py`
+    assert {k: v for k, v in marke.items() if k != "uebernahme"} == {"zeilen": 912, "staende": {"zeilen": 0, "grund": "einzug"}}
+    assert marke["uebernahme"]["werte_davor"] is False and marke["uebernahme"]["sensor"] == "sensor.einsp"   # 2k (N1)
 
 
 async def test_kein_ha_abruf_in_einer_offenen_schreib_transaktion(ha, datei):
@@ -427,28 +482,45 @@ async def test_spaeter_zugeordneter_sensor_bekommt_seine_vorgeschichte_ohne_neua
     assert gezaehlt.abrufe == []                                           # jetzt hat auch er seine Marke
 
 
-async def test_neue_quelle_eines_kanals_wird_geprueft_ohne_ha_abruf(ha, datei):
-    """Sensortausch (neue ``kanal_quelle``): die Marke zeigt auf die alte Entity ⇒ der Kanal ist offen; seine
-    Vorgeschichte gehört aber der alten Quelle (nichts zu füllen) — geprüft ohne HA-Abruf, Marke umgesetzt."""
+async def test_neuer_sensor_eines_kanals_wird_geprueft_ohne_ha_abruf(ha, datei, monkeypatch, tmp_path):
+    """Sensortausch ohne verzeichneten Wechsel: die Marke zeigt auf die alte Entity ⇒ der Kanal ist offen. «Ein Sensor je Feld»
+    (L1): der Stundenlauf legt keine neue Quelle zur Laufstunde mehr an, sondern den Einzug; der Anstoß des Nachfüllens prüft
+    den Kanal ohne HA-Abruf und setzt keine Marke (bis dahin: neue Quelle zur Laufstunde, Marke mit Grund
+    ``vorgeschichte_andere_quelle`` und ``beginn``). Der Einzug: T1 = HAs erste Stunde von ``sensor.einsp_neu`` = ``ZEIT``,
+    vor T1 hat eedc nichts ⇒ keine Zeile; der Kanal trägt den neuen Sensor ab ``ZEIT`` (960 Zeilen, Versatz 0), die Marke ist
+    seine (ohne Grund) — der nächste Anstoß fragt HA wieder nicht."""
     from backend.services.kanal.nachfuellen import nachfuellen_anstossen
 
     svc, _ = ha
     sitzungen, _pfad, aid, _ = datei
     await nachfuellen_anlage(sitzungen, aid, jetzt=JETZT - timedelta(days=5), ha_svc=svc)
-    _reihe(svc, "sensor.einsp_neu", "kWh", start=10.0, rate=2.0)
+    neu = _reihe(svc, "sensor.einsp_neu", "kWh", start=10.0, rate=2.0)
     async with sitzungen() as s:
         a = (await s.execute(select(Anlage).where(Anlage.id == aid))).scalar_one()
         a.sensor_mapping = {**a.sensor_mapping, "basis": {**a.sensor_mapping["basis"], "einspeisung": _s("sensor.einsp_neu")}}
         flag_modified(a, "sensor_mapping")
     await _stundenlauf(sitzungen, aid, svc, JETZT.replace(minute=0))
-    assert [q.statistic_id for q in await _quellen(sitzungen, aid, "basis:einspeisung")] == ["sensor.einsp", "sensor.einsp_neu"]
+    assert [q.statistic_id for q in await _quellen(sitzungen, aid, "basis:einspeisung")] == ["sensor.einsp"]
     gezaehlt = _Abrufe(svc)
     await nachfuellen_anstossen(sitzungen, jetzt=JETZT, ha_svc=gezaehlt)
     assert gezaehlt.abrufe == []
     marken = {sid: e for sid, e in (await _marken(sitzungen)).values()}
-    # WEGB-K (Nachmessung A2): die neue Marke trägt den bestätigten Beginn der Statistik der bisherigen Quelle weiter.
-    assert marken["sensor.einsp_neu"] == {"zeilen": 0, "grund": "vorgeschichte_andere_quelle", "beginn": "sensor.einsp"}
+    assert "sensor.einsp_neu" not in marken and "sensor.einsp" in marken
+    laeufe = await einzug_laufen(sitzungen, svc, monkeypatch, tmp_path)
+    assert [(z["status"], z["fuellen"]["anlass"], z["fuellen"]["t1"]) for z in laeufe] == [("fertig", "stundenlauf", _ts(ZEIT))]
+    assert [(q.gueltig_ab, q.statistic_id, q.offset) for q in await _quellen(sitzungen, aid, "basis:einspeisung")] == [
+        (_ts(ZEIT), "sensor.einsp_neu", 0.0)]
+    assert {t: r.sum for t, r in (await _zeilen(sitzungen, aid, "basis:einspeisung")).items()} == {
+        t: w["sum"] for t, w in neu.items()}
+    assert await _wechsel_zeilen(sitzungen, aid) == []
+    marken = {sid: e for sid, e in (await _marken(sitzungen)).values()}
+    assert {k: v for k, v in marken["sensor.einsp_neu"].items() if k != "uebernahme"} == {     # 2k (N1); N6 (P1): + Spur
+        "zeilen": 960, "staende": {"zeilen": 0, "grund": "einzug"}}
+    assert marken["sensor.einsp_neu"]["uebernahme"]["sensor"] == "sensor.einsp_neu"
     assert "sensor.einsp" not in marken
+    gezaehlt = _Abrufe(svc)
+    await nachfuellen_anstossen(sitzungen, jetzt=JETZT, ha_svc=gezaehlt)
+    assert gezaehlt.abrufe == []
 
 
 async def test_anstoss_fragt_sensoren_ohne_kanal_nicht_ab(ha, datei):

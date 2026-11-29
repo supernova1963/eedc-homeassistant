@@ -7,6 +7,7 @@ tauscht und was weder die Uhr noch einen Sammler liest; Sammler, Endpunkt, Orche
 ``__init__.py`` (Modul-Docstring dort), das diese Namen importiert und ruft.
 """
 
+from datetime import datetime
 from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -73,6 +74,48 @@ def _sensor_to_feld(anlage: Anlage) -> dict[str, str]:
     return sensor_to_feld
 
 
+async def _keine_felder(db: AsyncSession, anlage: Anlage, jahr: int, monat: int,
+                        typ_je_inv: dict[str, str]) -> dict[str, str]:
+    """K1 «Keine», Abschnitt 2i: ``{Kanal-Schlüssel: feld}`` der Felder auf «Keine» mit «bleiben» — sie stehen in der
+    Kanal-Antwort des Monats unter ihrem Schlüssel (``bilanz_leser._bilanz_sensoren``), weil sie keine Entität haben.
+    Abschnitt 2q (H50), Teil 2s (Q1): ohne die Felder, die im Kalendermonat als «ohne Sensor» gelten — dieselbe Antwort wie
+    die E-Mob-Gruppe (``kanal/geraete_leser.ohne_sensor_im_monat``)."""
+    from backend.services.kanal.geraete_leser import ohne_sensor_im_monat
+    from backend.services.snapshot.feld_bis_grenze import felder_bis_grenze, grenzen
+
+    zeitraum = (int(datetime(jahr, monat, 1).timestamp()), int(datetime(jahr + (monat == 12), monat % 12 + 1, 1).timestamp()))
+    basis = {"einspeisung": "einspeisung_kwh", "netzbezug": "netzbezug_kwh", "pv_gesamt": "pv_erzeugung_kwh"}
+    keine = felder_bis_grenze(anlage.sensor_mapping, await grenzen(db, anlage.id))
+    ohne = await ohne_sensor_im_monat(db, anlage.id, zeitraum, jahr, monat) if keine else frozenset()
+    out: dict[str, str] = {}
+    for key in keine:
+        if key in ohne:
+            continue
+        t = key.split(":")
+        feld = basis.get(t[1]) if t[0] == "basis" and len(t) == 2 else (f"inv_{t[1]}_{t[2]}" if len(t) == 3 else None)
+        if feld:
+            out[key] = feld
+    return out
+
+
+async def _mit_keine_feldern(db: AsyncSession, anlage_id: int, jahr: int, monat: int,
+                             ha_stats: dict[str, tuple[float, DatenquelleInfo]], keine: dict[str, str]):
+    """K1 «Keine», Abschnitt 2i: liest der Monat die Bilanz aus HA (Kanal-Ersatz nicht voll), fehlt dort ein Feld auf «Keine»
+    mit «bleiben» (es hat keine Entität) — sein Wert ist das Δ seines Kanals über den Kalendermonat (vor der Grenze das
+    Gespeicherte, danach die Regel-Null; nur bei voller Auflösung). Abschnitt 2n (M4): auch ein Stand-Feld, dessen
+    Monatswert eine Zählerdifferenz ist (Kilometer, Ladevorgänge — ``kanal/feld_leser.kanal_monatszeitraeume``)."""
+    if not keine:
+        return ha_stats
+    from backend.services.kanal.feld_leser import kanal_monatszeitraeume
+
+    bis = datetime(jahr + (monat == 12), monat % 12 + 1, 1)
+    quelle = next(iter(ha_stats.values()))[1]
+    out = dict(ha_stats)
+    for key, z in (await kanal_monatszeitraeume(db, anlage_id, keine, datetime(jahr, monat, 1), bis)).items():
+        out[keine[key]] = (round(z.delta, 2), quelle)
+    return out
+
+
 async def _ha_statistik_aus_kanaelen(
     db: AsyncSession, anlage: Anlage, investitionen, jahr: int, monat: int,
     ha_stats: dict[str, tuple[float, DatenquelleInfo]],
@@ -97,10 +140,11 @@ async def _ha_statistik_aus_kanaelen_mit_marke(
     from backend.services.kanal.bilanz_leser import kanal_kalendermonate
 
     ersatz = (await kanal_kalendermonate(db, anlage.id, [(jahr, monat)])).get((jahr, monat))
-    if not ersatz:
-        return ha_stats, False
-    sensor_to_feld = _sensor_to_feld(anlage)
     typ_je_inv = {str(i.id): i.typ for i in investitionen}
+    keine = await _keine_felder(db, anlage, jahr, monat, typ_je_inv)
+    if not ersatz:
+        return await _mit_keine_feldern(db, anlage.id, jahr, monat, ha_stats, keine), False
+    sensor_to_feld = {**_sensor_to_feld(anlage), **keine}
     quelle = next(iter(ha_stats.values()))[1]
     out = dict(ha_stats)
     for sid, w in ersatz.items():
@@ -111,7 +155,10 @@ async def _ha_statistik_aus_kanaelen_mit_marke(
             out[feld] = (w.differenz, quelle)
         else:
             out.pop(feld, None)
-    return out, True
+    # Abschnitt 2n (M4): ein Feld auf «Keine» außerhalb der Bilanz-Gruppe (Kilometer, Ladevorgänge) trägt die Antwort der
+    # Bilanz-Kanäle nicht — sein Wert kommt wie ohne Ersatz aus seinem Kanal.
+    return await _mit_keine_feldern(db, anlage.id, jahr, monat, out,
+                                    {k: f for k, f in keine.items() if k not in ersatz}), True
 
 
 def _kanal_quelle(

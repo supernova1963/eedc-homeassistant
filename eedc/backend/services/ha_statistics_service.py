@@ -173,6 +173,14 @@ def _unix(dt: datetime) -> float:
     return dt.timestamp()
 
 
+def _periode_vor(zeitpunkt: datetime, period: timedelta) -> float:
+    """Beginn der Periode, die um ``zeitpunkt`` endet, als Unix-Zeit (``get_value_at``). «Ein Sensor je Feld», Abschnitt 2q
+    (Herbstnacht): die Periode wird auf der Unix-Zeit abgezogen, nicht auf der Wanduhr — «03:00 − 1 h» als Wanduhr ist in der
+    Herbstnacht die ERSTE 02:00 (Sommerzeit), und der Stand um 03:00 trug den Wert von 02:00 Winterzeit (eine Stunde zu früh).
+    Außerhalb der Umstellungsnacht dasselbe Ergebnis."""
+    return _unix(zeitpunkt) - period.total_seconds()
+
+
 def _monatsgrenzen_ts(jahr: int, monat: int) -> tuple[float, float]:
     """(Beginn, Ende) eines Monats als Unix-Timestamps; Ende exklusiv."""
     start = datetime(jahr, monat, 1)
@@ -1518,8 +1526,7 @@ class HAStatisticsService:
             return None
 
         period = timedelta(minutes=5) if short_term else timedelta(hours=1)
-        target = zeitpunkt - period
-        ts_target = _unix(target)
+        ts_target = _periode_vor(zeitpunkt, period)
         ts_von = ts_target - toleranz_minuten * 60
         ts_bis = ts_target + toleranz_minuten * 60
         table = "statistics_short_term" if short_term else "statistics"

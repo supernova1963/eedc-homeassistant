@@ -147,6 +147,9 @@ def finanz_zeile_eingabe(fakt: MonatsFakt) -> FinanzZeileEingabe:
         speicher_entladung_kwh=fakt.speicher.entladung_kwh,
         v2h_entladung_kwh=fakt.emob.v2h_entladung_kwh,
         abgabe_dritte_kwh=fakt.sonstiges.abgabe_kwh,
+        speicher_netzladung_kwh=fakt.speicher.netzladung_kwh,
+        speicher_wirkungsgrad_prozent=fakt.speicher.wirkungsgrad_prozent,
+        speicher_teile=fakt.speicher.teile,
         bkw_eigenverbrauch_kwh=fakt.bkw.rest_eigenverbrauch_kwh,
         neg_preis_kwh=fakt.eeg.neg_preis_kwh,
         monatsdaten=fakt.meta.monatsdaten,
@@ -179,7 +182,31 @@ def kennzahlen_aus_fakten(fakten: Iterable[MonatsFakt]) -> VerbrauchsKennzahlen:
         speicher_entladung_kwh=sum(f.speicher.entladung_kwh for f in fakten),
         v2h_entladung_kwh=sum(f.emob.v2h_entladung_kwh for f in fakten),
         abgabe_dritte_kwh=sum(f.sonstiges.abgabe_kwh for f in fakten),
+        **netzladung_der_fakten(fakten),
     )
+
+
+def netzladung_der_fakten(fakten: Iterable[MonatsFakt]) -> dict:
+    """Teil 2u «Netzstrom über den Speicher»: die Eingänge der Teilung für Sichten, die über MEHRERE Monate aus
+    Perioden-Summen rechnen — ``{speicher_netzladung_kwh: Σ Netzladung, speicher_wirkungsgrad_prozent: kleinster η}``
+    als Schlüsselwörter für ``berechne_verbrauchs_kennzahlen``. Ohne Netzladung Σ 0 ⇒ bitgleich zur Formel davor."""
+    from backend.core.berechnungen.speicher_wirtschaftlichkeit import summiere_teile
+
+    fakten = list(fakten)
+    mit_netz = [f for f in fakten if f.speicher.netzladung_kwh > 0]
+    # Nachtrag N2: bei mehreren Speichern die Teilung je Speicher — nur, wenn jeder Monat mit Netzladung seine Teile trägt.
+    teile = summiere_teile(f.speicher.teile for f in mit_netz) if mit_netz and all(f.speicher.teile for f in mit_netz) else ()
+    # Nachtrag N3 (R2, Entscheid Master 27.11.2026): der Zeitraum ist die Summe seiner Monate, jeder nach seiner Art —
+    # die Teilung ist Σ der Teilungen der Monate (mit Abschluss aus den Monatssummen, ohne aus den Tagen), nicht eine
+    # neue Teilung der Perioden-Summen. Ohne Monat mit Netzladung ``None`` ⇒ bitgleich.
+    mit_teilung = [f for f in fakten if f.kennzahlen.speicher_netzladung_kwh is not None]
+    return {
+        "speicher_netzladung_kwh": sum(f.speicher.netzladung_kwh for f in fakten),
+        "speicher_wirkungsgrad_prozent": min((f.speicher.wirkungsgrad_prozent for f in fakten), default=95.0),
+        "speicher_teile": teile or None,
+        "netzstrom_ueber_speicher_kwh": (sum(f.kennzahlen.netzstrom_ueber_speicher_kwh for f in mit_teilung)
+                                         if mit_teilung else None),
+    }
 
 def bewertbare_wandlungsverluste_aus_fakten(fakten: Iterable[MonatsFakt]) -> float:
     """Σ der Wandlungsverluste, die Geld, USt und CO₂ abziehen (N-588) — je Monat nach dem Messpunkt-Vertrag

@@ -37,6 +37,10 @@ from backend.services.snapshot.keys import (
 ART_HA = "ha"
 ART_MQTT = "mqtt"
 ART_KEINE = "keine"
+#: «Ein Sensor je Feld» (L3): die Quelle VOR dem Übergang einer Zeile des Einzugs (``zuordnung_wechsel/einzug.py``) — die Werte
+#: davor sind behalten und eingefroren; kein Leser gewinnt aus ihr eine Entität zum Nachlesen. Die frühere Quelle steht nur für
+#: die Auskunft unter ``frueher``.
+ART_EINGEFROREN = "eingefroren"
 
 #: Die Teile der Gateway-Zeile, die die Werte bewegen (Topic, Pfad, Faktor, Offset — Bauplan B-1).
 _GATEWAY_TEILE = ("payload_typ", "json_pfad", "array_index", "faktor", "offset")

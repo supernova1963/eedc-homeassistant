@@ -332,7 +332,7 @@ async def _waerme_tag(db: AsyncSession, anlage, anlage_id: int, datum: date) -> 
         # N-462: dieselbe Stufe wie im Tag-Detail — sonst nennt derselbe Tag
         # zwei verschiedene Abzüge.
         stufe_je_inv=await get_wp_strom_stufe_je_investition(
-            db, anlage, investitionen_by_id,
+            db, anlage, investitionen_by_id, tag=datum,      # N10 (Regel 5): die Stufe des Tags
         ),
         # N-766: dieselben Summanden wie im Tag-Detail.
         summanden_je_inv=summanden_aus_tageswerten(eingaenge.detail.werte_je_inv),

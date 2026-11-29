@@ -7,9 +7,20 @@
 import logging
 from sqlalchemy import select
 from backend.models.anlage import Anlage
-from backend.services.daten_checker.kategorien import Aktion, CheckErgebnis, CheckKategorie, CheckSeverity
+from backend.services.daten_checker.kategorien import (
+    Aktion,
+    CheckErgebnis,
+    CheckKategorie,
+    CheckSeverity,
+)
 
 logger = logging.getLogger(__name__)
+
+def _heute():
+    """Der Stichtag des Netzladung-Befunds (eigene Funktion, damit eine Probe die Uhr stellen kann)."""
+    from datetime import date
+
+    return date.today()
 
 
 class SpeicherChecks:
@@ -48,7 +59,6 @@ class SpeicherChecks:
         from datetime import date, timedelta as _td
         from backend.services.ha_statistics_service import get_ha_statistics_service
         from backend.services.daten_checker.datenquelle.ha_vergleich import lade_ha_vergleich
-        from backend.services.repair_orchestrator import REAGGREGATE_RANGE_MAX_DAYS
         from backend.core.berechnungen import summe_batterie_netto_kwh
         from backend.models.tages_energie_profil import TagesZusammenfassung
         from backend.models.investition import Investition as _Inv
@@ -79,6 +89,11 @@ class SpeicherChecks:
         from backend.services.energie_profil.kanal_stunden import GRUPPE_BILANZ, komponenten_der_tage
 
         komp_je_tag = await komponenten_der_tage(self.db, anlage.id, von, bis, gruppen=(GRUPPE_BILANZ,))
+        # «Ein Sensor je Feld» C1: an einem Tag, an dem das Speicher-Netto aus den gespeicherten Stundenwerten kommt (die
+        # Weiche des Schreibers), prüft ``stundenwerte.py`` «gespeichert = Home Assistant?» — hier nur Tage der Tageszeile.
+        from backend.services.energie_profil.mengen_weiche_bereich import weichen_der_tage
+
+        weichen = await weichen_der_tage(self.db, anlage.id, von, bis)
 
         inv_result = await self.db.execute(
             select(_Inv).where(_Inv.anlage_id == anlage.id)
@@ -89,10 +104,12 @@ class SpeicherChecks:
         # raus, sonst kippt das Vorzeichen zufällig → Fehlalarm. 1 kWh ist
         # konservativ (ein realer Speicher lädt/entlädt deutlich mehr/Tag).
         SCHWELLE_KWH = 1.0
-        vergleich = None   # Fix 4.3.3 (F1): HA aus der Quelle des Tageswerts — geladen beim ersten Lesezugriff
+        vergleich = None   # L5: HA aus dem zugeordneten Sensor — geladen beim ersten Lesezugriff
         hat_batterie = False
         konflikt_tage: list[date] = []
         for tz in tz_list:
+            if weichen.bilanz_aus_kanal(tz.datum):
+                continue
             stored_netto = summe_batterie_netto_kwh(komp_je_tag.get(tz.datum) or {})
             if abs(stored_netto) < SCHWELLE_KWH:
                 continue  # kein nennenswertes gespeichertes Batterie-Netto
@@ -117,7 +134,7 @@ class SpeicherChecks:
             }
             try:
                 vergleich = vergleich or await lade_ha_vergleich(self.db, anlage, von, bis)
-                ha_komp = await vergleich.tag(invs_by_id, tz.datum)   # B-0 (§8 Nr. 22 c), Quelle des Tageswerts (F1)
+                ha_komp = await vergleich.tag(invs_by_id, tz.datum)   # B-0 (§8 Nr. 22 c), zugeordneter Sensor (L5)
             except Exception as e:
                 logger.debug(
                     f"Vorzeichen-Check Anlage {anlage.id} {tz.datum}: "
@@ -147,51 +164,37 @@ class SpeicherChecks:
 
         konflikt_tage.sort()
         aeltester, neuester = konflikt_tage[0], konflikt_tage[-1]
+        # C2 («Ein Sensor je Feld»): der Knopf bekommt die Tagesliste (höchstens 31 je Lauf, die jüngsten), ohne die Tage, die
+        # eedc wegen behaltener Werte nicht neu bildet.
+        from backend.services.daten_checker.datenquelle.neu_aufbau import aktion_tage, gehaltene_tage, liste_text, tagesliste
 
-        # Bereichs-Knopf: max. REAGGREGATE_RANGE_MAX_DAYS pro Lauf. Bei größerem
-        # Span auf das jüngste 31-Tage-Fenster begrenzen; ältere Konflikt-Tage
-        # bleiben für einen zweiten Lauf / Einzeltag-Knopf stehen.
-        range_von = max(aeltester, neuester - _td(days=REAGGREGATE_RANGE_MAX_DAYS - 1))
-        rest_aelter = sum(1 for d in konflikt_tage if d < range_von)
-
-        ergebnisse: list[CheckErgebnis] = []
-
-        # 1) Summen-Eintrag mit Bereichs-Knopf (Bulk-Reparatur).
-        summen_details = (
-            f"{len(konflikt_tage)} Tag(e) zwischen {aeltester.isoformat()} und "
-            f"{neuester.isoformat()} wurden vor dem Vorzeichen-Fix (v3.45.7) "
-            f"aggregiert und tragen das Batterie-Netto in vertauschter Richtung "
-            f"(Laden/Entladen verdreht). Die Live-Ansicht ist NICHT betroffen — "
-            f"nur die gespeicherte Historie. „Tage neu aufbauen“ rechnet "
-            f"{range_von.isoformat()} bis {neuester.isoformat()} aus HA-Statistics "
-            f"neu (max. {REAGGREGATE_RANGE_MAX_DAYS} Tage/Lauf)."
-        )
-        if rest_aelter > 0:
-            summen_details += (
-                f" {rest_aelter} ältere(r) Tag(e) liegen außerhalb des Fensters — "
-                f"nach dem Lauf erneut prüfen oder einzeln reparieren."
-            )
-        ergebnisse.append(CheckErgebnis(
+        liste, rest_aelter, n_gehalten = await tagesliste(self.db, anlage, konflikt_tage)
+        gehalten = await gehaltene_tage(self.db, anlage, konflikt_tage)
+        ergebnisse: list[CheckErgebnis] = [CheckErgebnis(
             kategorie=kat, schwere=CheckSeverity.WARNING.value,
             meldung=(
                 f"{len(konflikt_tage)} Tag(e) mit vertauschtem Batterie-Vorzeichen "
                 f"({aeltester.isoformat()} … {neuester.isoformat()})"
             ),
-            details=summen_details,
-            action=Aktion("reaggregate_range", {
-                "von": range_von.isoformat(),
-                "bis": neuester.isoformat(),
-            }),
+            details=(
+                f"{len(konflikt_tage)} Tag(e) zwischen {aeltester.isoformat()} und "
+                f"{neuester.isoformat()} wurden vor dem Vorzeichen-Fix (v3.45.7) "
+                f"aggregiert und tragen das Batterie-Netto in vertauschter Richtung "
+                f"(Laden/Entladen verdreht). Die Live-Ansicht ist NICHT betroffen — "
+                f"nur die gespeicherte Historie. " + liste_text(liste, rest_aelter, n_gehalten)
+            ),
+            action=aktion_tage(liste),
             code="batterie_vorzeichen_tage",
             werte={"tage": len(konflikt_tage), "von": aeltester.isoformat(), "bis": neuester.isoformat(),
-                   "bereich_von": range_von.isoformat(), "aelter_ausserhalb": rest_aelter},
-        ))
+                   "liste": [d.isoformat() for d in liste], "aelter_ausserhalb": rest_aelter},
+        )]
 
         # 2) Einzeltag-Einträge (bestehender reaggregate_day-Pfad) — bis 15 Tage,
-        #    neueste zuerst (Datums-Listen Default absteigend, Regel 0a).
+        #    neueste zuerst (Datums-Listen Default absteigend, Regel 0a); keine über gehaltene Tage.
         MAX_EINZEL = 15
-        weitere = max(0, len(konflikt_tage) - MAX_EINZEL)  # E5 V2: statt Restzeile `weitere` an der Gruppenzeile
-        for d in sorted(konflikt_tage, reverse=True)[:MAX_EINZEL]:
+        einzeln = [d for d in sorted(konflikt_tage, reverse=True) if d not in gehalten]
+        weitere = max(0, len(einzeln) - MAX_EINZEL)  # E5 V2: statt Restzeile `weitere` an der Gruppenzeile
+        for d in einzeln[:MAX_EINZEL]:
             ergebnisse.append(CheckErgebnis(
                 kategorie=kat, schwere=CheckSeverity.WARNING.value,
                 meldung=f"{d.isoformat()}: Batterie-Vorzeichen vertauscht",
@@ -204,6 +207,73 @@ class SpeicherChecks:
                 werte={"datum": d.isoformat(), **({"weitere": weitere} if weitere else {})},
             ))
         return ergebnisse
+
+    #: Teil 2u (Regel 3, Gernot 26.11.2026): ab dieser Menge an einem Tag gilt er als Tag mit Netzladung (Σ je Stunde
+    #: Ladung + Einspeisung − PV, `TagesBilanz.netzladung_mindestens_kwh`) …
+    NETZLADUNG_TAG_SCHWELLE_KWH = 1.0
+    #: … und ab so vielen solchen Tagen im Fenster steht der Befund (gemessen an den Kopien ohne echte Netzladung).
+    NETZLADUNG_TAGE_MINDESTENS = 3
+    #: das Fenster: die letzten Tage mit Regelmarke.
+    NETZLADUNG_FENSTER_TAGE = 60
+
+    async def _check_speicher_netzladung_ohne_zaehler(self, anlage: Anlage) -> list[CheckErgebnis]:
+        """Teil 2u (Regel 3): **der Speicher lädt aus dem Netz, ein Netzlade-Zähler ist nicht zugeordnet.**
+
+        Ohne Netzlade-Zähler kennt eedc die Herkunft der Entladung nicht und schätzt nichts: Gesamtverbrauch und
+        Autarkie stehen wie in Home Assistant (Autarkie bei 0 gekappt), der Eigenverbrauch zählt die Entladung ganz.
+        Erkennung: an mindestens ``NETZLADUNG_TAGE_MINDESTENS`` der letzten ``NETZLADUNG_FENSTER_TAGE`` Tage lud der
+        Speicher in Stunden, deren PV die Ladung nicht deckte, zusammen mindestens ``NETZLADUNG_TAG_SCHWELLE_KWH``
+        (``TagesBilanz.netzladung_mindestens_kwh`` aus den Stundenzeilen — eine Untergrenze). Nur, wenn **kein** Speicher der Anlage einen
+        Netzlade-Zähler trägt (sonst rechnet eedc mit ihm). Sprung: die Zuordnung des Felds «Netzladung» am Speicher."""
+        from datetime import date, timedelta
+
+        from collections import defaultdict
+
+        from backend.core.berechnungen.tagesbilanz import bilanz_aus_stundenrows
+        from backend.services.daten_checker.ziele import ziel_datenquelle
+        from backend.services.energie_profil.kanal_stunden import UEBERSCHUSS_FELDER, stunden_der_tage
+        from backend.services.snapshot.keys import extract_quellen_energy, feld_hat_zaehler
+        from backend.services.snapshot.reader import mqtt_zaehler_keys
+        from backend.core.zahlenformat import fmt_zahl
+
+        heute = _heute()
+        speicher = [i for i in (getattr(anlage, "investitionen", None) or [])
+                    if i.typ == "speicher" and i.aktiv and i.ist_aktiv_an(heute)]
+        if not speicher:
+            return []
+        inv_map = (anlage.sensor_mapping if isinstance(anlage.sensor_mapping, dict) else {}).get("investitionen") or {}
+        quellen, mqtt_keys = extract_quellen_energy(anlage), await mqtt_zaehler_keys(self.db, anlage.id)
+        if any(feld_hat_zaehler(((inv_map.get(str(i.id)) or {}).get("felder") or {}).get("ladung_netz_kwh"),
+                                f"inv:{i.id}:ladung_netz_kwh", quellen, mqtt_keys) for i in speicher):
+            return []
+        # Die Stunden der Tage über die Lesestelle der Stundenleser (an einem Kanal-Tag die Mischzeilen) — die Untergrenze
+        # ist stundengepaart wie Überschuss und Defizit.
+        zeilen_je_tag: dict = defaultdict(list)
+        for z in await stunden_der_tage(self.db, anlage.id, heute - timedelta(days=self.NETZLADUNG_FENSTER_TAGE),
+                                        heute - timedelta(days=1), felder=UEBERSCHUSS_FELDER):
+            zeilen_je_tag[z.datum].append(z)
+        tage = sorted((d, k) for d, k in ((d, bilanz_aus_stundenrows(z).netzladung_mindestens_kwh)
+                                          for d, z in zeilen_je_tag.items())
+                      if (k or 0.0) >= self.NETZLADUNG_TAG_SCHWELLE_KWH)
+        if len(tage) < self.NETZLADUNG_TAGE_MINDESTENS:
+            return []
+        ziel = speicher[0]
+        liste = "; ".join(f"{d.isoformat()}: mindestens {fmt_zahl(k, 1)} kWh" for d, k in tage[-5:])
+        return [CheckErgebnis(
+            kategorie=CheckKategorie.SPEICHER_NETZLADUNG.value,
+            schwere=CheckSeverity.INFO, code="speicher_netzladung_ohne_zaehler",
+            meldung="Der Speicher lädt aus dem Netz, ein Netzlade-Zähler ist nicht zugeordnet",
+            details=(
+                f"An {len(tage)} der letzten {self.NETZLADUNG_FENSTER_TAGE} Tage hat der Speicher mehr geladen, als die "
+                f"PV in derselben Stunde übrig hatte (jüngste: {liste}). Ohne Netzlade-Zähler kennt eedc die Herkunft "
+                "der Entladung nicht: der Eigenverbrauch zählt die ganze Entladung, die Autarkie fällt dort wie in Home "
+                "Assistant nicht unter 0 %. Ordne in den Datenquellen am Speicher den Zähler "
+                "„Netzladung“ zu — dann ist Netzstrom aus dem Speicher kein Eigenverbrauch und kein Beitrag zur "
+                "Autarkie, und eedc weist ihn als „Netzstrom über den Speicher“ aus."
+            ),
+            ziel=ziel_datenquelle(geraet=ziel.id, feld="ladung_netz_kwh"),
+            investition_id=ziel.id,
+        )]
 
     async def _check_soc_nur_ein_speicher(self, anlage: Anlage) -> list[CheckErgebnis]:
         """N-239: Mehrspeicher-Anlage, deren Historie nur EINEN Ladestand kennt.
@@ -227,10 +297,9 @@ class SpeicherChecks:
         Aktion wie beim Vorzeichen-Befund: manueller Re-Aggregations-Trigger,
         **nie** eine Start-Migration.
         """
-        from datetime import date, timedelta as _td
-        from backend.services.repair_orchestrator import REAGGREGATE_RANGE_MAX_DAYS
         from backend.models.investition import Investition as _Inv
         from backend.models.tages_energie_profil import TagesEnergieProfil as _TEP
+        from backend.services.daten_checker.datenquelle.neu_aufbau import aktion_tage, liste_text, tagesliste
 
         kat = CheckKategorie.SOC_NUR_EIN_SPEICHER.value
 
@@ -296,8 +365,8 @@ class SpeicherChecks:
             )]
 
         aeltester, neuester = alt_tage[0], alt_tage[-1]
-        range_von = max(aeltester, neuester - _td(days=REAGGREGATE_RANGE_MAX_DAYS - 1))
-        rest_aelter = sum(1 for d in alt_tage if d < range_von)
+        # C2 («Ein Sensor je Feld»): Tagesliste (höchstens 31 je Lauf), ohne Tage, die eedc wegen behaltener Werte hält.
+        liste, rest_aelter, n_gehalten = await tagesliste(self.db, anlage, alt_tage)
 
         details = (
             f"Diese Anlage hat {len(mit_soc)} Speicher mit eigenem Ladestands-Sensor. "
@@ -306,14 +375,8 @@ class SpeicherChecks:
             f"welches, entschied die Reihenfolge der Zuordnung. Betroffen sind die "
             f"Vollzyklen dieser Tage, die SoC-Hübe und die Speicher-Auswertungen im "
             f"Komponenten-Hub; Erzeugung, Verbrauch und Netzbezug sind es NICHT. "
-            f"„Tage neu aufbauen“ rechnet {range_von.isoformat()} bis "
-            f"{neuester.isoformat()} neu (max. {REAGGREGATE_RANGE_MAX_DAYS} Tage/Lauf)."
+            + liste_text(liste, rest_aelter, n_gehalten)
         )
-        if rest_aelter > 0:
-            details += (
-                f" {rest_aelter} ältere(r) Tag(e) liegen außerhalb des Fensters — "
-                f"nach dem Lauf erneut prüfen."
-            )
 
         return [CheckErgebnis(
             kategorie=kat, schwere=CheckSeverity.WARNING.value, code="soc_nur_ein_speicher_tage",
@@ -323,8 +386,5 @@ class SpeicherChecks:
                 f"{neuester.isoformat()})"
             ),
             details=details,
-            action=Aktion("reaggregate_range", {
-                "von": range_von.isoformat(),
-                "bis": neuester.isoformat(),
-            }),
+            action=aktion_tage(liste),
         )]

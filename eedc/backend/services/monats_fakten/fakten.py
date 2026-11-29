@@ -216,6 +216,16 @@ class SpeicherFakten:
     #: Σ der Netzladung der Speicher-Zeilen mit Ladepreis > 0 in kWh — der Nenner von ``netzladung_preis_cent``; ohne
     #: Speicher-Zeile das Gewicht der Tage (#427), ohne Stundenpreis 0.
     netzladung_gewicht_kwh: float = 0.0
+    #: Teil 2u «Netzstrom über den Speicher»: der Wirkungsgrad, mit dem die Entladung in PV- und Netz-Anteil geteilt
+    #: wird (``aggregiere_speicher_basis``: kleinster gepflegter Wert der Speicher, sonst 95 %).
+    wirkungsgrad_prozent: float = 95.0
+    #: Nachtrag N2 (die Teilung gilt je Speicher): bei mehreren Speichern die Teile je Speicher mit Netzladung
+    #: (``speicher_wirtschaftlichkeit.SpeicherTeil``: Entladung, Netzladung, η) — aus den Speicher-Zeilen bzw. den Tagen.
+    teile: tuple = ()
+    #: Nachtrag N3 (R2, Entscheid Master 27.11.2026): ohne Speicher-Zeile (Monat ohne Abschluss) der Netzstrom über den
+    #: Speicher als Σ der Tages-Teilungen (``netzladung_tage.NetzladungTage.netzstrom_kwh``) — die Kennzahlen teilen dann
+    #: nicht die Monatssummen; ``None`` mit Speicher-Zeile oder ohne Kette.
+    netzstrom_aus_tagen_kwh: Optional[float] = None
 
     @property
     def netzladung_preis_cent(self) -> Optional[float]:

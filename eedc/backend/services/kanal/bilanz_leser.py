@@ -268,6 +268,22 @@ async def tage_bilanz(
     return out
 
 
+async def zeitraum_bilanz(db: AsyncSession, anlage_id: int, tag: date, von: int, bis: int, *,
+                          jetzt: Optional[int] = None) -> Optional[BilanzZeitraum]:
+    """Die Komposition (W2) der Bilanz-Gruppe über ``[von, bis)`` mit den Zählern des Tages ``tag`` — dieselbe Wahl wie
+    ``tage_bilanz`` (Lückentag wie HA), ``None`` bei Wahl ``bestand``. Leser: die Randstunde eines Bestandstags an der
+    Naht zum Kanal-Tag (``kanal/tagesnaht.py``, Ein Sensor je Feld 2t-N, H62 = A)."""
+    jetzt = _jetzt(jetzt)
+    stamm = await _stamm(db, anlage_id)
+    leer = await bewusst_leer(db, anlage_id)
+    eintraege = leer.ohne(await stamm.eintraege(db, lambda i: i.ist_aktiv_an(tag), tag), von, bis)
+    je = await _ergebnisse(db, anlage_id, {e.schluessel for e in eintraege}, [von, bis], jetzt)
+    aktiv_an = (lambda inv: inv.ist_aktiv_an(tag))
+    kz = waehle_und_komponiere(eintraege, {k: liste[0] for k, liste in je.items()}, _traeger(stamm.invs, aktiv_an),
+                               lueckentag=True, dc_grund=_dc_grund(stamm.invs, aktiv_an))
+    return kz.komposition if kz.wahl.quelle == QUELLE_KANAL else None
+
+
 async def bewusst_leere_tage(db: AsyncSession, anlage_id: int, tage: Iterable[date], *,
                              jetzt: Optional[int] = None) -> set[date]:
     """Die Tage aus ``tage``, an denen JEDES Feld der Bilanz-Gruppe bewusst leer ist (``BewusstLeer``: vor der ersten
@@ -557,17 +573,22 @@ def mische_bilanz(kanal, stunden):
 # ── Kalendermonat je Sensor (B-2) ───────────────────────────────────────────
 
 
-async def _bilanz_sensoren(stamm: _Stamm, aktiv, stichtag: date, cache: dict) -> dict[str, str]:
+async def _bilanz_sensoren(stamm: _Stamm, aktiv, stichtag: date, cache: dict, grenzen: Optional[dict] = None,
+                          ) -> dict[str, str]:
     """``{HA-Entity: Kanal-Schlüssel}`` der Bilanz-Zähler (HA-Auswahl) bei der Menge ``aktiv`` (Prädikat je
-    Investition) — je Menge einmal gebildet. Der Stichtag geht nur in die Wallbox-Regel (nicht Teil der Gruppe)."""
+    Investition) — je Menge einmal gebildet. Der Stichtag geht in die Wallbox-Regel (nicht Teil der Gruppe) und, mit
+    ``grenzen`` (K1 «Keine», Abschnitt 2i), in die Zuordnung des Tags: ein Feld auf «Keine» mit «bleiben» steht im Monat
+    mit seinem Kanal-Schlüssel als «Entity» darin (vor der Grenze sein Gespeichertes, danach die Regel-Null)."""
+    from backend.services.snapshot.feld_bis_grenze import tag_art
     from backend.services.snapshot.lts_aggregator import _lts_eintraege
 
     menge = frozenset(i.id for i in stamm.invs if aktiv(i))
-    if menge not in cache:
+    merk = (menge, tag_art(grenzen, stichtag))
+    if merk not in cache:
         invs_by_id = {str(i.id): i for i in stamm.invs if i.id in menge}
-        cache[menge] = {e.schluessel: e.sensor_key
-                        for e in bilanz_eintraege(_lts_eintraege(stamm.anlage, invs_by_id, stichtag))}
-    return cache[menge]
+        cache[merk] = {e.schluessel: e.sensor_key
+                       for e in bilanz_eintraege(_lts_eintraege(stamm.anlage, invs_by_id, stichtag, grenzen=grenzen))}
+    return cache[merk]
 
 
 async def kanal_kalendermonate(
@@ -599,9 +620,12 @@ async def _kanal_kalendermonate(
     fenster = {m: f for m, f in fenster.items() if f[0] < se}
     if not fenster:
         return {}
+    from backend.services.snapshot.feld_bis_grenze import grenzen as _keine_grenzen
+
     stamm = await _stamm(db, anlage_id)
     cache: dict = {}
-    sensoren_je = {m: await _bilanz_sensoren(stamm, lambda i, m=m: i.ist_aktiv_im_monat(*m), _letzter_tag(*m), cache)
+    g = await _keine_grenzen(db, anlage_id)       # K1 «Keine», Abschnitt 2i
+    sensoren_je = {m: await _bilanz_sensoren(stamm, lambda i, m=m: i.ist_aktiv_im_monat(*m), _letzter_tag(*m), cache, g)
                    for m in fenster}
     alle = {k for s in sensoren_je.values() for k in s.values()}
     if not alle:
@@ -708,5 +732,5 @@ __all__ = [
     "FASSUNG_WEG2", "KanalZeitraum", "TagesDeltas", "als_kanaltag", "als_monatssumme", "bilanz_stamm", "bilanz_ziele",
     "ist_bilanz_schluessel", "tagesdeltas",
     "kanal_kalendermonate", "kanal_kompositionen", "kanal_monate", "kanal_tage", "lade_monats_summen", "mische_bilanz", "mische_komponenten", "mische_verworfen",
-    "monate_bilanz", "monatswerte_mit_kanaelen", "tage_bilanz", "waehle_und_komponiere",
+    "monate_bilanz", "monatswerte_mit_kanaelen", "tage_bilanz", "waehle_und_komponiere", "zeitraum_bilanz",
 ]

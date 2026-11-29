@@ -155,14 +155,10 @@ async def test_b2_nach_summe_anpassen_in_ha_und_uebernahme_ist_der_befund_weg(db
     ha_tag = w.ha_summe(eid, datetime(2026, 10, 26), datetime(2026, 10, 27))
     ha_okt = w.ha_summe(eid, datetime(2026, 10, 1), datetime(2026, 11, 1))
     assert s["aus_ha_laden"] == ha_okt and ha_okt < 200.0
-    if feld != "wb":
-        assert (s["tage"][P.WELTBEGINN], s["monatssicht"]) == (ha_tag, ha_okt), s
-    else:
-        # Fund-Päckchen C (N-814): seit die Knöpfe die abgeleiteten Kanäle sofort nachziehen, folgt auch die Wallbox — bis
-        # auf den Weltrand am 26.10. (die E-Mob-Gruppe liest den ersten Tag der Welt aus dem Bestand: − 1,32, benannte
-        # Grenze der Welt, ``test_sensorwechsel_wegb_loeschen_proben._pruefe_soll``). Am HEAD 9e0b2bd71 (mit Commit): Tag
-        # 5,28, Monat 5,28 (27./28.10. «—»); die frühere Zahl 5 004,66 am 26.10. kam aus dem fehlenden Commit dieser Probe.
-        assert (s["tage"][P.WELTBEGINN], s["monatssicht"]) == (P.r3(ha_tag - 1.32), P.r3(ha_okt - 1.32)), s
+    # Fund-Päckchen C (N-814): seit die Knöpfe die abgeleiteten Kanäle sofort nachziehen, folgt auch die Wallbox. Nachtrag N10
+    # (A1, Entscheid Master H-N10-4): auch am Weltrand 26.10. — die Naht S4-R-3c (bis N10 Tag und Monat je HA − 1,32) ist
+    # aufgehoben; Tag und Monat = Summe der HA-Attrappe (Wallbox 26.10. 6,6, Oktober 73,92).
+    assert (s["tage"][P.WELTBEGINN], s["monatssicht"]) == (ha_tag, ha_okt), s
 
 
 # ── B3: «Strom gemessen 0 bei Wärme > 0» ──────────────────────────────────────────────────────────────────────────────

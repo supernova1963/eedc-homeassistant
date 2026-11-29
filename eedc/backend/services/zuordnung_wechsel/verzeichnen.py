@@ -33,7 +33,8 @@ async def verzeichne(db, anlage, vorher: dict[str, dict], *, jetzt: Optional[dat
     nachher = await lade_wirksame_quellen(db, anlage)
     jetzt = (jetzt or datetime.now()).replace(microsecond=0)
     zeilen: list[ZuordnungWechsel] = []
-    for a in await aenderungen(db, anlage, vorher, nachher):
+    geaendert = await aenderungen(db, anlage, vorher, nachher)
+    for a in geaendert:
         if not a.eigene_werte or a.sensor_key in (auslassen or ()):
             continue   # §8 Nr. 17
         row = ZuordnungWechsel(
@@ -46,4 +47,13 @@ async def verzeichne(db, anlage, vorher: dict[str, dict], *, jetzt: Optional[dat
         await db.flush()
         for row in zeilen:
             merke_neu(db, row)
+    if geaendert:
+        # Nachtrag N2 (H63 = A): legt die Zuordnung frühere Kanal-Tage zu Bestandstagen um, bildet ein Lauf sie neu.
+        # Nachtrag N7 (H81 = A): derselbe Lauf bildet nach einer ersten Zuordnung eines HA-Sensors (Feld ohne eigene Werte)
+        # die vorhandenen Tage ab dem Beginn seiner Statistik neu (``erste_zuordnung.py``).
+        from backend.services.kanal.umgelegte_tage import lauf_anlegen
+        from backend.services.zuordnung_wechsel.erste_zuordnung import felder as erste_felder
+
+        # «Daten vor der Änderung löschen» (``auslassen``) hat die eigenen Werte eben gelöscht und bringt seinen eigenen Lauf mit.
+        await lauf_anlegen(db, anlage.id, erste=erste_felder([a for a in geaendert if a.sensor_key not in (auslassen or ())]))
     return zeilen

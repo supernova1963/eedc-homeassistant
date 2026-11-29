@@ -115,6 +115,13 @@ from typing import Any, Iterable, Mapping, Optional, Sequence
 from backend.core.berechnungen.emob import EffizienzWert, eauto_effizienz_zeitraum
 from backend.core.berechnungen.pv_verteilung import verluste_grund_zeitraum, wandlungsverluste_prozent
 from backend.core.berechnungen.speicher_wirkungsgrad import speicher_wirkungsgrad
+from backend.core.berechnungen.verbrauch import (
+    RUNDUNG_MONATSANTWORT_KWH,
+    RUNDUNG_MONATSREIHE_KWH,
+    autarkie_der_summen,
+    autarkie_zaehler_kwh,
+    quote_der_summen,
+)
 from backend.core.berechnungen.ust_eigenverbrauch import (
     UstJahresanteil,
     UstKomponente,
@@ -453,6 +460,31 @@ def quote_paarweise(
     )
 
 
+def quote_autarkie_paarweise(
+    zeilen: Sequence[Mapping[str, Any]],
+    *,
+    rundung_kwh: float,
+    ev_feld: str = "eigenverbrauch_kwh",
+    gv_feld: str = "gesamtverbrauch_kwh",
+    netz_feld: str = "netzbezug_kwh",
+    herkunft_feld: str = "netzstrom_ueber_speicher_kwh",
+    monat_feld: str = "monat",
+) -> PaarQuote:
+    """Nachtrag N3 (R1): die Autarkie über mehrere Abschnitte (Monate) — paarweise (R-Q) über die Abschnitte mit
+    Eigenverbrauch und Gesamtverbrauch, Zähler je Abschnitt ``verbrauch.autarkie_zaehler_kwh`` (der Eigenverbrauch, wo die
+    Kappung greift Gesamt − Netzbezug; Herkunft bekannt, wenn der Abschnitt Netzstrom über den Speicher bzw. eine
+    Netzladung > 0 ausweist), Wert ``verbrauch.autarkie_der_summen`` (0…100 %)."""
+    def herkunft(z: Mapping[str, Any]) -> bool:
+        v = z.get(herkunft_feld)
+        return v is not None and (herkunft_feld == "netzstrom_ueber_speicher_kwh" or v > 0)
+
+    paar = [{"monat": z.get(monat_feld), "z": autarkie_zaehler_kwh(z.get(ev_feld), z.get(gv_feld), z.get(netz_feld),
+                                                                   herkunft_bekannt=herkunft(z), rundung_kwh=rundung_kwh),
+             "n": z.get(gv_feld)} for z in zeilen]
+    q = quote_paarweise(paar, "z", "n")
+    return replace(q, wert=autarkie_der_summen(q.zaehler, q.nenner) if q.wert is not None else None)
+
+
 def _oder0(v: Optional[float]) -> float:
     """``?? 0`` (JS) — 0 bleibt 0, nur ``None`` wird 0."""
     return v if v is not None else 0
@@ -645,8 +677,11 @@ def _falte_kopf_und_bilanz(ctx: _FaltKontext) -> dict[str, Any]:
 
     ev = summe(f("eigenverbrauch_kwh"))
 
-    # R-Q: Quoten aus einer Grundgesamtheit je Quote.
-    q_autarkie = quote_paarweise(monate, "eigenverbrauch_kwh", "gesamtverbrauch_kwh")
+    # R-Q: Quoten aus einer Grundgesamtheit je Quote. Nachtrag N3 (R1): Autarkie und Quote über dieselbe Layer-Regel wie
+    # der Monat — Σ der Autarkie-Zähler der Monate (Eigenverbrauch, wo die Kappung greift Gesamt − Netzbezug) ÷ Σ
+    # Gesamtverbrauch, zwischen 0 und 100 %; die Quote auf 100 % gekappt. Bis dahin Σ Eigenverbrauch ÷ Σ Gesamtverbrauch:
+    # ohne Netzlade-Zähler 39,7 % über Monaten mit 0 %.
+    q_autarkie = quote_autarkie_paarweise(monate, rundung_kwh=RUNDUNG_MONATSANTWORT_KWH)
     q_ev_quote = quote_paarweise(monate, "eigenverbrauch_kwh", "pv_erzeugung_kwh")
     # HA-Bauform E4b: Wandlungsverluste des Zeitraums = Σ der Monatswerte (``None``, wenn kein Monat
     # einen trägt); Prozent über die Monate, die Verluste UND Bezug tragen.
@@ -681,7 +716,7 @@ def _falte_kopf_und_bilanz(ctx: _FaltKontext) -> dict[str, Any]:
         "autarkie_zaehler_kwh": q_autarkie.zaehler,
         "autarkie_nenner_kwh": q_autarkie.nenner,
         "autarkie_fenster": q_autarkie.fenster_text,
-        "eigenverbrauch_quote_prozent": q_ev_quote.wert,
+        "eigenverbrauch_quote_prozent": quote_der_summen(q_ev_quote.zaehler, q_ev_quote.nenner) if q_ev_quote.wert is not None else None,
         "eigenverbrauch_quote_zaehler_kwh": q_ev_quote.zaehler,
         "eigenverbrauch_quote_nenner_kwh": q_ev_quote.nenner,
         "eigenverbrauch_quote_fenster": q_ev_quote.fenster_text,
@@ -1032,7 +1067,8 @@ def jahr_vergleich_aus(
     zulaessig = set(auswahl) if auswahl is not None else None
     j = [r for r in zeilen if r.get("jahr") == jahr and (zulaessig is None or r.get("monat") in zulaessig)]
     s = lambda feld: summe(r.get(feld) for r in j)  # noqa: E731
-    autarkie = quote_paarweise(j, "eigenverbrauch_kwh", "gesamtverbrauch_kwh")
+    # Nachtrag N3 (R1): Zähler je Monat nach der Layer-Regel (Kappung ⇒ Gesamt − Netzbezug), Zeilen auf 1 Stelle gerundet.
+    autarkie = quote_autarkie_paarweise(j, rundung_kwh=RUNDUNG_MONATSREIHE_KWH, herkunft_feld="speicher_netzladung_kwh")
     return {
         "jahr": jahr,
         "pv": s("pv_erzeugung_kwh"),
@@ -1068,7 +1104,7 @@ def mittel_jahre(
     m = lambda feld: mittel(j.get(feld) for j in beitragend)  # noqa: E731
     paar = [j for j in beitragend if j.get("autarkie_zaehler") is not None and j.get("autarkie_nenner") is not None]
     autarkie = (
-        quote(mittel(j["autarkie_zaehler"] for j in paar), mittel(j["autarkie_nenner"] for j in paar))
+        autarkie_der_summen(mittel(j["autarkie_zaehler"] for j in paar), mittel(j["autarkie_nenner"] for j in paar))
         if paar else None
     )
     return {

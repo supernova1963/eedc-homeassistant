@@ -108,19 +108,30 @@ async def test_zeile_aus_aelterer_quelle_meldet_weiterhin_die_quelle(monkeypatch
     """Gegenprobe: der Zweig, für den der alte Text gedacht war, bleibt intakt —
     mit echtem Datum und echter Quelle statt Platzhaltern. Seit E3 trägt die Zeile «Tage neu aufbauen» über das
     jüngste Fenster der Bestandstage bis zum gemeldeten Tag (Kanal-Lage hier leer: alle Tage Bestand)."""
-    async def _keine_kanal_tage(_db, _aid, _von, _bis, **_k):
-        return {}
+    # «Ein Sensor je Feld» 4b (W5, C2): Befund nur an einer Anlage mit Zähler aus Home Assistant, Knopf über die Tage aus den
+    # eigenen Zählerständen als Tagesliste (bis 4b: das jüngste 31-Tage-Fenster ``von``/``bis``, der Text nannte «Monatsabschluss»).
+    from backend.services.daten_checker.datenquelle import quellen
 
-    monkeypatch.setattr("backend.services.kanal.bilanz_leser.kanal_tage", _keine_kanal_tage)
+    async def _ja(*_a, **_k):
+        return True
+
+    async def _tage(*_a, **_k):
+        return [date(2026, 8, 3), date(2026, 8, 4)]
+
+    monkeypatch.setattr(quellen, "_hat_ha_zaehler", _ja)
+    monkeypatch.setattr(quellen, "_snapshot_bestandstage", _tage)
+
+    async def _schreibt(*_a, **_k):
+        return None
+    monkeypatch.setattr(quellen, "_neuaufbau_schreibt", _schreibt)
     b = await _befund(
         _FakeDb(_tz_zeile("auto:monatsabschluss")), monkeypatch, ha_verfuegbar=True
     )
 
     assert b.meldung == "HA-Statistics-Pfad bereit, Aggregate aus älterer Quelle"
-    assert "2026-08-04" in b.details
-    assert "'Monatsabschluss'" in b.details  # N3 (16.11.2026): Anwender-Wort statt Rohquelle
+    assert "04.08.2026" in b.details and "aus den eigenen Zählerständen gebildet" in b.details
     assert "vom ?" not in b.details
-    assert (befund_op(b), befund_params(b)) == ("reaggregate_range", {"von": "2026-07-05", "bis": "2026-08-04"})
+    assert (befund_op(b), befund_params(b)) == ("reaggregate_range", {"tage": ["2026-08-03", "2026-08-04"]})
 
 
 async def test_zeile_aus_ha_statistics_bleibt_ok(monkeypatch):
@@ -146,7 +157,7 @@ async def test_kanal_tag_ist_ok_nicht_aeltere_quelle(monkeypatch):
     assert TZ_QUELLE_KANAL == "auto:kanal_tag"
     assert b.kategorie == CheckKategorie.DATENQUELLE_STATUS.value
     assert b.schwere == CheckSeverity.OK.value
-    assert b.meldung == "HA-Spiegel (Kanal) als Quelle aktiv"
+    assert b.meldung == "Gespeicherte Stundenwerte aus Home Assistant als Quelle aktiv"
     assert "älterer Quelle" not in b.meldung
     assert "auto:kanal_tag" not in b.details
 

@@ -17,4 +17,5 @@ Für diese Felder wirken sie nicht. Jeder Aussetzer bleibt verloren. Die Details
 
 ## Was ohne Handlung gilt
 Live-Anzeigen funktionieren weiter. Die Reparatur-Werkzeuge wirken für diese Felder nicht, und eine Lücke bleibt eine Lücke.
-Vergangenes sammelt Home Assistant auch nach der Umstellung nicht nach: Die Reihe beginnt ab der Umstellung.
+Vergangenes sammelt Home Assistant auch nach der Umstellung nicht nach: Die Reihe beginnt ab der Umstellung. Bis der Sensor Werte führt, zählt weiter, was vorher galt — an der Wallbox
+etwa die Ladung des E-Autos, an der Wärmepumpe der Strom aus Heizen und Warmwasser.

@@ -74,6 +74,9 @@ P433_2B_KNOTEN_FELDER = (
     "fahrzeuge_quelle", "gast", "fahrzeug_unbekannt",
 )
 P433_2B_ANTWORT_FELDER = ("fahrzeuge_ohne_wallbox",)
+#: Teil 2u (26.11.2026): Autarkie, Eigenverbrauchsquote und «Netzstrom über den Speicher» des Tages kommen als Felder aus dem
+#: Backend (der Client rechnet nichts) — neue Felder der Antwort, der Abzug unten bleibt dafür bitgleich.
+TEIL_2U_ANTWORT_FELDER = ("heute_autarkie_prozent", "heute_eigenverbrauch_quote_prozent", "heute_netzstrom_ueber_speicher_kwh")
 P433_2B_FAHRZEUG_LEER = {
     "reichweite_km": None, "ladezustand": None, "ladezustand_label": None, "ziel_prozent": None,
     "restzeit_min": None, "zu_hause": None, "dienstwagen": False,
@@ -687,7 +690,7 @@ def _normiert(res: dict, namen: dict[int, str]) -> dict:
         return f"{m.group(1)}_{namen[int(m.group(2))]}" if m and int(m.group(2)) in namen else k
 
     out = {k: v for k, v in res.items()
-           if k != "zeitpunkt" and k not in P433_1_ANTWORT_FELDER + P433_2B_ANTWORT_FELDER}
+           if k != "zeitpunkt" and k not in P433_1_ANTWORT_FELDER + P433_2B_ANTWORT_FELDER + TEIL_2U_ANTWORT_FELDER}
     out["komponenten"] = [
         {**{f: w for f, w in knoten.items()
             if f not in NEUE_FELDER + P433_1_KNOTEN_FELDER + P433_3_KNOTEN_FELDER + P433_2B_KNOTEN_FELDER},

@@ -41,12 +41,19 @@ export const REST_ZEILE_HINWEIS =
  * Monat). Die Notiz nennt ihre Zahl — und wie viele davon die Wallbox nicht voll gezählt hat.
  */
 export function ladevorgaengeNotiz(md: InvestitionMonatsdaten): string | null {
-  if (!md.verbrauch_daten.ladung_aus_bloecken) return null
   const n = md.verbrauch_daten.ladevorgaenge_bloecke || 0
-  const text = n === 1 ? 'aus 1 Ladevorgang' : `aus ${n} Ladevorgängen`
+  // Teil 2t: im Monat eines Wechsels kommt die Menge aus den Tagen — die Zahl der Ladevorgänge bleibt (ohne „aus").
+  if (!md.verbrauch_daten.ladung_aus_bloecken && n <= 0) return null
+  const zahl = n === 1 ? '1 Ladevorgang' : `${n} Ladevorgängen`
+  const text = md.verbrauch_daten.ladung_aus_bloecken ? `aus ${zahl}` : (n === 1 ? zahl : `${n} Ladevorgänge`)
   const ungedeckt = md.verbrauch_daten.ladevorgaenge_ungedeckt || 0
   return ungedeckt > 0 ? `${text}, ${ungedeckt} mit Wallbox-Lücke` : text
 }
+
+/** Tooltip der Ladevorgangs-Zahl im Monat eines Wechsels (Teil 2t): die Menge kommt aus den Tagen. */
+export const LADEVORGAENGE_ZAHL_HINWEIS =
+  'In diesem Monat hat ein Feld der E-Mobilität seine Quelle gewechselt: Menge und PV-Anteil sind die Summe der Tage. '
+  + 'Die Zahl nennt die Ladevorgänge des Fahrzeug-Zählers an den Tagen, an denen er gemessen hat.'
 
 /** Tooltip der Ladevorgangs-Notiz — ein Wortlaut für Tabelle und Probe. */
 export const LADEVORGAENGE_HINWEIS =
@@ -185,7 +192,8 @@ export function EAutoMonatsTabelle({ monatsdaten }: { monatsdaten: InvestitionMo
                   </span>
                 )}
                 {vorgaenge && (
-                  <span className="ml-1 text-[10px] font-normal text-gray-400 dark:text-gray-500" title={LADEVORGAENGE_HINWEIS}>
+                  <span className="ml-1 text-[10px] font-normal text-gray-400 dark:text-gray-500"
+                    title={md.verbrauch_daten.ladung_aus_bloecken ? LADEVORGAENGE_HINWEIS : LADEVORGAENGE_ZAHL_HINWEIS}>
                     · {vorgaenge}
                   </span>
                 )}

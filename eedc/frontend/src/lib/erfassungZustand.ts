@@ -22,6 +22,7 @@ export type { ErfassungZustand } from '../components/ui/ErfassungZustandBadge'
 export const GEMESSENE_QUELLEN: ReadonlySet<string> = new Set([
   'ha_sensor', 'ha_statistics', 'snapshot', 'cron_snapshot', 'local_connector',
   'mqtt_inbound', 'portal_import', 'cloud_import', 'ha_import', 'csv',
+  'gespeichert',   // Summe der von eedc gespeicherten Werte des Monats (Abschnitt 2i «Keine»)
 ])
 
 /** „Von Hand" — zählt visuell als gemessen (Gernot 2026-07-12). */
@@ -30,6 +31,9 @@ export const MANUELLE_QUELLEN: ReadonlySet<string> = new Set(['manuell', 'manual
 /** Quellen, die einen GESCHÄTZTEN (nicht gemessenen) Wert markieren. */
 export const GESCHAETZTE_QUELLEN: ReadonlySet<string> = new Set([
   'vormonat', 'vorjahr', 'berechnung', 'berechnet', 'durchschnitt', 'parameter',
+  // Abschnitt 2p (P6 c): die gespeicherten Werte beginnen erst im Monat («…, ab <Tag>») — sie decken den Monat nicht ganz
+  // und zählen nicht als gemessene Quelle; das Backend reiht den Vorschlag hinter jeden, der einen ganzen Monat nennt.
+  'gespeichert_teil',
 ])
 
 export function istGemesseneQuelle(quelle: string | null | undefined): boolean {

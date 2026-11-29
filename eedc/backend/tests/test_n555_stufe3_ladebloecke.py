@@ -289,7 +289,7 @@ async def _hook_ueber_die_fixture(db, monkeypatch, a, ea, eb):
     Stunden von D−1 liegen danach als `TagesEnergieProfil` (Spalten-Konvention)."""
     monkeypatch.setattr(
         speicher, "fahrzeug_zaehler_lts",
-        lambda anlage, invs, datum: {"zaehler.A": ea.id, "zaehler.B": eb.id},
+        lambda anlage, invs, datum, **_k: {"zaehler.A": ea.id, "zaehler.B": eb.id},   # 2i: + sensor_mapping (Tag)
     )
     geschrieben = []
     for tag in sorted(FIXTURE["tage"]):

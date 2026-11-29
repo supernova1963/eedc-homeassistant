@@ -2681,6 +2681,10 @@ P10_FALT_SCHREIBEN_IMPORT_CHECKER: frozenset[str] = frozenset({
     # Wärmepumpe: unplausible Arbeitszahl — prüft dieselben Eingänge wie die
     # Anzeige (Konzept Wärme/Klima 11.5), bildet aber keine Sicht-Größe.
     "backend/services/daten_checker/waermepumpe.py::_check_wp_arbeitszahl_unplausibel",
+    # Neben den sechzehn Prüfungen ein Schreibpfad (N8, Freigabe Gernot 28.11.2026): zieht nach dem Speichern von
+    # «Ladung»/«Ladung PV» einer Wallbox-Zeile deren Netz-Zahl als Rest nach — bekommt die eben geschriebene Zeile
+    # von seinem Schreiber, liest nur sie und leitet keine Sicht-Größe ab.
+    "backend/services/emob_netz_rest.py::ziehe_wallbox_netz_nach",
 })
 
 #: Alles, was der Falter-Suchlauf hinnimmt.

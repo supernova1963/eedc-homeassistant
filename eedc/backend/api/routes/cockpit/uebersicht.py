@@ -61,6 +61,7 @@ from backend.services.monats_fakten import (
     bewertbare_wandlungsverluste_aus_fakten,
     finanz_zeile_eingabe,
     lade_monats_fakten,
+    netzladung_der_fakten,
     pv_unvollstaendig_hinweis,
     pv_erzeugungs_monate,
 )
@@ -399,6 +400,8 @@ async def get_cockpit_uebersicht(
         speicher_entladung_kwh=sum(f.speicher.entladung_kwh for f in md_pv),
         v2h_entladung_kwh=sum(f.emob.v2h_entladung_kwh for f in md_pv),
         abgabe_dritte_kwh=sum(f.sonstiges.abgabe_kwh for f in md_pv),
+        # Teil 2u: Netzstrom aus dem Speicher ist kein Eigenverbrauch.
+        **netzladung_der_fakten(md_pv),
     )
     direktverbrauch = _kz.direktverbrauch_kwh
     eigenverbrauch = _kz.eigenverbrauch_kwh

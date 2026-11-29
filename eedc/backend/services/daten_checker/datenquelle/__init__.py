@@ -4,7 +4,7 @@ Daten-Checker — Provenance-Konflikte, Datenquelle-Status & -Drift
 
 Reiner Move aus dem früheren Modul `daten_checker.py` (Tier-4 Achse C).
 
-Seit 18.09.2026 ein Unterpaket (Vorlage 9 des Refactorings grosser Dateien, reiner Umzug): ``quellen`` · ``tage`` · ``speicher`` · ``klima`` · ``connector`` · ``zeitzone`` · ``ruecksprung`` · ``ha_sprung`` · ``ha_rueckgang`` · ``messpunkt`` · ``zaehler_steht`` (N-662) · ``standsprung`` (Sensorwechsel U2 Lauf c) · ``monatswert`` (Sensorwechsel U3 a) · ``mqtt_standsprung`` (U3 b) · ``geloescht`` (Weg B) — je Prüf-Familie eine Mixin-Klasse. Diese Fassade trägt ``DatenquelleChecks`` als Verbund weiter; ``DatenChecker`` (``daten_checker/__init__.py``)
+Seit 18.09.2026 ein Unterpaket (Vorlage 9 des Refactorings grosser Dateien, reiner Umzug): ``quellen`` · ``tage`` · ``speicher`` · ``klima`` · ``connector`` · ``zeitzone`` · ``ruecksprung`` · ``ha_sprung`` · ``ha_rueckgang`` · ``messpunkt`` · ``zaehler_steht`` (N-662) · ``standsprung`` (Sensorwechsel U2 Lauf c) · ``monatswert`` (Sensorwechsel U3 a) · ``mqtt_standsprung`` (U3 b) · ``geloescht`` (Weg B) · ``keine_bestand`` (Ein Sensor je Feld, 2j) · ``behalten`` (Ein Sensor je Feld, L6) · ``keine_laeuft`` (H33) · ``stundenwerte`` (Ein Sensor je Feld, C1) — je Prüf-Familie eine Mixin-Klasse. Diese Fassade trägt ``DatenquelleChecks`` als Verbund weiter; ``DatenChecker`` (``daten_checker/__init__.py``)
 komponiert wie bisher. Die Helfer und Konstanten liegen bei ihren Prüfungen (Patch-Ziel der Tests ist das jeweilige Modul).
 """
 
@@ -23,6 +23,10 @@ from .standsprung import ZaehlerstandSpringtChecks
 from .monatswert import MonatswertUeberholtChecks
 from .mqtt_standsprung import MqttZaehlerstandSpringtChecks
 from .geloescht import DatenGeloeschtChecks
+from .keine_bestand import KeineBestandChecks
+from .behalten import BehalteneWerteChecks
+from .keine_laeuft import KeineLaeuftChecks
+from .stundenwerte import StundenwerteChecks
 
 
 class DatenquelleChecks(
@@ -39,6 +43,10 @@ class DatenquelleChecks(
     ZaehlerStehtChecks,
     ZaehlerstandSpringtChecks,
     DatenGeloeschtChecks,
+    KeineBestandChecks,
+    BehalteneWerteChecks,
+    KeineLaeuftChecks,
+    StundenwerteChecks,
     MonatswertUeberholtChecks,
     MqttZaehlerstandSpringtChecks,
 ):

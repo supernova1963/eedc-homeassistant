@@ -182,7 +182,7 @@ async def test_vorschau_nennt_die_tage_nur_aus_dem_kanal_getrennt(db):
     p = await plan(_req(ids["aid"]), db)
     erwartet = [d for d in (date(2026, 4, 1) + timedelta(days=i) for i in range(20)) if d not in BESTAND_TAGE]
     assert p.operation_preview["tage_nur_kanal"] == [d.isoformat() for d in erwartet] and len(erwartet) == 18
-    assert ("An 18 Tagen (01.04.2026 … 19.04.2026), die nur der HA-Spiegel (bzw. die eigene Summe) trägt, gilt das Feld "
+    assert ("An 18 Tagen (01.04.2026 … 19.04.2026), die nur die gespeicherten Stundenwerte aus Home Assistant (bzw. die eigene Summe) tragen, gilt das Feld "
             "danach als nicht erfasst — die übrigen Felder des Tages bleiben") in " ".join(p.warnings)
     assert "keine Energiebilanz" not in " ".join(p.warnings)
     assert "tage_nur_kanal" not in p.estimated_changes      # die Zählung der Vorschau-Kacheln bleibt
@@ -308,8 +308,12 @@ async def test_geraetefeld_leert_nur_den_tageswert_der_leistungspfad_bleibt(db):
 async def test_eintrag_mit_zweitem_feld_wird_genannt(db):
     ids = await _saat(db)
     p = await plan(_req(ids["aid"], f"inv:{ids['sp']}:ladung_kwh"), db)
-    assert p.operation_preview["bestand_ziele"]["komponenten_kwh"] == [f"batterie_{ids['sp']}"]
-    assert any(f"inv:{ids['sp']}:entladung_kwh" in w and "als Ganzes" in w for w in p.warnings)
+    # «Ein Sensor je Feld», Abschnitt 2p (P1, Regel «die Entscheidung trifft nur dieses Feld»): der Eintrag, den auch die
+    # Entladung trägt, bleibt stehen (bis 2n: «— er wird als Ganzes geleert»).
+    assert p.operation_preview["bestand_ziele"]["komponenten_kwh"] == []
+    assert p.operation_preview["bestand_ziele"]["geteilt"] == [f"batterie_{ids['sp']}"]
+    assert any("nur einen gemeinsamen Tageswert gespeichert, den auch «Akku · " in w for w in p.warnings), p.warnings
+    assert not any("batterie_" in w for w in p.warnings), p.warnings           # 2q: keine Kennung im Satz
 
 
 @pytest.mark.parametrize("params, fehler", [

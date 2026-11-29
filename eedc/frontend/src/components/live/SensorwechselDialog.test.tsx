@@ -228,6 +228,15 @@ describe('Korrekturrunde 3b-K — Fortschritt übersteht das Neuladen, Proben de
     expect(await screen.findByText(SATZ_FUELLEN_OFFEN)).toBeInTheDocument()
   })
 
+  it('2r (H53): das Ergebnis zu den gemeinsamen Tageswerten steht, wie das Backend es schickt', async () => {
+    const saetze = ['An 2 Tagen (27.10.2026 … 28.10.2026) hat eedc den gemeinsamen Tageswert des Geräts neu gebildet — dort '
+      + 'zählt jetzt nur noch «Akku · Entladung».']
+    vi.mocked(datenquellenApi.korrekturLauf).mockResolvedValue({ ...STAND, art: 'loeschen', status: 'fertig', saetze })
+    render(<KorrekturFortschritt anlageId={1} lauf="L" />)
+    expect(await screen.findByText(saetze[0])).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-korrektur-ergebnis]')).toHaveLength(1)
+  })
+
   it('Nr. 50: nach einem Abruf-Fehler fragt der Fortschritt weiter; ein unbekannter Lauf (404) beendet es', async () => {
     vi.mocked(datenquellenApi.korrekturLauf).mockRejectedValueOnce(new Error('Netz weg')).mockResolvedValue(STAND)
     const { unmount } = render(<KorrekturFortschritt anlageId={1} lauf="L" />)

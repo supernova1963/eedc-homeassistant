@@ -69,7 +69,7 @@ async def test_abgleich_uebernimmt_eine_ha_korrektur_und_protokolliert(ha, datei
         eintraege = (await s.execute(
             select(ActivityLog).where(ActivityLog.anlage_id == aid, ActivityLog.kategorie == "ha_statistics")
         )).scalars().all()
-    assert [e.aktion for e in eintraege] == ["HA-Spiegel von Hand abgeglichen: an HA angeglichen"]
+    assert [e.aktion for e in eintraege] == ["Gespeicherte Stundenwerte von Hand abgeglichen: an Home Assistant angeglichen"]
     assert eintraege[0].erfolg is True
 
     # Ein zweiter Druck findet nichts mehr — der Lauf ist idempotent wie der Nachtjob.
@@ -91,7 +91,7 @@ async def test_ohne_spiegel_kein_ha_aufruf(db, monkeypatch):
     antwort = await kanal_abgleich(anlage.id, db=db)
     assert antwort["hat_spiegel"] is False
     assert antwort["korrigiert"] == []
-    assert "keinen HA-Spiegel" in antwort["meldung"]
+    assert "speichert eedc keine Stundenwerte aus Home Assistant" in antwort["meldung"]
 
 
 async def test_ha_nicht_erreichbar_ist_503(db, monkeypatch):

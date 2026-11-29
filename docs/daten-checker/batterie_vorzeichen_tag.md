@@ -5,6 +5,10 @@ An diesem gespeicherten Tag stehen Laden und Entladen des Speichers vertauscht �
 berechnet. Gespeicherter Wert und ein frischer Abruf aus Home Assistant zeigen in entgegengesetzte Richtungen. Mehrere
 solche Tage stehen als eine Zeile «n Tage mit vertauschtem Batterie-Vorzeichen» mit einem Glied je Tag.
 
+Geprüft werden nur Tage, die eedc aus der gespeicherten Tageszeile liest. Liest eedc den Speicher eines Tages aus den
+Stundenwerten, die es aus Home Assistant übernommen hat, fragt dort die Zeile „Gespeicherte Stundenwerte weichen von Home
+Assistant ab“.
+
 ## Lösungsweg
 1. Am Befund einen Tag (ein Glied) bzw. **«Tag neu aufbauen»** klicken, die Vorschau lesen und **«Anwenden»** — genau
    dieser Tag wird neu aufgebaut, mit dem Speicher-Netto in der richtigen Richtung.

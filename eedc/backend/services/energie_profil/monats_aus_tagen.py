@@ -52,7 +52,7 @@ weiterhin unsichtbar; sein Reparaturweg ist der Vollbackfill aus LTS.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Optional
 
@@ -245,6 +245,7 @@ async def lade_monats_summen_aus_tagen(
     # Zuordnung zum Monat. Die Row-Objekte tragen dieselben Attributnamen.
     tep_query = select(
         TagesEnergieProfil.datum,
+        TagesEnergieProfil.stunde,   # 2t-N: Slot 0 eines Bestandstags nach einem Kanal-Tag (`kanal/tagesnaht.py`)
         TagesEnergieProfil.pv_kw,
         TagesEnergieProfil.verbrauch_kw,
         TagesEnergieProfil.einspeisung_kw,
@@ -292,10 +293,15 @@ async def lade_monats_summen_aus_tagen(
         tz_je_monat[(tz.datum.year, tz.datum.month)].append(tz)
 
     kanal = await _kanal_tage_der_monate(db, anlage_id, stunden_je_monat, ab, vor, stunden_nur_fuer)
+    # Ein Sensor je Feld 2t-N (H62 = A): die Bestandstage an einer Naht zum Kanal-Tag mit ihrer Randstunde.
+    from backend.services.kanal import tagesnaht
+
+    naht = await tagesnaht.naehte(db, anlage_id, {tz.datum for z in tz_je_monat.values() for tz in z}
+                                  | {r.datum for z in stunden_je_monat.values() for r in z})
     summen: dict[MonatsSchluessel, TagesMonatsSumme] = {}
     for schluessel in sorted(set(stunden_je_monat) | set(tz_je_monat) | {(d.year, d.month) for d in kanal}):
         summen[schluessel] = _falte_lesart1(stunden_je_monat.get(schluessel, []), tz_je_monat.get(schluessel, []),
-                                            {d: k for d, k in kanal.items() if (d.year, d.month) == schluessel})
+                                            {d: k for d, k in kanal.items() if (d.year, d.month) == schluessel}, naht)
     return summen
 
 
@@ -323,19 +329,25 @@ async def _kanal_tage_der_monate(db, anlage_id, stunden_je_monat, ab, vor, stund
             if (d.year, d.month) in gefragt}
 
 
-def _falte_lesart1(stunden: list, tageszeilen: list, kanal: dict) -> TagesMonatsSumme:
+def _falte_lesart1(stunden: list, tageszeilen: list, kanal: dict, naht: Optional[dict] = None) -> TagesMonatsSumme:
     """Ein Monat aus seinen Tagen: Bestandstage aus Stunden- und Tageszeilen (nach ihrer Regelmarke), Kanal-Tage aus der
     Lesestelle (``KanalTag``: Bilanz, PV/BKW-Schlüssel und Marken wie ``tage-werte``; die Heimladungs-Anteile bleiben die der
-    Tageszeile — sie sind dort an einem Kanal-Tag aus den Kanal-Stunden gerechnet). Dieselbe Faltung ``falte_monat``."""
+    Tageszeile — sie sind dort an einem Kanal-Tag aus den Kanal-Stunden gerechnet). Dieselbe Faltung ``falte_monat``.
+    ``naht``: je Bestandstag an einer Naht zum Kanal-Tag seine Randstunde (``kanal/tagesnaht.py``, 2t-N)."""
+    from backend.services.kanal.tagesnaht import mische_komponenten, zeilen_des_tages
+
+    naht = naht or {}
     stunden_je_tag: dict[date, list] = defaultdict(list)
     for row in stunden:
         if row.datum not in kanal:
             stunden_je_tag[row.datum].append(row)
     tz_je_tag = {tz.datum: tz for tz in tageszeilen}
-    stunden_tage = [(tag, bilanz_aus_stundenrows(rows, verworfen=getattr(tz_je_tag.get(tag), "verworfen", None)), len(rows))
+    stunden_tage = [(tag, bilanz_aus_stundenrows(zeilen_des_tages(tag, rows, naht.get(tag)),
+                                                 verworfen=getattr(tz_je_tag.get(tag), "verworfen", None)), len(rows))
                     for tag, rows in stunden_je_tag.items()]
     stunden_tage += [(d, k.bilanz, k.stunden) for d, k in kanal.items()]
-    zeilen = [_tageszeile(tz.datum, tz.komponenten_kwh, tz.source_provenance, tz) for tz in tageszeilen if tz.datum not in kanal]
+    zeilen = [_tageszeile(tz.datum, mische_komponenten(tz.komponenten_kwh, naht.get(tz.datum)), tz.source_provenance, tz)
+              for tz in tageszeilen if tz.datum not in kanal]
     zeilen += [_tageszeile(d, k.komponenten_kwh, k.source_provenance, tz_je_tag.get(d)) for d, k in kanal.items()]
     return falte_monat(stunden_tage=sorted(stunden_tage, key=lambda x: x[0]), tageszeilen=zeilen)
 
@@ -517,24 +529,83 @@ async def emob_je_auto_monate(
         h0 = datetime(heute.year, heute.month, heute.day)
         zeilen = [z for z in zeilen if not (h0 <= z.ende <= h0 + timedelta(hours=23))]
     je_monat = block_monate(ladeblock_aus_zeile(z) for z in zeilen)
+    beginn = await _messung_beginnt(db, anlage_id, autos)
 
     def _monat_vollstaendig(inv, jahr: int, monat: int) -> bool:
         tag = date(jahr, monat, 1)
         ende = min(date(jahr, monat, monthrange(jahr, monat)[1]), heute - timedelta(days=1))
+        erster_aktiver = None
         while tag <= ende:
             if inv.ist_aktiv_an(tag) and tag not in marken:
                 return False
+            if erster_aktiver is None and inv.ist_aktiv_an(tag):
+                erster_aktiver = tag
             tag += timedelta(days=1)
-        return True
+        return _deckt_ab(beginn.get(inv.id), erster_aktiver)
 
     out: dict[MonatsSchluessel, dict] = {}
     for schluessel in monate:
+        wechsel = await _monat_eines_wechsels(db, anlage_id, schluessel)
         for inv_id, bm in (je_monat.get(schluessel) or {}).items():
             inv = autos.get(inv_id)
             if inv is None or not _monat_vollstaendig(inv, *schluessel):
                 continue
-            out.setdefault(schluessel, {})[inv_id] = bm
+            out.setdefault(schluessel, {})[inv_id] = replace(bm, nur_vorgaenge=True) if wechsel else bm
     return out
+
+
+def _deckt_ab(beginn, erster_aktiver: Optional[date]) -> bool:
+    """Nachtrag N9 (P2): die eigene Messung gilt im Monat nur, wenn die Quelle von «Heim: gesamt» ab dem ersten Tag Werte
+    führt, an dem das Auto im Monat in Betrieb ist (bis gestern) — sonst trügen die Blöcke ab Monatsmitte den ganzen Monat
+    (Produktiv-Kopie 03/2026: Quelle ab 27.03., Blöcke 41,35 kWh gegen die Wallbox-Zeile 239,8)."""
+    from datetime import datetime
+
+    if erster_aktiver is None or beginn is None:
+        # Nachtrag N10 (Entscheid Master H-N10-5): ohne Kanal-Zeile und ohne Zählerstand ist der Beginn der Quelle unbekannt —
+        # im Zweifel gilt die Regel nicht (ein Ladeblock markiert eine Ladung, nicht den ersten Wert des Zählers).
+        return True
+    return beginn <= datetime(erster_aktiver.year, erster_aktiver.month, erster_aktiver.day)
+
+
+async def _messung_beginnt(db: AsyncSession, anlage_id: int, autos: dict) -> dict:
+    """Nachtrag N9 (P2): ``{inv_id: Zeitpunkt}`` des ersten Werts der Quelle von «Heim: gesamt» je Auto — der früheste
+    Kanal-Stand des Felds oder sein frühester Zählerstand (N10, H-N10-5: nicht der Sprung des frühesten Ladeblocks — vor der
+    ersten Ladung führt der Zähler schon Werte). Ohne beides fehlt das Auto (Beginn unbekannt)."""
+    from datetime import datetime
+
+    from sqlalchemy import func
+
+    from backend.models.kanal import Kanal, KanalStatistik
+    from backend.models.sensor_snapshot import SensorSnapshot
+    from backend.services.emob_ladebloecke_speicher import HEIM_GESAMT_FELD
+
+    inv_je_key = {f"inv:{i}:{HEIM_GESAMT_FELD}": i for i in autos}
+    out: dict = {}
+
+    def _frueher(inv_id: int, t) -> None:
+        if t is not None and (out.get(inv_id) is None or t < out[inv_id]):
+            out[inv_id] = t
+    for key, ts in (await db.execute(select(Kanal.key, func.min(KanalStatistik.start_ts)).join(
+            KanalStatistik, KanalStatistik.kanal_id == Kanal.id).where(and_(
+            Kanal.anlage_id == anlage_id, Kanal.key.in_(list(inv_je_key)))).group_by(Kanal.key))).all():
+        _frueher(inv_je_key[key], None if ts is None else datetime.fromtimestamp(int(ts)))
+    for key, t in (await db.execute(select(SensorSnapshot.sensor_key, func.min(SensorSnapshot.zeitpunkt)).where(and_(
+            SensorSnapshot.anlage_id == anlage_id, SensorSnapshot.sensor_key.in_(list(inv_je_key)))).group_by(
+            SensorSnapshot.sensor_key))).all():
+        _frueher(inv_je_key[key], t)
+    return out
+
+
+async def _monat_eines_wechsels(db: AsyncSession, anlage_id: int, schluessel: MonatsSchluessel) -> bool:
+    """Teil 2s (Q1): im Monat, in dem ein Feld eines E-Mob-Geräts auf «Keine» geht, nimmt der Monat die Tage
+    (``kanal/geraete_leser.monat_eines_wechsels``, ``_monat_aus_tagen``) — die Ladeblöcke sind dort nicht die Messung (Stufe 2):
+    sonst trüge ein Auto, das im Monat als «ohne Sensor» gilt, seine Blöcke bis zum Wechsel als eigene Messung. **Teil 2t
+    (Punkt 4):** sie tragen dort nur ihre Ladevorgänge (``BlockMonat.nur_vorgaenge``) — keine Zahl, die vorher da war,
+    verschwindet. (Die 719 statt 720 Stunden aus 2s: der Block der Stunde 30.11. 23–24 entsteht mit dem Tag 01.12., Fenster
+    ``[Vortag 23:00, 23:00)``; gemessen in Teil 2t, kein Fehler des Monats.)"""
+    from backend.services.kanal.geraete_leser import monat_eines_wechsels
+
+    return await monat_eines_wechsels(db, anlage_id, *schluessel)
 
 
 async def emob_je_auto(

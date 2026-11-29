@@ -158,6 +158,135 @@ def _aggregiere(
     ), None
 
 
+@dataclass(frozen=True)
+class EntladungNachHerkunft:
+    """Die Entladung eines Zeitfensters nach Herkunft (``teile_entladung_nach_herkunft``)."""
+
+    #: aus dem Netz geladener Strom, der in diesem Fenster entladen wurde («Netzstrom über den Speicher»).
+    netz_anteil_kwh: float
+    #: der Rest der Entladung — PV-Strom aus dem Speicher.
+    pv_anteil_kwh: float
+    #: Netzstrom, der am Ende des Fensters noch im Speicher steht (Eingang des Folgefensters), höchstens die Kapazität.
+    netz_rest_kwh: float
+
+
+def teile_entladung_nach_herkunft(
+    *,
+    entladung_kwh: float,
+    ladung_netz_kwh: float,
+    wirkungsgrad_prozent: float = 95.0,
+    netz_im_speicher_kwh: float = 0.0,
+    kapazitaet_kwh: Optional[float] = None,
+) -> EntladungNachHerkunft:
+    """**Die eine Regel** für die Herkunft der Entladung (#264 Etappe B; Teil 2u «Netzstrom über den Speicher»,
+    Gernot 26.11.2026): Netzstrom zuerst, mit dem Wirkungsgrad.
+
+        netz_verfügbar = Netzstrom im Speicher zu Beginn + Netzladung × η
+        netz_anteil    = min(Entladung, netz_verfügbar)
+        pv_anteil      = Entladung − netz_anteil
+        netz_rest      = min(Kapazität, netz_verfügbar − netz_anteil)
+
+    Zwei Leser: die Speicher-Ersparnis (``berechne_speicher_ersparnis``, ohne Bestand) und die Verbrauchs-Kennzahlen
+    (``verbrauch.berechne_verbrauchs_kennzahlen``: Netzstrom aus dem Speicher ist kein Eigenverbrauch). Mit
+    ``netz_im_speicher_kwh=0`` ist ``netz_anteil`` bitgleich zur Formel bis 26.11.2026 (``0.0 + x == x``).
+    """
+    wirkungsgrad = max(0.0, min(1.0, wirkungsgrad_prozent / 100.0))
+    netz_verfuegbar = netz_im_speicher_kwh + ladung_netz_kwh * wirkungsgrad
+    netz_anteil = min(entladung_kwh, netz_verfuegbar)
+    pv_anteil = max(0.0, entladung_kwh - netz_anteil)
+    rest = max(0.0, netz_verfuegbar - netz_anteil)
+    if kapazitaet_kwh is not None and kapazitaet_kwh > 0:
+        rest = min(rest, kapazitaet_kwh)
+    return EntladungNachHerkunft(netz_anteil_kwh=netz_anteil, pv_anteil_kwh=pv_anteil, netz_rest_kwh=rest)
+
+
+def teilung_vorgegeben(entladung_kwh: float, netz_anteil_kwh: float) -> EntladungNachHerkunft:
+    """Nachtrag N3 (R2, Entscheid Master 27.11.2026): die Teilung eines Zeitraums, die seine Abschnitte schon getragen
+    haben (Monat ohne Abschluss = Σ der Tages-Teilungen, Jahr = Σ der Monate) — Netz-Anteil = die vorgegebene Summe,
+    höchstens die Entladung, nicht unter 0; PV-Anteil = der Rest; kein Rest über das Ende hinaus."""
+    netz = min(max(0.0, entladung_kwh), max(0.0, netz_anteil_kwh))
+    return EntladungNachHerkunft(netz_anteil_kwh=netz, pv_anteil_kwh=max(0.0, entladung_kwh - netz), netz_rest_kwh=0.0)
+
+
+def netzstrom_bestand(
+    tage: Iterable[tuple[float, float]],
+    *,
+    wirkungsgrad_prozent: float = 95.0,
+    kapazitaet_kwh: Optional[float] = None,
+    anfang_kwh: float = 0.0,
+) -> float:
+    """Nachtrag N3 (R3, Entscheid Master 27.11.2026): der Netzstrom im Speicher am Ende einer Folge von Tagen
+    ``(Netzladung, Entladung)``, beginnend mit 0 — Tag für Tag nach ``teile_entladung_nach_herkunft`` (Netzstrom zuerst,
+    mit η, höchstens die Kapazität). Ein Tag ohne Netzladung und ohne Bestand lässt den Bestand bei 0 (dieselbe Weiche wie
+    ``verbrauch.berechne_verbrauchs_kennzahlen``). ``anfang_kwh`` (Nachtrag N4): der Bestand, mit dem die Folge beginnt —
+    die Fortsetzung einer Kette, deren erste Tage schon gerechnet sind (dieselben Schritte, dieselbe Zahl)."""
+    rest = anfang_kwh
+    for netzladung, entladung in tage:
+        if netzladung > 0 or rest > 0:
+            rest = teile_entladung_nach_herkunft(
+                entladung_kwh=entladung, ladung_netz_kwh=netzladung, wirkungsgrad_prozent=wirkungsgrad_prozent,
+                netz_im_speicher_kwh=rest, kapazitaet_kwh=kapazitaet_kwh,
+            ).netz_rest_kwh
+    return rest
+
+
+@dataclass(frozen=True)
+class SpeicherTeil:
+    """Die Eingänge der Teilung für EINEN Speicher mit Netzlade-Zähler (Nachtrag N2, Gernot 26.11.2026: die Teilung gilt
+    je Speicher — Netzstrom kann nur aus dem Speicher kommen, der aus dem Netz geladen wurde). ``kennung``: die
+    Investition (``str(id)``), damit Tage und Monate ihre Teile je Speicher zusammenführen."""
+
+    kennung: str
+    entladung_kwh: float
+    netzladung_kwh: float
+    wirkungsgrad_prozent: float = 95.0
+    netz_im_speicher_kwh: float = 0.0
+    kapazitaet_kwh: Optional[float] = None
+
+
+@dataclass(frozen=True)
+class TeilungJeSpeicher:
+    """``teile_je_speicher``: die Summe der Teilungen und der Rest je Speicher (Eingang des Folgefensters)."""
+
+    netz_anteil_kwh: float
+    pv_anteil_kwh: float
+    netz_rest_kwh: float
+    rest_je_speicher: tuple[tuple[str, float], ...] = ()
+
+
+def summiere_teile(teile_listen) -> tuple:
+    """Nachtrag N2: die Teile je Speicher eines längeren Zeitraums aus den Teilen seiner Abschnitte (Tage, Monate) — Σ
+    Entladung und Σ Netzladung je Speicher, sein η, ohne Bestand über die Grenze des Zeitraums."""
+    summe: dict[str, list] = {}
+    for teile in teile_listen:
+        for t in teile:
+            e = summe.setdefault(t.kennung, [0.0, 0.0, t.wirkungsgrad_prozent])
+            e[0] += t.entladung_kwh
+            e[1] += t.netzladung_kwh
+    return tuple(SpeicherTeil(kennung=k, entladung_kwh=e, netzladung_kwh=nl, wirkungsgrad_prozent=eta)
+                 for k, (e, nl, eta) in sorted(summe.items()))
+
+
+def teile_je_speicher(entladung_kwh: float, teile) -> TeilungJeSpeicher:
+    """**Die Teilung je Speicher** (Nachtrag N2): jeder Speicher mit Netzlade-Zähler teilt SEINE Entladung nach
+    ``teile_entladung_nach_herkunft`` (Netzstrom zuerst, mit SEINEM η, Bestand und Kapazität); ein Speicher ohne
+    Zähler trägt keinen Netzstrom. Netz-Anteil = Σ der Netz-Anteile (höchstens die ganze Entladung ``entladung_kwh``),
+    PV-Anteil = Entladung − Netz-Anteil. Mit einem einzigen Teil, dessen Entladung die ganze ist, bitgleich zu
+    ``teile_entladung_nach_herkunft``."""
+    netz, rest, je = 0.0, 0.0, []
+    for t in teile:
+        h = teile_entladung_nach_herkunft(
+            entladung_kwh=t.entladung_kwh, ladung_netz_kwh=t.netzladung_kwh, wirkungsgrad_prozent=t.wirkungsgrad_prozent,
+            netz_im_speicher_kwh=t.netz_im_speicher_kwh, kapazitaet_kwh=t.kapazitaet_kwh,
+        )
+        netz += h.netz_anteil_kwh
+        rest += h.netz_rest_kwh
+        je.append((t.kennung, h.netz_rest_kwh))
+    netz = min(netz, max(0.0, entladung_kwh))
+    return TeilungJeSpeicher(netz_anteil_kwh=netz, pv_anteil_kwh=max(0.0, entladung_kwh - netz), netz_rest_kwh=rest,
+                             rest_je_speicher=tuple(je))
+
+
 @dataclass
 class SpeicherErsparnisErgebnis:
     """Ergebnis Speicher- oder V2H-Ersparnis-Berechnung."""
@@ -227,9 +356,13 @@ def berechne_speicher_ersparnis(
 
     # Netz-Anteil der Entladung = eingebrachte Netz-Energie nach Wirkungsgrad,
     # aber höchstens die tatsächlich entladene Menge (Clamp).
+    # Teil 2u: die Teilung über die eine Regel (`teile_entladung_nach_herkunft`, ohne Bestand — bitgleich).
     wirkungsgrad = max(0.0, min(1.0, wirkungsgrad_prozent / 100.0))
-    netz_anteil_entladung = min(entladung_kwh, ladung_netz_kwh * wirkungsgrad)
-    pv_anteil_entladung = max(0.0, entladung_kwh - netz_anteil_entladung)
+    teilung = teile_entladung_nach_herkunft(
+        entladung_kwh=entladung_kwh, ladung_netz_kwh=ladung_netz_kwh, wirkungsgrad_prozent=wirkungsgrad_prozent,
+    )
+    netz_anteil_entladung = teilung.netz_anteil_kwh
+    pv_anteil_entladung = teilung.pv_anteil_kwh
 
     # PV-Anteil: Spread wie bisher.
     pv_ersparnis = pv_anteil_entladung * spread / 100

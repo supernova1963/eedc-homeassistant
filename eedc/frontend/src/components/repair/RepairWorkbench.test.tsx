@@ -48,7 +48,7 @@ function waehleAbgleich() {
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'kanal_abgleich_direkt' } })
 }
 
-describe('RepairWorkbench — HA-Spiegel jetzt abgleichen (#429)', () => {
+describe('RepairWorkbench — Gespeicherte Stundenwerte jetzt abgleichen (#429)', () => {
   beforeEach(() => {
     kanalAbgleich.mockReset()
     stubMatchMedia()
@@ -62,7 +62,7 @@ describe('RepairWorkbench — HA-Spiegel jetzt abgleichen (#429)', () => {
     // Kein Plan-Knopf: direkter Pfad wie das Löschen.
     expect(screen.queryByRole('button', { name: /Plan erstellen/ })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: /HA-Spiegel jetzt abgleichen/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Gespeicherte Stundenwerte jetzt abgleichen/ }))
     await waitFor(() => expect(kanalAbgleich).toHaveBeenCalledWith(7))
     expect(await screen.findByText(/neu gespiegelt: basis:einspeisung/)).toBeInTheDocument()
   })
@@ -70,19 +70,19 @@ describe('RepairWorkbench — HA-Spiegel jetzt abgleichen (#429)', () => {
   it('ohne HA-Spiegel steht die Antwort des Backends da, kein Fehler', async () => {
     kanalAbgleich.mockResolvedValue(antwort({
       hat_spiegel: false, kanaele: 0, abschnitte: 0, gleich: 0, korrigiert: [],
-      meldung: 'Für diese Anlage führt eedc keinen HA-Spiegel — ohne Zähler aus der Home-Assistant-Statistik gibt es nichts abzugleichen.',
+      meldung: 'Für diese Anlage speichert eedc keine Stundenwerte aus Home Assistant — ohne Zähler aus der Home-Assistant-Statistik gibt es nichts abzugleichen.',
     }))
     renderMitProvidern(<RepairWorkbench anlageId={7} />)
     waehleAbgleich()
-    fireEvent.click(screen.getByRole('button', { name: /HA-Spiegel jetzt abgleichen/ }))
-    expect(await screen.findByText(/keinen HA-Spiegel/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Gespeicherte Stundenwerte jetzt abgleichen/ }))
+    expect(await screen.findByText(/keine Stundenwerte aus Home Assistant/)).toBeInTheDocument()
   })
 
   it('HA nicht erreichbar: der Grund aus der 503-Antwort steht als Fehler da', async () => {
     kanalAbgleich.mockRejectedValue(new Error('Home Assistant ist nicht erreichbar — der Abgleich braucht die HA-Langzeitstatistik.'))
     renderMitProvidern(<RepairWorkbench anlageId={7} />)
     waehleAbgleich()
-    fireEvent.click(screen.getByRole('button', { name: /HA-Spiegel jetzt abgleichen/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Gespeicherte Stundenwerte jetzt abgleichen/ }))
     expect(await screen.findByText(/nicht erreichbar/)).toBeInTheDocument()
   })
 })
@@ -190,7 +190,7 @@ const auswahlAlle = (): KanalAuswahlEintrag[] => [
 // Wortlaute der Vorschau wörtlich aus der Messung an der Produktiv-Kopie (`services/verwerfen_vor_zeitpunkt.klartext`,
 // `golden-master/funde-h-2026-11-23/aus/t2-prod-km.json`, Teil 3: `teil3/op-km-0600-h1.json`) — vom Backend, der Client zeigt sie nur.
 const SAETZE_ZEIT = [
-  'Verworfen werden die Werte von «Smart #1 · Gefahrene km» (inv:1:km_gefahren) vor 10.05.2025 06:00. Danach verhält sich das Feld, als wäre seine Quelle erst ab diesem Zeitpunkt zugeordnet.',
+  'Verworfen werden die Werte von «Smart #1 · Gefahrene km» vor 10.05.2025 06:00. Danach verhält sich das Feld, als wäre seine Quelle erst ab diesem Zeitpunkt zugeordnet.',
   'Gelöscht werden nur Daten dieses Felds vor dem Zeitpunkt: 2.536 Stundenzeilen des Kanals (31.10.2024 … 17.02.2025); 2.536 Zählerstände.',
   'Den Tag des Zeitpunkts (10.05.2025) bildet eedc für alle Felder neu — aus der Statistik von Home Assistant bzw. den gespeicherten Zählerständen; Werte anderer Felder können sich an diesem Tag ändern.',
   'Gespeichert bleiben: Wetter, Börsen- und Kraftstoffpreise, Prognosen und die gespeicherten Monatswerte. An den übrigen neu gebildeten Tagen ändert der Neu-Aufbau an den anderen Feldern nur, was dort auch «Tag neu aggregieren» ändern würde.',

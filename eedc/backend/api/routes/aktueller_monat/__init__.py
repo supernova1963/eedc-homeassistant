@@ -56,6 +56,7 @@ from backend.api.routes.aktueller_monat.schemas import (  # noqa: F401 — Re-Ex
     SonstigesGeraet,
 )
 from backend.api.routes.aktueller_monat.tkonto import _baue_investition_financial  # noqa: F401
+from backend.api.routes.aktueller_monat.tage_tragen import _behaltene_werte_im_monat, _ohne_wp_zwischenstand, _summen_vergangen, _tage_tragen, _tages_quote, _zwischenstand  # N5/N6/N7
 from backend.api.routes.aktueller_monat.vergleich import (  # noqa: F401
     _load_grundlast_nacht_kw,
     _load_soll_pv,
@@ -124,6 +125,7 @@ from backend.api.routes.aktueller_monat.waerme import (  # Vorlage 2
 from backend.api.routes.aktueller_monat.komponenten import (  # Vorlage 2
     geraete_sicht,
     komponenten_detail,
+    netzladung_der_bilanz,
 )
 from backend.api.routes.aktueller_monat.quellen_leser import (  # RF-12 (`_collect_saved_data` auch für Tests/`__all__`)
     _collect_saved_data,
@@ -799,7 +801,10 @@ async def _berechne_monat(
     speicher_entladung = _out["speicher_entladung"]
     speicher_ladung = _out["speicher_ladung"]
     # ── berechne_bilanzwerte (Vorlage 2: Abschnitt in aggregation.py, Schnittstelle 8 ein / 5 aus) ──
-    _out = berechne_bilanzwerte(abgabe_dritte=abgabe_dritte, einspeisung=einspeisung, erzeugung_bilanz=erzeugung_bilanz, netzbezug=netzbezug, pv=pv, sonstiges_erz_bilanz=sonstiges_erz_bilanz, speicher_entladung=speicher_entladung, speicher_ladung=speicher_ladung, v2h_entladung=(monats_fakt.emob.v2h_entladung_kwh if monats_fakt is not None else 0.0))
+    # Teil 2u: mit der Netzladung des Monats (dieselbe Stelle wie die Kachel «Batterieladung Netz») — Netzstrom aus dem
+    # Speicher ist kein Eigenverbrauch.
+    _out = berechne_bilanzwerte(abgabe_dritte=abgabe_dritte, einspeisung=einspeisung, erzeugung_bilanz=erzeugung_bilanz, netzbezug=netzbezug, pv=pv, sonstiges_erz_bilanz=sonstiges_erz_bilanz, speicher_entladung=speicher_entladung, speicher_ladung=speicher_ladung, v2h_entladung=(monats_fakt.emob.v2h_entladung_kwh if monats_fakt is not None else 0.0), **await netzladung_der_bilanz(db, anlage, investitionen, monats_fakt, jahr, monat, now.date(), speicher_ladung, speicher_entladung))
+    netzstrom_ueber_speicher = _out.get("netzstrom_ueber_speicher")
     autarkie = _out["autarkie"]
     direktverbrauch = _out["direktverbrauch"]
     eigenverbrauch = _out["eigenverbrauch"]
@@ -1022,6 +1027,7 @@ async def _berechne_monat(
         eigenverbrauch_kwh=eigenverbrauch,
         direktverbrauch_kwh=direktverbrauch,
         gesamtverbrauch_kwh=gesamtverbrauch,
+        netzstrom_ueber_speicher_kwh=netzstrom_ueber_speicher,
         wandlungsverluste_kwh=_verluste,
         wandlungsverluste_bezug_kwh=_verluste_bezug,
         wandlungsverluste_prozent=wandlungsverluste_prozent(_verluste, _verluste_bezug),
@@ -1268,16 +1274,6 @@ def _herkunft_lokal() -> DatenquelleInfo:
     return DatenquelleInfo(quelle="tagesebene", konfidenz=80, zeitpunkt=datetime.now().isoformat())
 
 
-async def _tages_quote(db: AsyncSession, anlage_id: int, jahr: int, monat: int, summen: Optional[dict]) -> Optional[float]:
-    """H3: der PV-Anteil der Heimladung aus der Tagesebene des Monats — dieselbe Summe wie die Monats-Fakten."""
-    from backend.services.kanal.bilanz_leser import lade_monats_summen
-
-    if summen is None:
-        summen = await lade_monats_summen(db, anlage_id, von=(jahr, monat), bis=(jahr, monat))
-    s = summen.get((jahr, monat))
-    return s.abgeleiteter_pv_anteil if s is not None else None
-
-
 async def _summen_der_tagesebene(
     db: AsyncSession, anlage_id: int, jahr: int, monat: int, *, ist_aktueller_monat: bool, ha_geliefert: bool,
 ) -> Optional[dict]:
@@ -1294,7 +1290,7 @@ async def _summen_der_tagesebene(
     from backend.services.kanal.bilanz_leser import kanal_monate, lade_monats_summen
 
     m = (jahr, monat)
-    if not ist_aktueller_monat and (ha_geliefert or m not in await kanal_monate(db, anlage_id, von=m, bis=m)):
+    if not ist_aktueller_monat and not await _behaltene_werte_im_monat(db, anlage_id, jahr, monat) and (ha_geliefert or m not in await kanal_monate(db, anlage_id, von=m, bis=m)):
         return None
     return await lade_monats_summen(db, anlage_id, von=m, bis=m)
 
@@ -1347,6 +1343,7 @@ async def _quellen_des_monats(
     # (`_summen_der_tagesebene`, Wahl der Monats-Fakten); ohne Deckung trägt dort weiter keine Quelle die Bilanz.
     _summen_laufend = await _summen_der_tagesebene(
         db, anlage_id, jahr, monat, ist_aktueller_monat=ist_aktueller_monat, ha_geliefert=ha_geliefert)
+    _summen_tage = _summen_laufend if _summen_laufend is not None or date(jahr, monat, 1) > datetime.now().date() else await _summen_vergangen(db, anlage_id, jahr, monat)  # N6 P4: nur vergangene Monate
     _ohne_ha = _herkunft_lokal() if _summen_laufend is not None and not ha_geliefert else None
     _erzeuger_ohne_ha = (
         getattr(_summen_laufend.get((jahr, monat)), "sonstige_erzeuger_je_inv", None)
@@ -1402,10 +1399,15 @@ async def _quellen_des_monats(
                 i for i in investitionen
                 if i.typ in ("pv-module", "balkonkraftwerk") and i.ist_aktiv_im_monat(jahr, monat)
             ]),
-            summen=_summen_laufend,
+            summen=_summen_tage,
         )
-        if _summen_laufend is not None else {}
+        if _summen_tage is not None else {}
     )
+    # Nachtrag N5/N6 «der Monat ist die Summe der Tage» (`tage_tragen.py`): die Felder, deren Tage den Monat tragen; im
+    # vergangenen Monat ohne die fünfte Quelle (N-472/N-758) zählt die Tagesebene nur für sie, wo kein Abschluss gilt (Punkt 4).
+    _tt = _tage_tragen(tagesebene, datetime(jahr, monat, 1), (_summen_tage or {}).get((jahr, monat)), _tages_wp_von, _tages_wp_mengen or None,
+                       monat_ende=None if _summen_laufend is not None else datetime(jahr + monat // 12, monat % 12 + 1, 1))  # N7 Q1
+    tagesebene = tagesebene if _summen_laufend is not None else {k: v for k, v in tagesebene.items() if k in _tt and k not in saved}
 
     # Abdeckung des Connector-Deltas — sie steht in jedem seiner
     # DatenquelleInfo (eine Instanz für alle Felder), der erste Eintrag genügt.
@@ -1417,14 +1419,15 @@ async def _quellen_des_monats(
     )
 
     quellen_args = dict(
-        saved=saved,
+        saved=_ohne_wp_zwischenstand(saved, {**connector, **mqtt_energy, **ha_stats}, _tt, investitionen, jahr, monat) if ist_aktueller_monat else saved,  # N7 Q8
         connector=connector,
         mqtt_energy=mqtt_energy,
         ha_stats=ha_stats,
         ist_aktueller_monat=ist_aktueller_monat,
         connector_abdeckung_von=connector_abdeckung_von,
         monat_start=datetime(jahr, monat, 1),
-        tagesebene=tagesebene,
+        tagesebene=tagesebene, tage_tragen=_tt,
+        zwischenstand=_zwischenstand(saved, {**connector, **mqtt_energy, **ha_stats}, _tt, investitionen) if ist_aktueller_monat else frozenset(),
     )
     resolved: dict[str, tuple[float, DatenquelleInfo]] = merge_datenquellen(**quellen_args)
 

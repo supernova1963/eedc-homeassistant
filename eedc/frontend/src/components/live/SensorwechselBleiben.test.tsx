@@ -1,128 +1,145 @@
 /**
- * Sensorwechsel U2 Lauf b «Fragen» — die eine Frage «bleiben oder verwerfen» zwischen zwei HA-Sensoren.
+ * «Ein Sensor je Feld», Abschnitt 3 (L7) — der Dialog beim Wechsel der Quelle eines Felds mit eigenen Werten, je Lage.
  *
- * (1) Mit `bleiben` (zwei HA-Sensoren, ohne Überlappung): «bleiben» nennt den Satz «wie Home Assistant», zeigt unter «Was danach
- * geschieht» die Sätze des Backends, **kein** Feld «Der neue Sensor zählt ab»; «Übernehmen» sendet ohne `zaehlt_ab`. (2) Mit
- * Überlappung: das Feld steht da, vorbelegt und begrenzt mit den Stunden der Antwort; eine andere Stunde holt die Vorschau neu
- * und wird gesendet; die Vorgabe selbst wird nicht gesendet. (3) Ein Wartegrund steht als Satz da (keine Zahl gerechnet).
- * (4) Ohne `bleiben` (jede andere Quelle) bleibt der bisherige Satz. (5) Der Lauf des Ansetzens heißt nicht «Korrektur».
- * (6) Wartende Wechsel an der Fläche zeigen den Satz des Backends. Der Client rechnet nichts.
+ * (1) **Frage** (Sensor aus Home Assistant, Werte vor seinem ersten Wert): über den Antworten seit wann Home Assistant den
+ * Sensor führt und der Zeitraum der Werte davor (`bleiben.kopf`), Beschriftungen für einen Sensor aus Home Assistant, unter
+ * «bleiben» die Sätze des Backends; «Übernehmen» sendet `fortsetzung`; kein Feld «Der neue Sensor zählt ab». (2) **Nur
+ * Bestätigung** (keine Werte davor, `frage: false`): keine Antworten zur Wahl, «Übernehmen» ist sofort bereit und sendet
+ * `fortsetzung`. (3) **Ablehnung** (Home Assistant führt noch keine Statistik, `moeglich: false`): nur «löschen» wählbar, der
+ * Satz des Backends steht da. (4) **«Keine»**: Beschriftungen zur Lage (kein «neuer Sensor»), der Satz mit `werte_bis` vom
+ * Backend. (5) Ohne `bleiben` (MQTT): die bisherigen Beschriftungen. (6) Der Lauf des Einzugs heißt nicht «Korrektur» und
+ * nennt kein internes Wort. Der Client rechnet nichts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import SensorwechselDialog, {
-  GRUND_BLEIBEN_HA_FOLGE, GRUND_FORTSETZUNG, GRUND_FORTSETZUNG_FOLGE, GRUND_LOESCHEN, ZAEHLT_AB_LABEL,
+  BESTAETIGEN_TITEL, DIALOG_TITEL, GRUND_BLEIBEN_HA_FOLGE, GRUND_FORTSETZUNG, GRUND_FORTSETZUNG_FOLGE, GRUND_FORTSETZUNG_HA,
+  GRUND_FORTSETZUNG_KEINE, GRUND_LOESCHEN, GRUND_LOESCHEN_KEINE, VORSCHAU_TITEL,
 } from './SensorwechselDialog'
-import { ANSETZEN_FERTIG_TAGE, ANSETZEN_LAEUFT, LAUF_LAEUFT, WartendeWechsel, fortschrittSatz } from './KorrekturFortschritt'
+import {
+  ANSETZEN_FERTIG_TAGE, ANSETZEN_LAEUFT, EINZUG_FERTIG, EINZUG_FERTIG_TAGE, EINZUG_LAEUFT, LAUF_LAEUFT, fortschrittSatz,
+} from './KorrekturFortschritt'
 import type { BleibenAngaben, KorrekturLaufStand, QuellePruefung } from '../../api/datenquellen'
 
+const KOPF = ['Home Assistant führt für sensor.neu Statistik seit 22.11.2026 10:00 Uhr. Ab dann übernimmt eedc seine Werte — '
+  + 'auch für die Zeit vor diesem Wechsel.', 'Davor hat eedc für dieses Feld Werte vom 08.10.2026 00:00 bis 22.11.2026 10:00 Uhr '
+  + 'aus der bisherigen Quelle.']
 const BLEIBEN: BleibenAngaben = {
-  wartet: null, seit: '2026-11-10T07:00:00', ueberlappung: false, zaehlt_ab: '2026-11-10T07:00:00',
-  zaehlt_ab_vorgabe: null, zaehlt_ab_frueheste: null, zaehlt_ab_spaeteste: null, stunden: 3, tage: 0, monate: [],
-  saetze: ['Home Assistant führt sensor.neu seit 10.11.2026 07:00 Uhr.', 'Satz zum Umfang aus dem Backend.'],
-}
-const UEBERLAPPUNG: BleibenAngaben = {
-  ...BLEIBEN, ueberlappung: true, zaehlt_ab: '2026-11-10T10:00:00', zaehlt_ab_vorgabe: '2026-11-10T10:00:00',
-  zaehlt_ab_frueheste: '2026-11-09T01:00:00', zaehlt_ab_spaeteste: '2026-11-10T10:00:00',
-  saetze: ['Beide Sensoren haben eine Zeit lang gleichzeitig gezählt.'],
+  lage: 'werte_davor', moeglich: true, frage: true, seit: '2026-11-22T10:00:00', werte_von: '2026-10-08T00:00:00',
+  werte_bis: '2026-11-22T10:00:00', monate: [], kopf: KOPF, saetze: ['Die Werte bis 22.11.2026 10:00 Uhr bleiben, wie sie sind.'],
+  antwort: 'Bisherige Werte bleiben — ab 22.11.2026 10:00 Uhr zählt der neue Sensor',
 }
 const FRAGE: QuellePruefung = {
-  grund_erforderlich: true, erster_wert: '2025-11-01T02:00:00', tage: 649, stand_alt: null, stand_neu: null,
-  sensor_key: 'inv:2:ladung_kwh', label: 'Wallbox – Ladung', verzeichnet: true,
-  bleiben: BLEIBEN,
+  grund_erforderlich: true, frage: true, ziel: 'ha', erster_wert: '2026-10-08T00:00:00', tage: 47, stand_alt: null,
+  stand_neu: null, sensor_key: 'inv:2:ladung_kwh', label: 'Wallbox – Ladung', verzeichnet: true, bleiben: BLEIBEN,
+  loeschen: { saetze: ['Gelöscht werden nur die Daten dieses Felds vor der Änderung.'], monate: [] },
 }
 
 // Feste Uhr (Wächter N7): die Fixtures tragen Datums-Literale.
-beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 10, 19, 12, 0), shouldAdvanceTime: true }) })
+beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 10, 26, 12, 0), shouldAdvanceTime: true }) })
 afterEach(() => { vi.useRealTimers() })
 
-const radio = (wert: 'fortsetzung' | 'korrektur' | 'loeschen') =>
-  document.querySelector(`input[type="radio"][value="${wert}"]`) as HTMLInputElement
+const radio = (wert: 'fortsetzung' | 'loeschen') =>
+  document.querySelector(`input[type="radio"][value="${wert}"]`) as HTMLInputElement | null
+const ok = () => screen.getByRole('button', { name: /Übernehmen/ })
 
-function dialog(f: QuellePruefung, extra: Partial<Parameters<typeof SensorwechselDialog>[0]> = {}) {
+function dialog(f: QuellePruefung) {
   const onBestaetigen = vi.fn()
-  const onBleibenVorschau = vi.fn(() => Promise.resolve({ ...UEBERLAPPUNG, saetze: ['Vorschau an 07:00.'] }))
-  render(<SensorwechselDialog isOpen fragen={[f]}
-    onBleibenVorschau={onBleibenVorschau} onBestaetigen={onBestaetigen} onAbbrechen={vi.fn()} {...extra} />)
-  return { onBestaetigen, onBleibenVorschau }
+  render(<SensorwechselDialog isOpen fragen={[f]} onBestaetigen={onBestaetigen} onAbbrechen={vi.fn()} />)
+  return onBestaetigen
 }
 
-describe('Sensorwechsel U2 Lauf b — eine Frage: bleiben oder verwerfen', () => {
-  it('(1) zwei HA-Sensoren ohne Überlappung: Sätze des Backends, kein Feld «zählt ab», sendet ohne zaehlt_ab', async () => {
-    const { onBestaetigen } = dialog(FRAGE)
-    expect(radio('fortsetzung').closest('label')?.textContent).toContain(GRUND_FORTSETZUNG)
-    expect(radio('loeschen').closest('label')?.textContent).toContain(GRUND_LOESCHEN)
-    expect(radio('korrektur')).toBeNull()                      // Weg B: kein «verwerfen» beim Wechsel
+describe('Ein Sensor je Feld — der Dialog je Lage', () => {
+  it('(1) Frage: Kopf mit T1 und Zeitraum, Beschriftungen für Home Assistant, sendet «bleiben»', () => {
+    const onBestaetigen = dialog(FRAGE)
+    expect(screen.getByText(DIALOG_TITEL)).toBeInTheDocument()
+    expect(DIALOG_TITEL).toBe('Was soll mit den bisherigen Werten geschehen?')        // Wortlaut Gernot 26.11.2026
+    expect(screen.getByText(KOPF.join(' '))).toBeInTheDocument()
+    // Antwort 1 mit dem Zeitpunkt vom Backend (`bleiben.antwort`), der Client formuliert nicht
+    expect(radio('fortsetzung')?.closest('label')?.textContent).toContain(
+      'Bisherige Werte bleiben — ab 22.11.2026 10:00 Uhr zählt der neue Sensor')
+    expect(radio('loeschen')?.closest('label')?.textContent).toContain(GRUND_LOESCHEN)
     expect(screen.getByText(GRUND_BLEIBEN_HA_FOLGE)).toBeInTheDocument()
-    expect(screen.queryByText(GRUND_FORTSETZUNG_FOLGE)).toBeNull()
-    fireEvent.click(radio('fortsetzung'))
-    expect(screen.getByText('Satz zum Umfang aus dem Backend.')).toBeInTheDocument()
-    expect(screen.queryByLabelText(ZAEHLT_AB_LABEL)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Übernehmen/ }))
+    expect(ok()).toBeDisabled()
+    fireEvent.click(radio('fortsetzung')!)
+    expect(screen.getByText('Die Werte bis 22.11.2026 10:00 Uhr bleiben, wie sie sind.')).toBeInTheDocument()
+    expect(document.querySelector('input[type="datetime-local"]')).toBeNull()      // kein «Der neue Sensor zählt ab»
+    fireEvent.click(ok())
     expect(onBestaetigen).toHaveBeenCalledWith({ 'inv:2:ladung_kwh': { grund: 'fortsetzung' } })
   })
 
-  it('(2) Überlappung: Feld vorbelegt und begrenzt; eine andere Stunde holt die Vorschau und wird gesendet', async () => {
-    const { onBestaetigen, onBleibenVorschau } = dialog({ ...FRAGE, bleiben: UEBERLAPPUNG })
-    fireEvent.click(radio('fortsetzung'))
-    const feld = screen.getByLabelText(ZAEHLT_AB_LABEL) as HTMLInputElement
-    expect([feld.value, feld.min, feld.max]).toEqual(['2026-11-10T10:00', '2026-11-09T01:00', '2026-11-10T10:00'])
-    fireEvent.click(screen.getByRole('button', { name: /Übernehmen/ }))
-    expect(onBestaetigen).toHaveBeenLastCalledWith({ 'inv:2:ladung_kwh': { grund: 'fortsetzung' } })
-    fireEvent.change(feld, { target: { value: '2026-11-10T07:00' } })
-    expect(onBleibenVorschau).toHaveBeenCalledWith('inv:2:ladung_kwh', '2026-11-10T07:00')
-    expect(await screen.findByText('Vorschau an 07:00.')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('button', { name: /Übernehmen/ })).not.toBeDisabled())
-    fireEvent.click(screen.getByRole('button', { name: /Übernehmen/ }))
-    expect(onBestaetigen).toHaveBeenLastCalledWith({ 'inv:2:ladung_kwh': { grund: 'fortsetzung', zaehlt_ab: '2026-11-10T07:00' } })
+  it('(2) nur Bestätigung: keine Wahl, «Übernehmen» sofort bereit und sendet «bleiben»', () => {
+    const kopf = [KOPF[0], 'Davor hat eedc für dieses Feld keine Werte — es gibt nichts zu behalten.']
+    const onBestaetigen = dialog({ ...FRAGE, frage: false, bleiben: { ...BLEIBEN, lage: 'ohne_werte_davor', frage: false, kopf,
+      werte_von: null, werte_bis: null, saetze: ['eedc ersetzt die Werte dieses Felds durch die von sensor.neu.'] } })
+    expect(screen.getByText(BESTAETIGEN_TITEL)).toBeInTheDocument()
+    expect(radio('fortsetzung')).toBeNull()
+    expect(radio('loeschen')).toBeNull()
+    expect(screen.getByText(kopf.join(' '))).toBeInTheDocument()
+    expect(screen.getByText(VORSCHAU_TITEL)).toBeInTheDocument()
+    expect(ok()).not.toBeDisabled()
+    fireEvent.click(ok())
+    expect(onBestaetigen).toHaveBeenCalledWith({ 'inv:2:ladung_kwh': { grund: 'fortsetzung' } })
   })
 
-  it('(2b) eine Stunde, die das Backend ablehnt: Fehler im Dialog, «Übernehmen» gesperrt', async () => {
-    dialog({ ...FRAGE, bleiben: UEBERLAPPUNG }, {
-      onBleibenVorschau: vi.fn(() => Promise.reject(new Error('«Der neue Sensor zählt ab» muss zwischen … liegen.'))),
-    })
-    fireEvent.click(radio('fortsetzung'))
-    fireEvent.change(screen.getByLabelText(ZAEHLT_AB_LABEL), { target: { value: '2026-11-10T11:00' } })
-    expect(await screen.findByText('«Der neue Sensor zählt ab» muss zwischen … liegen.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Übernehmen/ })).toBeDisabled()
-  })
-
-  it('(3) Wartegrund: der Satz des Backends, kein Feld', () => {
-    const satz = 'Home Assistant führt für sensor.neu noch keine Stundenwerte.'
-    dialog({ ...FRAGE, bleiben: { ...BLEIBEN, wartet: 'noch_keine_zeile', seit: null, saetze: [satz] } })
-    fireEvent.click(radio('fortsetzung'))
+  it('(3) Ablehnung: ohne Statistik in Home Assistant nur «löschen», der Satz des Backends steht da', () => {
+    const satz = 'Home Assistant führt für sensor.neu noch keine Statistik. «Bisherige Werte bleiben» geht deshalb noch nicht.'
+    const onBestaetigen = dialog({ ...FRAGE, bleiben: { ...BLEIBEN, lage: 'ohne_statistik', moeglich: false, seit: null,
+      werte_von: null, werte_bis: null, kopf: [satz], saetze: [] } })
+    expect(radio('fortsetzung')).toBeNull()
+    expect(radio('loeschen')).not.toBeNull()
     expect(screen.getByText(satz)).toBeInTheDocument()
-    expect(screen.queryByLabelText(ZAEHLT_AB_LABEL)).toBeNull()
+    fireEvent.click(radio('loeschen')!)
+    fireEvent.click(ok())
+    expect(onBestaetigen).toHaveBeenCalledWith({ 'inv:2:ladung_kwh': { grund: 'loeschen' } })
   })
 
-  it('(4) ohne bleiben (andere Quelle): der bisherige Satz', () => {
-    render(<SensorwechselDialog isOpen fragen={[{ ...FRAGE, bleiben: null }]}
-      onBestaetigen={vi.fn()} onAbbrechen={vi.fn()} />)
+  it('(3b) Home Assistant nicht erreichbar (kein Zeitpunkt): «Bisherige Werte bleiben» ohne Zusatz', () => {
+    dialog({ ...FRAGE, bleiben: { ...BLEIBEN, lage: 'ha_nicht_erreichbar', seit: null, werte_von: null, werte_bis: null,
+      kopf: ['Home Assistant ist gerade nicht erreichbar.'], saetze: [], antwort: 'Bisherige Werte bleiben' } })
+    const label = radio('fortsetzung')?.closest('label')?.textContent ?? ''
+    expect(label).toContain(GRUND_FORTSETZUNG_HA)
+    expect(label).not.toContain('zählt der neue Sensor')
+  })
+
+  it('(4) «Keine»: Beschriftungen zur Lage, der Satz mit dem Ende der Werte vom Backend', () => {
+    const satz = 'Die gespeicherten Werte bis 23.11.2026 04:00 Uhr bleiben sichtbar und werden nicht mehr verändert. '
+      + 'Danach zählt das Feld 0; gelöscht wird nichts.'
+    dialog({ ...FRAGE, ziel: 'keine', bleiben: null, bleiben_satz: satz, werte_bis: '2026-11-23T04:00:00' })
+    const bleiben = radio('fortsetzung')?.closest('label')?.textContent ?? ''
+    const loeschen = radio('loeschen')?.closest('label')?.textContent ?? ''
+    expect(bleiben).toContain(GRUND_FORTSETZUNG_KEINE)
+    expect(loeschen).toContain(GRUND_LOESCHEN_KEINE)
+    expect(bleiben + loeschen).not.toMatch(/neue[nr]? Sensor/)        // Sprengsatz: die alten Beschriftungen nennen ihn
+    expect(screen.getByText(satz)).toBeInTheDocument()
+  })
+
+  it('(5) ohne bleiben (MQTT): die bisherigen Beschriftungen und der bisherige Satz', () => {
+    dialog({ ...FRAGE, ziel: 'mqtt', bleiben: null })
+    expect(radio('fortsetzung')?.closest('label')?.textContent).toContain(GRUND_FORTSETZUNG)
     expect(screen.getByText(GRUND_FORTSETZUNG_FOLGE)).toBeInTheDocument()
   })
 })
 
-describe('Sensorwechsel U2 Lauf b — Nachlauf und Wartegründe an der Fläche', () => {
+describe('Ein Sensor je Feld — der Lauf an der Fläche', () => {
   const stand = (z: Partial<KorrekturLaufStand>): KorrekturLaufStand => ({
     lauf: 'l', sensor_key: 'inv:2:ladung_kwh', status: 'laeuft', tage: 0, erledigt: 0, fehler: [], beginn: null, ende: null,
     fuellen_offen: false, ...z,
   })
 
-  it('(5) der Lauf des Ansetzens heißt nicht «Korrektur»', () => {
-    expect(fortschrittSatz(stand({ art: 'ansetzen' }))).toBe(ANSETZEN_LAEUFT)
-    expect(fortschrittSatz(stand({ art: 'ansetzen', status: 'fertig', tage: 4, erledigt: 4 }))).toBe(ANSETZEN_FERTIG_TAGE('4 Tage'))
-    expect(fortschrittSatz(stand({ art: 'ansetzen', tage: 4, erledigt: 1 }))).toBe('Tage werden im Hintergrund neu gebildet: 1 von 4.')
-    for (const z of [stand({ art: 'ansetzen' }), stand({ art: 'ansetzen', status: 'fertig' })]) {
-      expect(fortschrittSatz(z)).not.toMatch(/Korrektur/)
+  it('(6) der Einzug: eigene Sätze in Anwender-Sprache, nicht «Korrektur», kein internes Wort', () => {
+    expect(fortschrittSatz(stand({ art: 'einzug' }))).toBe(EINZUG_LAEUFT)
+    expect(fortschrittSatz(stand({ art: 'einzug', status: 'fertig' }))).toBe(EINZUG_FERTIG)
+    expect(fortschrittSatz(stand({ art: 'einzug', status: 'fertig', tage: 5, erledigt: 5 }))).toBe(EINZUG_FERTIG_TAGE('5 Tage'))
+    for (const z of [stand({ art: 'einzug' }), stand({ art: 'einzug', status: 'fertig', tage: 1 })]) {
+      expect(fortschrittSatz(z)).not.toMatch(/Korrektur|Einzug|eingefroren/)
+      expect(fortschrittSatz(z)).not.toBe(LAUF_LAEUFT)                      // Sprengsatz: ohne eigene Art der neutrale Satz
     }
-    // B3b: ein Lauf ohne Art (Stand vor Weg B) heißt ebenso nicht «Korrektur».
-    expect(fortschrittSatz(stand({}))).toBe(LAUF_LAEUFT)
   })
 
-  it('(6) wartende Wechsel: Feld und Satz des Backends', () => {
-    render(<WartendeWechsel liste={[{ sensor_key: 'inv:2:ladung_kwh', label: 'Wallbox – Ladung', wartet: 'ha_nicht_erreichbar',
-      satz: 'Home Assistant ist gerade nicht erreichbar.' }]} />)
-    expect(screen.getByText('Wallbox – Ladung')).toBeInTheDocument()
-    expect(screen.getByText('Home Assistant ist gerade nicht erreichbar.')).toBeInTheDocument()
+  it('(7) ein offener Lauf aus 4.3.2 (Ansetzen) heißt weiter nicht «Korrektur»', () => {
+    expect(fortschrittSatz(stand({ art: 'ansetzen' }))).toBe(ANSETZEN_LAEUFT)
+    expect(fortschrittSatz(stand({ art: 'ansetzen', status: 'fertig', tage: 4, erledigt: 4 }))).toBe(ANSETZEN_FERTIG_TAGE('4 Tage'))
+    expect(fortschrittSatz(stand({}))).toBe(LAUF_LAEUFT)
   })
 })

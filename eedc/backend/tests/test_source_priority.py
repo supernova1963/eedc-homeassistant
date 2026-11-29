@@ -166,6 +166,8 @@ class TestVokabularBaseline:
         # HA-Bauform S5, E-S5-3: Tageszeile eines Kanal-Tags (Bahnen + Kennzahlen, Mengen in den Kanälen) — eine
         # Aggregation wie `auto:monatsabschluss`, dieselbe Klasse.
         "auto:kanal_tag": 3,
+        # Nachtrag N4 (H69 = Weg (b)): umgelegter Kanal-Tag aus den gespeicherten Stundenwerten — dieselbe Klasse.
+        "auto:gespeicherte_stunden": 3,
         "auto:preserve_restore": 3,
         "auto:demo_data": 3,
         "fallback:sensor_snapshot": 4,

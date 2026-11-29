@@ -406,8 +406,9 @@ async def test_checker_nennt_stunde_sensor_menge_und_den_weg_in_ha(db):
     assert befund_link(e) is None
     assert befund_op(e) == "spiegel_abgleich_tag"
     assert "„Aus Home Assistant neu übernehmen“" in e.details
-    # Außerhalb des Fensters (30 Tage) kein Befund.
-    assert await _Pruefer(db)._check_ha_zaehlersprung(a, jetzt=JETZT + timedelta(days=60)) == []
+    # Außerhalb des Fensters kein Befund — seit «Ein Sensor je Feld» 4b dasselbe Fenster wie der Vergleich (90 Tage; bis dahin
+    # 30, die Probe stand bei +60 Tagen).
+    assert await _Pruefer(db)._check_ha_zaehlersprung(a, jetzt=JETZT + timedelta(days=100)) == []
 
 
 async def test_der_volle_checklauf_ruft_die_pruefung(db, monkeypatch):

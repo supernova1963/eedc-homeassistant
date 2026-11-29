@@ -48,8 +48,10 @@ from backend.services.daten_checker.kategorien import (
     aktion_spiegel_abgleich_tag,
 )
 
-#: Prüffenster in Tagen — ein Monat, die Frage, um die es geht (wie ``ruecksprung.RUECKSPRUNG_FENSTER_TAGE``).
-FENSTER_TAGE = 30
+#: Prüffenster in Tagen — dasselbe Fenster wie der Vergleich mit Home Assistant (90 Tage, ``quellen.py``; «Ein Sensor je Feld»
+#: C1, Konzept B2 G8): an einem Tag aus den gespeicherten Stundenwerten fragt der Vergleich nur noch «gespeichert = Home
+#: Assistant?» — eine Spitze aus der Quelle nennt dort nur diese Prüfung (Lab Anl. 5, 25.10.: 10.714 kWh).
+FENSTER_TAGE = 90
 #: Ein Reset: der Stand fällt auf höchstens diesen Anteil des vorigen.
 RESET_ANTEIL = 0.1
 #: Eine Rückkehr: der Stand erreicht wieder mindestens diesen Anteil des Stands vor dem Reset.
@@ -232,7 +234,8 @@ class HaZaehlersprungChecks:
                 "Verbrauch bzw. Erzeugung dieser Stunde. eedc übernimmt die Statistik so, wie das Energie-Dashboard "
                 "von Home Assistant sie zeigt — der Sprung steht deshalb in Tag, Monat und Jahr. "
                 f"Gefunden in den letzten {FENSTER_TAGE} Tagen: {namen}. "
-                "Lösung in Home Assistant: Einstellungen → Werkzeuge → Statistik (in älteren Home-Assistant-Versionen: "
+                "Erster Schritt, in Home Assistant (der Knopf „Aus Home Assistant neu übernehmen“ wirkt erst danach): "
+                "Einstellungen → Werkzeuge → Statistik (in älteren Home-Assistant-Versionen: "
                 "Entwicklerwerkzeuge → Statistik) → den Sensor suchen → beim Symbol „Summe anpassen“ unter „Zeitpunkt "
                 "auswählen“ die Zeit des Sprungs in der genannten Stunde wählen, bei „Neuer Wert“ die echte Menge "
                 "eintragen und „Anpassen“ drücken. eedc gleicht "

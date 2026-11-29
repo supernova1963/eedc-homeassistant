@@ -231,7 +231,17 @@ async def create_investition(data: InvestitionCreate, db: AsyncSession = Depends
         anlage_id=inv.anlage_id,
         db=db,
     )
+    await _umgelegte_tage(db, inv.anlage_id)
     return inv
+
+
+async def _umgelegte_tage(db: AsyncSession, anlage_id: int) -> None:
+    """Nachtrag N2 (H63 = A): legt die Änderung einer Komponente frühere Kanal-Tage zu Bestandstagen um (Beginn in der
+    Vergangenheit), bildet ein Lauf sie neu (``kanal/umgelegte_tage.py``; angelegt in dieser Sitzung, ausgeführt vom
+    Stundenlauf)."""
+    from backend.services.kanal.umgelegte_tage import lauf_anlegen
+
+    await lauf_anlegen(db, anlage_id)
 
 
 #: N-560: Kategorie des Aktivitätsprotokolls für Anlegen/Ändern/Löschen einer
@@ -403,6 +413,8 @@ async def update_investition(
             anlage_id=inv.anlage_id,
             db=db,
         )
+    if update_data:
+        await _umgelegte_tage(db, inv.anlage_id)
     return inv
 
 async def _raeume_innengeraete_zuordnungen(
@@ -523,8 +535,8 @@ async def _entferne_gateway_zeilen(db: AsyncSession, gateway_ids: list[int]) -> 
 
 async def _entferne_messreihen(db: AsyncSession, anlage_id: int, investition_id: int) -> tuple[int, int]:
     """N-668: die Messreihen dieser Investition — ``sensor_snapshots`` (``inv:<id>:<feld>``) und die Kanäle
-    ``inv:<id>:<feld>`` sowie die Betriebsart-Mitschrift ``modus:inv:<id>:<betriebsart>`` samt Quelle, Statistik und
-    Nachfüll-Marke.
+    ``inv:<id>:<feld>`` sowie die Betriebsart-Mitschrift ``modus:inv:<id>:<betriebsart>`` und die abgeleiteten Kanäle
+    ``abgeleitet:inv:<id>:…`` (Nachtrag N9) samt Quelle, Statistik und Nachfüll-Marke.
 
     **Warum.** Die Schlüssel tragen nur die ID, und SQLite vergibt die ID der zuletzt angelegten Investition nach dem
     Löschen neu (``investitionen.id`` ohne AUTOINCREMENT). Blieben die Reihen liegen, läse die nächste Investition, die
@@ -548,7 +560,9 @@ async def _entferne_messreihen(db: AsyncSession, anlage_id: int, investition_id:
             Kanal.key.startswith(f"modus:{praefix}", autoescape=True),
             # P-433-2b K3: Zustands-Mitschrift und Wechsel-Zähler des Geräts gehen mit (dieselbe Regel wie `modus:`).
             Kanal.key.startswith(f"zustand:{praefix}", autoescape=True),
-            Kanal.key.startswith(f"wechsel:{praefix}", autoescape=True)),
+            Kanal.key.startswith(f"wechsel:{praefix}", autoescape=True),
+            # Nachtrag N9 (P5): die abgeleiteten Kanäle des Geräts (PV-Anteil der Heimladung, Strom je Betriebsart).
+            Kanal.key.startswith(f"abgeleitet:{praefix}", autoescape=True)),
     ))).scalars().all())
     if kanal_ids:
         for kind in (KanalStatistik, KanalQuelle, KanalNachfuellung):
@@ -622,6 +636,7 @@ async def delete_investition(investition_id: int, db: AsyncSession = Depends(get
         anlage_id=inv.anlage_id,
         db=db,
     )
+    await _umgelegte_tage(db, inv.anlage_id)
 
     await db.delete(inv)
 

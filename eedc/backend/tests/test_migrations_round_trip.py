@@ -110,7 +110,7 @@ ERGAENZTE_SPALTEN: dict[str, list[str]] = {
     # Vier Tabellen mit eigenem Leiter-Schritt, die bis 9.11.2026 hier fehlten.
     "korrekturprofile": ["lern_basis_pro_bin", "lern_umstellung_am"],
     "emob_ladebloecke": ["speicher_kwh"],
-    "kanal_quelle": ["verworfen_ts"],
+    "kanal_quelle": ["verworfen_ts", "teilung"],
     "mqtt_live_snapshots": ["max", "min", "ts_unix"],
 }
 

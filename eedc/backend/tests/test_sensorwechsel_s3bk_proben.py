@@ -276,12 +276,20 @@ async def test_feld_route_ruft_nach_dem_commit(db, monkeypatch):
 
 
 async def test_pruef_route_loeschen_angaben_nur_bei_frage(db):
-    """D07: → «Keine» wird ohne Frage verzeichnet — die Prüf-Route liefert dafür keine Angaben zu «löschen» (Weg B; bis B1 die
-    Korrektur-Vorschau, deren Kanal-Sätze vor dem Rückweg stehen nur noch im Nachtrag)."""
+    """D07: die Prüf-Route liefert Angaben zu «löschen» nur bei einer Frage (Weg B; bis B1 die Korrektur-Vorschau, deren
+    Kanal-Sätze vor dem Rückweg stehen nur noch im Nachtrag). Gedreht mit «Ein Sensor je Feld», K1 (Abschnitt 2h): → «Keine»
+    ist ein Quellenwechsel und fragt — die Angaben nennen, dass das Feld danach keine Werte hat; ohne eigene Werte keine
+    Frage und keine Angaben."""
+    from backend.services.feld_loeschen import SATZ_DANACH_KEINE
+
     a = await _anlage(db, _klassisch())
     await db.commit()
     p = await _pruefe(db, a.id, quelle="keine", grund="loeschen")
-    assert (p["grund_erforderlich"], p["verzeichnet"], p["loeschen"]) == (False, True, None)
+    assert (p["grund_erforderlich"], p["verzeichnet"]) == (True, True) and SATZ_DANACH_KEINE in p["loeschen"]["saetze"]
+    leer = await _anlage(db, _klassisch(), werte=())
+    await db.commit()
+    p = await _pruefe(db, leer.id, quelle="keine", grund="loeschen")
+    assert (p["grund_erforderlich"], p["verzeichnet"], p["loeschen"]) == (False, False, None)
 
 
 class _Kennzahlen:

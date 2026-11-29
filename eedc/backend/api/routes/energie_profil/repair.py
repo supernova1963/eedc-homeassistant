@@ -42,6 +42,7 @@ from backend.models.anlage import Anlage
 from backend.models.emob_ladeblock import EmobLadeblock
 from backend.models.tages_energie_profil import TagesEnergieProfil, TagesZusammenfassung
 from backend.services import repair_orchestrator as orch
+from backend.services.repair_bereich import HTTP_TAG_NICHT_GEBILDET, TagNichtGebildet
 from backend.services.repair_orchestrator import (
     RepairOperationRequest,
     RepairOperationType,
@@ -87,6 +88,8 @@ async def _run_via_orchestrator(
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except TagNichtGebildet as e:       # 2m (Punkt 6): Absage mit Grund, kein HTTP 500
+        raise HTTPException(status_code=HTTP_TAG_NICHT_GEBILDET, detail=str(e))
     except RuntimeError as e:
         # Operations werfen RuntimeError für "logisch fehlgeschlagen"
         # (z. B. ha_unavailable). Mappt auf 503/500 je nach Wortlaut.
@@ -230,7 +233,9 @@ async def tag_neu_aufbauen_antwort(
     stunden_mit_messdaten = await _stunden_mit_messdaten(db, anlage_id, datum)
     pv_kwh_aus_luecke = await _pv_aus_luecke(db, anlage_id, datum)
     return {
-        "status": "ok",
+        # «Ein Sensor je Feld» 2k (N4): ``gehalten`` — der Tag bleibt unverändert, der Satz (Grund, Lösungsweg) steht in
+        # ``quelle_text`` (``repair_bereich.STATUS_GEHALTEN``); sonst ``ok`` = durchgelaufen.
+        "status": summary.get("status", "ok"),
         "datum": summary.get("datum", datum.isoformat()),
         "stunden_verfuegbar": summary.get("stunden_verfuegbar"),
         "stunden_mit_messdaten": stunden_mit_messdaten,
@@ -425,6 +430,7 @@ async def achse2_drift_diagnose(
     # benutzt. Sie ist **tagesabhängig**: eine an diesem Tag noch nicht
     # angeschaffte oder bereits stillgelegte Komponente verspricht nichts.
     from backend.models.investition import Investition
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder
     from backend.services.snapshot.komponenten_beitraege import (
         erwartete_komponenten_keys,
     )
@@ -441,7 +447,7 @@ async def achse2_drift_diagnose(
     tage_out: list[dict] = []
     for datum_, tep_rows in sorted(nach_tag.items()):
         gedeckt = set(erwartete_komponenten_keys(
-            sensor_mapping, invs_by_id, datum_,
+            sensor_mapping, invs_by_id, datum_, leer=await geloeschte_eauto_felder(db, anlage_id, datum_),
         ))
         kategorien = [
             {
@@ -469,7 +475,7 @@ async def achse2_drift_diagnose(
         "tage": tage_out,
         "kanal_tage_ohne_vergleich": len(ohne_vergleich),
         "hinweis": (
-            f"{len(ohne_vergleich)} Tag(e) des Bereichs lesen ihre Mengen aus dem HA-Spiegel bzw. den eigenen "
+            f"{len(ohne_vergleich)} Tag(e) des Bereichs lesen ihre Mengen aus den gespeicherten Stundenwerten aus Home Assistant bzw. den eigenen "
             "Zählerständen — die Stundenzeile trägt dort (sobald der Tag ohne Mengen geschrieben ist) keine "
             "Zähler-Spalten, es gibt nichts zu vergleichen, was eine Sicht zeigt."
             if ohne_vergleich else None
@@ -599,8 +605,8 @@ def _abgleich_meldung(erg) -> str:
         satz = (f"Alle {erg.abschnitte} geprüften Abschnitt(e) in {erg.kanaele} Kanal/Kanälen stimmen mit der "
                 "HA-Statistik überein — nichts zu übernehmen.")
     if erg.gekuerzt:
-        satz += (f" {len(erg.gekuerzt)} Abschnitt(e): HA hält den Anfang nicht mehr, der ältere Spiegel bleibt "
-                 "stehen.")
+        satz += (f" {len(erg.gekuerzt)} Abschnitt(e): Home Assistant führt den Anfang nicht mehr, die älteren "
+                 "gespeicherten Stundenwerte bleiben stehen.")
     if erg.fehler:
         satz += (f" {erg.fehler} Abschnitt(e) konnten nicht geprüft werden (Home Assistant unterwegs nicht "
                  "erreichbar?) — dort wurde nichts geändert.")
@@ -626,7 +632,7 @@ async def _kanal_abgleich_lauf(db: AsyncSession, anlage_id: int) -> tuple[dict, 
         return {
             "anlage_id": anlage_id, "hat_spiegel": False, "kanaele": 0, "abschnitte": 0, "gleich": 0,
             "korrigiert": [], "gekuerzt": [], "uebersprungen": {}, "fehler": 0,
-            "meldung": ("Für diese Anlage führt eedc keinen HA-Spiegel — ohne Zähler aus der "
+            "meldung": ("Für diese Anlage speichert eedc keine Stundenwerte aus Home Assistant — ohne Zähler aus der "
                         "Home-Assistant-Statistik gibt es nichts abzugleichen."),
         }, None
 
@@ -676,9 +682,9 @@ async def kanal_abgleich(
 
     await log_activity(
         kategorie="ha_statistics",
-        aktion=("HA-Spiegel von Hand abgeglichen: unvollständig" if erg.fehler
-                else "HA-Spiegel von Hand abgeglichen: an HA angeglichen" if erg.korrigiert
-                else "HA-Spiegel von Hand abgeglichen: keine Abweichung"),
+        aktion=("Gespeicherte Stundenwerte von Hand abgeglichen: unvollständig" if erg.fehler
+                else "Gespeicherte Stundenwerte von Hand abgeglichen: an Home Assistant angeglichen" if erg.korrigiert
+                else "Gespeicherte Stundenwerte von Hand abgeglichen: keine Abweichung"),
         erfolg=erg.fehler == 0,
         details=antwort["meldung"],
         details_json={"korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt,
@@ -755,7 +761,7 @@ async def spiegel_abgleich_tag(
 
     await log_activity(
         kategorie="ha_statistics",
-        aktion=("Aus Home Assistant neu übernommen: ohne HA-Spiegel" if erg is None
+        aktion=("Aus Home Assistant neu übernommen: ohne gespeicherte Stundenwerte" if erg is None
                 else "Aus Home Assistant neu übernommen: unvollständig" if erg.fehler
                 else "Aus Home Assistant neu übernommen: an HA angeglichen" if erg.korrigiert
                 else "Aus Home Assistant neu übernommen: keine Abweichung"),
@@ -784,7 +790,10 @@ async def spiegel_abgleich_tag_lauf(
     except HTTPException as e:
         reaggregation_fehler = str(e.detail)
         reaggregation = {"status": "fehler", "datum": datum.isoformat(), "fehler": reaggregation_fehler}
-    meldung = _abgleich_tag_meldung(abgleich, datum, reaggregation_fehler, reaggregation.get("quelle_text"))
+    quelle_text = reaggregation.get("quelle_text")
+    if reaggregation.get("status") == "gehalten":      # 2k (N4): der Tag blieb — sein Satz steht, wo sonst der Fehler steht
+        reaggregation_fehler, quelle_text = quelle_text, None
+    meldung = _abgleich_tag_meldung(abgleich, datum, reaggregation_fehler, quelle_text)
     return ({"anlage_id": anlage_id, "datum": datum.isoformat(), "abgleich": abgleich,
              "reaggregation": reaggregation, "meldung": meldung}, erg, reaggregation_fehler)
 

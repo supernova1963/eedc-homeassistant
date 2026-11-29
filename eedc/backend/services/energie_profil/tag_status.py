@@ -117,6 +117,16 @@ async def baue_tag_status(db: AsyncSession, anlage: Anlage, datum: date) -> TagS
         )
 
     invs_by_id, erwartete_keys = await _erwartete_keys(db, anlage, datum)
+    if not erwartete_keys and (await _erwartete_keys(db, anlage, datum, vor_beginn=False))[1]:
+        # N10 (T1, Entscheid Master H-N10-4): zugeordnet, aber die Quelle beginnt erst nach diesem Tag — kein «zuordnen».
+        return TagStatus(
+            lage="vor_erstem_wert",
+            meldung="Für diesen Tag führt der zugeordnete Sensor noch keine Werte.",
+            details=(
+                "Die Quelle des zugeordneten Zählers beginnt erst nach diesem Tag — Home Assistant zeigt den Sensor vor "
+                "dem Beginn seiner Statistik ebenfalls nicht. Bis der Sensor Werte führt, zählt, was vorher galt."
+            ),
+        )
     if not erwartete_keys:
         return TagStatus(
             lage="keine_zuordnung",
@@ -132,9 +142,7 @@ async def baue_tag_status(db: AsyncSession, anlage: Anlage, datum: date) -> TagS
 
     quelle = await ermittle_aggregations_quelle(db, anlage, datum)
 
-    from backend.services.snapshot.lts_aggregator import wechsel_kwargs
-
-    ha_kwh = await _ha_tageswerte(anlage, invs_by_id, datum, erwartete_keys, await wechsel_kwargs(db, anlage.id))
+    ha_kwh = await _ha_tageswerte(db, anlage, invs_by_id, datum, erwartete_keys)
     if ha_kwh is None:
         return TagStatus(
             lage="keine_ha_statistik",
@@ -216,9 +224,10 @@ async def _hat_tagesdaten(db: AsyncSession, anlage_id: int, datum: date) -> bool
 
 
 async def _erwartete_keys(
-    db: AsyncSession, anlage: Anlage, datum: date,
+    db: AsyncSession, anlage: Anlage, datum: date, *, vor_beginn: bool = True,
 ) -> tuple[dict, set[str]]:
-    """Was verspricht die Zuordnung für **diesen** Tag? (SoT-Helper, tagesgenau)"""
+    """Was verspricht die Zuordnung für **diesen** Tag? (SoT-Helper, tagesgenau; ``vor_beginn=False``: ohne die Felder vor
+    dem Beginn ihrer Quelle herauszunehmen, N10)"""
     from backend.services.snapshot.komponenten_beitraege import (
         erwartete_komponenten_keys,
     )
@@ -236,25 +245,32 @@ async def _erwartete_keys(
     invs_by_id = {
         str(inv.id): inv for inv in inv_result.scalars().all() if inv.ist_aktiv_an(datum)
     }
-    keys = set(erwartete_komponenten_keys(anlage.sensor_mapping or {}, invs_by_id, datum))
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder
+
+    keys = set(erwartete_komponenten_keys(anlage.sensor_mapping or {}, invs_by_id, datum,
+                                          leer=await geloeschte_eauto_felder(db, anlage.id, datum, vor_beginn=vor_beginn)))
     return invs_by_id, keys
 
 
 async def _ha_tageswerte(
+    db: AsyncSession,
     anlage: Anlage,
     invs_by_id: dict,
     datum: date,
     erwartete_keys: set[str],
-    wechsel_kw: Optional[dict] = None,
 ) -> Optional[dict[str, float]]:
     """Was hat HA für diesen Tag? ``None`` = **nicht gefragt/nicht erreichbar**.
 
     Die Unterscheidung ist der Kern: ein fehlgeschlagener Read darf nicht als
     „HA hat nichts" durchgehen — das war die B0/N-93-Klasse (aus einer Lücke
     wird still eine 0). Deshalb ``None`` statt ``{}``.
+
+    Gelesen über denselben Leser wie der Daten-Checker (``daten_checker.datenquelle.ha_vergleich``, «Ein Sensor je Feld»
+    L5): je Feld der zugeordnete Sensor; ein Feld mit behaltenen Werten (eingefrorene Zeit, auch am Tag von T1), verworfener
+    Zeit oder offenem Einzug wird an diesem Tag nicht genannt. Aufruf nur aus dem leeren Zustand (oben).
     """
+    from backend.services.daten_checker.datenquelle.ha_vergleich import lade_ha_vergleich
     from backend.services.ha_statistics_service import get_ha_statistics_service
-    from backend.services.snapshot.lts_aggregator import get_komponenten_tageskwh_lts
     from backend.services.snapshot.komponenten_beitraege import (
         geschriebener_wert_fuer, komponenten_key_label,
     )
@@ -262,7 +278,8 @@ async def _ha_tageswerte(
     if not get_ha_statistics_service().is_available:
         return None
     try:
-        roh = await get_komponenten_tageskwh_lts(anlage, invs_by_id, datum, **(wechsel_kw or {}))   # B-0 (§8 Nr. 22 c)
+        vergleich = await lade_ha_vergleich(db, anlage, datum, datum)
+        roh = await vergleich.tag(invs_by_id, datum)   # B-0 (§8 Nr. 22 c), zugeordneter Sensor (L5)
     except Exception as e:  # Netzfehler ≠ „HA hat nichts"
         logger.debug(
             f"Tag-Status Anlage {anlage.id} {datum}: HA-LTS-Read fehlgeschlagen: "

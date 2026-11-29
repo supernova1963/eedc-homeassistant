@@ -198,6 +198,14 @@ def bilanz_soll(form, tage, weg="HA", *, extra_stunden=()) -> dict:
         _stunde(g.felder["entladung_kwh"], extra_stunden) for g in form.typ("speicher") if "entladung_kwh" in g.felder)
     ev = ev_regel(hz, e, lad, entl)
     gv = ev + n
+    # Teil 2u (Regel Gernot 26.11.2026): mit Netzlade-Zähler ist Netzstrom aus dem Speicher kein Eigenverbrauch — PV in den
+    # Speicher = Ladung − Netzladung, Netz-Anteil der Entladung = min(Entladung, Netzladung × 0,95) (Netzstrom zuerst; die
+    # Formen laden nachts und entladen am selben Abend, ein Bestand über Mitternacht entsteht nicht), Gesamtverbrauch = PV +
+    # Netzbezug + Entladung − Einspeisung − Ladung. Unabhängig vom Produktcode.
+    nl = _feld(form, "speicher", "ladung_netz_kwh", tage)
+    if nl > 0:
+        ev = ev_regel(hz, e, max(0.0, lad - nl), entl - min(entl, nl * 0.95))
+        gv = max(0.0, hz + n + entl - e - lad)
     out = {"pv": round(_pv(form, tage, weg) + pv_h, 6), "einsp": round(e, 6), "netz": round(n, 6), "ev": round(ev, 6),
            "gv": round(gv, 6),
            "autarkie": round(100.0 * ev / gv, 4) if gv else None}
@@ -673,13 +681,23 @@ def _folge_netz(sicht: str, d: dict) -> list[Zelle]:
     e, n, ev = d.get("einsp"), d.get("netz"), d.get("ev")
     if e is None or n is None or d.get("hz") is None:
         return []
-    ev_soll = ev_regel(d["hz"], e, d.get("lad") or 0.0, d.get("entl") or 0.0)
+    lad, entl, nl = d.get("lad") or 0.0, d.get("entl") or 0.0, d.get("nl") or 0.0
+    if nl > 0:
+        # Teil 2u (Regel Gernot 26.11.2026): Netzstrom aus dem Speicher ist kein Eigenverbrauch — PV in den Speicher =
+        # Ladung − Netzladung, Netz-Anteil = min(Entladung, Netzladung × 0,95); Gesamtverbrauch = die Formel des Hauses.
+        ev_soll = ev_regel(d["hz"], e, max(0.0, lad - nl), entl - min(entl, nl * 0.95))
+        gv_soll = max(0.0, d["hz"] + n + entl - e - lad)
+    else:
+        ev_soll = ev_regel(d["hz"], e, lad, entl)
+        gv_soll = None
     out = [_z(f"{sicht}:ev", ev, ev_soll)]
     basis = ev if ev is not None else ev_soll
+    if gv_soll is None:
+        gv_soll = basis + n
     if "gv" in d:
-        out.append(_z(f"{sicht}:gv", d.get("gv"), basis + n))
+        out.append(_z(f"{sicht}:gv", d.get("gv"), gv_soll))
     if "autarkie" in d:
-        out.append(_z(f"{sicht}:autarkie", d.get("autarkie"), 100.0 * basis / (basis + n) if (basis + n) else None,
+        out.append(_z(f"{sicht}:autarkie", d.get("autarkie"), 100.0 * basis / gv_soll if gv_soll else None,
                       tol=0.15))
     return out
 
@@ -971,6 +989,8 @@ def _bewerte_folge(form, groesse, weg, m, wurzeln, datenstand) -> list[Zelle]:  
                 d["hz"] = _p(wurzeln[s], "erzeugung/hinter_zaehler_kwh")
             d["lad"] = _wert(wurzeln, sp["ladung"], s)
             d["entl"] = _wert(wurzeln, sp["entladung"], s)
+            # Teil 2u: die Netzladung des Zeitraums aus den Raten der Form (nicht jede Sicht nennt sie).
+            d["nl"] = _feld(form, "speicher", "ladung_netz_kwh", am.TAGE_JULI if datenstand else am.TAGE_JUNI)
             z += _folge_netz(s, d)
         if datenstand:
             # Der Tag: Eigenverbrauch und Gesamtverbrauch aus den Mengen desselben Tages.
@@ -979,7 +999,8 @@ def _bewerte_folge(form, groesse, weg, m, wurzeln, datenstand) -> list[Zelle]:  
                 tw = w_tage[t.isoformat()]["tw"]
                 d = {"einsp": tw.get("einspeisung"), "netz": tw.get("netzbezug"), "ev": tw.get("eigenverbrauch"),
                      "gv": tw.get("gesamtverbrauch"), "hz": tw.get("erzeugung"),
-                     "lad": tw.get("speicher_ladung"), "entl": tw.get("speicher_entladung")}
+                     "lad": tw.get("speicher_ladung"), "entl": tw.get("speicher_entladung"),
+                     "nl": tw.get("speicher_netzladung")}
                 if tw.get("eigenverbrauch") is None and _verworfen(form, (t,), weg):
                     continue   # Tagesregel R7: ein Tag mit verworfener Stunde nennt keinen EV
                 rot = [x for x in _folge_netz("tag", d) if x.status == "rot"]

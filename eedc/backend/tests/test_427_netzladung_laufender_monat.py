@@ -106,19 +106,19 @@ async def test_monats_fakten_tragen_menge_und_preis_der_tage(weg, preis):
     Gewicht 0 (``netzladung_preis_cent is None``) — jeder Leser fällt dann auf den Bezugspreis wie am Tag.
 
     ⚠ Ausnahme, entschieden (Master 13.10.2026): Cockpit → Monat nennt die Netzladung nur, wo ihr Speicherblock auch
-    Ladung/Entladung trägt. Ohne HA hat der vergangene Juni dort keine (N-472/N-677: die Route sammelt die Tagesebene
-    nur im laufenden Monat, die Antwort ist der Monatsabschluss) — die Route bleibt leer, die Fakten tragen 30,0."""
+    Ladung/Entladung trägt. Ohne HA hatte der vergangene Juni dort bis Nachtrag N6 keine (N-472/N-677: die Route sammelte die
+    Tagesebene nur im laufenden Monat) — die Route blieb leer, die Fakten trugen 30,0. Seit N6 (Punkt 4, Regel «der Monat ist
+    die Summe der Tage», 27.11.2026) folgt ein vergangener Monat ohne Abschluss den Tagen wie der laufende: der Juni trägt
+    Ladung/Entladung aus den Tagen und dieselbe Netzladung wie die Fakten."""
     from backend.services.monats_fakten.fakten import TAGESWERT_SPEICHER
 
     m = await _messe(weg)
     for schluessel, antwort in (((2026, 7), m["juli"]), ((2026, 6), m["juni"])):
         fakt = m["fakten"][schluessel]
         assert TAGESWERT_SPEICHER in fakt.meta.tageswert_gruppen
-        if weg == "SA" and schluessel == (2026, 6):
-            assert antwort.speicher_ladung_kwh is None and antwort.speicher_entladung_kwh is None
-            assert antwort.speicher_ladung_netz_kwh is None, "halbe Anzeige: Netzladung ohne Ladung/Entladung"
-        else:
-            assert fakt.speicher.netzladung_kwh == pytest.approx(antwort.speicher_ladung_netz_kwh)
+        if weg == "SA" and schluessel == (2026, 6):     # N6: die Tage tragen den vergangenen Juni (vorher: alle None)
+            assert antwort.speicher_ladung_kwh is not None and antwort.speicher_entladung_kwh is not None
+        assert fakt.speicher.netzladung_kwh == pytest.approx(antwort.speicher_ladung_netz_kwh)
         if preis is None:
             assert fakt.speicher.netzladung_preis_cent is None
         else:

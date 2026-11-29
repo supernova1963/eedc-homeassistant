@@ -97,6 +97,8 @@ class _RohMonat:
         self.speicher_ladung = 0.0
         self.speicher_entladung = 0.0
         self.speicher_netzladung = 0.0
+        #: Nachtrag N2: je Speicher ``[Entladung, Netzladung]`` der Zeilen (für die Teilung je Speicher).
+        self.speicher_je: dict[str, list] = {}
         self.speicher_preis_summe = 0.0
         self.speicher_preis_gewicht = 0.0
         self.wp_strom = 0.0
@@ -362,7 +364,7 @@ class _RohMonat:
         if inv.typ == "balkonkraftwerk":
             self._falte_bkw(inv, b, abgetretene_bkw=abgetretene_bkw, bkw_mit_anlagenanteil=bkw_mit_anlagenanteil)
         elif inv.typ == "speicher":
-            self._falte_speicher(b)
+            self._falte_speicher(b, inv)
         elif inv.typ == "waermepumpe":
             self._falte_wp(inv, b)
         elif inv.typ in ("e-auto", "wallbox"):
@@ -438,12 +440,16 @@ class _RohMonat:
         self.bkw_speicher_ladung += b.bkw_speicher_ladung
         self.bkw_speicher_entladung += b.bkw_speicher_entladung
 
-    def _falte_speicher(self, b) -> None:
+    def _falte_speicher(self, b, inv=None) -> None:
         """Speicher: Ladung, Entladung, Netzladung (Arbitrage) und der verbrauchsgewichtete Ladepreis als Summe
-        ``Preis × kWh`` und Gewicht ``kWh`` — RF-62, Phase von ``falte``."""
+        ``Preis × kWh`` und Gewicht ``kWh`` — RF-62, Phase von ``falte``; je Speicher Entladung und Netzladung (N2)."""
         self.speicher_ladung += b.speicher_ladung
         self.speicher_entladung += b.speicher_entladung
         self.speicher_netzladung += b.speicher_arbitrage
+        if inv is not None:
+            je = self.speicher_je.setdefault(str(inv.id), [0.0, 0.0])
+            je[0] += b.speicher_entladung
+            je[1] += b.speicher_arbitrage
         if b.speicher_ladepreis_cent > 0 and b.speicher_arbitrage > 0:
             self.speicher_preis_summe += b.speicher_ladepreis_cent * b.speicher_arbitrage
             self.speicher_preis_gewicht += b.speicher_arbitrage

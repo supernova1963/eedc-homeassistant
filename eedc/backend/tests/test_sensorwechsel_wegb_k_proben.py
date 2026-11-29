@@ -9,10 +9,10 @@ der Nachmessung fest («erste Zeile immer ab 0, auch ohne Marke» — die Abnahm
 nicht mehr).
 
 **Teil 2 — Proben über die Sichten** (Welt von ``test_sensorwechsel_wegb_loeschen_proben.py``: HA-Attrappe, stehende Uhr, echter
-Stundenlauf mit Nachfüllen; alle HA-Statistiken beginnen am 26.10. um 19:00): R1 A → B → A («bleiben») und danach die Werkbank —
-die erste Zeile der jüngsten A-Quelle ist kein Beginn; R2 «bleiben» — der Tag des Statistikbeginns der bisherigen Quelle zeigt
-vor und nach dem Wechsel dasselbe wie Home Assistant; dazu «löschen» → «bleiben», «bleiben» HA → MQTT, Quelle «Keine» und zurück
-und eine in Home Assistant umbenannte Entity.
+Stundenlauf mit Nachfüllen; alle HA-Statistiken beginnen am 26.10. um 19:00): R1 A → B → A («bleiben») — seit «Ein Sensor je
+Feld» gilt A ab dem Beginn seiner Statistik durchgehend (Konzept §6 Nr. 9); R2 «bleiben» — der Einzug (L1) friert die Zeit vor
+T1 ein, der Tag des Statistikbeginns der bisherigen Quelle zeigt vor und nach dem Wechsel dasselbe wie Home Assistant; dazu
+«löschen» → «bleiben», «bleiben» HA → MQTT, Quelle «Keine» und zurück und eine in Home Assistant umbenannte Entity.
 
 Schwesterdateien: test_sensorwechsel_wegb_loeschen_proben.py (Welt, Sichten), test_kanal_lesen.py (Regel an der Lese-Schicht),
 test_sensorwechsel_wegb_werkbank_nach_bleiben.py (Werkbank).
@@ -188,38 +188,119 @@ async def _drift_und_deckung(w, von: date, bis: date) -> tuple[list[str], list[d
     return sorted(x[:10] for x in b.get("drift_tag", [])), await P.kanal_deckung(w, von, bis)
 
 
-async def test_r2_bleiben_der_erste_tag_der_bisherigen_statistik_bleibt_wie_ha(db, monkeypatch, stehende_uhr):
-    """R2 (Nachmessung A2): «Bisherige Werte bleiben» an einem HA-Feld überschreibt die Nachfüll-Marke des Kanals — der Beginn
-    der Statistik des bisherigen Sensors gilt weiter (``ergebnis.beginn``). Der 26.10. (Statistikbeginn 19:00) zeigt vor und
-    nach dem Wechsel dasselbe wie Home Assistant: PV Feld 3,0 (5 × 0,6), Kontroll-PV 10,0; der Oktober in drei Sichten gleich;
-    kein Tag ohne Kanal-Deckung; der Daten-Checker nennt vorher und nachher dieselben Tage (der 26.10. selbst ist die benannte
-    Grenze der Drift-Prüfung am ersten Tag einer Statistik, Lösungsweg ``drift_tag``)."""
+async def _einzuege(w) -> list[dict]:
+    """Die Läufe der Art ``einzug`` (Zustand), nach Beginn."""
+    import json
+
+    rows = (await w.db.execute(text("select value from settings where key like 'korrektur_lauf:%'"))).scalars().all()
+    await w.db.rollback()
+    z = [x if isinstance(x, dict) else json.loads(x) for x in rows]
+    return sorted((x for x in z if (x.get("fuellen") or {}).get("art") == "einzug"), key=lambda x: x.get("beginn") or "")
+
+
+async def _quellen_und_zeilen(w) -> tuple[list[tuple], list[tuple]]:
+    """Kanal-Quellen ``(familie, statistic_id, gueltig_ab, offset, verworfen?)`` und gültige Zeilen «Quelle gewechselt»
+    ``(ab_ts, Art davor, nachher-Entity)`` des PV-Felds."""
+    q = (await w.db.execute(text("select q.familie, q.statistic_id, q.gueltig_ab, q.offset, q.verworfen_ts is not null "
+                                 "from kanal_quelle q join kanal k on k.id = q.kanal_id where k.key = :k order by q.gueltig_ab"),
+                            {"k": KEY})).all()
+    z = (await w.db.execute(text("select ab_ts, json_extract(vorher, '$.art'), json_extract(nachher, '$.entity_id') from "
+                                 "zuordnung_wechsel where sensor_key = :k and aufgehoben_durch is null order by ab_ts"),
+                            {"k": KEY})).all()
+    await w.db.rollback()
+    return ([(f, sid, datetime.fromtimestamp(ab), round(o, 6), bool(v)) for f, sid, ab, o, v in q],
+            [(str(ab)[:16], art, eid) for ab, art, eid in z])
+
+
+async def _r2_bleiben(db, monkeypatch):
+    """Welt von R2 «bleiben» bis nach dem Einzug: ``(w, vor, vor_befunde, nach)``."""
     w = await _welt(db, monkeypatch, neu_ab=datetime(2026, 10, 28, 8))
     t = datetime(2026, 10, 28, 12, 20)
     await P.betrieb_bis(w, P.START, t.replace(minute=0))
     P.UHR.stelle(t - timedelta(minutes=2))
     vor = {f: await _erster_tag(w, f) for f in ("pv", "pvk")}
     vor_befunde = await _drift_und_deckung(w, P.START.date(), date(2026, 10, 27))
+    assert (vor["pv"]["tag"], vor["pvk"]["tag"]) == (_ha(w, P.ALT, *_tag(BEGINN)), _ha(w, P.PVC, *_tag(BEGINN))) == (3.0, 10.0)
+    assert all(len(set(x["monat"])) == 1 for x in vor.values()), vor
     await _wechsel(w, t, "fortsetzung", quelle="ha_app", entity_id=P.NEU)
     ende = datetime(2026, 10, 30, 3)
     await P.betrieb_bis(w, t.replace(minute=0) + timedelta(hours=1), ende)
     P.UHR.stelle(ende + timedelta(minutes=20))
+    t1 = datetime(2026, 10, 28, 8)
+    assert [(z["status"], z["fuellen"]["anlass"], z["fuellen"]["t1"]) for z in await _einzuege(w)] == [
+        ("fertig", "bleiben", P.ep(t1))]
+    quellen, zeilen = await _quellen_und_zeilen(w)
+    assert quellen == [("eingefroren", "eingefroren:sensor.alt", datetime(2026, 10, 26, 19), 0.0, False),
+                       ("spiegel", P.NEU, t1, 22.2, False)]
+    assert zeilen == [("2026-10-28 09:00", "eingefroren", P.NEU)]
     nach = {f: await _erster_tag(w, f) for f in ("pv", "pvk")}
-    assert {f: x["tag"] for f, x in nach.items()} == {f: x["tag"] for f, x in vor.items()}
-    assert (nach["pv"]["tag"], nach["pvk"]["tag"]) == (_ha(w, P.ALT, *_tag(BEGINN)), _ha(w, P.PVC, *_tag(BEGINN))) == (3.0, 10.0)
-    # der laufende Oktober in drei Sichten gleich (Monatssicht, «Aus HA laden», Vorschlag), vor wie nach dem Wechsel
-    assert all(len(set(x["monat"])) == 1 for z in (vor, nach) for x in z.values()), (vor, nach)
-    marke = (await w.db.execute(text("select m.ergebnis from kanal_nachfuellung m join kanal k on k.id = m.kanal_id "
-                                     "where k.key = :k"), {"k": KEY})).scalar_one()
-    assert '"beginn": "sensor.alt"' in marke
+    ha_neu, ha_pvk = (_ha(w, e, datetime(2026, 10, 1), datetime(2026, 11, 1)) for e in (P.NEU, P.PVC))
+    # Mischmonat (Entscheid H12 = (b), Konzept §6 Nr. 5 berichtigt): behaltene Werte bis T1 (sensor.alt 26.10. 19:00 … 28.10.
+    # 08:00, 37 × 0,6 = 22,2) und ab T1 der zugeordnete Sensor (43 × 0,4 = 17,2) = 39,4 — gleich der Monatssicht.
+    behalten = _ha(w, P.ALT, datetime(2026, 10, 1), t1)
+    assert (behalten, ha_neu, ha_pvk) == (22.2, 17.2, 160.0)
+    misch = round(behalten + ha_neu, 6)
+    assert misch == 39.4
+    assert nach["pv"]["monat"][1:] == (misch, misch) and nach["pvk"]["monat"][1:] == (ha_pvk, ha_pvk)
+    marke = (await w.db.execute(text("select m.statistic_id, json_extract(m.ergebnis, '$.einzug') from kanal_nachfuellung m "
+                                     "join kanal k on k.id = m.kanal_id where k.key = :k"), {"k": KEY})).one()
+    await w.db.rollback()
+    assert tuple(marke) == (P.NEU, P.ep(t1))
+    return w, vor, vor_befunde, nach
+
+
+async def test_r2_bleiben_der_erste_tag_der_bisherigen_statistik_bleibt_wie_ha(db, monkeypatch, stehende_uhr):
+    """R2 (Nachmessung A2), seit «Ein Sensor je Feld»: «Bisherige Werte bleiben» an einem HA-Feld legt den Einzug an (L1). HA
+    führt den neuen Sensor ab T1 = 28.10. 08:00 ⇒ Zeile «Quelle gewechselt» ab 09:00 (davor «eingefroren», die vom Dialog
+    verzeichnete Zeile 13:00 aufgehoben), Kanal ``eingefroren:sensor.alt`` ab 26.10. 19:00, ``sensor.neu`` ab T1 mit Versatz
+    22,2 (37 × 0,6). Der Oktober aus Home Assistant (Aus HA laden, Vorschlag) ist ein **Mischmonat** wie der Tag von T1
+    (Entscheid H12 = (b), Konzept §6 Nr. 5): behaltene Werte bis T1 22,2 + der zugeordnete Sensor ab T1 43 × 0,4 = 17,2 ⇒
+    39,4 = Monatssicht; die Kontroll-PV 80 × 2,0 = 160,0.
+
+    Behaltene Werte bleiben (L1, Konzept §4 «Sicht unverändert»): der 26.10. (Statistikbeginn 19:00) zeigt vor und nach dem
+    Wechsel PV Feld 3,0 (5 × 0,6) und Kontroll-PV 10,0; die Monatssicht ist die Summe der Tage (PV 3,0 + 14,4 + 11,2 + 9,6 + 1,2
+    = 39,4; Kontroll-PV 160,0); kein Tag ohne Kanal-Deckung. Die Drift-Tage des Daten-Checkers prüft
+    ``test_r2_bleiben_drift_tage_wie_vorher`` (rot bis Abschnitt 4)."""
+    _w, vor, _vb, nach = await _r2_bleiben(db, monkeypatch)
+    assert {f: x["tag"] for f, x in nach.items()} == {f: x["tag"] for f, x in vor.items()} == {"pv": 3.0, "pvk": 10.0}
+    assert (nach["pv"]["monat"][0], nach["pvk"]["monat"][0]) == (39.4, 160.0)
+    assert await P.kanal_deckung(_w, BEGINN, date(2026, 10, 29)) == []
+
+
+@pytest.mark.parametrize("sprengsatz", ["gebaut", "regel_aus"])
+async def test_r2_bleiben_drift_tage_wie_vorher(db, monkeypatch, stehende_uhr, sprengsatz):
+    """L5 (Abschnitt 4a; Konzept §8 Nr. 4): der Daten-Checker nennt nach dem Einzug dieselben Drift-Tage wie vorher — das Feld
+    wird an Tagen mit eingefrorener Zeit nicht verglichen, auch am Tag von T1 (28.10.) nicht. Sprengsatz «Regel aus»
+    (``HaVergleich.feld_ausgenommen`` immer nein) ⇒ der Tag von T1 kommt als Abweichung dazu (behaltene Stunden gegen den
+    zugeordneten Sensor; kein Knopf kann sie beseitigen). Seit 4b (C1) vergleicht die Tageswert-Prüfung nur Werte aus der
+    Tageszeile; der Sprengsatz stellt die Tage deshalb zusätzlich als Tageszeilen-Tage (``WeichenBereich.aus_kanal`` nein) —
+    die Regel wirkt dort, wo der Vergleich läuft."""
+    if sprengsatz != "gebaut":
+        from backend.services.daten_checker.datenquelle.ha_vergleich import HaVergleich
+        from backend.services.energie_profil.mengen_weiche_bereich import WeichenBereich
+
+        monkeypatch.setattr(HaVergleich, "feld_ausgenommen", lambda self, k, d: False)
+        monkeypatch.setattr(WeichenBereich, "aus_kanal", lambda self, d, k: False)
+
+        async def _ohne_tagesweg(*_a, **_k):     # 4b: der Leser ohne die Argumente des Schreibers (eingefrorenes Feld)
+            return {}
+        monkeypatch.setattr("backend.services.snapshot.lts_aggregator.tag_kwargs", _ohne_tagesweg)
+    w, _vor, vor_befunde, _nach = await _r2_bleiben(db, monkeypatch)
     drift, ohne = await _drift_und_deckung(w, BEGINN, date(2026, 10, 29))
-    assert ohne == [] and drift == vor_befunde[0]
+    assert ohne == []
+    if sprengsatz == "gebaut":
+        assert drift == vor_befunde[0]
+    else:
+        assert drift == sorted(set(vor_befunde[0]) | {"2026-10-28"}), drift
 
 
 async def test_r2_loeschen_dann_bleiben_der_beginn_des_geloeschten_feldes_bleibt(db, monkeypatch, stehende_uhr):
-    """«löschen» auf B (HA führt B seit dem 27.10. 08:00), danach «bleiben» auf C: der 27.10. bleibt Kanal-Tag der Anlage, das
-    Feld zeigt dort Home Assistant für B ab 08:00 (16 × 0,4 = 6,4), die Kontroll-PV ihren ganzen Tag; der Oktober aller
-    Felder bleibt; die Auskunft nach «löschen» behält ihren Satz (Home Assistant führt den neuen Sensor seit …)."""
+    """«löschen» auf B (HA führt B seit dem 27.10. 08:00), danach «bleiben» auf C (HA ab T1 = 29.10. 09:00): seit «Ein Sensor je
+    Feld» legt «bleiben» den Einzug an — Zeile ab 29.10. 10:00 (davor «eingefroren»), Kanal: Platzhalter, ``eingefroren:sensor.neu``
+    ab 27.10. 08:00, ``sensor.c`` ab T1 mit Versatz 19,6 (49 × 0,4); der Oktober aus Home Assistant ist ein Mischmonat (Entscheid H12 = (b)):
+    behaltene Werte bis T1 19,6 + C ab T1 42 × 0,3 = 12,6 ⇒ 32,2. Behaltene Werte bleiben: der 27.10. bleibt Kanal-Tag der Anlage, das Feld zeigt dort Home Assistant für B ab 08:00
+    (16 × 0,4 = 6,4), die Kontroll-PV ihren ganzen Tag (48,0); die Auskunft nach «löschen» behält ihren Satz (Home Assistant
+    führt den neuen Sensor seit …)."""
     w = await _welt(db, monkeypatch, neu_ab=datetime(2026, 10, 27, 8), c_ab=datetime(2026, 10, 29, 9))
     t1, t2 = datetime(2026, 10, 28, 10, 20), datetime(2026, 10, 29, 14, 20)
     await P.betrieb_bis(w, P.START, t1.replace(minute=0))
@@ -228,26 +309,45 @@ async def test_r2_loeschen_dann_bleiben_der_beginn_des_geloeschten_feldes_bleibt
     P.UHR.stelle(t2 - timedelta(minutes=2))
     tag = date(2026, 10, 27)
     vor = {f: (await P.sichten(w, f, [tag], OKT)) for f in ("pv", "pvk")}
+    assert vor["pv"]["tage"][tag] == _ha(w, P.NEU, *_tag(tag)) == 6.4
+    assert vor["pvk"]["tage"][tag] == _ha(w, P.PVC, *_tag(tag)) == 48.0
     await _wechsel(w, t2, "fortsetzung", quelle="ha_app", entity_id=P.C)
     ende = datetime(2026, 10, 31, 3)
     await P.betrieb_bis(w, t2.replace(minute=0) + timedelta(hours=1), ende)
     P.UHR.stelle(ende + timedelta(minutes=20))
+    t_c = datetime(2026, 10, 29, 9)
+    assert [(z["status"], z["fuellen"]["anlass"], z["fuellen"]["t1"]) for z in await _einzuege(w)] == [
+        ("fertig", "bleiben", P.ep(t_c))]
+    quellen, zeilen = await _quellen_und_zeilen(w)
+    assert [(f, sid, ab, v) for f, sid, ab, _o, v in quellen] == [
+        ("spiegel", None, datetime(2026, 10, 26, 19), True), ("eingefroren", "eingefroren:sensor.neu", datetime(2026, 10, 27, 8), False),
+        ("spiegel", P.C, t_c, False)]
+    assert quellen[-1][3] == 19.6
+    assert zeilen == [("2026-10-29 10:00", "eingefroren", P.C)]
     nach = {f: (await P.sichten(w, f, [tag], OKT)) for f in ("pv", "pvk")}
-    assert nach["pv"]["tage"][tag] == vor["pv"]["tage"][tag] == _ha(w, P.NEU, *_tag(tag)) == 6.4
-    assert nach["pvk"]["tage"][tag] == vor["pvk"]["tage"][tag] == _ha(w, P.PVC, *_tag(tag)) == 48.0
+    ha_c = _ha(w, P.C, datetime(2026, 10, 1), datetime(2026, 11, 1))
+    # Mischmonat (Entscheid H12 = (b)): behaltene Werte bis T1 (sensor.neu 27.10. 08:00 … 29.10. 09:00, 49 × 0,4 = 19,6) und ab
+    # T1 der zugeordnete Sensor C (42 × 0,3 = 12,6) = 32,2.
+    behalten = _ha(w, P.NEU, datetime(2026, 10, 1), t_c)
+    misch = round(behalten + ha_c, 6)
+    assert (behalten, ha_c, misch) == (19.6, 12.6, 32.2)
+    assert (nach["pv"]["aus_ha_laden"], nach["pv"]["vorschlag"]) == (misch, misch)
+    # behaltene Werte (Befund B1: hier rot)
+    assert nach["pv"]["tage"][tag] == vor["pv"]["tage"][tag] == 6.4
+    assert nach["pvk"]["tage"][tag] == vor["pvk"]["tage"][tag] == 48.0
     assert await P.kanal_deckung(w, P.START.date(), date(2026, 10, 30)) == []
     b = await P.befunde(w)
     assert "tage_ohne_kanal_deckung" not in b
     assert "Home Assistant führt den neuen Sensor seit dem 27.10.2026 08:00 Uhr" in b["daten_vor_aenderung_geloescht"][0]
 
 
-async def test_r1_aba_und_werkbank_die_erste_zeile_der_juengsten_quelle_ist_kein_beginn(db, monkeypatch, stehende_uhr):
-    """R1 (Nachmessung A1): A → B → A («bleiben», «bleiben»), danach die Werkbank «Werte vor dem Sensorbeginn verwerfen» mit
-    ihrer Vorgabe-Zeit (Beginn der jüngsten Quelle). Die erste Zeile danach gehört zur jüngsten A-Quelle — ihr ``sum`` ist der
-    laufende Stand von A, keine Menge. Soll wie v4.3.1: die erste Stunde und der Tag «—», «Aus HA laden» = Home Assistant für A
-    über den ganzen Monat; nie der Stand als Menge."""
-    from backend.models.kanal import Kanal as _K
-
+async def test_r1_aba_die_statistik_von_a_gilt_durchgehend(db, monkeypatch, stehende_uhr):
+    """R1, seit «Ein Sensor je Feld» (Konzept §6 Nr. 9): A → B → A («bleiben», «bleiben»), A und B führt Home Assistant seit dem
+    26.10. 19:00. Jeder Wechsel legt den Einzug an; T1 = 26.10. 19:00, vor T1 hat eedc nichts ⇒ keine Zeile, keine Marke — der
+    Sensor gilt für alle Zeit: nach der Rückkehr trägt der Kanal EINE Quelle ``sensor.alt`` ab 26.10. 19:00 (Versatz 0), und
+    alle Sichten zeigen Home Assistant für A: 26.10. 3,0, 28.10. und 30.10. je 14,4, Oktober 104 × 0,6 = 62,4 in Monatssicht,
+    «Aus HA laden» und Vorschlag. Bis dahin prüfte R1 die Werkbank an der jüngsten A-Quelle (Nachmessung A1) — eine jüngste
+    A-Quelle entsteht nicht mehr (die Lage bleibt in der Lagen-Tabelle ``aba_werkbank``)."""
     w = await _welt(db, monkeypatch)
     t1, t2 = datetime(2026, 10, 28, 12, 20), datetime(2026, 10, 30, 12, 20)
     await P.betrieb_bis(w, P.START, t1.replace(minute=0))
@@ -257,22 +357,16 @@ async def test_r1_aba_und_werkbank_die_erste_zeile_der_juengsten_quelle_ist_kein
     ende = datetime(2026, 10, 31, 3)
     await P.betrieb_bis(w, t2.replace(minute=0) + timedelta(hours=1), ende)
     P.UHR.stelle(ende + timedelta(minutes=20))
-    P.frisch(w)
-    k = (await w.db.execute(select(_K).where(_K.anlage_id == w.a.id, _K.key == KEY))).scalar_one()
-    t = (await w.db.execute(text("select max(gueltig_ab) from kanal_quelle where kanal_id = :k"), {"k": k.id})).scalar_one()
-    assert datetime.fromtimestamp(t) == t2.replace(minute=0)
-    from backend.tests.test_werkbank_verwerfen_kommt_nicht_zurueck import _verwerfen
-
-    await _verwerfen(w.sitzungen, w.a.id, KEY, t)
-    P.frisch(w)
-    st = await stunden(w.db, k, t, t + 3 * H)
-    assert [w_.change for w_ in st.werte] == [None, pytest.approx(0.6), pytest.approx(0.6)]
-    s = await P.sichten(w, "pv", [t2.date()], OKT)
-    assert s["tage"][t2.date()] is None
-    assert s["aus_ha_laden"] == _ha(w, P.ALT, datetime(2026, 10, 1), datetime(2026, 11, 1))
-    # Monatssicht: Σ der Tage mit Wert — der 30.10. «—», der 31.10. bis 03:00 (3 × 0,6 = 1,8); wie v4.3.1 (Nachmessung R1:
-    # 16,2 = 14,4 + 1,8). Der laufende Stand von A (über 60 kWh) erscheint nirgends.
-    assert s["monatssicht"] == pytest.approx(1.8)
+    beginn = datetime(2026, 10, 26, 19)
+    assert [(z["status"], z["fuellen"]["t1"], z["fuellen"].get("zeile")) for z in await _einzuege(w)] == [
+        ("fertig", P.ep(beginn), None)] * 2
+    quellen, _zeilen = await _quellen_und_zeilen(w)
+    assert quellen == [("spiegel", P.ALT, beginn, 0.0, False)]
+    tage = [BEGINN, date(2026, 10, 28), date(2026, 10, 30)]
+    s = await P.sichten(w, "pv", tage, OKT)
+    assert [s["tage"][d] for d in tage] == [_ha(w, P.ALT, *_tag(d)) for d in tage] == [3.0, 14.4, 14.4]
+    monat = _ha(w, P.ALT, datetime(2026, 10, 1), datetime(2026, 11, 1))
+    assert (s["monatssicht"], s["aus_ha_laden"], s["vorschlag"]) == (monat, monat, monat) == (62.4, 62.4, 62.4)
 
 
 async def test_aba_ohne_werkbank_der_beginn_von_a_gilt(db, monkeypatch, stehende_uhr):

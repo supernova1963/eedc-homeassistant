@@ -9,7 +9,8 @@ auseinanderliegen (dieselbe Schwelle wie die Vorschau von «Monatsdaten aus HA-S
 
 **Was kein Befund ist.** Ein Monat, den kein Wechsel berührt; ein Monat nach dem Monat, in dem der Wechsel eingetragen wurde
 (diesen Wert hast du schon mit dem Wechsel gespeichert); ein Monat ohne gespeicherten Wert; ein Monat, für den eedc heute
-keinen vollen Wert hat; der laufende Monat; ein
+keinen vollen Wert hat (fehlt Home Assistant am Monatsende die Statistik des Sensors, vergleicht eedc diesen Monat nicht);
+der laufende Monat; ein
 Wert, den du im Monatsabschluss mit «gespeicherten behalten» bewusst behalten hast. Nicht geprüft werden der
 Anlagen-PV-Zähler (sein Monatswert ist die Summe je Modul) und Felder, deren Werte eedc nicht stündlich mitschreibt.
 

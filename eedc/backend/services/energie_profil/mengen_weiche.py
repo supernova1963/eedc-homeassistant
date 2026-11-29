@@ -157,9 +157,15 @@ class Weiche:
         from backend.services.snapshot.boundary_range import TZ_QUELLE_KANAL
 
         prov = dict(zusammenfassung.source_provenance or {})
+        getroffen = False
         for feld, eintrag in prov.items():
             if isinstance(eintrag, dict) and eintrag.get("source") == TZ_QUELLE_KANAL:
                 prov[feld] = {**eintrag, "gruppen": list(self.gruppen)}
+                getroffen = True
+        if not getroffen:
+            # Nachtrag N10: ein Kanal-Tag, an dem jede Gruppe aus den Kanälen kommt und kein Wert in der Zeile bleibt, trägt die
+            # Herkunft am Ganzen — sonst fände der Lauf «umgelegte Tage» ihn nie wieder (gemessen: 26.10. der Probe-Welt 2t).
+            prov["komponenten_kwh"] = {"source": TZ_QUELLE_KANAL, "gruppen": list(self.gruppen)}
         zusammenfassung.source_provenance = prov
         flag_modified(zusammenfassung, "source_provenance")
 
@@ -184,29 +190,39 @@ def _geraete_schluessel(tag, gruppen: tuple[str, ...]) -> frozenset[str]:
 async def mengen_weiche(db, anlage, datum: date) -> Weiche:
     """**Die Mengen-Weiche eines Tages** — EIN Kanal-Stundentag (``kanal_stunden.kanal_stunden``, Uhr der Lese-Schicht).
     Kein Kanal-Tag der Bilanz ⇒ ``KEINE_WEICHE``."""
-    from backend.services.energie_profil.kanal_stunden import (
-        ACHSEN_JE_GRUPPE, FELDER_JE_GRUPPE, GRUPPE_BILANZ, GRUPPE_EMOB, GRUPPE_SONSTIGES, GRUPPE_WP, kanal_stunden,
-    )
-    from backend.core.berechnungen.energie import WALLBOX_KOMPONENTEN_PREFIXE
+    from backend.services.energie_profil.kanal_stunden import GRUPPE_BILANZ, kanal_stunden
     from backend.services.kanal.bilanz_leser import bilanz_ziele
 
     k = await kanal_stunden(db, anlage.id, datum)
     if k is None or GRUPPE_BILANZ not in k[0].gruppen:
         return KEINE_WEICHE
     tag, ks = k
-    gruppen = tuple(g for g in (GRUPPE_BILANZ, GRUPPE_WP, GRUPPE_EMOB, GRUPPE_SONSTIGES) if g in tag.gruppen)
     from backend.services.kanal.stillstand import fenster_im_bereich
 
     stillstand = tuple(await fenster_im_bereich(db, anlage.id, datum - timedelta(days=1), datum))
+    return weiche_des_tages(tag, (await bilanz_ziele(db, anlage.id, [datum]))[datum], stunden=ks,
+                            stillstand=stillstand)
+
+
+def weiche_des_tages(tag, ziele, *, stunden=None, stillstand: tuple = ()) -> Weiche:
+    """Die Weiche eines Kanal-Stundentags ``tag`` (Bilanz mit Wahl ``kanal``) und seiner Bilanz-Ziele ``ziele`` — **die eine
+    Wahl** «kommt der Schlüssel an diesem Tag aus dem Kanal?», gemeinsam für den Schreiber (``mengen_weiche``) und die
+    Bereichsform des Daten-Checkers (``mengen_weiche_bereich.weichen_der_tage``, «Ein Sensor je Feld» C1)."""
+    from backend.core.berechnungen.energie import WALLBOX_KOMPONENTEN_PREFIXE
+    from backend.services.energie_profil.kanal_stunden import (
+        ACHSEN_JE_GRUPPE, FELDER_JE_GRUPPE, GRUPPE_BILANZ, GRUPPE_EMOB, GRUPPE_SONSTIGES, GRUPPE_WP,
+    )
+
+    gruppen = tuple(g for g in (GRUPPE_BILANZ, GRUPPE_WP, GRUPPE_EMOB, GRUPPE_SONSTIGES) if g in tag.gruppen)
     return Weiche(
-        gruppen=gruppen, tag=tag, stunden=ks,
+        gruppen=gruppen, tag=tag, stunden=stunden,
         tep_spalten=frozenset(f for g in gruppen for f in FELDER_JE_GRUPPE.get(g, ())),
         achsen=frozenset(a for g in gruppen for a in ACHSEN_JE_GRUPPE.get(g, ())),
-        bilanz_ziele=frozenset((await bilanz_ziele(db, anlage.id, [datum]))[datum]),
+        bilanz_ziele=frozenset(ziele),
         geraete_schluessel=_geraete_schluessel(tag, tuple(g for g in gruppen[1:] if g != GRUPPE_EMOB)),
         praefixe=WALLBOX_KOMPONENTEN_PREFIXE if GRUPPE_EMOB in gruppen else (),
-        stillstand=stillstand, datum=datum,
+        stillstand=stillstand, datum=tag.datum,
     )
 
 
-__all__ = ["KEINE_WEICHE", "TZ_FELDER_BILANZ", "Weiche", "mengen_weiche"]
+__all__ = ["KEINE_WEICHE", "TZ_FELDER_BILANZ", "Weiche", "mengen_weiche", "weiche_des_tages"]

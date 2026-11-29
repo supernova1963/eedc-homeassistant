@@ -120,6 +120,12 @@ def _energy_delta_via_statistics(
     stats = get_ha_statistics_service()
     if not stats.is_available:
         return None
+    if isinstance(zeilen, tuple):      # «Ein Sensor je Feld» H6: eingefrorener Teil aus dem Gespeicherten, danach der Sensor ab T1
+        from backend.services.zuordnung_wechsel.monat import unix
+
+        menge, t1 = zeilen
+        teile = [(eid, unix(t1), unix(end), True)] if t1 < end else []
+        return _delta_je_abschnitt(stats, teile, end, vorab=[(0.0, menge)])
     if zeilen:
         from backend.services.zuordnung_wechsel.monat import abschnitte_des_fensters, unix
 
@@ -145,14 +151,15 @@ def _ende_des_fensters(stats, eid: str, end: datetime) -> Optional[float]:
     return v if v is not None else stats.get_value_at(eid, end, toleranz_minuten=120)
 
 
-def _delta_je_abschnitt(stats, teile: list, end: datetime) -> Optional[float]:
+def _delta_je_abschnitt(stats, teile: list, end: datetime, vorab: list = ()) -> Optional[float]:
     """Die Abschnitte ``(Entität, von, bis, anker_null)`` des Tagesfensters (``monat.abschnitte_des_fensters``): je Abschnitt
     Stand am Anfang (0 ab der ersten Zeile eines neuen Sensors, der einen anderen ablöst) und am Ende aus HAs Statistik
-    derselben Entität ⇒ ``zaehler_naht.tagesmenge_aus_abschnitten``."""
+    derselben Entität ⇒ ``zaehler_naht.tagesmenge_aus_abschnitten``. ``vorab``: Paare ``(Anfang, Ende)`` aus dem
+    Gespeicherten (eingefrorener Teil, ``snapshot/eingefroren.live_teile``)."""
     from backend.core.berechnungen.zaehler_naht import tagesmenge_aus_abschnitten
     from backend.services.zuordnung_wechsel.monat import unix
 
-    paare = []
+    paare = list(vorab)
     for eid, von, bis, null in teile:
         anfang = 0.0 if null else stats.get_value_at(eid, datetime.fromtimestamp(von), toleranz_minuten=120)
         ende = (_ende_des_fensters(stats, eid, end) if bis >= unix(end)
@@ -954,13 +961,17 @@ def _komponenten_kwh(
                 result[comp_key] = round(abs(kwh), 1)
 
 
-async def _wechsel_der_anlage(db: AsyncSession, anlage: Anlage) -> dict:
+async def _wechsel_der_anlage(db: AsyncSession, anlage: Anlage, start: Optional[datetime] = None,
+                              end: Optional[datetime] = None) -> dict:
     """Die angesetzten Wechsel «bleiben» je heutiger Entität (U2 Lauf b, F8); ohne lesbare Zeilen keine (die Live-Kachel
-    rechnet dann wie bisher nur mit der heutigen Entität)."""
+    rechnet dann wie bisher nur mit der heutigen Entität). Mit Fenster dazu je Entität eines eingefrorenen Felds
+    ``(Menge, T1)`` des eingefrorenen Teils aus dem Gespeicherten («Ein Sensor je Feld», H6; ``snapshot/eingefroren``)."""
+    from backend.services.snapshot.eingefroren import live_teile
     from backend.services.zuordnung_wechsel.monat import live_zeilen
 
     try:
-        return await live_zeilen(db, anlage.id)
+        return {**await live_zeilen(db, anlage.id),
+                **(await live_teile(db, anlage, start, end) if start is not None and end is not None else {})}
     except Exception as e:  # noqa: BLE001 — eine Live-Kachel darf daran nicht scheitern
         logger.debug("Live: Wechsel der Anlage nicht lesbar: %s: %s", type(e).__name__, e)
         return {}
@@ -1018,7 +1029,7 @@ async def get_tages_kwh(
         history, basis_live, basis_invert, inv_live_map, inv_invert_map
     )
 
-    mess = _Tagesmessung(history, sensor_units, start, end, await _wechsel_der_anlage(db, anlage))
+    mess = _Tagesmessung(history, sensor_units, start, end, await _wechsel_der_anlage(db, anlage, start, end))
     result: dict[str, Optional[float]] = {}
     _kategorien_kwh(result, quellen, mess, erzeuger)
     _komponenten_kwh(result, quellen, mess)

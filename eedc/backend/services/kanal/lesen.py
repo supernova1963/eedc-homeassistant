@@ -39,8 +39,12 @@ deckt ``[von, bis)`` voll, wenn
   Kanal ⇒ ``beginnt_nach_von``. **Ausnahme — Beginn einer HA-Statistik** (``_ha_beginn_sql``, Entscheid Gernot 21.11.2026):
   ist diese erste Zeile die erste, die Home Assistant für den Sensor führt, gilt davor der Stand 0 wie in HA
   (Anfangsstand 0, ``recorder_statistics.py:1720f.``) — der Zeitraum ist gedeckt, die erste Stunde zählt mit ihrem ``sum``.
+  Das gilt auch für eine eingefrorene Quelle («Ein Sensor je Feld», Entscheid H11; der Einzug bewahrt ``beginn`` der Marke).
   **Ebenso der erste Stand einer MQTT-Quelle** (``_mqtt_beginn_sql``, R-D1, Entscheid Gernot 22.11.2026): der Zeitraum ist
   gedeckt, gezählt ab diesem Stand (die Quelle führt davor keinen; die Stunde des ersten Stands trägt keinen Zuwachs).
+  **Ebenso die Teilung der Werkbank** «Werte eines Felds vor einem Zeitpunkt verwerfen» (``_teilung_sql``, Teil 2t Q3): der
+  Stand bei ``t`` steckt im verschobenen ``offset`` der Fortsetzung (Kanalwert 0, ``verwerfen.teile_quelle``) — die erste
+  Stunde ab ``t`` zählt ihren Zuwachs, der Zeitraum ist gedeckt.
   Liegt der Beginn der Quelle erst bei oder nach ``bis``, ist das Feld im Zeitraum gar nicht benötigt — das entscheidet
   die Gruppenwahl (``bilanz_adapter.BewusstLeer.vor_beginn``), nicht diese Schicht.
 * (b) sein letzter Stand das Ende erreicht: es gibt eine Zeile mit ``start_ts ≥ ende − 3600``, wobei ``ende`` =
@@ -88,6 +92,8 @@ from __future__ import annotations
 
 import json
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Iterable, Optional, Sequence
 
@@ -274,7 +280,7 @@ def _offset_sql(kid: str, ts: str) -> str:
 #: Im Zweifel gilt die Regel nicht (dann fehlt die erste Stunde wie in v4.3.1) — nie ein Zählerstand als Menge.
 def _ha_beginn_sql(kid: str, ts: str) -> str:
     return (f"(SELECT 1 FROM kanal_quelle q JOIN kanal_nachfuellung m ON m.kanal_id = q.kanal_id "
-            f"WHERE q.kanal_id = {kid} AND q.familie = 'spiegel' AND q.verworfen_ts IS NULL "
+            f"WHERE q.kanal_id = {kid} AND q.familie IN ('spiegel', 'eingefroren') AND q.verworfen_ts IS NULL "
             f"AND ((m.statistic_id = q.statistic_id AND json_extract(m.ergebnis, '$.grund') IS NULL) "
             f"OR json_extract(m.ergebnis, '$.beginn') = q.statistic_id) "
             f"AND q.gueltig_ab = (SELECT MAX(q2.gueltig_ab) FROM kanal_quelle q2 WHERE q2.kanal_id = {kid} "
@@ -304,11 +310,94 @@ def _mqtt_beginn_sql(kid: str, ts: str) -> str:
 #: MQTT-Stand (Anfangsstand = dieser Stand); sonst keiner.
 BEGINN_HA = "ha"
 BEGINN_MQTT = "mqtt"
+#: Teil 2t (Q3): die erste Zeile eines Kanals ist die erste Stunde der Fortsetzung einer geteilten Quelle (``_teilung_sql``) —
+#: vor ihr gilt der Kanalwert 0 (der Stand bei ``t``).
+BEGINN_TEILUNG = "teilung"
 
 
 def _quellbeginn_sql(kid: str, ts: str) -> str:
     return (f"(CASE WHEN {_ha_beginn_sql(kid, ts)} = 1 THEN '{BEGINN_HA}' "
             f"WHEN {_mqtt_beginn_sql(kid, ts)} = 1 THEN '{BEGINN_MQTT}' END)")
+
+
+@dataclass(frozen=True)
+class AbErstemStand:
+    """Nachtrag N4 (H69 = Weg (b), Entscheid Master 27.11.2026): die Kanäle einer Anlage, die beim Bilden eines umgelegten
+    Tags (``kanal/umgelegte_tage_bilden.py``) ab ihrem ersten gespeicherten Stand zählen — Anfangsstand = dieser Stand, davor
+    nichts (dieselbe Lesart wie der erste Stand einer MQTT-Quelle, ``_mqtt_beginn_sql``)."""
+
+    anlage_id: int
+    kanal_ids: frozenset
+    keys: frozenset
+
+
+#: Nur innerhalb von ``ab_erstem_stand`` gesetzt — keine Sicht, kein anderer Lauf liest mit ihr; die Tageswahl bleibt.
+_AB_ERSTEM_STAND: ContextVar[Optional[AbErstemStand]] = ContextVar("kanal_ab_erstem_stand", default=None)
+
+
+@contextmanager
+def ab_erstem_stand(ausnahme: AbErstemStand):
+    token = _AB_ERSTEM_STAND.set(ausnahme)
+    try:
+        yield
+    finally:
+        _AB_ERSTEM_STAND.reset(token)
+
+
+def ausnahme_ab_erstem_stand() -> Optional[AbErstemStand]:
+    return _AB_ERSTEM_STAND.get()
+
+
+def _ab_erstem(kid, art: Optional[str], beginn: Optional[str]) -> Optional[str]:
+    """Die Art des Anfangs an der ersten Zeile eines Mengen-Kanals — mit der Ausnahme ``ab_erstem_stand``."""
+    a = _AB_ERSTEM_STAND.get()
+    if beginn is None and a is not None and art == ART_SUM and int(kid) in a.kanal_ids:
+        return BEGINN_MQTT
+    return beginn
+
+
+#: **Teilung der Werkbank** (Teil 2t, Q3 der Nachmessung 5; Regel: keine Stunde fehlt, für die Anfangs- und Endstand
+#: gespeichert sind): «Werte eines Felds vor einem Zeitpunkt verwerfen» teilt die bei ``t`` geltende Quelle und verschiebt den
+#: ``offset`` der Fortsetzung um den Kanalwert der letzten Zeile vor ``t`` (``verwerfen.teile_quelle``, Abschnitt 2p P2) — der
+#: Stand bei ``t`` ist damit gespeichert, als Kanalwert 0. Die Fortsetzung trägt das Merkmal ``teilung``
+#: (``KanalQuelle.teilung``, Nachtrag 2t-N: an der Quellen-Zeile, gelöscht und kopiert mit ihr); die erste Zeile des Kanals bei
+#: ``t`` zählt dann ihren Zuwachs gegen den Kanalwert 0, wie der HA-Leser über Kanalzeilen (``KanalAlsHaQuelle``) es schon tut.
+#: Ohne Merkmal (kein Anker, ein anderer Sensor bei ``t``, die Werkbank-Form «vor dem Sensorbeginn», ein «Zähler getauscht»)
+#: gilt die Regel nicht.
+def _teilung_sql(kid: str, ts: str) -> str:
+    return (f"(SELECT 1 FROM kanal_quelle tq WHERE tq.kanal_id = {kid} AND tq.gueltig_ab = {ts} AND tq.teilung = 1 "
+            f"AND NOT EXISTS (SELECT 1 FROM kanal_statistik s0 WHERE s0.kanal_id = {kid} AND s0.start_ts < {ts}))")
+
+
+#: **Der abgeleitete PV-Anteil beginnt mit seinem Ladezähler** (Nachtrag N10, Regel 1 am Tag des Beginns): die erste Zeile von
+#: ``abgeleitet:inv:<id>:ladung_pv_kwh`` ist ein Anfang wie die erste Zeile einer HA-Statistik (davor Kanalwert 0), wenn der
+#: Ladezähler desselben Geräts (``inv:<id>:ladung_kwh``) dort bestätigt beginnt — HA-Statistik in derselben Stunde
+#: (``_ha_beginn_sql``) bzw. erster MQTT-Stand eine Stunde davor (``_mqtt_beginn_sql``; die Stunde des ersten Stands trägt keinen
+#: Zuwachs). Vor dem Ladezähler gab es keine Ladung des Geräts, also keinen Anteil; der Tag des Beginns ist damit ein Kanal-Tag
+#: der Gruppe (das E-Auto zählt bis zur ersten Stunde der Wallbox, ``feld_bis_grenze.wallbox_vor_erstem_wert``). Ein Anteil,
+#: der mit dem laufenden Monat begann (H-2) oder später als sein Ladezähler, bleibt ohne Anfang (``beginnt_nach_von``).
+def _sql_text(s: str) -> str:
+    """Ein SQL-Text ohne «:wort» (das ``text()`` als Platzhalter läse): jeder Doppelpunkt als ``char(58)``."""
+    return "'" + s.replace(":", "' || char(58) || '") + "'"
+
+
+def _abgeleitet_beginn_sql(kid: str, ts: str) -> str:
+    erste = "(SELECT MIN(si.start_ts) FROM kanal_statistik si WHERE si.kanal_id = ki.id AND si.sum IS NOT NULL)"
+    return (f"(SELECT 1 FROM kanal ka JOIN kanal ki ON ki.anlage_id = ka.anlage_id AND ki.key = {_sql_text('inv:')} || "
+            f"substr(ka.key, 16, length(ka.key) - 29) || {_sql_text(':ladung_kwh')} WHERE ka.id = {kid} "
+            f"AND ka.key LIKE {_sql_text('abgeleitet:inv:%:ladung_pv_kwh')} "
+            f"AND NOT EXISTS (SELECT 1 FROM kanal_statistik s0 WHERE s0.kanal_id = {kid} AND s0.start_ts < {ts}) "
+            f"AND (({erste} = {ts} AND {_ha_beginn_sql('ki.id', ts)} = 1) "
+            f"OR ({erste} = {ts} - 3600 AND {_mqtt_beginn_sql('ki.id', f'({ts} - 3600)')} = 1)))")
+
+
+def _randbeginn_sql(kid: str, ts: str) -> str:
+    """Die Art des Anfangs an der ersten Zeile für die Δ-Leser: Quellbeginn (HA, MQTT), Teilung (Teil 2t) oder der Beginn des
+    Ladezählers eines abgeleiteten PV-Anteils (N10, Anfangsstand 0 wie HA)."""
+    return (f"(CASE WHEN {_ha_beginn_sql(kid, ts)} = 1 THEN '{BEGINN_HA}' "
+            f"WHEN {_mqtt_beginn_sql(kid, ts)} = 1 THEN '{BEGINN_MQTT}' "
+            f"WHEN {_teilung_sql(kid, ts)} = 1 THEN '{BEGINN_TEILUNG}' "
+            f"WHEN {_abgeleitet_beginn_sql(kid, ts)} = 1 THEN '{BEGINN_HA}' END)")
 
 
 # ── Randstände je Kanal und Grenze (die eine Anweisung von zeitraum/reihe) ──
@@ -329,7 +418,7 @@ WITH k(kid, art) AS (
 SELECT p.kid, p.j,
     v.start_ts, {_wert_sql('v', 'p.art')}, {_offset_sql('p.kid', 'v.start_ts')},
     n.start_ts, {_wert_sql('n', 'p.art')}, {_offset_sql('p.kid', 'n.start_ts')},
-    CASE WHEN p.vor_rid IS NULL AND p.art = 'sum' AND n.start_ts IS NOT NULL THEN {_quellbeginn_sql('p.kid', 'n.start_ts')} END
+    CASE WHEN p.vor_rid IS NULL AND p.art = 'sum' AND n.start_ts IS NOT NULL THEN {_randbeginn_sql('p.kid', 'n.start_ts')} END
 FROM p
 LEFT JOIN kanal_statistik v ON v.rowid = p.vor_rid
 LEFT JOIN kanal_statistik n ON n.rowid = p.nach_rid
@@ -344,6 +433,8 @@ class _Stand:
     ha_beginn: bool = False
     #: Nur am «nach»-Stand: diese Zeile ist der erste Stand einer MQTT-Quelle (``_mqtt_beginn_sql``) — sie ist der Anfangsstand.
     mqtt_beginn: bool = False
+    #: Nur am «nach»-Stand: die erste Stunde der Fortsetzung einer geteilten Quelle (``_teilung_sql``) — davor Kanalwert 0.
+    teilung: bool = False
 
     @property
     def ende(self) -> int:
@@ -353,12 +444,14 @@ class _Stand:
 def _stand(ts, roh, offset, beginn=None) -> Optional[_Stand]:
     if ts is None or roh is None:
         return None
-    return _Stand(int(ts), float(roh), float(offset or 0.0), beginn == BEGINN_HA, beginn == BEGINN_MQTT)
+    return _Stand(int(ts), float(roh), float(offset or 0.0), beginn == BEGINN_HA, beginn == BEGINN_MQTT,
+                  beginn == BEGINN_TEILUNG)
 
 
 def _anfangsstand(f: _Stand) -> _Stand:
-    """Der Stand 0 vor der ersten Zeile einer HA-Statistik (``_ha_beginn_sql``), mit dem ``offset`` ihrer Quelle."""
-    return _Stand(f.start_ts - _STUNDE, 0.0, f.offset)
+    """Der Stand 0 vor der ersten Zeile einer HA-Statistik (``_ha_beginn_sql``), mit dem ``offset`` ihrer Quelle; bei einer
+    Teilung (``_teilung_sql``) der Kanalwert 0 (Rohwert ``−offset``)."""
+    return _Stand(f.start_ts - _STUNDE, -f.offset if f.teilung else 0.0, f.offset)
 
 
 def _kanalwert(art: str, st: Optional[_Stand]) -> Optional[float]:
@@ -377,8 +470,11 @@ async def _randstaende_laden(db: AsyncSession, kanaele: Sequence[Kanal], grenzen
     res = await db.execute(text(_RAND_SQL), {"kanaele": _kanal_json(kanaele), "grenzen": json.dumps(list(grenzen))})
     vor: dict[tuple[int, int], Optional[_Stand]] = {}
     nach: dict[tuple[int, int], Optional[_Stand]] = {}
+    arten = {k.id: k.art for k in kanaele}
     for kid, j, v_ts, v_roh, v_off, n_ts, n_roh, n_off, beginn in res.all():
         vor[(kid, grenzen[j])] = _stand(v_ts, v_roh, v_off)
+        if v_ts is None and n_ts is not None:          # die erste Zeile des Kanals (Nachtrag N4: Ausnahme im Lauf)
+            beginn = _ab_erstem(kid, arten.get(kid), beginn)
         nach[(kid, grenzen[j])] = _stand(n_ts, n_roh, n_off, beginn)
     return vor, nach
 
@@ -416,6 +512,19 @@ async def _randstaende(db: AsyncSession, kanaele: Sequence[Kanal], grenzen: Sequ
     return vor, nach
 
 
+async def _randstaende_mit_regel_null(db: AsyncSession, kanaele: Sequence[Kanal], punkte: Sequence[int], se: int):
+    """``_randstaende`` — für einen Kanal mit Spanne der Regel-Null (K1 «Keine», Abschnitt 2i) so, wie ein stehender Zähler
+    sie zeigte (``kanal/regel_null.py``). Ohne Spanne dieselbe Anweisung wie bisher."""
+    from backend.services.kanal import regel_null
+
+    spannen = await regel_null.spannen_je_kanal(db, kanaele)
+    if not spannen:
+        return await _randstaende(db, kanaele, punkte)
+    vor, nach = await _randstaende(db, kanaele, sorted(set(punkte) | regel_null.hilfspunkte(spannen)))
+    regel_null.raender(vor, nach, kanaele, spannen, punkte, se, _Stand)
+    return vor, nach
+
+
 def _pruefe_grenzen(grenzen: Sequence[int]) -> list[int]:
     g = [int(x) for x in grenzen]
     if len(g) < 2 or any(b <= a for a, b in zip(g, g[1:])):
@@ -439,7 +548,7 @@ def _zeitraum_aus(k: Kanal, von: int, bis: int, a: Optional[_Stand], f: Optional
     laufend = bis > se
     ende = min(bis, se)
     erreicht = (b is not None and b.start_ts >= ende - _STUNDE) or nach_bis is not None
-    ab_beginn = a is None and f is not None and f.ha_beginn and f.start_ts < bis
+    ab_beginn = a is None and f is not None and (f.ha_beginn or f.teilung) and f.start_ts < bis
     if ab_beginn:
         a = _anfangsstand(f)               # die HA-Statistik beginnt im Zeitraum: Anfangsstand 0 wie HA
     elif a is None and f is not None and f.mqtt_beginn and f.start_ts < bis:
@@ -502,7 +611,7 @@ async def reihe_stapel(
     jetzt = _jetzt(jetzt)
     se = soll_ende(jetzt)
     punkte = sorted(set(g) | ({se} if g[0] < se < g[-1] else set()))
-    vor, nach = await _randstaende(db, kanaele, punkte)
+    vor, nach = await _randstaende_mit_regel_null(db, kanaele, punkte, se)
     out: dict[str, list[Zeitraum]] = {}
     for k in kanaele:
         liste = []
@@ -546,7 +655,7 @@ async def zeitraeume_stapel(
     jetzt = _jetzt(jetzt)
     se = soll_ende(jetzt)
     punkte = sorted({t for von, bis in fenster for t in (von, bis, min(bis, se))})
-    vor, nach = await _randstaende(db, kanaele, punkte)
+    vor, nach = await _randstaende_mit_regel_null(db, kanaele, punkte, se)
     return {k.key: [_zeitraum_aus(
         k, von, bis, vor.get((k.id, von)), nach.get((k.id, von)), vor.get((k.id, bis)), nach.get((k.id, bis)),
         vor.get((k.id, min(bis, se))), nach.get((k.id, min(bis, se))), jetzt) for von, bis in fenster] for k in kanaele}
@@ -566,7 +675,7 @@ WITH k(kid, art) AS (
     FROM k
 )
 SELECT r.kid, r.nach_ts, s.start_ts, {_wert_sql('s', 'r.art')}, s.familie, {_offset_sql('r.kid', 's.start_ts')},
-    CASE WHEN r.vor_ts IS NULL AND r.art = 'sum' AND s.start_ts IS NOT NULL THEN {_quellbeginn_sql('r.kid', 's.start_ts')} END
+    CASE WHEN r.vor_ts IS NULL AND r.art = 'sum' AND s.start_ts IS NOT NULL THEN {_randbeginn_sql('r.kid', 's.start_ts')} END
 FROM r LEFT JOIN kanal_statistik s ON s.kanal_id = r.kid AND s.start_ts >= COALESCE(r.vor_ts, :von)
     AND s.start_ts < :bis AND {_wert_sql('s', 'r.art')} IS NOT NULL
 ORDER BY r.kid, s.start_ts
@@ -613,6 +722,7 @@ async def stunden_stapel(
     nach_ts: dict[int, Optional[int]] = {}
     beginn: dict[int, int] = {}
     mqtt_beginn: dict[int, int] = {}
+    teilung: dict[int, int] = {}
     for kid, n_ts, ts, roh, familie, off, art_beginn in res.all():
         nach_ts[kid] = n_ts
         if ts is not None:
@@ -621,13 +731,17 @@ async def stunden_stapel(
                 beginn[kid] = int(ts)
             elif art_beginn == BEGINN_MQTT:
                 mqtt_beginn[kid] = int(ts)
+            elif art_beginn == BEGINN_TEILUNG:
+                teilung[kid] = int(ts)
+    for k in kanaele:      # Nachtrag N4: die erste Zeile des Kanals im Bereich (kein Stand davor), Ausnahme im Lauf
+        z0 = zeilen[k.id][0] if zeilen[k.id] else None
+        if z0 is not None and z0[0] >= von and k.id not in beginn and k.id not in teilung \
+                and _ab_erstem(k.id, k.art, None) == BEGINN_MQTT:
+            mqtt_beginn.setdefault(k.id, z0[0])
+    await _stunden_mit_regel_null(db, kanaele, zeilen, nach_ts, von, bis, se)
     out: dict[str, Stunden] = {}
     for k in kanaele:
-        z = zeilen[k.id]
-        vor = z[0] if z and z[0][0] < von else None
-        im = z[1:] if vor is not None else z
-        if vor is None and im and beginn.get(k.id) == im[0][0]:
-            vor = (im[0][0] - _STUNDE, 0.0, im[0][2], im[0][3])     # Anfangsstand 0 wie HA (``_ha_beginn_sql``)
+        vor, im = _vor_und_zeilen(zeilen[k.id], von, beginn.get(k.id), teilung.get(k.id))
         werte = _stundenwerte(im, vor, k.art == ART_SUM)
         laufend = bis > se
         ende = min(bis, se)
@@ -656,6 +770,41 @@ async def stunden_stapel(
     return out
 
 
+def _vor_und_zeilen(z: list, von: int, ha_beginn: Optional[int], teilung: Optional[int]) -> tuple[Optional[tuple], list]:
+    """``stunden_stapel``: der Stand vor ``von`` und die Zeilen im Bereich. Ohne Stand davor gilt an der ersten Zeile einer
+    HA-Statistik der Anfangsstand 0 (``_ha_beginn_sql``), an der ersten Zeile nach einer Teilung der Kanalwert 0 (Teil 2t,
+    ``_teilung_sql``: Rohwert ``−offset``)."""
+    vor = z[0] if z and z[0][0] < von else None
+    im = z[1:] if vor is not None else z
+    if vor is None and im and ha_beginn == im[0][0]:
+        vor = (im[0][0] - _STUNDE, 0.0, im[0][2], im[0][3])
+    elif vor is None and im and teilung == im[0][0]:
+        vor = (im[0][0] - _STUNDE, -im[0][3], im[0][2], im[0][3])
+    return vor, im
+
+
+async def _stunden_mit_regel_null(db: AsyncSession, kanaele: Sequence[Kanal], zeilen: dict, nach_ts: dict, von: int, bis: int,
+                                  se: int) -> None:
+    """``stunden_stapel``: die Zeilen eines Kanals mit Spanne der Regel-Null (K1 «Keine», Abschnitt 2i) wie ein stehender
+    Zähler (``kanal/regel_null.stunden_zeilen``); der Stand vor der Grenze kommt aus ``_randstaende``. Ohne Spanne nichts."""
+    from backend.services.kanal import regel_null
+
+    spannen = await regel_null.spannen_je_kanal(db, kanaele)
+    if not spannen:
+        return
+    mit = [k for k in kanaele if k.id in spannen]
+    vor, _nach = await _randstaende(db, mit, sorted({g - _STUNDE for sp in spannen.values() for g, _e in sp}))
+    for k in mit:
+        for g, e in spannen[k.id]:
+            z, gedacht_nach = regel_null.stunden_zeilen(zeilen[k.id], vor.get((k.id, g - _STUNDE)), g, e, von, bis, se)
+            zeilen[k.id] = z
+            n = nach_ts.get(k.id)
+            if gedacht_nach is not None and (n is None or n >= g - _STUNDE):
+                nach_ts[k.id] = gedacht_nach
+            elif n is not None and g - _STUNDE <= n and (e is None or n < e - _STUNDE):
+                nach_ts[k.id] = None
+
+
 # ── Zuwachs je (Wochentag, Uhrstunde) — die Gewichte eines Zeitfenster-Tarifs (HA-Bauform E4f) ──────────────────
 
 _ZELLEN_SQL = f"""
@@ -667,14 +816,15 @@ WITH w0(kid, vz, mi, von, bis) AS (
 ), z AS (
     SELECT w.kid, w.vz, w.mi, w.von, s.start_ts AS ts, s.sum AS roh,
         s.sum + COALESCE({_offset_sql('w.kid', 's.start_ts')}, 0) AS wert,
-        CASE WHEN s.start_ts = w.erste THEN {_ha_beginn_sql('w.kid', 's.start_ts')} END AS beginn
+        CASE WHEN s.start_ts = w.erste THEN {_randbeginn_sql('w.kid', 's.start_ts')} END AS beginn
     FROM w JOIN kanal_statistik s ON s.kanal_id = w.kid
         AND s.start_ts >= COALESCE((SELECT MAX(s2.start_ts) FROM kanal_statistik s2 WHERE s2.kanal_id = w.kid
                                     AND s2.start_ts < w.von AND s2.sum IS NOT NULL), w.von)
         AND s.start_ts < w.bis AND s.sum IS NOT NULL
 ), d AS (
     SELECT mi, von, ts, vz * (wert - COALESCE(LAG(wert) OVER (PARTITION BY mi, kid ORDER BY ts),
-                                              CASE WHEN beginn = 1 THEN wert - roh END)) AS ch FROM z
+                                              CASE beginn WHEN '{BEGINN_HA}' THEN wert - roh
+                                                  WHEN '{BEGINN_TEILUNG}' THEN 0.0 END)) AS ch FROM z
 ), h AS (
     SELECT mi, ts, SUM(ch) AS kwh FROM d WHERE ts >= von AND ch IS NOT NULL GROUP BY mi, ts
 )
@@ -722,7 +872,7 @@ WITH k(kid) AS (SELECT value FROM json_each(:kanaele)), r AS (
     SELECT k.kid, (SELECT MAX(s.start_ts) FROM kanal_statistik s WHERE s.kanal_id = k.kid AND s.start_ts < :von
                    AND s.sum IS NOT NULL) AS vor_ts FROM k
 )
-SELECT r.kid, s.start_ts, s.sum, CASE WHEN r.vor_ts IS NULL THEN {_ha_beginn_sql('r.kid', 's.start_ts')} END
+SELECT r.kid, s.start_ts, s.sum, CASE WHEN r.vor_ts IS NULL THEN {_randbeginn_sql('r.kid', 's.start_ts')} END
 FROM r JOIN kanal_statistik s ON s.kanal_id = r.kid
     AND s.start_ts >= COALESCE(r.vor_ts, :von) AND s.start_ts < :bis AND s.sum IS NOT NULL
 ORDER BY r.kid, s.start_ts
@@ -751,17 +901,18 @@ async def deltas_stapel(db: AsyncSession, kanaele: Sequence[Kanal], von: int,
         off_l.append(float(off or 0.0))
     je: dict[int, list] = {k.id: [] for k in mengen}
     beginn: dict[int, int] = {}
-    for kid, ts, roh, ha_beginn in (await db.execute(text(_DELTAS_SQL), {"kanaele": ids, "von": von, "bis": bis})).all():
+    for kid, ts, roh, art in (await db.execute(text(_DELTAS_SQL), {"kanaele": ids, "von": von, "bis": bis})).all():
         je[int(kid)].append((int(ts), float(roh)))
-        if ha_beginn:
-            beginn[int(kid)] = int(ts)
+        if art in (BEGINN_HA, BEGINN_TEILUNG):
+            beginn[int(kid)] = (int(ts), art)
     return {k.key: _deltas(je[k.id], offsets.get(k.id), von, beginn.get(k.id)) for k in mengen}
 
 
 def _deltas(zeilen: list[tuple[int, float]], offsets: Optional[tuple[list[int], list[float]]],
-            von: int, beginn: Optional[int] = None) -> list[tuple[int, Optional[float], Optional[int]]]:
-    """``(start_ts, change, spanne)`` je Zeile ab ``von`` — die erste Zeile davor ist der Stand vor ``von``; ``beginn``: die
-    erste Zeile einer HA-Statistik, vor ihr gilt der Anfangsstand 0 (``_ha_beginn_sql``)."""
+            von: int, beginn: Optional[tuple[int, str]] = None) -> list[tuple[int, Optional[float], Optional[int]]]:
+    """``(start_ts, change, spanne)`` je Zeile ab ``von`` — die erste Zeile davor ist der Stand vor ``von``; ``beginn``:
+    ``(start_ts, art)`` der ersten Zeile einer HA-Statistik (davor Anfangsstand 0, ``_ha_beginn_sql``) bzw. einer Teilung
+    (davor Kanalwert 0, ``_teilung_sql``)."""
     from bisect import bisect_right
 
     out: list[tuple[int, Optional[float], Optional[int]]] = []
@@ -773,8 +924,8 @@ def _deltas(zeilen: list[tuple[int, float]], offsets: Optional[tuple[list[int], 
             i = bisect_right(offsets[0], ts) - 1
             off = offsets[1][i] if i >= 0 else 0.0
         wert = roh + off
-        if v_ts is None and ts == beginn:
-            v_ts, v_wert = ts - _STUNDE, off
+        if v_ts is None and beginn is not None and ts == beginn[0]:
+            v_ts, v_wert = ts - _STUNDE, (off if beginn[1] == BEGINN_HA else 0.0)
         if ts >= von:
             out.append((ts, None, None) if v_ts is None else (ts, wert - v_wert, ts - v_ts))
         v_ts, v_wert = ts, wert

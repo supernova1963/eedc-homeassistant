@@ -21,9 +21,18 @@ from backend.services.daten_checker.kategorien import (
     _quelle_label,
 )
 from backend.core.zahlenformat import fmt_zahl
-from backend.services.daten_checker.datenquelle.drift_zeilen import drift_komponentenzeilen, drift_tageszeilen
+from backend.services.daten_checker.datenquelle.drift_zeilen import (
+    drift_komponentenzeilen, drift_tageszeilen, ohne_ziel_sammeln, ohne_ziel_zeilen,
+)
 
 logger = logging.getLogger(__name__)
+
+#: Abweichung, ab der der Vergleich mit Home Assistant (Drift) einen Tag meldet — beide Schwellen zugleich: mindestens
+#: ``DRIFT_SCHWELLE_KWH`` und mindestens ``DRIFT_SCHWELLE_ANTEIL`` des größeren Werts. Dieselbe Toleranz nimmt die Prüfung
+#: «andere Werte des Tages bleiben gleich», wenn eedc nach dem Löschen eines Felds einen gemeinsamen Tageswert neu bildet
+#: (``services/feld_loeschen_geteilt.py``, «Ein Sensor je Feld», Abschnitt 2r, H53 = A).
+DRIFT_SCHWELLE_KWH = 2.0
+DRIFT_SCHWELLE_ANTEIL = 0.05
 
 
 @dataclass
@@ -48,36 +57,78 @@ class _DriftKontext:
     # Der LTS-Read ist das Teure an dieser Prüfung. Er wird EINMAL gefahren
     # und aufgehoben — die zweite Achse liest nicht noch einmal.
     ha_komp_je_tag: dict[date, dict] = field(default_factory=dict)
-    # N-790: trägt die Anlage einen HA-Spiegel (``kanal/konsistenz.spiegel_quellen_anzahl``, eine DB-Abfrage je Lauf,
-    # nur wenn es Drift gibt)? Dann tragen die Zeilen «Aus Home Assistant neu übernehmen», sonst «Tag reparieren».
+    # N-790: trägt die Anlage gespeicherte Stundenwerte aus Home Assistant (``kanal/konsistenz.spiegel_quellen_anzahl``)?
+    # Dann tragen die Zeilen «Aus Home Assistant neu übernehmen», sonst «Tag neu aufbauen».
     hat_spiegel: bool = False
-    # N-791: je Tag die Gruppen mit Wahl ``kanal`` (``kanal_gruppen_der_tage``, nur mit Spiegel und Drift geladen) —
-    # an einem Bestand-Tag der Gruppe sagt der Text, dass ein gespeicherter Leistungsverlauf stehen bleibt.
-    kanal_gruppen: dict = field(default_factory=dict)
-    #: Der HA-Leser der Prüfung (Fix 4.3.3, ``ha_vergleich.py``): verzeichnete Wechsel (Sensorwechsel S2, §8 Nr. 22 c) und
-    #: an Kanal-Tagen die Spiegel-Quelle, aus der der Tageswert entstand.
+    #: Der HA-Leser der Prüfung (``ha_vergleich.py``): je Feld der zugeordnete Sensor, mit den Argumenten des Schreibers.
     vergleich: object = None
-    #: Fund-Päckchen E (N-815, ``drift_kalendertag.py``): je Kanal-Tag die Ziel-Schlüssel der Bilanz-Zähler (nur mit
-    #: ``sonstige_``-Schlüssel geladen) und der LTS-Read des Tages nach dem letzten geprüften ({Tag: Read}, nur wenn dieser
-    #: ein Kanal-Tag ist) — für den Vergleich gegen HAs Kalendertag.
-    bilanz_ziele: dict = field(default_factory=dict)
-    ha_folgetag: dict = field(default_factory=dict)
+    #: «Ein Sensor je Feld» C1: die Weiche des Schreibers je Tag (``mengen_weiche_bereich``) — ein Schlüssel, der an einem
+    #: Tag aus den gespeicherten Stundenwerten kommt, wird hier nicht verglichen (dort fragt ``stundenwerte.py``
+    #: «gespeichert = Home Assistant?»); verglichen wird nur, was die Tageszeile trägt — gegen das, was ein Neu-Aufbau schriebe.
+    weichen: object = None
+    #: Gegenrichtung (C1, «beidseitig»): ``{Schlüssel: [(Tag, Wert)]}`` der Tageszeile ohne Ziel des Lesers.
+    ohne_ziel: dict = field(default_factory=dict)
 
 
-async def _aktion_aeltere_quelle(db, anlage_id: int, letzter: date) -> Optional[Aktion]:
-    """«Tage neu aufbauen» der Zeile «Aggregate aus älterer Quelle» (E3, Teil B Nr 20; Kanal-Lage-Weiche R7): das jüngste
-    Fenster ≤ ``REAGGREGATE_RANGE_MAX_DAYS`` bis zum gemeldeten Tag (höchstens gestern — der laufende Tag ist nicht
-    stabil), nur über **Bestandstage** (``bilanz_leser.kanal_tage``); ohne Bestandstag kein Knopf."""
-    from backend.services.kanal.bilanz_leser import kanal_tage
-    from backend.services.repair_orchestrator import REAGGREGATE_RANGE_MAX_DAYS
+#: Die Herkunft einer Tageszeile aus dem Snapshot-Pfad (eedcs Zählerstände statt der Statistik in Home Assistant) — W5:
+#: ``auto:monatsabschluss`` ist das Label dieses Pfads (``energie_profil/aggregator.py``), kein Auslöser.
+_QUELLE_SNAPSHOT = "auto:monatsabschluss"
 
-    bis = min(letzter, date.today() - timedelta(days=1))
-    von = bis - timedelta(days=REAGGREGATE_RANGE_MAX_DAYS - 1)
-    kanal = await kanal_tage(db, anlage_id, von, bis)
-    bestand = [von + timedelta(days=i) for i in range((bis - von).days + 1) if von + timedelta(days=i) not in kanal]
-    if not bestand:
-        return None
-    return Aktion("reaggregate_range", {"von": bestand[0].isoformat(), "bis": bestand[-1].isoformat()})
+
+def _haeufigste_quelle(tz) -> Optional[str]:
+    """Die häufigste ``source`` der Provenance einer Tageszeile (der Repräsentant der Zeile)."""
+    from collections import Counter
+
+    quellen = [e.get("source", "") for e in (tz.source_provenance or {}).values() if isinstance(e, dict)]
+    return Counter(quellen).most_common(1)[0][0] if quellen else None
+
+
+async def _hat_ha_zaehler(db, anlage) -> bool:
+    """Trägt die Anlage heute einen Zähler aus der Statistik in Home Assistant (die Auswahl des Schreibers)?"""
+    from backend.models.investition import Investition
+    from backend.services.snapshot.lts_aggregator import _lts_eintraege
+
+    from datetime import date as _date   # beim Aufruf (Proben stellen «heute» über ``sys.modules``)
+
+    heute = _date.today()
+    invs = {str(i.id): i for i in (await db.execute(select(Investition).where(Investition.anlage_id == anlage.id)))
+            .scalars().all() if i.ist_aktiv_an(heute)}
+    return bool(_lts_eintraege(anlage, invs, heute))
+
+
+async def _neuaufbau_schreibt(db, anlage, tag: date) -> Optional[str]:
+    """M1 des Knopfs «Tage neu aufbauen» der Zeile «Aggregate aus älterer Quelle»: schreibt ein Neu-Aufbau am jüngsten Tag der
+    Liste überhaupt etwas? ``None`` ja; sonst der Satz, warum nicht (keine Leistungs-/Zählerzuordnung, wie «vor dem Umbau
+    gerechnet»; Home Assistant führt für den Tag keine Statistik der zugeordneten Zähler — der Leser des Schreibers)."""
+    from backend.models.investition import Investition
+    from backend.services.energie_profil.aggregations_quelle import ermittle_aggregations_quelle
+    from backend.services.snapshot import lts_aggregator as lts
+
+    if not (await ermittle_aggregations_quelle(db, anlage, tag)).vorhanden:
+        return ("Für den Neu-Aufbau braucht diese Anlage eine Leistungs- oder Zähler-Zuordnung in den Datenquellen; deshalb "
+                "steht hier kein Knopf.")
+    invs = {str(i.id): i for i in (await db.execute(select(Investition).where(Investition.anlage_id == anlage.id)))
+            .scalars().all() if i.ist_aktiv_an(tag)}
+    if not await lts.get_komponenten_tageskwh_lts(anlage, invs, tag, **await lts.tag_kwargs(db, anlage.id, tag)):
+        return ("Home Assistant führt für diese Tage keine Statistik der zugeordneten Zähler — ein Neu-Aufbau schriebe nichts; "
+                "deshalb steht hier kein Knopf.")
+    return None
+
+
+async def _snapshot_bestandstage(db, anlage) -> list[date]:
+    """W5 (C2): die Tage der letzten 90 bis gestern, deren Tageszeile aus dem Snapshot-Pfad kam und aus der Tageszeile gelesen
+    wird (die Weiche des Schreibers) — über sie läuft «Tage neu aufbauen»."""
+    from backend.models.tages_energie_profil import TagesZusammenfassung as TZ
+    from backend.services.energie_profil.mengen_weiche_bereich import weichen_der_tage
+
+    from datetime import date as _date   # beim Aufruf (Proben stellen «heute» über ``sys.modules``)
+
+    bis = _date.today() - timedelta(days=1)
+    von = bis - timedelta(days=89)
+    zeilen = (await db.execute(select(TZ).where(TZ.anlage_id == anlage.id, TZ.datum >= von, TZ.datum <= bis,
+                                                TZ.stunden_verfuegbar > 0))).scalars().all()
+    tage = [z.datum for z in zeilen if _haeufigste_quelle(z) == _QUELLE_SNAPSHOT]
+    return (await weichen_der_tage(db, anlage.id, von, bis)).bestandstage(tage) if tage else []
 
 
 class QuellenChecks:
@@ -230,7 +281,7 @@ class QuellenChecks:
         Diagnose, keine Beschönigung. Memory `project_etappe_4_ha_lts_sot.md`.
         """
         from backend.services.ha_statistics_service import get_ha_statistics_service
-        from backend.services.snapshot.boundary_range import TZ_QUELLE_KANAL
+        from backend.services.snapshot.boundary_range import TZ_QUELLE_GESPEICHERT, TZ_QUELLE_KANAL
         from backend.models.tages_energie_profil import TagesZusammenfassung
 
         kat = CheckKategorie.DATENQUELLE_STATUS.value
@@ -254,18 +305,7 @@ class QuellenChecks:
         )
         tz = result.scalar_one_or_none()
 
-        letzte_source: Optional[str] = None
-        if tz and tz.source_provenance:
-            # source_provenance ist {field_name: {source, writer, at}} —
-            # nehme die häufigste Source als Repräsentant
-            sources = [
-                entry.get("source", "") for entry in tz.source_provenance.values()
-                if isinstance(entry, dict)
-            ]
-            if sources:
-                # Häufigste Source als Repräsentant
-                from collections import Counter
-                letzte_source = Counter(sources).most_common(1)[0][0]
+        letzte_source = _haeufigste_quelle(tz) if tz is not None else None
 
         if ha_lts_verfuegbar and letzte_source in (
             "external:ha_statistics:hourly", "external:ha_statistics:daily",
@@ -279,13 +319,13 @@ class QuellenChecks:
                     "(Σ Stundenwerte = Tagessumme per Konstruktion)."
                 ),
             )]
-        if ha_lts_verfuegbar and letzte_source == TZ_QUELLE_KANAL:
+        if ha_lts_verfuegbar and letzte_source in (TZ_QUELLE_KANAL, TZ_QUELLE_GESPEICHERT):   # N4: umgelegter Tag
             # Z4 (9.11.2026): seit der HA-Bauform (S3/S5) schreibt ein Kanal-Tag `auto:kanal_tag` als Herkunft — Tag und
             # Stunde kommen aus dem gespiegelten HA-Zähler. Bis dahin fiel er in den Zweig «ältere Quelle» darunter, und
             # jeder HA-Anwender mit Kanal-Tagen sah dauerhaft eine INFO, die sich «mit dem nächsten Lauf» heilen sollte.
             return [CheckErgebnis(
                 kategorie=kat, schwere=CheckSeverity.OK.value, code="datenquelle_kanal_ok",
-                meldung="HA-Spiegel (Kanal) als Quelle aktiv",
+                meldung="Gespeicherte Stundenwerte aus Home Assistant als Quelle aktiv",
                 details=(
                     "Tag und Stunde kommen aus dem gespiegelten HA-Zähler (Kanal-Tag). Stunden- und Tageswerte "
                     "sind konsistent (Σ Stunden = Tag per Konstruktion)."
@@ -316,23 +356,7 @@ class QuellenChecks:
                 ),
             )]
         if ha_lts_verfuegbar:
-            # HA verfügbar, aber Aggregate aus älterem Pfad — typisch nach
-            # Upgrade auf v3.31.0 vor erstem Reaggregations-Lauf. Ab hier ist
-            # `tz` garantiert vorhanden (der Zweig darüber fängt None ab).
-            return [CheckErgebnis(
-                kategorie=kat, schwere=CheckSeverity.INFO.value, code="datenquelle_aggregate_aeltere_quelle",
-                meldung="HA-Statistics-Pfad bereit, Aggregate aus älterer Quelle",
-                details=(
-                    "HA-Statistics ist verfügbar, die Tageszusammenfassung "
-                    f"vom {tz.datum.isoformat()} wurde aber noch "
-                    f"aus '{_quelle_label(letzte_source or '') or 'unbekannt'}' geschrieben. "
-                    "Diese Tage behalten ihre Werte — der Monatsabschluss "
-                    "rechnet nur Tage nach, die noch fehlen. Erst wenn sie "
-                    "neu aus HA-Statistics aufgebaut sind (Knopf an diesem "
-                    "Befund), gilt HA-LTS als Source-of-Truth."
-                ),
-                action=await _aktion_aeltere_quelle(self.db, anlage.id, tz.datum),
-            )]
+            return await self._aeltere_quelle(anlage, tz, letzte_source, kat)
         # HA-LTS nicht verfügbar → Standalone-Modus (Docker ohne HA-Verbindung
         # oder fehlende HA-Recorder-URL)
         return [CheckErgebnis(
@@ -345,6 +369,30 @@ class QuellenChecks:
                 "Die Prüfungen gegen Home Assistant (Sensoren in der Langzeitstatistik, Abweichung zu Home Assistant) "
                 "laufen deshalb nicht — der Kopf des Daten-Checkers nennt sie als nicht ausführbar."
             ),
+        )]
+
+    async def _aeltere_quelle(self, anlage: Anlage, tz, letzte_source: Optional[str], kat: str) -> list[CheckErgebnis]:
+        """«Aggregate aus älterer Quelle» nach W5 (Gegenprüfung Knöpfe/Quellen, «Ein Sensor je Feld» C2): Befund nur, wenn die
+        jüngste Tageszeile aus dem Snapshot-Pfad kam (eedcs Zählerstände) und die Anlage einen Zähler aus Home Assistant
+        trägt — an einer Anlage ohne solchen Zähler (MQTT) ist der Snapshot-Pfad ihr Weg, kein Befund. Knopf: «Tage neu
+        aufbauen» über die Tage aus dem Snapshot-Pfad (Tagesliste, ohne gehaltene Tage)."""
+        from backend.services.daten_checker.datenquelle.neu_aufbau import aktion_tage, liste_text, tagesliste
+
+        if letzte_source != _QUELLE_SNAPSHOT or not await _hat_ha_zaehler(self.db, anlage):
+            return []
+        liste, weitere, gehalten = await tagesliste(self.db, anlage, await _snapshot_bestandstage(self.db, anlage))
+        ohne_wirkung = await _neuaufbau_schreibt(self.db, anlage, liste[-1]) if liste else None
+        if ohne_wirkung:
+            liste, weitere = [], 0
+        return [CheckErgebnis(
+            kategorie=kat, schwere=CheckSeverity.INFO.value, code="datenquelle_aggregate_aeltere_quelle",
+            meldung="HA-Statistics-Pfad bereit, Aggregate aus älterer Quelle",
+            details=(
+                f"Home Assistant ist erreichbar, die Tageszeile vom {tz.datum:%d.%m.%Y} hat eedc aber aus den eigenen "
+                "Zählerständen gebildet statt aus der Statistik in Home Assistant. Diese Tage behalten ihre Werte — der "
+                "Monatsabschluss rechnet nur Tage nach, die noch fehlen. " + (ohne_wirkung or liste_text(liste, weitere, gehalten))
+            ),
+            action=aktion_tage(liste),
         )]
 
     async def _check_datenquelle_drift(self, anlage: Anlage) -> list[CheckErgebnis]:
@@ -448,19 +496,21 @@ class QuellenChecks:
 
         from backend.services.daten_checker.datenquelle.ha_vergleich import lade_ha_vergleich
 
+        from backend.services.energie_profil.mengen_weiche_bereich import weichen_der_tage
+        from backend.services.kanal.konsistenz import spiegel_quellen_anzahl
+
         ctx = _DriftKontext(
             anlage=anlage, kat=kat, tz_list=tz_list, komp_je_tag=komp_je_tag, alle_invs=alle_invs,
             vergleich=await lade_ha_vergleich(self.db, anlage, von, bis + _td(days=1)),
+            weichen=await weichen_der_tage(self.db, anlage.id, von, bis),
         )
         await self._drift_pv_achse(ctx)
-        # N-815 (Fund-Päckchen E): Spiegel, Wahl je Tag und Gruppe und die Randstunde nach dem letzten Tag — vor der zweiten
-        # Achse, die an Kanal-Tagen gegen HAs Kalendertag vergleicht (``drift_kalendertag.py``).
-        from backend.services.daten_checker.datenquelle.drift_kalendertag import lade_kalendertag
-
-        await lade_kalendertag(self.db, ctx)
         self._drift_komponenten_achse(ctx)
+        await ohne_ziel_sammeln(self.db, ctx)
+        if ctx.drift_pro_tag or ctx.drift_komponente or ctx.ohne_ziel:
+            ctx.hat_spiegel = await spiegel_quellen_anzahl(self.db, anlage.id) > 0
 
-        if not ctx.drift_pro_tag and not ctx.drift_komponente:
+        if not ctx.drift_pro_tag and not ctx.drift_komponente and not ctx.ohne_ziel:
             return [CheckErgebnis(
                 kategorie=kat, schwere=CheckSeverity.OK.value, code="drift_ok",
                 meldung="Keine signifikanten Abweichungen zu HA-Statistics (letzte 90 Tage)",
@@ -476,12 +526,11 @@ class QuellenChecks:
                 ),
             )]
 
-        # N-790 (ottokar): an einem Kanal-Tag liest der Tag den HA-Spiegel — «Tag reparieren» liest denselben Spiegel und
-        # kann die Drift nicht beheben. Mit Spiegel trägt die Zeile den Abgleich + Neu-Aggregation des Tages; N-791: Bestand-
-        # oder Kanal-Tag je Gruppe (der Text der Zeile). Beides lädt seit N-815 ``lade_kalendertag`` vor der zweiten Achse.
+        # Seit «Ein Sensor je Feld» C1 tragen die Zeilen nur Werte aus der Tageszeile (die Weiche); mit gespeicherten
+        # Stundenwerten aus Home Assistant der Abgleich + Neu-Aggregation des Tages (N-790), sonst «Tag neu aufbauen».
         # E5 V2: die Zeilen in `drift_zeilen.py`; die über 20 hinaus weggelassenen Tage stehen als `weitere` an der
         # Gruppenzeile der Tageszeilen (früher eine Restzeile «… plus n weitere Tag(e) mit Drift»).
-        return drift_tageszeilen(ctx) + drift_komponentenzeilen(ctx)
+        return drift_tageszeilen(ctx) + drift_komponentenzeilen(ctx) + await ohne_ziel_zeilen(self.db, ctx)
 
     @staticmethod
     async def _drift_pv_achse(ctx: _DriftKontext) -> None:
@@ -521,7 +570,7 @@ class QuellenChecks:
                 str(inv.id): inv for inv in alle_invs if inv.ist_aktiv_an(tz.datum)
             }
             try:
-                ha_komp = await ctx.vergleich.tag(invs_by_id, tz.datum)   # B-0 (§8 Nr. 22 c), Quelle des Tageswerts (F1)
+                ha_komp = await ctx.vergleich.tag(invs_by_id, tz.datum)   # B-0 (§8 Nr. 22 c), zugeordneter Sensor (L5)
             except Exception as e:
                 logger.debug(
                     f"Drift-Check Anlage {anlage.id} {tz.datum}: "
@@ -540,10 +589,12 @@ class QuellenChecks:
             # Pfad zurück (energie_profil/aggregator.py) — der Drift-Check darf
             # die fehlende LTS-Lesbarkeit nicht als Abweichung interpretieren.
             tz_komp = komp_je_tag.get(tz.datum) or {}
+            # C1: nur Schlüssel aus der Tageszeile — einen Schlüssel aus den gespeicherten Stundenwerten prüft ``stundenwerte.py``.
             vergleich_keys = {
                 k for k, v in ha_komp.items()
                 if isinstance(v, (int, float))
                 and any(k.startswith(p) for p in PV_KOMPONENTEN_PREFIXE)
+                and not ctx.weichen.aus_kanal(tz.datum, k)
             }
             if not vergleich_keys:
                 continue  # LTS konnte keinen PV-Sensor lesen → kein Vergleich
@@ -566,19 +617,17 @@ class QuellenChecks:
             maxv = max(eedc_kwh, ha_kwh)
             rel = delta / maxv if maxv > 0 else 0.0
 
-            if delta >= 2.0 and rel >= 0.05:
+            if delta >= DRIFT_SCHWELLE_KWH and rel >= DRIFT_SCHWELLE_ANTEIL:
                 drift_pro_tag.append((tz.datum, eedc_kwh, ha_kwh))
 
     @staticmethod
     def _drift_komponenten_achse(ctx: _DriftKontext) -> None:
         """Achse 2 (N-201): je Nicht-PV-Komponente ohne ``batterie_*``, beide Seiten > 0, dieselben Schwellen.
 
-        Liest den aufgehobenen LTS-Read der ersten Achse (kein zweiter Read; je Kanal-Tag ohne gelesenen Folgetag —
-        im Normalbetrieb nur gestern — die Randstunde des Folgetags, ``drift_kalendertag.lade_kalendertag``) und sammelt je Key in ``ctx.drift_komponente``.
-        N-815: an einem Kanal-Tag der Gruppe des Keys gilt HAs Kalendertag (``drift_kalendertag.vergleichswert``).
+        Liest den aufgehobenen LTS-Read der ersten Achse (kein zweiter Read) und sammelt je Key in ``ctx.drift_komponente``.
+        «Ein Sensor je Feld» C1: nur Schlüssel aus der Tageszeile (die Weiche des Schreibers, ``ctx.weichen``); bis dahin
+        verglich die Achse auch Kanal-Schlüssel gegen HAs Kalendertag (N-815) — der zweite Rechenweg ist entfernt.
         """
-        from backend.services.daten_checker.datenquelle.drift_kalendertag import vergleichswert
-
         tz_list, komp_je_tag = ctx.tz_list, ctx.komp_je_tag
         ha_komp_je_tag, drift_komponente = ctx.ha_komp_je_tag, ctx.drift_komponente
 
@@ -617,10 +666,9 @@ class QuellenChecks:
                     continue  # oben als Summe geprüft
                 if k.startswith("batterie_"):
                     continue
-                # N-815: am Kanal-Tag der Gruppe HAs Kalendertag, sonst das Fenster; ``None`` (Randstunde nicht bekannt):
-                # an diesem Tag nicht verglichen (``drift_kalendertag.vergleichswert``).
-                ha_v = vergleichswert(ctx, tz.datum, k, ha_v)
-                if ha_v is None:
+                # C1: ein Schlüssel aus den gespeicherten Stundenwerten wird hier nicht verglichen (``stundenwerte.py``);
+                # die Tageszeile und ein Neu-Aufbau rechnen beide im Fenster ``[Vortag 23:00, 23:00)``.
+                if ctx.weichen.aus_kanal(tz.datum, k):
                     continue
                 eedc_v = tz_komp.get(k)
                 if not isinstance(eedc_v, (int, float)):
@@ -629,7 +677,7 @@ class QuellenChecks:
                     continue  # Lücke, nicht Abweichung → TAGESWERTE_FEHLEN
                 k_delta = abs(eedc_v - ha_v)
                 k_max = max(eedc_v, ha_v)
-                if k_delta >= 2.0 and (k_delta / k_max) >= 0.05:
+                if k_delta >= DRIFT_SCHWELLE_KWH and (k_delta / k_max) >= DRIFT_SCHWELLE_ANTEIL:
                     drift_komponente.setdefault(k, []).append(
                         (tz.datum, float(eedc_v), float(ha_v))
                     )

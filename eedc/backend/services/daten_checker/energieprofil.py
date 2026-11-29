@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from backend.models.anlage import Anlage
 from backend.models.monatsdaten import Monatsdaten
-from backend.services.snapshot.keys import extract_quellen_energy, feld_hat_zaehler
+from backend.services.snapshot.keys import extract_quellen_energy, feld_hat_zaehler, quellen_aus_mapping
 from backend.utils.investition_filter import sort_investitionen_nach_typ
 from backend.core.investition_parameter import (
     PARAM_SONSTIGES,
@@ -40,7 +40,7 @@ from backend.core.berechnungen import (
     PV_STATUS_FEHLT,
 )
 
-from .kategorien import Aktion, CheckErgebnis, CheckKategorie, CheckSeverity, aktion_spiegel_abgleich_tag
+from .kategorien import Aktion, CheckErgebnis, CheckKategorie, CheckSeverity
 from .ziele import ziel_datenquelle, ziel_monat_label
 from backend.core.zahlenformat import fmt_zahl
 
@@ -166,6 +166,7 @@ class EnergieprofilChecks:
         anlage: Anlage,
         monatsdaten: Optional[list[Monatsdaten]] = None,
         mqtt_zaehler: Optional[set[str]] = None,
+        tag_mapping: Optional[dict] = None,
     ) -> list[CheckErgebnis]:
         """
         Prüft welche kumulativen kWh-Zähler im sensor_mapping gesetzt sind.
@@ -228,7 +229,7 @@ class EnergieprofilChecks:
         ergebnisse: list[CheckErgebnis] = []
         kat = CheckKategorie.ENERGIEPROFIL_ABDECKUNG
 
-        sensor_mapping = anlage.sensor_mapping or {}
+        sensor_mapping = tag_mapping if tag_mapping is not None else (anlage.sensor_mapping or {})   # K1 2i: Zuordnung heute
         basis = sensor_mapping.get("basis", {}) or {}
         inv_map = sensor_mapping.get("investitionen", {}) or {}
 
@@ -243,7 +244,7 @@ class EnergieprofilChecks:
 
         # N-328: EINE Antwort für alle Frager — HA-Sensor ODER angekommene
         # MQTT-Zählerstände, „keine" schlägt beides.
-        quellen_energy = extract_quellen_energy(anlage)
+        quellen_energy = quellen_aus_mapping(sensor_mapping) if tag_mapping is not None else extract_quellen_energy(anlage)
 
         ctx = _AbdeckungsKontext(
             anlage=anlage, kat=kat, sensor_mapping=sensor_mapping, basis=basis, inv_map=inv_map,
@@ -846,10 +847,8 @@ class EnergieprofilChecks:
         Lauf — das jüngste Fenster, ältere Tage bleiben für den nächsten Lauf
         stehen und werden genannt). Ohne Bestandstage: still.
         """
-        from datetime import timedelta as _td
         from sqlalchemy import and_, exists
         from backend.models.tages_energie_profil import TagesEnergieProfil, TagesZusammenfassung
-        from backend.services.repair_orchestrator import REAGGREGATE_RANGE_MAX_DAYS
 
         tz, tep = TagesZusammenfassung, TagesEnergieProfil
         tage, n_bestand = await self._bestandstage_ohne_marke(anlage, (await self.db.execute(
@@ -862,8 +861,8 @@ class EnergieprofilChecks:
             return []
 
         aeltester, neuester = tage[0], tage[-1]
-        range_von = max(aeltester, neuester - _td(days=REAGGREGATE_RANGE_MAX_DAYS - 1))
-        rest = sum(1 for d in tage if d < range_von)
+        from backend.services.daten_checker.datenquelle.neu_aufbau import aktion_tage, liste_text, tagesliste
+        liste, rest, n_gehalten = await tagesliste(self.db, anlage, tage)   # C2: Tagesliste, ohne gehaltene Tage
         from backend.services.energie_profil.aggregations_quelle import (
             ermittle_aggregations_quelle,
         )
@@ -879,15 +878,7 @@ class EnergieprofilChecks:
             "Home-Assistant-Energie-Dashboard — und die Tageswerte erscheinen."
         )
         if reparatur_moeglich:
-            details += (
-                f" Der Knopf rechnet die jüngsten Tage neu ({range_von.isoformat()} … "
-                f"{neuester.isoformat()}, höchstens {REAGGREGATE_RANGE_MAX_DAYS} Tage je Lauf)."
-            )
-            if rest:
-                details += (
-                    f" {rest} ältere(r) Tag(e) bleiben danach stehen — nach dem Lauf "
-                    f"erscheint diese Zeile mit dem nächsten Zeitraum erneut."
-                )
+            details += " " + liste_text(liste, rest, n_gehalten)
         else:
             details += (
                 " Für die Neuaggregation braucht diese Anlage eine Leistungs- oder "
@@ -902,10 +893,7 @@ class EnergieprofilChecks:
                 f"— {aeltester.isoformat()} … {neuester.isoformat()}"
             ),
             details=details,
-            action=Aktion("reaggregate_range", {
-                "von": range_von.isoformat(),
-                "bis": neuester.isoformat(),
-            }) if reparatur_moeglich else None,
+            action=aktion_tage(liste) if reparatur_moeglich else None,
             # E5 (E4 ⚑1, Master-Entscheid): ohne Quelle springt der Befund auf die fehlende Zuordnung (Leistung am Netz).
             ziel=ziel_datenquelle(feld="netzbezug_w") if not reparatur_moeglich else None,
         )]
@@ -942,14 +930,15 @@ class EnergieprofilChecks:
             kategorie=CheckKategorie.ENERGIEPROFIL_ABDECKUNG,
             schwere=CheckSeverity.INFO, code="tage_ohne_kanal_deckung",
             meldung=(
-                f"{_tage_text(len(ohne))} ohne Kanal-Deckung — Mengen aus den gespeicherten Stundenwerten "
+                f"{_tage_text(len(ohne))} ohne gespeicherte Stundenwerte aus Home Assistant — Mengen aus den Tageswerten "
                 f"({ohne[0].isoformat()} … {ohne[-1].isoformat()})"
             ),
             details=(
-                "An diesen Tagen kommen PV, Netz und Speicher weder aus dem Home-Assistant-Spiegel noch aus den "
-                "eigenen Zählerständen. eedc liest ihre Mengen deshalb aus den gespeicherten Stunden- und Tageswerten — "
-                "so wie vor der Umstellung auf die Kanäle. Das ist kein Fehler und braucht keinen Handgriff; typisch "
-                f"sind Tage vor dem ersten gespeicherten Zählerstand. Mit Kanal-Deckung: {len(kanal)} Tag(e)."
+                "An diesen Tagen kommen PV, Netz und Speicher weder aus den bei eedc gespeicherten Stundenwerten aus Home "
+                "Assistant noch aus den eigenen Zählerständen. eedc liest ihre Mengen deshalb aus seinen Stunden- und "
+                "Tageswerten von damals — so wie vor der Umstellung. Das ist kein Fehler und braucht keinen Handgriff; "
+                "typisch sind Tage vor dem ersten gespeicherten Zählerstand. Mit gespeicherten Stundenwerten aus Home "
+                f"Assistant: {len(kanal)} Tag(e)."
             ),
         )]
 
@@ -1011,9 +1000,12 @@ class EnergieprofilChecks:
         if not marken:
             return []
 
+        from backend.services.daten_checker.datenquelle.keine_laeuft import tage_ab_grenze
+
         befunde: list[tuple] = []
+        ab_keine = await tage_ab_grenze(self.db, anlage)   # H33 (a): ab dort nennt «keine_geraet_zaehlt_weiter» die Ursache
         for d, b in (await self._tagesbilanzen(anlage, marken)).items():
-            if not b.einspeisung_erfasst:
+            if not b.einspeisung_erfasst or (ab_keine is not None and d >= ab_keine):
                 continue
             quelle = (b.erzeugung_kwh if b.pv_erfasst else 0.0) + b.speicher_entladung_kwh
             if b.einspeisung_kwh > quelle + self.EINSPEISUNG_UEBER_ERZEUGUNG_TOLERANZ_KWH:
@@ -1024,6 +1016,7 @@ class EnergieprofilChecks:
 
         befunde.sort(key=lambda t: t[0], reverse=True)
         neuester, aeltester = befunde[0][0], befunde[-1][0]
+        aktion = await self._weiche_bereich(anlage, [b[0] for b in befunde])
         liste = "; ".join(
             f"{d.isoformat()}: Einspeisung {fmt_zahl(e, 1)} kWh, "
             f"PV {fmt_zahl(p, 1) if p is not None else '—'} kWh, Entladung {fmt_zahl(x, 1)} kWh"
@@ -1044,29 +1037,24 @@ class EnergieprofilChecks:
                 f"Eigenverbrauch und Autarkie stehen an diesen Tagen auf 0 bzw. „—“. {liste}. "
                 "Häufige Ursachen: der PV-Zähler liefert nicht (steht auf 0), Einspeisung und "
                 "Netzbezug sind in den Datenquellen vertauscht, oder das Vorzeichen eines "
-                "kombinierten Netz-Sensors ist umgekehrt. Zuerst die Zuordnung in den "
-                "Datenquellen prüfen, danach „Tage neu aufbauen“."
+                "kombinierten Netz-Sensors ist umgekehrt. Zuerst die Zuordnung in den Datenquellen prüfen, danach "
+                + ("„Tage neu aufbauen“ für " + ", ".join(f"{date.fromisoformat(t):%d.%m.%Y}" for t in aktion.params["tage"]) + "."
+                   if aktion else
+                   "die Werte in Home Assistant berichtigen — eedc zeigt an diesen Tagen die Statistik von Home Assistant.")
             ),
-            action=await self._weiche_bereich(anlage, [b[0] for b in befunde]),
+            action=aktion,
         )]
 
     async def _weiche_bereich(self, anlage: Anlage, tage: list) -> Optional[Aktion]:
-        """Kanal-Lage-Weiche (E3, Konzept §3.1 R7) einer Bereichs-Zeile: «Tage neu aufbauen» nur über die
-        **Bestandstage** (jüngstes Fenster ≤ ``REAGGREGATE_RANGE_MAX_DAYS``); liegen alle Tage auf Kanal-Tagen
-        (``_bilanz_kanal_tage``), mit HA-Spiegel «Aus Home Assistant neu übernehmen» am jüngsten Tag, sonst kein
-        Knopf (Auskunft). Liest die Kanal-Lage, rechnet nichts."""
-        from datetime import timedelta as _td
-        from backend.services.kanal.konsistenz import spiegel_quellen_anzahl
-        from backend.services.repair_orchestrator import REAGGREGATE_RANGE_MAX_DAYS
+        """«Tage neu aufbauen» einer Bereichs-Zeile («Ein Sensor je Feld» C2): über die Tage, deren Bilanz aus der Tageszeile
+        kommt (die Weiche des Schreibers, ``mengen_weiche_bereich``), als Tagesliste (``neu_aufbau``: höchstens 31, ohne
+        gehaltene Tage). An einem Tag aus den gespeicherten Stundenwerten zeigt eedc, was Home Assistant führt — ein Neu-Aufbau
+        änderte dort nichts (M1); ohne solchen Tag kein Knopf."""
+        from backend.services.daten_checker.datenquelle.neu_aufbau import aktion_tage, tagesliste
+        from backend.services.energie_profil.mengen_weiche_bereich import weichen_der_tage
 
-        kanal = await self._bilanz_kanal_tage(anlage, tage)
-        bestand = sorted(d for d in tage if d not in kanal)
-        if bestand:
-            von = max(bestand[0], bestand[-1] - _td(days=REAGGREGATE_RANGE_MAX_DAYS - 1))
-            return Aktion("reaggregate_range", {"von": von.isoformat(), "bis": bestand[-1].isoformat()})
-        if await spiegel_quellen_anzahl(self.db, anlage.id):
-            return aktion_spiegel_abgleich_tag(anlage.id, max(tage))
-        return None
+        weichen = await weichen_der_tage(self.db, anlage.id, min(tage), max(tage))
+        return aktion_tage((await tagesliste(self.db, anlage, weichen.bestandstage(tage)))[0])
 
     #: Achse → Anzeigename in der Tagesliste des Nachtrag-Hinweises (N-567).
     _NACHTRAG_ACHSEN_LABEL = {"pv": "PV", "einspeisung": "Einspeisung"}
@@ -1116,6 +1104,7 @@ class EnergieprofilChecks:
             return []
         befunde.sort(key=lambda t: t[0], reverse=True)
         neuester, aeltester = befunde[0][0], befunde[-1][0]
+        aktion = await self._weiche_bereich(anlage, [b[0] for b in befunde])
 
         def _teile(n: dict) -> str:
             return ", ".join(
@@ -1209,7 +1198,8 @@ class EnergieprofilChecks:
             ))
             return ergebnisse
 
-        # Pro Tag eine Warnung mit Detail-Auflistung der Spike-Stunden
+        from backend.services.daten_checker.datenquelle.neu_aufbau import gehaltene_tage
+        gehalten = await gehaltene_tage(self.db, anlage, spike_tage)   # C2: kein Knopf über einen gehaltenen Tag
         for datum_spike in sorted(spike_tage.keys(), reverse=True):
             spikes = spike_tage[datum_spike]
             details = "; ".join(
@@ -1227,7 +1217,7 @@ class EnergieprofilChecks:
                 ),
                 # E3 (Kanal-Lage-Weiche R7): «Tag neu aufbauen» — `_spike_tage` liest nur Bestandstage
                 # (`_spike_stundenzeilen`), an einem Kanal-Tag entsteht dieser Befund nicht.
-                action=Aktion("reaggregate_day", {"datum": datum_spike.isoformat()}),
+                action=None if datum_spike in gehalten else Aktion("reaggregate_day", {"datum": datum_spike.isoformat()}),
                 code="counter_spike_tag", werte={"datum": datum_spike.isoformat(), "stunden": len(spikes), "schwelle_kw": schwelle_kw, "kwp": kwp, "spikes": [{"stunde": s, "feld": f, "kw": w} for s, f, w in spikes]},  # E1: angehängt (Dateilänge)
             ))
 

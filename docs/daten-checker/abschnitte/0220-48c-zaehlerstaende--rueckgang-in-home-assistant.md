@@ -13,7 +13,7 @@ Richtung hat ihr eigenes Feld. Fällt ein Entlade-Zähler, ist das kein Entladen
 typisch nach dem Neustart einer Integration, die den Zähler selbst hochrechnet und mit der Zustandsklasse `total` statt
 `total_increasing` meldet.
 
-Geprüft wird die **ganze** übernommene Statistik, nicht nur die letzten 30 Tage: ein Rückgang aus einem alten Monat trifft
+Geprüft wird die **ganze** übernommene Statistik, nicht nur die letzten 90 Tage: ein Rückgang aus einem alten Monat trifft
 jede Sicht und «Aus HA laden» genauso wie ein frischer. Der Tag eines Funds ist der Kalendertag, wie im
 Energie-Dashboard von Home Assistant: auch die Stunde ab 23:00 gehört zu ihrem eigenen Tag (in der Tagesansicht im
 Cockpit die Stunde 23–24 Uhr). Ein täglich zurückgesetzter Helfer ist kein Befund (sein Stand fällt jede Nacht, die

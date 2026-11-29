@@ -7,7 +7,8 @@ und alles, was eedc für diesen Monat zeigt, rechnet mit ihm (``verwerfen_vor_qu
 Monatsdaten-Zeile ist abgeschlossen). Ohne Vergleich wäre eine Auskunft je gespeichertem Monat ein Dauer-Alarm (an der
 Produktiv-Kopie 41 Monate am Schlüssel mit Wechsel, im Monat des Wechsels 242,9 gegen 242,871 — kein Unterschied).
 
-**Regel.** Nur Monate, die ein verzeichneter Wechsel berührt — die Monate ab einem Wechsel «bleiben» (Grund «Fortsetzung», auch «Zähler getauscht») **bis zum Monat, in dem eedc die Zeile
+**Regel.** Nur Monate, die ein verzeichneter Wechsel berührt — die Monate ab einem Wechsel «bleiben» (Grund «Fortsetzung», auch «Zähler getauscht»;
+seit «Ein Sensor je Feld» die Zeile des Einzugs ab T1, auch beim Update, Anlass «Übernahme», L10) **bis zum Monat, in dem eedc die Zeile
 eingetragen hat** (``eingetragen_ts``, Sensorwechsel U3-K, Nachmessung B5: einen später gespeicherten Monat hat der Anwender
 schon mit dem Wechsel gesehen — ohne die Grenze kam jeden Monat ein neuer Befund; ``NULL`` an einer Bestandszeile: bis zum
 letzten abgeschlossenen Monat) —, nur abgeschlossene Monate vor dem laufenden, und nur, wenn
@@ -19,6 +20,11 @@ letzten abgeschlossenen Monat) —, nur abgeschlossene Monate vor dem laufenden,
 * beide um mindestens 1 kWh abweichen (``core/berechnungen/monatswert_vergleich.monatswert_weicht_ab``),
 * und der Anwender den gespeicherten Wert nicht im Monatsabschluss bewusst behalten hat (``geprueft_gegen[feld]`` mit genau
   diesem Wert, PN 90128).
+
+**Nachtrag N6 (P1, Abnahme Produktiv-Kopie F1):** eine Übernahme beim Einzug ohne Werte davor hinterlässt keine Zeile, aber eine
+Spur (``zuordnung_wechsel/uebernahme.py``); sie berührt die Monate ab T1 bis zum Monat der Übernahme wie eine Zeile des Einzugs
+(Anlass «Übernahme»). Gemessen vorher an der Produktiv-Kopie: Wallbox 05/2026 gespeichert 147,7 gegen die Quelle 153,20, 11/2025
+115,0 gegen 164,86 — kein Befund.
 
 Handgriff «Monat öffnen» (Sprung ins Formular des Monats beim Feld). **Benannt:** der Anlagen-PV-Zähler (``basis:pv_gesamt``,
 ADR-002/P7 — der gespeicherte Wert ist die Summe je Modul) und Felder ohne Kanal werden nicht geprüft.
@@ -46,6 +52,9 @@ SATZ_DETAILS = ("Gespeichert sind {gespeichert} kWh. Seit {anlass} ergibt die Qu
                 "eedc für diesen Monat zeigt, rechnet mit dem gespeicherten Wert; er bleibt, bis du ihn änderst.")
 ANLASS_TAUSCH = "dem Zählertausch am {datum}"
 ANLASS_WECHSEL = "dem Wechsel der Quelle am {datum}"
+#: «Ein Sensor je Feld», L10 (Abschnitt 4a): die Zeile des Einzugs (Art davor ``eingefroren``) — nach «Bisherige Werte bleiben»
+#: wie nach dem Update übernimmt eedc an diesem Tag die Werte des zugeordneten Sensors ab dem Beginn seiner Statistik.
+ANLASS_EINZUG = "der Übernahme der Werte des zugeordneten Sensors am {datum}"
 
 
 @dataclass(frozen=True)
@@ -76,6 +85,7 @@ def beruehrte_monate(wechsel, heute: date) -> dict[tuple[int, int], Anlass]:
     jüngsten Anlass: ab einem Wechsel «bleiben» jeder Monat bis zum Monat des Eintrags (U3-K, ``eingetragen_ts``; ohne ihn bis
     zum letzten abgeschlossenen). Ein Wechsel ohne Grund berührt nichts (dort rechnet eedc wie vorher)."""
     from backend.models.zuordnung_wechsel import GRUND_FORTSETZUNG
+    from backend.services.zuordnung_wechsel.quelle import ART_EINGEFROREN
     from backend.services.zuordnung_wechsel.zeitpunkt import gleiche_quelle
 
     letzter = _monat_davor((heute.year, heute.month))
@@ -86,7 +96,8 @@ def beruehrte_monate(wechsel, heute: date) -> dict[tuple[int, int], Anlass]:
         zeit = w.erklaert_ts or w.ab_ts
         eingetragen = getattr(w, "eingetragen_ts", None)
         bis = letzter if eingetragen is None else min(letzter, (eingetragen.year, eingetragen.month))
-        art = "tausch" if gleiche_quelle(w.vorher, w.nachher) else GRUND_FORTSETZUNG
+        art = ("einzug" if (w.vorher or {}).get("art") == ART_EINGEFROREN
+               else "tausch" if gleiche_quelle(w.vorher, w.nachher) else GRUND_FORTSETZUNG)
         monate, anlass = _monate((w.ab_ts.year, w.ab_ts.month), bis), Anlass(art, zeit)
         for m in monate:
             if m not in aus or aus[m].zeit < anlass.zeit:
@@ -158,7 +169,12 @@ class MonatswertUeberholtChecks:
         from backend.services.daten_checker.datenquelle.geloescht import feld_name
         from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel
 
-        je_key = await lade_wechsel(self.db, anlage.id)
+        from backend.services.zuordnung_wechsel.uebernahme import uebernahmen
+
+        je_key = dict(await lade_wechsel(self.db, anlage.id))
+        for key, u in (await uebernahmen(self.db, anlage.id)).items():
+            if not any(w.aufgehoben_durch is None for w in je_key.get(key, ())):
+                je_key[key] = [*je_key.get(key, ()), u.als_wechsel()]     # N6 (P1): die Spur ohne Zeile
         if not je_key:
             return []
         heute = heute or date.today()
@@ -172,7 +188,7 @@ class MonatswertUeberholtChecks:
 
 
 def _anlass_text(anlass: Anlass) -> str:
-    vorlage = ANLASS_TAUSCH if anlass.art == "tausch" else ANLASS_WECHSEL
+    vorlage = {"tausch": ANLASS_TAUSCH, "einzug": ANLASS_EINZUG}.get(anlass.art, ANLASS_WECHSEL)
     return vorlage.format(datum=anlass.zeit.strftime("%d.%m.%Y"))
 
 

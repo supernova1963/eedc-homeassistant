@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from backend.services.zuordnung_wechsel.quelle import ART_HA, ART_MQTT
+from backend.services.zuordnung_wechsel.quelle import ART_EINGEFROREN, ART_HA, ART_MQTT
 from backend.services.zuordnung_wechsel.zeitpunkt import HEUTE, UNBEKANNT, Antwort, Wechsel, quelle_am, zuordnung_am
 
 
@@ -79,14 +79,16 @@ def entitaet_je_slot(
     """LTS-Tag: je Slot ``h`` (Stand um ``datum`` + ``h`` Stunden) die HA-Entität der Quelle zu diesem Stand.
 
     ``{}`` = alle Slots heute (nichts zu tun); ``None`` = ein Slot gehört einer Quelle, die nicht aus HA kommt oder unbekannt
-    ist ⇒ der Tag liest nicht aus HA (Rückfall auf den Snapshot-Pfad, dessen Reihe B-0 schützt)."""
+    ist ⇒ der Tag liest nicht aus HA (Rückfall auf den Snapshot-Pfad, dessen Reihe B-0 schützt). Ein eingefrorener Slot
+    («Ein Sensor je Feld», L4) wird nie umgeleitet: das Feld liest der Tagesweg dort aus den gespeicherten Stundenwerten
+    (``snapshot/eingefroren.py``); wer ohne diesen Baustein liest (Vergleich), sieht dort nur den zugeordneten Sensor."""
     if not liste:
         return {}
     null = datetime.combine(datum, datetime.min.time())
     aus: dict[int, str] = {}
     for h in slots:
         antwort = quelle_am(liste, null + timedelta(hours=h))
-        if antwort is HEUTE:
+        if antwort is HEUTE or (isinstance(antwort, dict) and antwort.get("art") == ART_EINGEFROREN):
             continue
         if not (isinstance(antwort, dict) and antwort.get("art") == ART_HA and antwort.get("entity_id")):
             return None

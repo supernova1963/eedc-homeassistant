@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from backend.models.investition import InvestitionMonatsdaten
+from backend.services.emob_netz_rest import angewandte_felder, ziehe_wallbox_netz_nach
 from backend.services.provenance import (
     WriteResult,
     log_payload_noop,
@@ -184,6 +185,11 @@ async def upsert_investition_monatsdaten_with_provenance(
                 source=source, writer=writer, input_hash=new_hash,
                 abgeleitet=abgeleitet,
             )
+        # N8: die Wallbox hat kein Netz-Feld — eine gespeicherte Netz-Ladung folgt Ladung − PV.
+        await ziehe_wallbox_netz_nach(
+            db, imd, verbrauch_daten, angewandte_felder(result.field_results),
+            source=source, writer=writer, input_hash=new_hash,
+        )
         return result
 
     # ─── UPDATE-Pfad ─────────────────────────────────────────────────────────
@@ -221,6 +227,11 @@ async def upsert_investition_monatsdaten_with_provenance(
             # an einer `repair`-Stufe abprallt.
             benutzer_override=ueberschreiben,
         )
+    # N8: die Wallbox hat kein Netz-Feld — eine gespeicherte Netz-Ladung folgt Ladung − PV.
+    await ziehe_wallbox_netz_nach(
+        db, existing, verbrauch_daten, angewandte_felder(result.field_results),
+        source=source, writer=writer, input_hash=new_hash, benutzer_override=ueberschreiben,
+    )
 
     # source_hash nur aktualisieren, wenn mindestens ein Sub-Key applied wurde
     # (sonst hat sich nichts geändert — Hash würde lügen). Bei vollem skip-Pfad

@@ -43,6 +43,8 @@ from backend.services.energie_profil.zaehler_erhalt import (
     lese_leistungsbahnen, peaks_erhalten, setze_leistungsverlauf, zaehlertabelle_traegt,
 )
 from backend.services.provenance import write_with_provenance
+from backend.services.energie_profil import leistung_vor_beginn
+from backend.services.snapshot import eingefroren
 from backend.utils.investition_filter import aktiv_am_tag
 
 logger = logging.getLogger(__name__)
@@ -1001,11 +1003,11 @@ async def lade_zaehler_und_counter(
     try:
         from backend.services.snapshot import lts_aggregator
         # Ohne Fahrzeug-Zähler ruft der Aggregator die Tabelle genau wie vorher auf.
-        _zusatz_lts = _ladebloecke.fahrzeug_zaehler_lts(anlage, invs_by_id, datum)
+        _zusatz_lts = await _ladebloecke.fahrzeug_zaehler_lts_am_tag(db, anlage, invs_by_id, datum)   # K1 2i: je Tag
         lts_tabelle = await lts_aggregator.lts_tagestabelle(
             anlage, invs_by_id, datum, **await lts_aggregator.wechsel_kwargs(db, anlage.id),  # B-0 Sensorwechsel
             **({"zusatz_schluessel": _zusatz_lts} if _zusatz_lts else {}),
-            **await lts_aggregator.mischform_kwargs(db, anlage.id),   # Fund-Päckchen F: MQTT-Feld neben HA-Feldern
+            **await lts_aggregator.tag_kwargs(db, anlage.id, datum),   # F: MQTT-Feld neben HA-Feldern; 2s (H59): gelöscht
         )
     except Exception as e:
         logger.warning(
@@ -1957,9 +1959,9 @@ async def pruefe_invarianten(
         erwartete_komponenten_keys,
     )
 
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder as _leer
     zaehler_gedeckte_keys = set(erwartete_komponenten_keys(
-        anlage.sensor_mapping or {}, invs_by_id, datum,
-    ))
+        anlage.sensor_mapping or {}, invs_by_id, datum, leer=await _leer(db, anlage.id, datum)))
     for bericht in pruefe_tep_komponenten_intern_konsistenz(
         tep_rows, zaehler_gedeckte_keys,
     ):
@@ -1994,6 +1996,7 @@ async def pruefe_invarianten(
 
 
 
+@eingefroren.sperre_vor_t1   # «Ein Sensor je Feld» H20: gespeicherte Tageswerte vor T1 bleiben stehen
 async def aggregate_day(
     anlage: Anlage,
     datum: date,
@@ -2069,6 +2072,8 @@ async def aggregate_day(
     auto_writer = source.to_writer()
 
     sensor_mapping = anlage.sensor_mapping or {}
+    if await eingefroren.tag_bleibt(db, anlage, datum, source):   # «Ein Sensor je Feld», L4 Rückhalt: Tag bleibt stehen
+        return None
 
     rohdaten = await hole_tagesverlauf(
         anlage, datum, db, prefetched_tagesverlauf,
@@ -2080,7 +2085,7 @@ async def aggregate_day(
     serien, punkte_raw, vortagsrand_raw, synthetische_slots, nur_zaehler = rohdaten
 
     stunden_buckets = bucket_nach_slot(punkte_raw, vortagsrand_raw, synthetische_slots)
-    punkte = mittel_je_stunde(stunden_buckets)
+    punkte = await leistung_vor_beginn.mische(db, anlage, datum, mittel_je_stunde(stunden_buckets))   # «Ein Sensor je Feld» 0.4
 
     (
         pv_keys, netz_keys, _sonderschluessel, wetter_stunden,

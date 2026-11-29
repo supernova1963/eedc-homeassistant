@@ -567,64 +567,8 @@ def _w9_ep(t):
     return int(time.mktime(t.timetuple()))
 
 
-async def _f5_welt(db, monkeypatch, vorige: dict):
-    """F5-Welt (Nachmessung Lab-K, ``test_nm_labk_f5.py``): PV-Feld heute ``sensor.neu`` (HA ab 19.11. 23:00), dazu
-    ``sensor.fremd`` und ``sensor.alt`` seit 08.10.; eine vorige Wechsel-Zeile ``sensor.alt`` → ``sensor.neu`` (``vorige``)."""
-    import backend.services.ha_statistics_service as hss
-    import backend.services.zuordnung_wechsel.korrektur as kr
-    from backend.models.anlage import Anlage
-    from backend.tests import ha_lts_helfer as H
-
-    svc = H.mach_service(thread_sicher=True)
-    monkeypatch.setattr(hss, "_ha_statistics_service", svc)
-    monkeypatch.setattr(kr, "ha_eingerichtet", lambda: True)
-    ende = datetime(2026, 11, 20, 1)
-    for eid, ab, rate in (("sensor.fremd", datetime(2026, 10, 8), 1.08), ("sensor.neu", datetime(2026, 11, 19, 23), 0.36),
-                          ("sensor.alt", datetime(2026, 10, 8), 0.6)):
-        mid, s, z = H.sensor(svc, eid, "kWh", has_sum=True), 0.0, []
-        for e in range(_w9_ep(ab), _w9_ep(ende) + 1, 3600):
-            s = round(s + rate, 6)
-            z.append({"m": mid, "t": e, "s": s})
-        with svc._engine.begin() as c:
-            c.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s, :s)"), z)
-    a = Anlage(anlagenname="F5", leistung_kwp=10.0, sensor_mapping={"basis": {}, "investitionen": {
-        "1": {"felder": {"pv_erzeugung_kwh": {"strategie": "sensor", "sensor_id": "sensor.neu"}}}}})
-    db.add(a)
-    await db.flush()
-    db.add(ZuordnungWechsel(anlage_id=a.id, sensor_key="inv:1:pv_erzeugung_kwh", herkunft="wechsel",
-                            vorher={"art": "ha", "entity_id": "sensor.alt"}, nachher={"art": "ha", "entity_id": "sensor.neu"},
-                            **vorige))
-    await db.commit()
-    zw.vergiss(db)
-    return a, svc
-
-
-@pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_vorgabe_ungeklemmt"])
-async def test_lk_b3_voriger_wechsel_in_derselben_stunde(db, monkeypatch, sprengsatz):
-    """LK-B3: der vorige Wechsel (01:10, ab 02:00) lässt nur die Stunde 02:00 zu — die Vorgabe liegt dort (nicht 01:00), kein
-    Wahlfeld (keine Grenzen), der Satz nennt die Stunde ohne Hinweis auf das Feld; eine andere Stunde lehnt der Satz «kann hier
-    nur … sein» ab (kein «zwischen X und X»). Sprengsatz: die Vorgabe ohne Klemme ⇒ 01:00."""
-    from backend.services.zuordnung_wechsel import ansatz, bleiben
-    from backend.services.zuordnung_wechsel.zeitpunkt import ab_ts_aus
-
-    if sprengsatz:
-        monkeypatch.setattr(ansatz, "_stunde", lambda t: datetime(2000, 1, 1) if t == datetime(2026, 11, 20, 2) else
-                            t.replace(minute=0, second=0, microsecond=0))
-    a, svc = await _f5_welt(db, monkeypatch, dict(erklaert_ts=datetime(2026, 11, 20, 1, 10), ab_ts=datetime(2026, 11, 20, 2),
-                                                  grund="fortsetzung", ansatz="beide", stand_alt_ende=1.0, stand_neu_null=0.0))
-    jetzt = datetime(2026, 11, 20, 1, 27)
-    kw = dict(ab_ts=ab_ts_aus(jetzt), erklaert_ts=jetzt, jetzt=jetzt, ha_svc=svc)
-    q = ({"art": "ha", "entity_id": "sensor.neu"}, {"art": "ha", "entity_id": "sensor.fremd"})
-    b = await bleiben.angaben(db, a.id, "inv:1:pv_erzeugung_kwh", *q, **kw)
-    if sprengsatz:
-        assert b["zaehlt_ab"] == "2026-11-20T01:00:00"
-        return
-    assert (b["zaehlt_ab"], b["zaehlt_ab_vorgabe"], b["zaehlt_ab_frueheste"], b["zaehlt_ab_spaeteste"]) == (
-        "2026-11-20T02:00:00", None, None, None)
-    assert any(s.endswith("eedc zählt sensor.neu bis 20.11.2026 02:00 Uhr und sensor.fremd ab 20.11.2026 02:00 Uhr.")
-               for s in b["saetze"]), b["saetze"]
-    with pytest.raises(bleiben.ZaehltAbAbgelehnt, match="kann hier nur 20.11.2026 02:00 Uhr sein"):
-        await bleiben.angaben(db, a.id, "inv:1:pv_erzeugung_kwh", *q, zaehlt_ab=datetime(2026, 11, 20, 1), **kw)
+# LK-B3 (voriger Wechsel in derselben Stunde: Vorgabe von «Der neue Sensor zählt ab») und LK-B7 (Wortlaut «zählt nur …» des
+# Ansetzens) sind mit «Ein Sensor je Feld», Abschnitt 3 entfallen — es gibt weder das Feld noch die Sätze des Ansetzens.
 
 
 @pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_vorher_runden"])
@@ -645,15 +589,6 @@ async def test_lk_b5_mwh_stand_erst_umrechnen_dann_runden(monkeypatch, sprengsat
     assert _stand_kurzzeit(svc, "sensor.mwh", "sum", jetzt) == (5185.0 if sprengsatz else 5185.167)
 
 
-def test_lk_b7_w3_wortlaut():
-    from backend.services.zuordnung_wechsel.bleiben import SATZ_BEIDE_NUR_NEU
-
-    assert SATZ_BEIDE_NUR_NEU.format(alt="A", neu="B", g="20.11.2026 00:00") == (
-        "eedc rechnet wie Home Assistant mit beiden Sensoren: A bis zu seinem letzten Wert, B ab seinem ersten. Für die Stunde "
-        "ab 20.11.2026 00:00 Uhr führt Home Assistant von A keinen Wert — sie zählt nur B. Zwischen den Zählerständen der zwei "
-        "Sensoren rechnet eedc keine Menge.")
-
-
 @pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_ohne_immer"])
 async def test_lk_b6_n03_nachlauf_aus_dem_auftrag_schreibt_abgeleitete_immer(monkeypatch, sprengsatz):
     """N03: holt der Lauf den Nachlauf des Ansetzens aus dem Auftrag nach (Neustart), schreibt er die abhängigen abgeleiteten
@@ -670,33 +605,5 @@ async def test_lk_b6_n03_nachlauf_aus_dem_auftrag_schreibt_abgeleitete_immer(mon
     f = {"key": LK_KEY, "jetzt": "2026-11-04T00:05:00", "bis_ts": 0, **({} if sprengsatz else {"abgeleitet_immer": True})}
     await nachlauf_aus_auftrag(None, 1, f)
     assert gesehen["immer"] is not sprengsatz
-
-
-@pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_auftrag_ohne_immer"])
-async def test_lk_b6_n04_auftrag_des_ansetzens_traegt_abgeleitet_immer(db, monkeypatch, sprengsatz):
-    """N04: das Ansetzen legt den Nachlauf mit ``abgeleitet_immer`` in den Lauf-Zustand (Tausch-Stunde 23:00, Umstellung 23:24,
-    Stundenlauf 00:05). Sprengsatz: der Auftrag trägt es nicht."""
-    from backend.services.zuordnung_wechsel import korrektur_lauf
-    from backend.tests import test_sensorwechsel_labk_proben as lk
-
-    echt = korrektur_lauf.anlegen
-    auftraege = []
-
-    async def merke(db_, lauf, aid, key, tage, fuellen=None, art=None):
-        if fuellen is not None and sprengsatz:
-            fuellen = {k: v for k, v in fuellen.items() if k != "abgeleitet_immer"}
-        auftraege.append(fuellen)
-        return await echt(db_, lauf, aid, key, tage, fuellen=fuellen, art=art)
-    monkeypatch.setattr(korrektur_lauf, "anlegen", merke)
-    ab0 = lk._ep(lk.START) - 5 * lk.STUNDE
-    serien = {lk.ALT: (ab0, lambda e: 1.2 if e < lk.E1 else (0.4 if e == lk.E1 else None)),
-              lk.NEU: (lk.E1, lambda e: 0.8 if e == lk.E1 else 1.2), lk.PVC: (ab0, lambda e: 2.0)}
-    w = await lk._welt(db, monkeypatch, serien, {"wb": lk.ALT, "pvk": lk.PVC})
-    await lk._betrieb(w, lk.START, lk.T1)
-    await lk._umstellen(w, monkeypatch, lk.T1 + timedelta(minutes=24), "wb", lk.NEU, grund="fortsetzung")
-    w.ha_bis(lk.E1)
-    await lk._lauf(w, lk.T1 + timedelta(hours=1))
-    mit = [f for f in auftraege if f is not None]
-    assert mit and all(bool(f.get("abgeleitet_immer")) is not sprengsatz for f in mit)
 
 

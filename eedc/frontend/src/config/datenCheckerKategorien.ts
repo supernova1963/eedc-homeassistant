@@ -53,6 +53,10 @@ export const KATEGORIE_LABELS: Record<string, string> = {
   // Sensorwechsel U3 b (G4): der Zählerstand einer MQTT-Reihe springt — «Zähler getauscht» öffnet den Dialog mit der Zeit.
   mqtt_zaehlerstand_springt: 'Zählerstände – Zählerstand springt (MQTT)',
   daten_vor_aenderung_geloescht: 'Zählerstände – Daten vor der Änderung gelöscht',
+  // Ein Sensor je Feld, K1 «Keine» (2j): Feld steht ohne Zeile auf «Keine» und hat noch gespeicherte Werte.
+  feld_keine_mit_werten: 'Zählerstände – Feld auf «Keine» mit gespeicherten Werten',
+  // Ein Sensor je Feld, L6 (Abschnitt 4a): Felder mit behaltenen Werten nach einem Sensorwechsel.
+  behaltene_werte: 'Zählerstände – Behaltene Werte nach einem Sensorwechsel',
   sensor_mapping_lts: 'Datenquellen – HA-Statistics',
   sensor_mapping_einheit: 'Datenquellen – Einheiten (Leistung/Energie)',
   // P-433-3 S1: Vorlauf/Rücklauf/Zusatzheizung ohne `state_class: measurement` — Live ja, Tagesverlauf nein.
@@ -63,6 +67,7 @@ export const KATEGORIE_LABELS: Record<string, string> = {
   zeitzone_abweichung: 'Zeitzone – Abweichung zu Home Assistant',
   batterie_vorzeichen_historie: 'Batterie – Vorzeichen-Historie',
   soc_nur_ein_speicher: 'Speicher – Ladestand nur eines Geräts',
+  speicher_netzladung: 'Speicher – Netzladung ohne Zähler',
   klima_modus_sensor: 'Klimaanlage – Betriebsmodus',
   // P-433-0 (Konzept #433 E12 b): der zugeordnete Modus-Sensor liefert einen Wert, den eedc nicht kennt.
   klima_modus_wert: 'Betriebsmodus – unbekannter Wert',
@@ -119,6 +124,8 @@ export const KATEGORIE_REIHENFOLGE: string[] = [
   'ha_zaehlerstand_springt',
   'mqtt_zaehlerstand_springt',
   'daten_vor_aenderung_geloescht',
+  'feld_keine_mit_werten',
+  'behaltene_werte',
   'monatswert_ueberholt',
   'sensor_mapping_lts',
   'sensor_mapping_einheit',
@@ -129,6 +136,7 @@ export const KATEGORIE_REIHENFOLGE: string[] = [
   'zeitzone_abweichung',
   'batterie_vorzeichen_historie',
   'soc_nur_ein_speicher',
+  'speicher_netzladung',
   'klima_modus_sensor',
   'klima_modus_wert',
   'emob_zustand_wert',
@@ -172,6 +180,8 @@ export const KATEGORIE_ANKER: Record<string, string> = {
   monatswert_ueberholt: '48j-zaehlerstaende--gespeicherter-monatswert-passt-nicht-mehr',
   mqtt_zaehlerstand_springt: '48k-zaehlerstaende--zaehlerstand-springt-mqtt',
   daten_vor_aenderung_geloescht: '48l-zaehlerstaende--daten-vor-der-aenderung-geloescht',
+  feld_keine_mit_werten: '48m-zaehlerstaende--feld-auf-keine-mit-gespeicherten-werten',
+  behaltene_werte: '48n-zaehlerstaende--behaltene-werte',
   sensor_mapping_lts: '49-sensor-mapping--ha-statistics',
   energieprofil_plausibilitaet: '47-energieprofil--plausibilitaet',
   provenance_conflict: '416-quellen-konflikte',
@@ -188,6 +198,7 @@ export const KATEGORIE_ANKER: Record<string, string> = {
   wetterwert_fehlt: '425-wetterwerte-fehlende-monatswerte',
   batterie_vorzeichen_historie: '421-batterie-vorzeichen-historie',
   soc_nur_ein_speicher: '422-ladestand-mehrere-speicher',
+  speicher_netzladung: '422a-speicher--netzladung-ohne-zaehler',
   tageswerte_fehlen: '410-energieprofil--fehlende-tageswerte',
   zeitzone_abweichung: '412-zeitzone--abweichung-zu-home-assistant',
   position_wiederkehrend: '413-sonstige-positionen--der-erfassungsort',

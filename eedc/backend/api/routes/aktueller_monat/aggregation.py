@@ -870,7 +870,9 @@ def extrahiere_werte(*, monats_fakt, resolved):
     return {k: _loc[k] for k in ("abgabe_dritte", "einspeisung", "erzeugung_bilanz", "get_val", "hinweise", "netzbezug", "pv", "sonstiges_erz_bilanz", "speicher_entladung", "speicher_ladung",) if k in _loc}
 
 
-def berechne_bilanzwerte(*, abgabe_dritte, einspeisung, erzeugung_bilanz, netzbezug, pv, sonstiges_erz_bilanz, speicher_entladung, speicher_ladung, v2h_entladung=0.0):
+def berechne_bilanzwerte(*, abgabe_dritte, einspeisung, erzeugung_bilanz, netzbezug, pv, sonstiges_erz_bilanz, speicher_entladung, speicher_ladung, v2h_entladung=0.0,
+                         speicher_netzladung=None, speicher_wirkungsgrad_prozent=95.0, speicher_teile=None,
+                         speicher_netzstrom=None):
     """Berechnete Werte: Eigenverbrauch, Direktverbrauch, Gesamtverbrauch, Autarkie, EV-Quote — ÜBER DEN LAYER.
 
     N-610 (03.10.2026): bis dahin stand hier eine eigene Formel (`direkt + speicher_entladung − abgabe`) — die Kopie, die
@@ -900,7 +902,15 @@ def berechne_bilanzwerte(*, abgabe_dritte, einspeisung, erzeugung_bilanz, netzbe
             speicher_entladung_kwh=speicher_entladung or 0.0,
             v2h_entladung_kwh=v2h_entladung or 0.0,
             abgabe_dritte_kwh=abgabe_dritte or 0.0,
+            # Teil 2u: Netzstrom aus dem Speicher ist kein Eigenverbrauch (ohne Netzladung bitgleich).
+            speicher_netzladung_kwh=speicher_netzladung,
+            speicher_wirkungsgrad_prozent=speicher_wirkungsgrad_prozent,
+            speicher_teile=speicher_teile,   # Nachtrag N2: bei mehreren Speichern je Speicher
+            # Nachtrag N3 (R2): ohne Abschluss Σ der Tages-Teilungen (``None`` = die Monatssummen teilen).
+            netzstrom_ueber_speicher_kwh=speicher_netzstrom,
         )
+        netzstrom_ueber_speicher = (round(kz.netzstrom_ueber_speicher_kwh, 2)
+                                    if kz.speicher_netzladung_kwh is not None else None)
         direktverbrauch = round(kz.direktverbrauch_kwh, 2)
         eigenverbrauch = round(kz.eigenverbrauch_kwh, 2)
 
@@ -912,5 +922,6 @@ def berechne_bilanzwerte(*, abgabe_dritte, einspeisung, erzeugung_bilanz, netzbe
         if erzeugung_bilanz > 0:
             ev_quote = round(kz.eigenverbrauchsquote_prozent, 1)
     _loc = locals()  # nur gebundene Namen zurueckgeben — ein bedingt gesetzter Name bleibt sonst UnboundLocal
-    return {k: _loc[k] for k in ("autarkie", "direktverbrauch", "eigenverbrauch", "ev_quote", "gesamtverbrauch",) if k in _loc}
+    return {k: _loc[k] for k in ("autarkie", "direktverbrauch", "eigenverbrauch", "ev_quote", "gesamtverbrauch",
+                                 "netzstrom_ueber_speicher") if k in _loc}
 

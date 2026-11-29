@@ -273,11 +273,9 @@ export interface QuelleSaveResult {
   gespeichert: boolean
   field_id: string
   quelle: string
-  /** Sensorwechsel mit Grund: je Korrektur der Hintergrund-Lauf (leer ohne Korrektur); U2 Lauf b: auch der Lauf eines
-   *  Wechsels «bleiben» (`art: 'ansetzen'`). */
+  /** Sensorwechsel mit Grund: je «löschen» und je «bleiben» auf einen Sensor aus Home Assistant der Hintergrund-Lauf
+   *  (`art: 'loeschen'` bzw. `'einzug'`; leer ohne Lauf). */
   korrektur: KorrekturLaufStart[]
-  /** U2 Lauf b: je Wechsel «bleiben», den eedc noch nicht wie Home Assistant rechnet, der Grund als Satz. */
-  wartet?: WartenderWechsel[]
 }
 
 /** Antwort auf eine fragepflichtige Quellen-Änderung: `fortsetzung` («Bisherige Werte bleiben») oder `loeschen` («Daten vor
@@ -286,36 +284,32 @@ export type WechselGrund = 'fortsetzung' | 'loeschen'
 
 export interface GrundAngabe {
   grund: WechselGrund
-  /** Nur bei «bleiben» zwischen zwei HA-Sensoren mit Überlappung: «Der neue Sensor zählt ab» (örtlich, ISO ohne Zone). */
-  zaehlt_ab?: string
 }
 
-/** U2 Lauf b: was «Bisherige Werte bleiben» zwischen zwei HA-Sensoren tut (Backend `zuordnung_wechsel/bleiben.angaben`) —
- *  jede Zahl, Stunde und jeder Satz kommt vom Backend, der Client rechnet nichts. */
+/** «Ein Sensor je Feld» (L7): was «Bisherige Werte bleiben» auf einen Sensor aus Home Assistant tut (Backend
+ *  `zuordnung_wechsel/bleiben.angaben`) — jede Zeit und jeder Satz kommt vom Backend, der Client rechnet nichts. */
 export interface BleibenAngaben {
-  /** Warum eedc den Wechsel noch nicht wie Home Assistant rechnet (`null` = es rechnet ihn). */
-  wartet: string | null
-  /** Beginn der ersten Stundenzeile des neuen Sensors in Home Assistant. */
+  /** `werte_davor` (Frage) · `ohne_werte_davor` (nur Bestätigung) · `ohne_statistik` («bleiben» abgelehnt) ·
+   *  `ha_nicht_erreichbar` (der Einzug wartet). */
+  lage: 'werte_davor' | 'ohne_werte_davor' | 'ohne_statistik' | 'ha_nicht_erreichbar'
+  /** «Bisherige Werte bleiben» möglich (Entscheid H3: nicht ohne Statistik in Home Assistant). */
+  moeglich: boolean
+  /** Fragt der Dialog behalten/löschen (ohne Werte vor dem ersten Wert des Sensors nur Bestätigung)? */
+  frage: boolean
+  /** Erste Statistik-Stunde, die Home Assistant für den Sensor führt (örtlich, ISO). */
   seit: string | null
-  ueberlappung: boolean | null
-  /** Die Stunde, ab der der neue Sensor zählt. */
-  zaehlt_ab: string | null
-  /** Nur bei Überlappung: Vorgabe und zulässiger Bereich für «Der neue Sensor zählt ab». */
-  zaehlt_ab_vorgabe: string | null
-  zaehlt_ab_frueheste: string | null
-  zaehlt_ab_spaeteste: string | null
-  stunden: number | null
-  tage: number | null
+  /** Zeitraum der Werte des Felds davor. */
+  werte_von: string | null
+  werte_bis: string | null
+  /** Monate mit gespeichertem Monatswert ab der ersten Statistik-Stunde (`YYYY-MM`). */
   monate: string[]
+  /** Die Beschriftung der Antwort «Bisherige Werte bleiben» (mit dem Zeitpunkt, ab dem der neue Sensor zählt; ohne bekannten
+   *  Zeitpunkt ohne Zusatz) — vom Backend, der Client formuliert nicht. */
+  antwort?: string
+  /** Über den Antworten: seit wann Home Assistant den Sensor führt, was eedc davor hat. */
+  kopf: string[]
+  /** Unter «Bisherige Werte bleiben»: was danach geschieht. */
   saetze: string[]
-}
-
-/** U2 Lauf b: ein Wechsel «bleiben», den eedc noch nicht wie Home Assistant rechnet (`GET …/wartende-wechsel`). */
-export interface WartenderWechsel {
-  sensor_key: string
-  label: string
-  wartet: string
-  satz: string
 }
 
 /** Weg B: was «Daten vor der Änderung löschen» tut (Backend `feld_loeschen.angaben`) — Sätze und die Monate mit gespeichertem
@@ -338,8 +332,14 @@ export interface QuellePruefung {
   verzeichnet: boolean
   /** Weg B: was «Daten vor der Änderung löschen» tut (nur an der Prüfung beim Wechsel). */
   loeschen?: LoeschenAngaben | null
-  /** U2 Lauf b: nur zwischen zwei HA-Sensoren — was «Bisherige Werte bleiben» tut. */
+  /** «Ein Sensor je Feld»: bei einem Sensor aus Home Assistant — was «Bisherige Werte bleiben» tut. */
   bleiben?: BleibenAngaben | null
+  /** Art der neuen Quelle (`ha` · `mqtt` · `keine`) — der Dialog wählt danach die Beschriftungen. */
+  ziel?: string | null
+  /** Fragt der Dialog (sonst nur Bestätigung)? Fehlt es, wird gefragt. */
+  frage?: boolean
+  /** Wechsel auf «Keine»: bis wann die gespeicherten Werte reichen (der Satz `bleiben_satz` nennt es). */
+  werte_bis?: string | null
   /** U3 b: bei MQTT bzw. zwischen Home Assistant und MQTT der Satz zu «Bisherige Werte bleiben» (sonst der allgemeine). */
   bleiben_satz?: string | null
 }
@@ -350,14 +350,15 @@ export interface KorrekturLaufStart {
   label: string
   tage_neu: number
   zaehlerstaende_geloescht: number
-  /** `ansetzen` = der Lauf eines Wechsels «bleiben» (U2 Lauf b); `loeschen` = «Daten vor der Änderung löschen» (Weg B);
-   *  fehlt bei einer Korrektur. */
+  /** `einzug` = «bleiben» auf einen Sensor aus Home Assistant bzw. beim Update; `loeschen` = «Daten vor der Änderung
+   *  löschen» (Weg B); `ansetzen` = ein offener Lauf aus 4.3.2; fehlt bei einer Korrektur. */
   art?: LaufArt
 }
 
-/** Wer einen Lauf angelegt hat: das Ansetzen eines Wechsels «bleiben» (U2 Lauf b) oder «löschen» (Weg B); `korrektur` nur noch
- *  an einem Lauf der früheren Korrektur aus einer älteren Datenbank (seit Weg B, Sitzung B3a, legt ihn niemand mehr an). */
-export type LaufArt = 'korrektur' | 'ansetzen' | 'loeschen'
+/** Wer einen Lauf angelegt hat: der Einzug eines Sensors aus Home Assistant («Ein Sensor je Feld»), «löschen» (Weg B), das
+ *  Ansetzen eines Wechsels «bleiben» (nur noch aus 4.3.2); `korrektur` nur noch an einem Lauf der früheren Korrektur aus einer
+ *  älteren Datenbank. */
+export type LaufArt = 'korrektur' | 'ansetzen' | 'loeschen' | 'einzug'
 
 /** Fortschritt eines Korrektur-Laufs (`GET …/korrektur-lauf/{lauf}`). */
 export interface KorrekturLaufStand {
@@ -370,8 +371,11 @@ export interface KorrekturLaufStand {
   beginn: string | null
   ende: string | null
   fuellen_offen: boolean
-  /** U2 Lauf b: `ansetzen` = der Nachlauf eines Wechsels «bleiben» (kein «Korrektur»-Text). */
+  /** `einzug`, `loeschen`, `ansetzen` — kein «Korrektur»-Text (`KorrekturFortschritt.fortschrittSatz`). */
   art?: LaufArt
+  /** «Ein Sensor je Feld», Abschnitt 2r (H53): das Ergebnis zu den gemeinsamen Tageswerten eines Geräts nach dem Löschen eines
+   *  Felds — neu gebildet bzw. stehen geblieben, in Sätzen vom Backend; leer, solange sie nicht geprüft sind. */
+  saetze?: string[]
 }
 
 /** Ein laufender Korrektur-Lauf der Anlage (`GET …/korrektur-laeufe`) — die Fläche zeigt beim Laden seinen Fortschritt. */
@@ -458,9 +462,7 @@ function quelleBody(quelle: string, gateway?: GatewayQuelleConfig, entityId?: st
   return {
     quelle, ...(gateway ?? {}),
     ...(entityId ? { entity_id: entityId } : {}),
-    ...(grund ? {
-      grund: grund.grund, ...(grund.zaehlt_ab ? { zaehlt_ab: grund.zaehlt_ab } : {}),
-    } : {}),
+    ...(grund ? { grund: grund.grund } : {}),
   }
 }
 
@@ -506,10 +508,6 @@ export const datenquellenApi = {
   /** Fortschritt eines Laufs («löschen», «bleiben»). */
   korrekturLauf: (anlageId: number, lauf: string) =>
     api.get<KorrekturLaufStand>(`/datenquellen/${anlageId}/korrektur-lauf/${encodeURIComponent(lauf)}`),
-
-  /** U2 Lauf b: die Wechsel «bleiben», die eedc noch nicht wie Home Assistant rechnet, je mit dem Grund (Fläche). */
-  wartendeWechsel: (anlageId: number) =>
-    api.get<WartenderWechsel[]>(`/datenquellen/${anlageId}/wartende-wechsel`),
 
   /** Die laufenden Korrektur-Läufe der Anlage (die Fläche zeigt sie beim Laden, auch nach dem Neuladen der Seite). */
   korrekturLaeufe: (anlageId: number) =>

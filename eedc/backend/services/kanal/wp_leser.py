@@ -108,15 +108,33 @@ async def _bedarf(db: AsyncSession, stamm, aktiv, fenster: Optional[tuple[int, i
     wps = [i for i in stamm.invs if i.typ == WP_TYP and aktiv(i)]
     if not wps:
         return b
+    tag_leer = await _am_tag_leer(db, stamm.anlage.id, fenster)
     for inv in wps:
         felder = [f for f in wp_felder(inv, inv_map, stamm.hat_feld)
-                  if fenster is None or not leer.leer(f"inv:{inv.id}:{f}", *fenster)]
+                  if fenster is None or (not leer.leer(f"inv:{inv.id}:{f}", *fenster)
+                                         and f"inv:{inv.id}:{f}" not in tag_leer)]
         if felder:
             b.direkt[inv.id] = felder
     if stamm.abzuleiten is None:
-        stamm.abzuleiten = set(await abzuleitende_geraete(db, stamm.anlage, stamm.invs, stamm.hat_feld))
-    b.abgeleitet = {i.id for i in wps if i.id in stamm.abzuleiten}
+        from backend.services.kanal.modus_strom import betriebsart_leer_bis
+
+        stamm.ende_je = await betriebsart_leer_bis(db, stamm.anlage, stamm.invs, stamm.hat_feld)   # N10 (Regel 4)
+        stamm.abzuleiten = set(await abzuleitende_geraete(db, stamm.anlage, stamm.invs, stamm.hat_feld, stamm.ende_je))
+    b.abgeleitet = {i.id for i in wps if i.id in stamm.abzuleiten
+                    and (fenster is None or (stamm.ende_je or {}).get(i.id) is None or fenster[0] < stamm.ende_je[i.id])}
     return b
+
+
+async def _am_tag_leer(db: AsyncSession, anlage_id: int, fenster: Optional[tuple[int, int]]) -> frozenset:
+    """Nachtrag N10: ist ``fenster`` ein Kalendertag, die Felder, die an ihm leer sind (``bilanz_adapter.
+    geloeschte_eauto_felder``: am Tag des Beginns zählt der bisherige Wert, Tagesgrenze) — sonst keine."""
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder
+    from backend.services.kanal.fenster import tagesfenster
+
+    if fenster is None:
+        return frozenset()
+    tag = datetime.fromtimestamp(fenster[0]).date()
+    return await geloeschte_eauto_felder(db, anlage_id, tag) if tagesfenster(tag) == tuple(fenster) else frozenset()
 
 
 def waehle_wp(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckentag: bool = False) -> WpZeitraum:
@@ -156,6 +174,8 @@ class _WpStamm:
     invs: list
     hat_feld: object
     abzuleiten: Optional[set] = None
+    #: N10 (Regel 4): je Gerät das Ende der Ableitung vor dem Beginn eines gemessenen Betriebsart-Zählers (``None`` offen).
+    ende_je: Optional[dict] = None
 
 
 async def _stamm(db: AsyncSession, anlage_id: int) -> _WpStamm:

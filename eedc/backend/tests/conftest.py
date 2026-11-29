@@ -74,6 +74,22 @@ def _kanal_merken_leer():
 
 
 @pytest.fixture(autouse=True)
+def _korrektur_laeufe_leer():
+    """«Ein Sensor je Feld» (Bericht Teil 1c, u3b): ``korrektur_lauf._AUFGABEN`` hält die Hintergrund-Läufe je Prozess. Eine
+    Route «bleiben» bzw. «löschen» startet einen Lauf, den manche Probe nicht abwartet; mit dem Ende ihrer Ereignisschleife wird
+    er mitten im Lauf abgebrochen (gemessen: ``test_sensorwechsel_s1_verzeichnen::test_w1_ha_wechsel_wird_verzeichnet_mit_grund``,
+    ``…::test_w7_w8_w9_verzeichnen_nicht``, ``test_sensorwechsel_s3b_abfrage::test_loeschen_ohne_erreichbares_home_assistant``).
+    Eine spätere Probe im selben Worker, die alle Aufgaben abwartet (``test_sensorwechsel_u3b_proben._laeufe``), bekam dessen
+    ``CancelledError``. Im Betrieb läuft jede Aufgabe in der einen Schleife zu Ende (ein wartender Einzug endet mit
+    ``KorrekturNichtStartbar``). Modulzustand darf einen Test nicht überleben: jeder Test beginnt und endet ohne Aufgaben."""
+    from backend.services.zuordnung_wechsel import korrektur_lauf
+
+    korrektur_lauf._AUFGABEN.clear()
+    yield
+    korrektur_lauf._AUFGABEN.clear()
+
+
+@pytest.fixture(autouse=True)
 def _korrektur_nutzen_leer():
     """Päckchen CC: der Tagescache des Wächters «Korrektur nur, wenn sie hilft» (``services/prognose_korrektur_nutzen.py``)
     hängt an der Anlagen-ID — ein Worker öffnet viele Datenbanken mit derselben ID 1. Jeder Test beginnt kalt."""

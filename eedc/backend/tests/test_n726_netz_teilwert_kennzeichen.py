@@ -29,7 +29,7 @@ from backend.tests import pv_achse_matrix as mx
 JULI_START = datetime(mx.JAHR, mx.JULI, 1)
 
 
-async def _juli(*, netz_ohne_juli: bool, standalone: bool = False) -> dict:
+async def _juli(*, netz_ohne_juli: bool, standalone: bool = False, netz_staende_bis: datetime | None = None) -> dict:
     import backend.api.routes.aktueller_monat as am
 
     form = mx.FORMEN["F06"]
@@ -41,6 +41,11 @@ async def _juli(*, netz_ohne_juli: bool, standalone: bool = False) -> dict:
             aid, ids = await mx.seed_anlage(db, form)
             if standalone:
                 await mx.seed_snapshots(db, form, aid, ids)
+                if netz_staende_bis is not None:     # Nachtrag N2: der Netz-Zähler misst nur bis hier
+                    from sqlalchemy import text
+                    await db.execute(text("delete from sensor_snapshots where sensor_key = 'basis:netzbezug' "
+                                          "and zeitpunkt > :t"), {"t": netz_staende_bis})
+                    await db.commit()
                 svc = mx._ha_aus()
             else:
                 svc = mx.seed_ha(form, abweichung=abw)
@@ -62,12 +67,20 @@ async def _juli(*, netz_ohne_juli: bool, standalone: bool = False) -> dict:
 
 @pytest.mark.asyncio
 async def test_netz_teilwert_wird_gekennzeichnet():
+    """Nachtrag N2 (Regel H62 = A, Nachtrag 2t-N): die 0,4 kWh des Falls vom 04.10.2026 waren die Stunde 30.06. 23–24 — Slot
+    0 der Tageszeile 01.07., die der Kanal-Tag 30.06. zählt. Über die Naht zählt jede Stunde genau einmal: HA führt für den
+    Netz-Sensor im Juli keine Zeile ⇒ «—» (keine Zahl, kein Teilwert). Der Teilwert selbst (Tagesebene misst den Netzbezug
+    nur an einem Teil der Tage) entsteht im Standalone-Weg, wenn die Stände des Netz-Zählers nach dem 01.07. enden — er wird
+    beschriftet, nicht unterdrückt."""
     m = await _juli(netz_ohne_juli=True)
+    assert (m["netz"], m["autarkie"], m["quelle"]) == (None, None, None), m
+    assert not [h for h in m["hinweise"] if "Netzbezug" in h], m
+    m = await _juli(netz_ohne_juli=False, standalone=True, netz_staende_bis=datetime(mx.JAHR, mx.JULI, 2))
     assert m["quelle"] == "tagesebene", m
     netz_hinweise = [h for h in m["hinweise"] if "Netzbezug" in h]
     assert netz_hinweise, m
     assert "am 01.07." in netz_hinweise[0] and "vom 01.07. bis 03.07." in netz_hinweise[0], netz_hinweise
-    assert (m["netz"], m["autarkie"]) == (0.4, 99.1), "beschriften, nicht unterdrücken"
+    assert (m["netz"], m["autarkie"]) == (7.2, 86.2), "beschriften, nicht unterdrücken"
 
 
 @pytest.mark.asyncio

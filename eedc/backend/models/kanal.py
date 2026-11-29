@@ -29,7 +29,7 @@ löscht keine ``sensor_snapshots``-Zeile).
 
 from typing import Optional
 
-from sqlalchemy import JSON, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.core.database import Base
@@ -48,8 +48,16 @@ FAMILIE_SPIEGEL = "spiegel"
 FAMILIE_BESTAND = "bestand"
 FAMILIE_MITSCHRIFT = "mitschrift"
 FAMILIE_ABGELEITET = "abgeleitet"
+#: «Ein Sensor je Feld» (L4, Kanal-Marke): eine Quelle vor dem Übergang T1 — behaltene, eingefrorene Werte. Keine
+#: Spiegel-Quelle (Konsistenzlauf, Neu-Laden und Abgleich sehen sie nicht), keine MQTT-Mitschrift (keine Beginn-Regel);
+#: die Sicht liest ihre Zeilen wie jede Quelle (``sum + offset``). Gesetzt nur von ``zuordnung_wechsel/einzug.py``.
+FAMILIE_EINGEFROREN = "eingefroren"
+#: «Ein Sensor je Feld», Abschnitt 2g (K2): Stundenbeiträge eines eingefrorenen Felds, die der Einzug vor dem Ersetzen aus der
+#: Stundenzeile als Rest bildet (``zuordnung_wechsel/einzug_rest.py``). Nur eine Zeilen-Familie (keine ``kanal_quelle``): keine
+#: Spiegel-Quelle, kein Abschnitt; die Sicht liest die Zeilen wie jede andere (``sum + offset`` der dort geltenden Quelle).
+FAMILIE_STUNDENREST = "stundenrest"
 KANAL_FAMILIEN: frozenset[str] = frozenset({
-    FAMILIE_SPIEGEL, FAMILIE_BESTAND, FAMILIE_MITSCHRIFT, FAMILIE_ABGELEITET,
+    FAMILIE_SPIEGEL, FAMILIE_BESTAND, FAMILIE_MITSCHRIFT, FAMILIE_ABGELEITET, FAMILIE_EINGEFROREN, FAMILIE_STUNDENREST,
 })
 
 
@@ -94,6 +102,13 @@ class KanalQuelle(Base):
     #: Herkunft stehen — ``gueltig_ab``, ``statistic_id`` und ``offset`` unverändert. ``None`` = nie verworfen. Migration:
     #: ``core/database.py::_migrate_kanal_quelle_verworfen_ts``.
     verworfen_ts: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    #: Merkmal «Fortsetzung einer Teilung» (Ein Sensor je Feld, Teil 2t Q3 / Nachtrag 2t-N): die Werkbank-Operation «Werte eines
+    #: Felds vor einem Zeitpunkt verwerfen» hat die bei ``t`` geltende Quelle geteilt und den ``offset`` dieser Fortsetzung
+    #: (``gueltig_ab`` = ``t``) um den Kanalwert der letzten Zeile vor ``t`` verschoben (``kanal/verwerfen.teile_quelle``) — der
+    #: Stand bei ``t`` ist damit als Kanalwert 0 gespeichert; die Δ-Leser zählen die erste Zeile ab ``t`` gegen ihn
+    #: (``kanal/lesen._teilung_sql``). Gehört zur Zeile: gelöscht und kopiert mit ihr. Migration:
+    #: ``core/database.py::_migrate_kanal_quelle_teilung``.
+    teilung: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
 
 
 class KanalStatistik(Base):

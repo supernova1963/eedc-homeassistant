@@ -78,8 +78,7 @@ async def test_doppelt_getragene_tage_warnen_mit_bereichs_knopf():
     warn = [e for e in result if e.kategorie == _KAT and e.schwere == "warning"]
     assert warn, f"WARNING erwartet, bekam: {[(e.kategorie, e.schwere) for e in result]}"
     assert befund_op(warn[0]) == "reaggregate_range"
-    assert befund_params(warn[0])["von"] == d1.isoformat()
-    assert befund_params(warn[0])["bis"] == d2.isoformat()
+    assert befund_params(warn[0]) == {"tage": [d1.isoformat(), d2.isoformat()]}   # 4b (C2): Tagesliste statt von/bis
     assert "2 Tag" in warn[0].meldung
 
 
@@ -109,8 +108,9 @@ async def test_ohne_paar_keine_kategorie():
 
 @pytest.mark.asyncio
 async def test_span_ueber_max_begrenzt_bereich_und_nennt_rest():
-    """Befunde über > REAGGREGATE_RANGE_MAX_DAYS: Knopf aufs jüngste Fenster,
-    ältere Tage werden als Rest genannt."""
+    """Befunde über > REAGGREGATE_RANGE_MAX_DAYS Kalendertage: seit «Ein Sensor je Feld» 4b (C2) bekommt der Knopf die
+    Tagesliste der Befund-Tage (höchstens 31 Tage, nicht 31 Kalendertage) — beide Tage, kein Tag dazwischen; bis 4b das jüngste
+    31-Tage-Fenster mit dem älteren Tag als Rest."""
     from backend.services.repair_orchestrator import REAGGREGATE_RANGE_MAX_DAYS
 
     alt = date.today() - timedelta(days=REAGGREGATE_RANGE_MAX_DAYS + 20)
@@ -121,6 +121,5 @@ async def test_span_ueber_max_begrenzt_bereich_und_nennt_rest():
     ]
     result = await _run(rows, _anlage())
     warn = [e for e in result if e.kategorie == _KAT][0]
-    erwartet_von = max(alt, neu - timedelta(days=REAGGREGATE_RANGE_MAX_DAYS - 1))
-    assert befund_params(warn)["von"] == erwartet_von.isoformat()
-    assert "außerhalb des" in warn.details
+    assert befund_params(warn) == {"tage": [alt.isoformat(), neu.isoformat()]}
+    assert "diese 2 Tage neu auf" in warn.details

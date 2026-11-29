@@ -468,7 +468,10 @@ async def lade_tagesverlauf_aus_lts(
         logger.info(f"Anlage {anlage.id}: Keine Live-Sensoren konfiguriert, LTS-Tagesverlauf übersprungen")
         return LtsTagesverlauf(grund="keine_live_zuordnung")
 
-    serien_je_tag, serie_entities, serien = _serien_je_tag(inv_live_map, investitionen, von, bis, nur_tage)
+    from backend.services.live_sensor_config import leistung_beginn_der_wallboxen, mit_leistungsbeginn
+
+    with mit_leistungsbeginn(await leistung_beginn_der_wallboxen(db, anlage.id)):     # N10 (Regel 6)
+        serien_je_tag, serie_entities, serien = _serien_je_tag(inv_live_map, investitionen, von, bis, nur_tage)
     netz_kombi_eid, netz_bezug_eid, netz_einspeisung_eid = _basis_serien(serien, serie_entities, basis_live)
     all_entity_ids = _alle_entity_ids(serie_entities, netz_kombi_eid, netz_bezug_eid, netz_einspeisung_eid)
 

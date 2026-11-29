@@ -190,18 +190,6 @@ async def loesche_zeilen(db: AsyncSession, kanal_id: int, t: int) -> int:
     return int(res.rowcount or 0)
 
 
-async def loesche_zeilen_zwischen(db: AsyncSession, kanal_id: int, unten: Optional[int], oben: int) -> int:
-    """Die Kanalzeilen in ``[unten, oben)`` löschen (``unten`` ``None`` = von Beginn an) — Ansetzen eines Wechsels «bleiben»
-    (``zuordnung_wechsel/ansatz.py``; bis Weg B, Sitzung B3a, auch die Korrektur). Returns: Zahl der gelöschten Zeilen."""
-    bed = [KanalStatistik.kanal_id == kanal_id, KanalStatistik.start_ts < oben]
-    if unten is not None:
-        bed.append(KanalStatistik.start_ts >= unten)
-    res = await db.execute(delete(KanalStatistik).where(and_(*bed)))
-    if res.rowcount:
-        await _merken_verwerfen(db, kanal_id)
-    return int(res.rowcount or 0)
-
-
 async def _merken_verwerfen(db: AsyncSession, kanal_id: int) -> None:
     """HA-Bauform S5 E-S5-1c (S5-R7c i): die gemerkten Kanal-Tage der Anlage verwerfen — ganz, weil die Marke
     «verworfen am» (``bewusst_leer``) jeden Tag der Anlage treffen kann."""
@@ -219,13 +207,43 @@ async def markiere_quellen(db: AsyncSession, kanal_id: int, t: int, jetzt_ts: in
     return int(res.rowcount or 0)
 
 
-async def teile_quelle(db: AsyncSession, kanal_id: int, t: int, jetzt_ts: int) -> tuple[int, int]:
+async def anker_vor(db: AsyncSession, kanal_id: int, t: int) -> Optional[float]:
+    """Abschnitt 2p (P2): der Kanalwert (``sum + offset`` der geltenden Quelle) der letzten Zeile vor ``t`` eines
+    Mengen-Kanals — der Anker, gegen den die erste Zeile ab ``t`` ihren Zuwachs zählt. ``None``: kein Mengen-Kanal oder keine
+    Zeile davor. Vor ``loesche_zeilen`` lesen."""
+    art = (await db.execute(select(Kanal.art).where(Kanal.id == kanal_id))).scalar_one_or_none()
+    if art != ART_SUM:
+        return None
+    z = (await db.execute(select(KanalStatistik.start_ts, KanalStatistik.sum).where(and_(
+        KanalStatistik.kanal_id == kanal_id, KanalStatistik.start_ts < t, KanalStatistik.sum.is_not(None)))
+        .order_by(KanalStatistik.start_ts.desc()).limit(1))).first()
+    if z is None:
+        return None
+    off = (await db.execute(select(KanalQuelle.offset).where(and_(
+        KanalQuelle.kanal_id == kanal_id, KanalQuelle.gueltig_ab <= z[0])).order_by(KanalQuelle.gueltig_ab.desc())
+        .limit(1))).scalar_one_or_none()
+    return float(z[1]) + float(off or 0.0)
+
+
+async def teile_quelle(db: AsyncSession, kanal_id: int, t: int, jetzt_ts: int, *,
+                       anker: Optional[float] = None) -> tuple[int, int]:
     """Werkbank «Werte eines Felds vor einem Zeitpunkt verwerfen» (Fund-Päckchen H, H1 (a)): die Quelle **bei ``t`` teilen**.
     Die Quelle, die bei ``t`` gilt (größtes ``gueltig_ab < t``), bekommt eine zweite Zeile derselben Entity ab ``t`` (Familie,
     Kennung und ``offset`` wie sie — die Werte ab ``t`` lesen unverändert); danach tragen alle Quellen vor ``t`` die Marke
     «verworfen am» (``markiere_quellen``). Getrennt wird nur eine unmarkierte Quelle — eine schon verworfene bleibt es auch ab
-    ``t``; beginnt eine Quelle genau bei ``t``, gibt es nichts zu teilen. Kein Schema, keine Zeile von ``kanal_statistik``
-    (die löscht ``loesche_zeilen``). Returns: ``(markierte Quellen, 1 wenn geteilt sonst 0)``."""
+    ``t``; beginnt eine Quelle genau bei ``t``, gibt es nichts zu teilen. Keine Zeile von ``kanal_statistik`` (die löscht
+    ``loesche_zeilen``). Returns: ``(markierte Quellen, 1 wenn geteilt sonst 0)``.
+
+    **Abschnitt 2p (P2): die erste verbliebene Zeile zählt ihren Zuwachs, nicht ihre Summe.** ``anker`` (``anker_vor``, vor dem
+    Löschen gelesen): der Kanalwert der letzten Zeile vor ``t``. Jede Quelle ab ``t`` (die geteilte und alle späteren) bekommt
+    ``offset − anker`` — der Kanalwert der ersten Zeile ab ``t`` ist dann ihr Zuwachs gegen den gelöschten Anker, jede Differenz
+    ab ``t`` und über jede spätere Quellgrenze bleibt, wie sie war (dieselbe Verschiebung wie ``ansatz``/``naht``). Ein Leser, der
+    die erste Zeile ohne Vorgänger ab 0 zählt (der HA-Leser über Kanalzeilen, ``bilanz_adapter.KanalAlsHaQuelle``), zählt so den
+    Zuwachs der Stunde (Testwelt: 31.10. 31,68 wie Home Assistant statt 163,68). Keine Grenze je Feld.
+
+    **Teil 2t (Q3), Nachtrag 2t-N:** eine Fortsetzung mit Anker trägt das Merkmal ``teilung`` (``KanalQuelle.teilung``, an der
+    Zeile selbst — gelöscht und kopiert mit ihr); die Δ-Leser zählen ihre erste Zeile gegen den Kanalwert 0
+    (``lesen._teilung_sql``)."""
     davor = (await db.execute(select(KanalQuelle).where(and_(
         KanalQuelle.kanal_id == kanal_id, KanalQuelle.gueltig_ab < t)).order_by(KanalQuelle.gueltig_ab.desc())
         .limit(1))).scalar_one_or_none()
@@ -234,9 +252,12 @@ async def teile_quelle(db: AsyncSession, kanal_id: int, t: int, jetzt_ts: int) -
     geteilt = 0
     if davor is not None and davor.verworfen_ts is None and not ab_t:
         db.add(KanalQuelle(kanal_id=kanal_id, gueltig_ab=t, familie=davor.familie, statistic_id=davor.statistic_id,
-                           offset=davor.offset))
+                           offset=davor.offset, teilung=bool(anker)))
         await db.flush()
         geteilt = 1
+    if anker:
+        await db.execute(update(KanalQuelle).where(and_(KanalQuelle.kanal_id == kanal_id, KanalQuelle.gueltig_ab >= t))
+                         .values(offset=KanalQuelle.offset - anker))
     return await markiere_quellen(db, kanal_id, t, jetzt_ts), geteilt
 
 
@@ -252,6 +273,18 @@ def untergrenze_nach_verworfen(quellen: list[KanalQuelle]) -> Optional[int]:
         return None
     danach = [q.gueltig_ab for q in qs[marken[-1] + 1:] if q.verworfen_ts is None]
     return danach[0] if danach else 2 ** 62
+
+
+async def werkbank_grenzen(db: AsyncSession, anlage_id: int) -> dict[str, int]:
+    """Teil 2t (Q4 der Nachmessung 5): je Kanal-Schlüssel der Anlage mit einer verworfenen realen Quelle (Werkbank) die Grenze
+    ``untergrenze_nach_verworfen`` — vor ihr führt das Feld keine Werte mehr (ein Stand-Feld zählt seinen Tag erst ab ihr,
+    ``snapshot.aggregator.get_daily_counter_deltas_by_inv``; ein Platzhalter von «löschen» setzt keine). EINE Anweisung."""
+    mit = select(KanalQuelle.kanal_id).where(and_(KanalQuelle.verworfen_ts.is_not(None), KanalQuelle.statistic_id.is_not(None)))
+    je: dict[str, list[KanalQuelle]] = {}
+    for key, q in (await db.execute(select(Kanal.key, KanalQuelle).join(Kanal, Kanal.id == KanalQuelle.kanal_id).where(and_(
+            Kanal.anlage_id == anlage_id, KanalQuelle.kanal_id.in_(mit))))).all():
+        je.setdefault(key, []).append(q)
+    return {k: g for k, qs in je.items() if (g := untergrenze_nach_verworfen(qs)) is not None}
 
 
 def platzhalter_bedingung():

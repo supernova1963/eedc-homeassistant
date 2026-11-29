@@ -494,8 +494,11 @@ async def _komponenten_rueckmeldung(
         select(Investition).where(Investition.anlage_id == anlage.id)
     )
     invs_by_id = {str(inv.id): inv for inv in inv_res.scalars().all()}
+    from backend.services.kanal.bilanz_adapter import leere_felder_tagesweg
+    from backend.services.snapshot.feld_bis_grenze import grenzen     # K1: dieselbe Auswahl wie der Tagesweg
     erwartet = erwartete_komponenten_keys(
-        anlage.sensor_mapping or {}, invs_by_id, datum,
+        anlage.sensor_mapping or {}, invs_by_id, datum, grenzen=await grenzen(db, anlage.id),
+        leer=await leere_felder_tagesweg(db, anlage, datum),          # N10: am Tag leere Felder, wie der Lauf (Tagesweg)
     )
 
     # HA-Bauform S5 (E-S5-3, Bauplan §7): an einem Kanal-Tag schreibt der Lauf die Schlüssel der Gruppen mit Wahl
@@ -559,20 +562,24 @@ async def _execute_reaggregate_day(
                 f"{type(e).__name__}: {e}"
             )
 
-    zusammenfassung, quelle = await _reparatur_aggregat(anlage, datum, db)
+    from backend.services.repair_bereich import STATUS_GEHALTEN, TagNichtGebildet, aggregat_oder_gehalten
+
+    zusammenfassung, quelle, satz = await aggregat_oder_gehalten(anlage, datum, db)
+    if satz is not None:        # «Ein Sensor je Feld» 2k (N4): der Tag bleibt — Status und Satz statt HTTP 500
+        return {"datum": datum.isoformat(), "status": STATUS_GEHALTEN, "quelle_text": satz}
     if zusammenfassung is None:
         art, lts_grund = teile_reparatur_quelle(quelle)
         if art == QUELLE_UNVERAENDERT:
             # N-596: kein „ok" mit 0 Stunden — der Tag ist bewusst stehen geblieben,
             # und die Meldung sagt warum.
-            raise RuntimeError(f"Tag {datum} nicht neu geschrieben — {unveraendert_text(lts_grund)}")
+            raise TagNichtGebildet(f"Tag {datum} nicht neu geschrieben — {unveraendert_text(lts_grund)}")
         # Den Grund nennen, nicht raten: „keine Daten gefunden" schickte den
         # Anwender auf eine Fehlersuche bei sich selbst.
         erklaerung = grund_text(quelle) or (
             "Weder die Home-Assistant-Historie noch die Langzeitstatistik haben "
             "für diesen Tag Werte."
         )
-        raise RuntimeError(f"Aggregation für {datum} nicht möglich — {erklaerung}")
+        raise TagNichtGebildet(f"Aggregation für {datum} nicht möglich — {erklaerung}")     # 2m: Absage, kein 500
 
     from backend.services.energie_profil.zaehler_erhalt import SATZ_ZAEHLER_ERHALT
 
@@ -594,31 +601,50 @@ _GRUPPEN_TEXT = {"bilanz": "PV, Netz und Speicher", "wp": "die Wärmepumpe", "em
                  "sonstiges": "Sonstiges"}
 
 
-async def _kanal_hinweis(db: AsyncSession, anlage_id: Optional[int], von: date, bis: date) -> list[str]:
+async def _kanal_hinweis(db: AsyncSession, anlage_id: Optional[int], von: date, bis: date,
+                         tage: Optional[list[date]] = None) -> list[str]:
     """Werkbank-Vorschau «Tag neu aggregieren» / «Bereich» / «Heute» (HA-Bauform S5, Bauplan §7; E-S5-2 S5a-Fassung,
-    E-S5-3 S5b-Fassung): EINE Zeile, wenn der Tag (bzw. Tage des Bereichs) ein Kanal-Tag ist (Bilanz-Gruppe mit Wahl
-    ``kanal``) — sie nennt die Gruppen mit Wahl ``kanal`` und sagt, dass der Lauf die Stundenzeile ohne deren Mengen
-    schreibt (``aggregate_day``, ``mengen_weiche`` — dieselbe Regel) und an *Cockpit → Tag/Monat/Jahr* nichts ändert (die
-    Sichten lesen dort die Kanäle). EIN Bereichs-Leser (``kanal_stunden.kanal_gruppen_der_tage``). Ohne Kanal-Tag: keine
-    Zeile."""
-    from backend.services.energie_profil.kanal_stunden import GRUPPE_BILANZ, kanal_gruppen_der_tage
+    E-S5-3 S5b-Fassung): EINE Zeile, wenn der Tag (bzw. Tage des Bereichs oder der Tagesliste ``tage``) ein Kanal-Tag ist
+    (Bilanz-Gruppe mit Wahl ``kanal``) — sie nennt die Gruppen mit Wahl ``kanal`` und sagt, dass der Lauf die Stundenzeile
+    ohne deren Mengen schreibt und an *Cockpit → Tag/Monat/Jahr* nichts ändert (die Sichten lesen dort die Kanäle). Die
+    Wahl fragt die Weiche des Schreibers selbst (``mengen_weiche_bereich.weichen_der_tage``, «Ein Sensor je Feld» C1/C2 —
+    keine zweite Gruppenwahl). Ohne Kanal-Tag: keine Zeile."""
+    from backend.services.energie_profil.mengen_weiche_bereich import weichen_der_tage
 
     if anlage_id is None:
         return []
-    tage = {d: gs for d, gs in (await kanal_gruppen_der_tage(db, anlage_id, von, bis)).items() if GRUPPE_BILANZ in gs}
-    if not tage:
+    liste = tage if tage is not None else [von + timedelta(days=i) for i in range((bis - von).days + 1)]
+    weichen = await weichen_der_tage(db, anlage_id, min(liste), max(liste))
+    gruppen_je_tag = {d: weichen.weiche(d).gruppen for d in liste if weichen.bilanz_aus_kanal(d)}
+    if not gruppen_je_tag:
         return []
-    gruppen = [_GRUPPEN_TEXT[g] for g in _GRUPPEN_TEXT if any(g in gs for gs in tage.values())]
+    gruppen = [_GRUPPEN_TEXT[g] for g in _GRUPPEN_TEXT if any(g in gs for gs in gruppen_je_tag.values())]
     aufzaehlung = gruppen[0] if len(gruppen) == 1 else f"{', '.join(gruppen[:-1])} und {gruppen[-1]}"
-    if von == bis:
+    if len(liste) == 1:
         wo, wer = "dieses Tages", "der Tag liest sie"
     else:
-        wo, wer = f"an {len(tage)} von {(bis - von).days + 1} Tagen des Bereichs", "diese Tage lesen sie"
+        wo, wer = f"an {len(gruppen_je_tag)} von {len(liste)} Tagen", "diese Tage lesen sie"
     return [
         f"Für {aufzaehlung} schreibt der Lauf die Stundenzeile {wo} ohne Mengen (Ladestand, Wetter, Preise, "
-        f"Leistungsaufteilung und Zählwerke schreibt er neu) — {wer} aus dem HA-Spiegel bzw. den eigenen "
-        "Zählerständen; an Cockpit → Tag/Monat/Jahr ändert er nichts."
+        f"Leistungsaufteilung und Zählwerke schreibt er neu) — {wer} aus den gespeicherten Stundenwerten; an "
+        "Cockpit → Tag/Monat/Jahr ändert er nichts."
     ]
+
+
+#: Die Warnungen der Vorschau «Mehrere Tage neu aggregieren» — auch für die Tagesliste eines Befunds (``repair_bereich``).
+BEREICH_WARNUNGEN = (
+    "Mehrere Tage werden seriell neu aggregiert. Pro Tag erfolgt ein "
+    "DB-Commit — bei Abbruch sind die bereits verarbeiteten Tage drin.",
+    "Per-Feld-Provenance älterer Verfahrensläufe wird überschrieben "
+    "(neue Quelle: 'energieprofil:manuell').",
+    "MQTT-Only-Felder ohne HA-LTS-Pendant gehen verloren, falls vorhanden.",
+    "Strompreis-Sensor-Daten (Tibber etc.) ohne HA-LTS-Erfassung gehen "
+    "verloren, falls vorhanden.",
+    "Prognose-Felder (PV/SFML/Solcast) und Day-Ahead-Stundenprofile "
+    "(Korrekturprofil-Datenbasis) bleiben erhalten — der "
+    "preserved_prognose-Mechanismus greift pro Tag.",
+    "Ohne Support-Anspruch auf Rekonstruktion überschriebener Felder.",
+)
 
 
 async def _plan_reaggregate_range(
@@ -632,6 +658,9 @@ async def _plan_reaggregate_range(
     die Liste der Warnungen, damit der UI-Pflicht-Checkbox-Schritt das
     sauber kommunizieren kann.
     """
+    if req.params.get("tage") is not None:   # «Ein Sensor je Feld» C2: die Tagesliste eines Befunds (Schwesterdatei)
+        from backend.services.repair_bereich import plan_tagesliste
+        return await plan_tagesliste(req, db)
     von_str = req.params.get("von")
     bis_str = req.params.get("bis")
     if not von_str or not bis_str:
@@ -667,121 +696,12 @@ async def _plan_reaggregate_range(
         "tage_mit_bestehender_zusammenfassung": int(vorhandene),
     }
 
-    warnings = [
-        "Mehrere Tage werden seriell neu aggregiert. Pro Tag erfolgt ein "
-        "DB-Commit — bei Abbruch sind die bereits verarbeiteten Tage drin.",
-        "Per-Feld-Provenance älterer Verfahrensläufe wird überschrieben "
-        "(neue Quelle: 'energieprofil:manuell').",
-        "MQTT-Only-Felder ohne HA-LTS-Pendant gehen verloren, falls vorhanden.",
-        "Strompreis-Sensor-Daten (Tibber etc.) ohne HA-LTS-Erfassung gehen "
-        "verloren, falls vorhanden.",
-        "Prognose-Felder (PV/SFML/Solcast) und Day-Ahead-Stundenprofile "
-        "(Korrekturprofil-Datenbasis) bleiben erhalten — der "
-        "preserved_prognose-Mechanismus greift pro Tag.",
-        "Ohne Support-Anspruch auf Rekonstruktion überschriebener Felder.",
-    ]
+    warnings = list(BEREICH_WARNUNGEN)
     warnings.extend(await _kanal_hinweis(db, anlage.id, von, bis))
     return estimated, warnings, {
         "von": von_str,
         "bis": bis_str,
         "anzahl_tage": anzahl_tage,
-    }
-
-
-async def _execute_reaggregate_range(
-    req: RepairOperationRequest, db: AsyncSession
-) -> dict[str, Any]:
-    """Seriell pro Tag: optional Resnap, dann `_reparatur_aggregat`, db.commit.
-
-    Per-Tag-Commit bewusst gewählt (statt atomar): bei 31 Tagen und HTTP-
-    Timeout-/Worker-Restart-Risiko ist "bereits aggregierte Tage drin"
-    deutlich nutzerfreundlicher als ein finales Rollback.
-
-    Der LTS-Rückfall (s. `_reparatur_aggregat`) holt hier pro Tag einen eigenen
-    LTS-Read — anders als der Vollbackfill, der einen Bulk-Read über die ganze
-    Range macht. Bewusst: der Rückfall greift nur, wenn der reguläre Weg leer
-    bleibt, und die Bereichs-Reparatur ist auf 31 Tage gedeckelt.
-    """
-    from backend.services.sensor_snapshot_service import resnap_anlage_range
-
-    von = date.fromisoformat(req.params["von"])
-    bis = date.fromisoformat(req.params["bis"])
-    mit_resnap = bool(req.params.get("mit_resnap", True))
-    anlage = await _load_anlage(db, req.anlage_id)
-
-    erfolgreich = 0
-    keine_daten = 0
-    fehlgeschlagen = 0
-    fehler_details: list[dict[str, str]] = []
-
-    current = von
-    while current <= bis:
-        try:
-            if mit_resnap:
-                try:
-                    tag_start = datetime.combine(current, datetime.min.time())
-                    von_dt = tag_start - timedelta(hours=1)
-                    bis_dt = tag_start + timedelta(days=1, hours=1)
-                    await resnap_anlage_range(
-                        db, anlage, von=von_dt, bis=bis_dt, include_5min=True,
-                    )
-                except Exception as e:
-                    logger.warning(
-                        f"Range-Reaggregate Anlage {anlage.id} {current}: "
-                        f"Resnap fehlgeschlagen (Aggregat läuft trotzdem): "
-                        f"{type(e).__name__}: {e}"
-                    )
-
-            zusammenfassung, quelle = await _reparatur_aggregat(anlage, current, db)
-            if zusammenfassung is None:
-                keine_daten += 1
-                fehler_details.append({
-                    "datum": current.isoformat(),
-                    # Trägt jetzt den echten Grund (`keine_live_zuordnung` /
-                    # `ha_nicht_verfuegbar` / `keine_daten`) statt pauschal
-                    # „keine_daten" — der Bereichs-Lauf lief über Alttage sonst
-                    # komplett ins Leere, ohne zu sagen warum. N-596: ein stehen
-                    # gelassener Tag meldet sich als „unveraendert:<LTS-Grund>".
-                    "grund": quelle,
-                })
-            else:
-                erfolgreich += 1
-            await db.commit()
-        except Exception as e:
-            await db.rollback()
-            fehlgeschlagen += 1
-            fehler_details.append({
-                "datum": current.isoformat(),
-                "grund": f"{type(e).__name__}: {e}",
-            })
-            logger.error(
-                f"Range-Reaggregate Anlage {anlage.id} {current} fehlgeschlagen: "
-                f"{type(e).__name__}: {e}",
-                exc_info=True,
-            )
-
-        verarbeitet = erfolgreich + keine_daten + fehlgeschlagen
-        gesamt = (bis - von).days + 1
-        if verarbeitet % 5 == 0 or verarbeitet == gesamt:
-            logger.info(
-                f"Range-Reaggregate Anlage {anlage.id}: "
-                f"{verarbeitet}/{gesamt} Tage verarbeitet "
-                f"(erfolgreich={erfolgreich}, keine_daten={keine_daten}, "
-                f"fehlgeschlagen={fehlgeschlagen})"
-            )
-
-        current += timedelta(days=1)
-
-    return {
-        "von": von.isoformat(),
-        "bis": bis.isoformat(),
-        "verarbeitet": erfolgreich + keine_daten + fehlgeschlagen,
-        "erfolgreich": erfolgreich,
-        "keine_daten": keine_daten,
-        "fehlgeschlagen": fehlgeschlagen,
-        # Cap die Detail-Liste, damit der Response-Body bei vielen Fehlern
-        # nicht explodiert. Vollständiges Log steht im Backend-Logger.
-        "fehler_details": fehler_details[:20],
     }
 
 
@@ -1647,7 +1567,8 @@ async def execute(plan_id: UUID, db: AsyncSession) -> RepairResult:
     if req.operation == RepairOperationType.REAGGREGATE_DAY:
         summary = await _execute_reaggregate_day(req, db)
     elif req.operation == RepairOperationType.REAGGREGATE_RANGE:
-        summary = await _execute_reaggregate_range(req, db)
+        from backend.services.repair_bereich import execute_reaggregate_range   # Schwesterdatei (Dateilänge)
+        summary = await execute_reaggregate_range(req, db)
     elif req.operation == RepairOperationType.REAGGREGATE_TODAY:
         summary = await _execute_reaggregate_today(req, db)
     elif req.operation == RepairOperationType.VOLLBACKFILL:

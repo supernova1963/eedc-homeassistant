@@ -81,7 +81,9 @@ async def test_c2_nach_dem_knopf_zeigen_tag_und_monat_der_e_mobilitaet_home_assi
     assert s["tage"] == ha == {TAGE[0]: 31.68, TAGE[1]: 31.68}          # am HEAD: 28.10. «—»
     ha_okt = w.ha_summe(P.WB, datetime(2026, 10, 1), datetime(2026, 11, 1))
     assert s["aus_ha_laden"] == ha_okt
-    assert s["monatssicht"] == P.r3(ha_okt - 1.32) == 72.6              # am HEAD: 36,96 (Weltrand 26.10.: − 1,32)
+    # Nachtrag N10 (A1, Entscheid Master H-N10-4): die Naht am Weltrand 26.10. (S4-R-3c, bis N10 HA − 1,32 = 72,6) ist aufgehoben —
+    # der Monat ist die Summe der HA-Attrappe (56 Stunden × 1,32).
+    assert s["monatssicht"] == ha_okt == 73.92
 
 
 async def test_c2_korrektur_an_pv_laesst_die_wallbox_stehen(db, monkeypatch, stehende_uhr):  # noqa: F811
@@ -90,8 +92,10 @@ async def test_c2_korrektur_an_pv_laesst_die_wallbox_stehen(db, monkeypatch, ste
     w, vorher = await _welt_mit_sprung(db, monkeypatch, P.ALT)
     await _knopf(w)
     nachher = await P.sichten(w, "wb", TAGE, (2026, 10))
+    ha_okt = w.ha_summe(P.WB, datetime(2026, 10, 1), datetime(2026, 11, 1))
+    # Nachtrag N10 (A1): Monat = Summe der HA-Attrappe (bis N10 HA − 1,32 = 72,6, Weltrand S4-R-3c).
     assert (nachher["tage"], nachher["monatssicht"]) == (vorher["tage"], vorher["monatssicht"]) \
-        == ({TAGE[0]: 31.68, TAGE[1]: 31.68}, 72.6)
+        == ({TAGE[0]: 31.68, TAGE[1]: 31.68}, ha_okt) and ha_okt == 73.92
     pv = await P.sichten(w, "pv", TAGE, (2026, 10))
     assert pv["tage"] == {d: w.ha_summe(P.ALT, *_tag(d)) for d in TAGE}
 

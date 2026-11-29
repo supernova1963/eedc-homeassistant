@@ -903,6 +903,10 @@ export default function MonatsdatenForm({
             (parsed as Record<string, number>)[f.feld] = wert
             const marke = abgeleiteteMarke(wert, invStatus[inv.id]?.[f.feld]?.vorschlaege)
             if (marke) abgeleiteteFelder[f.feld] = marke
+          } else if (belegtBeimLaden[String(inv.id)]?.has(f.feld)) {
+            // Nachtrag N9 (P7): ein beim Öffnen gespeichertes Feld, das leer gespeichert wird, geht als `null` mit —
+            // das Backend löscht den Wert (bis N9 blieb er stehen, das Formular schickte das leere Feld nicht).
+            (parsed as Record<string, null>)[f.feld] = null
           }
         })
         // WP Auto-Sum: stromverbrauch aus getrennten Werten berechnen.

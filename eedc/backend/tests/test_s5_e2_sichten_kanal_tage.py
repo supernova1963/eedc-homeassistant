@@ -245,12 +245,12 @@ async def test_werkbank_vorschau_nennt_die_kanal_gruppen(uhr):
     # HA-Bauform S5b (E-S5-3, Bauplan §7): der Lauf schreibt die Stundenzeile ohne die Mengen der Kanal-Gruppen.
     assert tag.startswith("Für PV, Netz und Speicher und die Wärmepumpe schreibt der Lauf die Stundenzeile dieses "
                           "Tages ohne Mengen")
-    assert "der Tag liest sie aus dem HA-Spiegel bzw. den eigenen Zählerständen" in tag
+    assert "der Tag liest sie aus den gespeicherten Stundenwerten" in tag
     assert tag.endswith("an Cockpit → Tag/Monat/Jahr ändert er nichts.")
     # 30.05.–03.06.: Kanal-Tage 31.05. (die Statistik beginnt um 18:00 — seit der Regel «Anfangsstand 0», 21.11.2026; bis
     # dahin «3 von 5») und 01.–03.06.
     assert bereich.startswith("Für PV, Netz und Speicher und die Wärmepumpe schreibt der Lauf die Stundenzeile an 4 von "
-                              "5 Tagen des Bereichs ohne Mengen")
+                              "5 Tagen ohne Mengen")
 
 
 async def test_werkbank_vorschau_bestandstag_keine_zeile(uhr):
@@ -268,5 +268,5 @@ async def test_werkbank_bereichs_vorschau_traegt_die_zeile(uhr):
         req = RepairOperationRequest(operation="reaggregate_range", anlage_id=ds.aid,
                                      params={"von": "2026-06-08", "bis": "2026-06-12"})
         _, warnungen, _ = await _plan_reaggregate_range(req, ds.db)
-    assert warnungen[-1].startswith("Für PV, Netz und Speicher schreibt der Lauf die Stundenzeile an 5 von 5 Tagen des "
-                                    "Bereichs ohne Mengen")
+    assert warnungen[-1].startswith("Für PV, Netz und Speicher schreibt der Lauf die Stundenzeile an 5 von 5 Tagen "
+                                    "ohne Mengen")

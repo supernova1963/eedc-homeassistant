@@ -43,6 +43,7 @@ from backend.services.monats_co2 import co2_bilanz_aus_fakt
 from backend.core.calculations import co2_wp_ersparnis_kg
 from backend.core.berechnungen.pv_verteilung import verluste_grund_zeitraum
 from backend.core.berechnungen.ergebnis import ErgebnisEingang, berechne_ergebnis, ust_anteil_euro
+from backend.core.berechnungen.verbrauch import autarkie_der_summen
 from backend.services.ust_satz import (
     grundgesamtheit as ust_grundgesamtheit,
     ust_eigenverbrauch_zeitraum,
@@ -553,6 +554,13 @@ class _Tabelle:
     einsp_gesamt: float
     netz_gesamt: float
     ev_gesamt: float
+    #: Teil 2u: Σ der Gesamtverbräuche der Monate (Layer) — mit Netzladung oder Kappung ist er nicht mehr Eigenverbrauch +
+    #: Netzbezug; ``gv_eigen`` sagt, ob ein Monat so rechnet (sonst bleibt die Jahressumme bitgleich EV + Netzbezug).
+    gv_gesamt: float = 0.0
+    gv_eigen: bool = False
+    #: Nachtrag N3 (R1): Σ der Autarkie-Zähler der Monate (``VerbrauchsKennzahlen.autarkie_zaehler_kwh``) — der Kopf
+    #: nimmt die Autarkie aus derselben Regel wie jeder Monat (``autarkie_der_summen``).
+    autark_gesamt: float = 0.0
 
 
 async def _monats_tabelle(
@@ -565,6 +573,9 @@ async def _monats_tabelle(
     einsp_gesamt = 0.0
     netz_gesamt = 0.0
     ev_gesamt = 0.0
+    gv_gesamt = 0.0
+    gv_eigen = False
+    autark_gesamt = 0.0
     # N-588: die Monate, die die Monatstabelle trägt — ihr CO₂-PV kommt je Monat aus dem Kanon (unten, Abschnitt 9).
     zeilen_fakten: list = []
 
@@ -630,7 +641,7 @@ async def _monats_tabelle(
         }
 
     async def _zeile_fuer(fakt) -> dict:
-        nonlocal pv_gesamt, erz_bilanz_gesamt, einsp_gesamt, netz_gesamt, ev_gesamt
+        nonlocal pv_gesamt, erz_bilanz_gesamt, einsp_gesamt, netz_gesamt, ev_gesamt, gv_gesamt, gv_eigen, autark_gesamt
         if fakt.meta.hat_zaehlerzeile and not fakt.meta.netz_erfasst:
             return _zeile_netz_offen(fakt)
         j, m = fakt.schluessel
@@ -644,8 +655,10 @@ async def _monats_tabelle(
         # `pv` selbst bleibt rein PV und trägt weiter die PV-Kennzahlen.
         erzeugung_bilanz = fakt.erzeugung.hinter_zaehler_kwh
         ev = fakt.kennzahlen.eigenverbrauch_kwh
-        gesamt = ev + netz
-        autarkie = autarkie_prozent(ev, gesamt)
+        # Teil 2u: Gesamtverbrauch und Autarkie aus dem Layer (Netzstrom aus dem Speicher ist kein Eigenverbrauch;
+        # wo die Kappung greift, die Formel des Hauses) — ohne beides bitgleich zu `ev + netz`.
+        gesamt = fakt.kennzahlen.gesamtverbrauch_kwh
+        autarkie = fakt.kennzahlen.autarkie_prozent
         # F-58: Nenner ist die Σ der im Monat aktiven Erzeuger. `mit_bkw=True`,
         # weil `pv` hier `fakt.erzeugung.pv_kwh` ist — Module PLUS
         # Balkonkraftwerk (die PV-Achse laut `monats_fakten`).
@@ -680,6 +693,9 @@ async def _monats_tabelle(
         einsp_gesamt += einsp
         netz_gesamt += netz
         ev_gesamt += ev
+        gv_gesamt += gesamt
+        autark_gesamt += ev if fakt.kennzahlen.autarkie_zaehler_kwh is None else fakt.kennzahlen.autarkie_zaehler_kwh
+        gv_eigen = gv_eigen or fakt.kennzahlen.gekappt or fakt.kennzahlen.speicher_netzladung_kwh is not None
         zeilen_fakten.append(fakt)
         return {
             "jahr": j,
@@ -713,7 +729,7 @@ async def _monats_tabelle(
     return _Tabelle(
         monats_zeilen=monats_zeilen, finanz_zeilen=finanz_zeilen, zeilen_fakten=zeilen_fakten,
         pv_gesamt=pv_gesamt, erz_bilanz_gesamt=erz_bilanz_gesamt, einsp_gesamt=einsp_gesamt,
-        netz_gesamt=netz_gesamt, ev_gesamt=ev_gesamt,
+        netz_gesamt=netz_gesamt, ev_gesamt=ev_gesamt, gv_gesamt=gv_gesamt, gv_eigen=gv_eigen, autark_gesamt=autark_gesamt,
     )
 
 
@@ -740,8 +756,12 @@ def _finanz_kpis(anlage, jahr: Optional[int], investitionen, fakten, s: _FaktenS
     """Abschnitt 9 (erster Teil) — Jahres-KPIs und Finanzen aus den Monatszeilen und den Fakten."""
     ev_gesamt, netz_gesamt, erz_bilanz_gesamt, pv_gesamt = t.ev_gesamt, t.netz_gesamt, t.erz_bilanz_gesamt, t.pv_gesamt
     # ── 9. Jahres-KPIs / Finanzen / CO₂ ─────────────────────────────────
-    gesamtverbrauch = ev_gesamt + netz_gesamt
-    autarkie_jahr = autarkie_prozent(ev_gesamt, gesamtverbrauch)
+    # Teil 2u: Σ der Monats-Gesamtverbräuche (Layer), wo ein Monat Netzladung oder Kappung trägt; sonst wie bisher.
+    gesamtverbrauch = t.gv_gesamt if t.gv_eigen else ev_gesamt + netz_gesamt
+    # Nachtrag N3 (R1): wo ein Monat Netzladung oder Kappung trägt, die Autarkie aus Σ der Autarkie-Zähler der Monate
+    # (dieselbe Regel wie der Monat, 0…100 %) — bis dahin Σ Eigenverbrauch ÷ Σ Gesamtverbrauch auch dort.
+    autarkie_jahr = (autarkie_der_summen(t.autark_gesamt, gesamtverbrauch) if t.gv_eigen
+                     else autarkie_prozent(ev_gesamt, gesamtverbrauch))
     # N93: Nenner der EV-Quote ist die Erzeugung hinter dem Zähler — dieselbe
     # Größe, aus der der Eigenverbrauch oben abgeleitet wurde. Mit `pv_gesamt`
     # als Nenner stünde bei einem BHKW ein zu großer Zähler über einem zu

@@ -4,7 +4,9 @@ Die Rechnung steht in ``emob_ladebloecke.py`` (rein). Hier:
 
 * **Welche Zähler** (D-5): eine private Wallbox mit Ladezähler in Betrieb **und** ein E-Auto mit
   Quelle an „Heim: gesamt" (``ladung_kwh``) — auch ein einzelnes Auto. Ohne Wallbox-Zähler greift
-  Stufe 3 nicht („Wo es nicht greift"). Dienstwagen gehören dazu: ihr Sprung begrenzt den Block
+  Stufe 3 nicht („Wo es nicht greift"). **Abschnitt 2l:** eine Wallbox in Betrieb, die mit «Bisherige Werte bleiben» auf
+  «Keine» steht, hält Stufe 3 (``WallboxDeckung.stufe3``): die Stunden der Kategorie tragen ab der Grenze die Ladung des
+  E-Autos, dessen Sprünge die Blöcke begrenzen — der Monat der Grenze und die Monate danach behalten die E-Auto-Ladung. Dienstwagen gehören dazu: ihr Sprung begrenzt den Block
   des Vorgängers (Regel 9 Punkt 2, „irgendeines Autos"), und ihre gemessene Ladung ist nach
   Regel 3 die dienstliche.
 * **Der Hook** (S3-3): ``aktualisiere_ladebloecke_des_tages`` läuft in ``aggregate_day`` direkt
@@ -57,18 +59,17 @@ def _eautos(invs_by_id: dict) -> list:
     return [i for i in invs_by_id.values() if getattr(i, "typ", None) == "e-auto"]
 
 
-def fahrzeug_zaehler_lts(anlage, invs_by_id: dict, datum: date) -> dict[str, int]:
-    """HA-Pfad: ``{entity_id: inv_id}`` der Heimlade-Zähler je Auto — leer ohne Wallbox-Zähler."""
-    from backend.services.snapshot.keys import extract_quellen_energy, resolve_energy_ha_eid
-    from backend.services.snapshot.komponenten_beitraege import (
-        _is_sensor_mapping,
-        wallbox_deckt_ladung_ab,
-    )
+def fahrzeug_zaehler_lts(anlage, invs_by_id: dict, datum: date, *, sensor_mapping: Optional[dict] = None) -> dict[str, int]:
+    """HA-Pfad: ``{entity_id: inv_id}`` der Heimlade-Zähler je Auto — leer ohne Wallbox-Zähler. ``sensor_mapping``: die
+    Zuordnung des Tags (K1 «Keine», Abschnitt 2i: ``feld_bis_grenze.mapping_am_tag`` — die Wallbox-Regel gilt je Tag);
+    ohne die heutige."""
+    from backend.services.snapshot.keys import quellen_aus_mapping, resolve_energy_ha_eid
+    from backend.services.snapshot.komponenten_beitraege import _is_sensor_mapping, wallbox_deckung
 
-    mapping = anlage.sensor_mapping or {}
-    if not wallbox_deckt_ladung_ab(invs_by_id.values(), mapping, datum=datum):
+    mapping = sensor_mapping if sensor_mapping is not None else (anlage.sensor_mapping or {})
+    if not wallbox_deckung(invs_by_id.values(), mapping, datum=datum).stufe3:     # Abschnitt 2l: auch auf «Keine»
         return {}
-    quellen_energy = extract_quellen_energy(anlage)
+    quellen_energy = quellen_aus_mapping(mapping)
     inv_map = mapping.get("investitionen") or {}
     out: dict[str, int] = {}
     for inv in _eautos(invs_by_id):
@@ -83,29 +84,37 @@ def fahrzeug_zaehler_lts(anlage, invs_by_id: dict, datum: date) -> dict[str, int
     return out
 
 
+async def fahrzeug_zaehler_lts_am_tag(db: AsyncSession, anlage, invs_by_id: dict, datum: date) -> dict[str, int]:
+    """``fahrzeug_zaehler_lts`` mit der Zuordnung des Tags (``feld_bis_grenze.mapping_des_tags``)."""
+    from backend.services.snapshot.feld_bis_grenze import mapping_des_tags
+
+    return fahrzeug_zaehler_lts(anlage, invs_by_id, datum, sensor_mapping=await mapping_des_tags(db, anlage, datum))
+
+
 async def fahrzeug_zaehler_snapshot(
     db: AsyncSession, anlage, invs_by_id: dict, datum: date,
 ) -> dict[str, tuple[int, Optional[str]]]:
     """Snapshot-Pfad: ``{sensor_key: (inv_id, entity_id)}`` — HA-Sensor **oder** MQTT."""
-    from backend.services.snapshot.keys import extract_quellen_energy, feld_hat_zaehler
-    from backend.services.snapshot.komponenten_beitraege import wallbox_deckt_ladung_ab
+    from backend.services.snapshot.feld_bis_grenze import mapping_des_tags
+    from backend.services.snapshot.keys import feld_hat_zaehler, quellen_aus_mapping
+    from backend.services.snapshot.komponenten_beitraege import wallbox_deckung
     from backend.services.snapshot.reader import mqtt_zaehler_keys
 
-    mapping = anlage.sensor_mapping or {}
-    quellen_energy = extract_quellen_energy(anlage)
+    mapping = await mapping_des_tags(db, anlage, datum)    # K1 «Keine», Abschnitt 2i: die Wallbox-Regel gilt je Tag
+    quellen_energy = quellen_aus_mapping(mapping)
     mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)
     inv_map = mapping.get("investitionen") or {}
 
     def _cfg(inv, feld):
         return ((inv_map.get(str(inv.id)) or {}).get("felder") or {}).get(feld)
 
-    if not wallbox_deckt_ladung_ab(
+    if not wallbox_deckung(
         invs_by_id.values(), mapping,
         ist_verfuegbar=lambda inv, feld: feld_hat_zaehler(
             _cfg(inv, feld), f"inv:{inv.id}:{feld}", quellen_energy, mqtt_keys,
         ),
         datum=datum,
-    ):
+    ).stufe3:       # Abschnitt 2l: Wallbox bis zur Grenze oder auf «Keine» — die Blöcke bleiben, die Kategorie trägt das E-Auto
         return {}
     out: dict[str, tuple[int, Optional[str]]] = {}
     for inv in _eautos(invs_by_id):
@@ -222,7 +231,7 @@ async def aktualisiere_ladebloecke_des_tages(
         return None
     ist_lts = kwh_source_label == "external:ha_statistics:hourly"
     if ist_lts:
-        inv_je_schluessel = fahrzeug_zaehler_lts(anlage, invs_by_id, datum)
+        inv_je_schluessel = await fahrzeug_zaehler_lts_am_tag(db, anlage, invs_by_id, datum)
     else:
         inv_je_schluessel = {
             k: v[0] for k, v in (await fahrzeug_zaehler_snapshot(db, anlage, invs_by_id, datum)).items()

@@ -172,6 +172,9 @@ class AktuellerMonatResponse(BaseModel):
     eigenverbrauch_kwh: Optional[float] = None
     direktverbrauch_kwh: Optional[float] = None  # PV direkt verbraucht (ohne Speicher): EV − Speicher-Entladung; günstigster Verbrauch (nur entgangene Einspeisung)
     gesamtverbrauch_kwh: Optional[float] = None
+    #: Teil 2u «Netzstrom über den Speicher»: der Netz-Anteil der Speicher-Entladung (Netzstrom zuerst, mit η) — kein
+    #: Eigenverbrauch, kein Beitrag zur Autarkie. ``None`` ohne Netzladung des Monats.
+    netzstrom_ueber_speicher_kwh: Optional[float] = None
     #: HA-Bauform E4b: Wandlungsverluste = ``max(0, Σ String-Zähler − Anlagenzähler)`` aus dem Kanal-Leser; ``None``
     #: ohne Anlagenzähler oder ohne Kanal-Deckung. Keine Bilanz-Größe (F2) — ``pv_erzeugung_kwh``, Eigenverbrauch,
     #: Autarkie bleiben die Σ der Strings. ``_bezug_kwh`` ist die Σ der String-Zähler desselben Zeitraums,

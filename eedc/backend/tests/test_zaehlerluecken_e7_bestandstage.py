@@ -57,7 +57,7 @@ async def test_p20_drei_tage_ohne_marke_eine_zeile_mit_zahl_und_reparaturweg(db)
     assert e.kategorie == CheckKategorie.ENERGIEPROFIL_ABDECKUNG
     assert e.meldung.startswith("3 Tag(e) sind vor dem Umbau gerechnet")
     assert befund_op(e) == "reaggregate_range"
-    assert befund_params(e) == {"von": "2026-05-10", "bis": "2026-05-12"}
+    assert befund_params(e) == {"tage": ["2026-05-10", "2026-05-11", "2026-05-12"]}   # 4b (C2): Tagesliste
 
 
 @pytest.mark.asyncio
@@ -75,9 +75,9 @@ async def test_p20_mehr_als_31_tage_knopf_auf_das_juengste_fenster(db):
         e = (await DatenChecker(db)._check_bestandstage_ohne_regelmarke(a))[0]
     assert e.meldung.startswith("40 Tag(e)")
     neuester = TAG + timedelta(days=39)
-    assert befund_params(e)["bis"] == neuester.isoformat()
-    assert befund_params(e)["von"] == (neuester - timedelta(days=30)).isoformat()
-    assert "9 ältere(r) Tag(e)" in e.details
+    # 4b (C2): die Tagesliste der jüngsten 31 Tage statt von/bis; die übrigen nennt die Zeile nach dem Lauf.
+    assert befund_params(e)["tage"] == [(neuester - timedelta(days=30 - i)).isoformat() for i in range(31)]
+    assert "Die übrigen 9 Tag(e) nennt diese Zeile nach dem Lauf" in e.details
 
 
 @pytest.mark.asyncio

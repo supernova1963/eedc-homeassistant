@@ -46,6 +46,13 @@ class VorschlagQuelle(str, Enum):
     # steht überall eine Zählerdifferenz (MAX−MIN), und bei einer
     # MQTT-Anlage kommt er gar nicht aus HA.
     ZAEHLERSTAND = "zaehlerstand"
+    # K1 «Keine», Abschnitt 2i (Gernot 25.11.2026: «die vorhandene Summe vorschlagen … der Wert vom letzten Monat stimmt
+    # nie»): die Summe der von eedc für den Monat gespeicherten Werte des Felds (Kanal, ``kanal/feld_leser``) — vor dem
+    # Vormonat, hinter jeder gemessenen Fremdquelle.
+    GESPEICHERT = "gespeichert"
+    # Abschnitt 2p (P6 c): dieselbe Summe, wenn die gespeicherten Werte erst im Monat beginnen («…, ab <Tag>») — sie deckt den
+    # Monat nicht ganz, steht hinter jedem Vorschlag, der einen ganzen Monat nennt, und zählt nicht als gemessene Quelle.
+    GESPEICHERT_TEIL = "gespeichert_teil"
 
 
 @dataclass

@@ -22,6 +22,7 @@ from backend.core.berechnungen.erzeuger_traeger import abgetretene_bkw_ids
 from backend.models.investition import Investition
 from backend.models.monatsdaten import Monatsdaten
 from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_kennwerte import aggregiere_speicher_basis
 from backend.services.eauto_wirtschaftlichkeit import (
     eauto_zeile_ohne_altwert,
     entscheide_emob_heimladung,
@@ -486,12 +487,17 @@ def _speicher_aus_tagen(ctx: _FaktKontext) -> SpeicherFakten:
     """Die Speichergruppe: aus den Zeilen, ohne Speicher-Zeile aus den Tagen samt Netzladung und Preis (#427) —
     RF-63, Phase von ``_baue_fakt``."""
     roh, tages_summe, netzladung_tage = ctx.roh, ctx.tages_summe, ctx.netzladung_tage
+    # Teil 2u: der Wirkungsgrad der Teilung «Netzstrom zuerst» (kleinster der Speicher, sonst der Kanon-Default).
+    eta = aggregiere_speicher_basis(i for i in ctx.investitionen if i.typ == "speicher")[1]
+    speicher_invs = [i for i in ctx.investitionen if i.typ == "speicher"]
     speicher = SpeicherFakten(
         ladung_kwh=roh.speicher_ladung,
         entladung_kwh=roh.speicher_entladung,
         netzladung_kwh=roh.speicher_netzladung,
         netzladung_preis_summe_cent_kwh=roh.speicher_preis_summe,
         netzladung_gewicht_kwh=roh.speicher_preis_gewicht,
+        wirkungsgrad_prozent=eta,
+        teile=_teile_der_zeilen(roh, speicher_invs),
     )
     # Speicher nur ohne eigene IMD-Zeile im Monat. Seit dem Entscheid Gernot vom
     # 13.10.2026 auch die Netzladung (Arbitrage) samt Preis: hier stand bis dahin,
@@ -514,9 +520,24 @@ def _speicher_aus_tagen(ctx: _FaktKontext) -> SpeicherFakten:
                 netzladung_tage.preis_summe_cent_kwh if netzladung_tage is not None else 0.0
             ),
             netzladung_gewicht_kwh=netzladung_tage.gewicht_kwh if netzladung_tage is not None else 0.0,
+            wirkungsgrad_prozent=eta,
+            teile=netzladung_tage.teile if netzladung_tage is not None else (),
+            netzstrom_aus_tagen_kwh=netzladung_tage.netzstrom_kwh if netzladung_tage is not None else None,
         )
         ctx.tageswert_gruppen.add(TAGESWERT_SPEICHER)
     return speicher
+
+
+def _teile_der_zeilen(roh: _RohMonat, speicher_invs) -> tuple:
+    """Nachtrag N2 (die Teilung gilt je Speicher): bei mehreren Speichern die Teile der Speicher mit Netzladung aus ihren
+    Zeilen (Entladung, Netzladung, η des Speichers; ohne Bestand über die Monatsgrenze). Leer bei einem Speicher."""
+    from backend.core.berechnungen.speicher_wirtschaftlichkeit import SpeicherTeil
+
+    if len(speicher_invs) < 2:
+        return ()
+    eta = {str(i.id): aggregiere_speicher_basis([i])[1] for i in speicher_invs}
+    return tuple(SpeicherTeil(kennung=k, entladung_kwh=e, netzladung_kwh=nl, wirkungsgrad_prozent=eta.get(k, 95.0))
+                 for k, (e, nl) in sorted(roh.speicher_je.items()) if nl > 0)
 
 
 def _dienstliche_ladekosten(emob: EmobFakten, tarif) -> EmobFakten:
@@ -560,6 +581,12 @@ def _kennzahlen(roh: _RohMonat, erzeugung: ErzeugungFakten, zaehler: ZaehlerFakt
         speicher_entladung_kwh=speicher.entladung_kwh,
         v2h_entladung_kwh=emob.v2h_entladung_kwh,
         abgabe_dritte_kwh=roh.sonstiges_abgabe,
+        # Teil 2u: Netzstrom aus dem Speicher ist kein Eigenverbrauch (0 kWh = ohne Netzladung, bitgleich).
+        speicher_netzladung_kwh=speicher.netzladung_kwh,
+        speicher_wirkungsgrad_prozent=speicher.wirkungsgrad_prozent,
+        speicher_teile=speicher.teile or None,
+        # Nachtrag N3 (R2): ohne Abschluss Σ der Tages-Teilungen.
+        netzstrom_ueber_speicher_kwh=speicher.netzstrom_aus_tagen_kwh,
     )
 
 

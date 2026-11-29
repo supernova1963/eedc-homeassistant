@@ -68,6 +68,13 @@ class CheckKategorie(str, Enum):
     # gewählt — Auskunft je Feld: gelöscht vor …, Home Assistant führt den neuen Sensor seit …, ein Tag, der für das Feld nicht
     # vollständig ist. Erzeuger `datenquelle/geloescht.py`.
     DATEN_VOR_AENDERUNG_GELOESCHT = "daten_vor_aenderung_geloescht"
+    # «Ein Sensor je Feld», K1 «Keine», Abschnitt 2j: ein Feld steht ohne Zeile «Keine» (Bestand) auf «Keine» und hat noch
+    # gespeicherte Werte — Sprung «Werte löschen» in die Werkbank; Erzeuger `datenquelle/keine_bestand.py`.
+    FELD_KEINE_MIT_WERTEN = "feld_keine_mit_werten"
+    # «Ein Sensor je Feld», L6 (Abschnitt 4a): Felder mit behaltenen Werten aus der Zeit vor dem zugeordneten Sensor — Auskunft
+    # «Quelle gewechselt», Warnung bei doppelt gezählter Menge, Tage, die eedc deshalb nicht neu bildet, und ein Feld, dessen
+    # Sensor keine Langzeitstatistik führt; Erzeuger `datenquelle/behalten.py`.
+    BEHALTENE_WERTE = "behaltene_werte"
     # v3.24.1: Sensoren im Mapping, die nicht in HA-Long-Term-Statistics landen
     # (kein state_class) — Korrektur-Werkzeuge in der Datenverwaltung wirken
     # auf solche Sensoren nicht (Vollbackfill, Verlauf nachrechnen,
@@ -197,6 +204,10 @@ class CheckKategorie(str, Enum):
     # Anlagen mit EINEM Speicher tauchen hier nie auf — dort war die alte
     # Rechnung wertgleich (s. `anlagen_soc_prozent`).
     SOC_NUR_EIN_SPEICHER = "soc_nur_ein_speicher"
+    # Teil 2u «Netzstrom über den Speicher» (Regel 3, Gernot 26.11.2026): der Speicher lädt aus dem Netz, ein
+    # Netzlade-Zähler ist nicht zugeordnet — eedc kennt die Herkunft der Entladung nicht und schätzt nichts. Sprung zur
+    # Zuordnung des Felds «Netzladung» am Speicher (`datenquelle/speicher.py`).
+    SPEICHER_NETZLADUNG = "speicher_netzladung"
     # v4.0.4 (Nachlauf v4.0.3): Tage, an denen ein Zähler zugeordnet ist und
     # HA-Statistics einen Wert liefert, die gespeicherte Tageszeile aber leer
     # bzw. 0 ist. Genau die Lücke, in der drei Melder nach dem v4.0.3-Fix
@@ -496,7 +507,8 @@ def link_monat_erfassen(label: str) -> str:
 #: Produktivpfad (Kommentar dort) und bleibt ohne Wort.
 _QUELLE_WORT = {
     "auto:monatsabschluss": "Monatsabschluss",
-    "auto:kanal_tag": "HA-Spiegel",
+    "auto:kanal_tag": "Gespeicherte Stundenwerte aus Home Assistant",
+    "auto:gespeicherte_stunden": "Gespeicherte Stundenwerte",
     "auto:preserve_restore": "Wiederherstellung",
     "auto:demo_data": "Demo-Daten",
     "legacy:unknown": "Altbestand",

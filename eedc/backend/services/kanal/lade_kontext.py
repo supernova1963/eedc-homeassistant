@@ -153,4 +153,42 @@ async def gemerkt(db, schluessel: Any, fabrik: Callable[[], Awaitable[T]]) -> T:
     return wert
 
 
-__all__ = ["LadeKontext", "gemerkt", "kontext", "lese_anfrage", "uhr_der_anfrage"]
+#: Nachtrag N10: der Merker je Sitzung außerhalb einer Anfrage (``sitzung_gemerkt``).
+_SITZUNG_SCHLUESSEL = "eedc_kanal_sitzungs_merker"
+
+
+async def sitzung_gemerkt(db, schluessel: Any, fabrik: Callable[[], Awaitable[T]]) -> T:
+    """**Nachtrag N10 (Laufzeit):** ``gemerkt`` — und außerhalb einer Anfrage (Stundenlauf, Neuaufbau, Nachzug) je Sitzung bis
+    zum nächsten Schreiben dieser Sitzung (dieselben Haken wie der Lade-Kontext: Flush, Commit, Rollback, schreibende
+    Anweisung) bzw. bis ``vergiss_sitzung`` (``zuordnung_wechsel.zeitpunkt.vergiss``, nach Läufen in einer anderen Sitzung).
+    Nur für die Menge der am Tag leeren Felder (``bilanz_adapter._vor_beginn_felder``): sie wird je Tag gefragt — ohne
+    Merker zwei Abfragen je Tag und Lauf (gemessen: eine Welt der Probe N10 25 550 statt 11 095 Anweisungen)."""
+    if kontext(db) is not None:
+        return await gemerkt(db, schluessel, fabrik)
+    sitzung = getattr(db, "sync_session", db)
+    info = getattr(sitzung, "info", None)
+    if not isinstance(info, dict):
+        return await fabrik()
+    k = info.get(_SITZUNG_SCHLUESSEL)
+    if k is None:
+        k = LadeKontext(_Anfrage())
+        info[_SITZUNG_SCHLUESSEL] = k
+        _haenge_an(sitzung, k)
+    if schluessel in k.werte:
+        return k.werte[schluessel]
+    gen = k.generation
+    wert = await fabrik()
+    if k.generation == gen:
+        k.werte[schluessel] = wert
+    return wert
+
+
+def vergiss_sitzung(db) -> None:
+    """Den Merker der Sitzung (``sitzung_gemerkt``) verwerfen."""
+    info = getattr(getattr(db, "sync_session", db), "info", None)
+    k = info.get(_SITZUNG_SCHLUESSEL) if isinstance(info, dict) else None
+    if k is not None:
+        k.leeren()
+
+
+__all__ = ["LadeKontext", "gemerkt", "kontext", "lese_anfrage", "sitzung_gemerkt", "uhr_der_anfrage", "vergiss_sitzung"]

@@ -712,6 +712,9 @@ def _engine(pfad: str):
 
 async def _neue_db(pfad: str):
     """Eine Datei-Datenbank (sie wird für S2 kopiert) mit dem Schema des Produkts."""
+    # Nachtrag N7 (Q3): jede Tabelle des Produkts — der Daten-Checker liest seit N6 die Gateway-Zeilen
+    # (``messpunkt._pv_zaehler`` → ``lade_wirksame_quellen``); allein gefahren fehlte die Tabelle sonst.
+    import backend.models.mqtt_gateway_mapping  # noqa: F401
     engine = _engine(pfad)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

@@ -295,6 +295,9 @@ async def _werkbank(lage: _Lage):
 
 
 async def _drift_wp(lage: _Lage) -> list[str]:
+    """Die Zeile, die den Fall nennt. Seit «Ein Sensor je Feld», Abschnitt 4b (C1) ist das am Kanal-Tag die Frage
+    «gespeicherte Stundenwerte = Home Assistant?» (``stundenwerte_weichen_von_ha_ab``); die Tageswert-Prüfung vergleicht den
+    Schlüssel dort nicht mehr (bis 4b: «Wärmepumpe: … weichen von HA-Statistics ab»)."""
     from backend.services.daten_checker import DatenChecker
     from backend.services.kanal import merken
 
@@ -302,8 +305,10 @@ async def _drift_wp(lage: _Lage) -> list[str]:
     async with lage.sitzungen() as db:
         a = await lage.anlage(db)
         with _heute_fest():
-            erg = await DatenChecker(db)._check_datenquelle_drift(a)
-    return [e.meldung for e in erg if "weichen von HA-Statistics ab" in e.meldung]
+            erg = await DatenChecker(db)._check_stundenwerte_gegen_ha(a)
+            drift = await DatenChecker(db)._check_datenquelle_drift(a)
+    assert not [e for e in drift if "weichen von HA-Statistics ab" in e.meldung], "C1: kein Tageswert-Befund am Kanal-Tag"
+    return [e.meldung for e in erg if e.code == "stundenwerte_weichen_von_ha_ab"]
 
 
 #: Seit der Regel «Anfangsstand 0 am Beginn einer HA-Statistik» (Entscheid Gernot 21.11.2026, Bauplan Sensorwechsel
@@ -375,7 +380,7 @@ async def test_w11_bereich_ueber_plan_und_ausfuehren_laesst_die_drift_am_kanal_t
     Befund bietet dort «Aus Home Assistant neu übernehmen» an (nächste Probe)."""
     async with _lk(tmp_path) as lage:
         assert len(await _drift_wp(lage)) == 1
-        await _plan_ausfuehren(lage, "reaggregate_range", {"von": D2.isoformat(), "bis": D2.isoformat()})
+        await _plan_ausfuehren(lage, "reaggregate_range", {"tage": [D2.isoformat()]})   # C2: Tagesliste
         assert len(await _drift_wp(lage)) == 1
         assert await _sichtbar_wp(lage) == SICHTBAR_SPRUNG
 
@@ -391,8 +396,8 @@ async def test_w11_aus_home_assistant_neu_uebernehmen_ueber_plan_und_ausfuehren(
         with patch("backend.core.database.get_session", lage.sitzungen):
             async with lage.sitzungen() as db:
                 with _heute_fest():
-                    erg = await DatenChecker(db)._check_datenquelle_drift(await lage.anlage(db))
-            (e,) = [e for e in erg if "weichen von HA-Statistics ab" in e.meldung]
+                    erg = await DatenChecker(db)._check_stundenwerte_gegen_ha(await lage.anlage(db))
+            (e,) = [e for e in erg if e.code == "stundenwerte_weichen_von_ha_ab"]   # seit 4b (C1); bis dahin die Drift
             assert befund_op(e) == "spiegel_abgleich_tag"
             assert e.knopf == "Aus Home Assistant neu übernehmen"
             assert await _sichtbar_wp(lage) == SICHTBAR_SPRUNG
@@ -486,14 +491,13 @@ async def test_d_lauf_l_mit_leistungskurve_bleibt_historie(tmp_path):
 # ── (e) Drift-Zeilen: Bestand-Tag und Kanal-Tag tragen den Handgriff ────────
 
 
-def _ctx(*, kanal_gruppen: dict, hat_spiegel: bool = True):
+def _ctx(*, hat_spiegel: bool = True):
     from backend.services.daten_checker.datenquelle.quellen import _DriftKontext
     from backend.services.daten_checker.kategorien import CheckKategorie
 
     ctx = _DriftKontext(anlage=SimpleNamespace(id=7), kat=CheckKategorie.DATENQUELLE_DRIFT.value, tz_list=[],
                         komp_je_tag={}, alle_invs=[SimpleNamespace(id=18, typ="waermepumpe", bezeichnung="WP")])
     ctx.hat_spiegel = hat_spiegel
-    ctx.kanal_gruppen = kanal_gruppen
     ctx.drift_pro_tag = [(D2, 30.0, 20.0)]
     ctx.drift_komponente = {"waermepumpe_18": [(D2, 123922.2, 12.6)]}
     return ctx
@@ -502,7 +506,7 @@ def _ctx(*, kanal_gruppen: dict, hat_spiegel: bool = True):
 def test_e_bestand_tag_traegt_den_handgriff_und_den_bestand_text():
     from backend.services.daten_checker.datenquelle.drift_zeilen import drift_komponentenzeilen, drift_tageszeilen
 
-    ctx = _ctx(kanal_gruppen={})
+    ctx = _ctx()
     (tag,) = drift_tageszeilen(ctx)
     (komp,) = drift_komponentenzeilen(ctx)
     for e in (tag, komp):
@@ -518,37 +522,16 @@ def test_e_bestand_tag_traegt_den_handgriff_und_den_bestand_text():
     )
 
 
-def test_e_kanal_tag_unveraendert():
-    from backend.services.daten_checker.datenquelle.drift_zeilen import (
-        _TEXT_SPIEGEL_TAG, drift_komponentenzeilen, drift_tageszeilen,
-    )
-
-    ctx = _ctx(kanal_gruppen={D2: ("bilanz", "wp")})
-    (tag,) = drift_tageszeilen(ctx)
-    (komp,) = drift_komponentenzeilen(ctx)
-    assert tag.details == _TEXT_SPIEGEL_TAG
-    assert "Hast du in Home Assistant korrigiert, ist das der Weg." in komp.details
-    assert befund_op(tag) == befund_op(komp) == "spiegel_abgleich_tag"
-
-
-def test_e_wp_bestand_an_einem_bilanz_kanal_tag():
-    """Georgs 2.11.: Bilanz aus den Kanälen, Wärmepumpe Bestand — die Tageszeile (PV) liest den Spiegel, die
-    WP-Zeile den Bestand."""
-    from backend.services.daten_checker.datenquelle.drift_zeilen import (
-        _TEXT_SPIEGEL_TAG, drift_komponentenzeilen, drift_tageszeilen,
-    )
-
-    ctx = _ctx(kanal_gruppen={D2: ("bilanz",)})
-    (tag,) = drift_tageszeilen(ctx)
-    (komp,) = drift_komponentenzeilen(ctx)
-    assert tag.details == _TEXT_SPIEGEL_TAG
-    assert "ein gespeicherter Leistungsverlauf bleibt stehen" in komp.details
+# Gestrichen mit «Ein Sensor je Feld», Abschnitt 4b (C1): ``test_e_kanal_tag_unveraendert`` und
+# ``test_e_wp_bestand_an_einem_bilanz_kanal_tag`` — die Drift-Zeilen tragen seitdem nur Werte aus der Tageszeile (die Weiche
+# des Schreibers entscheidet beim Sammeln); den Text für einen Kanal-Tag und die Gruppenwahl der Zeile gibt es nicht mehr. Den
+# Kanal-Tag nennt ``stundenwerte_weichen_von_ha_ab`` (``test_ein_sensor_je_feld_4b.py``).
 
 
 def test_e_ohne_spiegel_bleibt_tag_reparieren():
     from backend.services.daten_checker.datenquelle.drift_zeilen import drift_komponentenzeilen, drift_tageszeilen
 
-    ctx = _ctx(kanal_gruppen={}, hat_spiegel=False)
+    ctx = _ctx(hat_spiegel=False)
     (tag,) = drift_tageszeilen(ctx)
     assert befund_op(tag) == "reaggregate_day"
     assert "Tag neu aufbauen" in tag.details  # E4: Text = Knopf-Text des Katalogs

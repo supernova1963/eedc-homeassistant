@@ -1,43 +1,42 @@
-"""Daten-Checker — der HA-Vergleichswert eines Tages aus der Quelle, aus der der Tageswert entstand (Fix 4.3.3, F1).
+"""Daten-Checker — der HA-Vergleichswert eines Tages: je Feld nur der zugeordnete Sensor («Ein Sensor je Feld», L5).
 
 **Die eine Stelle**, an der die Daten-Checker-Prüfungen gegen Home Assistant ihren Tageswert lesen
 (``lts_aggregator.get_komponenten_tageskwh_lts``): «Abweichung zu Home Assistant» beide Achsen samt Folgetag
-(``quellen.py``, ``drift_kalendertag.py``), «Tage ohne Werte trotz zugeordnetem Zähler» (``tage.py``) und
-«Batterie-Vorzeichen in der Historie» (``speicher.py``).
+(``quellen.py``, nur Schlüssel aus der Tageszeile — «Ein Sensor je Feld» C1), «Tage ohne Werte trotz zugeordnetem Zähler» (``tage.py``), «Batterie-Vorzeichen
+in der Historie» (``speicher.py``) und der leere Tag in *Cockpit → Tag* (``energie_profil/tag_status.py``).
 
-Anlass (Produktiv-Anlage 24.11.2026): ein Feld hat seit einem Sensortausch zwei Quellen im HA-Spiegel
-(``kanal_quelle``: bis 18.10.2026 der alte Zähler, danach der neue mit eigener, abweichender Geschichte). An einem Tag, den
-eedc aus dem Spiegel zeigt (Kanal-Tag der Gruppe), zeigt eedc die Quelle, die damals galt; der Vergleich las Home Assistant
-aber mit der **heutigen** Zuordnung — und meldete «weicht ab» bzw. «Tag ohne Werte», die kein Knopf beseitigen kann.
+Regel (Konzept ``konzept-ein-sensor-je-feld-2026-11-24.md`` §3 L5, Abschnitt 4 des Bau-Auftrags):
 
-Regel:
+* Je Feld liest der Vergleich **den zugeordneten Sensor** — an jedem Tag, Kanal-Tag wie Bestandstag. eedc zeigt ab dem Beginn
+  seiner Statistik (T1) dessen Werte; ein früherer Sensor wird nie mehr gelesen (M2, M3).
+* **Eingefrorene Zeit:** an einem Tag, an dem das Feld behaltene Werte aus der Zeit vor T1 trägt (Zeile «Quelle gewechselt»
+  der Art ``eingefroren``, ``snapshot/eingefroren.eingefrorene_slots``) — auch am Tag von T1 selbst —, wird **dieses Feld**
+  nicht verglichen; die übrigen Felder des Tages schon. Sonst entstünde ein Dauerbefund («28,6 → 15,4»), den kein Knopf
+  beseitigt (Konzept §6 Nr. 8).
+* **Verworfene Zeit:** Tage, deren Werte eedc für das Feld bewusst geleert hat (Marke ``verworfen_ts`` an einer Quelle des
+  Kanals, Werkbank), werden für das Feld nicht verglichen — eedc zeigt dort absichtlich nichts.
+* **Feld auf «Keine»** (H44 = a): am Tag der Grenze einer Wallbox auf «Keine» zählt das E-Auto nur in den Stunden, die für
+  es zählen (``TabellenEintrag.zaehlt_in``, wie die Sicht) — die Grenzen gehen an die HA-Tagestabelle.
+* **Gehaltener Tag** (Vermerk an Abschnitt 4, Auftrag Zeile 278–282): bildet der Tagesweg einen Tag wegen behaltener Werte nicht
+  neu (``snapshot/gehaltene_tage``, Auskunft ``tage_mit_behaltenen_werten``), wird an diesem Tag **kein** Feld verglichen —
+  jeder Knopf dort ließe den Tag, wie er ist (M1).
+* **Offener Einzug:** solange der Lauf, der die Werte des zugeordneten Sensors übernimmt, für ein Feld noch offen ist
+  (``korrektur_lauf`` Art ``einzug``), nennt der Vergleich das Feld an keinem Tag.
 
-* **Kanal-Tag der Gruppe** (``kanal_stunden.kanal_gruppen_der_tage``): je Feld liest jede Stunde die Entität der Quelle,
-  die laut ``kanal_quelle`` für diese Stunde galt — über denselben Weg wie ein verzeichneter Wechsel
-  (``zuordnung_wechsel.anwenden.entitaet_je_slot``, ``lts_tagestabelle(wechsel=…)``): jede Stunde ist das Delta EINER Entität,
-  in ihrer eigenen Einheit gelesen (``get_hourly_slots_for_day`` rechnet je Entität in kWh um). Der Tag des Wechsels zählt
-  damit stückweise je Quelle.
-* **Bestandstag der Gruppe**: die heutige Zuordnung wie bisher (dort hat der Bestandsweg mit ihr geschrieben).
-* Ein Feld mit verzeichnetem Wechsel (``zuordnung_wechsel``) behält dessen Weg — die Spiegel-Quellen ergänzen nur Felder
-  ohne verzeichneten Wechsel.
-* Führt Home Assistant die damalige Quelle an diesem Tag nicht (Lücke über den ganzen Tag) oder kam sie nicht aus HA (MQTT),
-  liest der Tag dieses Feld **nicht** (kein Vergleich, kein Rückfall auf den heutigen Sensor); die übrigen Felder des Tages
-  liest ein zweiter Zugriff mit der heutigen Zuordnung.
+Ein ausgenommenes Feld fehlt im Ergebnis des Tages (nicht gelesen ≠ 0, #311); trägt ein Ziel-Schlüssel mehrere Felder, fehlt der
+ganze Schlüssel. Ohne Zeile, Marke und offenen Einzug ist jeder Aufruf wörtlich der alte (``get_komponenten_tageskwh_lts`` mit
+``wechsel_kwargs``).
 
-Ohne Feld mit Quellenwechsel im Spiegel ist jeder Aufruf wörtlich der alte (``get_komponenten_tageskwh_lts`` mit
-``wechsel_kwargs``) — eine DB-Abfrage je Prüfung.
+Bis «Ein Sensor je Feld» las der Vergleich an einem Kanal-Tag «den Sensor, der am Tag galt» (Fix 4.3.3, F1, Commits
+``0282b9740``/``8805a62d7``) — seit L5 gilt für jeden Tag der zugeordnete Sensor; Platzhalter ohne Sensor und verworfene Zeit
+bleiben ohne Vergleich.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Optional
-
-#: Ein Zeitpunkt nach jeder Stunde, die der Checker liest: die jüngste Spiegel-Quelle gilt bis dahin (``quelle_am`` liefert
-#: sonst «heute» = die heutige Zuordnung).
-_ENDE = datetime(9999, 1, 1)
-_SLOTS = range(24)
 
 
 @dataclass
@@ -47,68 +46,69 @@ class HaVergleich:
     db: object
     anlage: object
     wechsel_kw: dict
-    #: ``{Kanal-Schlüssel: [Wechsel, …]}`` aus den Spiegel-Quellen — nur Felder mit mehr als einer Quelle.
-    spiegel_wechsel: dict = field(default_factory=dict)
-    kanal_gruppen: dict = field(default_factory=dict)
-    _geladen: set = field(default_factory=set)
+    #: ``{Kanal-Schlüssel: [Wechsel, …]}`` der Felder mit einer gültigen Zeile der Art ``eingefroren``.
+    eingefroren: dict = field(default_factory=dict)
+    #: ``{Kanal-Schlüssel: [(von, bis), …]}`` — die Tage (je inklusive) mit verworfener Zeit des Felds.
+    verworfen: dict = field(default_factory=dict)
+    #: Kanal-Schlüssel mit offenem Einzug-Lauf.
+    einzug_offen: frozenset = frozenset()
+    #: ``{Tag: [(Kanal-Schlüssel, Grund, behaltener Wert)]}`` — vom Tagesweg gehaltene Tage (``snapshot/gehaltene_tage``).
+    gehalten: dict = field(default_factory=dict)
+    _haelt: dict = field(default_factory=dict)
+    #: H44 = (a): die Felder auf «Keine» mit «bleiben» (``feld_bis_grenze.grenzen``) — an die HA-Tagestabelle durchgereicht.
+    grenzen: dict = field(default_factory=dict)
 
     async def tag(self, investitionen_by_id: dict, datum: date, **kw) -> dict:
-        """``get_komponenten_tageskwh_lts`` des Tages mit der Quelle, aus der der Tageswert entstand (Kopf des Moduls)."""
+        """``get_komponenten_tageskwh_lts`` des Tages mit dem zugeordneten Sensor, ohne die ausgenommenen Felder (Kopf)."""
         from backend.services.snapshot import lts_aggregator as lts
 
-        zusatz, betroffen = await self._zusatz(investitionen_by_id, datum) if self.spiegel_wechsel else ({}, set())
-        if not zusatz:
-            return await lts.get_komponenten_tageskwh_lts(self.anlage, investitionen_by_id, datum, **self.wechsel_kw, **kw)
-        wechsel = {**(self.wechsel_kw.get("wechsel") or {}), **zusatz}
-        erg = await lts.get_komponenten_tageskwh_lts(self.anlage, investitionen_by_id, datum, wechsel=wechsel, **kw)
-        if erg:
-            return erg
-        rest = await lts.get_komponenten_tageskwh_lts(self.anlage, investitionen_by_id, datum, **self.wechsel_kw, **kw)
-        return _ohne(rest, betroffen)
+        if await self.tag_gehalten(datum):
+            return lts.KomponentenTag({})       # gehaltener Tag: kein Feld wird verglichen (Kopf, «Gehaltener Tag»)
 
-    async def _zusatz(self, investitionen_by_id: dict, datum: date) -> tuple[dict, set]:
-        """Die Spiegel-Wechsel der Felder, deren Gruppe an ``datum`` aus dem Spiegel liest und deren Quelle an diesem Tag
-        nicht die heutige ist — und die Ziel-Schlüssel dieser Felder."""
-        from backend.services.energie_profil.kanal_stunden import gruppen_der_schluessel
+        # H44 = (a): das E-Auto am Tag der Grenze nur in seinen Stunden; ohne Feld auf «Keine» bleibt der Aufruf wörtlich der alte.
+        # C1 («Ein Sensor je Feld»): dieselben Argumente wie der Schreiber (``aggregate_day``: Mischform MQTT neben HA,
+        # gelöschte E-Auto-Felder) — verglichen wird mit dem, was ein Neu-Aufbau schriebe.
+        tag_kw = await lts.tag_kwargs(self.db, self.anlage.id, datum) if isinstance(getattr(self.db, "info", None), dict) else {}
+        erg = await lts.get_komponenten_tageskwh_lts(self.anlage, investitionen_by_id, datum, **self.wechsel_kw,
+                                                     **{**({"grenzen": self.grenzen} if self.grenzen else {}), **tag_kw}, **kw)
+        aus = self.ausgenommen(investitionen_by_id, datum)
+        return _ohne(erg, aus) if aus else erg
+
+    async def tag_gehalten(self, datum: date) -> bool:
+        """Hält der Tagesweg ``datum`` heute noch wegen behaltener Werte (Vermerk, gegen den heutigen Stand geprüft)?"""
+        if datum not in self.gehalten:
+            return False
+        if datum not in self._haelt:
+            from backend.services.daten_checker.datenquelle.behalten import _haelt_noch
+
+            self._haelt[datum] = False
+            for key, grund, wert in self.gehalten[datum]:
+                if await _haelt_noch(self.db, self.anlage, key, datum, grund, wert):
+                    self._haelt[datum] = True
+                    break
+        return self._haelt[datum]
+
+    def ausgenommen(self, investitionen_by_id: dict, datum: date) -> set[str]:
+        """Die Ziel-Schlüssel des Tages, deren Feld an ``datum`` nicht verglichen wird (eingefroren, verworfen, Einzug offen)."""
+        if not (self.eingefroren or self.verworfen or self.einzug_offen):
+            return set()
         from backend.services.snapshot.lts_aggregator import _lts_eintraege
-        from backend.services.zuordnung_wechsel.anwenden import entitaet_je_slot
 
-        gruppen = await self._gruppen(datum)
-        if not gruppen:
-            return {}, set()
-        verzeichnet = self.wechsel_kw.get("wechsel") or {}
-        zusatz: dict = {}
-        betroffen: set = set()
-        for e in _lts_eintraege(self.anlage, investitionen_by_id, datum):
-            liste = self.spiegel_wechsel.get(e.sensor_key)
-            if not liste or e.sensor_key in verzeichnet or gruppen_der_schluessel([e.target_key])[-1] not in gruppen:
-                continue
-            if entitaet_je_slot(liste, e.schluessel, datum, _SLOTS) == {}:
-                continue                                    # an diesem Tag galt die heutige Quelle
-            zusatz[e.sensor_key] = liste
-            betroffen.add(e.target_key)
-        return zusatz, betroffen
+        return {e.target_key for e in _lts_eintraege(self.anlage, investitionen_by_id, datum)
+                if self.feld_ausgenommen(e.sensor_key, datum)}
 
-    async def _gruppen(self, datum: date) -> tuple:
-        if datum not in self._geladen:
-            from backend.services.energie_profil.kanal_stunden import kanal_gruppen_der_tage
+    def feld_ausgenommen(self, sensor_key: str, datum: date) -> bool:
+        from backend.services.snapshot.eingefroren import eingefrorene_slots
 
-            self.kanal_gruppen.update(await kanal_gruppen_der_tage(self.db, self.anlage.id, datum, datum))
-            self._geladen.add(datum)
-        return self.kanal_gruppen.get(datum, ())
-
-    async def vorladen(self, von: date, bis: date) -> None:
-        """Die Kanal-Gruppen eines Bereichs in EINEM Lesezugriff (nur mit Quellenwechsel im Spiegel)."""
-        if not self.spiegel_wechsel or von > bis:
-            return
-        from backend.services.energie_profil.kanal_stunden import kanal_gruppen_der_tage
-
-        self.kanal_gruppen.update(await kanal_gruppen_der_tage(self.db, self.anlage.id, von, bis))
-        self._geladen.update(von + timedelta(days=i) for i in range((bis - von).days + 1))
+        if sensor_key in self.einzug_offen:
+            return True
+        if any(von <= datum <= bis for von, bis in self.verworfen.get(sensor_key, ())):
+            return True
+        return bool(eingefrorene_slots(self.eingefroren.get(sensor_key), datum))
 
 
 def _ohne(tag: dict, schluessel: set) -> dict:
-    """Der Tag ohne die Ziel-Schlüssel, deren damalige Quelle HA an diesem Tag nicht führt (nicht gelesen ≠ 0, #311)."""
+    """Der Tag ohne die Ziel-Schlüssel der ausgenommenen Felder (nicht gelesen ≠ 0, #311)."""
     from backend.services.snapshot.lts_aggregator import KomponentenTag
 
     if not tag:
@@ -117,72 +117,63 @@ def _ohne(tag: dict, schluessel: set) -> dict:
                           erste_stunde={k: v for k, v in getattr(tag, "erste_stunde", {}).items() if k not in schluessel})
 
 
-def _beschreibung(familie: str, statistic_id: Optional[str], verworfen_ts: Optional[int] = None) -> dict:
-    """Die Quelle für ``quelle_am``: eine Spiegel-Quelle mit Sensor ⇒ HA; eine **verworfene** Quelle (Werkbank «Werte eines
-    Felds vor einem Zeitpunkt verwerfen» bzw. «… vor dem Sensorbeginn verwerfen», ``verworfen_ts`` gesetzt) ⇒ «keine» — ihre
-    Zeit hat eedc bewusst geleert, sie wird nicht mit Home Assistant verglichen; sonst MQTT (nicht aus HA)."""
-    from backend.models.kanal import FAMILIE_SPIEGEL
-    from backend.services.zuordnung_wechsel.quelle import ART_HA, ART_KEINE, ART_MQTT
-
-    if verworfen_ts is not None:
-        return {"art": ART_KEINE}
-    if familie == FAMILIE_SPIEGEL and statistic_id:
-        return {"art": ART_HA, "entity_id": statistic_id}
-    return {"art": ART_MQTT}
-
-
-def spiegel_wechsel_aus_quellen(quellen: dict[str, list[tuple]]) -> dict:
-    """``{Kanal-Schlüssel: [(gueltig_ab, familie, statistic_id[, verworfen_ts]), …]}`` → ``{Kanal-Schlüssel: [Wechsel, …]}`` für
-    ``quelle_am`` (ohne Spiegel-Platzhalter ohne Sensor): je Quellgrenze ein Wechsel, dazu einer am Ende (die jüngste Quelle
-    gilt bis heute, auch wenn die heutige Zuordnung schon woanders hinzeigt). Eine verworfene Quelle mit Sensor (Werkbank) ist
-    «keine Quelle» (``_beschreibung``): ein Tag mit verworfener Zeit vergleicht dieses Feld nicht — auch der Tag des Zeitpunkts
-    (benannte Grenze; die übrigen Felder des Tages werden verglichen). Die Quelle mit ``gueltig_ab`` G gilt ab der Stunde, die um G beginnt — der Slot mit
-    dem Stand um G (Stunde G − 1 h … G) gehört noch der Vorquelle, daher ``ab_ts`` = G + 1 h."""
-    from backend.models.kanal import FAMILIE_SPIEGEL
-    from backend.services.zuordnung_wechsel.zeitpunkt import Wechsel
-
-    aus: dict = {}
-    for key, liste in quellen.items():
-        # Nachtrag (Option A, Master 24.11.): ein Spiegel-Platzhalter ohne Sensor («Daten vor der Änderung löschen» setzt
-        # `statistic_id` NULL) ist keine Quelle — seine Zeit hat eedc gelöscht, der Tag zeigt nur den Sensor der nächsten
-        # Quelle, und genau den liest dann auch der Vergleich (HA führt ihn vor seinem Beginn nicht).
-        liste = sorted((tuple(q) + (None,))[:4] for q in liste if not (q[1] == FAMILIE_SPIEGEL and not q[2]))
-        if len(liste) < 2:
+def verworfene_tage(quellen: list[tuple]) -> list[tuple[date, date]]:
+    """Aus den Quellen eines Kanals ``[(gueltig_ab, verworfen_ts), …]`` die Tagesbereiche verworfener Zeit: eine Quelle mit Marke
+    ist von ihrem ``gueltig_ab`` bis zur Marke (höchstens bis zur nächsten Quelle) geleert. Gezählt wird jeder Kalendertag,
+    den diese Zeit berührt — auch der Tag der Marke (dort ist ein Teil des Tags geleert)."""
+    liste = sorted(quellen)
+    out = []
+    for i, (ab, verworfen) in enumerate(liste):
+        if verworfen is None:
             continue
-        wechsel = [Wechsel(key, datetime.fromtimestamp(ab) + timedelta(hours=1), _beschreibung(*vorher[1:]),
-                           _beschreibung(fam, sid, verworfen))
-                   for vorher, (ab, fam, sid, verworfen) in zip(liste, liste[1:])]
-        wechsel.append(Wechsel(key, _ENDE, _beschreibung(*liste[-1][1:]), None))
-        aus[key] = wechsel
-    return aus
+        ende = min(int(verworfen), liste[i + 1][0]) if i + 1 < len(liste) else int(verworfen)
+        if ende > int(ab):
+            out.append((datetime.fromtimestamp(int(ab)).date(), datetime.fromtimestamp(ende - 1).date()))
+    return out
 
 
 async def lade_ha_vergleich(db, anlage, von: Optional[date] = None, bis: Optional[date] = None) -> HaVergleich:
-    """Der HA-Leser einer Prüfung: verzeichnete Wechsel (``wechsel_kwargs``) und die Spiegel-Quellen der Felder mit
-    Quellenwechsel (Kanäle der Art ``sum``); mit ``von``/``bis`` die Kanal-Gruppen des Bereichs vorgeladen."""
+    """Der HA-Leser einer Prüfung: verzeichnete Wechsel (``wechsel_kwargs``), die Zeilen der Art ``eingefroren``, die verworfene
+    Zeit je Kanal und die Felder mit offenem Einzug. ``von``/``bis`` bleiben für die Aufrufer (nichts vorzuladen)."""
     from backend.services.snapshot import lts_aggregator as lts
 
     vergleich = HaVergleich(db=db, anlage=anlage, wechsel_kw=await lts.wechsel_kwargs(db, anlage.id))
-    vergleich.spiegel_wechsel = spiegel_wechsel_aus_quellen(await _spiegel_quellen(db, anlage.id))
-    if von is not None and bis is not None:
-        await vergleich.vorladen(von, bis)
+    if not isinstance(getattr(db, "info", None), dict):     # Proben mit gestellter Datenbank
+        return vergleich
+    from backend.services.snapshot.eingefroren import schluessel_mit_zeile
+    from backend.services.snapshot.feld_bis_grenze import grenzen
+
+    vergleich.eingefroren = await schluessel_mit_zeile(db, anlage.id)
+    vergleich.grenzen = await grenzen(db, anlage.id)
+    vergleich.verworfen = await _verworfen(db, anlage.id)
+    vergleich.einzug_offen = await _einzug_offen(db, anlage.id)
+    vergleich.gehalten = await _gehaltene_tage(db, anlage.id, vergleich.eingefroren)
     return vergleich
 
 
-async def _spiegel_quellen(db, anlage_id: int) -> dict:
-    """Die Quellen je Kanal der Art ``sum`` einer Anlage (``{Schlüssel: [(gueltig_ab, familie, statistic_id), …]}``); ohne
-    Sitzung (Proben mit gestellter Datenbank) ``{}``."""
+async def _gehaltene_tage(db, anlage_id: int, eingefroren: dict) -> dict:
+    """``{Tag: [(Kanal-Schlüssel, Grund, Wert)]}`` der vermerkten gehaltenen Tage von Feldern, die noch behaltene Werte haben."""
+    from backend.services.snapshot import gehaltene_tage
+
+    out: dict = {}
+    for key, tage in (await gehaltene_tage.lade(db, anlage_id)).items():
+        if key in eingefroren:
+            for d, (grund, wert) in tage.items():
+                out.setdefault(d, []).append((key, grund, wert))
+    return out
+
+
+async def _verworfen(db, anlage_id: int) -> dict:
+    """``{Kanal-Schlüssel: [(von, bis), …]}`` der Kanäle der Art ``sum`` mit einer Marke ``verworfen_ts`` (ohne den Platzhalter
+    nach «löschen»)."""
     from sqlalchemy import select
     from sqlalchemy.exc import OperationalError
 
     from backend.models.kanal import ART_SUM, Kanal, KanalQuelle
 
-    if not isinstance(getattr(db, "info", None), dict):
-        return {}
     try:
         rows = (await db.execute(
-            select(Kanal.key, KanalQuelle.gueltig_ab, KanalQuelle.familie, KanalQuelle.statistic_id,
-                   KanalQuelle.verworfen_ts)
+            select(Kanal.key, KanalQuelle.gueltig_ab, KanalQuelle.verworfen_ts, KanalQuelle.familie, KanalQuelle.statistic_id)
             .join(KanalQuelle, KanalQuelle.kanal_id == Kanal.id)
             .where(Kanal.anlage_id == anlage_id, Kanal.art == ART_SUM)
         )).all()
@@ -190,7 +181,19 @@ async def _spiegel_quellen(db, anlage_id: int) -> dict:
         if "no such table" not in str(e):
             raise
         return {}
-    aus: dict = {}
-    for key, ab, fam, sid, verworfen in rows:
-        aus.setdefault(key, []).append((int(ab), fam, sid, verworfen))
-    return aus
+    from backend.models.kanal import FAMILIE_SPIEGEL
+
+    je: dict = {}
+    for key, ab, verworfen, familie, sid in rows:
+        # Der Platzhalter nach «Daten vor der Änderung löschen» (Spiegel ohne Sensor) ist keine verworfene Zeit: dort zeigt eedc
+        # den zugeordneten Sensor ab seinem Beginn, wie Home Assistant (Regel aus ``8805a62d7``, Platzhalter-Teil).
+        je.setdefault(key, []).append((int(ab), None if familie == FAMILIE_SPIEGEL and not sid else verworfen))
+    return {k: t for k, q in je.items() if any(v is not None for _a, v in q) and (t := verworfene_tage(q))}
+
+
+async def _einzug_offen(db, anlage_id: int) -> frozenset:
+    """Die Kanal-Schlüssel der Anlage mit einem offenen Lauf der Art ``einzug``."""
+    from backend.services.zuordnung_wechsel.korrektur_lauf import ART_EINZUG, laufende_der_anlage
+
+    return frozenset(lf["sensor_key"] for lf in await laufende_der_anlage(db, anlage_id)
+                     if lf.get("art") == ART_EINZUG and lf.get("sensor_key"))

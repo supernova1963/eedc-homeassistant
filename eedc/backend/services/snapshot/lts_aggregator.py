@@ -30,6 +30,7 @@ bleiben als dünne Wrapper für ihre Aufrufer stehen.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from datetime import date, datetime, timedelta
 from typing import Iterable, Optional
@@ -43,9 +44,11 @@ from backend.services.snapshot.keys import (
     resolve_energy_ha_eid,
 )
 from backend.services.snapshot.komponenten_beitraege import (
+    DECKT,
     basis_beitraege,
+    fenster_des_beitrags,
     investition_beitraege,
-    wallbox_deckt_ladung_ab,
+    wallbox_deckung,
 )
 from backend.services.snapshot.tages_tabelle import (
     TabellenEintrag,
@@ -59,7 +62,8 @@ LtsTagesTabelle = TagesTabelle
 logger = logging.getLogger(__name__)
 
 
-def _lts_eintraege(anlage, investitionen_by_id: dict, datum: date) -> list[TabellenEintrag]:
+def _lts_eintraege(anlage, investitionen_by_id: dict, datum: date, *,
+                   grenzen: Optional[dict] = None, geloescht: frozenset = frozenset()) -> list[TabellenEintrag]:
     """Die zugeordneten Zähler des Tages — **eine** Auswahl für Stunde und Tag.
 
     Die Feld-Auswahl (Whitelist · Either-Or · Parent-Skip · K3 · Wallbox-Regel)
@@ -68,9 +72,16 @@ def _lts_eintraege(anlage, investitionen_by_id: dict, datum: date) -> list[Tabel
     Listen (`*_hourly_eintraege` für die Stunde, `*_beitraege` für den Tag) —
     dieselbe Auswahl, zweimal gelesen; die Stunde ließ Felder ohne Kategorie
     weg (vor E3 die Betriebsart-Zähler), der Tag nicht.
+
+    ``grenzen`` (K1, Abschnitt 2h; ``feld_bis_grenze.grenzen``): ein Feld auf «Keine» mit «bleiben» bleibt bis zu seiner
+    Grenze in der Auswahl (``feld_bis_grenze.mapping_am_tag``). Ohne: wie vorher. ``geloescht`` (Teil 2s, H59 = B;
+    ``kanal/bilanz_adapter.geloeschte_eauto_felder``): ein E-Auto-Feld, dessen Werte an diesem Tag gelöscht sind, zählt nicht.
     """
-    sensor_mapping = anlage.sensor_mapping or {}
-    quellen_energy = extract_quellen_energy(anlage)  # C2b-Read-Through (HA-only-Pfad)
+    from backend.services.snapshot.feld_bis_grenze import mapping_am_tag, ohne_geloeschte
+    from backend.services.snapshot.keys import quellen_aus_mapping
+
+    sensor_mapping = ohne_geloeschte(mapping_am_tag(anlage.sensor_mapping or {}, grenzen, datum), geloescht)
+    quellen_energy = quellen_aus_mapping(sensor_mapping)  # C2b-Read-Through (HA-only-Pfad)
     out: list[TabellenEintrag] = []
 
     basis = sensor_mapping.get("basis", {}) or {}
@@ -86,9 +97,8 @@ def _lts_eintraege(anlage, investitionen_by_id: dict, datum: date) -> list[Tabel
 
     investitionen_map = sensor_mapping.get("investitionen", {}) or {}
     # N-196/N-555 (Konzept Regel 6): strukturelle Wallbox-Regel, einmal je Lauf.
-    _wb_deckt = wallbox_deckt_ladung_ab(
-        investitionen_by_id.values(), sensor_mapping, datum=datum,
-    )
+    deckung = wallbox_deckung(investitionen_by_id.values(), sensor_mapping, datum=datum)
+    _wb_deckt = deckung.art == DECKT
     for inv_id_str, inv_data in investitionen_map.items():
         if not isinstance(inv_data, dict):
             continue
@@ -114,7 +124,7 @@ def _lts_eintraege(anlage, investitionen_by_id: dict, datum: date) -> list[Tabel
                 )
                 continue
             out.append(TabellenEintrag(eid, kat, b.fallback_gruppe, f"inv:{inv_id_str}:{b.feld}",
-                                   b.target_key, b.vorzeichen))
+                                   b.target_key, b.vorzeichen, fenster_des_beitrags(inv, b, deckung)))
     return out
 
 
@@ -126,6 +136,8 @@ async def lts_tagestabelle(
     zusatz_schluessel: Iterable[str] = (),
     wechsel: Optional[dict] = None,
     db: Optional[AsyncSession] = None,
+    geloescht: frozenset = frozenset(),
+    grenzen: Optional[dict] = None,
 ) -> Optional[TagesTabelle]:
     """Stunden **und** Tag eines Tages aus der HA-Slot-Tabelle (R2–R5).
 
@@ -175,6 +187,9 @@ async def lts_tagestabelle(
     nichts geschätzt). Ohne ``db``, an reinen HA- und reinen MQTT-Anlagen bitgleich wie vorher (die Leser der HA-Sicht —
     Tag-Status, Drift — fragen ohne ``db``).
 
+    ``geloescht`` (Teil 2s, H59 = B; ``geloescht_kwargs``): die E-Auto-Felder, deren Werte an diesem Tag gelöscht sind — das
+    Gerät zählt wie ohne sie (``feld_bis_grenze.mapping_am_tag``). Ohne: wie vorher.
+
     Returns:
         ``None``, wenn HA nicht erreichbar ist, kein Zähler zugeordnet ist oder
         HA für keinen davon eine Zeile im Fenster hat — der Aufrufer fällt
@@ -183,13 +198,23 @@ async def lts_tagestabelle(
     ha_svc = get_ha_statistics_service()
     if not ha_svc.is_available:
         return None
-    eintraege = _lts_eintraege(anlage, investitionen_by_id, datum)
+    # «Ein Sensor je Feld», H44 = (a): ``grenzen`` des Aufrufers (HA-Vergleich des Daten-Checkers, ohne ``db``) — das E-Auto am
+    # Tag der Grenze einer Wallbox auf «Keine» zählt dann nur in seinen Stunden (``zaehlt_in``), wie in der Sicht. N10 (Klasse K):
+    # der Tagesweg liest den Beginn eines HA-Felds aus der HA-Statistik.
+    eintraege = _lts_eintraege(anlage, investitionen_by_id, datum,
+                               grenzen=grenzen if grenzen is not None else (
+                                   await _grenzen_im_tagesweg(db, anlage) if db is not None else None),
+                               geloescht=geloescht or await _leer_im_tagesweg(db, anlage.id, datum, anlage))
     if not eintraege:
         return None
     mqtt_eintraege: list[TabellenEintrag] = []
+    eingefroren: dict = {}
     if db is not None:
+        from backend.services.snapshot.eingefroren import trenne
+
         eintraege, mqtt_eintraege = await _mqtt_neben_ha(db, anlage, investitionen_by_id, datum, eintraege)
-    mqtt_schluessel = {e.schluessel for e in mqtt_eintraege}
+        eintraege, eingefroren = await trenne(db, anlage.id, datum, eintraege)   # «Ein Sensor je Feld», L4
+    mqtt_schluessel = {e.schluessel for e in mqtt_eintraege} | set(eingefroren)
     ha_eintraege = [e for e in eintraege if e.schluessel not in mqtt_schluessel]
 
     eigene = {e.schluessel for e in ha_eintraege}
@@ -202,7 +227,8 @@ async def lts_tagestabelle(
     zusatz = [z for z in zusatz if zplan.get(z, {}) is not None]
     frueher = {eid for je_slot in (*plan.values(), *(p for p in zplan.values() if p)) for eid in je_slot.values()}
     dazu, null_ab = _naht_plan(ha_eintraege, zusatz, anlage, investitionen_by_id, wechsel, datum) if wechsel else ({}, frozenset())
-    sensor_ids = sorted(eigene | set(zusatz) | frueher | {eid for p in dazu.values() for eid in p.values()})
+    sensor_ids = sorted(eigene | set(zusatz) | frueher | {eid for p in dazu.values() for eid in p.values()}
+                        | {ef.ha_eid for ef in eingefroren.values() if ef.ha_eid})
     reihen = await asyncio.to_thread(ha_svc.get_hourly_slots_for_day, sensor_ids, datum, *((null_ab,) if null_ab else ()))
     # Korrekturrunde Lab-K (F4): jede Ersetzung liest die Slots, wie HA sie führt — nie eine schon ersetzte Reihe. Ist die
     # frühere Entität eines Zählers die heutige eines anderen (Lab: P1b irrtümlich auf p3_alt, der frühere Sensor der
@@ -215,7 +241,7 @@ async def lts_tagestabelle(
     _dazu_anwenden(reihen, dazu, orig=orig)
     # Nur die eigenen Zähler entscheiden, ob HA den Tag trägt — ein Zusatz-Zähler
     # allein darf den Rückfall auf den Snapshot-Pfad nicht verhindern.
-    if not reihen or not any(eid in eigene for eid in reihen):
+    if not eingefroren and (not reihen or not any(eid in eigene for eid in reihen)):
         return None
 
     slots_je = {
@@ -227,14 +253,25 @@ async def lts_tagestabelle(
     if mqtt_eintraege:
         mqtt_slots, ohne_tageswert = await _mqtt_slots(db, anlage, datum, mqtt_eintraege)
         slots_je.update(mqtt_slots)
+    if eingefroren:     # L4: eingefrorene Slots aus Kanal bzw. Ständen, die übrigen aus der HA-Reihe des zugeordneten Sensors
+        from backend.services.snapshot.eingefroren import slots_je_feld
+
+        slots_je.update(await slots_je_feld(db, anlage, datum, eingefroren, orig))
     tabelle = baue_tagestabelle(
         anlage, investitionen_by_id, datum, eintraege, slots_je,
         **({"ohne_tageswert": ohne_tageswert} if ohne_tageswert else {}),
     )
+    # Abschnitt 2l: auch ein Fahrzeug-Zähler, der zugleich in der Kategorie steht (E-Auto neben einer Wallbox auf «Keine»),
+    # gibt den Ladeblöcken seine Sprünge — aus demselben Lesezugriff, ungeschnitten.
     tabelle.zusatz_slots = {
         eid: {h: (slot.delta, slot.n) for h, slot in reihen[eid].slots.items()}
-        for eid in zusatz if eid in reihen
+        for eid in dict.fromkeys(zusatz_schluessel or ()) if eid in reihen and (eid in zusatz or eid in eigene)
     }
+    fehlend = [z for z in dict.fromkeys(zusatz_schluessel or ()) if z not in tabelle.zusatz_slots]
+    if fehlend and db is not None:      # Abschnitt 2p (P3): ein eingefrorener Fahrzeug-Zähler — aus dem Gespeicherten
+        from backend.services.snapshot.eingefroren import zusatz_slots
+
+        tabelle.zusatz_slots.update(await zusatz_slots(db, anlage, datum, fehlend))
     tabelle.erste_stunde = erste_stunde_je_ziel(tabelle, reihen, datum)
     return tabelle
 
@@ -259,7 +296,16 @@ async def _mqtt_neben_ha(
     nur_mqtt = [e for e in beide if e.sensor_key not in ha_je_key]
     if not nur_mqtt:
         return eintraege, []
-    return [ha_je_key.get(e.sensor_key) or e for e in beide], nur_mqtt
+    # Nachtrag N10: die Stunden, in denen ein Feld zählt (``zaehlt_in``, Abschnitt 2l), kommen aus der EINEN Auswahl über beide
+    # Quellen — die HA-Auswahl kennt eine Wallbox allein über MQTT nicht (am Tag ihres Beginns zählt das E-Auto nur bis dahin).
+    return [_mit_stunden(ha_je_key.get(e.sensor_key), e) for e in beide], nur_mqtt
+
+
+def _mit_stunden(ha: Optional[TabellenEintrag], e: TabellenEintrag) -> TabellenEintrag:
+    """Der HA-Eintrag eines Felds (``schluessel`` = Entity) mit den Stunden ``zaehlt_in`` der Auswahl über beide Quellen."""
+    if ha is None:
+        return e
+    return ha if ha.zaehlt_in == e.zaehlt_in else dataclasses.replace(ha, zaehlt_in=e.zaehlt_in)
 
 
 async def _mqtt_slots(
@@ -398,7 +444,7 @@ def _naht_plan(eintraege: list[TabellenEintrag], zusatz: list[str], anlage, inve
 
     schluessel = [(e.schluessel, e.sensor_key) for e in eintraege]
     if zusatz:
-        inv_je_eid = fahrzeug_zaehler_lts(anlage, investitionen_by_id, datum)
+        inv_je_eid = fahrzeug_zaehler_lts(anlage, investitionen_by_id, datum, sensor_mapping=_tag_mapping(anlage, wechsel, datum))
         schluessel += [(eid, f"inv:{inv_je_eid[eid]}:{HEIM_GESAMT_FELD}") for eid in zusatz if eid in inv_je_eid]
     dazu: dict[str, dict[int, str]] = {}
     null_ab: set[str] = set()
@@ -431,6 +477,13 @@ def _dazu_anwenden(reihen: dict, dazu: dict[str, dict[int, str]], *, orig: Optio
         reihen[eid] = reihen[eid]._replace(slots=slots)
 
 
+def _tag_mapping(anlage, wechsel: Optional[dict], datum: date) -> dict:
+    """K1 «Keine», Abschnitt 2i: die Zuordnung des Tags aus den schon geladenen Zeilen (``feld_bis_grenze.mapping_am_tag``)."""
+    from backend.services.snapshot.feld_bis_grenze import grenzen_aus, mapping_am_tag
+
+    return mapping_am_tag(anlage.sensor_mapping or {}, grenzen_aus(wechsel), datum)
+
+
 def _zusatz_plan(anlage, investitionen_by_id: dict, datum: date, zusatz: list[str],
                  wechsel: dict) -> dict[str, Optional[dict[int, str]]]:
     """B-0 für die Heimlade-Zähler je Auto (``zusatz_schluessel`` = heutige Entitäten): ``{Entität: {slot: frühere
@@ -438,7 +491,7 @@ def _zusatz_plan(anlage, investitionen_by_id: dict, datum: date, zusatz: list[st
     from backend.services.emob_ladebloecke_speicher import HEIM_GESAMT_FELD, fahrzeug_zaehler_lts
     from backend.services.zuordnung_wechsel.anwenden import entitaet_je_slot
 
-    inv_je_eid = fahrzeug_zaehler_lts(anlage, investitionen_by_id, datum)
+    inv_je_eid = fahrzeug_zaehler_lts(anlage, investitionen_by_id, datum, sensor_mapping=_tag_mapping(anlage, wechsel, datum))
     return {eid: entitaet_je_slot(wechsel.get(f"inv:{inv_je_eid[eid]}:{HEIM_GESAMT_FELD}"), eid, datum, _SLOTS)
             for eid in zusatz if eid in inv_je_eid}
 
@@ -452,13 +505,66 @@ async def wechsel_kwargs(db: AsyncSession, anlage_id: int) -> dict:
     return {"wechsel": wechsel} if wechsel else {}
 
 
+async def geloescht_kwargs(db: AsyncSession, anlage_id: int, datum: date) -> dict:
+    """Teil 2s (H59 = B), Nachtrag N10: ``{"geloescht": …}`` für ``lts_tagestabelle``, wenn an diesem Tag ein Feld leer ist —
+    Werte gelöscht oder vor dem Beginn seiner Quelle, im Tagesweg mit dem Beginn der HA-Statistik
+    (``kanal/bilanz_adapter.leere_felder_tagesweg``) — sonst ``{}`` (der Aufruf bleibt wörtlich der alte)."""
+    g = await _leer_im_tagesweg(db, anlage_id, datum)
+    return {"geloescht": g} if g else {}
+
+
+async def _leer_im_tagesweg(db: AsyncSession, anlage_id: int, datum: date, anlage=None) -> frozenset:
+    from backend.models.anlage import Anlage
+    from backend.services.kanal.bilanz_adapter import leere_felder_tagesweg
+
+    if db is None or not isinstance(getattr(db, "info", None), dict):
+        return frozenset()
+    anlage = anlage if anlage is not None else await db.get(Anlage, anlage_id)
+    return await leere_felder_tagesweg(db, anlage, datum) if anlage is not None else frozenset()
+
+
+async def _grenzen_im_tagesweg(db: AsyncSession, anlage) -> dict:
+    """``feld_bis_grenze.grenzen`` mit dem Beginn der Wallbox-Ladezähler des Tagesweges (Klasse K: HA-Statistik)."""
+    from backend.services.kanal.bilanz_adapter import wallbox_beginn_tagesweg
+    from backend.services.snapshot.feld_bis_grenze import Grenzen, grenzen
+
+    g = Grenzen(await grenzen(db, anlage.id))
+    g.wallbox_beginn = await wallbox_beginn_tagesweg(db, anlage)
+    return g
+
+
+async def tag_kwargs(db: AsyncSession, anlage_id: int, datum: date) -> dict:
+    """``mischform_kwargs``, ``geloescht_kwargs`` und ``beginn_kwargs`` zusammen — die Aufrufer der Tagestabelle
+    (``aggregate_day``, Reaggregator, Daten-Checker)."""
+    return {**await mischform_kwargs(db, anlage_id), **await geloescht_kwargs(db, anlage_id, datum),
+            **await beginn_kwargs(db, anlage_id, datum)}
+
+
+async def beginn_kwargs(db: AsyncSession, anlage_id: int, datum: date) -> dict:
+    """Nachtrag N10 (Regel 1 am Tag des Beginns, stundengenau): ``{"grenzen": …}`` für ``lts_tagestabelle``, wenn an diesem Tag
+    der bestätigte Beginn eines Wallbox-Ladezählers liegt (``feld_bis_grenze.wallbox_beginn``) — dann trägt der Eintrag der
+    Wallbox die Spanne bis zu ihrer ersten Stunde und das E-Auto zählt bis dahin. Sonst ``{}`` (der Aufruf bleibt wörtlich der
+    alte)."""
+    from backend.models.anlage import Anlage
+    from backend.services.snapshot.feld_bis_grenze import art_des_tags, wallbox_spanne
+
+    anlage = await db.get(Anlage, anlage_id) if isinstance(getattr(db, "info", None), dict) else None
+    if anlage is None:
+        return {}
+    g = await _grenzen_im_tagesweg(db, anlage)
+    tag = any(art_des_tags(wallbox_spanne(ts), datum) == "t" for ts in (getattr(g, "wallbox_beginn", None) or {}).values())
+    return {"grenzen": g} if tag else {}
+
+
 async def mischform_kwargs(db: AsyncSession, anlage_id: int) -> dict:
     """``{"db": db}`` für ``lts_tagestabelle``, wenn an der Anlage MQTT-Zählerstände angekommen sind (Fund-Päckchen F:
-    dann kann ein Feld allein über MQTT neben HA-Feldern stehen) — sonst ``{}`` (der Aufruf bleibt wörtlich der alte, wie
+    dann kann ein Feld allein über MQTT neben HA-Feldern stehen) oder ein Feld eingefroren ist («Ein Sensor je Feld», L4:
+    sein Tagesweg liest Kanal bzw. Stände, ``snapshot/eingefroren.py``) — sonst ``{}`` (der Aufruf bleibt wörtlich der alte, wie
     ``wechsel_kwargs``). Eine Abfrage (``reader.mqtt_zaehler_keys``)."""
+    from backend.services.snapshot.eingefroren import schluessel_mit_zeile
     from backend.services.snapshot.reader import mqtt_zaehler_keys
 
-    return {"db": db} if await mqtt_zaehler_keys(db, anlage_id) else {}
+    return {"db": db} if (await mqtt_zaehler_keys(db, anlage_id) or await schluessel_mit_zeile(db, anlage_id)) else {}
 
 
 async def get_hourly_kwh_by_category_lts(
@@ -482,6 +588,9 @@ async def get_komponenten_tageskwh_lts(
     *,
     marken_out: Optional[dict[str, str]] = None,
     wechsel: Optional[dict] = None,
+    grenzen: Optional[dict] = None,
+    db: Optional[AsyncSession] = None,
+    geloescht: frozenset = frozenset(),
 ) -> dict[str, float]:
     """Tages-kWh je Komponente aus HA-LTS — **dünner Wrapper** über
     `lts_tagestabelle` (R5, W3: fünf Aufrufer — Tag-Status, drei Daten-Checker,
@@ -499,8 +608,14 @@ async def get_komponenten_tageskwh_lts(
 
     ``wechsel`` (Sensorwechsel S2, §8 Nr. 22 c): die verzeichneten Wechsel der Anlage (``wechsel_kwargs``) — der Tag liest
     je Slot die Entität zum Stand wie ``aggregate_day`` (B-0); die Aufrufer (Tag-Status, Daten-Checker) reichen sie durch.
+    ``grenzen`` (H44 = a): die Felder auf «Keine» mit «bleiben» (``feld_bis_grenze.grenzen_aus``) — das E-Auto am Tag der Grenze
+    nur in seinen Stunden. ``db``/``geloescht`` («Ein Sensor je Feld» C1, ``tag_kwargs``): dieselben Argumente wie
+    ``aggregate_day`` — der Daten-Checker vergleicht die Tageszeile mit dem, was ein Neu-Aufbau schriebe.
     """
-    tabelle = await lts_tagestabelle(anlage, investitionen_by_id, datum, **({"wechsel": wechsel} if wechsel else {}))
+    tabelle = await lts_tagestabelle(anlage, investitionen_by_id, datum, **({"wechsel": wechsel} if wechsel else {}),
+                                     **({"grenzen": grenzen} if grenzen is not None else {}),
+                                     **({"db": db} if db is not None else {}),
+                                     **({"geloescht": geloescht} if geloescht else {}))
     if tabelle is None:
         return {}
     if marken_out is not None:

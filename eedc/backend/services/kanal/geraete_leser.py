@@ -61,6 +61,9 @@ class GruppeZeitraum:
     #: E-Mob: Σ Δ abgeleitet (PV-Teil) und Σ Δ Ladung der Geräte, die die Ableitung brauchen.
     abgeleitet_pv_kwh: float = 0.0
     abgeleitet_ladung_kwh: float = 0.0
+    #: Nachtrag N10: dieselben Summen je Gerät ``{inv_id: (PV-Teil, Ladung)}`` — der Monat des Beginns setzt sie mit einer
+    #: gemessenen Aufteilung desselben Geräts zusammen (``_mit_abgeleitetem_anteil``).
+    abgeleitet_je_inv: dict = field(default_factory=dict)
 
     @property
     def kanal(self) -> bool:
@@ -97,6 +100,9 @@ class _Bedarf:
     ersatz: dict[int, list[list[str]]] = field(default_factory=dict)
     #: inv_id → Ladezähler der Wallbox-Achse (Basis des Anteils) für die Geräte mit abgeleitetem Kanal.
     abgeleitet: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    #: Teil 2s (H59 = B): Geräte, deren abgeleiteter Anteil im Zeitraum nicht verlangt wird — ein Auswahl-Feld des E-Autos ist
+    #: dort gelöscht (``BewusstLeer.geloescht``); fehlt der Kanal, zählt die Ladung ohne PV/Netz-Aufteilung (H-2 bleibt).
+    ohne_aufteilung: frozenset = frozenset()
 
     def keys(self) -> set[str]:
         out = {f"inv:{i}:{f}" for i, fs in self.direkt.items() for f in fs}
@@ -160,15 +166,24 @@ def _sonstiges_gruppe(inv, hat_feld) -> list[str]:
 
 
 async def _bedarf(db, stamm: _Stamm, aktiv, stichtag: date,
-                  fenster: Optional[tuple[int, int]] = None) -> tuple[_Bedarf, _Bedarf]:
+                  fenster: Optional[tuple[int, int]] = None, *, monat: bool = False) -> tuple[_Bedarf, _Bedarf]:
     """Der Bedarf beider Gruppen. ``fenster`` (``[von, bis)`` des Zeitraums): ein dort bewusst leeres Feld (vor dem
-    Zeitraum verworfen, ``bilanz_adapter.BewusstLeer``, HA-Bauform S4 E-S4-3, S4-R-V4) ist nicht benötigt."""
+    Zeitraum verworfen, ``bilanz_adapter.BewusstLeer``, HA-Bauform S4 E-S4-3, S4-R-V4) ist nicht benötigt. ``monat``
+    (Abschnitt 2q, H50 = A): ein Feld, das den ganzen Monat nach seiner eigenen Grenze auf «Keine» steht, gilt dort als
+    «ohne Sensor» (``feld_bis_grenze.ohne_sensor_im_zeitraum``) und ist nicht benötigt; Teil 2s (Q1): neben einer messenden
+    Wallbox schon im Monat seines Wechsels auf «Keine» (``_ohne_sensor``)."""
     from backend.services.kanal.bilanz_adapter import bewusst_leer
 
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder
+    from backend.services.kanal.fenster import tagesfenster
+
     leer = await bewusst_leer(db, stamm.anlage.id)
+    ohne = await _ohne_sensor(db, stamm, fenster, aktiv) if monat and fenster is not None else frozenset()
+    if fenster is not None and fenster == tagesfenster(stichtag):     # N10: am Tag leere Regel-Felder (Tagesgrenze)
+        ohne = ohne | await geloeschte_eauto_felder(db, stamm.anlage.id, stichtag)
 
     def _da(inv_id, f) -> bool:
-        return fenster is None or not leer.leer(f"inv:{inv_id}:{f}", *fenster)
+        return fenster is None or (not leer.leer(f"inv:{inv_id}:{f}", *fenster) and f"inv:{inv_id}:{f}" not in ohne)
 
     emob, sonst = _Bedarf(), _Bedarf()
     for inv in stamm.invs:
@@ -185,7 +200,242 @@ async def _bedarf(db, stamm: _Stamm, aktiv, stichtag: date,
     if emob.direkt:
         a = await stamm.auswahl(db, stichtag)
         emob.abgeleitet = {i: a.ladung[i] for i in a.abzuleiten if i in emob.direkt}
+        if fenster is not None and emob.abgeleitet:
+            from backend.services.kanal.bilanz_adapter import _verworfene_schluessel
+
+            verworfene = await _verworfene_schluessel(db, stamm.anlage.id)
+            if verworfene:
+                emob.ohne_aufteilung = _mit_geloeschtem_feld(stamm, leer, emob.abgeleitet, fenster, verworfene)
+            if await _regel_lage(db, stamm, leer, fenster):
+                emob.ohne_aufteilung = frozenset(emob.ohne_aufteilung | set(emob.abgeleitet))
     return emob, sonst
+
+
+async def _regel_lage(db, stamm: "_Stamm", leer, fenster: tuple[int, int]) -> bool:
+    """**Nachtrag N10 (Konzept §3 Nr. 3):** liegt im Zeitraum ein Regel-Feld der Anlage vor dem bestätigten Beginn seiner Quelle
+    oder beginnt sie darin (``bilanz_adapter.REGEL_FELDER``)? Dann zählt dort, was vor dem Beginn galt — der abgeleitete
+    PV-Anteil wird verlangt, wo es ihn gibt (``ohne_aufteilung``); fehlt er (H-2: kein abgeschlossener Monat wird gedeckt; ein
+    Gerät, das erst vor dem Beginn in die Auswahl kommt), zählt die Ladung ohne Aufteilung, und der Tag bleibt ein Kanal-Tag.
+    Zeiträume ohne solche Lage wählen wie bisher."""
+    from backend.services.kanal.bilanz_adapter import _regel_schluessel
+
+    von, bis = fenster
+    inv = {str(i.id): i for i in stamm.invs}
+
+    def _zugeordnet(k: str) -> bool:        # nur ein Feld mit Zähler (``hat_feld``): ein bloßer Stempel ohne Wert zählt nicht
+        _x, i, f = k.split(":")
+        return i in inv and stamm.hat_feld(inv[i], f)
+    return any(_zugeordnet(k) and (leer.vor_beginn(k, von, bis) or von < (leer.beginn.get(k) or von) < bis)
+               for k in await _regel_schluessel(db, stamm.anlage.id))
+
+
+def _mit_geloeschtem_feld(stamm: _Stamm, leer, inv_ids, fenster: tuple[int, int], verworfene: frozenset) -> frozenset:
+    """Die E-Autos unter ``inv_ids``, von denen ein Auswahl-Feld in ``fenster`` gelöscht ist (Teil 2s, H59 = B)."""
+    from backend.services.snapshot.feld_bis_grenze import EAUTO_AUSWAHL_FELDER
+
+    typ = {i.id: i.typ for i in stamm.invs}
+    return frozenset(i for i in inv_ids if typ.get(i) == "e-auto"
+                     and any(leer.geloescht(f"inv:{i}:{f}", *fenster, verworfene) for f in EAUTO_AUSWAHL_FELDER))
+
+
+# ── Teil 2s (Q1): der Monat eines Wechsels auf «Keine» ist die Summe seiner Tage ──
+
+
+def _wallbox_misst(stamm: _Stamm, grenzen_je_key: dict, leer, aktiv, fenster: tuple[int, int]) -> bool:
+    """Misst im Zeitraum eine private Wallbox in Betrieb die Ladung — ihr Ladezähler ist im Zeitraum nicht bewusst leer und
+    steht nicht den ganzen Zeitraum in der Regel-Null?"""
+    from backend.core.investition_parameter import ist_dienstlich
+    from backend.services.snapshot.feld_bis_grenze import ganz_in_regel_null
+
+    for inv in stamm.invs:
+        if inv.typ != "wallbox" or ist_dienstlich(inv) or not aktiv(inv) or not stamm.hat_feld(inv, "ladung_kwh"):
+            continue
+        key = f"inv:{inv.id}:ladung_kwh"
+        if not leer.leer(key, *fenster) and not ganz_in_regel_null(grenzen_je_key.get(key), *fenster):
+            return True
+    return False
+
+
+async def _ohne_sensor(db, stamm: _Stamm, fenster: tuple[int, int], aktiv) -> frozenset[str]:
+    """Die E-Auto-Felder, die im Monatsfenster als «ohne Sensor» gelten (``feld_bis_grenze.ohne_sensor_im_zeitraum``): ganz
+    nach ihrer Grenze (H50) — und, wenn im Monat eine private Wallbox misst, schon im Monat ihres Wechsels auf «Keine»
+    (Teil 2s, Q1): die Tage zählen dort die Wallbox bzw. das Auto in seinen Stunden, und der Monat ist ihre Summe; das Auto
+    bekommt den Rest der Wallbox (``_monat_aus_tagen``). Ohne Zeile «Keine» leer (bitgleich)."""
+    from backend.services.kanal.bilanz_adapter import bewusst_leer
+    from backend.services.snapshot import feld_bis_grenze as fbg
+
+    g = await fbg.grenzen(db, stamm.anlage.id)
+    if not g:
+        return frozenset()
+    misst = _wallbox_misst(stamm, g, await bewusst_leer(db, stamm.anlage.id), aktiv, fenster)
+    return fbg.ohne_sensor_im_zeitraum(g, fenster, {str(i.id): i.typ for i in stamm.invs}, teilweise=misst)
+
+
+async def ohne_sensor_im_monat(db, anlage_id: int, fenster: tuple[int, int], jahr: int, monat: int) -> frozenset[str]:
+    """``_ohne_sensor`` für den Kalendermonat ``jahr``/``monat`` — der Leser der Felder auf «Keine» in *Cockpit → Monat*
+    (``aktueller_monat/quellen_leser._keine_felder``) nimmt dieselbe Antwort wie die Gruppe."""
+    from backend.services.snapshot.feld_bis_grenze import grenzen
+
+    if not await grenzen(db, anlage_id):
+        return frozenset()
+    return await _ohne_sensor(db, await _stamm(db, anlage_id), fenster, lambda i: i.ist_aktiv_im_monat(jahr, monat))
+
+
+def _monat_eines_wechsels(stamm: _Stamm, grenzen_je_key: dict, aktiv, fenster: tuple[int, int]) -> bool:
+    """Geht im Fenster ein Feld eines E-Mob-Geräts in Betrieb auf «Keine» (oder endet seine Spanne) — trifft eine Spanne der
+    Regel-Null das Fenster, ohne es ganz zu füllen?"""
+    from backend.services.snapshot import feld_bis_grenze as fbg
+
+    emob = {str(i.id) for i in stamm.invs if i.typ in EMOB_TYPEN and aktiv(i)}
+    return any(key.split(":")[1] in emob and fbg.schneidet_regel_null(liste, *fenster)
+               and not fbg.ganz_in_regel_null(liste, *fenster)
+               for key, liste in grenzen_je_key.items() if key.startswith("inv:") and key.count(":") == 2)
+
+
+async def monat_eines_wechsels(db, anlage_id: int, jahr: int, monat: int) -> bool:
+    """Geht im Kalendermonat ein Feld eines E-Mob-Geräts auf «Keine» (``_monat_eines_wechsels``)? Dort nimmt der Monat die Tage
+    (``_monat_aus_tagen``) — Leser: die Ladeblöcke des Monats (``monats_aus_tagen.emob_je_auto_monate``). Ohne Zeile «Keine»
+    ``False`` ohne weitere Abfrage."""
+    from backend.services.snapshot.feld_bis_grenze import grenzen
+
+    g = await grenzen(db, anlage_id)
+    stamm, aktiv, fenster = await _stamm(db, anlage_id), lambda i: i.ist_aktiv_im_monat(jahr, monat), \
+        kalendermonatsfenster(jahr, monat)
+    if g and _monat_eines_wechsels(stamm, g, aktiv, fenster):
+        return True
+    return await _beginn_im_fenster(db, stamm, aktiv, fenster)
+
+
+async def _beginn_im_fenster(db, stamm: _Stamm, aktiv, fenster: tuple[int, int]) -> bool:
+    """**Nachtrag N10 (Konzept §3 Nr. 4, Monat des Beginns):** beginnt im Fenster die Quelle eines Regel-Felds eines E-Mob-Geräts
+    in Betrieb (bestätigter Beginn, ``bilanz_adapter.REGEL_FELDER``)? Dann nimmt der Monat die Tage wie im Monat eines Wechsels
+    auf «Keine»: vor dem Beginn zählt, was vorher galt, danach die neue Quelle — der Monat ist ihre Summe."""
+    from backend.services.kanal.bilanz_adapter import _regel_schluessel, bewusst_leer
+
+    emob = {str(i.id) for i in stamm.invs if i.typ in EMOB_TYPEN and aktiv(i)}
+    regel = [k for k in await _regel_schluessel(db, stamm.anlage.id) if k.split(":")[1] in emob]
+    if not regel:
+        return False
+    beginn = (await bewusst_leer(db, stamm.anlage.id)).beginn
+    von, bis = fenster
+    return any(von < beginn[k] < bis for k in regel if k in beginn)
+
+
+def _tage_des_fensters(fenster: tuple[int, int], jetzt: int) -> list[date]:
+    """Die Kalendertage des Fensters, deren Tag schon begonnen hat (``soll_ende``)."""
+    from backend.services.kanal.fenster import tagesfenster
+
+    erster, letzter = datetime.fromtimestamp(fenster[0]).date(), datetime.fromtimestamp(fenster[1] - 1).date()
+    se = soll_ende(jetzt)
+    return [d for d in (erster + timedelta(days=n) for n in range((letzter - erster).days + 1))
+            if tagesfenster(d)[0] < se]
+
+
+async def _summe_der_tagesgruppen(db, stamm: _Stamm, tage: list[date], jetzt: int):
+    """Je Tag die Wahl der E-Mob-Gruppe wie im Tagespfad (``_bedarf`` des Tages, Lückentag-Regel) und die Σ ihrer Zeilen und
+    ihres abgeleiteten Anteils — ``None``, sobald ein Tag mit Bedarf nicht aus den Kanälen kommt."""
+    from backend.services.kanal.fenster import tagesfenster
+
+    bedarfe = {d: (await _bedarf(db, stamm, lambda i, d=d: i.ist_aktiv_an(d), d, tagesfenster(d)))[0] for d in tage}
+    keys = set().union(*(b.keys() for b in bedarfe.values()))
+    mengen = [k for k in (await kanaele_laden(db, stamm.anlage.id, keys)).values() if k.art == ART_SUM]
+    grenzen = [tagesfenster(d)[0] for d in tage] + [tagesfenster(tage[-1])[1]]
+    je = await reihe_stapel(db, mengen, grenzen, jetzt=jetzt) if mengen else {}
+    zeilen: dict[int, dict[str, float]] = {}
+    pv = ladung = 0.0
+    je_inv: dict[int, tuple[float, float]] = {}
+    for n, d in enumerate(tage):
+        if bedarfe[d].leer:
+            continue
+        g = waehle_gruppe(bedarfe[d], {k: lst[n] for k, lst in je.items()}, lueckentag=True)
+        if not g.kanal:
+            return None
+        for inv_id, zeile in g.zeilen.items():
+            for f, v in zeile.items():
+                zeilen.setdefault(inv_id, {})[f] = zeilen.get(inv_id, {}).get(f, 0.0) + v
+        pv += g.abgeleitet_pv_kwh
+        ladung += g.abgeleitet_ladung_kwh
+        for inv_id, (p, lad) in g.abgeleitet_je_inv.items():
+            alt = je_inv.get(inv_id, (0.0, 0.0))
+            je_inv[inv_id] = (alt[0] + p, alt[1] + lad)
+    return zeilen, pv, ladung, keys, je_inv
+
+
+def _mit_abgeleitetem_anteil(zeilen: dict, pv: float, ladung: float, je_inv: dict) -> tuple[float, float]:
+    """**Nachtrag N10 (Monat des Beginns von «Heim: PV/Netz»):** ein Gerät, das im Monat an einem Teil der Tage den
+    abgeleiteten Anteil trägt und an den übrigen eine gemessene Aufteilung, trägt im Monat die Summe beider: der abgeleitete
+    PV-Teil kommt in seine Zeile «Heim: PV», der Rest seiner Ladung dieser Tage in «Heim: Netz» — je nur, wo die Zeile da ist
+    (die gemessene Aufteilung des Monats). Gibt ``(pv, ladung)`` der Ableitung ohne diese Geräte zurück."""
+    for inv_id, (p, lad) in je_inv.items():
+        z = zeilen.get(inv_id)
+        if not z or not ({"ladung_pv_kwh", "ladung_netz_kwh"} & set(z)):
+            continue
+        if "ladung_pv_kwh" in z:
+            z["ladung_pv_kwh"] += p
+        if "ladung_netz_kwh" in z:
+            z["ladung_netz_kwh"] += lad - p
+        pv, ladung = pv - p, ladung - lad
+    return pv, ladung
+
+
+async def _eauto_in_den_stunden_der_wallbox(db, stamm: _Stamm, tage: list[date], jetzt: int) -> float:
+    """Σ der Tageswerte ``eauto_<id>`` der privaten E-Autos — ihre Ladung in den Stunden, in denen die Wallbox steht und das
+    Auto in der Kategorie zählt (``stunden_leser.geraete_tageswerte``, ``feld_bis_grenze.zaehlt_das_eauto``)."""
+    from backend.core.investition_parameter import ist_dienstlich
+    from backend.services.kanal.stunden_leser import GRUPPE_EMOB, geraete_tageswerte
+
+    privat = {f"eauto_{i.id}" for i in stamm.invs if i.typ == "e-auto" and not ist_dienstlich(i)}
+    werte = await geraete_tageswerte(db, stamm.anlage.id, tage, gruppe=GRUPPE_EMOB, jetzt=jetzt)
+    return sum(v for w in werte.values() for k, v in w.items() if k in privat)
+
+
+def _wallbox_der_gruppe(stamm: _Stamm, zeilen: dict, grenzen_je_key: dict, fenster: tuple[int, int]) -> Optional[int]:
+    """Die private Wallbox mit Ladezeile, deren Ladezähler im Fenster auf «Keine» geht (die erste nach Kennung), sonst die
+    erste private Wallbox mit Ladezeile."""
+    from backend.core.investition_parameter import ist_dienstlich
+    from backend.services.snapshot import feld_bis_grenze as fbg
+
+    inv = {i.id: i for i in stamm.invs}
+    wbs = [i for i in sorted(zeilen) if getattr(inv.get(i), "typ", None) == "wallbox" and not ist_dienstlich(inv[i])
+           and "ladung_kwh" in zeilen[i]]
+    return next((i for i in wbs if fbg.schneidet_regel_null(grenzen_je_key.get(f"inv:{i}:ladung_kwh"), *fenster)),
+                wbs[0] if wbs else None)
+
+
+async def _monat_aus_tagen(db, stamm: _Stamm, fenster: tuple[int, int], jetzt: int, aktiv,
+                           ergebnisse: dict[str, Zeitraum]) -> Optional["GruppeZeitraum"]:
+    """**Teil 2s (Q1, Gernots Prämisse 24.11.2026: der Monat ist die Summe der Tage):** im Monat, in dem ein Feld eines
+    E-Mob-Geräts auf «Keine» geht (``_monat_eines_wechsels``) — und seit Nachtrag N10 im Monat, in dem die Quelle eines
+    Regel-Felds beginnt (``_beginn_im_fenster``) —, nimmt die E-Mob-Gruppe die Tage — EIN Rechenweg:
+
+    * je Tag die Wahl und die Zeilen wie im Tagespfad (``_summe_der_tagesgruppen``); deckt ein Tag mit Bedarf nicht, bleibt
+      der Monat bei seiner eigenen Wahl (``None``);
+    * die E-Autos, die im Monat als «ohne Sensor» gelten (``_ohne_sensor``), tragen keine eigene Zeile — sie bekommen den Rest;
+    * die Wallbox-Zeile trägt dazu die Ladung der Autos in den Stunden, in denen die Wallbox steht bzw. noch nicht zählt
+      (``_eauto_in_den_stunden_der_wallbox``) — Wallbox = Σ Tage der Gruppe; die eine Funktion
+      (``entscheide_emob_heimladung``) teilt den Monat wie sonst (eigene Messung, Rest), der PV-Anteil ist der der Tage.
+
+    Ohne solchen Wechsel ``None`` (bitgleich)."""
+    from backend.services.snapshot.feld_bis_grenze import grenzen
+
+    g = await grenzen(db, stamm.anlage.id)
+    if not (g and _monat_eines_wechsels(stamm, g, aktiv, fenster)) and not await _beginn_im_fenster(db, stamm, aktiv, fenster):
+        return None
+    tage = _tage_des_fensters(fenster, jetzt)
+    summe = await _summe_der_tagesgruppen(db, stamm, tage, jetzt) if tage else None
+    if summe is None:
+        return None
+    zeilen, pv, ladung, keys, je_inv = summe
+    pv, ladung = _mit_abgeleitetem_anteil(zeilen, pv, ladung, je_inv)
+    ohne = await _ohne_sensor(db, stamm, fenster, aktiv)
+    zeilen = {i: z for i, z in ((i, {f: v for f, v in z.items() if f"inv:{i}:{f}" not in ohne})
+                                for i, z in zeilen.items()) if z}
+    wb = _wallbox_der_gruppe(stamm, zeilen, g, fenster)
+    if wb is not None:
+        zeilen[wb]["ladung_kwh"] += await _eauto_in_den_stunden_der_wallbox(db, stamm, tage, jetzt)
+    vorhanden = {k: z for k, z in ergebnisse.items() if k in keys}
+    return GruppeZeitraum(Quellenwahl(QUELLE_KANAL, {}, vorhanden), zeilen, abgeleitet_pv_kwh=pv,
+                          abgeleitet_ladung_kwh=ladung)
 
 
 # ── Wahl je Gruppe (rein) ───────────────────────────────────────────────────
@@ -230,10 +480,12 @@ def waehle_gruppe(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckenta
             else:
                 zeilen.setdefault(inv_id, {})[gewaehlt] = _delta(f"inv:{inv_id}:{gewaehlt}")
     pv = ladung = 0.0
+    je_inv: dict[int, tuple[float, float]] = {}
     for inv_id, ladekeys in bedarf.abgeleitet.items():
         ak = abgeleitet_key(inv_id)
         if _delta(ak) is None:
-            _grund(ak)
+            if inv_id not in bedarf.ohne_aufteilung:      # Teil 2s (H59 = B): in gelöschter Zeit ohne Aufteilung
+                _grund(ak)
             continue
         if any(_delta(k) is None for k in ladekeys):
             for k in ladekeys:
@@ -242,11 +494,12 @@ def waehle_gruppe(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckenta
             continue
         pv += _delta(ak)
         ladung += sum(_delta(k) for k in ladekeys)
+        je_inv[inv_id] = (_delta(ak), sum(_delta(k) for k in ladekeys))
     vorhanden = {k: ergebnisse[k] for k in bedarf.keys() if k in ergebnisse}
     if gruende:
         return GruppeZeitraum(Quellenwahl(QUELLE_BESTAND, gruende, vorhanden))
     return GruppeZeitraum(Quellenwahl(QUELLE_KANAL, {}, vorhanden), zeilen, abgeleitet_pv_kwh=pv,
-                          abgeleitet_ladung_kwh=ladung)
+                          abgeleitet_ladung_kwh=ladung, abgeleitet_je_inv=je_inv)
 
 
 # ── Zeiträume ───────────────────────────────────────────────────────────────
@@ -279,7 +532,7 @@ async def _je_zeitraum(
 async def _je_zeitraum_rechnen(
     db: AsyncSession, stamm: _Stamm, fenster: dict[MonatsSchluessel, tuple[int, int]], jetzt: int,
 ) -> dict[MonatsSchluessel, GeraeteZeitraum]:
-    bedarf = {m: await _bedarf(db, stamm, lambda i, m=m: i.ist_aktiv_im_monat(*m), _letzter_tag(*m), fenster[m])
+    bedarf = {m: await _bedarf(db, stamm, lambda i, m=m: i.ist_aktiv_im_monat(*m), _letzter_tag(*m), fenster[m], monat=True)
               for m in fenster}
     keys = {k for e, s in bedarf.values() for k in e.keys() | s.keys()}
     if not keys:
@@ -297,7 +550,9 @@ async def _je_zeitraum_rechnen(
         if pos[bis] != pos[von] + 1:          # das Fenster ist kein einzelnes Intervall der Grenzen
             continue
         ergebnisse = {k: lst[pos[von]] for k, lst in je.items()}
-        out[m] = GeraeteZeitraum(waehle_gruppe(e_bedarf, ergebnisse), waehle_gruppe(s_bedarf, ergebnisse))
+        emob = (await _monat_aus_tagen(db, stamm, (von, bis), jetzt, lambda i, m=m: i.ist_aktiv_im_monat(*m), ergebnisse)
+                or waehle_gruppe(e_bedarf, ergebnisse))
+        out[m] = GeraeteZeitraum(emob, waehle_gruppe(s_bedarf, ergebnisse))
     return out
 
 

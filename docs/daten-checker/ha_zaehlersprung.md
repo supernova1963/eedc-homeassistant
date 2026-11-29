@@ -5,7 +5,8 @@ Ein Sensor hat kurz 0 gemeldet (etwa ein Wechselrichter, der nachts „nicht ver
 danach auf seinen alten Stand zurückgekehrt. Home Assistant hält das für einen neuen Zähler und bucht beim Zurückkehren
 den ganzen Zählerstand als Zuwachs dieser einen Stunde. eedc übernimmt die Langzeitstatistik so, wie das Energie-Dashboard
 von Home Assistant sie zeigt — der Sprung steht deshalb in Tag, Monat und Jahr. Die Meldung nennt je Fund der letzten
-30 Tage Sensor, Tag, Stunde und die Menge des Sprungs.
+90 Tage (dasselbe Fenster wie der Vergleich mit Home Assistant) Sensor, Tag, Stunde und die Menge des Sprungs. Der Knopf
+«Aus Home Assistant neu übernehmen» wirkt erst, wenn der Sprung in Home Assistant berichtigt ist (Schritt 1).
 
 ## Lösungsweg
 1. In Home Assistant unter *Einstellungen → Werkzeuge → Statistik* (in älteren Home-Assistant-Versionen: *Entwicklerwerkzeuge → Statistik*) den genannten Sensor suchen und beim Symbol „Summe anpassen“ den Dialog

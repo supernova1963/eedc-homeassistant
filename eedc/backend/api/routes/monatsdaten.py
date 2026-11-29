@@ -57,6 +57,7 @@ from backend.services.provenance import (
     write_json_subkey_with_provenance,
     write_with_provenance,
 )
+from backend.services.emob_netz_rest import ziehe_wallbox_netz_nach
 from backend.services.mitteltemperatur import lade_monatsmittel_temperatur
 from backend.services.monatsdaten_pflege import MANUAL_WRITER as _MANUAL_WRITER
 from backend.services.wetter.monatswerte import WETTER_MONATSFELDER
@@ -973,6 +974,10 @@ async def get_monatsdaten(monatsdaten_id: int, db: AsyncSession = Depends(get_db
         # Speicher aus den Monats-Fakten (P10), nicht aus den Legacy-Spalten `md.batterie_*`, die kein Service mehr schreibt.
         batterie_ladung_kwh=(_fakt.speicher.ladung_kwh or 0) if _fakt is not None else 0,
         batterie_entladung_kwh=(_fakt.speicher.entladung_kwh or 0) if _fakt is not None else 0,
+        # Teil 2u: Netzstrom aus dem Speicher ist kein Eigenverbrauch (0 ⇒ bitgleich).
+        speicher_netzladung_kwh=_fakt.speicher.netzladung_kwh if _fakt is not None else None,
+        speicher_wirkungsgrad_prozent=_fakt.speicher.wirkungsgrad_prozent if _fakt is not None else 95.0,
+        speicher_teile=_fakt.speicher.teile if _fakt is not None else None,
         # #392: Monatswert der variablen Vergütung vor dem Stammwert —
         # dieselbe Bauform wie der Flex-Ø beim Netzbezug darunter.
         einspeiseverguetung_cent=resolve_einspeise_preis_cent(
@@ -1221,7 +1226,8 @@ async def _save_investitionen_monatsdaten(
 
         # Prüfen ob Investition existiert
         inv_result = await db.execute(select(Investition).where(Investition.id == inv_id))
-        if not inv_result.scalar_one_or_none():
+        inv = inv_result.scalar_one_or_none()
+        if not inv:
             continue
 
         # Existierende InvestitionMonatsdaten für diesen Monat suchen
@@ -1248,6 +1254,10 @@ async def _save_investitionen_monatsdaten(
             if geprueft_gegen is not None:
                 existing.geprueft_gegen = geprueft_gegen
                 flag_modified(existing, "geprueft_gegen")
+            # N8: die Wallbox hat kein Netz-Feld — eine gespeicherte Netz-Ladung folgt Ladung − PV.
+            await ziehe_wallbox_netz_nach(
+                db, existing, sub_payload, source="manual:form", writer=_MANUAL_WRITER, inv_typ=inv.typ,
+            )
         else:
             imd = InvestitionMonatsdaten(
                 investition_id=inv_id,
@@ -1263,6 +1273,9 @@ async def _save_investitionen_monatsdaten(
                     imd, source="manual:form", writer=_MANUAL_WRITER,
                     json_subkeys={"verbrauch_daten": list(sub_payload.keys())},
                     abgeleitet_je_subkey=abgeleitet_felder,
+                )
+                await ziehe_wallbox_netz_nach(
+                    db, imd, sub_payload, source="manual:form", writer=_MANUAL_WRITER, inv_typ=inv.typ,
                 )
 
     await db.flush()

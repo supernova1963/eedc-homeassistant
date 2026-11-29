@@ -99,6 +99,9 @@ Sitzungen = Callable[[], AsyncContextManager[AsyncSession]]
 #: Stunden je Lese- und Schreibblock (31 Tage). Ein Block eines Zählers sind höchstens 744 Zeilen —
 #: das Einfügen hält den Schreib-Lock für Millisekunden.
 BLOCK_STUNDEN = 24 * 31
+#: «Ein Sensor je Feld» (L1): die erste Quelle des Kanals ist eine andere als der zugeordnete Sensor — der Einzug übernimmt
+#: (ersetzt den Grund ``vorgeschichte_andere_quelle``; keine Marke, bis der Einzug gelaufen ist).
+GRUND_EINZUG = "einzug"
 _STUNDE = 3600
 _TOL = 1e-9
 #: Takt einer Stundenstand-Reihe: eine Reihe, deren unterer Median der Abstände aufeinanderfolgender Stände über einer Stunde
@@ -224,7 +227,7 @@ async def _fuelle_kanal(sitzungen: Sitzungen, anlage_id: int, ziel: _Ziel, ha_sv
         untergrenze = await _untergrenze(db, kanal)
     kanal_id = kanal.id if kanal is not None else None
     if erste_q is not None and (erste_q.familie != FAMILIE_SPIEGEL or erste_q.statistic_id != ziel.eid):
-        return kanal_id, "vorgeschichte_andere_quelle", 0
+        return kanal_id, GRUND_EINZUG, 0       # «Ein Sensor je Feld» L1: die Vorgeschichte holt der Einzug (ab T1)
     obergrenze = (erste_ts - 1) if erste_ts is not None else ts_bis_jetzt
     if untergrenze is not None and obergrenze < untergrenze:
         return kanal_id, "vorgeschichte_verworfen", 0
@@ -406,6 +409,11 @@ async def nachfuellen_spiegel(
             erg.zeilen += neu
         if kanal_id is None:
             continue                       # kein Kanal ⇒ keine Marke; der Stundenlauf legt ihn an, wenn HA liefert
+        if grund == GRUND_EINZUG:          # keine Marke: der Einzug setzt sie, nachdem er gelaufen ist
+            from backend.services.zuordnung_wechsel.einzug import lauf_anlegen
+            async with sitzungen() as db:
+                await lauf_anlegen(db, anlage_id, ziel.key, anlass="nachfuellen")
+            continue
         async with sitzungen() as db:
             beginn = await _bestaetigter_beginn(db, kanal_id) if grund else None
             await db.merge(KanalNachfuellung(
@@ -659,6 +667,10 @@ async def _plan_eigene_summe(sitzungen: Sitzungen, anlage_id: int, ziel: _ZielES
     async with sitzungen() as db:
         kanal, erste_ts, erste_q = await _erste(db, anlage_id, ziel.key)
         kanal_id = kanal.id if kanal is not None else None
+        # Abschnitt 2k (N1): ein Einzug, der seit dem Lesen der Marken gelaufen ist (Stundenlauf: Nachfüllen und Einzug
+        # nebeneinander), hat das Nachfüllen aus den Ständen abgeschlossen — dann hier nichts schreiben, keine Marke.
+        if kanal_id is not None and _schon_gefuellt(ziel, (await _marken_staende(db, anlage_id)).get(ziel.key, (None, None, {}))):
+            return None, "schon_gefuellt", []
         bis_ts = erste_ts if erste_ts is not None else _unix(jetzt.replace(minute=0, second=0, microsecond=0))
         grenze = min(bis_ts, erste_q.gueltig_ab) if erste_q is not None else bis_ts
         alle = await _rohstaende(db, anlage_id, ziel.key, bis_ts, erg)
@@ -880,6 +892,35 @@ async def _wert_am_ende(db: AsyncSession, kanal: Kanal, abschnitt: _Abschnitt) -
     return None if v is None else float(v)
 
 
+async def _versatz_neu(db: AsyncSession, ha_svc, kanal: Kanal, ab: _Abschnitt, meta, zeilen: list[dict]) -> float:
+    """«Ein Sensor je Feld», 0.8 (Entscheid Master: Option a): ein Spiegel-Abschnitt mit Vorgänger bekommt beim Neu-Laden seinen
+    Versatz neu — dieselbe Regel wie beim Sensortausch und beim Einzug (``schreiber.versatz``), mit den Zeilen, die HA JETZT
+    führt. Führt HA inzwischen ältere Statistik des Sensors (Summen verschoben), bleibt der Übergang stetig; die Quellen danach
+    rücken um dieselbe Differenz. Returns: die Differenz zum bisherigen Versatz."""
+    from backend.services.kanal.schreiber import _kanal_wert, _mengen_faktor, versatz
+
+    spalte = getattr(KanalStatistik, _wertspalte(kanal.art))
+    vor = (await db.execute(select(KanalStatistik).where(and_(
+        KanalStatistik.kanal_id == kanal.id, KanalStatistik.start_ts < ab.von, spalte.is_not(None)))
+        .order_by(KanalStatistik.start_ts.desc()).limit(1))).scalar_one_or_none()
+    if vor is None:
+        return 0.0
+    quellen = sorted((await db.execute(select(KanalQuelle).where(KanalQuelle.kanal_id == kanal.id))).scalars().all(),
+                     key=lambda q: q.gueltig_ab)
+    q_vor = next((q for q in reversed(quellen) if q.gueltig_ab <= vor.start_ts), None)
+    q_ab = next((q for q in quellen if q.gueltig_ab == ab.von), None)
+    if q_ab is None:
+        return 0.0
+    faktor = 1.0 if kanal.art == ART_STAND else (_mengen_faktor(meta) or 1.0)
+    neu = await versatz(ha_svc, kanal.art, _kanal_wert(vor, q_vor, kanal.art), ab.eid, vor.start_ts, faktor,
+                        min(zeilen, key=lambda z: z["start_ts"]))
+    d = neu - float(q_ab.offset or 0.0)
+    if abs(d) > _TOL:
+        await db.execute(update(KanalQuelle).where(and_(KanalQuelle.kanal_id == kanal.id, KanalQuelle.gueltig_ab >= ab.von))
+                         .values(offset=KanalQuelle.offset + d))
+    return d
+
+
 async def neu_spiegeln(
     sitzungen: Sitzungen, kanal_id: int, ab_ts: int, *, ha_svc, block_stunden: int = BLOCK_STUNDEN,
     bis_ts: Optional[int] = None,
@@ -942,6 +983,8 @@ async def neu_spiegeln(
                 for aid, von in (await merken.tag_des_vorstands(db, [kanal.id], unten + 1)).items():
                     merken.invalidiere(aid, von=von, db=db)
                 neu += await _einfuegen(db, zeilen)
+                if a == ab.von and cursor == a - 1 and kanal.art != ART_MEAN and zeilen:
+                    await _versatz_neu(db, ha_svc, kanal, ab, meta, zeilen)
                 if letzter and kanal.art != ART_MEAN and ab.bis is not None and vorher is not None:
                     nachher = await _wert_am_ende(db, kanal, ab)
                     if nachher is not None and abs(nachher - vorher) > _TOL:

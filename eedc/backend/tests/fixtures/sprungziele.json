@@ -72,6 +72,17 @@
     "bereich": "daten",
     "block": "energieprofil",
     "params": {
+     "karte": "werkbank"
+    },
+    "anker": "werkbank"
+   },
+   "pfad": "/einstellungen/daten?block=energieprofil&karte=werkbank"
+  },
+  {
+   "ziel": {
+    "bereich": "daten",
+    "block": "energieprofil",
+    "params": {
      "karte": "werkbank",
      "operation": "verwerfen_vor_zeitpunkt",
      "kanal": "inv:1:km_gefahren",
@@ -389,6 +400,18 @@
     "anker": "ladung_kwh"
    },
    "pfad": "/einstellungen/datenquellen?geraet=1&feld=ladung_kwh"
+  },
+  {
+   "ziel": {
+    "bereich": "datenquellen",
+    "block": null,
+    "params": {
+     "geraet": 1,
+     "feld": "ladung_netz_kwh"
+    },
+    "anker": "ladung_netz_kwh"
+   },
+   "pfad": "/einstellungen/datenquellen?geraet=1&feld=ladung_netz_kwh"
   },
   {
    "ziel": {

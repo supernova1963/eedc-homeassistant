@@ -67,7 +67,7 @@ const aenderungLabel = (key: string, anzahl: number) => {
 // Gate (Gernot 2026-07-03): der Eintrag erscheint nur unter /v4 — in V3 bleibt
 // die IST-Lösch-Karte der Energieprofil-Seite zuständig (keine Doppel-UI je Welt).
 const DELETE_ENERGIEPROFIL = 'delete_energieprofil_direkt' as const
-// MartyBr (simon42 #429): „HA-Spiegel jetzt abgleichen" — der Lauf des Nachtjobs 02:45 von Hand,
+// MartyBr (simon42 #429): „Gespeicherte Stundenwerte jetzt abgleichen" — der Lauf des Nachtjobs 02:45 von Hand,
 // direkter Pfad wie das Löschen (kein Plan/Execute: der Lauf hat keine Vorschau, er übernimmt nur
 // HAs Statistik). Die Werkbank unterscheidet HA- und Standalone-Betrieb nicht; ohne Spiegel sagt
 // es die Antwort des Backends.
@@ -189,7 +189,7 @@ export default function RepairWorkbench({ anlageId, anlagenname }: Props) {
     setAbgleichErgebnis(null)
   }
 
-  // #429: HA-Spiegel jetzt abgleichen (Endpoint → Ergebniszeile aus der Antwort).
+  // #429: Gespeicherte Stundenwerte jetzt abgleichen (Endpoint → Ergebniszeile aus der Antwort).
   const handleKanalAbgleich = async () => {
     try {
       setAbgleichRunning(true)
@@ -417,7 +417,7 @@ export default function RepairWorkbench({ anlageId, anlagenname }: Props) {
                 options={[
                   ...WORKBENCH_OPERATIONS.map((o) => ({ value: o.type as string, label: o.label })),
                   // #429: Abgleich des HA-Spiegels als Werkbank-Eintrag (direkter Pfad).
-                  { value: KANAL_ABGLEICH as string, label: 'HA-Spiegel jetzt abgleichen' },
+                  { value: KANAL_ABGLEICH as string, label: 'Gespeicherte Stundenwerte jetzt abgleichen' },
                   // D14-8: Lösch-Aktion als Werkbank-Eintrag (direkter Pfad).
                   { value: DELETE_ENERGIEPROFIL as string, label: 'Energieprofil-Daten löschen' },
                 ]}
@@ -445,7 +445,7 @@ export default function RepairWorkbench({ anlageId, anlagenname }: Props) {
               <div className="flex justify-end">
                 <Button size="sm" onClick={handleKanalAbgleich} loading={abgleichRunning}>
                   {!abgleichRunning && <RefreshCw className="max-sm:hidden w-4 h-4 mr-2" />}
-                  HA-Spiegel jetzt abgleichen
+                  Gespeicherte Stundenwerte jetzt abgleichen
                 </Button>
               </div>
             ) : istDelete ? (

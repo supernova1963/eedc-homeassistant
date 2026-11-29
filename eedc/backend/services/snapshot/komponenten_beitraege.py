@@ -150,6 +150,27 @@ def pv_je_investition_in_sensor_keys(sensor_keys: Iterable[str]) -> bool:
     )
 
 
+#: Abschnitt 2l: die drei Antworten der Wallbox-Regel (``wallbox_deckung``).
+DECKT, BIS_GRENZE, NICHT = "deckt", "bis_grenze", "nicht"
+
+
+@dataclass(frozen=True)
+class WallboxDeckung:
+    """Die Antwort der Wallbox-Regel eines Tags: ``art`` ``deckt`` (das E-Auto zählt nicht) · ``bis_grenze`` (das E-Auto zählt
+    in der Kategorie nur in ``spannen``, ``feld_bis_grenze.zaehlt_das_eauto``) · ``nicht`` (das E-Auto zählt den ganzen Tag).
+    ``auf_keine``: eine Wallbox in Betrieb steht an diesem Tag (ganz oder teilweise) auf «Keine» mit «bleiben» — die Ladeblöcke
+    bleiben dann in Stufe 3 (``emob_ladebloecke_speicher``)."""
+
+    art: str
+    spannen: tuple = ()
+    auf_keine: bool = False
+
+    @property
+    def stufe3(self) -> bool:
+        """Bilden die Ladeblöcke an diesem Tag Blöcke (Wallbox mit Zähler, ganz oder bis zur Grenze, oder auf «Keine»)?"""
+        return self.art != NICHT or self.auf_keine
+
+
 def basis_beitraege(
     sensor_mapping: dict,
     *,
@@ -210,14 +231,15 @@ def basis_beitraege(
     return beitraege
 
 
-def wallbox_deckt_ladung_ab(
+def wallbox_deckung(
     investitionen: Iterable,
     sensor_mapping: Optional[dict],
     *,
     ist_verfuegbar: Optional[Callable[[Any, str], bool]] = None,
     datum: Optional[date] = None,
-) -> bool:
-    """Trägt irgendeine Wallbox der Anlage einen kWh-Ladezähler? (N-196)
+) -> "WallboxDeckung":
+    """Trägt irgendeine Wallbox der Anlage einen kWh-Ladezähler — den ganzen Tag, bis zur Grenze, oder nicht? (N-196;
+    dreiwertig seit Abschnitt 2l)
 
     Die strukturelle Quellen-Regel der E-Mob-Fläche, hier für den **Zähler**-
     pfad. Sie existierte bis 2026-08-08 nur im Leistungspfad
@@ -242,21 +264,72 @@ def wallbox_deckt_ladung_ab(
             Zähler nahm dem E-Auto seine Tages-Ladung, obwohl sie an diesem Tag
             nichts gemessen hat (Stecker-Laden vor der Wallbox, nach ihrem
             Ausbau). ``None`` ⇒ ohne Zeitbezug wie bisher (Einstufung der Fläche).
+
+        **Abschnitt 2l (K1 «Keine», Tag der Grenze stundengenau):** trägt der Eintrag der Wallbox an diesem Tag Spannen der
+        Regel-Null (``feld_bis_grenze.SPANNEN``, Tag ``t``), deckt sie nur die Stunden außerhalb — Antwort ``bis_grenze`` mit den
+        Spannen, in denen das E-Auto in der Kategorie zählt (``feld_bis_grenze.zaehlt_das_eauto``). Steht eine Wallbox in Betrieb
+        den ganzen Tag in einer Spanne (``ohne_sensor``) oder teilweise, ist ``auf_keine`` gesetzt (Ladeblöcke, Stufe 3 bleibt).
+        Mehrere Wallboxen: deckt eine den ganzen Tag, ``deckt``; sonst zählt das E-Auto nur, wo keine Wallbox zählt (Schnitt).
     """
+    from backend.services.snapshot.feld_bis_grenze import ohne_sensor, spannen_am_eintrag
+
     inv_map = ((sensor_mapping or {}).get("investitionen") or {})
+    teil: list[tuple] = []
+    auf_keine = False
     for inv in investitionen or ():
         if getattr(inv, "typ", None) != "wallbox":
             continue
         if datum is not None and hasattr(inv, "ist_aktiv_an") and not inv.ist_aktiv_an(datum):
             continue
-        if ist_verfuegbar is not None:
-            if ist_verfuegbar(inv, "ladung_kwh"):
-                return True
+        cfg = ((inv_map.get(str(getattr(inv, "id", ""))) or {}).get("felder") or {}).get("ladung_kwh")
+        if ohne_sensor(cfg):
+            auf_keine = True
+            continue    # K1 «Keine», Abschnitt 2i: Tag ganz nach der Grenze (Zuordnung des Tags) — Wallbox ohne Sensor
+        if not (ist_verfuegbar(inv, "ladung_kwh") if ist_verfuegbar is not None else _is_sensor_mapping(cfg)):
             continue
-        felder = (inv_map.get(str(getattr(inv, "id", ""))) or {}).get("felder") or {}
-        if _is_sensor_mapping(felder.get("ladung_kwh")):
-            return True
-    return False
+        spannen = spannen_am_eintrag(cfg)
+        if not spannen:
+            return WallboxDeckung(DECKT)
+        teil.append(spannen)
+        auf_keine = True
+    if teil:
+        return WallboxDeckung(BIS_GRENZE, _schnitt(teil), True)
+    return WallboxDeckung(NICHT, (), auf_keine)
+
+
+def _schnitt(teil: list[tuple]) -> tuple:
+    """Die Spannen, in denen KEINE der teilweise deckenden Wallboxen zählt (Schnitt der Spannen; meist eine Wallbox)."""
+    aus = list(teil[0])
+    for weitere in teil[1:]:
+        neu = []
+        for g1, e1 in aus:
+            for g2, e2 in weitere:
+                enden = [x for x in (e1, e2) if x is not None]
+                g, e = max(g1, g2), (min(enden) if enden else None)
+                if e is None or g < e:
+                    neu.append((g, e))
+        aus = neu
+    return tuple(aus)
+
+
+def wallbox_deckt_ladung_ab(
+    investitionen: Iterable,
+    sensor_mapping: Optional[dict],
+    *,
+    ist_verfuegbar: Optional[Callable[[Any, str], bool]] = None,
+    datum: Optional[date] = None,
+) -> bool:
+    """Deckt eine Wallbox die Ladung den ganzen Tag ab? (``wallbox_deckung`` = ``deckt``) — für die Auswahl der Beiträge:
+    bei ``bis_grenze`` steht das E-Auto in der Auswahl, gelesen nur in seinen Spannen (``fenster_des_beitrags``)."""
+    return wallbox_deckung(investitionen, sensor_mapping, ist_verfuegbar=ist_verfuegbar, datum=datum).art == DECKT
+
+
+def fenster_des_beitrags(inv, beitrag, deckung: "WallboxDeckung") -> tuple:
+    """Abschnitt 2l: die Spannen, in denen ein Heimlade-Beitrag eines E-Autos in der E-Mob-Kategorie zählt — nur bei
+    ``bis_grenze`` und nur auf dem Schlüssel ``eauto_<id>`` (V2H gehört nicht der Wallbox-Regel); sonst ``()`` (zählt immer)."""
+    if deckung.art != BIS_GRENZE or getattr(inv, "typ", None) != "e-auto":
+        return ()
+    return deckung.spannen if str(beitrag.target_key).startswith("eauto_") else ()
 
 
 def eauto_heimlade_felder_nach_quelle(
@@ -582,9 +655,17 @@ def erwartete_komponenten_keys(
     sensor_mapping: dict,
     investitionen_by_id: dict,
     tag: date,
+    *,
+    grenzen: Optional[dict] = None,
+    leer: frozenset = frozenset(),
 ) -> dict[str, Any]:
     """`{target_key: Investition | None}` — was die Zuordnung für **diesen Tag**
     verspricht. Basis-Zähler (Einspeisung/Netzbezug) tragen `None`.
+
+    ``grenzen`` (K1, Abschnitt 2h; ``feld_bis_grenze.grenzen``): die Zuordnung des Tags — ein Feld auf «Keine» mit
+    «bleiben» verspricht bis zu seiner Grenze, wie die Auswahl des Tagesweges. Ohne: wie vorher. ``leer`` (Nachtrag N10,
+    ``kanal/bilanz_adapter.geloeschte_eauto_felder``): die am Tag leeren Felder stehen wie «Keine» — vor dem Beginn ihrer
+    Quelle verspricht das Gerät, was der Tagesweg dann zählt (die Wallbox nichts, das E-Auto seine Ladung).
 
     **Tagesabhängig, und das ist der Punkt:** `energie_profil.aggregator.
     aggregate_day` lädt seine Investitionen mit `aktiv_am_tag(datum)`. Eine
@@ -605,14 +686,18 @@ def erwartete_komponenten_keys(
     _check_leere_tage_trotz_zaehler`) und die Tages-Reparatur
     (`repair_orchestrator._execute_reaggregate_day`, N-58).
     """
+    from backend.services.snapshot.feld_bis_grenze import mapping_am_tag, ohne_geloeschte
+
+    sensor_mapping = ohne_geloeschte(mapping_am_tag(sensor_mapping, grenzen, tag), leer)
     erwartet: dict[str, Any] = {
         b.target_key: None for b in basis_beitraege(sensor_mapping)
     }
     # N-555: dieselbe Wallbox-Regel wie der Lauf — sonst verspräche die Menge
     # eine E-Auto-Ladung, die der Tag neben einer Wallbox nie schreibt.
-    _wb_deckt = wallbox_deckt_ladung_ab(
-        investitionen_by_id.values(), sensor_mapping, datum=tag,
-    )
+    from backend.services.snapshot.feld_bis_grenze import slots_der_spannen
+
+    deckung = wallbox_deckung(investitionen_by_id.values(), sensor_mapping, datum=tag)
+    _wb_deckt = deckung.art == DECKT
     investitionen = (sensor_mapping or {}).get("investitionen") or {}
     for inv_id_str, inv_data in investitionen.items():
         if not isinstance(inv_data, dict):
@@ -623,6 +708,9 @@ def erwartete_komponenten_keys(
         if not inv.ist_aktiv_an(tag):
             continue
         for b in investition_beitraege(inv, inv_data, wallbox_deckt_ladung=_wb_deckt):
+            fenster = fenster_des_beitrags(inv, b, deckung)
+            if fenster and not slots_der_spannen(fenster, tag):
+                continue    # Abschnitt 2l: am Tag der Grenze trägt das E-Auto in der Tageszeile keinen Slot (Grenze 00:00)
             erwartet[b.target_key] = inv
     return erwartet
 

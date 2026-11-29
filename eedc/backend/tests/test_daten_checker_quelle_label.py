@@ -20,7 +20,7 @@ from backend.services.daten_checker.kategorien import _quelle_label
 
 @pytest.mark.parametrize("roh, wort", [
     ("auto:monatsabschluss", "Monatsabschluss"),
-    ("auto:kanal_tag", "HA-Spiegel"),
+    ("auto:kanal_tag", "Gespeicherte Stundenwerte aus Home Assistant"),
     ("auto:preserve_restore", "Wiederherstellung"),
     ("auto:demo_data", "Demo-Daten"),
     ("legacy:unknown", "Altbestand"),
@@ -40,9 +40,11 @@ def test_jede_auto_herkunft_des_vokabulars_hat_ein_wort():
 
 
 def test_aeltere_quelle_setzt_das_wort_ein():
-    """Der Befund «Aggregate aus älterer Quelle» nennt die Herkunft über `_quelle_label`, nicht roh."""
+    """Der Befund «Aggregate aus älterer Quelle» nennt die Herkunft nie roh. Seit «Ein Sensor je Feld» 4b (W5) gibt es ihn nur
+    für Tageszeilen aus eedcs eigenen Zählerständen — der Text sagt das in Worten («aus den eigenen Zählerständen gebildet»)
+    und setzt keine Herkunft mehr ein (bis 4b: ``_quelle_label(letzte_source)``, das «Monatsabschluss» nannte)."""
     pfad = Path(__file__).resolve().parents[1] / "services" / "daten_checker" / "datenquelle" / "quellen.py"
     quelltext = pfad.read_text(encoding="utf-8")
     baum = ast.parse(quelltext)
-    formate = [ast.unparse(n) for n in ast.walk(baum) if isinstance(n, ast.JoinedStr) and "geschrieben" in ast.unparse(n)]
-    assert formate and all("_quelle_label(letzte_source" in f for f in formate), formate
+    formate = [ast.unparse(n) for n in ast.walk(baum) if isinstance(n, ast.JoinedStr) and "Tageszeile vom" in ast.unparse(n)]
+    assert formate and all("letzte_source" not in f or "_quelle_label(letzte_source" in f for f in formate), formate

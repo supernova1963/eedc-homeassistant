@@ -74,20 +74,16 @@ def _ha_monat(w, eid: str, jm: tuple[int, int]):
     return w.ha_summe(eid, von, datetime(jm[0] + (jm[1] == 12), jm[1] % 12 + 1, 1))
 
 
-def _weltrand_wb(w) -> float:
-    """Weltrand (benannte Grenze, ``_pruefe_soll``): am 26.10. beginnt der abgeleitete Kanal «PV-Anteil der Heimladung» ohne
-    Vorstand — die E-Mob-Gruppe liest den Tag aus dem Bestand, die Stunde 26.10. 23–24 Uhr fehlt der Monatssicht."""
-    return w.ha_summe(P.WB, datetime(2026, 10, 26, 23), datetime(2026, 10, 27))
-
-
 async def _pruefe_wb_wie_ha(w, tage: list[date], monate: list[tuple[int, int]]) -> dict:
     bild = {}
     for jm in monate:
         s = await P.sichten(w, "wb", tage, jm)
         bild[jm] = s
         ha = _ha_monat(w, P.WB, jm)
-        sicht = P.r3(ha - _weltrand_wb(w)) if jm == OKT else ha
-        assert (s["monatssicht"], s["aus_ha_laden"]) == (sicht, ha), (jm, s, ha)
+        # Nachtrag N10 (A1, Entscheid Master 28.11.2026): der abgeleitete PV-Anteil beginnt mit dem Ladezähler der Wallbox —
+        # der Weltrand (am 26.10. las die E-Mob-Gruppe den Bestand, die Stunde 26.10. 23–24 fehlte der Monatssicht) entfällt;
+        # die Monatssicht ist der HA-Kalendermonat (Σ der HA-Statistik der Attrappe, ``_ha_monat``).
+        assert (s["monatssicht"], s["aus_ha_laden"]) == (ha, ha), (jm, s, ha)
         for d in tage:
             if (d.year, d.month) == jm:
                 assert s["tage"][d] == _ha_tag(w, P.WB, d), (d, s["tage"][d], _ha_tag(w, P.WB, d))
@@ -282,6 +278,16 @@ async def _drift_komponente(w) -> list[str]:
     return (await P.befunde(w)).get("drift_komponente", [])
 
 
+async def _stundenwerte(w) -> list[str]:
+    """«Ein Sensor je Feld», Abschnitt 4b (C1): an einem Kanal-Tag fragt der Daten-Checker «gespeicherte Stundenwerte = Home
+    Assistant?» — die Tageswert-Prüfung (``drift_komponente``) vergleicht den Schlüssel dort nicht mehr, auch nicht gegen HAs
+    Kalendertag (N-815, der zweite Rechenweg ist entfernt)."""
+    from backend.services.kanal import merken
+
+    merken.invalidiere(w.a.id)
+    return (await P.befunde(w)).get("stundenwerte_weichen_von_ha_ab", [])
+
+
 async def _spiegel_plus(w, key: str, ab: datetime, plus: float) -> None:
     """Der Spiegel trägt ab ``ab`` eine Summe, die HA nicht führt (N-790 «Spiegel veraltet nach ‹Summe anpassen›»)."""
     from backend.services.kanal import merken
@@ -305,12 +311,14 @@ async def test_e2_nachtlauf_und_erster_tag_der_statistik_kein_befund(db, monkeyp
 
 
 async def test_e2_echter_fehler_am_kanal_tag_bleibt_befund_mit_handgriff(db, monkeypatch, stehende_uhr):
-    """N-790: der Spiegel der Wärmepumpe trägt am 28.10. ab 12:00 10 kWh mehr als HA — der Kanal-Tag zeigt 70,0, HAs
-    Kalendertag 60,0: Befund für genau diesen Tag, mit «Aus Home Assistant neu übernehmen»."""
+    """N-790: der Spiegel der Wärmepumpe trägt am 28.10. ab 12:00 10 kWh mehr als HA — Befund mit «Aus Home Assistant neu
+    übernehmen». Seit 4b (C1) nennt ihn «gespeicherte Stundenwerte weichen ab» mit der ersten Stunde (bis 4b: «WP: 1 Tag(e)
+    … 2026-10-28: 70,0 → 60,0 kWh» über HAs Kalendertag)."""
     w = await _welt_wp(db, monkeypatch, _nacht(datetime(2026, 10, 27, 23)))
     await _spiegel_plus(w, "inv:4:stromverbrauch_kwh", datetime(2026, 10, 28, 12), 10.0)
-    (zeile,) = await _drift_komponente(w)
-    assert zeile.startswith("WP: 1 Tag(e)") and "2026-10-28: 70,0 → 60,0 kWh" in zeile, zeile
+    assert await _drift_komponente(w) == []
+    (zeile,) = await _stundenwerte(w)
+    assert "ab 28.10.2026 12:00 Uhr" in zeile, zeile
     assert "„Aus Home Assistant neu übernehmen“" in zeile
 
 
@@ -342,20 +350,21 @@ async def test_e2_bestandstag_und_gemischter_tag(db, monkeypatch, stehende_uhr):
 
 
 async def test_e2_randstunde_fehlt_in_ha_kein_vergleich(db, monkeypatch, stehende_uhr):
-    """HA führt die Zeile 27.10. 23:00 der Wärmepumpe nicht (ihre Menge steht in der Zeile 28.10. 00:00): für den 27. und den
-    28.10. ist eine Randstunde nicht bekannt — dort wird nicht verglichen (kein Ersatzwert). Derselbe Spiegel-Fehler am 28.
-    bleibt deshalb still, am 29. ist er Befund."""
+    """HA führt die Zeile 27.10. 23:00 der Wärmepumpe nicht (ihre Menge steht in der Zeile 28.10. 00:00). Seit 4b (C1) fragt
+    der Daten-Checker die gespeicherten Stunden gegen HA — die Randstunde spielt keine Rolle mehr: der Spiegel-Fehler ab
+    28.10. 12:00 ist Befund (bis 4b: am 28. still, weil die Randstunde des Kalendertags fehlte; am 29. Befund)."""
     w = await _welt_wp(db, monkeypatch, lambda _e: 2.5,
                        luecke_wp=(datetime(2026, 10, 27, 23), datetime(2026, 10, 27, 23)))
     await _spiegel_plus(w, "inv:4:stromverbrauch_kwh", datetime(2026, 10, 28, 12), 10.0)
     await _spiegel_plus(w, "inv:4:stromverbrauch_kwh", datetime(2026, 10, 29, 12), 10.0)
-    (zeile,) = await _drift_komponente(w)
-    assert zeile.startswith("WP: 1 Tag(e)") and "2026-10-29: 70,0 → 60,0 kWh" in zeile, zeile
+    assert await _drift_komponente(w) == []
+    (zeile,) = await _stundenwerte(w)
+    assert "ab 28.10.2026 12:00 Uhr" in zeile, zeile
 
 
 async def test_e2_letzter_tag_gestern_mit_einem_read_von_heute(db, monkeypatch, stehende_uhr):
-    """Nachtlauf am letzten geprüften Tag (29.10. 23–24 Uhr, heute 30.10.): seine Randstunde liegt im Read von heute — EIN
-    zusätzlicher Read je Lauf, kein Befund."""
+    """Nachtlauf am letzten geprüften Tag (29.10. 23–24 Uhr, heute 30.10.): kein Befund. Seit 4b (C1) liest die Prüfung den
+    Tag von heute nicht mehr nach (bis 4b: EIN zusätzlicher Read je Lauf für die Randstunde des Kalendertags)."""
     import backend.services.snapshot.lts_aggregator as lts
     from backend.services.daten_checker import DatenChecker
     from backend.services.kanal import merken
@@ -373,13 +382,13 @@ async def test_e2_letzter_tag_gestern_mit_einem_read_von_heute(db, monkeypatch, 
     erg = await DatenChecker(db)._check_datenquelle_drift(await P.anlage(w))
     await db.rollback()
     assert [e.code for e in erg if e.code != "drift_ok" and "WP" in e.meldung] == []
-    assert gelesen.count(date(2026, 10, 30)) == 1 and len(gelesen) == len(set(gelesen)), gelesen
+    assert gelesen.count(date(2026, 10, 30)) == 0 and len(gelesen) == len(set(gelesen)), gelesen
 
 
 async def test_e2_kanal_tag_vor_einer_luecke_der_tageszeilen_liest_den_folgetag_einmal(db, monkeypatch, stehende_uhr):
-    """Entscheid Master H-E2 (a): der 29.10. hat keine Tageszeile (die Schleife liest ihn nicht) — für den Kanal-Tag 28.10.
-    liest die Prüfung den 29.10. einmal nach; ein echter Spiegel-Fehler am 28.10. bleibt Befund (N-790/N-791). Reads: je
-    Tageszeile einer (26.–28.10.) und der Folgetag 29.10. genau einmal; heute (30.10.) nicht — gestern ist keine Tageszeile."""
+    """Der 29.10. hat keine Tageszeile (die Schleife liest ihn nicht). Seit 4b (C1) liest die Prüfung keinen Folgetag mehr nach
+    (bis 4b: Entscheid Master H-E2 (a), der 29.10. einmal): Reads je Tageszeile einer (26.–28.10.); der echte Spiegel-Fehler am
+    28.10. ist Befund der Frage «gespeicherte Stundenwerte = Home Assistant?»."""
     import backend.services.snapshot.lts_aggregator as lts
     from backend.services.daten_checker import DatenChecker
     from backend.services.kanal import merken
@@ -399,9 +408,10 @@ async def test_e2_kanal_tag_vor_einer_luecke_der_tageszeilen_liest_den_folgetag_
     merken.invalidiere(w.a.id)
     erg = await DatenChecker(db)._check_datenquelle_drift(await P.anlage(w))
     await db.rollback()
-    (zeile,) = [e.meldung for e in erg if "weichen von HA-Statistics ab" in e.meldung]
-    assert zeile.startswith("WP: 1 Tag(e)") and "2026-10-28: 70,0 → 60,0 kWh" in zeile, zeile
-    assert sorted(gelesen) == [date(2026, 10, d) for d in (26, 27, 28, 29)], gelesen
+    assert not [e.meldung for e in erg if "weichen von HA-Statistics ab" in e.meldung]
+    assert sorted(gelesen) == [date(2026, 10, d) for d in (26, 27, 28)], gelesen
+    (zeile,) = await _stundenwerte(w)
+    assert "ab 28.10.2026 12:00 Uhr" in zeile, zeile
 
 
 @pytest.mark.parametrize("fall", ["herbst_25h", "fruehjahr_23h"])

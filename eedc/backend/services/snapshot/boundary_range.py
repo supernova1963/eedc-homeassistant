@@ -42,6 +42,10 @@ TZ_QUELLE_LTS: str = "external:ha_statistics:daily"
 #: Provenance-Eintrag (`gruppen`). Eine Konstante für Schreiber und Leser wie `TZ_QUELLE_LTS`; `datenquelle` bleibt
 #: der Trigger. Eine solche Zeile steht im Kalendertag (`tageszeile_ist_rueckwaerts` ⇒ `False`).
 TZ_QUELLE_KANAL: str = "auto:kanal_tag"
+#: Nachtrag N4 (H69 = Weg (b)): ein Kanal-Tag, der seine Wahl verloren hat und den der Lauf «umgelegte Tage» aus den
+#: gespeicherten Stundenwerten als Bestandstag geschrieben hat (Rückwärts-Fenster wie jeder Bestandstag; ``gruppen`` im
+#: Eintrag: die Gruppen, die weiter aus den Kanälen kommen).
+TZ_QUELLE_GESPEICHERT: str = "auto:gespeicherte_stunden"
 
 #: Präfix der Wärmepumpen-Schlüssel in `komponenten_kwh` bzw. ihrer Provenance.
 _WP_PROVENANCE_PRAEFIX = "komponenten_kwh.waermepumpe_"
@@ -173,6 +177,13 @@ class BoundaryRange:
             slot_pairs=(),
         )
 
+    @classmethod
+    def for_day_naht(cls, datum: date, *, ab_null: bool, bis_24: bool) -> "BoundaryRange":
+        """Das Rückwärtsfenster eines Bestandstags an einer Naht zum Kanal-Tag (Nachtrag N2, H64 = A,
+        ``kanal/tagesnaht.fenster_naehte``): ``ab_null`` — Slot 0 zählt der Kanal-Tag davor, das Fenster beginnt 00:00;
+        ``bis_24`` — die Stunde 23–24 kommt aus dem Kanal dazu, das Fenster endet 24:00."""
+        return cls(datum=datum, boundary_offsets=(0 if ab_null else -1, 24 if bis_24 else 23), slot_pairs=())
+
     def boundary_at(self, offset: int) -> datetime:
         """Zeitstempel für einen Boundary-Offset (Stunden seit `datum` 00:00)."""
         return datetime.combine(self.datum, datetime.min.time()) + timedelta(hours=offset)
@@ -211,6 +222,7 @@ TAGESFENSTER_JE_TYP: dict[str, str] = {
 
 def tagesfenster_fuer(
     typ: Optional[str], datum: date, *, tageszeile_rueckwaerts: bool, kanal_tag: bool = False,
+    naht: tuple[bool, bool] = (False, False),
 ) -> BoundaryRange:
     """Das Tagesfenster, in dem der Tageswert dieses Gerätetyps steht (N-444).
 
@@ -272,10 +284,15 @@ def tagesfenster_fuer(
             für **jeden** Typ ``for_day_total``; ``TAGESFENSTER_JE_TYP`` gilt
             für Bestandstage unverändert. Damit bleibt auch die
             Speicher-Netzladung (kein Kanal) im Fenster ihrer Ladung.
+        naht: ``(ab 00:00, bis 24:00)`` eines Bestandstags an einer Naht zum Kanal-Tag (Nachtrag N2, H64 = A;
+            ``kanal/tagesnaht.NahtFenster.fuer``): das Rückwärtsfenster folgt seinem Bezug — die Randstunde, die der
+            Kanal-Tag zählt, fällt weg, die aus dem Kanal kommt dazu. Ein Fenster ``[00:00, 24:00)`` bleibt.
     """
     if kanal_tag:
         return BoundaryRange.for_day_total(datum)
     modus = TAGESFENSTER_JE_TYP.get(typ or "")
     if modus == "rueckwaerts" or (modus == "bedingt" and tageszeile_rueckwaerts):
+        if any(naht):
+            return BoundaryRange.for_day_naht(datum, ab_null=naht[0], bis_24=naht[1])
         return BoundaryRange.for_day_backward(datum)
     return BoundaryRange.for_day_total(datum)

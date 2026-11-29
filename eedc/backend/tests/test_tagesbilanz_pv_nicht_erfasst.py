@@ -318,7 +318,9 @@ def test_r7_gesamtverbrauch_nach_ha_formel_auch_ohne_stunden_verbrauch():
     # 4 PV + 4 Netz + 1,5 Entl − 4 Einsp − 2 Lad = 3,5
     assert b.gesamtverbrauch_kwh == pytest.approx(3.5)
     assert b.verbrauch_erfasst is True
-    assert b.autarkie_prozent == pytest.approx((3.5 - 4.0) / 3.5 * 100)
+    # Teil 2u, Regel 3 (Gernot 26.11.2026): die Autarkie (Gesamt − Netzbezug) ÷ Gesamt bei 0 gekappt wie in Home Assistant —
+    # bis dahin stand hier (3,5 − 4,0) ÷ 3,5 = −14,3 %.
+    assert b.autarkie_prozent == 0.0
     # Altbestand: nur Σ der Stundenwerte — hier keiner ⇒ „nicht erfasst"
     assert bilanz_aus_stundenrows(rows, verworfen=ALTBESTAND).verbrauch_erfasst is False
 

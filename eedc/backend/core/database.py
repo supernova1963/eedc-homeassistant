@@ -707,6 +707,23 @@ def _migrate_kanal_quelle_verworfen_ts(connection) -> None:
     connection.execute(_text('ALTER TABLE kanal_quelle ADD COLUMN verworfen_ts INTEGER'))
 
 
+def _migrate_kanal_quelle_teilung(connection) -> None:
+    """Ein Sensor je Feld, Nachtrag 2t-N: Merkmal «Fortsetzung einer Teilung» an ``kanal_quelle`` (``KanalQuelle.teilung``) —
+    die Werkbank «Werte eines Felds vor einem Zeitpunkt verwerfen» setzt es an der Quelle ab ``t``; es geht mit der Zeile
+    (gelöscht, kopiert, im Diagnose-Paket). ``NOT NULL DEFAULT 0``: eine bestehende Zeile ist keine Fortsetzung einer Teilung
+    (das Vorhaben ist unveröffentlicht, es gibt keine Vermerke zu übernehmen). Muster ``_migrate_kanal_quelle_verworfen_ts``;
+    idempotent."""
+    from sqlalchemy import inspect as _inspect
+    from sqlalchemy import text as _text
+
+    inspector = _inspect(connection)
+    if 'kanal_quelle' not in inspector.get_table_names():
+        return
+    if 'teilung' in {col['name'] for col in inspector.get_columns('kanal_quelle')}:
+        return
+    connection.execute(_text('ALTER TABLE kanal_quelle ADD COLUMN teilung BOOLEAN NOT NULL DEFAULT 0'))
+
+
 def _migrate_zuordnung_wechsel_rand(connection) -> None:
     """Sensorwechsel U2 a1 (Rechenweg F1): Spalten ``ansatz``, ``stand_alt_ende``, ``stand_neu_null`` an
     ``zuordnung_wechsel`` — die Rand-Werte eines Wechsels «bleiben» zwischen zwei Sensoren. Nullable, ohne Default: eine
@@ -1356,6 +1373,8 @@ async def run_migrations(conn):
 
         # HA-Bauform S3, E-S3-5: `kanal_quelle.verworfen_ts` (Marke «verworfen am» der Werkbank).
         _migrate_kanal_quelle_verworfen_ts(connection)
+        # Ein Sensor je Feld 2t-N: `kanal_quelle.teilung` (Fortsetzung einer Teilung der Werkbank).
+        _migrate_kanal_quelle_teilung(connection)
 
         # HA-Bauform §9, E-SG-8: `mqtt_live_snapshots.ts_unix` (Zeitachse der MQTT-Mitschrift).
         _migrate_mqtt_live_snapshot_ts_unix(connection)
@@ -1537,6 +1556,21 @@ async def _run_data_migrations() -> None:
         # Stundenlauf schreibt mit der Regel aus Nachtrag G). Lokal, kein HTTP.
         from backend.services.migrations.migrate_heimladung_stillstand import NAME as _H2, heimladung_ab_stillstand_neu
         await _apply_once(_H2, heimladung_ab_stillstand_neu)
+
+        # «Ein Sensor je Feld» L9: je Feld mit früherer Quelle einen Lauf «einzug» anlegen — ohne Home Assistant; T1 liest
+        # erst der Lauf (Stundenlauf, Fortsetzen nach dem Start). Lokal, kein HTTP.
+        from backend.services.zuordnung_wechsel.einzug_update import NAME as _L9, migriere as einzug_beim_update
+        await _apply_once(_L9, einzug_beim_update)
+
+        # «Ein Sensor je Feld», Teil 2t (Punkt 5): die gespeicherten Stände der Frühjahrsnacht (Stand «03:00» trug bis 2q den
+        # Stand von 04:00) — je Anlage einen Lauf anlegen, ohne Home Assistant; gelesen wird, sobald es erreichbar ist.
+        from backend.services.snapshot.fruehjahr_staende import NAME as _FN, migriere as fruehjahr_staende_neu
+        await _apply_once(_FN, fruehjahr_staende_neu)
+
+        # Nachtrag N2 (H63 = A): Kanal-Tage, die ein Gerät mit Beginn in der Vergangenheit bzw. eine Zuordnung zu Bestandstagen
+        # umgelegt hat, neu bilden — je Anlage mit Kanal-Tagen einen Lauf anlegen; gebildet wird, sobald alles bereit ist.
+        from backend.services.kanal.umgelegte_tage import NAME as _UN, migriere as umgelegte_tage_neu
+        await _apply_once(_UN, umgelegte_tage_neu)
 
         # N-545: Die Sensor-Definitionen eines NEUEN Pakets starten bei einer
         # BESTANDSinstallation abgewaehlt (Entscheid Gernot 22.09.2026). Kein

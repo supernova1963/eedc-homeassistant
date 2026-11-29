@@ -2,15 +2,15 @@
 
 * ``POST /api/datenquellen/{anlage}/felder/{feld}/zaehler-getauscht/pruefen`` und ``…/zaehler-getauscht`` — der Einstieg
   «Zähler getauscht (gleiche Quelle)» (``services/zuordnung_wechsel/zaehler_getauscht.py``: Weg je Quelle).
-* ``GET /api/datenquellen/{anlage}/korrektur-lauf/{lauf}`` — Fortschritt eines Laufs (lesend; «löschen» und «bleiben»).
+* ``GET /api/datenquellen/{anlage}/korrektur-lauf/{lauf}`` — Fortschritt eines Laufs (lesend; «löschen» und «bleiben», auch ein
+  Einzug, der auf Home Assistant wartet).
 * ``GET /api/datenquellen/{anlage}/korrektur-laeufe`` — die laufenden Korrektur-Läufe der Anlage (lesend; die Datenquellen-
   Fläche zeigt sie beim Laden, Bauplan §11 Nr. 50 — der Fortschritt übersteht so das Neuladen).
-* ``GET /api/datenquellen/{anlage}/wartende-wechsel`` — die Wechsel «bleiben» zwischen zwei HA-Sensoren, die eedc noch nicht
-  wie Home Assistant rechnet, je mit dem Grund (U2 Lauf b; lesend — die Fläche zeigt sie, auch nach dem Neuladen).
 
 Die Quellen-Wahl selbst samt Prüf-Route steht in ``datenquellen.py`` (``…/quelle``, ``…/quelle/pruefen``). «Grund nachtragen» an
 einem verzeichneten Wechsel (Sitzung B2) und die Korrektur am versetzten Abschnitt (``…/zaehler-versatz``, Sitzung B3a) sind seit
-Weg B entfernt.
+Weg B entfernt; die Lese-Route ``…/wartende-wechsel`` (offene Wechsel «bleiben» aus 4.3.2) seit «Ein Sensor je Feld», Abschnitt 3
+— solche Zeilen führt der Einzug, dessen Lauf ``…/korrektur-laeufe`` zeigt.
 """
 
 from __future__ import annotations
@@ -98,7 +98,9 @@ async def zaehler_getauscht(
 
 @router.get("/{anlage_id}/korrektur-lauf/{lauf}")
 async def korrektur_lauf_stand(anlage_id: int, lauf: str, db: AsyncSession = Depends(get_db)):
-    """Fortschritt eines Korrektur-Laufs (Bauplan §10 Nr. 40): Tage gesamt und erledigt, Fehler je Tag, Nachlauf."""
+    """Fortschritt eines Korrektur-Laufs (Bauplan §10 Nr. 40): Tage gesamt und erledigt, Fehler je Tag, Nachlauf; ``saetze`` =
+    das Ergebnis zu den gemeinsamen Tageswerten eines Geräts (Abschnitt 2r, H53 = A), sobald sie geprüft sind."""
+    from backend.services.feld_loeschen_geteilt import ergebnis_saetze
     from backend.services.zuordnung_wechsel import korrektur_lauf
 
     z = await korrektur_lauf.stand(db, lauf)
@@ -109,9 +111,11 @@ async def korrektur_lauf_stand(anlage_id: int, lauf: str, db: AsyncSession = Dep
         "lauf": lauf, "sensor_key": z.get("sensor_key"), "status": z.get("status"), "tage": len(z.get("tage") or []),
         "erledigt": int(z.get("erledigt") or 0), "fehler": list(z.get("fehler") or []), "beginn": z.get("beginn"),
         "ende": z.get("ende"), "fuellen_offen": korrektur_lauf.fuellen_offen(z),
-        # Sensorwechsel U2 Lauf b (a2 E-2): ``ansetzen`` = der Nachlauf eines Wechsels «bleiben» — die Fläche nennt ihn nicht
-        # «Korrektur».
+        # ``einzug`` = der Lauf von «Bisherige Werte bleiben» auf einen HA-Sensor bzw. beim Update («Ein Sensor je Feld»),
+        # ``loeschen`` = «Daten vor der Änderung löschen», ``ansetzen`` = ein offener Lauf aus 4.3.2 — die Fläche nennt keinen
+        # davon «Korrektur».
         "art": korrektur_lauf.art(z),
+        "saetze": ergebnis_saetze(z),
     }
 
 
@@ -130,25 +134,3 @@ async def korrektur_laeufe(anlage_id: int, db: AsyncSession = Depends(get_db)):
     labels = {k: label for fid, label in (await _feld_labels(db, anlage)).items()
               if (k := _energy_field_id_to_sensor_key(fid)) is not None}
     return [{**e, "label": labels.get(e["sensor_key"], e["sensor_key"])} for e in laeufe]
-
-
-@router.get("/{anlage_id}/wartende-wechsel")
-async def wartende_wechsel(anlage_id: int, db: AsyncSession = Depends(get_db)):
-    """Die Wechsel «bleiben» zwischen zwei HA-Sensoren, die eedc noch nicht wie Home Assistant rechnet (``ansatz`` offen):
-    ``[{wechsel_id, sensor_key, label, wartet, satz}]`` — dieselbe ``ansatz.lage`` wie der Stundenlauf (lesend)."""
-    from backend.api.routes.datenquellen import _anlage_oder_404
-    from backend.services.zuordnung_wechsel.bleiben import wartende
-
-    anlage = await _anlage_oder_404(db, anlage_id)
-    out = await wartende(db, anlage_id)
-    for e in out:
-        e["label"] = await _label(db, anlage, e["sensor_key"])
-    return out
-
-
-async def _label(db: AsyncSession, anlage, sensor_key: str) -> str:
-    from backend.api.routes.datenquellen import _feld_label
-    from backend.services.zuordnung_wechsel.nachtrag import feld_id_aus_schluessel
-
-    fid = feld_id_aus_schluessel(sensor_key)
-    return await _feld_label(db, anlage, fid) if fid else sensor_key

@@ -121,7 +121,12 @@ def _spannen_der_stunde(gruppen: Sequence[GruppenStunden], h: int) -> dict[str, 
 
 def _bilanz_der_stunde(tag: KanalStundentag, h: int, spannen: dict[str, int]) -> dict:
     """Die Bilanz-Felder einer Stunde aus ihrer Komposition (Layer-Funktionen, S3-R5)."""
-    k = tag.bilanz.kompositionen[h] if tag.bilanz is not None else None
+    return bilanz_felder(tag.bilanz.kompositionen[h] if tag.bilanz is not None else None, spannen)
+
+
+def bilanz_felder(k, spannen: dict[str, int]) -> dict:
+    """Die Bilanz-Felder einer Stunde aus der Komposition ``k`` (``BilanzZeitraum`` einer Stunde, ``None``: keine) — auch
+    für die Randstunde eines Bestandstags an der Naht zum Kanal-Tag (``kanal/tagesnaht.py``)."""
     if k is None:
         return {f: None for f in (*FELDER_BILANZ, *FELDER_SPEICHER_RICHTUNG)}
     kat = k.kat_summe

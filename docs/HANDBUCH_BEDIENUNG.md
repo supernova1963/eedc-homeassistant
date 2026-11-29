@@ -178,7 +178,9 @@ Eine Gruppenkachel erkennst du an den zwei versetzten Rahmen dahinter („hier l
 2. **Batterie** (Lade- und Entladebilanz)
 3. **Eigenverbrauch** (in % der PV-Erzeugung, gedeckelt auf 100 % — durch zusätzliche Batterie-Entladung aus Vortagen kann die Quote rechnerisch darüber laufen, das ist visuell nicht sinnvoll)
 4. **Netzbezug**
-5. **Gesamtverbrauch** = Eigenverbrauch + Netzbezug (alles, was das Haus heute verbraucht hat)
+5. **Gesamtverbrauch** = PV-Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung (alles, was das Haus heute verbraucht hat; die Netzladung des Speichers zählt darin nur einmal)
+
+**Netzstrom über den Speicher.** Lädt dein Speicher aus dem Netz und ist am Speicher der Zähler „Netzladung“ zugeordnet, zählt der Strom, den der Speicher aus dieser Netzladung wieder abgibt, nicht als Eigenverbrauch und nicht für die Autarkie; der Tooltip von „Eigenverbrauch“ und „Gesamtverbrauch“ nennt ihn („Netzstrom über den Speicher … kWh“). Ohne Netzlade-Zähler zählt die ganze Entladung als Eigenverbrauch, und die Autarkie fällt nie unter 0 % ([Daten-Checker §4.22a](HANDBUCH_DATEN_CHECKER.md#422a-speicher--netzladung-ohne-zaehler)).
 6. **Einspeisung** (PV-Überschuss ins Netz)
 
 **Woher die Tageswerte kommen:** Ist für eine Größe ein Zählerstand (kWh) zugeordnet — PV, Einspeisung, Netzbezug, Speicher (Ladung/Entladung), Wärmepumpe, Wallbox, sonstige Geräte —, liest eedc den Zuwachs dieses Zählers seit Mitternacht; nur ohne Zähler rechnet es die Menge aus der Leistung hoch. Das gilt auch für den „heute"-Wert im Tooltip eines Geräts und auch dann, wenn das Netz über einen Kombi-Sensor (±) zugeordnet ist. Die **PV-Erzeugung** ist die Summe ihrer Erzeuger, jeder mit seiner Messung: der Zuwachs seines Zählers, und wo ein Erzeuger (etwa ein Balkonkraftwerk) nur einen Leistungssensor hat, die daraus hochgerechnete Menge; ist ein PV-Gesamtzähler der Anlage zugeordnet, gilt dessen Zuwachs als Summe. Bei kurzen Lastspitzen (etwa einem Heizstab) kann die hochgerechnete Menge deutlich vom Zähler abweichen.
@@ -298,7 +300,7 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 
 - **Stunden-Verlauf** von Erzeugung, Verbrauch und Speicher — die graue Fläche **Restverbrauch** ist der Verbrauch, den
   kein einzeln erfasstes Gerät erklärt
-- **Stundenwerte-Tabelle** mit den Spalten **Gesamtverbrauch** (= Eigenverbrauch + Netzbezug) und **Restverbrauch**
+- **Stundenwerte-Tabelle** mit den Spalten **Gesamtverbrauch** (= PV + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung, je Stunde nicht unter 0) und **Restverbrauch**
   (= Gesamtverbrauch − Wärmepumpe − Wallbox − sonstige erfasste Verbraucher); die Formel steht im Tooltip des Spaltenkopfs
 - **Tagesbilanz** als Kennzahl-Strip (Summen des Tages) — die Kachel **„Ø-Preis Netz“** zeigt den Netzbezugspreis des
   Tages; fehlen die Tagesdetails (Ladefehler), steht dort „—“ statt eines aus gerundeten Anzeigewerten zurückgerechneten Preises
@@ -322,6 +324,16 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 > dann über dem Gesamtverbrauch, und die Tage summierten sich nicht zum Monat. Lädt dein Speicher
 > aus dem Netz, kann die Summe der Tage leicht über dem Monatswert liegen — der Monat verrechnet die
 > Netzladung mit dem PV-Überschuss anderer Tage ([Berechnungsreferenz 3.1](BERECHNUNGEN.md#31-energie-bilanz-monatskennzahlen)).
+>
+> **Netzstrom über den Speicher.** Ist am Speicher der Zähler „Netzladung“ zugeordnet, zählt der Strom, den der Speicher aus
+> Netzladung wieder abgibt, nicht als Eigenverbrauch: der Eigenverbrauch ist dann **Direktverbrauch + PV-Anteil der
+> Speicher-Entladung**, und die Energie-Bilanz zeigt den Rest als eigene Zeile **„Netzstrom über den Speicher“**. Der
+> Gesamtverbrauch bleibt derselbe: **Eigenverbrauch + Netzbezug direkt + Netzstrom über den Speicher**. Beispiel eines Tags mit
+> 2,2 kWh PV, an dem der Speicher aus dem Netz geladen hat: 1,9 + 5,7 + 4,9 = 12,5 kWh; die Autarkie ist 1,9 ÷ 12,5 = 15,2 %.
+> Ohne Netzlade-Zähler kennt eedc die Herkunft der Entladung nicht und schätzt nichts: der Eigenverbrauch zählt die ganze
+> Entladung, und die Autarkie fällt nie unter 0 % (der Rechenweg im Tooltip sagt es, wenn das greift); der Daten-Checker
+> nennt die Lage ([§4.22a](HANDBUCH_DATEN_CHECKER.md#422a-speicher--netzladung-ohne-zaehler)). Wo die Herkunft je Stunde
+> geteilt wird, steht in der [Berechnungsreferenz](BERECHNUNGEN.md#31-energie-bilanz-monatskennzahlen).
 
 > **V2H — das Auto speist ins Haus zurück.** Hast du an einem V2H-fähigen E-Auto den Zähler **„V2H Entladung"** zugeordnet
 > (*Einstellungen → Datenquellen*, das Feld erscheint nur mit „V2H-fähig"), zählt der Tag die Rückspeisung als dritten
@@ -366,7 +378,7 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 > [Einstellungen → Daten](HANDBUCH_EINSTELLUNGEN.md) holst du sie für einen Zeitraum nach.
 
 > **Woher die Stunden kommen.** Mit Home Assistant spiegelt eedc die Langzeitstatistik deiner Zähler Stunde für Stunde
-> (den **HA-Spiegel**). Deckt der Spiegel einen Tag, kommen nicht nur die Tagessummen, sondern auch die **Stunden** von
+> (den **HA-Spiegel**). Decken die gespeicherten Stundenwerte einen Tag, kommen nicht nur die Tagessummen, sondern auch die **Stunden** von
 > PV, Einspeisung, Netzbezug, Speicher, Wärmepumpe und Wallbox aus ihm: jede Stunde ist genau der Zuwachs, den Home
 > Assistant für sie nennt (wie im HA-Energie-Dashboard), und die Stunden ergeben zusammen den Tag. Fehlt in Home Assistant
 > eine Stunde, steht ihre Energie in der Stunde danach — die ist in Verlauf und Stundenwerte-Tabelle als **„enthält n
@@ -374,15 +386,19 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 > **Aufteilung je Gerät** (sie kommt vom Leistungssensor) liest eedc weiter aus den eigenen Stundenwerten. Deckt der
 > Spiegel einen Tag nicht (kein HA-Sensor, vor dem Beginn der Statistik), rechnet der Tag
 > wie bisher aus den gespeicherten Zählerständen. **Bis Version 4.3.1** hat eedc Stundenwerte nach zwei Jahren
-> gelöscht; diese Tage zeigen ihren Stunden-Verlauf, soweit der Spiegel zurückreicht — dann ohne Ladestand und Wetter.
+> gelöscht; diese Tage zeigen ihren Stunden-Verlauf, soweit die gespeicherten Stundenwerte zurückreichen — dann ohne Ladestand und Wetter.
 > **Ab Version 4.3.2** löscht eedc Stundenwerte nicht mehr von selbst; schon Gelöschtes kommt nicht zurück.
 >
-> **Welcher Tag, welche Stunde.** Ein Tag aus dem HA-Spiegel ist der **Kalendertag** von 0 bis 24 Uhr — wie im
+> **Welcher Tag, welche Stunde.** Ein Tag aus den gespeicherten Stundenwerten aus Home Assistant ist der **Kalendertag** von 0 bis 24 Uhr — wie im
 > HA-Energie-Dashboard; was zwischen 23 und 24 Uhr passiert (die Wallbox lädt nachts, der Speicher zieht Netzstrom),
 > steht am selben Tag. Jede Stunde ist als **Bereich** beschriftet: „11–12" ist die Stunde von 11 bis 12 Uhr.
 > Tage aus den eigenen Stundenwerten bleiben, wie sie gespeichert sind: ihr Tag reicht von 23 Uhr des Vortags bis 23 Uhr,
-> die erste Stunde heißt dort „23–24" (vom Vortag). Folgt ein solcher Tag auf einen Tag aus dem Spiegel oder
-> umgekehrt, fehlt an der Grenze eine Stunde oder sie zählt doppelt — das betrifft nur diesen Übergang. Der laufende Tag
+> die erste Stunde heißt dort „23–24" (vom Vortag). Am Übergang zwischen einem solchen Tag und einem Tag aus den gespeicherten Stundenwerten
+> zählt jede Stunde genau einmal (seit 4.3.3; bis dahin fehlte dort eine Stunde oder zählte doppelt): steht der Tag vor
+> einem Tag aus den gespeicherten Stundenwerten, nimmt er die Stunde 23–24 dazu — seine Stundentabelle zeigt dann **25 Zeilen**, „23–24“ am
+> Anfang (vom Vortag) und am Ende (gemessen an einem Übergang: 2,64 → 2,76 kWh); folgt er auf einen Tag aus den gespeicherten Stundenwerten,
+> zählt seine erste Stunde nicht, weil sie schon im Tag davor steht. Ältere Tage, die eedc schon als **Kalendertag** (0 bis 24 Uhr)
+> gebildet hat, ändern sich am Übergang nicht: ihre Stundentabelle bleibt bei 24 Zeilen, und keine Stunde fehlt. Der laufende Tag
 > deckt in *Cockpit → Tag* dasselbe Fenster wie „heute" in *Cockpit → Live*. Liegen von einem Zähler für eine Zeit vor
 > der HA-Statistik nur Stände um Mitternacht vor, stimmen die Tagesmengen, und die Stunden zeigen den Tag als eine
 > Spanne („enthält n Stunden").
@@ -397,7 +413,7 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 > Einspeisung, Netzbezug, Verbrauch, Speicher) stimmen in beiden Fällen. Was die Rechnung voraussetzt und welche Vorbehalte
 > sie hat: [Daten-Checker, „Stunden ohne Stundenwerte"](HANDBUCH_DATEN_CHECKER.md#erfassung_stillstand).
 
-Die Datenbasis sind kumulative Zähler-Snapshots (stündlich); die gespeicherten Stundenwerte folgen der Backward-Slot-Konvention (Slot N = Energie aus dem Intervall [N−1, N)), die Stunden eines Tages aus dem HA-Spiegel tragen ihren Beginn — beide sind als Bereich beschriftet. Fehlen Snapshots (z. B. durch eine HA-Statistik-Latenz oder einen Add-on-Neustart), weist eedc darauf hin und bietet eine Nachberechnung an — die Pflege dazu liegt unter [Einstellungen → Daten → Energieprofil-Pflege](HANDBUCH_EINSTELLUNGEN.md). An einem Tag aus dem HA-Spiegel ändert eine Nachberechnung die gespeicherten Stundenwerte, nicht die Zahlen aus dem Spiegel; eine falsche Zahl dort korrigierst du in Home Assistant ([Energieprofil §4](HANDBUCH_ENERGIEPROFIL.md#4-reparatur--pflege)).
+Die Datenbasis sind kumulative Zähler-Snapshots (stündlich); die gespeicherten Stundenwerte folgen der Backward-Slot-Konvention (Slot N = Energie aus dem Intervall [N−1, N)), die Stunden eines Tages aus den gespeicherten Stundenwerten aus Home Assistant tragen ihren Beginn — beide sind als Bereich beschriftet. Fehlen Snapshots (z. B. durch eine HA-Statistik-Latenz oder einen Add-on-Neustart), weist eedc darauf hin und bietet eine Nachberechnung an — die Pflege dazu liegt unter [Einstellungen → Daten → Energieprofil-Pflege](HANDBUCH_EINSTELLUNGEN.md). An einem Tag aus den gespeicherten Stundenwerten aus Home Assistant ändert eine Nachberechnung die gespeicherten Stundenwerte, nicht die Zahlen aus den gespeicherten Stundenwerten; eine falsche Zahl dort korrigierst du in Home Assistant ([Energieprofil §4](HANDBUCH_ENERGIEPROFIL.md#4-reparatur--pflege)).
 
 ### 2.3 Monat
 
@@ -445,9 +461,19 @@ Die **Monat**-Sicht ist das Referenz-Muster der Zeit-Achse: ein ausgewählter Mo
 > eedc fragt der Reihe nach: den **Monatsabschluss** (was du gepflegt hast, gilt), dann
 > **HA-Statistik**, **Geräte-Connector** und deine **MQTT-Zählerstände**. Bleibt danach
 > eine Kachel leer, tritt seit v4.0.45 eine fünfte Quelle an: die **Tageswerte**, die eedc
-> ohnehin jede Stunde mitschreibt. Sie füllt nur, was sonst fehlt — ein gepflegter oder
-> gemessener Monatswert wird nie verdrängt —, und sie sagt, dass sie es war: am
-> Quellen-Etikett steht dann „Tageswerte". Beginnt deine Tages-Aufzeichnung erst mitten im
+> ohnehin jede Stunde mitschreibt. **Seit 4.3.3 ist der Monat ohne Abschluss die Summe seiner Tage:**
+> Reichen deine Tageswerte bis zum Monatsersten zurück, gilt für Erzeugung, Einspeisung, Netzbezug
+> und Speicher ihre Summe — der heutige Tag eingeschlossen, dieselbe Zahl wie in *Energieprofil →
+> Monat* —, auch wenn Home Assistant einen Monatswert hätte; das gilt im laufenden Monat und in einem
+> vergangenen Monat ohne Abschluss, dort, wenn die Tageswerte auch bis zum Monatsletzten reichen. Fehlt
+> danach ein Tag, fehlt er auch im Monat; führt Home Assistant für ihn Werte, nennt ihn der Daten-Checker
+> („Tage neu aufbauen“). Die **Wärmepumpe** folgt im laufenden Monat den Tagen, wenn Strom
+> und Wärme für dieselben Tage vorliegen; sonst nimmt sie für beide die Monatsstatistik, damit die
+> Arbeitszahl zusammenpasst. Dein **Monatsabschluss** geht vor — eine Monatszeile, die du im
+> laufenden Monat speicherst, ist aber ein Zwischenstand: liefert Home Assistant, ein Connector oder
+> MQTT für das Feld weiter Werte, zählen dort die Tage. So zählen nach einem Sensortausch mit
+> „Bisherige Werte bleiben“ die Werte vor dem Tausch und PV-Module über MQTT mit. Am Quellen-Etikett
+> steht dann „Tageswerte". Beginnt deine Tages-Aufzeichnung erst mitten im
 > Monat (frisch eingerichtetes Add-on), steht der Zeitraum daneben: „Tageswerte (05.–14.09.)".
 > Trägt nur **dein Netzbezugs- oder Einspeisezähler** einen Teil dieser Tage — etwa weil Home Assistant für eine
 > umbenannte Entity keine Werte mehr hat —, steht über den Kacheln ein Hinweis: „Der Netzbezug ist eine Teilsumme:
@@ -517,8 +543,9 @@ Die **Monat**-Sicht ist das Referenz-Muster der Zeit-Achse: ein ausgewählter Mo
 > Eigenverbrauch, die Heimladung, die dienstlichen Ladekosten und der Strom je Betriebsart; ein erneutes Öffnen, sobald
 > Home Assistant wieder da war, zeigte sie wieder. Ein vergangener Monat ohne Abschluss zeigt sie ebenso — auch ohne
 > Home Assistant, wenn die Kanäle den Monat decken (die Zähler der Bilanz führen den ganzen
-> Kalendermonat im HA-Spiegel oder in der eigenen Summe aus MQTT-Zählerständen); sonst braucht er weiterhin die
-> HA-Statistik oder den Abschluss.
+> Kalendermonat in den gespeicherten Stundenwerten aus Home Assistant oder in der eigenen Summe aus MQTT-Zählerständen) oder
+> wenn seine Tageswerte bis zum Monatsersten zurückreichen (dann die Summe der Tage, seit 4.3.3); sonst braucht er weiterhin
+> die HA-Statistik oder den Abschluss.
 
 > **Netzladung des Speichers vor dem Abschluss.** Hat dein Speicher einen Zähler für die Ladung aus dem Netz, nennt ein
 > Monat ohne Abschluss die Netzladung schon vorher — als **Summe der abgelaufenen Tage**, dieselben Zahlen wie in
@@ -618,7 +645,7 @@ Die **Jahr/Gesamt**-Sicht fasst die Anlage über ein ganzes Jahr zusammen — vo
 > („—“) und nennt den Monat als fehlenden Posten.
 > **Ohne Home Assistant** (oder wenn Home Assistant gerade nicht antwortet) zeigt *Cockpit → Monat* einen solchen Monat
 > auch vor dem Abschluss, wenn die Kanäle ihn decken — die Zähler der Bilanz (Netz, PV, Speicher …) führen den ganzen
-> Kalendermonat lückenlos im HA-Spiegel oder in der eigenen Summe aus MQTT-Zählerständen; dann nennt er dieselben Zahlen
+> Kalendermonat lückenlos in den gespeicherten Stundenwerten aus Home Assistant oder in der eigenen Summe aus MQTT-Zählerständen; dann nennt er dieselben Zahlen
 > wie der Verlauf hier im Jahr (Quellen-Etikett „Tageswerte"). Deckt die Mitschrift den Monat nur teilweise (etwa der
 > erste Monat nach der Einrichtung), zeigt *Cockpit → Monat* ihn erst nach dem Abschluss — eine Teilmenge der Tage wäre
 > eine stille Untertreibung —, während der Verlauf hier im Jahr ihn schon vorher aus den mitgeschriebenen Tagen zeigt.
@@ -995,7 +1022,7 @@ wählst du oben im Selektor, die Kacheln wechseln mit):
 
 In der Monatstabelle steht ein Monat, in dem das Auto nur einen Anteil am Rest der Wallbox bekommt, als eigene Zeile **„aus Wallbox-Rest"** (ohne km) — so ergibt die Tabelle die Kachel „Heimladung". Liegt an „Heim: gesamt" ein Ladezähler je Auto (etwa evccs „Ladevorgänge: Energie [Fzg.]"), steht je Monat **„aus n Ladevorgängen"** dabei, und wie viele davon die Wallbox nicht voll gezählt hat.
 
-> **Wo wird die Heimladung erfasst — Wallbox oder E-Auto?** Beides ist möglich, und es zählt nichts doppelt. Die **Wallbox** misst die **Summe** aller Ladungen an ihr. Hat ein Auto eine **eigene Messung** („Heim: PV", „Heim: Netz" oder „Heim: gesamt", auch 0), trägt es diese — auch neben der Wallbox. Der **Rest der Wallbox** geht nach Kilometern an die privaten Autos ohne eigene Messung; gibt es keines, zählt er nur als Verbrauch (Gäste, Verluste). Ein **Dienstwagen** mit eigener Messung zählt dienstlich und fehlt im Rest. **Ohne Wallbox** (z. B. Schuko-Lader) erfasst du die Heimladung direkt am E-Auto. Km, Verbrauch, externe Ladung und V2H stehen immer am E-Auto. Mehr in [Berechnungen §3.4](BERECHNUNGEN.md#34-e-auto-einsparung).
+> **Wo wird die Heimladung erfasst — Wallbox oder E-Auto?** Beides ist möglich, und es zählt nichts doppelt. Die **Wallbox** misst die **Summe** aller Ladungen an ihr. Hat ein Auto eine **eigene Messung** („Heim: PV", „Heim: Netz" oder „Heim: gesamt", auch 0), trägt es diese — auch neben der Wallbox. Als eigene Messung zählt auch ein Sensor der Lade-Steuerung (etwa evcc), der die Ladung an der Wallbox dem Auto zurechnet und am Feld „Heim: gesamt" hängt; lädt nur **ein** Auto an der Wallbox, genügt die Wallbox — „Heim: gesamt" bleibt dann auf „Keine". Beginnt die Quelle von „Heim: gesamt" erst im Lauf eines Monats, zählt in diesem Monat die Wallbox bzw. dein Monatsabschluss, ab dem ersten vollen Monat die eigene Messung. **Ein neu zugeordneter Zähler zählt ab seinem ersten Wert:** beginnt die Statistik eines Ladezählers der Wallbox in Home Assistant erst nach der Zuordnung, zählt bis dahin weiter, was vorher galt – die Tage davor zeigen die Ladung des E-Autos, am ersten Tag zählt das E-Auto bis zur ersten Stunde der Wallbox (Beispiel: Statistik ab 04:00 – E-Auto 6,0 kWh, Wallbox 26,4 kWh). Ebenso bei „Heim: Netz“ neben „Heim: gesamt“ oder dem Fahrverbrauch und bei „Heim: PV/Netz“ neben dem berechneten PV-Anteil; dort zählt am Tag des ersten Werts noch der bisherige Wert, die neue Quelle ab dem Folgetag (gibt es für „Heim: PV“ keinen berechneten PV-Anteil, zählt es schon ab seiner ersten Stunde). Bis dahin sagt *Cockpit → Tag* „Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände vor“ – zuzuordnen ist nichts. Der **Rest der Wallbox** geht nach Kilometern an die privaten Autos ohne eigene Messung; gibt es keines, zählt er nur als Verbrauch (Gäste, Verluste). Ein **Dienstwagen** mit eigener Messung zählt dienstlich und fehlt im Rest. **Ohne Wallbox** (z. B. Schuko-Lader) erfasst du die Heimladung direkt am E-Auto. Km, Verbrauch, externe Ladung und V2H stehen immer am E-Auto. Mehr in [Berechnungen §3.4](BERECHNUNGEN.md#34-e-auto-einsparung).
 
 ### 3.6 Wallbox
 
@@ -1104,6 +1131,15 @@ Tag (meist also keine Karte). Mehr in [Berechnungen → Stunden je Zustand](BERE
 - **PV-Anteil** der Ladungen
 
 **Ersparnis und Amortisation** rechnen dagegen nur mit der **privaten** Heimladung — Gast und Dienstwagen sind keine Ersparnis. Hast du **mehrere Wallboxen**, zeigt jede Karte ihre eigene Messung; Kosten, Ersparnis und Amortisation einer Karte sind ihr Anteil nach dieser Messung, gerechnet gegen ihre eigenen Anschaffungskosten. Die Karte einer **dienstlichen** Wallbox trägt keine private Ersparnis und sagt das dazu; ihre Ladekosten stehen im Cockpit.
+
+**Wallbox auf „Keine“.** Stellst du das Ladungs-Feld der Wallbox unter *Einstellungen → Datenquellen* mit „Bisherige Werte
+bleiben“ auf „Keine“ und hat dein E-Auto einen eigenen Ladezähler, zählt ab dem Wechsel der Zähler des E-Autos die Heimladung:
+bis zum Wechsel zeigen Tag, Monat und Jahr die Werte der Wallbox, danach die des E-Autos; die Wallbox selbst zählt ab dann 0.
+Den PV-Anteil der Ladung rechnet eedc dann aus den Stunden, in denen der Zähler des E-Autos zählt — meldet er die Ladung einer
+Sitzung gesammelt in einer Stunde, kann sich der Anteil deutlich ändern (gemessen an einer Anlage: November 54 % → 80 %). Hast
+du zwei Wallboxen und stellst eine auf „Keine“, zählt die andere weiter; das E-Auto springt dann nicht ein. Diese Lage nennt
+der Daten-Checker nicht eigens. Im **Monat des Wechsels** zeigt *Cockpit → Monat* die Summe der Tage (auch der PV-Anteil ist
+der der Tage); die Ladevorgänge dieses Monats stehen als „n Ladevorgänge“, ohne Aufteilung aus den Ladeblöcken.
 
 ### 3.7 Balkonkraftwerk
 

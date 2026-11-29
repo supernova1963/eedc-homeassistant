@@ -26,7 +26,7 @@ from backend.models.anlage import Anlage
 from backend.models.investition import Investition
 from backend.models.tages_energie_profil import TagesEnergieProfil
 from backend.utils.investition_filter import aktiv_jetzt
-from backend.services.live_power_service import get_live_power_service
+from backend.services.live_power_service import LivePowerService, get_live_power_service
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +236,12 @@ class LiveDashboardResponse(BaseModel):
     heute_einspeisung_kwh: Optional[float] = None
     heute_netzbezug_kwh: Optional[float] = None
     heute_eigenverbrauch_kwh: Optional[float] = None
+    #: Teil 2u «Netzstrom über den Speicher» (Gernot 26.11.2026): Autarkie und Eigenverbrauchsquote des Tages aus dem
+    #: Layer (`LivePowerService._tages_kennzahlen`) — der Client rechnet sie nicht mehr. Mit Netzlade-Zähler der
+    #: Netz-Anteil der Entladung (kein Eigenverbrauch); sonst `None`.
+    heute_autarkie_prozent: Optional[float] = None
+    heute_eigenverbrauch_quote_prozent: Optional[float] = None
+    heute_netzstrom_ueber_speicher_kwh: Optional[float] = None
 
     gestern_pv_kwh: Optional[float] = None
     gestern_einspeisung_kwh: Optional[float] = None
@@ -687,6 +693,10 @@ def _generate_demo_data(anlage_id: int, anlage_name: str) -> dict:
         "heute_einspeisung_kwh": einsp_kwh,
         "heute_netzbezug_kwh": bezug_kwh,
         "heute_eigenverbrauch_kwh": round(pv_kwh - einsp_kwh, 1),
+        # Teil 2u: dieselbe Stelle wie der Live-Dienst (ohne Speicher-Mengen: Eigenverbrauch = PV − Einspeisung).
+        **{f"heute_{k}": v for k, v in LivePowerService._tages_kennzahlen(
+            {"pv": pv_kwh, "einspeisung": einsp_kwh, "netzbezug": bezug_kwh}).items()
+           if k in ("autarkie_prozent", "eigenverbrauch_quote_prozent")},
         "gestern_pv_kwh": round(44.5 + random.uniform(-2, 2), 1),
         "gestern_einspeisung_kwh": round(12.1 + random.uniform(-1, 1), 1),
         "gestern_netzbezug_kwh": round(4.2 + random.uniform(-0.5, 0.5), 1),

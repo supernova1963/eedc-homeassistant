@@ -125,7 +125,9 @@ async def test_treffer_bitgleich_zum_kaltlauf_und_nur_offene_tage_neu(uhr, monke
         # der zweite Aufruf rechnet nur den 03.07. (Schreibverzug) — EIN Bereich der Fehltage
         assert bereiche == [(BIS, BIS)]
         assert BIS not in _tage_im(merken.ADAPTER) | _tage_im(merken.TAGESWAHL)
-        assert _tage_im(merken.TAGESWAHL) == {VON + timedelta(days=i) for i in range((BIS - VON).days)}
+        # Nachtrag 2t-N (H62 = A): die Naht (``kanal/tagesnaht._kanal_tage_um``) fragt die Wahl ab dem Vortag des ersten
+        # Tages — der 31.05. ist abgeschlossen und wird mit gemerkt.
+        assert _tage_im(merken.TAGESWAHL) == {VON + timedelta(days=i) for i in range(-1, (BIS - VON).days)}
 
 
 @pytest.mark.parametrize("stunde, minute, sekunde, gemerkt", [(1, 9, 59, False), (1, 10, 0, True)])

@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field as dc_field
 from datetime import date, datetime, timedelta
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,10 +46,13 @@ from backend.services.snapshot.keys import (
     zaehler_feld_kandidaten,
 )
 from backend.services.snapshot.komponenten_beitraege import (
+    DECKT,
     basis_beitraege,
+    fenster_des_beitrags,
     investition_beitraege,
     loese_pv_tageswerte_auf,
     wallbox_deckt_ladung_ab,
+    wallbox_deckung,
 )
 from backend.services.snapshot.reader import (
     TAGESRESET_TOLERANZ_KWH,
@@ -286,6 +289,25 @@ async def get_hourly_kwh_by_category(
     return tabelle.stunden if tabelle is not None else {}
 
 
+async def _vor_beginn_des_tags(db: AsyncSession, anlage_id: int, datum: date) -> frozenset:
+    """N10 (T1): die am Tag leeren Felder ohne die gelöschten (H59) — die Felder vor dem Beginn ihrer Quelle."""
+    from backend.services.kanal.bilanz_adapter import _geloeschte_felder, geloeschte_eauto_felder
+
+    leer = await geloeschte_eauto_felder(db, anlage_id, datum)
+    return leer - await _geloeschte_felder(db, anlage_id, datum) if leer else frozenset()
+
+
+async def _mapping_des_tags(db: AsyncSession, anlage, datum: date) -> tuple[dict, dict]:
+    """``(sensor_mapping, quellen_energy)`` des Tags (K1, ``feld_bis_grenze.mapping_am_tag``)."""
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder
+    from backend.services.snapshot.feld_bis_grenze import grenzen, mapping_am_tag, ohne_geloeschte
+    from backend.services.snapshot.keys import quellen_aus_mapping
+
+    mapping = ohne_geloeschte(mapping_am_tag(anlage.sensor_mapping or {}, await grenzen(db, anlage.id), datum),
+                              await geloeschte_eauto_felder(db, anlage.id, datum))       # 2s (H59): ohne gelöschte Felder
+    return mapping, quellen_aus_mapping(mapping)
+
+
 async def _snapshot_eintraege(
     db: AsyncSession, anlage, investitionen_by_id: dict, datum: date, *, mqtt_keys: Optional[set[str]] = None,
 ) -> tuple[list[TabellenEintrag], dict[str, Optional[str]], dict]:
@@ -305,9 +327,11 @@ async def _snapshot_eintraege(
         ``(eintraege, entity_je_key, quellen_energy)`` — ``entity_je_key`` ist
         die HA-Entity je ``sensor_key`` (``None`` für MQTT-only) für den
         Self-Healing-Weg von `get_snapshot`.
+
+    K1 (Abschnitt 2h): die Zuordnung des Tags (``feld_bis_grenze.mapping_am_tag``) — ein Feld auf «Keine» mit «bleiben»
+    bleibt bis zu seiner Grenze in der Auswahl; ``quellen_energy`` trägt dort ``eingefroren`` (nur Gespeichertes).
     """
-    sensor_mapping = anlage.sensor_mapping or {}
-    quellen_energy = extract_quellen_energy(anlage)  # C2b-Read-Through
+    sensor_mapping, quellen_energy = await _mapping_des_tags(db, anlage, datum)
     if mqtt_keys is None:
         mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)  # N-328b, jede Historie
     eintraege: list[TabellenEintrag] = []
@@ -331,7 +355,7 @@ async def _snapshot_eintraege(
         entity_je_key[sk] = _sid(basis_map.get(b.feld))
 
     _wb_map = (sensor_mapping.get("investitionen") or {})
-    _wb_deckt = wallbox_deckt_ladung_ab(
+    deckung = wallbox_deckung(
         investitionen_by_id.values(), sensor_mapping,
         ist_verfuegbar=lambda inv, feld: feld_hat_zaehler(
             ((_wb_map.get(str(inv.id)) or {}).get("felder") or {}).get(feld),
@@ -339,6 +363,7 @@ async def _snapshot_eintraege(
         ),
         datum=datum,
     )
+    _wb_deckt = deckung.art == DECKT
     for inv_id_str, inv, inv_data in _investitionen_mit_mapping(
         sensor_mapping, investitionen_by_id
     ):
@@ -361,7 +386,8 @@ async def _snapshot_eintraege(
                 )
                 continue
             sk = f"inv:{inv_id_str}:{b.feld}"
-            eintraege.append(TabellenEintrag(sk, kat, b.fallback_gruppe, sk, b.target_key, b.vorzeichen))
+            eintraege.append(TabellenEintrag(sk, kat, b.fallback_gruppe, sk, b.target_key, b.vorzeichen,
+                                             fenster_des_beitrags(inv, b, deckung)))
             entity_je_key[sk] = _sid(felder.get(b.feld))
     return eintraege, entity_je_key, quellen_energy
 
@@ -465,6 +491,9 @@ async def snapshot_tagestabelle(
     )
     if not eintraege:
         return None
+    from backend.services.snapshot.eingefroren import snapshot_slots, trenne
+
+    eintraege, eingefroren = await trenne(db, anlage.id, datum, eintraege)   # H15: eingefrorene Felder aus dem Gespeicherten
 
     rng = BoundaryRange.for_hourly_slots(datum)
     slots_je_key: dict[str, dict[int, tuple[float, int]]] = {}
@@ -476,12 +505,17 @@ async def snapshot_tagestabelle(
     for sk in [*eigene_keys, *zusatz]:
         entity_id = entity_je_key.get(sk) if sk not in zusatz else zusatz[sk]
         slots, reset = await slots_aus_staenden(db, anlage.id, sk, entity_id, rng, quellen_energy)
+        if sk in eingefroren:
+            slots = await snapshot_slots(db, anlage, datum, eingefroren[sk], slots)
         if reset:
             tagesreset.add(sk)
         if slots:
             slots_je_key[sk] = slots
 
     zusatz_slots = {k: slots_je_key.pop(k) for k in list(zusatz) if k in slots_je_key}
+    # Abschnitt 2l: ein Fahrzeug-Zähler, der zugleich in der Kategorie steht (E-Auto neben einer Wallbox auf «Keine»), gibt
+    # den Ladeblöcken seine Sprünge ebenso — aus demselben Lesen, ungeschnitten.
+    zusatz_slots.update({k: slots_je_key[k] for k in (zusatz_schluessel or {}) if k in slots_je_key})
     if not slots_je_key:
         return None
     tabelle = baue_tagestabelle(
@@ -512,9 +546,11 @@ async def get_daily_counter_deltas_by_inv(
         Zähl-Counter (Starts) sind int, Float-Counter (Betriebsstunden,
         FLOAT_COUNTER_FELDER) bleiben gebrochen. Investitionen ohne gemappten
         Counter werden weggelassen.
+
+    K1 (Abschnitt 2h): die Zuordnung des Tags — ein Stand-Feld auf «Keine» mit «bleiben» zählt bis zu seiner Grenze aus den
+    gespeicherten Ständen (``_mapping_des_tags``).
     """
-    sensor_mapping = anlage.sensor_mapping or {}
-    quellen_energy = extract_quellen_energy(anlage)  # C2b-Read-Through
+    sensor_mapping, quellen_energy = await _mapping_des_tags(db, anlage, datum)  # C2b-Read-Through
     # N-328b: MQTT-gespeiste Zähler mitzählen. `seit=None` — ein Tag im Frühjahr
     # darf nicht daran scheitern, dass das Topic heute schweigt.
     mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)
@@ -523,6 +559,7 @@ async def get_daily_counter_deltas_by_inv(
     tag_ende = tag_start + timedelta(days=1)
 
     result: dict[str, dict[str, float]] = {}
+    grenzen = None
 
     for inv_id_str, inv, inv_data in _investitionen_mit_mapping(
         sensor_mapping, investitionen_by_id
@@ -536,9 +573,16 @@ async def get_daily_counter_deltas_by_inv(
             sensor_key = f"inv:{inv_id_str}:{feld}"
             if not feld_hat_zaehler(config, sensor_key, quellen_energy, mqtt_keys):
                 continue
+            if grenzen is None:     # Teil 2t (Q4): Werkbank-Grenze — davor führt das Feld keine Werte (``werkbank_grenzen``)
+                from backend.services.kanal.verwerfen import werkbank_grenzen
+                grenzen = await werkbank_grenzen(db, anlage.id)
+            g = grenzen.get(sensor_key)
+            if g is not None and g >= tag_ende.timestamp():
+                continue
+            anfang = max(tag_start, datetime.fromtimestamp(g)) if g else tag_start
             sensor_id = config.get("sensor_id") if isinstance(config, dict) else None
             snap_start = await get_snapshot(
-                db, anlage.id, sensor_key, sensor_id, tag_start,
+                db, anlage.id, sensor_key, sensor_id, anfang,
                 quellen_energy=quellen_energy,
             )
             snap_ende = await get_snapshot(
@@ -547,7 +591,7 @@ async def get_daily_counter_deltas_by_inv(
             )
             if snap_start is None or snap_ende is None:
                 continue
-            delta_count = await _zaehlwerk_tag(db, anlage.id, sensor_key, tag_start, tag_ende, snap_start, snap_ende)
+            delta_count = await _zaehlwerk_tag(db, anlage.id, sensor_key, anfang, tag_ende, snap_start, snap_ende)
             if delta_count < 0:
                 # Counter-Reset (Firmware-Update o.ä.) — als 0 werten, nicht als Lücke
                 logger.warning(
@@ -611,8 +655,7 @@ async def get_komponenten_tageskwh(
     WP-Suffix-Keys wie `waermepumpe_2_heizen` aus dem Live-Pfad ohne separates
     `heizenergie_kwh`-Mapping).
     """
-    sensor_mapping = anlage.sensor_mapping or {}
-    quellen_energy = extract_quellen_energy(anlage)  # C2b-Read-Through
+    sensor_mapping, quellen_energy = await _mapping_des_tags(db, anlage, datum)  # C2b-Read-Through; K1 2i: des Tags
     mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)  # N-328b
     rng = BoundaryRange.for_day_total(datum)
     start_off, end_off = rng.boundary_offsets  # (0, 24)
@@ -909,10 +952,12 @@ async def get_betriebsart_strom_tageswerte(
     *,
     rueckwaerts: bool = False,
     kanal_tag: bool = False,
+    naht=None,
 ) -> dict[str, dict[str, float]]:
     """Tages-kWh der **gemessenen** Betriebsart-Zähler, je Wärmepumpe (#263).
 
-    ``kanal_tag``: Kanal-Tag ⇒ Kalendertag (``tagesfenster_fuer``, HA-Bauform S4, Bauplan §10a (1)).
+    ``kanal_tag``: Kanal-Tag ⇒ Kalendertag (``tagesfenster_fuer``, HA-Bauform S4, Bauplan §10a (1)). ``naht``: das Fenster
+    eines Bestandstags an einer Naht (``kanal/tagesnaht.NahtFenster``, Nachtrag N2, H64 = A).
 
     ⛔ **``rueckwaerts`` ist keine Stilfrage (N-434, 11.09.2026).** Diese Werte
     sind **Teilmengen** eines Bezugs, und der Bezug steht in
@@ -947,15 +992,20 @@ async def get_betriebsart_strom_tageswerte(
         Fehlt beides, fehlt der Eintrag (P4: keine Aussage statt einer 0).
     """
     from backend.core.betriebsmodus import ist_betriebsart_strom_feld
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder
 
     sensor_mapping = anlage.sensor_mapping or {}
     quellen_energy = extract_quellen_energy(anlage)  # C2b-Read-Through
     mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)  # N-328b
+    # N10 (Regel 4): ein am Tag leerer Betriebsart-Zähler (vor seinem bestätigten Beginn, am Tag des Beginns neben einem
+    # Stromzähler, der den Tag deckt) misst den Tag nicht — dort zählt der abgeleitete Strom je Betriebsart.
+    leer = await geloeschte_eauto_felder(db, anlage.id, datum)
     # Dieselbe Tabelle wie `get_tagesdetail_kwh` (N-444): das Fenster eines Typs
     # steht EINMAL im Baum. Verhalten bitgleich zur früheren lokalen Weiche —
     # `waermepumpe` ist dort „bedingt", und dieser Aufrufer liest nur Wärmepumpen.
     rng = tagesfenster_fuer(
         "waermepumpe", datum, tageszeile_rueckwaerts=rueckwaerts, kanal_tag=kanal_tag,
+        naht=naht.fuer("waermepumpe") if naht is not None else (False, False),
     )
     start_off, end_off = rng.boundary_offsets  # (-1, 23) bzw. (0, 24)
     ts_start = rng.boundary_at(start_off)
@@ -979,7 +1029,7 @@ async def get_betriebsart_strom_tageswerte(
             if not ist_betriebsart_strom_feld(feld):
                 continue
             cfg = felder.get(feld)
-            if not feld_hat_zaehler(cfg, praefix + feld, quellen_energy, mqtt_keys):
+            if praefix + feld in leer or not feld_hat_zaehler(cfg, praefix + feld, quellen_energy, mqtt_keys):
                 continue
             # R-4: derselbe Rückfall wie in `get_tagesdetail_kwh` — die
             # Teilmengen eines Tages müssen im selben Fenster stehen wie ihr
@@ -1003,6 +1053,7 @@ async def get_wp_strom_stufe_je_investition(
     db: AsyncSession,
     anlage,
     investitionen_by_id: dict,
+    tag: Optional[date] = None,
 ) -> dict[str, str]:
     """Welche **K3-Stufe** trägt der Tagesbezug je Wärmepumpe? (N-462)
 
@@ -1024,17 +1075,22 @@ async def get_wp_strom_stufe_je_investition(
     Lage nichts misst. Klasse **N-450**: *„denselben Layer zu rufen genügt nicht,
     es müssen dieselben EINGÄNGE sein."*
 
-    ⚠ **Die Antwort hängt an der Zuordnung, nicht am Tag** — sie gilt für die
-    ganze Reihe und wird deshalb **einmal** vor einer Tagesschleife erhoben
-    (``waerme_verlauf``), nicht je Tag.
+    ⚠ **Die Antwort hängt an der Zuordnung — seit Nachtrag N10 an der Zuordnung des Tags** (``tag``): vor dem Beginn
+    der Quelle eines Stromfelds steht es dort wie «Keine» (``_mapping_des_tags``, Regel 5) — dieselbe Stufe wie der
+    Tagesweg (``investition_beitraege`` über dieselbe Zuordnung), sonst gingen Tagesweg und Nenner-Abzug der Arbeitszahl
+    auseinander (Klasse N-462). Ohne ``tag`` die heutige Zuordnung; ``waerme_verlauf.stufe_je_tag`` fragt je Tag nur dort
+    nach, wo ein Stromfeld leer ist.
     """
     from backend.core.berechnungen.betriebsart_gemessen import (
         betriebsart_strom_felder_belegt,
     )
     from backend.core.field_definitions import feine_strom_achsen, wp_strom_stufe
 
-    sensor_mapping = anlage.sensor_mapping or {}
-    quellen_energy = extract_quellen_energy(anlage)
+    if tag is not None and await _wp_feld_leer(db, anlage, investitionen_by_id, tag):
+        sensor_mapping, quellen_energy = await _mapping_des_tags(db, anlage, tag)
+    else:
+        sensor_mapping = anlage.sensor_mapping or {}
+        quellen_energy = extract_quellen_energy(anlage)
     mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)
 
     ergebnis: dict[str, str] = {}
@@ -1067,6 +1123,26 @@ async def get_wp_strom_stufe_je_investition(
             )),
         )
     return ergebnis
+
+
+async def _wp_feld_leer(db: AsyncSession, anlage, investitionen_by_id: dict, tag: date) -> bool:
+    """N10: ist am Tag ein Stromfeld einer Wärmepumpe leer (``kanal/bilanz_adapter.geloeschte_eauto_felder``)? Nur dann fragt
+    die Stufe die Zuordnung des Tags; sonst bleibt sie die der heutigen Zuordnung (bitgleich wie vorher)."""
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder
+
+    wp = tuple(f"inv:{i}:" for i, inv in investitionen_by_id.items() if getattr(inv, "typ", None) == "waermepumpe")
+    return bool(wp) and any(k.startswith(wp) for k in await geloeschte_eauto_felder(db, anlage.id, tag))
+
+
+async def get_wp_strom_stufe_je_tag(db: AsyncSession, anlage, investitionen_by_id: dict, tage) -> dict[date, dict[str, str]]:
+    """``get_wp_strom_stufe_je_investition`` je Tag (Nachtrag N10, Regel 5) — einmal die heutige Zuordnung, je Tag nur dort
+    neu, wo ein Stromfeld leer ist."""
+    basis = await get_wp_strom_stufe_je_investition(db, anlage, investitionen_by_id)
+    out: dict[date, dict[str, str]] = {}
+    for t in tage:
+        out[t] = (await get_wp_strom_stufe_je_investition(db, anlage, investitionen_by_id, tag=t)
+                  if await _wp_feld_leer(db, anlage, investitionen_by_id, t) else basis)
+    return out
 
 
 @dataclass(frozen=True)
@@ -1215,6 +1291,11 @@ class _TagesDetailKontext:
     mqtt_keys: object
     tageszeile_rueckwaerts: bool
     kanal_tag: bool
+    #: Nachtrag N2 (H64 = A): das Fenster eines Bestandstags an einer Naht (``kanal/tagesnaht.NahtFenster``) — ``None``: keine.
+    naht: Any = None
+    #: Nachtrag N10 (T1, Entscheid Master H-N10-4): die Felder vor dem Beginn ihrer Quelle — zugeordnet, aber ohne Werte am Tag
+    #: (Grund «keine Zählerstände», nicht «nicht zugeordnet»).
+    vor_beginn: frozenset = frozenset()
     summen: dict = dc_field(default_factory=dict)
     # W-18: Warum ein Ausgabe-Key FEHLT — je Key der Zustand, der ihn verhindert
     # hat. Er entsteht in **derselben** Schleife wie der Wert; eine zweite
@@ -1268,6 +1349,7 @@ def _fenster_je_typ(ctx: _TagesDetailKontext, typ: Optional[str]) -> BoundaryRan
     # HA-Bauform S4 (§10a (1)): an einem Kanal-Tag folgt jeder Typ seinem Bezug in den Kalendertag.
     return tagesfenster_fuer(
         typ, ctx.datum, tageszeile_rueckwaerts=ctx.tageszeile_rueckwaerts, kanal_tag=ctx.kanal_tag,
+        naht=ctx.naht.fuer(typ) if ctx.naht is not None else (False, False),
     )
 
 
@@ -1292,14 +1374,15 @@ def _gruende(ctx: _TagesDetailKontext) -> dict[str, str]:
     return {k: g for k, g in ctx.grund_kandidat.items() if k not in ctx.summen}
 
 
-def _wallbox_deckt(ctx: _TagesDetailKontext, sensor_mapping: dict, investitionen_by_id: dict) -> bool:
-    """Phase von ``get_tagesdetail_kwh`` (RF-72): N-555 — deckt eine Wallbox mit Zähler die Ladung ab?"""
+def _wallbox_deckt(ctx: _TagesDetailKontext, sensor_mapping: dict, investitionen_by_id: dict):
+    """Phase von ``get_tagesdetail_kwh`` (RF-72): N-555 — deckt eine Wallbox mit Zähler die Ladung ab? Abschnitt 2l: die
+    dreiwertige Antwort (``komponenten_beitraege.wallbox_deckung``)."""
     # N-555 (Konzept Regel 6, „PV/Netz folgt"): dieselbe Wallbox-Regel wie
     # `komponenten_kwh`. Ist eine Wallbox mit Zähler in Betrieb, zählen die
     # Heim-PV/-Netz-Zähler der Autos nicht zusätzlich — bis 25.09.2026 flossen
     # Wallbox- und Auto-PV hier in denselben Key, der PV-Anteil zählte doppelt.
     _inv_map = (sensor_mapping.get("investitionen") or {})
-    return wallbox_deckt_ladung_ab(
+    return wallbox_deckung(
         investitionen_by_id.values(), sensor_mapping,
         ist_verfuegbar=lambda i, f: feld_hat_zaehler(
             ((_inv_map.get(str(i.id)) or {}).get("felder") or {}).get(f),
@@ -1307,6 +1390,21 @@ def _wallbox_deckt(ctx: _TagesDetailKontext, sensor_mapping: dict, investitionen
         ),
         datum=ctx.datum,
     )
+
+
+def _im_eauto_fenster(rng: BoundaryRange, spannen: tuple) -> Optional[BoundaryRange]:
+    """Abschnitt 2l: das Fenster eines E-Autos am Tag der Grenze — der Teil von ``rng``, in dem es in der Kategorie zählt
+    (``feld_bis_grenze.eauto_fenster``); ``None``, wenn keiner."""
+    from backend.services.snapshot.feld_bis_grenze import eauto_fenster
+
+    null = datetime.combine(rng.datum, datetime.min.time())
+    von, bis = rng.boundary_at(rng.boundary_offsets[0]), rng.boundary_at(rng.boundary_offsets[-1])
+    teile = eauto_fenster(spannen, int(von.timestamp()), int(bis.timestamp()))
+    if not teile:
+        return None
+    a, b = teile[0][0], teile[-1][1]
+    return BoundaryRange(datum=rng.datum, boundary_offsets=tuple(
+        round((datetime.fromtimestamp(t) - null).total_seconds() / 3600) for t in (a, b)), slot_pairs=())
 
 
 def _abdeckung(ctx: _TagesDetailKontext, menge: "TagesRandMenge", inv_id_str: str, feld: str) -> None:
@@ -1368,7 +1466,8 @@ async def _geraet_oder_innengeraete(
         # war damit nicht nur nutzlos, sondern **falsch**: Er riet zu
         # einer Zuordnung, die es gar nicht braucht.
         if not feld_hat_zaehler(cfg, sensor_key, ctx.quellen_energy, ctx.mqtt_keys):
-            _merke_grund(ctx, out_key, GRUND_NICHT_ZUGEORDNET)
+            # N10 (T1): ein Feld vor dem Beginn seiner Quelle ist zugeordnet und hat an diesem Tag nur keine Werte
+            _merke_grund(ctx, out_key, GRUND_KEINE_ZAEHLERSTAENDE if sensor_key in ctx.vor_beginn else GRUND_NICHT_ZUGEORDNET)
             continue
         if sensor_key in kanal:
             werte_geraet[k] = kanal[sensor_key].delta
@@ -1389,7 +1488,7 @@ async def _geraet_oder_innengeraete(
     return geraetefeld_oder_innengeraete(werte_geraet, feld), werte_geraet
 
 
-async def _typ_summe(ctx: _TagesDetailKontext, inv_id_str: str, inv, inv_data: dict, wb_deckt: bool) -> None:
+async def _typ_summe(ctx: _TagesDetailKontext, inv_id_str: str, inv, inv_data: dict, wb_deckung) -> None:
     """Phase von ``get_tagesdetail_kwh`` (RF-72): die Ausgabe-Keys EINES Geräts in die Summe seines Typs — E-Auto
     mit Wallbox-Parent oder mit deckender Wallbox übersprungen (N-555-Doppelzählschutz), Fenster des Typs, je
     Ausgabe-Key ``_geraet_oder_innengeraete``; Σ, je Gerät und je Feld in derselben Reihenfolge wie bisher."""
@@ -1398,9 +1497,13 @@ async def _typ_summe(ctx: _TagesDetailKontext, inv_id_str: str, inv, inv_data: d
     # (spiegelt investition_beitraege/Live-Pfad).
     if typ == "e-auto" and getattr(inv, "parent_investition_id", None) is not None:
         return
-    if typ == "e-auto" and wb_deckt:
+    if typ == "e-auto" and wb_deckung.art == DECKT:
         return
     rng_typ = _fenster_je_typ(ctx, typ)
+    if typ == "e-auto" and wb_deckung.spannen:         # Abschnitt 2l: am Tag der Grenze nur die Stunden des E-Autos
+        rng_typ = _im_eauto_fenster(rng_typ, wb_deckung.spannen)
+        if rng_typ is None:
+            return
     felder = inv_data.get("felder", {}) or {}
     kandidaten = zaehler_feld_kandidaten(inv_id_str, felder, ctx.mqtt_keys)
     # Sensorwechsel B-5: die Feld-Auskunft «Kanal vor Reihe» für alle Zähler dieses Geräts über dasselbe Fenster.
@@ -1433,6 +1536,7 @@ async def get_tagesdetail_kwh(
     *,
     tageszeile_rueckwaerts: bool = False,
     kanal_tag: bool = False,
+    naht=None,
 ) -> "TagesDetail":
     """Tages-kWh für Felder, die `get_komponenten_tageskwh` bewusst NICHT separat
     ausweist, die aber Cockpit/Tag für die Detailzeilen braucht (D1 „maximal
@@ -1461,13 +1565,13 @@ async def get_tagesdetail_kwh(
     je Gerät mit Zuordnung ``_typ_summe`` (Überspringen N-555, ``_fenster_je_typ`` N-435/N-444, je Ausgabe-Key
     ``_geraet_oder_innengeraete`` mit ``_merke_grund``/``_abdeckung``), am Ende ``_gruende`` (W-18, nur Keys ohne Wert).
     """
-    sensor_mapping = anlage.sensor_mapping or {}
-    quellen_energy = extract_quellen_energy(anlage)  # C2b-Read-Through
+    sensor_mapping, quellen_energy = await _mapping_des_tags(db, anlage, datum)  # C2b-Read-Through; K1 2i: des Tags
     mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)  # N-328b
     # Jeder Typ liest im Fenster SEINES Bezugs (N-435 · N-444) — Begründung in `_fenster_je_typ`.
     ctx = _TagesDetailKontext(
         db=db, anlage=anlage, datum=datum, quellen_energy=quellen_energy, mqtt_keys=mqtt_keys,
-        tageszeile_rueckwaerts=tageszeile_rueckwaerts, kanal_tag=kanal_tag,
+        tageszeile_rueckwaerts=tageszeile_rueckwaerts, kanal_tag=kanal_tag, naht=naht,
+        vor_beginn=await _vor_beginn_des_tags(db, anlage.id, datum),
     )
     _wb_deckt = _wallbox_deckt(ctx, sensor_mapping, investitionen_by_id)
     for inv_id_str, inv, inv_data in _investitionen_mit_mapping(

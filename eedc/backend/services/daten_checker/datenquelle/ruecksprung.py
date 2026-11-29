@@ -36,13 +36,15 @@ _FOLGE_OHNE_KANAL = (
 )
 #: Folge für Felder MIT Kanal «Eigene Summe» (HA-Bauform S4-R-7, gemessen E-S4-2 Punkt 3): Tag, Monat und Jahr über die
 #: Kanäle wie HA; Live (Mitternachts-Snapshot), der Monatsabschluss-Vorschlag (MQTT-Felder haben keinen Kanal-Weg) und
-#: Geräte-Tageswerte vor dem Kanal (Bestandstag) nicht.
+#: Geräte-Tageswerte vor dem Kanal (Bestandstag) nicht. «Ein Sensor je Feld», H32 = (a): seit H28 (2j) schlägt der Monatsabschluss
+#: für diese Felder die gespeicherte Summe vor (wie die Sicht sie zeigt) — der Satz sagt es.
 _FOLGE_MIT_KANAL = (
     "eedc führt für {wen} einen Kanal mit eigener Summe aus den MQTT-Ständen: "
     "Tag, Monat und Jahr rechnen darüber wie Home Assistant — ein Zurücksetzen "
     "gilt als Neubeginn, die Summe läuft weiter. Nicht verlässlich bleiben "
     "Live „heute“ und „gestern“ sowie Geräte-Tageswerte aus der Zeit vor dem "
-    "Kanal; einen Vorschlag im Monatsabschluss gibt es für diese Felder nicht. "
+    "Kanal. Im Monatsabschluss schlägt eedc für diese Felder die gespeicherte Summe vor, so wie die Monatsansicht sie "
+    "zeigt. "
 )
 
 
@@ -56,7 +58,7 @@ def _texte(betroffen: list, mit_kanal: set[str]) -> tuple[str, str]:
     if not mit:
         return kopf + "daraus entsteht keine Monatsmenge", _FOLGE_OHNE_KANAL
     if not ohne:
-        return (kopf + "Tag und Monat rechnet eedc über die Kanäle, Live und Monatsabschluss nicht",
+        return (kopf + "Tag, Monat und Monatsabschluss rechnet eedc über die Kanäle, Live nicht",
                 "Folge: " + _FOLGE_MIT_KANAL.format(wen="diese Felder"))
     namen_mit = ", ".join(b[0] for b in mit[:RUECKSPRUNG_BEISPIELE])
     namen_ohne = ", ".join(b[0] for b in ohne[:RUECKSPRUNG_BEISPIELE])

@@ -126,6 +126,7 @@ async def lade_tageswerte_je_feld(
     *,
     rueckwaerts_tage: frozenset[date] | set[date] = frozenset(),
     kanal_zuerst: bool = False,
+    naht_je_tag: Optional[dict[date, tuple[bool, bool]]] = None,
 ) -> dict[date, dict[str, float]]:
     """Tages-kWh je Ausgabe-Key über ``[von, bis]`` — die Σ über die Geräte.
 
@@ -136,7 +137,7 @@ async def lade_tageswerte_je_feld(
     """
     je_geraet = await lade_tageswerte_je_geraet(
         db, anlage, investitionen_by_id, von, bis, felder,
-        rueckwaerts_tage=rueckwaerts_tage, kanal_zuerst=kanal_zuerst,
+        rueckwaerts_tage=rueckwaerts_tage, kanal_zuerst=kanal_zuerst, naht_je_tag=naht_je_tag,
     )
     return {
         tag: {key: sum(je_inv.values()) for key, je_inv in keys.items()}
@@ -171,6 +172,7 @@ async def lade_tageswerte_je_geraet(
     *,
     rueckwaerts_tage: frozenset[date] | set[date] = frozenset(),
     kanal_zuerst: bool = False,
+    naht_je_tag: Optional[dict[date, tuple[bool, bool]]] = None,
 ) -> dict[date, dict[str, dict[str, float]]]:
     """Tages-kWh je Ausgabe-Key **und Gerät** über ``[von, bis]``.
 
@@ -198,6 +200,8 @@ async def lade_tageswerte_je_geraet(
             eine andere Wärme als *Cockpit → Tag* für denselben Tag, sobald die
             Tagessicht im Fenster ihrer Tageszeile rechnet. Der Aufrufer reicht
             nur Felder herein, deren Gegenstück in diesem Fenster steht.
+        naht_je_tag: je Rückwärts-Tag an einer Naht zum Kanal-Tag ``(ab 00:00, bis 24:00)`` (Nachtrag N2, H64 = A;
+            ``kanal/tagesnaht.NahtFenster.fuer`` für den Gerätetyp der Felder): das Fenster folgt seinem Bezug.
 
     Returns:
         ``{datum: {ausgabe_key: {inv_id: kwh}}}``. Ein Tag ohne verwertbaren
@@ -215,7 +219,7 @@ async def lade_tageswerte_je_geraet(
     investitionen_map = sensor_mapping.get("investitionen", {}) or {}
     quellen_energy = extract_quellen_energy(anlage)
     mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)
-    fenster_je_tag, grenzen = _tagesfenster(von, bis, rueckwaerts_tage)
+    fenster_je_tag, grenzen = _tagesfenster(von, bis, rueckwaerts_tage, naht_je_tag or {})
     ctx = _BereichKontext(db=db, anlage=anlage, investitionen_map=investitionen_map, quellen_energy=quellen_energy,
                           mqtt_keys=mqtt_keys, fenster_je_tag=fenster_je_tag, grenzen=grenzen,
                           kanal_zuerst=kanal_zuerst)
@@ -236,6 +240,7 @@ async def lade_tageswerte_je_geraet(
 
 def _tagesfenster(
     von: date, bis: date, rueckwaerts_tage: frozenset[date] | set[date],
+    naht_je_tag: Optional[dict[date, tuple[bool, bool]]] = None,
 ) -> tuple[dict[date, tuple[datetime, datetime]], list[datetime]]:
     """Je Tag sein Fenster und die sortierten Randzeitpunkte aller Fenster (RF-57).
 
@@ -253,7 +258,13 @@ def _tagesfenster(
             if tag in rueckwaerts_tage
             else tages_beginn
         )
-        fenster_je_tag[tag] = (start, start + timedelta(days=1))
+        ende = start + timedelta(days=1)
+        ab_null, bis_24 = (naht_je_tag or {}).get(tag, (False, False)) if tag in rueckwaerts_tage else (False, False)
+        if ab_null:      # Nachtrag N2 (H64 = A): Slot 0 zählt der Kanal-Tag davor
+            start = tages_beginn
+        if bis_24:       # … die Stunde 23–24 kommt aus dem Kanal dazu
+            ende = tages_beginn + timedelta(days=1)
+        fenster_je_tag[tag] = (start, ende)
     grenzen = sorted({ts for paar in fenster_je_tag.values() for ts in paar})
     return fenster_je_tag, grenzen
 

@@ -126,9 +126,7 @@ async def test_vorzeichen_konflikt_erkannt():
     assert len(range_eintraege) == 1, f"Erwartet 1 Bereichs-Eintrag, bekommen {result}"
     re_ = range_eintraege[0]
     assert re_.schwere == "warning"
-    assert befund_params(re_) == {
-        "von": test_datum.isoformat(), "bis": test_datum.isoformat(),
-    }, f"params: {befund_params(re_)}"
+    assert befund_params(re_) == {"tage": [test_datum.isoformat()]}, f"params: {befund_params(re_)}"   # 4b (C2): Tagesliste
     assert re_.knopf == "Tage neu aufbauen"
 
     day_eintraege = [r for r in result if befund_op(r) == "reaggregate_day"]
@@ -177,11 +175,10 @@ async def test_span_groesser_31_fenster_begrenzt():
     assert len(range_eintraege) == 1
     params = befund_params(range_eintraege[0])
     neuester = today - timedelta(days=1)
-    erwartet_von = neuester - timedelta(days=30)  # 31-Tage-Fenster (max 31 Tage)
-    assert params["bis"] == neuester.isoformat()
-    assert params["von"] == erwartet_von.isoformat(), f"von: {params['von']}"
+    erwartet_von = neuester - timedelta(days=30)  # 31-Tage-Fenster (max 31 Tage) — seit 4b (C2) als Tagesliste
+    assert params["tage"] == [(erwartet_von + timedelta(days=i)).isoformat() for i in range(31)], params
     # Rest-Hinweis im Summen-Detail
-    assert "ältere" in range_eintraege[0].details
+    assert "Die übrigen 9 Tag(e) nennt diese Zeile nach dem Lauf" in range_eintraege[0].details
     # Einzeltag-Einträge auf 15 begrenzt + Rest-Hinweis-Eintrag
     day_eintraege = [r for r in result if befund_op(r) == "reaggregate_day"]
     assert len(day_eintraege) == 15, f"Erwartet 15 Einzeltage, bekommen {len(day_eintraege)}"

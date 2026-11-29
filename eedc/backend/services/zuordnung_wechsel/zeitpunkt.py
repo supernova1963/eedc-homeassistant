@@ -149,7 +149,11 @@ def merke_neu(db, row) -> None:
 
 
 def vergiss(db, anlage_id: Optional[int] = None) -> None:
-    """Merkliste der Sitzung verwerfen (nach dem Räumen eines Geräts oder einer Überführung)."""
+    """Merkliste der Sitzung verwerfen (nach dem Räumen eines Geräts oder einer Überführung) — samt dem Sitzungs-Merker der
+    leeren Felder (Nachtrag N10, ``kanal/lade_kontext.vergiss_sitzung``)."""
+    from backend.services.kanal.lade_kontext import vergiss_sitzung
+
+    vergiss_sitzung(db)
     merk = db.info.get(_INFO)
     if merk is None:
         return

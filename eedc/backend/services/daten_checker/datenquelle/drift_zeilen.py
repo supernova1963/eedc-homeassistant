@@ -23,28 +23,13 @@ if TYPE_CHECKING:
     from backend.services.daten_checker.datenquelle.quellen import _DriftKontext
 
 
-#: N-790: der Details-Text einer Drift-Tageszeile an einer Anlage mit HA-Spiegel (die Zahlen stehen in der Meldung).
-_TEXT_SPIEGEL_TAG = (
-    "Für diesen Tag steht in eedc ein anderer Wert als in Home Assistant. „Aus Home Assistant neu übernehmen“ holt die "
-    "Statistik aller gespiegelten Zähler der Anlage ab der ersten Abweichung neu und baut den Tag danach auf — der Tag "
-    "zeigt dann, was Home Assistant zeigt. Hast du in Home Assistant korrigiert, ist das der Weg."
-)
-
-
-#: N-791: der Details-Text an einem Bestand-Tag (die Gruppe liest den Tag nicht aus dem HA-Spiegel) — die Aktion ist
-#: dieselbe; die Neu-Aggregation schreibt den Tag aus der Zählerstatistik, auch ohne Leistungskurve.
+#: N-791: der Details-Text an einer Anlage mit gespeicherten Stundenwerten aus Home Assistant — seit «Ein Sensor je Feld» C1
+#: vergleicht die Prüfung nur noch Werte aus der Tageszeile (die Weiche des Schreibers); die Aktion schreibt den Tag aus der
+#: Zählerstatistik neu, auch ohne Leistungskurve.
 _TEXT_BESTAND_TAG = (
     "Für diesen Tag steht in eedc ein anderer Wert als in Home Assistant. „Aus Home Assistant neu übernehmen“ holt die "
     "Zählerstatistik dieses Tages neu und baut Tag und Gerätewerte; ein gespeicherter Leistungsverlauf bleibt stehen."
 )
-
-
-def _bestand_tag(ctx: "_DriftKontext", datum_: date, schluessel: str | None = None) -> bool:
-    """Liest die Gruppe (Bilanz bzw. die des Geräte-Schlüssels) an ``datum_`` aus dem Bestand statt aus dem Spiegel?"""
-    from backend.services.energie_profil.kanal_stunden import GRUPPE_BILANZ, gruppen_der_schluessel
-
-    gruppe = gruppen_der_schluessel([schluessel])[-1] if schluessel else GRUPPE_BILANZ
-    return gruppe not in ctx.kanal_gruppen.get(datum_, ())
 
 
 def _drift_aktion(ctx: "_DriftKontext", datum_: date) -> Aktion:
@@ -70,7 +55,7 @@ def drift_tageszeilen(ctx: "_DriftKontext") -> list[CheckErgebnis]:
     for datum_, eedc, ha in gekuerzt:
         delta_signed = ha - eedc
         rel_signed = (delta_signed / max(eedc, ha)) * 100 if max(eedc, ha) > 0 else 0.0
-        details = (_TEXT_BESTAND_TAG if _bestand_tag(ctx, datum_) else _TEXT_SPIEGEL_TAG) if ctx.hat_spiegel else (
+        details = _TEXT_BESTAND_TAG if ctx.hat_spiegel else (
             f"Dein eedc-Wert für {datum_.isoformat()} ist {fmt_zahl(eedc, 2)} kWh PV-Erzeugung. "
             f"Die HA-Statistics liefert für denselben Tag {fmt_zahl(ha, 2)} kWh. "
             f"Mit „Tag neu aufbauen“ schreibt eedc den Wert aus HA-Statistics "
@@ -129,12 +114,6 @@ def drift_komponentenzeilen(ctx: "_DriftKontext") -> list[CheckErgebnis]:
                 f"Home Assistant. Diese Werte tragen die Wirtschaftlichkeits- und CO₂-Rechnung mit. "
                 f"„Aus Home Assistant neu übernehmen“ holt die Zählerstatistik des Tages {datum_.isoformat()} "
                 f"neu und baut Tag und Gerätewerte; ein gespeicherter Leistungsverlauf bleibt stehen."
-            ) if ctx.hat_spiegel and _bestand_tag(ctx, datum_, key) else (
-                f"Für diese Komponente steht in eedc an {len(tage)} Tag(en) ein anderer Wert als in "
-                f"Home Assistant. Diese Werte tragen die Wirtschaftlichkeits- und CO₂-Rechnung mit. "
-                f"„Aus Home Assistant neu übernehmen“ holt die Statistik aller gespiegelten Zähler der Anlage ab "
-                f"der ersten Abweichung neu und baut den Tag {datum_.isoformat()} danach auf — die Tage zeigen dann, "
-                f"was Home Assistant zeigt. Hast du in Home Assistant korrigiert, ist das der Weg."
             ) if ctx.hat_spiegel else (
                 f"Für diese Komponente steht in deiner Tages-Zusammenfassung "
                 f"an {len(tage)} Tag(en) ein anderer Wert als in den "
@@ -154,3 +133,67 @@ def drift_komponentenzeilen(ctx: "_DriftKontext") -> list[CheckErgebnis]:
         ))
 
     return ergebnisse
+
+
+# ── Gegenrichtung («Ein Sensor je Feld» C1, Konzept B2 G5): ein Wert in der Tageszeile ohne Ziel des Lesers (Gerät nicht in Betrieb) ─────────────
+
+
+async def ohne_ziel_sammeln(db, ctx: "_DriftKontext") -> None:
+    """Je Tag der Prüfung, den der Leser lesen konnte und der nicht gehalten ist: ein Geräte-Schlüssel der Tageszeile
+    (``<art>_<Investition>``) mit nennenswertem Wert (≥ ``DRIFT_SCHWELLE_KWH``), dessen Gerät an diesem Tag nicht in Betrieb
+    ist (noch nicht angeschafft, stillgelegt, «aktiv» aus, gelöscht) — der Schreiber lädt nur die Geräte des Tages
+    (``aktiv_am_tag``), ein Neu-Aufbau schriebe den Schlüssel nicht mehr. Geräte in Betrieb ohne Zähler sind hier nicht
+    gemeint: ob ein Feld über MQTT oder Home Assistant zählt, entscheidet der Leser je Quelle — dafür gibt es keinen zweiten
+    Rechenweg im Checker («Entschieden in der Sitzung», Abschnitt 4b)."""
+    from backend.services.daten_checker.datenquelle.quellen import DRIFT_SCHWELLE_KWH
+
+    if not ctx.ha_komp_je_tag:
+        return
+    invs = {str(i.id): i for i in ctx.alle_invs}
+    for tz in ctx.tz_list:
+        d = tz.datum
+        if d not in ctx.ha_komp_je_tag or await ctx.vergleich.tag_gehalten(d):
+            continue
+        for k, v in (ctx.komp_je_tag.get(d) or {}).items():
+            praefix, _, inv_id = str(k).rpartition("_")
+            if (not praefix or not inv_id.isdigit() or not isinstance(v, (int, float)) or abs(v) < DRIFT_SCHWELLE_KWH
+                    or ctx.weichen.aus_kanal(d, k) or (inv_id in invs and invs[inv_id].ist_aktiv_an(d))):
+                continue
+            ctx.ohne_ziel.setdefault(k, []).append((d, float(v)))
+
+
+async def ohne_ziel_zeilen(db, ctx: "_DriftKontext") -> list[CheckErgebnis]:
+    """Je Schlüssel eine Zeile «Tageswert ohne Betrieb» mit der Tagesliste des Knopfs «Tage neu aufbauen»."""
+    from backend.services.daten_checker.datenquelle.neu_aufbau import aktion_tage, liste_text, tagesliste
+    from backend.services.snapshot.komponenten_beitraege import komponenten_key_label
+
+    inv_je_id = {str(inv.id): inv for inv in ctx.alle_invs}
+    ergebnisse: list[CheckErgebnis] = []
+    for key in sorted(ctx.ohne_ziel):
+        tage = sorted(ctx.ohne_ziel[key])
+        _, _, rest_id = key.rpartition("_")
+        label = komponenten_key_label(key, inv_je_id.get(rest_id))
+        liste, weitere, gehalten = await tagesliste(db, ctx.anlage, [d for d, _ in tage])
+        groesster = max(tage, key=lambda t: abs(t[1]))
+        ergebnisse.append(CheckErgebnis(
+            kategorie=ctx.kat, schwere=CheckSeverity.INFO.value,
+            meldung=(f"{label}: an {len(tage)} Tag(en) steht ein Tageswert, obwohl das Gerät dort nicht in Betrieb ist "
+                     f"(z. B. {groesster[0]:%d.%m.%Y}: {fmt_zahl(groesster[1], 1)} kWh)"),
+            details=(
+                "An diesen Tagen war das Gerät noch nicht angeschafft, ist stillgelegt oder steht auf „nicht aktiv“ — eedc "
+                "rechnet es dort nicht mit, und ein Neu-Aufbau schriebe keinen Wert. Der gespeicherte Tageswert stammt aus "
+                "der Zeit, bevor die Daten des Geräts so eingetragen waren. Tage: "
+                + ", ".join(f"{d:%d.%m.%Y} ({fmt_zahl(v, 1)} kWh)" for d, v in tage[:31])
+                + (f" und {len(tage) - 31} weitere" if len(tage) > 31 else "") + ". "
+                + (liste_text(liste, weitere, gehalten) + " Danach steht dort kein Wert mehr. "
+                   if liste else liste_text(liste, weitere, gehalten))
+                + "War das Gerät an diesen Tagen doch in Betrieb, berichtige zuerst sein Anschaffungs- bzw. "
+                "Stilllegungsdatum in den Stammdaten der Investition."
+            ),
+            action=aktion_tage(liste),
+            investition_id=int(rest_id) if rest_id.isdigit() else None,
+            code="tageswert_ohne_betrieb",
+            werte={"komponente": key, "tage": len(tage), "liste": [d.isoformat() for d in liste]},
+        ))
+    return ergebnisse
+

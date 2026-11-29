@@ -275,15 +275,18 @@ async def bestand_tage(db: AsyncSession, aid: int) -> dict[date, BestandTag]:
 async def bestand_monate(db: AsyncSession, aid: int) -> dict:
     """Der heutige Leser des **Bestands**: die Faltung der gespeicherten Tages- und Stundenzeilen. Seit S5b (E-S5-3, H-1 → B)
     nimmt `lade_monats_summen_aus_tagen` Kanal-Tage aus der Lesestelle — für die Gleichheit «Kanal = Bestand» hier
-    ausdrücklich ohne sie (die Bestandsseite ist die gespeicherte Zeile, `aggregiere_tage(ohne_weiche=True)`)."""
+    ausdrücklich ohne sie (die Bestandsseite ist die gespeicherte Zeile, `aggregiere_tage(ohne_weiche=True)`). Seit Nachtrag
+    2t-N (H62 = A) auch ohne die Naht (`kanal/tagesnaht.py`): sie nimmt Slot 0 eines Bestandstags nach einem Kanal-Tag heraus,
+    weil der Kanal-Tag die Stunde zählt — hier zählt ihn keiner (alle Tage aus der gespeicherten Zeile)."""
     from unittest.mock import patch
 
     from backend.services.energie_profil import monats_aus_tagen
+    from backend.services.kanal import tagesnaht
 
     async def _keine(*_a, **_k):
         return {}
 
-    with patch.object(monats_aus_tagen, "_kanal_tage_der_monate", _keine):
+    with patch.object(monats_aus_tagen, "_kanal_tage_der_monate", _keine), patch.object(tagesnaht, "_kanal_tage_um", _keine):
         return await monats_aus_tagen.lade_monats_summen_aus_tagen(db, aid, von=MONATE[0], bis=MONATE[-1])
 
 

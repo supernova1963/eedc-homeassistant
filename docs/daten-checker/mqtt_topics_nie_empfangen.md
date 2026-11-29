@@ -20,4 +20,6 @@ Quelle «Keine» oder einem Sensor aus Home Assistant zählen nicht.
    verschwunden.
 
 ## Was ohne Handlung gilt
-Die Felder dieser Topics bleiben leer; was aus ihnen rechnet, fehlt in Live-Anzeige, Tag und Monat.
+Die Felder dieser Topics bleiben leer; was aus ihnen rechnet, fehlt in Live-Anzeige, Tag und Monat. Wählt eine Regel zwischen
+diesem Feld und einem anderen (Wallbox und E-Auto, «Heim: Netz» und «Heim: gesamt»), zählt bis zum ersten Wert des Topics
+weiter, was vorher galt.

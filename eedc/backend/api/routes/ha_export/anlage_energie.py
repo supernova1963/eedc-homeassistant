@@ -27,6 +27,7 @@ from backend.services.monats_fakten import (
     bewertbare_wandlungsverluste_aus_fakten,
     finanz_zeile_eingabe,
     lade_monats_fakten,
+    netzladung_der_fakten,
     pv_erzeugungs_monate,
 )
 from backend.core.berechnungen.kapitalrechnung import jahres_ersparnis_euro
@@ -153,6 +154,8 @@ async def monatsfakten_und_energie(*, anlage, db, investitionen, monatsdaten):
         speicher_entladung_kwh=bilanz_entladung,
         v2h_entladung_kwh=v2h_entladung,
         abgabe_dritte_kwh=sum(f.sonstiges.abgabe_kwh for f in bilanz_fakten),
+        # Teil 2u: Netzstrom aus dem Speicher ist kein Eigenverbrauch.
+        **netzladung_der_fakten(bilanz_fakten),
     )
     direktverbrauch = kennzahlen.direktverbrauch_kwh
     eigenverbrauch = kennzahlen.eigenverbrauch_kwh

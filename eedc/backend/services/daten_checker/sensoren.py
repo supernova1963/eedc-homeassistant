@@ -196,9 +196,13 @@ class SensorChecks:
                 self.db, anlage.id,
                 seit=datetime.now() - timedelta(days=MQTT_AKTIV_TAGE),
             )
-        sensor_mapping = anlage.sensor_mapping or {}
+        from backend.services.snapshot.feld_bis_grenze import mapping_des_tags
+        from backend.services.snapshot.keys import quellen_aus_mapping
+
+        # K1 2i: die Zuordnung des heutigen Tags — ohne «vor Beginn» (N10: die Topic-Erwartung bleibt bei der Zuordnung von heute)
+        sensor_mapping = await mapping_des_tags(self.db, anlage, date.today(), vor_beginn=False)
         inv_map = sensor_mapping.get("investitionen", {}) or {}
-        quellen_energy = extract_quellen_energy(anlage)
+        quellen_energy = quellen_aus_mapping(sensor_mapping)
         if not wallbox_deckt_ladung_ab(
             investitionen, sensor_mapping,
             ist_verfuegbar=lambda inv, feld: feld_hat_zaehler(

@@ -162,7 +162,9 @@ async def test_laufender_monat_unveraendert_und_teilzeitraum(tmp_path):
         te = set(out[monat]["tagesebene"])
         assert {"pv_erzeugung_kwh", "einspeisung_kwh", "netzbezug_kwh"} <= te
         gewonnen = {f for f, (_w, q) in out[monat]["resolved"].items() if q.quelle == "tagesebene" and f in te}
-        assert gewonnen and gewonnen <= out[monat]["teilzeitraum"], (monat, gewonnen - out[monat]["teilzeitraum"])
+        # Nachtrag N5 (27.11.2026, Regel «der Monat ist die Summe der Tage»): die Tage tragen beide Monate ab dem Ersten —
+        # ihre gewonnenen Felder sind kein Teilzeitraum mehr (bis N5: alle im Teilzeitraum, ersetzbar durch Modul-Felder).
+        assert gewonnen and not gewonnen & out[monat]["teilzeitraum"], (monat, gewonnen & out[monat]["teilzeitraum"])
 
 
 async def test_gespeicherter_teilabschluss_gewinnt(tmp_path):

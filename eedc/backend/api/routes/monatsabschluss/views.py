@@ -252,6 +252,9 @@ class MonatsabschlussKontext:
     zaehler_ende: dict[int, float]
     #: Sensorwechsel Sitzung 5 (W7): je Zählerschlüssel die Zeit eines im Monat eingetragenen Wechsels (``lade_wechsel_im_monat``).
     wechsel_im_monat: dict[str, datetime] = field(default_factory=dict)
+    #: «Ein Sensor je Feld», Abschnitt 3: die Zählerschlüssel, deren letzter Wechsel im Monat auf «Keine» geht
+    #: (``lade_keine_im_monat``).
+    keine_im_monat: set[str] = field(default_factory=set)
     #: N-770/N-771 (F1): Verwendungen mit eigenem Tarif im Monat — das Feld «Netzbezug zum WP-/Wallbox-Tarif» steht
     #: ohne eigenen Tarif nur mit Beleg im Formular (R1).
     eigene_tarife: frozenset[str] = frozenset()
@@ -371,6 +374,10 @@ async def lade_basis_feldliste(
 SATZ_WECHSEL_IM_MONAT = ("In diesem Monat ist für dieses Feld ein Wechsel eingetragen ({datum}). Der Vorschlag ist der letzte "
                          "gespeicherte Zählerstand des Monats – nach dem Wechsel der Stand des neuen Zählers. Prüfe ihn gegen "
                          "deine Ablesung.")
+#: «Ein Sensor je Feld», Abschnitt 3: nach einem Wechsel auf «Keine» gibt es keinen neuen Zähler — der Vorschlag ist der letzte
+#: gespeicherte Stand bis zum Wechsel.
+SATZ_WECHSEL_AUF_KEINE = ("Dieses Feld steht seit {datum} auf «Keine». Der Vorschlag ist der letzte gespeicherte Zählerstand vor "
+                          "dem Wechsel. Prüfe ihn gegen deine Ablesung.")
 
 
 async def lade_wechsel_im_monat(db: AsyncSession, anlage_id: int, jahr: int, monat: int) -> dict[str, datetime]:
@@ -387,6 +394,21 @@ async def lade_wechsel_im_monat(db: AsyncSession, anlage_id: int, jahr: int, mon
         if zeit is not None:
             aus[key] = zeit
     return aus
+
+
+async def lade_keine_im_monat(db: AsyncSession, anlage_id: int, jahr: int, monat: int) -> set[str]:
+    """Die Zählerschlüssel, deren letzter gültiger Wechsel im Monat (wie ``lade_wechsel_im_monat``) auf «Keine» geht — für den
+    Satz ``SATZ_WECHSEL_AUF_KEINE``."""
+    from backend.models.zuordnung_wechsel import ZuordnungWechsel as Z
+
+    start = datetime(jahr, monat, 1)
+    ende = datetime(jahr + (monat == 12), monat % 12 + 1, 1)
+    letzte: dict[str, bool] = {}
+    for key, nachher in (await db.execute(select(Z.sensor_key, Z.nachher).where(
+            Z.anlage_id == anlage_id, Z.aufgehoben_durch.is_(None), Z.ab_ts > start, Z.ab_ts <= ende)
+            .order_by(Z.ab_ts))).all():
+        letzte[key] = isinstance(nachher, dict) and nachher.get("art") == "keine"
+    return {k for k, ja in letzte.items() if ja}
 
 
 async def lade_zaehler_ende(
@@ -719,6 +741,7 @@ async def baue_kontext(
         preis_messung=preis_messung,
         zaehler_ende=await lade_zaehler_ende(db, anlage_id, jahr, monat),
         wechsel_im_monat=await lade_wechsel_im_monat(db, anlage_id, jahr, monat),
+        keine_im_monat=await lade_keine_im_monat(db, anlage_id, jahr, monat),
         eigene_tarife=tarif_verwendungen_der_flaeche(
             await lade_tarife_fuer_anlage(db, anlage_id, target_date=date(jahr, monat, 1))
         ),
@@ -727,10 +750,12 @@ async def baue_kontext(
 
 def _beschreibung_zaehlerstand(ctx, inv_id: int) -> str:
     """Die Beschreibung des Vorschlags «Zählerstand» (#377) — mit ``SATZ_WECHSEL_IM_MONAT``, wenn im Monat für das Feld ein
-    Wechsel eingetragen ist (Sitzung 5, W7)."""
-    zeit = ctx.wechsel_im_monat.get(f"inv:{inv_id}:{ZAEHLERSTAND_FELD}")
+    Wechsel eingetragen ist (Sitzung 5, W7); geht er auf «Keine», mit ``SATZ_WECHSEL_AUF_KEINE`` (Abschnitt 3)."""
+    key = f"inv:{inv_id}:{ZAEHLERSTAND_FELD}"
+    zeit = ctx.wechsel_im_monat.get(key)
     basis = "Mitgeschriebener Stand am Monatsende"
-    return basis if zeit is None else f"{basis}. {SATZ_WECHSEL_IM_MONAT.format(datum=zeit.strftime('%d.%m.%Y'))}"
+    satz = SATZ_WECHSEL_AUF_KEINE if key in getattr(ctx, "keine_im_monat", ()) else SATZ_WECHSEL_IM_MONAT
+    return basis if zeit is None else f"{basis}. {satz.format(datum=zeit.strftime('%d.%m.%Y'))}"
 
 
 # =============================================================================
@@ -867,6 +892,8 @@ async def baue_basis_feld(
         ))
 
     await _bedingte_basis_vorschlaege(ctx, feld, strategie, sensor_id, vorschlaege)
+    await _gespeicherte_summe(ctx, f"basis:{mapping_key}", vorschlaege)     # K1 «Keine», Abschnitt 2i
+    teilmonat = await _teilmonat_warnung(ctx, f"basis:{mapping_key}", vorschlaege)     # Nachtrag N9 (P2)
 
     # Warnungen prüfen (nur wenn Wert vorhanden)
     warnungen = []
@@ -874,6 +901,7 @@ async def baue_basis_feld(
         warnungen = await ctx.vorschlag_service.pruefe_plausibilitaet(
             ctx.anlage_id, feld, aktueller_wert, ctx.jahr, ctx.monat
         )
+    warnungen = teilmonat + list(warnungen)
 
     return FeldStatus(
         feld=feld,
@@ -1040,6 +1068,96 @@ async def _ergaenze_investitions_vorschlaege(
         ))
 
 
+#: K1 «Keine», Abschnitt 2i: Konfidenz der gespeicherten Summe — über dem Vormonat (80), unter den gemessenen Quellen (91–95).
+KONFIDENZ_GESPEICHERT = 85
+#: Abschnitt 2p (P6 c): beginnen die gespeicherten Werte erst im Monat («…, ab <Tag>»), deckt der Vorschlag den Monat nicht ganz —
+#: er steht hinter jedem Vorschlag, der einen ganzen Monat nennt (Vormonat 80, Vorjahr 70, Durchschnitt 50, Berechnung ab 55,
+#: Parameter 30), und heißt ``gespeichert_teil`` (der Client zählt ihn nicht als gemessene Quelle).
+KONFIDENZ_GESPEICHERT_TEIL = 20
+_SENSOR_QUELLEN = frozenset({VorschlagQuelle.HA_STATISTICS, VorschlagQuelle.HA_SENSOR, VorschlagQuelle.ZAEHLERSTAND,
+                             VorschlagQuelle.LOCAL_CONNECTOR, VorschlagQuelle.MQTT_INBOUND})
+
+
+async def _sicht_zeigt(ctx: MonatsabschlussKontext, key: str) -> bool:
+    """Abschnitt 2j (H28 = (a), Entscheid Master 25.11.2026): zeigt die Monats-Sicht die gespeicherten Werte des Felds? — die
+    Leser der Sicht wählen ein Feld, das in der Zuordnung des ersten Monatstags einen Zähler trägt (``keys.feld_hat_zaehler``:
+    HA-Sensor, MQTT-Zählerstände oder bei «Keine» mit «bleiben» das Gespeicherte bis zur Grenze bzw. die Null danach —
+    ``feld_bis_grenze.mapping_am_tag``). Ein Feld, das ohne Zeile auf «Keine» steht (Bestand), trägt keinen: seine
+    gespeicherten Werte zeigt die Sicht nicht, ein Vorschlag daraus wäre nicht nachvollziehbar."""
+    from backend.services.kanal.bilanz_adapter import _mqtt_schluessel
+    from backend.services.snapshot.feld_bis_grenze import grenzen, mapping_am_tag
+    from backend.services.snapshot.keys import feld_hat_zaehler, quellen_aus_mapping
+
+    mapping = mapping_am_tag(ctx.anlage.sensor_mapping or {}, await grenzen(ctx.db, ctx.anlage_id),
+                             date(ctx.jahr, ctx.monat, 1))
+    teile = key.split(":")
+    if teile[0] == "inv":
+        cfg = (((mapping.get("investitionen") or {}).get(teile[1]) or {}).get("felder") or {}).get(teile[2])
+    else:
+        cfg = (mapping.get("basis") or {}).get(teile[1])
+    # Abschnitt 2p (P8 a): die MQTT-Schlüssel einmal je Anfrage (Lade-Kontext), nicht je Feld.
+    return feld_hat_zaehler(cfg, key, quellen_aus_mapping(mapping), await _mqtt_schluessel(ctx.db, ctx.anlage_id))
+
+
+async def _gespeicherte_summe(ctx: MonatsabschlussKontext, key: str, vorschlaege: list) -> None:
+    """Abschnitt 2i (Präzisierung Gernot 25.11.2026): ohne Sensor-Vorschlag schlägt der Monatsabschluss die Summe der von
+    eedc für den Monat gespeicherten Werte des Felds vor — der vorhandene Monats-Leser je Feld (``kanal/feld_leser.
+    kanal_feldwerte``, Kalendermonat, nur bei voller Auflösung). Für ein Feld auf «Keine» mit «bleiben» ist das vor der
+    Grenze die gespeicherte Summe, im Monat der Grenze die Summe bis dorthin, danach 0 (Regel-Null der Lese-Schicht).
+    Abschnitt 2j (H28 = (a)): für jedes Feld, dessen gespeicherte Werte die Monats-Sicht zeigt (``_sicht_zeigt``) — nicht
+    für ein Feld, das ohne Zeile auf «Keine» steht. Vormonat, Vorjahr und Durchschnitt bleiben in der Liste.
+    Abschnitt 2n: auch für ein Stand-Feld, dessen Monatswert eine Zählerdifferenz ist (Kilometer, Ladevorgänge —
+    ``feld_leser.kanal_monatszeitraeume``, M4); beginnen die gespeicherten Werte erst im Monat, nennt die Beschreibung den
+    ersten Tag (M7 (b))."""
+    from backend.services.kanal.feld_leser import kanal_monatszeitraeume
+
+    if any(v.quelle in _SENSOR_QUELLEN for v in vorschlaege):
+        return
+    if not await _sicht_zeigt(ctx, key):
+        return
+    von = datetime(ctx.jahr, ctx.monat, 1)
+    bis = datetime(ctx.jahr + (ctx.monat == 12), ctx.monat % 12 + 1, 1)
+    z = (await kanal_monatszeitraeume(ctx.db, ctx.anlage_id, [key], von, bis, ohne_ruecksprung=True)).get(key)
+    if z is None:                           # Abschnitt 2p (P6 a): auch bei Rücksprung im Monat oder negativem Ergebnis
+        return
+    beschreibung = "Summe der von eedc gespeicherten Werte dieses Monats"
+    teil = z.gedeckt_von is not None and z.gedeckt_von > z.von
+    if teil:
+        beschreibung += f", ab {datetime.fromtimestamp(z.gedeckt_von):%d.%m.}"
+    konfidenz = KONFIDENZ_GESPEICHERT_TEIL if teil else KONFIDENZ_GESPEICHERT
+    stelle = next((i for i, v in enumerate(vorschlaege) if v.konfidenz < konfidenz), len(vorschlaege))
+    vorschlaege.insert(stelle, Vorschlag(wert=round(z.delta, 1),
+                                         quelle=VorschlagQuelle.GESPEICHERT_TEIL if teil else VorschlagQuelle.GESPEICHERT,
+                                         konfidenz=konfidenz, beschreibung=beschreibung))
+
+
+#: Nachtrag N9 (P2): Wortlaut der Warnung an einem Vorschlag aus einer Quelle, die erst im Monat beginnt.
+SATZ_TEILMONAT = "Die Quelle führt erst ab {ab} Werte; der Vorschlag deckt nicht den ganzen Monat."
+
+
+async def _teilmonat_warnung(ctx: MonatsabschlussKontext, key: str, vorschlaege: list) -> list:
+    """Nachtrag N9 (P2): führt die Quelle des Felds im Monat nicht ab dem Ersten Werte (Beginn der gespeicherten Werte im
+    Kanal des Felds, ``feld_leser.kanal_monatszeitraeume``, dieselbe Marke wie «…, ab <Tag>» der gespeicherten Summe), trägt
+    jeder Vorschlag aus einer Messquelle das Datum in der Beschreibung, und das Feld eine Warnung — der Vorschlag bleibt
+    wählbar (Produktiv-Kopie: «Heim: gesamt» 03/2026, 41,4 kWh aus Home Assistant, Quelle ab 27.03.)."""
+    from backend.services.kanal.feld_leser import kanal_monatszeitraeume
+    from backend.services.vorschlag_service import PlausibilitaetsWarnung
+
+    gemessen = [v for v in vorschlaege if v.quelle in _SENSOR_QUELLEN]
+    if not gemessen:
+        return []
+    von = datetime(ctx.jahr, ctx.monat, 1)
+    bis = datetime(ctx.jahr + (ctx.monat == 12), ctx.monat % 12 + 1, 1)
+    z = (await kanal_monatszeitraeume(ctx.db, ctx.anlage_id, [key], von, bis)).get(key)
+    if z is None or z.gedeckt_von is None or z.gedeckt_von <= z.von:
+        return []
+    ab = f"{datetime.fromtimestamp(z.gedeckt_von):%d.%m.}"
+    for v in gemessen:
+        v.beschreibung += f", ab {ab}"
+    return [PlausibilitaetsWarnung(typ="teilmonat", schwere="warning", meldung=SATZ_TEILMONAT.format(ab=ab),
+                                   details={"ab": datetime.fromtimestamp(z.gedeckt_von).isoformat()})]
+
+
 async def baue_investitions_feld(
     ctx: MonatsabschlussKontext,
     inv,
@@ -1065,6 +1183,8 @@ async def baue_investitions_feld(
     await _ergaenze_investitions_vorschlaege(
         ctx, inv, feld, strategie, sensor_id, vorschlaege
     )
+    await _gespeicherte_summe(ctx, f"inv:{inv.id}:{feld}", vorschlaege)     # K1 «Keine», Abschnitt 2i
+    teilmonat = await _teilmonat_warnung(ctx, f"inv:{inv.id}:{feld}", vorschlaege)     # Nachtrag N9 (P2)
 
     # Warnungen prüfen
     warnungen = []
@@ -1072,6 +1192,7 @@ async def baue_investitions_feld(
         warnungen = await ctx.vorschlag_service.pruefe_plausibilitaet(
             ctx.anlage_id, feld, aktueller_wert, ctx.jahr, ctx.monat, inv.id
         )
+    warnungen = teilmonat + list(warnungen)
 
     # #407: der Anfang eines Stand-Feldes reist mit (s. FeldStatus).
     stand_vormonat = None

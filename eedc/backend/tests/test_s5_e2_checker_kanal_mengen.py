@@ -225,7 +225,9 @@ async def test_vorzeichen_kanal_tag_mit_vertauschter_tageszeile_kein_befund(uhr,
         a = await _anlage(ds)
         with heute_fest():
             erg = await DatenChecker(ds.db)._check_batterie_vorzeichen_historie(a)
-    assert [e.schwere for e in erg] == ["ok"], [e.meldung for e in erg]
+    # «Ein Sensor je Feld» 4b (C1): an einem Kanal-Tag prüft die Vorzeichen-Regel nicht mehr (dort fragt «gespeicherte
+    # Stundenwerte = Home Assistant?»); ohne geprüften Tag steht die Kategorie nicht da (bis 4b: die OK-Zeile).
+    assert erg == [], [e.meldung for e in erg]
 
 
 async def test_vorzeichen_gegenprobe_bestandstag_befund_wie_bisher(uhr, monkeypatch):
@@ -337,9 +339,10 @@ async def test_info_tage_ohne_kanal_deckung_nennt_zahl_aeltesten_und_juengsten(u
         await _bestandstage(ds)
         (e,) = await DatenChecker(ds.db)._check_tage_ohne_kanal_deckung(await _anlage(ds))
     assert e.kategorie == CheckKategorie.ENERGIEPROFIL_ABDECKUNG and e.schwere == "info"
-    assert e.meldung == ("2 Tage ohne Kanal-Deckung — Mengen aus den gespeicherten Stundenwerten "
+    # Nachtrag N3 (Punkt 9): Wortlaut «gespeicherte Stundenwerte aus Home Assistant» statt «Kanal-Deckung»/«Spiegel».
+    assert e.meldung == ("2 Tage ohne gespeicherte Stundenwerte aus Home Assistant — Mengen aus den Tageswerten "
                          "(2026-05-20 … 2026-05-21)")
-    assert befund_op(e) is None and "Mit Kanal-Deckung: 33 Tag(e)" in e.details
+    assert befund_op(e) is None and "Mit gespeicherten Stundenwerten aus Home Assistant: 33 Tag(e)" in e.details
 
 
 async def test_info_ohne_lesart1_tage_still(uhr):
@@ -352,7 +355,7 @@ async def test_info_gegenprobe_ohne_kanalzeilen_jeder_tag_mit_stunden(uhr):
         await _bestandstage(ds)
         await _ohne_kanalzeilen(ds)
         (e,) = await DatenChecker(ds.db)._check_tage_ohne_kanal_deckung(await _anlage(ds))
-    assert e.meldung.startswith("35 Tage ohne Kanal-Deckung") and e.meldung.endswith("(2026-05-20 … 2026-07-03)")
+    assert e.meldung.startswith("35 Tage ohne gespeicherte Stundenwerte aus Home Assistant") and e.meldung.endswith("(2026-05-20 … 2026-07-03)")
 
 
 def test_info_steht_im_pruefungslauf_nach_e7():

@@ -25,7 +25,7 @@ ein Zähler mit weniger als 14 Tagen mit Zuwachs (Neubeginn); die erste gewöhnl
 Wallbox vor dem ersten Auto, eine Wärmepumpe nach dem Sommer); ein Stand, der um weniger als ein Zehntel fällt und in der
 nächsten Stunde zurückkehrt; eine Stunde, an der ein Zählertausch schon eingetragen
 ist. **PV- und Einspeise-Felder** gehören dazu wie jedes andere Feld: der Sprung steht bis zum Eintrag in Tag und Monat, und
-diese Kategorie nennt ihn. **Grenze:** an einem Tag, den eedc aus den gespeicherten Stundenwerten liest (Tag ohne Kanal-Deckung),
+diese Kategorie nennt ihn. **Grenze:** an einem Tag, den eedc aus seinen eigenen Stunden- und Tageswerten liest (Tag ohne gespeicherte Stundenwerte aus Home Assistant),
 zählt die Stunde des Sprungs an PV und Einspeisung weiter nicht (die Plausibilitätsgrenze dieses Wegs greift, auch für ihre echte
 Menge), der Befund nennt sie trotzdem; ebenso bleibt eine Stunde, die eedc vor dieser Version so gespeichert hat, ohne Befund
 ([Handbuch Einstellungen §7.7c](HANDBUCH_EINSTELLUNGEN.md#77c-was-passiert-wenn)).

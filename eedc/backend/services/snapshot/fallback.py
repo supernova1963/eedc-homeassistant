@@ -64,7 +64,8 @@ async def live_snapshot_if_missing(
         Anzahl geschriebener Live-Snapshots (MQTT-Counter).
     """
     from backend.services.zuordnung_wechsel.anwenden import mqtt_zum_zeitpunkt
-    from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel, quelle_am
+    from backend.services.snapshot.keys import QUELLE_KEINE_ENERGY, extract_quellen_energy
+    from backend.services.zuordnung_wechsel.zeitpunkt import HEUTE, lade_wechsel, quelle_am
 
     count = 0
     # B-0 (Sensorwechsel mit Grund): die Startup-Recovery ruft mit der laufenden Stunde — liegt ein Wechsel darin, galt
@@ -83,9 +84,13 @@ async def live_snapshot_if_missing(
             )
         ).distinct()
     )
+    # K1 «Keine» (Abschnitt 2i, Punkt 5): ein Feld, das heute auf «Keine» steht, bekommt keinen Stand aus seinem Topic — der
+    # Anwender hat ihm die Quelle genommen (gemessen Lab A1 `basis:pv_gesamt`: 520 Stände nach «Keine»).
+    keine = {k for k, (q, _e) in extract_quellen_energy(anlage).items() if q == QUELLE_KEINE_ENERGY}
     for (mqtt_key,) in mqtt_keys_result.all():
         sensor_key = _mqtt_key_to_sensor_key(mqtt_key)
-        if not sensor_key or mqtt_zum_zeitpunkt(quelle_am(wechsel.get(sensor_key), zeitpunkt)) is False:
+        antwort = quelle_am(wechsel.get(sensor_key), zeitpunkt) if sensor_key else None
+        if not sensor_key or mqtt_zum_zeitpunkt(antwort) is False or (antwort is HEUTE and sensor_key in keine):
             continue
         existing = await db.execute(
             select(SensorSnapshot.id).where(

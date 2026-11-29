@@ -74,8 +74,8 @@ def test_w7a_jede_tabelle_und_spalte_hat_eine_klasse():
     gesamt = sum(len(c) for c in _tabellen_der_metadata().values()) + 2
     # 28 Modell-Tabellen, 373 Spalten + migrations (Bauplan §3.2); + `zuordnung_wechsel` (12 Spalten, Sensorwechsel B-1;
     # + 3 Rand-Werte ansatz, stand_alt_ende, stand_neu_null, Sensorwechsel U2 a1 F1; + eingetragen_ts, U3-K B5;
-    # − falsch_seit_ts, lauf mit dem Korrektur-Kern, Weg B B3a)
-    assert gesamt == 389, gesamt
+    # − falsch_seit_ts, lauf mit dem Korrektur-Kern, Weg B B3a; + kanal_quelle.teilung, Ein Sensor je Feld 2t-N)
+    assert gesamt == 390, gesamt
 
 
 def test_w7a_sprengsatz_neue_spalte():
@@ -306,6 +306,19 @@ def test_w7b_einstellungen_kennen_jeden_settings_praefix():
     assert "korrektur_lauf:" in im_code, sorted(im_code)
     assert im_code - set(reg.EINSTELLUNGEN_PRAEFIX) == set()
     assert set(reg.EINSTELLUNGEN_PRAEFIX) - im_code == set(), "ein Präfix im Register, den kein Code schreibt"
+
+
+def test_w7b_gehaltene_tage_nur_als_anzahl():
+    """Der Vermerk ``gehaltene_tage:<anlage_id>`` (Abschnitt 4a) geht nur für die Anlage des Pakets und nur als Zahl der Felder
+    und Tage ins Paket — keine Kanal-Kennung, kein behaltener Wert, nichts einer anderen Anlage."""
+    from backend.services.diagnose_paket.lage import _einstellung_praefix
+
+    wert = {"inv:5:ladung_kwh": {"2026-10-28": ["anderer_wert", -4.8], "2026-10-29": ["ohne_stunden", 1.2]},
+            "basis:einspeisung": {"2026-10-28": ["ohne_stunden", 3.0]}}
+    zeile = _einstellung_praefix("gehaltene_tage:", wert, 7, "gehaltene_tage:7")
+    assert zeile == {"felder": 2, "tage": 3}
+    assert "inv:5" not in json.dumps(zeile) and "4.8" not in json.dumps(zeile)
+    assert _einstellung_praefix("gehaltene_tage:", wert, 7, "gehaltene_tage:8") is None
 
 
 def _parameter_quelle(x: ast.AST) -> bool:

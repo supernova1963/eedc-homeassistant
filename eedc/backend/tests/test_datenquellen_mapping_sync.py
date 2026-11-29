@@ -287,6 +287,9 @@ async def test_migration_zieht_ha_zuordnungen_nach_ohne_zu_raeumen(db):
 # Datei stumm frei.
 _WAECHTER_AUSNAHMEN = {
     "services/migrations/migrate_datenquellen_materialisieren.py",
+    # «Ein Sensor je Feld», K1 (Abschnitt 2h): baut die Zuordnung EINES Tags im Speicher (Lesesicht der Auswahl, nie
+    # gespeichert) und setzt den klassischen Eintrag selbst mit (``_mit_platzhalter``) — kein Schreiber des Stores.
+    "services/snapshot/feld_bis_grenze.py",
 }
 _SCHICHT = "datenquellen_mapping_sync"
 

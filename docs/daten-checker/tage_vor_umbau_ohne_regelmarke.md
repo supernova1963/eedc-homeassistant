@@ -8,9 +8,9 @@ Stundenwerten; Tage, deren Mengen aus der Langzeitstatistik von Home Assistant o
 Zählerständen kommen, brauchen das nicht.
 
 ## Lösungsweg
-1. Am Befund **«Tage neu aufbauen»** klicken, die Vorschau lesen und **«Anwenden»** — eedc rechnet die jüngsten Tage neu,
-   höchstens 31 je Lauf.
-2. Bleiben ältere Tage übrig, erscheint die Zeile danach mit dem nächsten Zeitraum; den Knopf dann erneut nutzen.
+1. Am Befund **«Tage neu aufbauen»** klicken, die Vorschau lesen und **«Anwenden»** — eedc rechnet die genannten Tage neu.
+   Die Details nennen die Tage, die der Knopf neu aufbaut (höchstens 31 je Lauf, die jüngsten) — genau diese, keinen Tag dazwischen; Tage, die eedc wegen behaltener Werte nach einem Sensorwechsel nicht neu bildet, nimmt er nicht.
+2. Bleiben weitere Tage übrig, erscheint die Zeile danach mit ihnen; den Knopf dann erneut nutzen.
 3. Steht am Befund statt dessen **«Sensor zuordnen»**: der Anlage fehlt eine Leistungs- oder Zähler-Zuordnung. Der Knopf
    öffnet die Datenquellen-Zuordnung; nach der Zuordnung steht am Befund wieder «Tage neu aufbauen».
 4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden, oder sie nennt den nächsten

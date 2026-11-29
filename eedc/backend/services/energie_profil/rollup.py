@@ -29,6 +29,12 @@ _ROLLUP_SOURCE = "auto:monatsabschluss"
 _ROLLUP_WRITER = "rollup_month"
 
 
+def _vom_rollup(md: Monatsdaten, feld: str) -> bool:
+    """Trägt ``feld`` einen Wert, den dieser Rollup geschrieben hat (Provenance ``auto:monatsabschluss``)?"""
+    eintrag = (md.source_provenance or {}).get(feld) or {}
+    return getattr(md, feld, None) is not None and eintrag.get("source") == _ROLLUP_SOURCE
+
+
 async def rollup_month(
     anlage_id: int,
     jahr: int,
@@ -102,8 +108,10 @@ async def rollup_month(
     # Per-Feld durch den Resolver — manuelle Korrektur via Wizard/Form
     # (Source `manual:form`) schlägt diesen Auto-Rollup automatisch.
     for feld, wert in rollup_values.items():
-        if wert is None:
+        if wert is None and not _vom_rollup(md, feld):
             continue
+        # Nachtrag N9 (P3): ergeben die Tage keinen Wert mehr (etwa nach «Daten vor der Änderung löschen»), wird ein Wert, den
+        # dieser Rollup geschrieben hatte, geleert — sonst stünde der Monat aus den Tagen vorher. Ein Anwenderwert bleibt.
         await write_with_provenance(
             db, md, feld, wert,
             source=_ROLLUP_SOURCE, writer=_ROLLUP_WRITER,

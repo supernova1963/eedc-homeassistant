@@ -45,13 +45,15 @@ WIRKUNG: dict[str, list[tuple[str, str]]] = {
     ],
     "reaggregate_range": [
         ("Erster Tag eines Zählers (Kanal-Tag seit 21.11.2026)", "test_n791_reparatur_zaehler_ohne_leistungskurve.py::test_w11_bereich_ueber_plan_und_ausfuehren_laesst_die_drift_am_kanal_tag"),
-        ("Kanal-Tag mit Spiegel", "test_daten_checker_handgriff_wirkt.py::test_s2_kanal_tag_mit_spiegel_bekommt_den_abgleich"),
+        ("Kanal-Tag mit Spiegel (seit 4b ohne Knopf)", "test_daten_checker_handgriff_wirkt.py::test_s2_kanal_tag_mit_spiegel_ohne_knopf"),
+        ("Tagesliste (4b, C2)", "test_ein_sensor_je_feld_4b.py::test_4b_tagesliste_fasst_keinen_tag_dazwischen_an"),
         ("Kanal-Tag ohne Spiegel", "test_daten_checker_handgriff_wirkt.py::test_s2_kanal_tag_ohne_spiegel_ohne_knopf"),
         ("Bestand + Kanal gemischt", "test_daten_checker_handgriff_wirkt.py::test_s2_bereich_nur_ueber_bestandstage"),
     ],
     AKTION_SPIEGEL_ABGLEICH_TAG: [
         ("Kanal-Tag mit Spiegel", "test_n790_drift_handgriff.py::test_c_kette_ueber_plan_und_ausfuehren"),
         ("Bestandstag mit Spiegel", "test_n791_reparatur_zaehler_ohne_leistungskurve.py::test_w11_aus_home_assistant_neu_uebernehmen_ueber_plan_und_ausfuehren"),
+        ("Gespeicherte Stunden ≠ HA (4b, C1)", "test_ein_sensor_je_feld_4b.py::test_4b_w11_stundenwerte_weichen_ab_wirkt"),
     ],
     "kraftstoffpreis_backfill": [
         ("Monat", "test_daten_checker_vergleichspreis_fehlt.py::test_w11_benzinpreise_nachtragen_ueber_plan_und_ausfuehren"),
@@ -72,7 +74,8 @@ WIRKUNG: dict[str, list[tuple[str, str]]] = {
 #: über ``plan`` → ``execute`` mit den Parametern des Befunds, ein erneuter Check zeigt ihn nicht mehr oder anders.
 #: Code → Beleg «datei::test». Ein Aktions-Code des Katalogs ohne Eintrag ist rot (H-E5-3: benennen, nicht ausnehmen).
 WIRKUNG_JE_CODE: dict[str, str] = {
-    "drift_komponente": "test_n790_drift_handgriff.py::test_c_kette_ueber_plan_und_ausfuehren",
+    # «Ein Sensor je Feld» 4b (C1): am Kanal-Tag fragt «gespeicherte Stundenwerte = HA?»; der Code gilt nur noch Tageszeilen.
+    "drift_komponente": "test_ein_sensor_je_feld_4b.py::test_4b_w11_drift_komponente_wirkt",
     "vergleichspreis_fehlt": "test_daten_checker_vergleichspreis_fehlt.py::test_w11_benzinpreise_nachtragen_ueber_plan_und_ausfuehren",
     "wetterreihe_nachziehen": "test_wetter_nachzug_und_checker.py::test_w11_wetterreihe_nachziehen_ueber_plan_und_ausfuehren",
     "temperatur_aus_messung_moeglich": "test_daten_checker_handgriff_wirkt.py::test_temperatur_aus_messung_wirkt",
@@ -93,6 +96,9 @@ WIRKUNG_JE_CODE: dict[str, str] = {
     "tage_vor_umbau_ohne_regelmarke": "test_daten_checker_handgriff_wirkt.py::test_w11_tage_vor_umbau_wirkt",
     "einspeisung_groesser_erzeugung_tage": "test_daten_checker_handgriff_wirkt.py::test_w11_einspeisung_ueber_erzeugung_wirkt",
     "counter_spike_tag": "test_daten_checker_handgriff_wirkt.py::test_w11_counter_spike_wirkt",
+    # «Ein Sensor je Feld», Abschnitt 4b (C1): gespeicherte Stundenwerte gegen HA; Tageswert eines Geräts ohne Betrieb.
+    "stundenwerte_weichen_von_ha_ab": "test_ein_sensor_je_feld_4b.py::test_4b_w11_stundenwerte_weichen_ab_wirkt",
+    "tageswert_ohne_betrieb": "test_ein_sensor_je_feld_4b.py::test_4b_w11_tageswert_ohne_betrieb_wirkt",
 }
 
 
@@ -104,9 +110,10 @@ def _aktions_codes() -> set[str]:
 
 def test_w11_je_aktions_code_ein_wirkungs_beleg():
     """E5.4: jeder Aktions-Code des Katalogs (18 seit Sensorwechsel 4b-1: `zaehler_versatz` ist ein Sprung; 19 seit U2 Lauf c:
-    `ha_zaehlerstand_springt`) hat einen Wirkungs-Test; jeder Beleg existiert."""
+    `ha_zaehlerstand_springt`; 21 seit «Ein Sensor je Feld» 4b: `stundenwerte_weichen_von_ha_ab`, `tageswert_ohne_betrieb`) hat
+    einen Wirkungs-Test; jeder Beleg existiert."""
     codes = _aktions_codes()
-    assert len(codes) == 19
+    assert len(codes) == 21
     fehlt = sorted(codes - set(WIRKUNG_JE_CODE))
     assert not fehlt, f"Aktions-Code ohne Wirkungs-Test je Code (W-11, H-E5-3): {fehlt}"
     assert not set(WIRKUNG_JE_CODE) - codes, f"verwaiste Einträge: {sorted(set(WIRKUNG_JE_CODE) - codes)}"
@@ -174,15 +181,20 @@ TAGE = [date(2026, 6, d) for d in (8, 9, 10)]
 
 
 async def _weiche(monkeypatch, *, kanal: set, spiegel: int):
+    """«Ein Sensor je Feld» C2: die Weiche des Schreibers je Tag (``mengen_weiche_bereich``) entscheidet; ein Kanal-Tag der
+    Bilanz bekommt keinen Knopf (dort zeigt eedc die Statistik von Home Assistant — ein Neu-Aufbau änderte nichts, M1), auch mit
+    gespeicherten Stundenwerten aus Home Assistant (``spiegel``) nicht mehr."""
     from backend.services.daten_checker import DatenChecker
+    from backend.services.energie_profil import mengen_weiche_bereich as wb
+    from backend.services.energie_profil.mengen_weiche import Weiche
 
-    async def _kanal(self, _anlage, tage):
-        return {d: object() for d in tage if d in kanal}
+    async def _weichen(_db, _aid, _von, _bis):
+        return wb.WeichenBereich({d: Weiche(gruppen=("bilanz",), bilanz_ziele=frozenset()) for d in kanal})
 
     async def _spiegel(_db, _aid):
         return spiegel
 
-    monkeypatch.setattr(DatenChecker, "_bilanz_kanal_tage", _kanal)
+    monkeypatch.setattr(wb, "weichen_der_tage", _weichen)
     monkeypatch.setattr("backend.services.kanal.konsistenz.spiegel_quellen_anzahl", _spiegel)
 
     class _A:
@@ -193,18 +205,19 @@ async def _weiche(monkeypatch, *, kanal: set, spiegel: int):
 
 async def test_s2_bestandstage_bekommen_tage_neu_aufbauen(monkeypatch):
     a = await _weiche(monkeypatch, kanal=set(), spiegel=3)
-    assert (a.operation, a.params) == ("reaggregate_range", {"von": "2026-06-08", "bis": "2026-06-10"})
+    assert (a.operation, a.params) == ("reaggregate_range", {"tage": ["2026-06-08", "2026-06-09", "2026-06-10"]})
 
 
 async def test_s2_bereich_nur_ueber_bestandstage(monkeypatch):
     a = await _weiche(monkeypatch, kanal={date(2026, 6, 10)}, spiegel=3)
-    assert (a.operation, a.params) == ("reaggregate_range", {"von": "2026-06-08", "bis": "2026-06-09"})
+    assert (a.operation, a.params) == ("reaggregate_range", {"tage": ["2026-06-08", "2026-06-09"]})
 
 
-async def test_s2_kanal_tag_mit_spiegel_bekommt_den_abgleich(monkeypatch):
-    a = await _weiche(monkeypatch, kanal=set(TAGE), spiegel=3)
-    assert (a.operation, a.params) == (AKTION_SPIEGEL_ABGLEICH_TAG, {"datum": "2026-06-10"})
-    assert not a.operation.startswith("reaggregate")
+async def test_s2_kanal_tag_mit_spiegel_ohne_knopf(monkeypatch):
+    """C2 (Konzept B3): bis Abschnitt 4b trug ein reiner Kanal-Tag mit Spiegel «Aus Home Assistant neu übernehmen» — der Abgleich
+    beseitigt «Einspeisung über Erzeugung» nur, wenn die gespeicherten Stunden von Home Assistant abweichen; das fragt seitdem
+    ``stundenwerte_weichen_von_ha_ab``."""
+    assert await _weiche(monkeypatch, kanal=set(TAGE), spiegel=3) is None
 
 
 async def test_s2_kanal_tag_ohne_spiegel_ohne_knopf(monkeypatch):
@@ -430,13 +443,15 @@ async def test_w11_ha_zaehlerstand_springt_wirkt(uhr, monkeypatch):
 
 
 async def test_w11_drift_tag_wirkt(uhr, monkeypatch):
-    """PV-Tageszeile der Drift (erste Achse): der PV-Spiegel trägt ab 10.06. 12:00 +10 kWh, HA nicht ⇒ «PV … → HA …»;
-    der Abgleich übernimmt HAs Statistik ⇒ «Keine signifikanten Abweichungen»."""
-    from backend.tests.test_n790_drift_handgriff import _spiegel_veraltet
-
-    async with _e54_lage("M01", monkeypatch, spiegel=True) as ds:
-        await _spiegel_veraltet(ds, "inv:1:pv_erzeugung_kwh", _e54_spiegel_ts(E54_TAG, 12), 10.0)
-        nachher = await _e54_wirkung(ds, "_check_datenquelle_drift", "drift_tag", AKTION_SPIEGEL_ABGLEICH_TAG,
+    """PV-Tageszeile der Drift (erste Achse) an einem Bestandstag: die Tageszeile trägt am 10.06. 10 kWh mehr PV als HA ⇒
+    «PV … → HA …» mit «Tag neu aufbauen»; neu aufgebaut aus HAs Statistik ⇒ «Keine signifikanten Abweichungen».
+    «Ein Sensor je Feld» C1: an einem Kanal-Tag vergleicht die Prüfung den Tageswert nicht mehr — dort fragt
+    ``stundenwerte_weichen_von_ha_ab`` (Beleg in ``test_ein_sensor_je_feld_4b.py``); bis Abschnitt 4b stand hier der Spiegel-Fall."""
+    async with _e54_lage("M01", monkeypatch, spiegel=False) as ds:
+        tz = await _e54_tz(ds, E54_TAG)
+        tz.komponenten_kwh = {k: (v + 10.0 if k.startswith("pv_") else v) for k, v in tz.komponenten_kwh.items()}
+        await ds.db.commit()
+        nachher = await _e54_wirkung(ds, "_check_datenquelle_drift", "drift_tag", "reaggregate_day",
                                      {"datum": E54_TAG.isoformat()})
     assert nachher == ["drift_ok"]
 
@@ -452,7 +467,7 @@ async def test_w11_aeltere_quelle_wirkt(uhr, monkeypatch):
         tz.source_provenance = {k: {**v, "source": "auto:monatsabschluss"} for k, v in tz.source_provenance.items()}
         await ds.db.commit()
         nachher = await _e54_wirkung(ds, "_check_datenquelle_status", "datenquelle_aggregate_aeltere_quelle",
-                                     "reaggregate_range", {"von": "2026-06-03", "bis": "2026-07-03"})
+                                     "reaggregate_range", {"tage": ["2026-07-03"]})
     assert nachher == ["datenquelle_ha_lts_ok"]
 
 
@@ -467,7 +482,7 @@ async def test_w11_batterie_vorzeichen_tage_wirkt(uhr, monkeypatch):
     async with _e54_lage("M02", monkeypatch, spiegel=False) as ds:
         await _e54_batterie_vertauschen(ds, (E54_TAG, E54_TAG2))
         nachher = await _e54_wirkung(ds, "_check_batterie_vorzeichen_historie", "batterie_vorzeichen_tage",
-                                     "reaggregate_range", {"von": E54_TAG.isoformat(), "bis": E54_TAG2.isoformat()})
+                                     "reaggregate_range", {"tage": [E54_TAG.isoformat(), E54_TAG2.isoformat()]})
     assert nachher == ["batterie_vorzeichen_ok"]
 
 
@@ -509,7 +524,7 @@ async def test_w11_soc_nur_ein_speicher_wirkt(uhr, monkeypatch):
         await ds.db.commit()
         await _e54_tep_setzen(ds, E54_TAG, soc_prozent=50.0, soc_je_speicher=None)
         nachher = await _e54_wirkung(ds, "_check_soc_nur_ein_speicher", "soc_nur_ein_speicher_tage",
-                                     "reaggregate_range", {"von": E54_TAG.isoformat(), "bis": E54_TAG.isoformat()})
+                                     "reaggregate_range", {"tage": [E54_TAG.isoformat()]})
         je_speicher = (await ds.db.execute(select(T.soc_je_speicher).where(
             T.anlage_id == ds.aid, T.datum == E54_TAG, T.stunde == 12))).scalar_one()
     assert nachher == ["soc_ok"]
@@ -533,7 +548,7 @@ async def test_w11_tageswerte_fehlen_tage_wirkt(uhr, monkeypatch):
     async with _e54_lage("M01", monkeypatch, spiegel=False) as ds:
         await _e54_tage_loeschen(ds, (E54_TAG, E54_TAG2))
         nachher = await _e54_wirkung(ds, "_check_leere_tage_trotz_zaehler", "tageswerte_fehlen_tage",
-                                     "reaggregate_range", {"von": E54_TAG.isoformat(), "bis": E54_TAG2.isoformat()})
+                                     "reaggregate_range", {"tage": [E54_TAG.isoformat(), E54_TAG2.isoformat()]})
     assert nachher == ["tageswerte_ok"]
 
 
@@ -556,7 +571,7 @@ async def test_w11_emob_doppelzaehlung_wirkt(uhr, monkeypatch):
         tz.komponenten_kwh = {**tz.komponenten_kwh, f"eauto_{eauto}": wb}
         await ds.db.commit()
         nachher = await _e54_wirkung(ds, "_check_emob_doppelzaehlung_tage", "emob_doppelzaehlung_tage",
-                                     "reaggregate_range", {"von": E54_TAG.isoformat(), "bis": E54_TAG.isoformat()})
+                                     "reaggregate_range", {"tage": [E54_TAG.isoformat()]})
     assert nachher == ["emob_doppelzaehlung_ok"]
 
 
@@ -568,7 +583,7 @@ async def test_w11_tage_vor_umbau_wirkt(uhr, monkeypatch):
         tz.verworfen = None
         await ds.db.commit()
         nachher = await _e54_wirkung(ds, "_check_bestandstage_ohne_regelmarke", "tage_vor_umbau_ohne_regelmarke",
-                                     "reaggregate_range", {"von": E54_TAG.isoformat(), "bis": E54_TAG.isoformat()})
+                                     "reaggregate_range", {"tage": [E54_TAG.isoformat()]})
     assert nachher == []
 
 
@@ -578,7 +593,7 @@ async def test_w11_einspeisung_ueber_erzeugung_wirkt(uhr, monkeypatch):
     async with _e54_lage("M01", monkeypatch, spiegel=False) as ds:
         await _e54_tep_setzen(ds, E54_TAG, 3, einspeisung_kw=40.0)
         nachher = await _e54_wirkung(ds, "_check_einspeisung_ueber_erzeugung", "einspeisung_groesser_erzeugung_tage",
-                                     "reaggregate_range", {"von": E54_TAG.isoformat(), "bis": E54_TAG.isoformat()})
+                                     "reaggregate_range", {"tage": [E54_TAG.isoformat()]})
     assert nachher == []
 
 

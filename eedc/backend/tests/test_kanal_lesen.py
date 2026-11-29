@@ -414,9 +414,12 @@ async def test_abfrage_budget_haengt_nicht_an_der_laenge_und_nicht_an_der_kanalz
         return z.n
 
     tag, monat, alles = (h(0), h(24)), (h(0), h(31 * 24)), (h(0), h(n - 1))
+    # Abschnitt 2i (Regel-Null «Keine»): die Lese-Schicht fragt die Wechsel der Anlage — einmal je Anlage und Sitzung
+    # (``lade_wechsel``, ``db.info``). Abschnitt 2o (M10): ehrlich gezählt in der frischen Sitzung — der ERSTE Aufruf trägt
+    # diese eine Anweisung mehr (gemessen 2), jeder weitere 1; Anlagen und Sitzungen: ``test_abfrage_budget_je_anlage_und_sitzung``.
     zr = {name: await zaehle(zeitraum(db, a, *w, jetzt=JETZT)) for name, w in
           (("tag", tag), ("monat", monat), ("zwoelf_jahre", alles))}
-    assert zr == {"tag": 1, "monat": 1, "zwoelf_jahre": 1}, zr
+    assert zr == {"tag": 2, "monat": 1, "zwoelf_jahre": 1}, zr
     assert await zaehle(zeitraum_stapel(db, [a, b, c], *alles, jetzt=JETZT)) == 1
     rg = {g: await zaehle(reihe_stapel(db, [a, b, c], [h(i * (n // g)) for i in range(g)], jetzt=JETZT))
           for g in (2, 13, 145)}
@@ -429,6 +432,42 @@ async def test_abfrage_budget_haengt_nicht_an_der_laenge_und_nicht_an_der_kanalz
     # und die Zahlen stimmen trotz Lücken: Δ über alles = letzter Stand − Stand vor h(0)
     z = await zeitraum(db, a, *alles, jetzt=JETZT)
     assert z.voll and z.delta == pytest.approx(0.5 * (n - 2) - 0.5 * (-1)) and z.rand_spanne == H
+
+
+async def test_abfrage_budget_je_anlage_und_sitzung(db):
+    """Abschnitt 2o (M10, gemessen): die Wechsel einer Anlage liest die Lese-Schicht EINMAL je Anlage und Sitzung — ein Stapel
+    über Kanäle zweier Anlagen kostet in der frischen Sitzung 3 Anweisungen (je Anlage eine plus die Daten), danach 1; eine
+    weitere Anlage kostet bei ihrem ersten Aufruf eine mehr. Ein Kanal mit Zeile «Keine» (Regel-Null) liest in ``stunden_stapel``
+    je Aufruf eine Anweisung mehr (den Stand vor der Grenze: 2) — unabhängig von der Länge; ``zeitraum_stapel`` bleibt bei 1."""
+    from backend.models.zuordnung_wechsel import GRUND_FORTSETZUNG, HERKUNFT_WECHSEL, ZuordnungWechsel
+    from backend.services.zuordnung_wechsel.zeitpunkt import vergiss
+
+    zeilen = [(h(i), 0.5 * i) for i in range(-1, 24 * 40)]
+    aid, aid2 = await _anlage(db), await _anlage(db)
+    a = await _kanal(db, aid, "basis:einspeisung", ART_SUM, zeilen)
+    d = await _kanal(db, aid2, "basis:einspeisung", ART_SUM, zeilen[::5])
+
+    async def zaehle(coro) -> int:
+        with _Zaehler(db) as z:
+            await coro
+        return z.n
+    tag, monat = (h(0), h(24)), (h(0), h(31 * 24))
+    vergiss(db)
+    zwei = [await zaehle(zeitraum_stapel(db, [a, d], *tag, jetzt=JETZT)) for _ in range(2)]
+    assert zwei == [3, 1], zwei
+    vergiss(db)
+    erst_a = await zaehle(zeitraum_stapel(db, [a], *tag, jetzt=JETZT))
+    dazu_d = await zaehle(zeitraum_stapel(db, [a, d], *tag, jetzt=JETZT))
+    assert (erst_a, dazu_d) == (2, 2), (erst_a, dazu_d)
+    db.add(ZuordnungWechsel(anlage_id=aid, sensor_key=a.key, erklaert_ts=datetime.fromtimestamp(h(9)),
+                            ab_ts=datetime.fromtimestamp(h(10)),
+                            vorher={"art": "eingefroren", "frueher": {"art": "ha", "entity_id": "sensor.q0"}},
+                            nachher={"art": "keine"}, grund=GRUND_FORTSETZUNG, herkunft=HERKUNFT_WECHSEL))
+    await db.flush()
+    vergiss(db)
+    st = [await zaehle(stunden_stapel(db, [a], *w, jetzt=JETZT)) for w in (tag, tag, monat)]
+    zs = [await zaehle(zeitraum_stapel(db, [a], *w, jetzt=JETZT)) for w in (tag, monat)]
+    assert (st, zs) == ([3, 2, 2], [1, 1]), (st, zs)
 
 
 async def test_zeitraum_und_reihe_lesen_nur_randstaende_keine_zeile_dazwischen(db):

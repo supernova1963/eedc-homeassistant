@@ -79,6 +79,10 @@ async def test_h1_quelle_geteilt_und_die_zeit_vor_t_kommt_nicht_zurueck(ha, date
     kid, vorher = await _quellen(sitzungen, aid, EINSP)
     assert [q.statistic_id for q in vorher] == ["sensor.einsp"]
     assert await _vor(sitzungen, kid, _ts(T)) > 0
+    from backend.services.kanal.verwerfen import anker_vor
+
+    async with sitzungen() as s:
+        anker = await anker_vor(s, kid, _ts(T))
     async with sitzungen() as s:
         a = (await s.execute(select(Anlage).where(Anlage.id == aid))).scalar_one()
         g = await feld_loeschen.loesche_vor(s, a, EINSP, T, auch_abschluss=True, zum_platzhalter=False, jetzt=JETZT,
@@ -86,7 +90,10 @@ async def test_h1_quelle_geteilt_und_die_zeit_vor_t_kommt_nicht_zurueck(ha, date
     assert g.geteilt == 1 and g.quellen == 1 and g.kanalzeilen > 0
     _kid, qs = await _quellen(sitzungen, aid, EINSP)
     assert [(q.statistic_id, q.gueltig_ab, q.verworfen_ts is not None, q.offset) for q in qs] == [
-        ("sensor.einsp", vorher[0].gueltig_ab, True, vorher[0].offset), ("sensor.einsp", _ts(T), False, vorher[0].offset)]
+        ("sensor.einsp", vorher[0].gueltig_ab, True, vorher[0].offset),
+        # Abschnitt 2p (P2): die Quelle ab ``t`` trägt ``offset − anker`` — ihre erste Zeile zählt ihren Zuwachs (bis 2n: derselbe offset)
+        ("sensor.einsp", _ts(T), False, vorher[0].offset - anker)]
+    assert anker is not None and anker > 0
     assert await _vor(sitzungen, kid, _ts(T)) == 0
     await nachfuellen_anlage(sitzungen, aid, jetzt=JETZT, ha_svc=svc)
     assert await _vor(sitzungen, kid, _ts(T)) == 0
@@ -100,13 +107,14 @@ async def test_h1_quelle_geteilt_und_die_zeit_vor_t_kommt_nicht_zurueck(ha, date
 
 
 async def test_h1_operation_ueber_den_orchestrator_stand_feld(ha, datei, monkeypatch):
-    """Plan und Ausführen wie die Route (Stand-Feld ohne Bestand-Schlüssel): Vorschau-Sätze, Zählerstände vor ``t`` weg,
-    Lauf angelegt (gestartet wird er hier nicht), Protokollzeile «Reparatur: Werte eines Felds vor einem Zeitpunkt
-    verwerfen»."""
+    """Plan wie die Route (Stand-Feld ohne Bestand-Schlüssel, HA-Quelle): der Zeitpunkt liegt in der Statistik des
+    zugeordneten Sensors — seit «Ein Sensor je Feld» (E1 a) lehnt der Plan ab, mit dem Lösungsweg in Home Assistant
+    (``verwerfen_vor_zeitpunkt.SATZ_IN_DER_STATISTIK``); nichts wird verworfen, kein Lauf, keine Protokollzeile.
+    Bis 25.11.2026 prüfte die Probe hier das Verwerfen selbst (Zählerstände vor ``t`` weg, Lauf ``loeschen``); für ein
+    MQTT-Feld und vor T1 gilt das weiter (E1; vor T1 geplant: ``test_ein_sensor_je_feld_proben::test_e1_verwerfen_nur_vor_t1``)."""
     from backend.models.activity_log import ActivityLog
-    from backend.services.repair_orchestrator import (
-        RepairOperationRequest, RepairOperationType, execute, plan,
-    )
+    from backend.services import verwerfen_vor_zeitpunkt as vz
+    from backend.services.repair_orchestrator import RepairOperationRequest, RepairOperationType, plan
     from backend.services.zuordnung_wechsel import korrektur_lauf
 
     gestartet = []
@@ -116,25 +124,19 @@ async def test_h1_operation_ueber_den_orchestrator_stand_feld(ha, datei, monkeyp
     await nachfuellen_spiegel(sitzungen, aid, jetzt=JETZT, ha_svc=svc)
     key = f"inv:{gid}:zaehlerstand"
     kid, _ = await _quellen(sitzungen, aid, key)
+    vorher = await _vor(sitzungen, kid, _ts(T))
     req = RepairOperationRequest(anlage_id=aid, operation=RepairOperationType.VERWERFEN_VOR_ZEITPUNKT,
                                  params={"kanal": key, "zeitpunkt": T.strftime("%Y-%m-%dT%H:00")})
-    async with sitzungen() as s:
-        p = await plan(req, s)
-    assert p.warnings[0].startswith("Verworfen werden die Werte von «Gas")
-    assert p.warnings[-1] == "Das lässt sich nicht rückgängig machen."
-    assert any(x.startswith("Gespeichert bleiben: Wetter, Börsen- und Kraftstoffpreise") for x in p.warnings)
-    assert any(x.startswith("Den Tag des Zeitpunkts (") for x in p.warnings)       # Teil 3: jede Quelle, auch ein Stand-Feld
-    async with sitzungen() as s:
-        res = await execute(p.plan_id, s)
-    summary = res.operation_summary
-    assert summary["quelle_geteilt"] == 1 and summary["kanalzeilen_geloescht"] > 0
-    assert gestartet == [summary["lauf"]]
-    assert await _vor(sitzungen, kid, _ts(T)) == 0
+    kopf = vz.SATZ_IN_DER_STATISTIK.split("{eid}")[0]
+    with pytest.raises(ValueError) as e:
+        async with sitzungen() as s:
+            await plan(req, s)
+    assert str(e.value).startswith(kopf) and "Werte innerhalb dieser Statistik verwirft eedc nicht" in str(e.value)
+    assert "sensor.gas" in str(e.value) and "Template-Helfer" in str(e.value)
+    assert vorher > 0 and await _vor(sitzungen, kid, _ts(T)) == vorher and gestartet == []
     async with sitzungen() as s:
         aktionen = [a for (a,) in (await s.execute(select(ActivityLog.aktion))).all()]
-        z = await korrektur_lauf.stand(s, summary["lauf"])
-    assert "Reparatur: Werte eines Felds vor einem Zeitpunkt verwerfen" in aktionen
-    assert z["art"] == korrektur_lauf.ART_LOESCHEN and z["fuellen"]["ha"] is False
+    assert "Reparatur: Werte eines Felds vor einem Zeitpunkt verwerfen" not in aktionen
 
 
 async def test_h1_zeitpunkt_in_der_zukunft_wird_abgelehnt(datei):
@@ -281,24 +283,32 @@ def test_t2_tag_von_t_fuer_jede_quelle_ha_zusatz_nur_mit_tageswert():
 
 
 async def test_teil3_tag_neu_folgt_der_auswahl_des_laufs(monkeypatch):
-    """Der Lauf bildet ``bis_tag`` (Datum von t + 1 h) und die Tage, deren Tageszeile das Feld trägt
-    (``feld_loeschen._tage_mit_feld``). Bei t = 23:00 ist ``bis_tag`` der Folgetag — der Kalendertag von t nur mit Feld."""
+    """Der Lauf bildet ``bis_tag`` (Datum von t + 1 h) — seit Abschnitt 2p (P8 b) nur, wenn das Feld dort vor t etwas trug
+    (``feld_loeschen._traegt_am_tag_von_t``) — und die Tage, deren Tageszeile das Feld trägt (``feld_loeschen._tage_mit_feld``).
+    Bei t = 23:00 ist ``bis_tag`` der Folgetag — der Kalendertag von t nur mit Feld."""
     from datetime import datetime
 
     from backend.services import feld_loeschen
     from backend.services import verwerfen_vor_zeitpunkt as vz
-    from backend.services.kanal.abgeleitet import tag_der_stunde
 
     tage: list = []
+    traegt = [True]
 
     async def _tage(db, anlage_id, ziele, bis_tag):
         return list(tage)
 
+    async def _traegt(db, anlage_id, key, t_ts):
+        return traegt[0]
+
     monkeypatch.setattr(feld_loeschen, "_tage_mit_feld", _tage)
-    for h, tage_mit_feld, soll in ((6, [], True), (0, [], True), (23, [], False), (23, [date(2025, 5, 10)], True)):
+    monkeypatch.setattr(feld_loeschen, "_traegt_am_tag_von_t", _traegt)
+    for h, tage_mit_feld, mit, soll in ((6, [], True, True), (0, [], True, True), (23, [], True, False),
+                                        (23, [date(2025, 5, 10)], True, True), (6, [], False, False),
+                                        (0, [], False, False), (23, [date(2025, 5, 10)], False, True)):
         tage[:] = tage_mit_feld
+        traegt[0] = mit
         t = int(datetime(2025, 5, 10, h, 0).timestamp())
-        assert await vz._tag_neu(None, 1, None, t, tag_der_stunde(t)) is soll, (h, tage_mit_feld)
+        assert await vz._tag_neu(None, 1, "inv:1:x", None, t) is soll, (h, tage_mit_feld, mit)
 
 
 def test_teil3_tage_mit_werten_zaehlt_kanal_und_bestand():
@@ -323,7 +333,8 @@ def test_t2_was_weg_nennt_die_verzeichneten_sensorwechsel():
 
     def la(wechsel):
         return SimpleNamespace(kanal=SimpleNamespace(zeilen=0, tage=()), staende=3, rohstaende=0, wechsel=wechsel,
-                               bestand=SimpleNamespace(tage=set(), abschluss_tage=set()))
+                               bestand=SimpleNamespace(tage=set(), abschluss_tage=set()),
+                               ziele=SimpleNamespace(geteilt=frozenset()))      # Abschnitt 2p: kein geteilter Tageswert
 
     assert vz._was_weg(la(0)) == "Gelöscht werden nur Daten dieses Felds vor dem Zeitpunkt: 3 Zählerstände."
     assert vz._was_weg(la(2)) == ("Gelöscht werden nur Daten dieses Felds vor dem Zeitpunkt: 3 Zählerstände; 2 verzeichnete "

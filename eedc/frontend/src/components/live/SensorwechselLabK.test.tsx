@@ -2,16 +2,16 @@
  * Sensorwechsel — Korrekturrunde «Lab-K» (Wortlaute aus den Lab-Durchläufen 1 und 2a), Client-Seite. Der Client rechnet
  * nichts: er setzt die Zahlen des Backends mit Ein- oder Mehrzahl (`lib/plural.ts`) und nennt den zulässigen Bereich.
  *
- * W1 «1 Tage» → «1 Tag» (Fortschritt, Dialog) · W2 «Eigene Werte seit … (n Tage)» mit der Zahl des Backends · F5 der Dialog
- * nennt den zulässigen Bereich von «Der neue Sensor zählt ab» · W8 «Aus Home Assistant neu übernehmen» in Klartext statt
- * «Zeitabschnitte: 23». Je Probe ein benannter Sprengsatz im Text (die alte Fassung wäre hier rot).
+ * W1 «1 Tage» → «1 Tag» (Fortschritt, Dialog) · W2 «Eigene Werte seit … (n Tage)» mit der Zahl des Backends · W8 «Aus Home
+ * Assistant neu übernehmen» in Klartext statt «Zeitabschnitte: 23». Je Probe ein benannter Sprengsatz im Text (die alte Fassung
+ * wäre hier rot). F5 (zulässiger Bereich von «Der neue Sensor zählt ab») ist mit dem Feld entfallen («Ein Sensor je Feld»,
+ * Abschnitt 3).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
-import SensorwechselDialog, { ZAEHLT_AB_BEREICH, werteSatz } from './SensorwechselDialog'
+import { werteSatz } from './SensorwechselDialog'
 import { ANSETZEN_FERTIG_TAGE, fortschrittSatz, tageText } from './KorrekturFortschritt'
 import { SPIEGEL_SATZ, vorschauAussage } from '../datenchecker/vorschauZeile'
-import type { BleibenAngaben, KorrekturLaufStand, QuellePruefung } from '../../api/datenquellen'
+import type { KorrekturLaufStand, QuellePruefung } from '../../api/datenquellen'
 import type { RepairPlan } from '../../api/repair'
 
 beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 10, 20, 1, 30), shouldAdvanceTime: true }) })
@@ -46,21 +46,6 @@ describe('Lab-K W2 — eigene Werte seit', () => {
     expect(werteSatz(FRAGE)).toBe(
       'Eigene Werte seit 08.10.2026 (1 Tag). Letzter Stand der bisherigen Quelle: 6.117,8. Stand der neuen Quelle jetzt: 1,8.')
     expect(werteSatz({ ...FRAGE, tage: 43 })).toContain('(43 Tage)')
-  })
-})
-
-describe('Lab-K F5 — zulässiger Bereich von «Der neue Sensor zählt ab»', () => {
-  it('der Hinweis am Feld nennt Anfang und Ende des Bereichs (Sprengsatz: nur der allgemeine Hinweis)', () => {
-    const bleiben: BleibenAngaben = {
-      wartet: null, seit: '2026-10-08T00:00:00', ueberlappung: true, zaehlt_ab: '2026-11-20T01:00:00',
-      zaehlt_ab_vorgabe: '2026-11-20T01:00:00', zaehlt_ab_frueheste: '2026-11-20T00:00:00',
-      zaehlt_ab_spaeteste: '2026-11-20T01:00:00', stunden: 0, tage: 0, monate: [], saetze: ['Satz des Backends.'],
-    }
-    render(<SensorwechselDialog isOpen fragen={[{ ...FRAGE, bleiben }]}
-      onBestaetigen={vi.fn()} onAbbrechen={vi.fn()} />)
-    ;(document.querySelector('input[type="radio"][value="fortsetzung"]') as HTMLInputElement).click()
-    expect(screen.getByText(new RegExp(ZAEHLT_AB_BEREICH('20.11.2026 00:00', '20.11.2026 01:00').replace(/[.()]/g, '\\$&'))))
-      .toBeTruthy()
   })
 })
 

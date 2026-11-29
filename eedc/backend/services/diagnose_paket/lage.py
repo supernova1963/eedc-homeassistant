@@ -177,7 +177,7 @@ async def einstellungen(sitzungen, anlage_id: int, erg: LageErgebnis) -> dict:
         if key in EINSTELLUNGEN:
             out[key] = _einstellung(key, wert, anlage_id)
         elif praefix is not None:
-            zeile = _einstellung_praefix(praefix, wert, anlage_id)
+            zeile = _einstellung_praefix(praefix, wert, anlage_id, key)
             if zeile is not None:
                 out[key] = zeile
         else:
@@ -185,10 +185,15 @@ async def einstellungen(sitzungen, anlage_id: int, erg: LageErgebnis) -> dict:
     return out
 
 
-def _einstellung_praefix(praefix: str, v: Any, anlage_id: int) -> Optional[dict]:
+def _einstellung_praefix(praefix: str, v: Any, anlage_id: int, key: str = "") -> Optional[dict]:
     """Ein Zustand mit Präfix (``EINSTELLUNGEN_PRAEFIX``): nur der Anlage des Pakets; Listen als Anzahl, ein Auftrag als
-    «erledigt?» (keine Kennungen, keine Fehlertexte)."""
+    «erledigt?» (keine Kennungen, keine Fehlertexte). ``gehaltene_tage:<anlage_id>`` trägt die Anlage im Schlüssel und
+    ``{Feld: {Tag: [Grund, Wert]}}`` als Wert — ins Paket nur die Zahl der Felder und der Tage."""
     d = v if isinstance(v, dict) else {}
+    if praefix == "gehaltene_tage:":
+        if key != praefix + str(anlage_id):
+            return None
+        return {"felder": len(d), "tage": sum(len(t) for t in d.values() if isinstance(t, dict))}
     if d.get("anlage_id") != anlage_id:
         return None
     out: dict[str, Any] = {}

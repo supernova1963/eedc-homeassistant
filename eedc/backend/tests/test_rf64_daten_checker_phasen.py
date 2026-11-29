@@ -132,7 +132,8 @@ async def test_rf64_achse_1_nur_lts_lesbare_pv_keys():
     erg = await _drift(eedc, lambda d, _i: {"pv_3": 30.0, "pv_4": None}, [_inv(3, "pv-module"), _inv(4, "pv-module")])
     assert [e.schwere for e in erg] == [CheckSeverity.OK.value]
     # Liest HA keinen PV-Key, findet am Tag gar kein Vergleich statt.
-    erg = await _drift(eedc, lambda d, _i: {"wallbox_5": 1.0}, [_inv(3, "pv-module")])
+    # (seit 4b mit beiden Modulen: ein Schlüssel ohne Investition wäre «Tageswert ohne Betrieb», die Gegenrichtung von C1)
+    erg = await _drift(eedc, lambda d, _i: {"wallbox_5": 1.0}, [_inv(3, "pv-module"), _inv(4, "pv-module")])
     assert [e.schwere for e in erg] == [CheckSeverity.OK.value]
 
 

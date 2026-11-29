@@ -95,6 +95,16 @@ class LadeAuswahl:
     einspeisung: tuple[str, ...]
     #: Die Geräte der Achse OHNE gemessene Aufteilung — sie bekommen einen abgeleiteten Kanal.
     abzuleiten: frozenset[int]
+    #: Abschnitt 2l: je Gerät die Spannen, in denen seine Ladung in der Kategorie zählt (E-Auto am Tag der Grenze,
+    #: ``TabellenEintrag.zaehlt_in``); ein Gerät ohne Eintrag zählt in jeder Stunde.
+    fenster: tuple = ()
+
+    def ladung_der_stunde(self, inv_id: int, delta: Optional[float], h: int) -> Optional[float]:
+        """Abschnitt 2l: die Ladung eines Geräts in der Stunde ``h`` — außerhalb seiner Spannen steht es (0)."""
+        from backend.services.snapshot.feld_bis_grenze import stunde_des_eautos
+
+        sp = dict(self.fenster).get(inv_id)
+        return delta if delta is None or not sp or stunde_des_eautos(sp, h) else 0.0
 
     @property
     def eingaenge(self) -> set[str]:
@@ -103,28 +113,36 @@ class LadeAuswahl:
 
 async def verfuegbarkeit(db: AsyncSession, anlage) -> Any:
     """``(inv, feld) -> bool``: trägt das Feld einen kumulativen Zähler (HA-Sensor oder MQTT) — die eine Antwort
-    ``snapshot/keys.feld_hat_zaehler`` (N-328), mit jeder MQTT-Historie (``seit=None``)."""
+    ``snapshot/keys.feld_hat_zaehler`` (N-328), mit jeder MQTT-Historie (``seit=None``). K1 (Abschnitt 2h): ein Feld auf
+    «Keine» mit «bleiben» hat bis zu seiner Grenze einen Zähler; ab der Grenze ist es nicht benötigt (``BewusstLeer``)."""
+    from backend.services.snapshot.feld_bis_grenze import felder_bis_grenze, grenzen
     from backend.services.snapshot.keys import extract_quellen_energy, feld_hat_zaehler
     from backend.services.snapshot.reader import mqtt_zaehler_keys
 
     quellen_energy = extract_quellen_energy(anlage)
     mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)
     inv_map = ((anlage.sensor_mapping or {}).get("investitionen") or {})
+    bis_grenze = felder_bis_grenze(anlage.sensor_mapping, await grenzen(db, anlage.id))
 
     def _hat(inv, feld: str) -> bool:
         cfg = ((inv_map.get(str(inv.id)) or {}).get("felder") or {}).get(feld)
-        return feld_hat_zaehler(cfg, f"inv:{inv.id}:{feld}", quellen_energy, mqtt_keys)
+        key = f"inv:{inv.id}:{feld}"
+        return key in bis_grenze or feld_hat_zaehler(cfg, key, quellen_energy, mqtt_keys)
 
     return _hat
 
 
 async def lade_auswahl(db: AsyncSession, anlage, invs: list, tag: date, hat_feld) -> LadeAuswahl:
-    """Die Ladezähler, Netzbezug und Einspeisung des Tages — Auswahl des Tagespfads (``zaehler_eintraege``)."""
-    from backend.services.kanal.bilanz_adapter import zaehler_eintraege
+    """Die Ladezähler, Netzbezug und Einspeisung des Tages — Auswahl des Tagespfads (``zaehler_eintraege``). Ein Gerät ohne
+    gemessene Aufteilung bekommt den abgeleiteten Anteil; ein Feld «Heim: PV/Netz», das am Tag leer ist (Werte gelöscht oder vor
+    dem bestätigten Beginn seiner Quelle, ``bilanz_adapter.geloeschte_eauto_felder``, Nachtrag N10 Regel 3), zählt dafür
+    nicht — bis die gemessene Aufteilung liefert, zählt der abgeleitete Anteil weiter (H-2 bleibt: nur im laufenden Monat)."""
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder, zaehler_eintraege
 
     aktiv = {str(i.id): i for i in invs if i.ist_aktiv_an(tag)}
     eintraege = await zaehler_eintraege(db, anlage, aktiv, tag)
     ladung: dict[int, list[str]] = {}
+    fenster: dict[int, tuple] = {}
     netz, einsp = [], []
     for e in eintraege:
         if e.kategorie == "netzbezug":
@@ -133,11 +151,33 @@ async def lade_auswahl(db: AsyncSession, anlage, invs: list, tag: date, hat_feld
             einsp.append(e.schluessel)
         elif achse_der_kategorie(e.kategorie) == ACHSE_LADUNG and e.sensor_key.startswith("inv:"):
             ladung.setdefault(int(e.sensor_key.split(":", 2)[1]), []).append(e.schluessel)
+            if e.zaehlt_in:
+                fenster[int(e.sensor_key.split(":", 2)[1])] = e.zaehlt_in
+    leer = await geloeschte_eauto_felder(db, anlage.id, tag)
     abzuleiten = frozenset(
         inv_id for inv_id in ladung
-        if not any(hat_feld(aktiv[str(inv_id)], f) for f in AUFTEILUNG_FELDER)
+        if not any(hat_feld(aktiv[str(inv_id)], f) and f"inv:{inv_id}:{f}" not in leer for f in AUFTEILUNG_FELDER)
     )
-    return LadeAuswahl({k: tuple(v) for k, v in ladung.items()}, tuple(netz), tuple(einsp), abzuleiten)
+    return LadeAuswahl({k: tuple(v) for k, v in ladung.items()}, tuple(netz), tuple(einsp), abzuleiten,
+                       tuple(sorted(fenster.items())))
+
+
+def auswahl_der_stunde(auswahl: dict, h: int) -> LadeAuswahl:
+    """Die Auswahl der Stunde ``h``: die ihres Bestandstags (``tag_der_stunde``). Abschnitt 2l: ein Gerät, das im
+    Kalendertag der Stunde mit Spannen in der Auswahl steht (E-Auto am Tag der Grenze bzw. ihres Endes), steht auch hier —
+    mit seinen Spannen, außerhalb mit 0 —, damit sein abgeleiteter Kanal den Kalendertag deckt. Ohne Spannen dieselbe."""
+    from backend.services.kanal.fenster import kalendertag_der_stunde
+
+    a = auswahl[tag_der_stunde(h)]
+    k = auswahl.get(kalendertag_der_stunde(h))
+    dazu = {i: sp for i, sp in (k.fenster if k is not None else ()) if i in k.abzuleiten and i not in a.ladung}
+    # Nachtrag N10 (Regel 3): ein Gerät, das im Kalendertag der Stunde den abgeleiteten Anteil trägt (seine gemessene
+    # Aufteilung beginnt erst danach), trägt ihn auch in dessen letzter Stunde (23–24 Uhr gehört dem Bestandstag danach).
+    weiter = frozenset(i for i in (k.abzuleiten if k is not None else ()) if i in a.ladung and i not in a.abzuleiten)
+    if not dazu and not weiter:
+        return a
+    return LadeAuswahl({**a.ladung, **{i: k.ladung[i] for i in dazu}}, a.netzbezug, a.einspeisung,
+                       a.abzuleiten | frozenset(dazu) | weiter, tuple(sorted({**dict(a.fenster), **dazu}.items())))
 
 
 # ── Die Rechnung einer Stunde (rein) ────────────────────────────────────────
@@ -219,13 +259,14 @@ async def schreibe_abgeleitete(
 
         tag = tag_der_stunde(ts_bis)
         neu_ab = monatsfenster(tag.year, tag.month)[0] - _STUNDE
-    start = min([*weiter_ab.values(), neu_ab])
+    frueh = await _beginn_am_kalendertag(db, anlage, emob, neu_ab, ts_bis) if ab_ts is None else {}
+    start = min([*weiter_ab.values(), neu_ab, *frueh.values()])
     if start > ts_bis:
         return 0
 
     hat_feld = await verfuegbarkeit(db, anlage)
     auswahl: dict[date, LadeAuswahl] = {}
-    tag, ende_tag = tag_der_stunde(start), tag_der_stunde(ts_bis)
+    tag, ende_tag = date.fromtimestamp(start), tag_der_stunde(ts_bis)    # 2l: auch der Kalendertag der ersten Stunde
     while tag <= ende_tag:
         auswahl[tag] = await lade_auswahl(db, anlage, invs, tag, hat_feld)
         tag += timedelta(days=1)
@@ -249,19 +290,20 @@ async def schreibe_abgeleitete(
     neue: dict[int, list[tuple[int, float]]] = {}
     h = start
     while h <= ts_bis:
-        a = auswahl[tag_der_stunde(h)]
+        a = auswahl_der_stunde(auswahl, h)
         if a.abzuleiten:
             noetig = a.eingaenge
             if not noetig <= set(werte) or any(erreicht[k] is None or erreicht[k] < h for k in noetig):
                 break                                     # ein Eingang ist noch nicht so weit — später weiter
-            ladung = {i: _summe_oder_none([_aenderung(werte[k], h) for k in ks]) for i, ks in a.ladung.items()}
+            ladung = {i: a.ladung_der_stunde(i, _summe_oder_none([_aenderung(werte[k], h) for k in ks]), h)
+                      for i, ks in a.ladung.items()}
             if stillstand_ohne_ladeanteil(stillstand, (h,)):
                 ladung = dict.fromkeys(ladung)            # Stunde des Stillstands: ohne Aussage, kein PV-Teil
             netz = _summe_oder_none([_aenderung(werte[k], h) for k in a.netzbezug])
             einsp = _summe_oder_none([_aenderung(werte[k], h) for k in a.einspeisung])
             mit_vorstand = all(_aenderung(werte[k], h) is not None for k in noetig)
             for inv_id, delta in stunde_ableiten(ladung, netz, einsp, a.abzuleiten).items():
-                ab = weiter_ab.get(inv_id, neu_ab)
+                ab = weiter_ab.get(inv_id, frueh.get(inv_id, neu_ab))
                 if h < ab or (inv_id not in weiter_ab and not mit_vorstand):
                     continue
                 weiter_ab.setdefault(inv_id, h)
@@ -284,6 +326,30 @@ async def schreibe_abgeleitete(
                        "max": None, "familie": FAMILIE_ABGELEITET} for ts, s in punkte)
     await db.flush()
     return await _zeilen_einfuegen(db, zeilen)
+
+
+async def _beginn_am_kalendertag(db: AsyncSession, anlage, emob: list, neu_ab: int, ts_bis: int) -> dict[int, int]:
+    """**Abschnitt 2m (H34 = a, Entscheid Master):** ein NEUER abgeleiteter Kanal eines E-Autos, das wegen einer Spanne «Keine»
+    seiner Wallbox in die Kategorie kommt (``feld_bis_grenze.zaehlt_das_eauto``: erste Stunde = Grenze − 1 h), beginnt eine
+    Stunde vor dem Kalendertag dieser ersten Stunde — liegt sie in der letzten Stunde eines Monats (Wechsel 31.10. 23:20), deckte
+    der Beginn nach H-2 (eine Stunde vor dem laufenden Monat) ihren Kalendertag nicht, und die E-Mob-Gruppe des Tags fiele auf die
+    Tageszeile zurück (die Stunde des E-Autos stünde in keinem Tag). Ausnahme von H-2 nur dort; die Stunden davor tragen das
+    E-Auto mit 0 (``LadeAuswahl.ladung_der_stunde``). Returns ``{inv_id des E-Autos: Beginn}`` nur, wenn er vor ``neu_ab``
+    liegt."""
+    from backend.services.snapshot.feld_bis_grenze import eauto_spannen, grenzen
+
+    wallboxen = {str(i.id) for i in emob if getattr(i, "typ", None) == "wallbox"}
+    frueh: Optional[int] = None
+    for key, liste in (await grenzen(db, anlage.id)).items():
+        teile = key.split(":")
+        if len(teile) != 3 or teile[0] != "inv" or teile[1] not in wallboxen:
+            continue
+        for g, _e in eauto_spannen(liste):          # Abschnitt 2n (H36): erste E-Auto-Stunde wie die Wallbox-Regel
+            erste = g - _STUNDE
+            beginn = int(datetime.combine(date.fromtimestamp(erste), datetime.min.time()).timestamp()) - _STUNDE
+            if neu_ab <= erste <= ts_bis and beginn < neu_ab:
+                frueh = beginn if frueh is None else min(frueh, beginn)
+    return {} if frueh is None else {i.id: frueh for i in emob if getattr(i, "typ", None) == "e-auto"}
 
 
 def _summe_oder_none(werte: list[Optional[float]]) -> Optional[float]:

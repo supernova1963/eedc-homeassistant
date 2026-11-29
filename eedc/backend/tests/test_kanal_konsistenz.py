@@ -162,19 +162,30 @@ async def test_nachgereichte_stunde_wird_eingefuegt(ha, datei):
     assert {ts: w for ts, w in nachher.items() if ts != x} == vorher
 
 
-async def test_versatz_vor_einem_sensortausch_verschiebt_die_spaeteren_quellen(ha, datei):
-    """Zwei Spiegel-Abschnitte (Tausch am Tag 30). HA korrigiert den ALTEN Sensor ab Tag 20 um −480: die
-    Korrektur steht an ihrer Stunde, der ``offset`` des neuen Abschnitts zieht um −480 nach — jedes Δ
-    nach der Naht bleibt, wie HA es nennt (die Naht selbst unverändert)."""
+async def test_berichtigung_des_frueheren_sensors_vor_t1_aendert_nach_dem_einzug_nichts(ha, datei, monkeypatch, tmp_path):
+    """«Ein Sensor je Feld» (L1–L4, Konzept §6 Nr. 2): Tausch am Tag 30 ohne verzeichneten Wechsel; Home Assistant führt den
+    neuen Sensor ab Tag 25 (T1, 0 + 2 kWh je Stunde). Der Stundenlauf legt den Einzug an, der Einzug läuft: der Abschnitt des
+    alten Sensors vor T1 ist eingefroren (Familie ``eingefroren``), der neue gilt ab T1 mit Versatz 1 250,0 (Kanalwert des alten
+    um T1 − 1 h, 500 + 600 × 1,25; L2: die Stunde T1 zählt ihren eigenen Zuwachs 2,0). HA berichtigt danach den ALTEN Sensor ab
+    Tag 20 um −480: der Konsistenzlauf sieht den eingefrorenen Abschnitt nicht mehr ⇒ nichts korrigiert, Quellen und Kanal
+    unverändert (Δ am Tag 20 bleibt 1,25). Bis «Ein Sensor je Feld» legte der Stundenlauf eine zweite Spiegel-Quelle an, und
+    die Korrektur zog deren ``offset`` um −480 nach — zwei Spiegel-Abschnitte eines Felds entstehen so nicht mehr."""
     from backend.models.anlage import Anlage
+    from backend.models.kanal import FAMILIE_EINGEFROREN
     from sqlalchemy.orm.attributes import flag_modified
 
     from backend.services.kanal.schreiber import schreibe_spiegel
+    from backend.tests.test_kanal_nachfuellen import einzug_laufen
 
     svc, reihen = ha
     sitzungen, _pfad, aid, _ = datei
-    tausch = ZEIT + timedelta(days=30)
-    neu = _reihe(svc, "sensor.einsp_neu", "kWh", start=10.0, rate=2.0)
+    tausch, t1 = ZEIT + timedelta(days=30), ZEIT + timedelta(days=25)
+    mid = ha_lts_helfer.sensor(svc, "sensor.einsp_neu", "kWh")
+    neu, h = {}, t1
+    while h < JETZT.replace(minute=0):
+        neu[_ts(h)] = 2.0 * (len(neu) + 1)
+        ha_lts_helfer.zeile(svc, mid, h, state=neu[_ts(h)], sum_wert=neu[_ts(h)])
+        h += timedelta(hours=1)
     await nachfuellen_spiegel(sitzungen, aid, jetzt=tausch, ha_svc=svc)
     async with sitzungen() as s:
         a = (await s.execute(select(Anlage).where(Anlage.id == aid))).scalar_one()
@@ -183,31 +194,32 @@ async def test_versatz_vor_einem_sensortausch_verschiebt_die_spaeteren_quellen(h
     async with sitzungen() as s:
         a = (await s.execute(select(Anlage).where(Anlage.id == aid))).scalar_one()
         await schreibe_spiegel(s, a, JETZT.replace(minute=0), ha_svc=svc)
+    assert [(z["status"], z["fuellen"]["t1"]) for z in await einzug_laufen(sitzungen, svc, monkeypatch, tmp_path)] == [
+        ("fertig", _ts(t1))]
     kanal = await _kanal(sitzungen, aid, "basis:einspeisung")
-    q_vorher = [(q.statistic_id, q.gueltig_ab, q.offset) for q in await _quellen(sitzungen, aid, "basis:einspeisung")]
-    assert [x[0] for x in q_vorher] == ["sensor.einsp", "sensor.einsp_neu"]
-    t_naht = q_vorher[1][1]
+    q_vorher = [(q.familie, q.statistic_id, q.gueltig_ab, q.offset) for q in await _quellen(sitzungen, aid, "basis:einspeisung")]
+    assert q_vorher == [(FAMILIE_EINGEFROREN, "eingefroren:sensor.einsp", _ts(ZEIT), 0.0),
+                        (FAMILIE_SPIEGEL, "sensor.einsp_neu", _ts(t1), 1250.0)]
+    t_naht = _ts(t1)
     t = _ts(ZEIT + timedelta(days=20, hours=4))
-    async with sitzungen() as s:
-        naht_vorher = await delta(s, kanal, t_naht - 3600, t_naht)
-        nach_naht_vorher = await delta(s, kanal, t_naht, _ts(JETZT.replace(minute=0)) - 3600)
+    zeilen_vorher = _roh(await _zeilen(sitzungen, aid, "basis:einspeisung"))
+    assert len(zeilen_vorher) == 25 * 24 - len(LUECKE) + len(neu)
     _verschiebe(svc, _EINSP_MID, t, -480.0)
 
     erg = await konsistenz_anlage(sitzungen, aid, ha_svc=svc)
-    assert [(k["key"], k["ab_ts"]) for k in erg.korrigiert] == [("basis:einspeisung", t)]
-    q_nachher = [(q.statistic_id, q.gueltig_ab, q.offset) for q in await _quellen(sitzungen, aid, "basis:einspeisung")]
-    assert q_nachher[0] == q_vorher[0]
-    assert q_nachher[1][2] == pytest.approx(q_vorher[1][2] - 480.0)
+    assert erg.fehler == 0 and erg.korrigiert == []
+    assert [(q.familie, q.statistic_id, q.gueltig_ab, q.offset)
+            for q in await _quellen(sitzungen, aid, "basis:einspeisung")] == q_vorher
+    assert _roh(await _zeilen(sitzungen, aid, "basis:einspeisung")) == zeilen_vorher
     async with sitzungen() as s:
-        # Lese-Schicht `stunden`: die eine Zeile der Stunde, Rohwert + offset der geltenden Quelle, Familie dabei.
         w_naht = await kanalwert(s, kanal, t_naht)
-        assert (w_naht.familie, w_naht.wert) == (FAMILIE_SPIEGEL, pytest.approx(neu[t_naht]["sum"] + q_nachher[1][2]))
+        assert (w_naht.familie, w_naht.wert) == (FAMILIE_SPIEGEL, pytest.approx(neu[t_naht] + 1250.0))
         w_alt = await kanalwert(s, kanal, t_naht - 3600)
-        assert w_alt.wert == pytest.approx(reihen["sensor.einsp"][t_naht - 3600]["sum"] - 480.0 + q_nachher[0][2])
+        assert w_alt.wert == pytest.approx(reihen["sensor.einsp"][t_naht - 3600]["sum"]) == pytest.approx(1250.0)
         assert await kanalwert(s, kanal, _ts(ZEIT + timedelta(hours=LUECKE.start))) is None    # HA-Lücke
-        assert await delta(s, kanal, t - 3600, t) == pytest.approx(1.25 - 480.0)
-        assert await delta(s, kanal, t_naht - 3600, t_naht) == pytest.approx(naht_vorher)
-        assert await delta(s, kanal, t_naht, _ts(JETZT.replace(minute=0)) - 3600) == pytest.approx(nach_naht_vorher)
+        assert await delta(s, kanal, t - 3600, t) == pytest.approx(1.25)
+        assert await delta(s, kanal, t_naht - 3600, t_naht) == pytest.approx(2.0)
+        assert await delta(s, kanal, t_naht, _ts(JETZT.replace(minute=0)) - 3600) == pytest.approx(2.0 * (len(neu) - 1))
     assert neu  # die neue Reihe ist gesät
 
 
@@ -237,7 +249,7 @@ async def test_korrektur_steht_im_aktivitaetsprotokoll(ha, datei):
         log = [(x.aktion, x.erfolg, x.anlage_id)
                for x in (await s.execute(select(ActivityLog).order_by(ActivityLog.id))).scalars().all()]
     assert log == [("Kanalstatistik: Konsistenzlauf — alle Abschnitte stimmen mit HA überein", True, aid),
-                   ("Kanalstatistik: Spiegel an HA angeglichen", True, aid)]
+                   ("Gespeicherte Stundenwerte an Home Assistant angeglichen", True, aid)]
 
 
 async def test_stille_nacht_hinterlaesst_eine_zeile_mit_den_zaehlern(ha, datei):
@@ -332,7 +344,7 @@ async def test_ha_haelt_den_anfang_nicht_mehr_nichts_wird_geloescht(ha, datei):
     assert {a: b for a, b in nachher.items() if a < t} == {a: b for a, b in vorher.items() if a < t}
     async with sitzungen() as s:
         log = [(x_.aktion, x_.details_json.get("gekuerzt")) for x_ in (await s.execute(select(ActivityLog))).scalars().all()]
-    assert log == [("Kanalstatistik: HA hält nicht mehr die ganze Spiegel-Historie",
+    assert log == [("Gespeicherte Stundenwerte: Home Assistant führt nicht mehr alle",
                     [{"key": "basis:einspeisung", "ha_erste_ts": x, "behalten": alt}])]
 
 

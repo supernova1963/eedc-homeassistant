@@ -487,9 +487,12 @@ async def test_ein_komponentenwert_ersetzt_die_tagesebene(db, monkeypatch):
 
     res = await am.get_aktueller_monat(anlage_id=anlage.id, jahr=JAHR, monat=MONAT, db=db)
 
-    assert res.pv_erzeugung_kwh == 900.0, "der volle Monat schlägt die dreizehn Tage"
-    assert res.feld_quellen["pv_erzeugung_kwh"].quelle == "ha_statistics"
-    assert res.pv_erzeugung_kwh != 1160.0, "ersetzt, nicht addiert (260 + 900)"
+    # ⭐ Nachtrag N5 (27.11.2026, Regel Gernot «der Monat ist die Summe der Tage»): die Tage tragen den laufenden Monat
+    # ab dem Ersten — sie sind kein Bruchstück mehr, und das Modul-Feld der HA-Monatsstatistik ersetzt sie nicht (bis N5:
+    # 900, «der volle Monat schlägt die dreizehn Tage»). Die Sperre gegen die Doppelzählung bleibt.
+    assert res.pv_erzeugung_kwh == 260.0, "der Monat ist die Summe der Tage"
+    assert res.feld_quellen["pv_erzeugung_kwh"].quelle == "tagesebene"
+    assert res.pv_erzeugung_kwh != 1160.0, "nicht addiert (260 + 900)"
 
 
 async def test_im_abgeschlossenen_monat_bleibt_die_tagesebene_aus(db):

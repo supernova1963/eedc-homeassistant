@@ -16,7 +16,7 @@ import { HerkunftZeile } from '../blocks'
 import { unvollstaendigHerkunft } from '../../lib/prognoseHinweise'
 import { fmtZahl } from '../../lib/einheiten'
 import { SimpleTooltip } from '../ui/FormelTooltip'
-import { stundenBereich } from '../../lib/stundenBereich'
+import { stundenBereich, stundenZahl } from '../../lib/stundenBereich'
 
 function round2(v: number): number {
   return Math.round(v * 100) / 100
@@ -225,7 +225,9 @@ const TD_COLUMNS: TdColDef[] = [
   { key: 'einspeisung_kw', label: 'Einspeisung',     unit: 'kW', group: 'netz',      decimals: 2, isSum: true,  defaultVisible: false               },
   // Verbrauch
   { key: 'verbrauch_kw',   label: 'Gesamtverbrauch', unit: 'kW', group: 'verbrauch', decimals: 2, isSum: true,  defaultVisible: true,
-    definition: 'Gesamtverbrauch = Eigenverbrauch + Netzbezug' },
+    // Teil 2u: die Stunde rechnet die Formel des Hauses (Ladung abgezogen, je Stunde nicht unter 0) — mit Netzladung des
+    // Speichers ist das nicht Eigenverbrauch + Netzbezug.
+    definition: 'Gesamtverbrauch = PV + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung, je Stunde nicht unter 0' },
   // N-603 (03.10.2026): hieß „Hausverbrauch" — dasselbe Wort stand in der Live-Kachel für den GESAMTverbrauch.
   // Der Schlüssel bleibt (gespeicherte Spaltenauswahl).
   { key: 'hausverbrauch',  label: 'Restverbrauch',   unit: 'kW', group: 'verbrauch', decimals: 2, isSum: true,  defaultVisible: true,  calc: true,
@@ -390,7 +392,8 @@ export function TagWerteTabelle({
 
   // Stunden-Daten (0-23, mit berechneten Feldern)
   const rows = useMemo(() => {
-    const all = Array.from({ length: 24 }, (_, h) => {
+    // Ein Sensor je Feld 2t-N: ein Bestandstag vor einem Kanal-Tag trägt die Stunde 23–24 als Zeile 24 (Ende-Raster).
+    const all = Array.from({ length: stundenZahl(daten) }, (_, h) => {
       const s = daten.find(d => d.stunde === h)
       const raw = s ? (s as unknown as Record<string, number | null>) : {}
       return {

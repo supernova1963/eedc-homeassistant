@@ -48,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.api.routes.energie_profil._shared import TagWerteResponse
 from backend.core.berechnungen.ergebnis import ErgebnisEingang, berechne_ergebnis
 from backend.core.berechnungen.kennzahlen import autarkie_prozent, eigenverbrauchsquote_prozent
+from backend.core.berechnungen.verbrauch import autarkie_der_summen, autarkie_zaehler_kwh
 from backend.core.berechnungen.anlagen_kwp import anlagen_kwp
 from backend.core.berechnungen.slot_konvention import forward_werte_je_backward_zeile
 from backend.core.berechnungen.spannen import verbrauch_gebuendelt
@@ -55,6 +56,7 @@ from backend.core.berechnungen import (
     aggregiere_tep_komponenten,
     berechne_finanz_aggregat,
     berechne_grundlast,
+    berechne_verbrauchs_kennzahlen,
     bilanz_aus_stundenrows,
     delta_soc_kwh,
     eigenverbrauch_ohne_verluste_kwh,
@@ -119,6 +121,9 @@ class _TageKontext:
     #: N-770 E3: je Monat der WP-Tarif des PV-Anteils der WP, wo die WP-Stunden des Felds angesetzt sind
     #: (`tage_netzanteil.TageNetzanteil.wp_cent`); die Mengen je Tag stehen in `slot_kosten_je_tag[tag].netzanteil_kwh`.
     wp_cent_netzanteil: dict
+    #: Teil 2u «Netzstrom über den Speicher»: die Kette des Netzstroms im Speicher (`netzstrom_im_speicher.py`) —
+    #: `None` ohne Speicher mit Netzlade-Zähler (dann rechnet jeder Tag wie bisher).
+    netzkette: Optional[object] = None
 
 
 async def baue_tage_werte(
@@ -127,7 +132,10 @@ async def baue_tage_werte(
     von: date,
     bis: date,
     mit_waerme: bool = False,
-) -> list[TagWerteResponse]:
+    *,
+    _nur_bilanzen: bool = False,
+    _nur_entladung: bool = False,
+) -> list:
     """Baut die Tages-Werte-Zeilen für ``[von, bis]`` (inklusiv), aufsteigend.
 
     ``mit_waerme`` (Auftrag 29.10.2026): zusätzlich die Wärmepumpen-Tagesreihe (``tage_werte_zusatz._waerme``) — nur
@@ -136,6 +144,12 @@ async def baue_tage_werte(
     Eine Zeile pro Tag, der stündliche TEP-Daten **oder** eine
     Tageszusammenfassung hat. Energie aus TEP-Σ, tag-native Felder aus der
     Tageszusammenfassung.
+
+    ``_nur_bilanzen`` (Teil 2u, `baue_tage_bilanzen`): nur ``[(tag, Tagesbilanz)]`` — die Vortage der Netzstrom-Kette,
+    ohne Tarife, Slot-Kosten und Zusatzspalten. ``_nur_entladung`` (Nachtrag N4, Rückblick der Netzstrom-Kette): dieselben
+    Bilanzen, aber ohne die Stunden der Kanal-Tage und ohne Tageskomponenten — die Kette liest aus den Vortagen nur Ladung und
+    Entladung, und die kommen an einem Kanal-Tag aus der Komposition (``mische_bilanz``), an einem Bestandstag aus den
+    Stundenzeilen; die stundengepaarten Größen dieser Bilanzen sind dann nicht die der Sicht.
     """
     anlage_id = anlage.id
 
@@ -163,6 +177,12 @@ async def baue_tage_werte(
             alle_tep, forward_werte_je_backward_zeile(alle_tep, "soc_prozent")
         )
     }
+    # Ein Sensor je Feld 2t-N (H62 = A): ein Bestandstag an der Naht zum Kanal-Tag mit seiner Randstunde (Slot 0 zählt
+    # der Kanal-Tag davor, die Stunde 23–24 vor einem Kanal-Tag kommt als Zeile 24 dazu) — `kanal/tagesnaht.py`.
+    from backend.services.kanal import tagesnaht
+
+    alle_tep = tagesnaht.zeilenfolge(alle_tep, await tagesnaht.naehte(
+        db, anlage_id, {r.datum for r in alle_tep if von <= r.datum <= bis}))
     tep_pro_tag: dict[date, list[TagesEnergieProfil]] = defaultdict(list)
     tep_folgetag: list[TagesEnergieProfil] = []
     for r in alle_tep:
@@ -245,7 +265,7 @@ async def baue_tage_werte(
     # zwei benachbarten Zeilen; hier steht der Stand selbst.
     zaehler_stand_pro_tag: dict[date, dict[str, float]] = defaultdict(dict)
     try:
-        for _zf in await lade_zaehlerstaende(
+        for _zf in [] if _nur_bilanzen or _nur_entladung else await lade_zaehlerstaende(
             db, anlage_id,
             datetime.combine(von, datetime.min.time()),
             datetime.combine(bis, datetime.max.time()),
@@ -269,14 +289,20 @@ async def baue_tage_werte(
         GRUPPE_BILANZ, GRUPPE_SONSTIGES, komponenten_der_tage, stunden_der_kanal_tage,
     )
 
-    kanal_stunden_je_tag = await stunden_der_kanal_tage(
+    kanal_stunden_je_tag = {} if _nur_entladung else await stunden_der_kanal_tage(
         db, anlage_id, kanal_je_tag, {**tep_pro_tag, bis + timedelta(days=1): tep_folgetag},
     )
     # HA-Bauform S5 (E-S5-3, §10h 6): die Tageskomponenten über die eine Mischung — diese Sicht liest aus ihnen nur die
     # Bilanz- (PV/BKW-Split, Erzeuger) und Sonstiges-Schlüssel (Sonstiges/Abgabe) und V2H (ohne Kanal, Tageszeile).
-    komp_je_tag = await komponenten_der_tage(db, anlage_id, von, bis, gruppen=(GRUPPE_BILANZ, GRUPPE_SONSTIGES))
+    komp_je_tag = {} if _nur_entladung else await komponenten_der_tage(db, anlage_id, von, bis,
+                                                                       gruppen=(GRUPPE_BILANZ, GRUPPE_SONSTIGES))
 
     alle_tage = sorted(set(tep_pro_tag) | set(tz_pro_tag) | set(kanal_je_tag))
+    if _nur_bilanzen or _nur_entladung:
+        from types import SimpleNamespace
+
+        kb = SimpleNamespace(kanal_stunden_je_tag=kanal_stunden_je_tag, komp_je_tag=komp_je_tag, kanal_je_tag=kanal_je_tag)
+        return [(t, _tagesbilanz(kb, t, tep_pro_tag.get(t, []), tz_pro_tag.get(t))[0]) for t in alle_tage]
     tarif_cache: dict[date, dict] = {}
 
     # ── Tageskosten aus Slot-Preisen (SOLL Flex-Tarife P-2/A-3, 17.09.2026) ──
@@ -358,6 +384,9 @@ async def baue_tage_werte(
         wp_cent_netzanteil=netzanteil.wp_cent,
     )
 
+    # Teil 2u: Netzstrom über den Speicher — die Kette des Bestands samt Vortagen (nur mit Netzlade-Zähler).
+    kx.netzkette = await _netzstrom_kette(db, anlage, speicher_invs, von, bis)
+
     zeilen: list[TagWerteResponse] = []
 
     for tag in alle_tage:
@@ -401,6 +430,8 @@ async def _tageszeile(kx: _TageKontext, anlage: Anlage, tag: date) -> TagWerteRe
     stunden_rows = kx.tep_pro_tag.get(tag, [])
     tz = kx.tz_pro_tag.get(tag)
     bilanz, komp_tag, verworfen_tag, kanal_tag, v2h_tag = _tagesbilanz(kx, tag, stunden_rows, tz)
+    if kx.netzkette is not None:
+        bilanz = kx.netzkette.anwenden(tag, bilanz)
 
     # Grundlast dieser Nacht (ADR-001: Sourcing hier, Formel im Layer).
     # Der Filter ist WOERTLICH der der Monats-/Jahres-Kachel
@@ -580,7 +611,18 @@ def _abgabe_und_quoten(bilanz, sonstiges):
     evq_tag = bilanz.ev_quote_prozent
     if abgabe_tag > 0 and ev_tag is not None:
         if bilanz.netzbezug_erfasst:
-            autarkie_tag = autarkie_prozent(ev_tag, ev_tag + bilanz.netzbezug_kwh)
+            # Teil 2u: mit Netzstrom aus dem Speicher ist der Nenner der Gesamtverbrauch ohne die Abgabe (Regel 2:
+            # Eigenverbrauch ÷ Gesamtverbrauch) — ohne ihn die Formel bis dahin, bitgleich. Nachtrag N3 (R1): wo die
+            # Kappung greift (Netzladung ohne Zähler), dieselbe Regel wie der Layer — (Gesamt − Abgabe − Netzbezug) ÷
+            # (Gesamt − Abgabe), nicht unter 0 (`verbrauch.autarkie_zaehler_kwh`).
+            gesamt_ohne = bilanz.gesamtverbrauch_kwh - abgabe_tag
+            if bilanz.netzstrom_ueber_speicher_kwh and gesamt_ohne > 0:
+                autarkie_tag = autarkie_der_summen(ev_tag, gesamt_ohne)
+            elif gesamt_ohne > 0 and _kappung_des_tages(bilanz):
+                autarkie_tag = autarkie_der_summen(
+                    autarkie_zaehler_kwh(ev_tag, gesamt_ohne, bilanz.netzbezug_kwh), gesamt_ohne)
+            else:
+                autarkie_tag = autarkie_prozent(ev_tag, ev_tag + bilanz.netzbezug_kwh)
         if bilanz.pv_erfasst:
             evq_tag = eigenverbrauchsquote_prozent(ev_tag, bilanz.erzeugung_kwh)
     return abgabe_tag, ev_tag, autarkie_tag, evq_tag
@@ -617,6 +659,11 @@ async def _geld_spalten(kx: _TageKontext, tag: date, bilanz, abgabe_tag, neg_pre
         speicher_ladung_kwh=bilanz.speicher_ladung_kwh,
         speicher_entladung_kwh=bilanz.speicher_entladung_kwh,
         v2h_entladung_kwh=bilanz.v2h_entladung_kwh,
+        # Teil 2u (Regel 5): die Ersparnis auf demselben Eigenverbrauch — ohne Netzstrom aus dem Speicher.
+        speicher_netzladung_kwh=bilanz.speicher_netzladung_kwh,
+        speicher_wirkungsgrad_prozent=bilanz.speicher_wirkungsgrad_prozent,
+        netz_im_speicher_kwh=bilanz.netz_im_speicher_vortag_kwh,
+        speicher_teile=bilanz.speicher_teile,
         monatsdaten=kx.md_pro_monat.get((tag.year, tag.month)),
         # A-2: Die Ersparnis bewertet VERMIEDENEN Bezug — sie wird deshalb
         # mit dem Preis der Slots gewichtet, in denen er vermieden wurde,
@@ -760,6 +807,15 @@ def _energie_spalten(
         speicher_entladung=_nz(bilanz.speicher_entladung_kwh),
         # #110: `None` ohne V2H-Schlüssel im Rollup; nur mit Regelmarke in der Bilanz (Altbestand: keiner).
         v2h_entladung=(_r(v2h_tag, 3) if bilanz.regelmarke else None),
+        # Teil 2u: nur mit Netzlade-Zähler; der Netz-Anteil nur, wo der Tag einen Eigenverbrauch trägt.
+        speicher_netzladung=_r(bilanz.speicher_netzladung_kwh, 3),
+        netzstrom_ueber_speicher=(
+            _r(bilanz.netzstrom_ueber_speicher_kwh, 3) if bilanz.eigenverbrauch_kwh is not None else None),
+        netzbezug_direkt=(
+            round(bilanz.netzbezug_kwh - bilanz.speicher_netzladung_kwh, 3)
+            if bilanz.speicher_netzladung_kwh is not None and bilanz.netzbezug_erfasst else None),
+        # Teil 2u, Regel 4: hat die Kappung bei 0 gegriffen? Der Rechenweg der Kacheln nennt sie (nicht mehr still).
+        bilanz_gekappt=(_kappung_des_tages(bilanz) if ev_tag is not None else None),
         speicher_effizienz=_r(eta.prozent, 1),
         speicher_effizienz_quelle=eta.quelle,
         speicher_vollzyklen=_r(berechne_vollzyklen(
@@ -829,6 +885,19 @@ def _tagnative_spalten(*, tag, tz, bilanz, grundlast_kw, neg_preis_kwh, erzeuger
     )
 
 
+def _kappung_des_tages(bilanz) -> bool:
+    """Teil 2u: ob die Kappung bei 0 an diesem Tag greift (Direktverbrauch oder Eigenverbrauch unter 0) — aus dem Layer
+    mit denselben Summen wie Eigenverbrauch und Netzladung des Tages."""
+    return berechne_verbrauchs_kennzahlen(
+        pv_erzeugung_kwh=bilanz.erzeugung_kwh, einspeisung_kwh=bilanz.einspeisung_kwh,
+        netzbezug_kwh=bilanz.netzbezug_kwh, speicher_ladung_kwh=bilanz.speicher_ladung_kwh,
+        speicher_entladung_kwh=bilanz.speicher_entladung_kwh, v2h_entladung_kwh=bilanz.v2h_entladung_kwh,
+        speicher_netzladung_kwh=bilanz.speicher_netzladung_kwh,
+        speicher_wirkungsgrad_prozent=bilanz.speicher_wirkungsgrad_prozent,
+        netz_im_speicher_kwh=bilanz.netz_im_speicher_vortag_kwh, speicher_teile=bilanz.speicher_teile or None,
+    ).gekappt
+
+
 def _r(v: float | None, dec: int) -> float | None:
     return round(v, dec) if v is not None else None
 
@@ -836,3 +905,11 @@ def _r(v: float | None, dec: int) -> float | None:
 def _nz(v: float) -> float | None:
     """0-Σ → None (keine aktive Komponente an dem Tag)."""
     return round(v, 3) if abs(v) > 1e-9 else None
+
+
+async def _netzstrom_kette(db, anlage, speicher_invs, von: date, bis: date):
+    """Teil 2u: die Netzstrom-Kette für ``[von, bis]`` samt Rückblick (Nachtrag N3, R3: bis der Speicher seine Kapazität
+    entladen hat, `netzstrom_im_speicher.lade_netzstrom_kette`); ``None`` ohne Speicher mit Netzlade-Zähler."""
+    from backend.services.energie_profil.netzstrom_im_speicher import lade_netzstrom_kette
+
+    return await lade_netzstrom_kette(db, anlage, speicher_invs, von, bis)

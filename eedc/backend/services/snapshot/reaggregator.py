@@ -99,13 +99,18 @@ async def get_reaggregate_preview(
           ],
         }
     """
-    sensor_mapping = anlage.sensor_mapping or {}
+    from backend.services.snapshot.feld_bis_grenze import mapping_des_tags
+    from backend.services.snapshot.keys import quellen_aus_mapping
+
+    # K1 «Keine» (2h/2i): die Zuordnung des Tags; N10 (Entscheid Master H-N10-4): mit der Menge des Tagesweges, den der Lauf
+    # liest — die Vorschau sagt nicht weniger als der Lauf tut.
+    sensor_mapping = await mapping_des_tags(db, anlage, datum, tagesweg=True)
 
     # C2b-Read-Through (HA-only-Pfad): die „neu"-Spalte (HA-Stats-Projektion des
     # Reloads) liest die zugeordnete Entity; MQTT-/keine-zugeordnete Felder haben
     # keine HA-„neu"-Projektion (entity → None). Die „alt"-Spalte (DB-Lookup per
     # sensor_key) bleibt quellen-agnostisch unverändert.
-    quellen_energy = extract_quellen_energy(anlage)
+    quellen_energy = quellen_aus_mapping(sensor_mapping)
 
     # MQTT-Keys vorab (identisch zum Snapshot-Aggregator).
     # ⛔ Bis #406 stand hier zusätzlich die Alles-oder-nichts-Regel für
@@ -387,7 +392,7 @@ async def _stunden_alt_neu(
     if ha_verfuegbar:
         tabelle_neu = await _lts_aggregator.lts_tagestabelle(  # B-0 und Quelle je Feld (F): wie `aggregate_day`
             anlage, investitionen_by_id, datum, **await _lts_aggregator.wechsel_kwargs(db, anlage.id),
-            **await _lts_aggregator.mischform_kwargs(db, anlage.id))
+            **await _lts_aggregator.tag_kwargs(db, anlage.id, datum))
     if tabelle_neu is None:
         tabelle_neu = await _snapshot_aggregator.snapshot_tagestabelle(
             db, anlage, investitionen_by_id, datum,

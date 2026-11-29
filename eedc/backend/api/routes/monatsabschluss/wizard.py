@@ -26,6 +26,7 @@ from backend.models.anlage import Anlage
 from backend.models.investition import InvestitionMonatsdaten
 from backend.models.monatsdaten import Monatsdaten
 from backend.services.activity_service import log_activity
+from backend.services.emob_netz_rest import ziehe_wallbox_netz_nach
 from backend.utils.sonstige_positionen import ist_gueltige_position
 from backend.services.ha_mqtt_sync import get_ha_mqtt_sync_service
 from backend.services.provenance import (
@@ -389,6 +390,10 @@ async def save_monatsabschluss(
                         ),
                     },
                 ))
+        # N8: die Wallbox hat kein Netz-Feld — eine gespeicherte Netz-Ladung folgt Ladung − PV.
+        await ziehe_wallbox_netz_nach(
+            db, imd, [f.feld for f in inv_werte.felder], source="manual:form", writer=_WIZARD_WRITER,
+        )
 
         # Sonstige Positionen (Erträge & Ausgaben) — landen als ein Sub-Key
         # mit Listen-Wert, ebenfalls über den Resolver.

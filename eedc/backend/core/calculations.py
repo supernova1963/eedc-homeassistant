@@ -10,9 +10,8 @@ from typing import Optional, Sequence
 from backend.core.berechnungen import (
     eigenverbrauch_ohne_verluste_kwh,
     alter_wirkungsgrad,
-    autarkie_prozent,
     berechne_netzbezug_kosten,
-    eigenverbrauchsquote_prozent,
+    berechne_verbrauchs_kennzahlen,
     einspeise_erloes_euro,
     ersetzt_keine_heizung,
     gas_kosten_altanlage,
@@ -143,6 +142,12 @@ def berechne_monatskennzahlen(
     netzbezug_anteile: Sequence[tuple[float, float]] = (),
     wp_pv_kwh: Optional[float] = None,
     wp_tarif_cent: Optional[float] = None,
+    # Teil 2u: Netzladung des Speichers und Wirkungsgrad (Monats-Fakten) — Netzstrom aus dem Speicher ist kein
+    # Eigenverbrauch. ``None`` ⇒ bitgleich.
+    speicher_netzladung_kwh: Optional[float] = None,
+    speicher_wirkungsgrad_prozent: float = 95.0,
+    # Nachtrag N2: bei mehreren Speichern die Teile je Speicher (Monats-Fakten ``SpeicherFakten.teile``).
+    speicher_teile: Optional[Sequence] = None,
 ) -> MonatsKennzahlen:
     """
     Berechnet alle Kennzahlen für einen Monat.
@@ -173,16 +178,19 @@ def berechne_monatskennzahlen(
     Returns:
         MonatsKennzahlen: Alle berechneten Werte
     """
-    # Energie-Berechnungen
-    direktverbrauch = pv_erzeugung_kwh - einspeisung_kwh - batterie_ladung_kwh
-    direktverbrauch = max(0, direktverbrauch)  # Kann nicht negativ sein
-
-    eigenverbrauch = direktverbrauch + batterie_entladung_kwh + v2h_entladung_kwh
-    gesamtverbrauch = eigenverbrauch + netzbezug_kwh
-
-    # Quoten berechnen (SoT-Primitive, ADR-001)
-    ev_quote = eigenverbrauchsquote_prozent(eigenverbrauch, pv_erzeugung_kwh)
-    autarkie = autarkie_prozent(eigenverbrauch, gesamtverbrauch)
+    # Energie-Berechnungen über den Layer (Teil 2u: bis dahin stand hier eine zweite Kopie der Formel — ohne Netzladung
+    # und mit Gesamtverbrauch = Eigenverbrauch + Netzbezug auch dort, wo die Kappung greift).
+    _kz = berechne_verbrauchs_kennzahlen(
+        pv_erzeugung_kwh=pv_erzeugung_kwh, einspeisung_kwh=einspeisung_kwh, netzbezug_kwh=netzbezug_kwh,
+        speicher_ladung_kwh=batterie_ladung_kwh, speicher_entladung_kwh=batterie_entladung_kwh,
+        v2h_entladung_kwh=v2h_entladung_kwh, speicher_netzladung_kwh=speicher_netzladung_kwh,
+        speicher_wirkungsgrad_prozent=speicher_wirkungsgrad_prozent, speicher_teile=speicher_teile or None,
+    )
+    direktverbrauch = _kz.direktverbrauch_kwh
+    eigenverbrauch = _kz.eigenverbrauch_kwh
+    gesamtverbrauch = _kz.gesamtverbrauch_kwh
+    ev_quote = _kz.eigenverbrauchsquote_prozent
+    autarkie = _kz.autarkie_prozent
 
     # Spezifischer Ertrag (kWh pro kWp)
     spez_ertrag = spezifischer_ertrag_kwh_kwp(pv_erzeugung_kwh, leistung_kwp)

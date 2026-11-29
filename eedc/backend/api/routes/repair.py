@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.deps import get_db
 from backend.services import repair_orchestrator as orch
+from backend.services.repair_bereich import HTTP_TAG_NICHT_GEBILDET, TagNichtGebildet
 from backend.services.repair_orchestrator import (
     RepairOperationRequest,
     RepairPlan,
@@ -94,6 +95,7 @@ async def execute_plan(
       409 — Plan «nichts zu tun» (E5): kein Lauf, keine Protokollzeile
       400 — Operation rejected ValueError
       501 — Operation noch nicht implementiert (z. B. SOLCAST_REWRITE)
+      422 — «Tag neu aggregieren»: der Tag kann nicht gebildet werden, Satz mit Grund (``repair_bereich.TagNichtGebildet``)
       500 — sonstige Operations-Fehler
     """
     from backend.services.repair_protokoll import NichtsZuTun
@@ -110,6 +112,8 @@ async def execute_plan(
         raise HTTPException(status_code=400, detail=str(e))
     except NotImplementedError as e:
         raise HTTPException(status_code=501, detail=str(e))
+    except TagNichtGebildet as e:       # 2m (Punkt 6): Absage mit Grund, kein HTTP 500
+        raise HTTPException(status_code=HTTP_TAG_NICHT_GEBILDET, detail=str(e))
     except RuntimeError as e:
         msg = str(e)
         status = 503 if "ha" in msg.lower() and "unavailable" in msg.lower() else 500

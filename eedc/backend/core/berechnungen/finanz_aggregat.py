@@ -78,6 +78,13 @@ class FinanzMonatsZeile:
     abgabe_dritte_kwh: float = 0.0
     bkw_eigenverbrauch_kwh: float = 0.0
     netzbezug_preis_cent: float = 0.0
+    #: Teil 2u (Regel 5): Netzladung, Wirkungsgrad und Netzstrom vom Vortag — die Ersparnis bewertet denselben
+    #: Eigenverbrauch wie die Energie-Seite (``berechne_verbrauchs_kennzahlen``). ``None`` ⇒ bitgleich.
+    speicher_netzladung_kwh: Optional[float] = None
+    speicher_wirkungsgrad_prozent: float = 95.0
+    netz_im_speicher_kwh: float = 0.0
+    #: Nachtrag N2: die Teilung je Speicher (``SpeicherTeil``), bei mehreren Speichern.
+    speicher_teile: tuple = ()
     #: Der Preis, mit dem die **Eigenverbrauchs-Ersparnis** bewertet wird —
     #: ``None`` ⇒ es gilt ``netzbezug_preis_cent`` (das bisherige Verhalten).
     #:
@@ -220,6 +227,10 @@ def berechne_finanz_aggregat(
             speicher_entladung_kwh=z.speicher_entladung_kwh,
             v2h_entladung_kwh=z.v2h_entladung_kwh,
             abgabe_dritte_kwh=z.abgabe_dritte_kwh,
+            speicher_netzladung_kwh=z.speicher_netzladung_kwh,
+            speicher_wirkungsgrad_prozent=z.speicher_wirkungsgrad_prozent,
+            netz_im_speicher_kwh=z.netz_im_speicher_kwh,
+            speicher_teile=z.speicher_teile or None,
         )
         ev_kwh += kz.eigenverbrauch_kwh
         # N-588 (P15): bewertet wird der Eigenverbrauch ohne die Wandlungsverluste,

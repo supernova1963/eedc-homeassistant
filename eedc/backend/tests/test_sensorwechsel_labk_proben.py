@@ -3,14 +3,17 @@ Lab-Durchläufe 1 und 2a). Proben mit Sprengsatz — je Probe die Variante ``geb
 Reparatur (``monkeypatch`` im Prozess), die rot sein muss; dazu der Mutanten-Lauf der Ablage.
 
 * **F1** das Ansetzen füllt bis zur Stunde, bis zu der seine Lage liest (``kanal/korrektur.fuell_ende`` = letzte volle Stunde
-  vor jetzt): im Stundenlauf um :05 steht die Tausch-Stunde sofort, im Dialog zwischen H:05 und H:10 löscht es die schon
-  geschriebene Zeile nicht; die abhängigen abgeleiteten Kanäle schreibt es bis jetzt fort (auch ohne verworfene Zeile).
+  vor jetzt): im Stundenlauf um :05 steht die Tausch-Stunde sofort; die abhängigen abgeleiteten Kanäle schreibt es bis jetzt
+  fort (auch ohne verworfene Zeile). Seit «Ein Sensor je Feld» (Abschnitt 1) nur noch für den **Altbestand 4.3.2** (offene Zeile
+  von Hand, ``_offen_von_hand``); «bleiben» im Dialog zwischen H:05 und H:10 legt den **Einzug** an, der ebenso bis
+  ``fuell_ende`` liest (L1/L2).
 * **W9/W5** (Verwerfen-Vorschau) und die Probe der Korrektur zu F1: entfernt mit der Korrektur (Weg B, Sitzung B3a).
 * **F2** Überführung des Altbestands: entfernt mit der Überführung (Weg B, Sitzung B2).
 * **F4** HA-Tag mit B-0: die frühere Entität eines Zählers, die heute ein anderer Zähler trägt, liest HAs eigene Reihe
   (``lts_aggregator._plan_anwenden(orig=…)``).
-* **F5** «Der neue Sensor zählt ab» nicht vor dem vorigen Wechsel des Felds (``ansatz._vorige_grenze``).
-* **W1/W3/W4/W6/W2** Wortlaute der Prüf-Antwort; **H1** Bezeichnungen von Home Assistant 2026.11 in Texten und Lösungswegen.
+* **F5** «Der neue Sensor zählt ab» und **W1/W3/W4** (Sätze der Prüf-Antwort aus dem Ansetzen): entfallen mit dem Feld und dem
+  Ansetzen («Ein Sensor je Feld», Abschnitt 3).
+* **W6/W2** Wortlaute der Prüf-Antwort; **H1** Bezeichnungen von Home Assistant 2026.11 in Texten und Lösungswegen.
 
 Schwesterdateien: test_sensorwechsel_u2a2_proben.py (Ansetzen), test_sensorwechsel_u2b_proben.py (Fragen, «zählt ab»),
 test_sensorwechsel_s1_verzeichnen.py, test_sensorwechsel_u3b_proben.py.
@@ -22,7 +25,6 @@ import time
 from datetime import date, datetime, timedelta
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select, text
@@ -146,10 +148,11 @@ async def _anlage(w: Welt) -> Anlage:
 
 
 async def _lauf(w: Welt, h: datetime) -> list:
-    """Der Stundenlauf um ``h``:05 (Reihe, Kanal-Spiegel, offene Wechsel ansetzen)."""
+    """Der Stundenlauf um ``h``:05 wie ``scheduler.sensor_snapshot_job`` (Reihe, Kanal-Spiegel, offene Läufe — auch der Einzug —,
+    nacheinander: die In-Memory-Datenbank hat eine Verbindung). Returns die Zustände der angestoßenen Läufe."""
     from backend.services.kanal.schreiber import schreibe_kanaele_im_stundenlauf
     from backend.services.sensor_snapshot_service import snapshot_anlage
-    from backend.services.zuordnung_wechsel.ansatz import offene_ansetzen
+    from backend.services.zuordnung_wechsel import korrektur_lauf
 
     w.ha_bis(_ep(h) - STUNDE)
     a = await _anlage(w)
@@ -157,8 +160,26 @@ async def _lauf(w: Welt, h: datetime) -> list:
     await w.db.commit()
     await schreibe_kanaele_im_stundenlauf(w.db, a, h)
     await w.db.commit()
-    erg = await offene_ansetzen(w.sitzungen, jetzt=h + timedelta(minutes=5))
-    await _laeufe()
+    async with w.sitzungen() as s_:
+        offen = await korrektur_lauf.offene_laeufe(s_)
+    erg = []
+    for lauf in offen:
+        aufgabe = korrektur_lauf.starten(lauf, sitzungen=w.sitzungen)
+        if aufgabe is not None:
+            await aufgabe
+        async with w.sitzungen() as s_:
+            erg.append(await korrektur_lauf.stand(s_, lauf))
+    _frisch(w)
+    return erg
+
+
+async def _update(w: Welt) -> dict:
+    """Das Update auf 4.3.3: die Start-Migration (``einzug_update.migriere``, ohne Home Assistant; legt die Läufe an)."""
+    from backend.services.zuordnung_wechsel.einzug_update import migriere
+
+    async with w.sitzungen() as s_:
+        erg = await migriere(s_)
+        await s_.commit()
     _frisch(w)
     return erg
 
@@ -204,6 +225,34 @@ async def _umstellen(w: Welt, monkeypatch, U: datetime, feld: str, neu: str, **k
     await _laeufe()
     _frisch(w)
     return out
+
+
+async def _offen_von_hand(w: Welt, U: datetime, feld: str, neu: str) -> ZuordnungWechsel:
+    """**Altbestand 4.3.2** — eine offene Zeile «bleiben» von Hand, wie ``verzeichne`` sie anlegte (``ansatz = offen``, ``ab_ts``
+    = erste volle Stunde ab ``U``), die Zuordnung von Hand auf ``neu``. Seit «Ein Sensor je Feld» (L1) legt die Feld-Route den
+    Einzug an und keine offene Zeile mehr; solche Zeilen aus 4.3.2 führt das Update über den Einzug (``einzug_update``, H5)."""
+    import copy
+
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.models.zuordnung_wechsel import ANSATZ_OFFEN, GRUND_FORTSETZUNG, HERKUNFT_WECHSEL
+    from backend.services.zuordnung_wechsel.zeitpunkt import ab_ts_aus
+
+    w.ha_bis(_ep(U.replace(minute=0, second=0)) - STUNDE)
+    inv, f, key = FELDER[feld]
+    a = await _anlage(w)
+    m = copy.deepcopy(a.sensor_mapping)
+    alt = m["investitionen"][inv]["felder"][f]["sensor_id"]
+    m["investitionen"][inv]["felder"][f]["sensor_id"] = neu
+    a.sensor_mapping = m
+    flag_modified(a, "sensor_mapping")
+    row = ZuordnungWechsel(anlage_id=a.id, sensor_key=key, erklaert_ts=U, ab_ts=ab_ts_aus(U), vorher={"art": "ha", "entity_id": alt},
+                           nachher={"art": "ha", "entity_id": neu}, grund=GRUND_FORTSETZUNG, herkunft=HERKUNFT_WECHSEL,
+                           ansatz=ANSATZ_OFFEN)
+    w.db.add(row)
+    await w.db.commit()
+    _frisch(w)
+    return row
 
 
 async def _pruefen(w: Welt, monkeypatch, U: datetime, feld: str, neu: str, **k) -> dict:
@@ -265,64 +314,104 @@ _TAUSCH = {ALT: (_ep(START) - 5 * STUNDE, lambda e: 0.6 if e < E1 else (0.2 if e
 # ── F1 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("variante", ["gebaut", "soll_ende"])
-async def test_f1_ansetzen_im_stundenlauf_fuellt_die_tauschstunde(db, monkeypatch, variante):
-    """Tausch-Stunde 23:00 (alt +0,2, neu +0,7), Umstellung 23:24, Ansetzen im Stundenlauf 00:05: die Kanalzeile 23:00 steht
-    sofort mit 0,9 (wie HA), ``fuellen.bis_ts`` = 23:00. Sprengsatz «soll_ende» ⇒ keine Zeile 23:00."""
+async def test_f1_update_einzug_im_stundenlauf_fuellt_die_tauschstunde(db, monkeypatch, tmp_path, variante):
+    """Altbestand 4.3.2 (offene Zeile von Hand, Wechsel 23:24), dann das Update (Start-Migration legt den Einzug an, H5 (b)):
+    Tausch-Stunde 23:00 (alt +0,2, neu +0,7). Der Stundenlauf 00:05 führt den Einzug aus: T1 = 23:00, die Kanalzeile 23:00 steht
+    sofort und zählt nur den neuen ab 0 (L2: 0,7), die offene Zeile ist aufgehoben, gültig nur die Zeile «eingefroren» ab
+    T1 + 1 h. Sprengsatz «soll_ende» (70 Minuten Verzug ⇒ liest bis 22:00) ⇒ der Einzug findet keine Zeile des neuen, keine
+    Zeile 23:00."""
     if variante == "soll_ende":
         _soll_ende(monkeypatch)
+    _einzug_uhr(monkeypatch, T1 + timedelta(hours=1, minutes=5), tmp_path)
     w = await _welt(db, monkeypatch, _TAUSCH, {"pv": ALT, "pvk": PVC})
     await _betrieb(w, START, T1)
-    await _umstellen(w, monkeypatch, T1 + timedelta(minutes=24), "pv", NEU, grund="fortsetzung")
+    await _offen_von_hand(w, T1 + timedelta(minutes=24), "pv", NEU)
+    assert (await _update(w))["laeufe"] == 1
     w.ha_bis(E1)
     erg = await _lauf(w, T1 + timedelta(hours=1))
     stunde = _stunde(await _kanal(w, FELDER["pv"][2]), E1)
-    zustand = [z for k, z in (await w.db.execute(text("SELECT key, value FROM settings WHERE key LIKE 'korrektur_lauf:%'"))).all()]
     if variante == "soll_ende":
         assert stunde is None
         return
-    assert stunde == pytest.approx(0.9)
-    assert [e["kanal_neu_gespiegelt"] for e in erg if e.get("angesetzt")] == [1]
-    assert any(f'"bis_ts": {E1}' in (z if isinstance(z, str) else str(z)) for z in zustand)
+    assert [(z["status"], z["fuellen"]["anlass"], z["fuellen"]["t1"]) for z in erg] == [("fertig", "update", E1)]
+    zeilen = [(z.ab_ts, (z.vorher or {}).get("art")) for z in (await w.db.execute(
+        select(ZuordnungWechsel).where(ZuordnungWechsel.aufgehoben_durch.is_(None)))).scalars()]
+    assert zeilen == [(T1 + timedelta(hours=1), "eingefroren")]
+    assert stunde == pytest.approx(0.7)                                    # L2: nur der neue, ab 0
+
+
+def _einzug_uhr(monkeypatch, U: datetime, ordner: Path) -> None:
+    """Die Uhr des Einzugs (``einzug.datetime``; der Lauf startet nach dem Commit der Route) auf ``U``, Sicherung nach
+    ``ordner``."""
+    from backend.services.zuordnung_wechsel import einzug
+
+    class Uhr(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return U
+    monkeypatch.setattr(einzug, "datetime", Uhr)
+    monkeypatch.setattr(einzug, "sicherungs_ordner", lambda: ordner)
 
 
 @pytest.mark.parametrize("variante", ["gebaut", "soll_ende"])
-async def test_f1_dialog_zwischen_h05_und_h10_loescht_keine_zeile(db, monkeypatch, variante):
-    """Der Stundenlauf 00:05 hat die Zeile 23:00 des alten geschrieben; Umstellung um 00:07 setzt sofort an: die Zeile 23:00
-    steht danach mit beiden Sensoren (0,9). Sprengsatz «soll_ende» ⇒ das Ansetzen löscht sie und füllt nur bis 22:00."""
+async def test_f1_dialog_zwischen_h05_und_h10_loescht_keine_zeile(db, monkeypatch, tmp_path, variante):
+    """Der Stundenlauf 00:05 hat die Zeile 23:00 des alten geschrieben (0,2); «bleiben» um 00:07 legt den Einzug an («Ein Sensor
+    je Feld», L1), der sofort läuft und bis zur letzten vollen Stunde liest (``fuell_ende`` = 23:00): T1 = 23:00 (erste Zeile
+    des neuen), die Zeile 23:00 zählt nur den neuen ab 0 (L2: 0,7), die Zeile «Quelle gewechselt» steht an T1 + 1 h. Sprengsatz
+    «soll_ende» (70 Minuten Verzug ⇒ bis 22:00) ⇒ keine Zeile des neuen bis dahin, nichts ersetzt (0,2) — seit Abschnitt 3
+    (Entscheid H3) lehnt schon die Route «bleiben» ab (422), sie liest bis zur selben Stunde wie der Einzug; vorher wartete der
+    Einzug."""
     if variante == "soll_ende":
         _soll_ende(monkeypatch)
+    U = T1 + timedelta(hours=1, minutes=7)
+    _einzug_uhr(monkeypatch, U, tmp_path)
     w = await _welt(db, monkeypatch, _TAUSCH, {"pv": ALT, "pvk": PVC})
     await _betrieb(w, START, T1 + timedelta(hours=1))
-    assert _stunde(await _kanal(w, FELDER["pv"][2]), E1) == pytest.approx(0.2)        # der alte allein, vor dem Ansetzen
-    await _umstellen(w, monkeypatch, T1 + timedelta(hours=1, minutes=7), "pv", NEU, grund="fortsetzung")
+    assert _stunde(await _kanal(w, FELDER["pv"][2]), E1) == pytest.approx(0.2)        # der alte allein, vor dem Einzug
+    if variante == "soll_ende":
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as e:
+            await _umstellen(w, monkeypatch, U, "pv", NEU, grund="fortsetzung")
+        assert e.value.status_code == 422
+        await w.db.rollback()
+    else:
+        await _umstellen(w, monkeypatch, U, "pv", NEU, grund="fortsetzung")
     stunde = _stunde(await _kanal(w, FELDER["pv"][2]), E1)
-    assert stunde is None if variante == "soll_ende" else stunde == pytest.approx(0.9)
+    zeilen = [(z.ab_ts, (z.vorher or {}).get("art")) for z in (await w.db.execute(
+        select(ZuordnungWechsel).where(ZuordnungWechsel.aufgehoben_durch.is_(None)))).scalars()]
+    if variante == "soll_ende":
+        assert stunde == pytest.approx(0.2) and ("eingefroren" not in [a for _t, a in zeilen])
+        return
+    assert stunde == pytest.approx(0.7)
+    assert zeilen == [(T1 + timedelta(hours=1), "eingefroren")]
 
 
 @pytest.mark.parametrize("variante", ["gebaut", "ohne_fortschreiben"])
-async def test_f1_abgeleiteter_kanal_der_tauschstunde(db, monkeypatch, variante):
-    """Ladezähler der Wallbox in der Tausch-Stunde getauscht (Umstellung 23:24): der PV-Anteil der Heimladung
-    (``abgeleitet:inv:2:ladung_pv_kwh``) trägt die Zeile 23:00 direkt nach dem Ansetzen um 00:05. Sprengsatz
-    «ohne_fortschreiben» (``schreibe_abgeleitete_nach`` nur nach verworfenen Zeilen, wie bisher) ⇒ die Zeile fehlt."""
-    import backend.services.kanal.korrektur as kk
-
+async def test_f1_abgeleiteter_kanal_der_tauschstunde(db, monkeypatch, tmp_path, variante):
+    """Altbestand 4.3.2 (offene Zeile von Hand): Ladezähler der Wallbox in der Tausch-Stunde getauscht (Wechsel 23:24), dann das
+    Update (H5 (b)): der PV-Anteil der Heimladung (``abgeleitet:inv:2:ladung_pv_kwh``) trägt die Zeile 23:00 direkt nach dem
+    Einzug um 00:05; die Wallbox zählt in der Stunde T1 nur den neuen (L2: 0,8). Sprengsatz «ohne_fortschreiben» (der Einzug zieht
+    die abgeleiteten Kanäle nicht nach, ``konsistenz.abgeleitete_nachziehen`` ohne Wirkung) ⇒ die Zeile fehlt."""
     if variante == "ohne_fortschreiben":
-        original = kk.schreibe_abgeleitete_nach
+        import backend.services.kanal.konsistenz as ko
 
-        async def wie_bisher(sitzungen, anlage_id, erg, zeitpunkt, *, immer=False):
-            return await original(sitzungen, anlage_id, erg, zeitpunkt)
-        monkeypatch.setattr(kk, "schreibe_abgeleitete_nach", wie_bisher)
+        async def nichts(*_a, **_k):
+            return 0
+        monkeypatch.setattr(ko, "abgeleitete_nachziehen", nichts)
+    _einzug_uhr(monkeypatch, T1 + timedelta(hours=1, minutes=5), tmp_path)
     ab0 = _ep(START) - 5 * STUNDE
     serien = {ALT: (ab0, lambda e: 1.2 if e < E1 else (0.4 if e == E1 else None)), NEU: (E1, lambda e: 0.8 if e == E1 else 1.2),
               PVC: (ab0, lambda e: 2.0), "sensor.einsp": (ab0, lambda e: 0.5), "sensor.netz": (ab0, lambda e: 0.3)}
     w = await _welt(db, monkeypatch, serien, {"wb": ALT, "pvk": PVC, "einspeisung": "sensor.einsp", "netzbezug": "sensor.netz"})
     await _betrieb(w, START, T1)
-    await _umstellen(w, monkeypatch, T1 + timedelta(minutes=24), "wb", NEU, grund="fortsetzung")
+    await _offen_von_hand(w, T1 + timedelta(minutes=24), "wb", NEU)
+    assert (await _update(w))["laeufe"] == 1
     w.ha_bis(E1)
     await _lauf(w, T1 + timedelta(hours=1))
     abgeleitet = await _kanal(w, "abgeleitet:inv:2:ladung_pv_kwh")
-    assert _stunde(await _kanal(w, FELDER["wb"][2]), E1) == pytest.approx(1.2)
     assert (E1 in abgeleitet) is (variante == "gebaut")
+    assert _stunde(await _kanal(w, FELDER["wb"][2]), E1) == pytest.approx(0.8)      # L2: nur der neue, ab 0
 
 
 # ── W9 / W5: Verwerfen-Vorschau ────────────────────────────────────────────────────────────────────────────────────
@@ -396,117 +485,8 @@ async def test_f4_zwei_zaehler_derselben_entitaet_mit_verschiedener_geschichte_l
     assert await get_komponenten_tageskwh_lts(a, invs, date(2026, 10, 24), **await wechsel_kwargs(db, a.id)) == {}
 
 
-# ── F5, W1, W3, W4: «bleiben» zwischen zwei HA-Sensoren ────────────────────────────────────────────────────────────
-
-async def _bleiben_welt(db, monkeypatch, wechsel_vorher: bool, *, alt_endet: datetime | None = None):
-    """PV-Feld heute ``sensor.p1b_neu`` (vorher ``sensor.p1b_alt``, Wechsel 19.11. 23:00 «beide», wenn ``wechsel_vorher``);
-    ``sensor.fremd`` zählt seit 08.10. (Überlappung). HA bis 20.11. 01:00."""
-    import backend.services.ha_statistics_service as hss
-    import backend.services.zuordnung_wechsel.korrektur as kr
-    from backend.tests import ha_lts_helfer as H
-
-    svc = H.mach_service(thread_sicher=True)
-    monkeypatch.setattr(hss, "_ha_statistics_service", svc)
-    monkeypatch.setattr(kr, "ha_eingerichtet", lambda: True)
-    bis = _ep(datetime(2026, 11, 20, 1))
-    reihen = {"sensor.fremd": (_ep(datetime(2026, 10, 8)), 1.08), "sensor.p1b_neu": (_ep(datetime(2026, 11, 19, 23)), 0.36),
-              "sensor.p1b_alt": (_ep(datetime(2026, 10, 8)), 0.6)}
-    for eid, (ab, rate) in reihen.items():
-        mid = H.sensor(svc, eid, "kWh", has_sum=True)
-        ende = _ep(alt_endet) if (eid == "sensor.p1b_alt" and alt_endet) else bis
-        zeilen, s = [], 0.0
-        for e in range(ab, ende + 1, STUNDE):
-            s = round(s + rate, 6)
-            zeilen.append({"m": mid, "t": e, "s": s})
-        with svc._engine.begin() as c:
-            c.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s, :s)"), zeilen)
-    a = Anlage(anlagenname="F5", leistung_kwp=10.0, sensor_mapping={"basis": {}, "investitionen": {
-        "1": {"felder": {"pv_erzeugung_kwh": {"strategie": "sensor", "sensor_id": "sensor.p1b_neu"}}}}})
-    db.add(a)
-    await db.flush()
-    db.add(Investition(id=1, anlage_id=a.id, typ="pv-module", bezeichnung="PV", leistung_kwp=5.0, anschaffungsdatum=date(2024, 1, 1)))
-    if wechsel_vorher:
-        db.add(ZuordnungWechsel(anlage_id=a.id, sensor_key=FELDER["pv"][2], erklaert_ts=datetime(2026, 11, 19, 23, 24),
-                                ab_ts=datetime(2026, 11, 20, 0), vorher={"art": "ha", "entity_id": "sensor.p1b_alt"},
-                                nachher={"art": "ha", "entity_id": "sensor.p1b_neu"}, grund="fortsetzung", herkunft="wechsel",
-                                ansatz="beide", stand_alt_ende=1.0, stand_neu_null=0.0))
-    await db.commit()
-    return a, svc
-
-
-async def _angaben(db, a, svc, vorher: str, nachher: str, jetzt: datetime, zaehlt_ab=None):
-    from backend.services.zuordnung_wechsel import bleiben
-    from backend.services.zuordnung_wechsel.zeitpunkt import ab_ts_aus
-
-    zw.vergiss(db)
-    return await bleiben.angaben(db, a.id, FELDER["pv"][2], {"art": "ha", "entity_id": vorher}, {"art": "ha", "entity_id": nachher},
-                                 ab_ts=ab_ts_aus(jetzt), erklaert_ts=jetzt, jetzt=jetzt, zaehlt_ab=zaehlt_ab, ha_svc=svc)
-
-
-@pytest.mark.parametrize("variante", ["gebaut", "ohne_untergrenze"])
-async def test_f5_zaehlt_ab_nicht_vor_dem_vorigen_wechsel(db, monkeypatch, variante):
-    """Lab P1b → ``p3_alt`` (20.11. 01:27): der fremde Sensor zählt seit 08.10., das Feld führte bis 19.11. 23:00 ``p1b_alt``
-    und danach ``p1b_neu``. Frühestens zulässig ist 20.11. 00:00 (der vorige Wechsel, ``ab_ts``); eine Stunde davor lehnt
-    eedc mit dem Satz des Bereichs ab (422 an den Routen). Sprengsatz «ohne_untergrenze» ⇒ frühestens 08.10. 01:00."""
-    import backend.services.zuordnung_wechsel.ansatz as an
-    from backend.services.zuordnung_wechsel.bleiben import ZaehltAbAbgelehnt
-
-    if variante == "ohne_untergrenze":
-        monkeypatch.setattr(an, "_vorige_grenze", lambda *a: None)
-    a, svc = await _bleiben_welt(db, monkeypatch, wechsel_vorher=True)
-    jetzt = datetime(2026, 11, 20, 1, 27)
-    b = await _angaben(db, a, svc, "sensor.p1b_neu", "sensor.fremd", jetzt)
-    soll = "2026-11-20T00:00:00" if variante == "gebaut" else "2026-10-08T01:00:00"
-    assert (b["ueberlappung"], b["zaehlt_ab_frueheste"], b["zaehlt_ab_spaeteste"]) == (True, soll, "2026-11-20T01:00:00")
-    if variante == "gebaut":
-        with pytest.raises(ZaehltAbAbgelehnt) as e:
-            await _angaben(db, a, svc, "sensor.p1b_neu", "sensor.fremd", jetzt, zaehlt_ab=datetime(2026, 11, 19, 22))
-        assert "zwischen 20.11.2026 00:00 und 20.11.2026 01:00 Uhr" in str(e.value)
-
-
-async def test_w4_nach_der_wahl_steht_kein_hinweis_auf_das_feld(db, monkeypatch):
-    """W4: ohne Wahl nennt der Satz das Feld «Der neue Sensor zählt ab», nach der Wahl einer Stunde nicht mehr."""
-    from backend.services.zuordnung_wechsel import bleiben
-
-    a, svc = await _bleiben_welt(db, monkeypatch, wechsel_vorher=False)
-    jetzt = datetime(2026, 11, 20, 1, 27)
-    ohne = await _angaben(db, a, svc, "sensor.p1b_neu", "sensor.fremd", jetzt)
-    mit = await _angaben(db, a, svc, "sensor.p1b_neu", "sensor.fremd", jetzt, zaehlt_ab=datetime(2026, 11, 20, 0))
-    assert any("wählst du unter «Der neue Sensor zählt ab»" in s for s in ohne["saetze"])
-    assert not any("Der neue Sensor zählt ab" in s for s in mit["saetze"]), mit["saetze"]
-    assert bleiben.SATZ_SCHNITT_GEWAEHLT.format(alt="sensor.p1b_neu", neu="sensor.fremd", g="20.11.2026 00:00") in mit["saetze"]
-
-
-@pytest.mark.parametrize("alt_endet", [None, datetime(2026, 11, 19, 22)], ids=["alt_zaehlt_in_g", "alt_endet_vorher"])
-async def test_w3_zaehlt_beide_nur_wenn_ha_den_alten_in_der_stunde_fuehrt(db, monkeypatch, alt_endet):
-    """W3 (Lab P6: der alte endet 31.10. 23:51, die Stunde 00:00 zählt nur der neue): führt HA für den alten in der Stunde G
-    (19.11. 23:00) keine Zeile, sagt die Antwort «zählt nur …» statt «zählt beide». Gegenprobe: der alte zählt in G mit."""
-    from backend.services.zuordnung_wechsel import bleiben
-
-    a, svc = await _bleiben_welt(db, monkeypatch, wechsel_vorher=False, alt_endet=alt_endet)
-    b = await _angaben(db, a, svc, "sensor.p1b_alt", "sensor.p1b_neu", datetime(2026, 11, 20, 0, 21))
-    satz = bleiben.SATZ_BEIDE if alt_endet is None else bleiben.SATZ_BEIDE_NUR_NEU
-    assert satz.format(alt="sensor.p1b_alt", neu="sensor.p1b_neu", g="19.11.2026 23:00") in b["saetze"], b["saetze"]
-
-
-@pytest.mark.parametrize("variante", ["gebaut", "ohne_mehrzahlregel"])
-def test_w1_einzahl_und_laufende_stunde(monkeypatch, variante):
-    """W1: «(1 Stunde)», «1 Tag»; zählt der neue ab der laufenden Stunde, kein «(0 Stunden)». Sprengsatz «ohne_mehrzahlregel»
-    (immer Mehrzahl, wie bisher) ⇒ «1 Stunden»."""
-    import backend.core.zahlenformat as zf
-    from backend.services.zuordnung_wechsel import bleiben
-
-    if variante == "ohne_mehrzahlregel":
-        monkeypatch.setattr(zf, "fmt_anzahl", lambda n, e, m: f"{n} {m}")
-    la = SimpleNamespace(t1=datetime(2026, 11, 19, 23), g=datetime(2026, 11, 19, 23), art="beide", alt_in_g=True, alt_von_ha=True)
-    eins = bleiben._saetze(la, "a", "b", {"stunden": 1, "tage": 1}, [])
-    null = bleiben._saetze(la, "a", "b", {"stunden": 0, "tage": 0}, [])
-    if variante == "ohne_mehrzahlregel":
-        assert "(1 Stunden)" in eins[2]
-        return
-    assert "(1 Stunde) und bildet 1 Tag im Hintergrund neu" in eins[2]
-    assert null[2] == bleiben.SATZ_UMFANG_LAUFEND.format(g="19.11.2026 23:00")
-
+# ── F5, W1, W3, W4: entfallen mit «Der neue Sensor zählt ab» und dem Ansetzen («Ein Sensor je Feld», Abschnitt 3) ──────────
+# Die Prüf-Antwort zu «bleiben» nennt seither T1, die Werte davor und die Monate ab T1 (test_ein_sensor_je_feld_abschnitt3).
 
 # ── W6, W2: Stände und erster Wert der Prüf-Antwort ─────────────────────────────────────────────────────────────────
 

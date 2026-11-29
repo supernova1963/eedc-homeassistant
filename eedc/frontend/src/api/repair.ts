@@ -103,7 +103,8 @@ export const OPERATION_META: OperationMeta[] = [
     label: 'Tag neu aggregieren',
     description:
       'Lädt SensorSnapshots eines Tages frisch aus HA-Statistics und baut Stundenwerte + Tageszusammenfassung neu. Idempotent. ' +
-      'Die Tages-Kennzahlen aus dem HA-Spiegel gleicht der nächtliche Lauf ab — oder „HA-Spiegel jetzt abgleichen".',
+      'Die Tages-Kennzahlen aus den gespeicherten Stundenwerten aus Home Assistant gleicht der nächtliche Lauf ab — ' +
+      'oder „Gespeicherte Stundenwerte jetzt abgleichen".',
     inWorkbench: true,
   },
   {
@@ -147,9 +148,12 @@ export const OPERATION_META: OperationMeta[] = [
     label: 'Werte vor dem Sensorbeginn verwerfen',
     description:
       'Nach einem Sensortausch: verwirft für EIN Feld die Werte des alten Sensors vor dem Beginn des neuen — ' +
-      'im HA-Spiegel und in den Stunden- und Tageswerten dieses Felds (Monate mit Monatsabschluss bleiben unberührt). ' +
-      'Zählerstände, gespeicherte Monatswerte und alle anderen Felder bleiben; eedc bildet keine Tage neu. ' +
-      'Kein Rückweg in eedc: die Vorschau sagt, was danach geschieht.',
+      'in den gespeicherten Stundenwerten aus Home Assistant und in den Stunden- und Tageswerten dieses Felds ' +
+      '(Monate mit Monatsabschluss bleiben unberührt). Zählerstände, gespeicherte Monatswerte und alle anderen Felder ' +
+      'bleiben. Trägt das Feld behaltene Werte aus der Zeit vor der Statistik seines Sensors, heißt die Operation in ' +
+      'der Vorschau „Behaltene Werte löschen“ und wirkt wie „Daten vor der Änderung löschen“. Tage, an denen sich das ' +
+      'Feld einen Tageswert mit einem anderen Feld teilt, bildet eedc danach neu, wenn sich dabei kein anderer Wert ' +
+      'ändert. Kein Rückweg in eedc: die Vorschau sagt, was danach geschieht.',
     inWorkbench: true,
   },
   {
@@ -157,10 +161,11 @@ export const OPERATION_META: OperationMeta[] = [
     type: 'verwerfen_vor_zeitpunkt',
     label: 'Werte eines Felds vor einem Zeitpunkt verwerfen',
     description:
-      'Verwirft für EIN Feld alle Werte vor einem gewählten Zeitpunkt — im HA-Spiegel, in den Zählerständen und in ' +
+      'Verwirft für EIN Feld alle Werte vor einem gewählten Zeitpunkt — in den gespeicherten Stundenwerten aus Home Assistant, in den Zählerständen und in ' +
       'den Stunden- und Tageswerten dieses Felds, auch in Monaten mit Monatsabschluss —, als wäre seine Quelle erst ' +
       'ab dann zugeordnet; danach bildet eedc die betroffenen Tage im Hintergrund für alle Felder neu — am Tag des ' +
-      'Zeitpunkts können sich auch Werte anderer Felder ändern, an den übrigen Tagen nur, was auch «Tag neu ' +
+      'Zeitpunkts (und, wenn das Feld vor dem Zeitpunkt keine gespeicherte Stunde hat, an den Tagen bis zu seiner ' +
+      'ersten) können sich auch Werte anderer Felder ändern, an den übrigen Tagen nur, was auch «Tag neu ' +
       'aggregieren» ändert. Wetter, Preise und gespeicherte Monatswerte bleiben. ' +
       'Kein Rückweg in eedc: die Vorschau sagt, was danach geschieht.',
     inWorkbench: true,
@@ -236,7 +241,8 @@ export interface KanalAbgleichErgebnis {
 export const KANAL_ABGLEICH_BESCHREIBUNG =
   'Nach einer Korrektur in Home Assistant (Einstellungen → Werkzeuge → Statistik → „Summe anpassen“; in älteren ' +
   'Home-Assistant-Versionen unter Entwicklerwerkzeuge → Statistik): ' +
-  'übernimmt sie sofort in den HA-Spiegel, aus dem die Tages- und Monats-Kennzahlen kommen — ' +
+  'übernimmt sie sofort in die bei eedc gespeicherten Stundenwerte aus Home Assistant, aus denen die Tages- und ' +
+  'Monats-Kennzahlen kommen — ' +
   'derselbe Abgleich wie nachts um 02:45. Stundenwerte baut er nicht neu.'
 
 /** Ein Feld mit Sensortausch (`GET /repair/kanal-auswahl`) — Auswahl für „Werte vor dem Sensorbeginn verwerfen".
@@ -275,7 +281,7 @@ export const repairApi = {
   kanalAuswahl: (anlageId: number, alle = false): Promise<{ kanaele: KanalAuswahlEintrag[] }> =>
     api.get(`/repair/kanal-auswahl?anlage_id=${anlageId}${alle ? '&alle=true' : ''}`),
 
-  /** HA-Spiegel jetzt abgleichen (direkter Pfad ohne Plan, wie das Löschen). */
+  /** Gespeicherte Stundenwerte jetzt abgleichen (direkter Pfad ohne Plan, wie das Löschen). */
   kanalAbgleich: (anlageId: number): Promise<KanalAbgleichErgebnis> =>
     api.post(`/energie-profil/${anlageId}/kanal-abgleich`),
 }

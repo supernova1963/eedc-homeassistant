@@ -246,7 +246,9 @@ async def test_l15_nachtrag_fortsetzung_mit_versatz(db):
 # ═══ Lab-Saat: Reihe, Tagesabschluss aus HA-Slots (F6), Monat aus HA (F7) — mit Zeit-Proben ═════════════════════════
 
 def _ep(t: datetime) -> int:
-    return int(time.mktime(t.timetuple()))
+    # Örtliche Wand-Uhr ⇒ Epoch über ``fold`` (die doppelte Herbststunde eindeutig). ``time.mktime`` wählte dort je nach dem
+    # vorigen Aufruf im Prozess die erste oder die zweite Stunde — das Flackern von ``u2a2::…0740[herbst_doppelt]`` unter Last.
+    return int(t.timestamp())
 
 
 class Lab:
@@ -408,7 +410,8 @@ def _soll(lab: Lab) -> dict:
 
 ZEITEN = {
     "lab_18_11_07": datetime(2026, 11, 18, 7),          # Saat «Lab-Wechsel» (Tausch-Stunde 07)
-    "herbst_doppelt": datetime(2026, 10, 25, 2),        # Berlin: erste der doppelten Stunden 02:00
+    "herbst_doppelt": datetime(2026, 10, 25, 2, fold=1),  # Berlin: die zweite der doppelten Stunden 02:00 — so wählte sie
+                                                          # ``mktime`` im frischen Prozess; ``fold=1`` macht es eindeutig
     "fruehjahr_fehlt": datetime(2026, 3, 29, 1) + timedelta(hours=1),   # Berlin: 02:00 fehlt ⇒ 03:00
     "mitternacht": datetime(2026, 11, 17, 23),          # Naht-Slot = Slot 0 des Folgetags
     "monatsgrenze": datetime(2026, 10, 31, 23),         # erster Stand des neuen 01.11. 00:00

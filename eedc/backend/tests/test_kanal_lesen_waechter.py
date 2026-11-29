@@ -53,11 +53,15 @@ BENANNTE_TAGESLESER: dict[str, str] = {
         "P-433-3 S3: dazu lesen.stundenmittel_stapel für Vorlauf/Rücklauf/Warmwasser je Gerät "
         "(wp_temperaturen_je_stunde; Route waerme-temperaturen-stunden ruft nur ihn)"
     ),
+    "services/snapshot/eingefroren.py": (
+        "«Ein Sensor je Feld» L4: der Tagesweg eines eingefrorenen Felds liest dessen Kanalzeilen über "
+        "bilanz_adapter.KanalAlsHaQuelle (kanaele_laden, _zeilen_laden) — derselbe HA-Leser über Kanalzeilen, keine Route"
+    ),
 }
 
 #: Wer heute außerhalb ``services/kanal/`` importiert — Stand E3: niemand; Stand S3 (E-S3-6, ``stunden_*`` in
 #: ``SCHICHT``): nur der benannte Tages-Leser der Stunden-Sichten.
-IMPORTEURE_STAND: set[str] = {"services/energie_profil/kanal_stunden.py"}
+IMPORTEURE_STAND: set[str] = {"services/energie_profil/kanal_stunden.py", "services/snapshot/eingefroren.py"}
 
 
 def _modul_aus_rel(rel: str) -> tuple[str, bool]:
@@ -254,6 +258,7 @@ SCHREIBER_KANAL_STATISTIK: dict[str, str] = {
     "services/kanal/nachfuellen.py": "neu_spiegeln (Neu-Laden eines Spiegel-Abschnitts)",
     "services/kanal/verwerfen.py": "loesche_zeilen / markiere_quellen (Werkbank «vor dem Sensorbeginn verwerfen»)",
     "api/routes/investitionen/crud.py": "_entferne_messreihen (Investition löschen, N-668)",
+    "services/zuordnung_wechsel/einzug.py": "_schreibe (Einzug «Ein Sensor je Feld»: Kanal ab T1 ersetzen; merken.invalidiere)",
 }
 
 _SCHREIB_FUNKTIONEN = {"insert", "sqlite_insert", "update", "delete"}

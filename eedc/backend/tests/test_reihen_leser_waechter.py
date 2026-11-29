@@ -119,6 +119,8 @@ REIHEN_LESER: dict[str, tuple[str, str, bool, str]] = {
         "L18", BEWUSST, False, "Verbrauchsprofil aus 7 Tagen MQTT-Stichproben (Form, keine Menge); eine Naht-Stunde fällt aus"),
     # ── Bausteine, Schreiber, Stand ──
     "services/snapshot/reader.py::get_snapshot": ("—", PRIMITIV, True, "ein Stand zum Zeitpunkt, heilt nach B-0"),
+    "services/snapshot/reader.py::_stand_regel_null": ("—", PRIMITIV, True,
+                                                         "K1 «Keine» 2i: nach der Grenze der letzte Stand davor (Regel-Null)"),
     "services/snapshot/reader.py::reihe_im_fenster": ("—", PRIMITIV, True, "die Stände zwischen zwei Rändern"),
     "services/snapshot/reader.py::letzter_stand_vor": ("—", PRIMITIV, True, "Lückenanker R1"),
     "services/snapshot/reader.py::letzter_stand_im_fenster": ("—", PRIMITIV, True, "Rückfall R-4"),
@@ -127,13 +129,32 @@ REIHEN_LESER: dict[str, tuple[str, str, bool, str]] = {
     "services/snapshot/reader.py::zaehler_faellt_im_fenster": (
         "—", OHNE_AUFRUFER, True, "ohne Produktiv-Aufrufer (Messblatt S0 M-A)"),
     "services/snapshot/reader.py::get_counter_lifetime": ("—", STAND, True, "Zählerstand seit Beginn (WP-Dashboard)"),
+    # «Ein Sensor je Feld» (L1/L4): der Einzug und der Rückhalt des Tagesweges — keine Menge aus der Reihe
+    "services/snapshot/eingefroren.py::<modul>": (
+        "—", STAND, True, "Rückhalt L4 (``_SQL_GESPEICHERT``, Leser ``ohne_gespeichertes``): zählt nur, ob im Fenster eingefrorener Slots "
+        "Stände liegen, und die erste Kanalzeile (H8) — keine Menge"),
+    "services/zuordnung_wechsel/einzug.py::_rand_alt": (
+        "—", STAND, True, "Rand der Zeile (H2): Stand um T1, sonst letzter gespeicherter Stand vor T1 — keine Menge"),
+    "services/zuordnung_wechsel/einzug.py::_ortszeiten_frei": (
+        "—", SCHREIBER, True, "Einzug (H9): löscht die Ortszeiten der neuen Stände vor dem Einfügen, liest keine Menge"),
+    "services/zuordnung_wechsel/einzug.py::_schreibe": (
+        "—", STAND, True, "Einzug: ob vor T1 Stände liegen (Zeile nötig?) — keine Menge"),
+    "services/zuordnung_wechsel/einzug.py::_staende_aus_kanal": (
+        "—", SCHREIBER, True, "Einzug: Stände ab T1 aus den gespiegelten Zeilen (löscht und schreibt, liest keine Menge)"),
+    "services/zuordnung_wechsel/einzug.py::sichern": (
+        "—", STAND, True, "Sicherung vor dem Einzug: die Stände des Felds ab T1 wörtlich ins ZIP"),
+    "services/zuordnung_wechsel/einzug_rest.py::<modul>": (
+        "—", STAND, True, "Rest K2 (``_SQL_STAENDE``, ``_SQL_DAVOR``): zählt nur, ob im Fenster eingefrorener Slots bzw. vor T1 "
+        "Stände liegen (ohne Self-Healing) — keine Menge"),
+    "services/zuordnung_wechsel/bleiben.py::werte_vor": (
+        "—", STAND, True, "Prüf-Antwort «bleiben» (Abschnitt 3, L7): Zeitpunkt des letzten Stands vor T1 (Ende der Werte davor, "
+        "dieselbe Bedingung wie ``einzug._schreibe``) — keine Menge"),
+    "services/zuordnung_wechsel/einzug.py::sichern_tage": (
+        "—", STAND, True, "Sicherung vor Phase 2 (H18): die Stände aller Schlüssel der Anlage im Fenster der Tage wörtlich ins ZIP"),
     "services/snapshot/bereichs_leser.py::_reihe_ueber_bereich": ("L3", PRIMITIV, True, "die eine Abfrage des Bereichs"),
     "services/snapshot/bereichs_leser.py::_raender_mit_heilung": ("L3", PRIMITIV, True, "Ränder mit Heilung"),
     "services/snapshot/reaggregator.py::_db_snap_at": ("L14", PRIMITIV, True, "gespeicherter Stand der Vorschau"),
     "services/snapshot/reaggregator.py::_boundaries": ("L14", STAND, True, "Vorschau: Grenzstände alt/neu nebeneinander"),
-    "services/zuordnung_wechsel/ansatz.py::_letzter_stand": (
-        "—", STAND, True, "Sensorwechsel U2 a2: der gespeicherte Stand des alten Sensors am Rand eines Wechsels «bleiben» "
-        "(Rand-Stand in der Höhe der Reihe, Rückfall nur aus HAs Statistik) — ein Stand, keine Menge"),
     "services/zaehlerstaende.py::lade_zaehler_verlaeufe": ("L9", PRIMITIV, True, "Punktreihe Snapshots + gepflegte Stände"),
     "services/mqtt_energy_history_service.py::_get_closest_snapshot": ("L17", PRIMITIV, False, "MQTT-Stand"),
     "services/mqtt_energy_history_service.py::_get_earliest_snapshot_after": ("L17", PRIMITIV, False, "MQTT-Stand"),

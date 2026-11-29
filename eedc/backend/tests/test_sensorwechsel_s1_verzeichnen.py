@@ -118,9 +118,9 @@ async def test_w1_ohne_eigene_werte_wird_nichts_verzeichnet(db):
     db.add(SensorSnapshot(anlage_id=a.id, sensor_key=NETZ_KEY, zeitpunkt=datetime(2026, 9, 1, 12), wert_kwh=1.0,
                           quelle="ha_statistics"))
     await db.flush()
-    await _quelle(db, a.id, quelle="keine")                                  # jetzt mit Werten
-    assert [(w.vorher, w.nachher) for w in await _zeilen(db, a.id)] == [({"art": "ha", "entity_id": "sensor.b"},
-                                                                         {"art": "keine"})]
+    await _quelle(db, a.id, quelle="keine", grund="fortsetzung")             # jetzt mit Werten (K1: mit Grund)
+    assert [(w.vorher, w.nachher) for w in await _zeilen(db, a.id)] == [
+        ({"art": "eingefroren", "frueher": {"art": "ha", "entity_id": "sensor.b"}}, {"art": "keine"})]
 
 
 async def test_w1_erstwahl_ohne_werte_korrigiert_resnap_liest_die_heutige(db):
@@ -283,16 +283,29 @@ def test_loeschen_der_anlage_raeumt_ueber_cascade():
 
 async def test_merkliste_der_sitzung_sieht_einen_eben_verzeichneten_wechsel(db, monkeypatch):
     """``merke_neu``: ein Lauf, der die Wechsel schon geladen hat, sieht einen Wechsel derselben Sitzung — Gegenprobe ohne
-    ``merke_neu``: die Merkliste bleibt alt, bis ``vergiss``."""
-    from backend.services.zuordnung_wechsel import verzeichnen
+    ``merke_neu``: die Merkliste bleibt alt, bis ``vergiss``.
+
+    H25 (Abschnitt 2k): «bleiben» auf einen HA-Sensor startet nach dem Commit einen Einzug im Hintergrund. Die In-Memory-Datenbank
+    der Proben teilt EINE Verbindung zwischen allen Sitzungen (``StaticPool``); ein ``rollback`` des Hintergrund-Laufs nahm dort
+    die eben geschriebene Zeile des zweiten Wechsels mit (unter Last 2–20 von 40 Läufen rot, Zeile ``basis:einspeisung`` fehlte).
+    Im Produkt hat jede Sitzung ihre eigene Verbindung (Datei-Datenbank, Pool wie ``core/database.py``: 0 von 40). Die Probe
+    wartet deshalb nach jedem Wechsel auf die Hintergrund-Läufe."""
+    from backend.services.zuordnung_wechsel import korrektur_lauf, verzeichnen
     from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel, vergiss
+
+    async def laeufe():
+        for t in list(korrektur_lauf._AUFGABEN.values()):
+            if not t.done():
+                await t
 
     a = await _anlage(db, werte=(NETZ_KEY, "basis:einspeisung"))
     assert await lade_wechsel(db, a.id) == {}
     await _quelle(db, a.id, quelle="ha_app", entity_id="sensor.a", grund="fortsetzung")
+    await laeufe()
     assert list(await lade_wechsel(db, a.id)) == [NETZ_KEY]
     monkeypatch.setattr(verzeichnen, "merke_neu", lambda *_a: None)
     await _quelle(db, a.id, "basis_energy_einspeisung_kwh", quelle="ha_app", entity_id="sensor.e", grund="fortsetzung")
+    await laeufe()
     assert list(await lade_wechsel(db, a.id)) == [NETZ_KEY]                        # Gegenprobe: ohne merke_neu alt
     vergiss(db, a.id)
     assert sorted(await lade_wechsel(db, a.id)) == ["basis:einspeisung", NETZ_KEY]

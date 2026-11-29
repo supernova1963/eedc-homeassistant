@@ -7,7 +7,7 @@ Zählerstand gemeldet hat (typisch nach dem Neustart einer Integration, die ihre
 übernimmt die Statistik so, wie das Energie-Dashboard sie zeigt: der Rückgang steht als Abzug in Tag, Monat und Jahr, und
 «Aus HA laden» schlägt für den Monat einen zu kleinen oder negativen Wert vor. Das ist kein Vorzeichen für Entladen oder
 Einspeisen — jede Richtung hat ihr eigenes Feld. Die Meldung nennt je Sensor und Tag die Menge und die Stunde; geprüft
-wird die ganze übernommene Statistik, nicht nur die letzten 30 Tage.
+wird die ganze übernommene Statistik, nicht nur die letzten 90 Tage.
 
 ## Lösungsweg
 1. In Home Assistant unter *Einstellungen → Werkzeuge → Statistik* (in älteren Home-Assistant-Versionen: *Entwicklerwerkzeuge → Statistik*) den genannten Sensor suchen und beim Symbol „Summe anpassen“ den Dialog

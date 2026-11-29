@@ -53,7 +53,7 @@ async def test_pv_toter_tag_mit_einspeisung_wird_genannt(db):
     assert e.meldung.startswith("1 Tag(e) mit mehr Einspeisung als Erzeugung")
     assert "2026-05-03: Einspeisung 8,0 kWh, PV 0,0 kWh" in e.details
     assert befund_op(e) == "reaggregate_range"
-    assert befund_params(e) == {"von": "2026-05-03", "bis": "2026-05-03"}
+    assert befund_params(e) == {"tage": ["2026-05-03"]}   # «Ein Sensor je Feld» 4b (C2): Tagesliste
 
 
 @pytest.mark.asyncio

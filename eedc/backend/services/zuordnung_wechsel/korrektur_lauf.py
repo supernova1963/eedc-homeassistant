@@ -65,24 +65,34 @@ ART_KORREKTUR, ART_ANSETZEN = "korrektur", "ansetzen"
 #: Weg B (Bauplan Sensorwechsel Nr. 180): der Lauf von «Daten vor der Änderung löschen» (``feld_loeschen``) — Nachfüllen aus
 #: Home Assistant, abgeleitete Kanäle, Tage neu bilden.
 ART_LOESCHEN = "loeschen"
+#: «Ein Sensor je Feld» (L1): der Einzug des zugeordneten Sensors ab T1 (``zuordnung_wechsel/einzug.py``) — sein Nachlauf
+#: bestimmt die Tage, die neu gebildet werden.
+ART_EINZUG = "einzug"
+#: Teil 2t (Punkt 5): der Lauf, der die Stände der Frühjahrsnacht neu liest (``snapshot/fruehjahr_staende.py``) — ohne Feld und
+#: ohne Tage; Nachtrag N2 (H63): der Lauf, der Kanal-Tage ohne Deckung neu bildet (``kanal/umgelegte_tage.py``) — ohne Feld. Die
+#: Datenquellen-Fläche nennt beide nicht (``laufende_der_anlage``).
+_ARTEN_OHNE_FELD = frozenset({"fruehjahr_staende", "umgelegte_tage"})
 
 
 async def anlegen(db: AsyncSession, lauf: str, anlage_id: int, sensor_key: str, tage: list[date],
-                  fuellen: Optional[dict] = None, art: Optional[str] = None) -> None:
+                  fuellen: Optional[dict] = None, art: Optional[str] = None, geteilt: Optional[dict] = None) -> None:
     """Den Zustand anlegen (in der Transaktion der Wechsel-Zeile); ``fuellen`` = der Nachlauf (``korrektur.nachlauf_auftrag``),
-    ``art`` = ``ART_ANSETZEN`` für den Lauf eines Wechsels «bleiben» (ohne: eine Korrektur, der Zustand bleibt wie vorher)."""
+    ``art`` = ``ART_ANSETZEN`` für den Lauf eines Wechsels «bleiben» (ohne: eine Korrektur, der Zustand bleibt wie vorher).
+    ``geteilt`` (Abschnitt 2r, H53 = A): die Tage mit einem gemeinsamen Tageswert des Geräts, die der Lauf nach den übrigen
+    Tagen geprüft neu bildet (``feld_loeschen_geteilt.auftrag``)."""
     from backend.models.settings import Settings
 
     await aufraeumen(db)
     db.add(Settings(key=PRAEFIX + lauf, value={
         "anlage_id": anlage_id, "sensor_key": sensor_key, "tage": [d.isoformat() for d in tage], "erledigt": 0,
         "status": LAEUFT, "fehler": [], "behalten": 0, "beginn": datetime.now().replace(microsecond=0).isoformat(),
-        "ende": None, "fuellen": fuellen, **({"art": art} if art else {})}))
+        "ende": None, "fuellen": fuellen, **({"art": art} if art else {}), **({"geteilt": geteilt} if geteilt else {})}))
     await db.flush()
 
 
 def art(z: Optional[dict]) -> str:
-    """``ART_ANSETZEN`` oder ``ART_KORREKTUR`` (ein Zustand ohne Feld ``art``)."""
+    """Die Art des Laufs (``ART_EINZUG``, ``ART_LOESCHEN``, ``ART_ANSETZEN``) oder ``ART_KORREKTUR`` (ein Zustand ohne Feld
+    ``art``)."""
     return (z or {}).get("art") or ART_KORREKTUR
 
 
@@ -195,10 +205,28 @@ async def _wetter_und_preis_wie_vorher(db: AsyncSession, anlage, tag: date, tz_a
     return n
 
 
-async def _ein_tag(sitzungen, anlage_id: int, tag: date) -> int:
+class LaufTagNichtGebildet(RuntimeError):
+    """Nachtrag N3 (R6): ``_reparatur_aggregat`` gab für den Tag nichts zurück — der Tag bleibt, wie er war."""
+
+
+SATZ_NICHT_GEBILDET = ("Der Tag bleibt, wie er war: eedc hat für ihn weder für jede Stunde gespeicherte Werte noch Werte aus "
+                       "Home Assistant, aus denen es ihn bilden könnte ({grund}).")
+
+
+async def _vermerk_sichern(db) -> None:
+    """Nachtrag N6 (Punkt 5): hält der Tagesweg den Tag wegen behaltener Werte (``TagBleibtEingefroren``), hat er den Tag mit
+    Feld und Grund vermerkt (``snapshot/gehaltene_tage.vermerke``) und sonst nichts geschrieben (der Rückhalt prüft vor dem
+    Schreiben, die Sperre nimmt ihren Savepoint zurück). Der Vermerk bleibt — bis dahin verließ der Lauf die Sitzung ohne Commit,
+    und der Daten-Checker nannte den Tag nicht (gemessen an Lab Anl. 6: 08./09.10. und 21.11. gehalten, Vermerk leer)."""
+    await db.commit()
+
+
+async def _ein_tag(sitzungen, anlage_id: int, tag: date, *, streng: bool = False,
+                   gespeichert: Optional[list] = None) -> int:
     from backend.models.anlage import Anlage
     from backend.services.energie_profil._helpers import ohne_abruf
     from backend.services.repair_orchestrator import _reparatur_aggregat
+    from backend.services.snapshot.eingefroren import TagBleibtEingefroren
 
     async with sitzungen() as db:
         anlage = (await db.execute(select(Anlage).where(Anlage.id == anlage_id))).scalar_one_or_none()
@@ -207,11 +235,23 @@ async def _ein_tag(sitzungen, anlage_id: int, tag: date) -> int:
         tz_alt, std_alt = await _tag_vorher(db, anlage_id, tag)
         boerse = {h: w["boersenpreis_cent"] for h, w in std_alt.items() if w.get("boersenpreis_cent") is not None}
         with ohne_abruf({tag: boerse}):
-            neu, _quelle = await _reparatur_aggregat(anlage, tag, db)
-        await db.flush()
-        n = 0 if neu is None else await _wetter_und_preis_wie_vorher(db, anlage, tag, tz_alt, std_alt)
-        await db.commit()
-    return n
+            try:
+                neu, quelle = await _reparatur_aggregat(anlage, tag, db)
+            except TagBleibtEingefroren:
+                await _vermerk_sichern(db)
+                raise
+        if neu is not None or not streng:
+            await db.flush()
+            n = 0 if neu is None else await _wetter_und_preis_wie_vorher(db, anlage, tag, tz_alt, std_alt)
+            await db.commit()
+            return n
+    # Nachtrag N3 (R6) / N4 (H69 = Weg (b)): im Lauf «umgelegte Tage» bildet eedc einen Tag, den Home Assistant nicht
+    # tragen kann, aus den gespeicherten Stundenwerten; geht auch das nicht, steht er mit Grund im Zustand (nicht still
+    # «fertig»). Der Einzug behält seine Regel «der Tag bleibt» (Fortschritt, Checker).
+    from backend.services.kanal import umgelegte_tage
+
+    await umgelegte_tage.aus_gespeicherten_stunden(sitzungen, anlage_id, tag, quelle, gespeichert)
+    return 0
 
 
 async def _schreibe(sitzungen, lauf: str, **werte) -> dict:
@@ -236,6 +276,9 @@ async def _nachlauf(sitzungen, lauf: str, z: dict) -> tuple[dict, bool]:
     from backend.services.zuordnung_wechsel.korrektur import nachlauf_aus_auftrag
 
     from backend.services import feld_loeschen
+    from backend.services.kanal import umgelegte_tage
+    from backend.services.snapshot import fruehjahr_staende
+    from backend.services.zuordnung_wechsel import einzug
 
     f = z.get("fuellen")
     if not isinstance(f, dict) or f.get("erledigt"):
@@ -243,6 +286,12 @@ async def _nachlauf(sitzungen, lauf: str, z: dict) -> tuple[dict, bool]:
     try:
         if feld_loeschen.ist_nachlauf(f):          # «Daten vor der Änderung löschen»: nachfüllen, abgeleitete Kanäle
             n = await feld_loeschen.nachlauf(sitzungen, int(z["anlage_id"]), f)
+        elif einzug.ist_nachlauf(f):               # «Ein Sensor je Feld»: der Einzug bestimmt die Tage
+            n = await einzug.nachlauf(sitzungen, int(z["anlage_id"]), f)
+        elif fruehjahr_staende.ist_nachlauf(f):    # Teil 2t (Punkt 5): Stände der Frühjahrsnacht neu lesen
+            n = await fruehjahr_staende.nachlauf(sitzungen, int(z["anlage_id"]), f)
+        elif umgelegte_tage.ist_nachlauf(f):       # Nachtrag N2 (H63): Kanal-Tage ohne Deckung neu bilden
+            n = await umgelegte_tage.nachlauf(sitzungen, int(z["anlage_id"]), f)
         else:
             n = await nachlauf_aus_auftrag(sitzungen, int(z["anlage_id"]), f)
     except Exception as e:  # noqa: BLE001 — der Grund steht im Zustand, der Lauf bleibt offen
@@ -251,7 +300,9 @@ async def _nachlauf(sitzungen, lauf: str, z: dict) -> tuple[dict, bool]:
         fehler = [f for f in (z.get("fehler") or []) if not _ist_fuellen_fehler(f)]
         fehler.append({"tag": None, "grund": f"{FUELLEN_PRAEFIX}{type(e).__name__}: {e}"})
         return await _schreibe(sitzungen, lauf, fehler=fehler), False
-    return await _schreibe(sitzungen, lauf, fuellen={**f, "erledigt": True, **n}), True
+    tage = n.pop("tage", None)
+    return await _schreibe(sitzungen, lauf, fuellen={**f, "erledigt": True, **n},
+                           **({"tage": tage} if tage is not None else {})), True
 
 
 async def nachlauf_erledigt(sitzungen, lauf: str, kanal_neu_gespiegelt: int, abgeleitet_neu: int, *,
@@ -273,8 +324,15 @@ async def nachlauf_erledigt(sitzungen, lauf: str, kanal_neu_gespiegelt: int, abg
 
 async def tage_neu_bilden(sitzungen, lauf: str) -> Optional[dict]:
     """Den Lauf vom nächsten offenen Tag an fortsetzen bis zum Ende (Fortschritt nach jedem Tag); ein offener Nachlauf zuerst."""
+    from backend.services import feld_loeschen_geteilt
     from backend.services.kanal import merken
+    from backend.services.zuordnung_wechsel import einzug_anlage
 
+    anlage_id = await einzug_anlage.ist_einzug(sitzungen, lauf)
+    if anlage_id is not None:      # Entscheid H16: Einzüge je Anlage in zwei Phasen, nie zwei zugleich
+        await einzug_anlage.anlage_lauf(sitzungen, anlage_id)
+        async with sitzungen() as db:
+            return await stand(db, lauf)
     async with sitzungen() as db:
         z = await stand(db, lauf)
     if z is None or z.get("status") != LAEUFT:
@@ -283,16 +341,55 @@ async def tage_neu_bilden(sitzungen, lauf: str) -> Optional[dict]:
     if not weiter:
         return z
     tage = [date.fromisoformat(t) for t in z["tage"]]
+    from backend.services.kanal import umgelegte_tage
+
+    streng = umgelegte_tage.ist_nachlauf(z.get("fuellen"))
     for i in range(int(z.get("erledigt") or 0), len(tage)):
         fehler, behalten = list(z.get("fehler") or []), int(z.get("behalten") or 0)
+        gespeichert = list(z.get("gespeichert") or [])      # Nachtrag N4: Tage aus den gespeicherten Stundenwerten
         try:
-            behalten += await _ein_tag(sitzungen, int(z["anlage_id"]), tage[i])
+            behalten += await _ein_tag(sitzungen, int(z["anlage_id"]), tage[i], streng=streng,
+                                       gespeichert=gespeichert if streng else None)
         except Exception as e:  # noqa: BLE001 — ein Tag hält die übrigen nicht auf; der Grund steht im Zustand
             logger.warning("Korrektur %s: Tag %s nicht neu gebildet: %s: %s", lauf, tage[i], type(e).__name__, e)
             fehler.append({"tag": tage[i].isoformat(), "grund": f"{type(e).__name__}: {e}"})
-        z = await _schreibe(sitzungen, lauf, erledigt=i + 1, fehler=fehler, behalten=behalten)
+        z = await _schreibe(sitzungen, lauf, erledigt=i + 1, fehler=fehler, behalten=behalten,
+                            **({"gespeichert": gespeichert} if gespeichert else {}))
+    z = await feld_loeschen_geteilt.bilden(sitzungen, lauf, z)     # H53: gemeinsame Tageswerte, geprüft
+    await monatsabschluss_nachziehen(sitzungen, int(z["anlage_id"]), tage)     # Nachtrag N9 (P3)
     merken.invalidiere(int(z["anlage_id"]))
+    if streng:     # Nachtrag N3 (R6): das Protokoll zählt nur gebildete Tage
+        async with sitzungen() as db:
+            await umgelegte_tage.protokoll(db, int(z["anlage_id"]), z)
+            await db.commit()
     return await _schreibe(sitzungen, lauf, status=FERTIG, ende=datetime.now().replace(microsecond=0).isoformat())
+
+
+async def monatsabschluss_nachziehen(sitzungen, anlage_id: int, tage) -> list[tuple[int, int]]:
+    """Nachtrag N9 (P3, Regel Gernot 28.11.2026): was der Lauf des Monatsabschlusses aus den Tagen schreibt — der
+    Monats-Rollup (``energie_profil/rollup.rollup_month``: Überschuss, Defizit, Vollzyklen, Performance Ratio, Peak-Netzbezug)
+    und der Strom je Betriebsart (``modus_split_schreiben.schreibe_modus_split_monat``) —, neu für jeden Monat mit Abschluss,
+    dessen Tage ein Lauf neu gebildet hat; sonst stünde dort, was aus den Tagen vorher gebildet war. Ein Wert des Anwenders
+    gewinnt weiter (Resolver der Provenance). Returns: die nachgezogenen Monate."""
+    from backend.services.energie_profil.modus_split_schreiben import schreibe_modus_split_monat
+    from backend.services.energie_profil.rollup import rollup_month
+    from backend.services.verwerfen_vor_quellbeginn import abschluss_monate
+
+    monate = sorted({(d.year, d.month) for d in tage})
+    if not monate:
+        return []
+    async with sitzungen() as db:
+        mit = await abschluss_monate(db, anlage_id)
+        out = [m for m in monate if m in mit]
+        for j, m in out:
+            try:
+                await rollup_month(anlage_id, j, m, db)
+                await schreibe_modus_split_monat(db, anlage_id, j, m)
+                await db.commit()
+            except Exception as e:  # noqa: BLE001 — ein Monat hält die übrigen nicht auf
+                logger.warning("Monatsabschluss %s/%02d nach dem Lauf nicht nachgezogen: %s: %s", j, m, type(e).__name__, e)
+                await db.rollback()
+    return out
 
 
 def starten(lauf: str, *, sitzungen=None) -> Optional[asyncio.Task]:
@@ -329,7 +426,7 @@ async def laufende_der_anlage(db: AsyncSession, anlage_id: int) -> list[dict[str
     out = []
     for row in (await db.execute(select(Settings).where(Settings.key.like(PRAEFIX + "%")))).scalars().all():
         z = row.value if isinstance(row.value, dict) else {}
-        if z.get("status") == LAEUFT and z.get("anlage_id") == anlage_id:
+        if z.get("status") == LAEUFT and z.get("anlage_id") == anlage_id and art(z) not in _ARTEN_OHNE_FELD:
             out.append({"lauf": row.key[len(PRAEFIX):], "sensor_key": z.get("sensor_key"), "beginn": z.get("beginn"),
                         "art": art(z)})
     return sorted(out, key=lambda e: (str(e["beginn"] or ""), e["lauf"]))

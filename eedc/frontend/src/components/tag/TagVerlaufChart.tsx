@@ -17,7 +17,7 @@ import { EXTRA_SERIEN_FARBEN, PV_MODUL_FARBEN, KATEGORIE_FARBEN, CHART_COLORS, C
 import { pvRestKw, pvSplitKw, wpRestKw, wpSplitKw } from '../../lib/erzeugerSpalten'
 import { useChartTheme } from '../../context/ThemeContext'
 import { useLegendenToggle } from '../../hooks'
-import { stundenBereich } from '../../lib/stundenBereich'
+import { stundenBereich, stundenZahl } from '../../lib/stundenBereich'
 import { erfassteSenken, spanneDerZeile, zeileOhneEigeneMenge, type SenkenKey } from './TagWerteTabelle'
 import type { StundenWert, SerieInfo } from '../../api/energie_profil'
 
@@ -191,7 +191,8 @@ export function baueChartDaten({
   // HA-Bauform S4 (S4-E2 A): die Achse nennt die Stunde als Bereich nach dem Raster des Tages — eine Stunde ohne Zeile
   // nimmt das Raster der übrigen (ein Tag hat genau eines).
   const tagesRaster = daten.find((d) => d.raster)?.raster ?? 'ende'
-  return Array.from({ length: 24 }, (_, h) => {
+  // Ein Sensor je Feld 2t-N: die Randzeile 24 eines Bestandstags an der Naht zum Kanal-Tag (Stunde 23–24).
+  return Array.from({ length: stundenZahl(daten) }, (_, h) => {
     const s   = daten.find(d => d.stunde === h)
     const bat = s?.batterie_kw ?? 0
     const ntz = (s?.netzbezug_kw ?? 0) - (s?.einspeisung_kw ?? 0)

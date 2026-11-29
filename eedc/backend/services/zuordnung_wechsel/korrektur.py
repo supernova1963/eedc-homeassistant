@@ -4,9 +4,8 @@ eines Wechsels «bleiben», ``ansatz.py``, und den Lauf ``korrektur_lauf.py``).
 Die frühere **Korrektur** («verwerfen» mit «Falsch seit», Lücken-Zeilen, Korrektur am versetzten Abschnitt) ist seit Weg B
 entfernt (Entscheid Gernot 21.11.2026, Bauplan Nr. 174–183; Sitzung B3a). Was hier bleibt, nutzen «bleiben» und der Lauf:
 
-* **Home Assistant** (``ha_eingerichtet``, ``ha_dienst``, ``ha_abruf``): eingerichtet, aber nicht erreichbar ⇒
-  ``KorrekturNichtStartbar`` mit ``SATZ_NICHT_ERREICHBAR`` — das Ansetzen wartet, der Lauf bleibt offen.
-* **Tage neu bilden** (``tage_neu_bilden_liste``): die Tage ab dem Tag von G, deren Tageszeile einen Schlüssel des Felds trägt.
+* **Home Assistant** (``ha_eingerichtet``, ``ha_dienst``): eingerichtet, aber nicht erreichbar ⇒
+  ``KorrekturNichtStartbar`` mit ``SATZ_NICHT_ERREICHBAR`` — der Lauf bleibt offen.
 * **Nachlauf** (``nachlauf_auftrag``, ``nachlauf_aus_auftrag``, ``fuelle_staende``): Kanal aus Home Assistant füllen, die
   abhängigen abgeleiteten Kanäle neu schreiben, die Zählerstände der gefüllten Zeit neu lesen und speichern — als Auftrag im
   Zustand des Laufs, wiederholbar, bis er gelingt.
@@ -16,16 +15,13 @@ entfernt (Entscheid Gernot 21.11.2026, Bauplan Nr. 174–183; Sitzung B3a). Was 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
-
-_STUNDE = 3600
 
 
 class KorrekturNichtStartbar(ValueError):
@@ -34,18 +30,6 @@ class KorrekturNichtStartbar(ValueError):
 
 SATZ_NICHT_ERREICHBAR = ("Home Assistant ist nicht erreichbar — eedc liest die Werte aus Home Assistant, sobald es die "
                          "Langzeitstatistik lesen kann.")
-
-
-@dataclass(frozen=True)
-class Auftrag:
-    """Ein Zeitraum eines Schlüssels: ``falsch_seit`` (erste Stunde, örtlich ohne Zone; ``None`` = von Beginn an) bis ``ab``
-    (erste Stunde danach) — für ``tage_neu_bilden_liste`` (Ansetzen eines Wechsels «bleiben»: ab G bis jetzt)."""
-    anlage_id: int
-    sensor_key: str
-    falsch_seit: Optional[datetime]
-    ab: datetime
-    vorher: Optional[dict]
-    nachher: Optional[dict]
 
 
 # ── Home Assistant ──────────────────────────────────────────────────────────
@@ -72,34 +56,6 @@ def ha_dienst(ha_svc=None):
     if not ha_svc.is_available:
         raise KorrekturNichtStartbar(SATZ_NICHT_ERREICHBAR)
     return ha_svc
-
-
-async def ha_abruf(abruf):
-    """Ein Abruf aus Home Assistant (Bauplan «Zu §14» Nr. 116 E-K6): scheitert er, ist der Lauf in diesem Augenblick nicht
-    startbar (``KorrekturNichtStartbar`` mit dem Satz «nicht erreichbar»), nichts wird geschrieben."""
-    try:
-        return await abruf
-    except KorrekturNichtStartbar:
-        raise
-    except Exception as e:  # noqa: BLE001 — jeder Abruf-Fehler von Home Assistant
-        logger.warning("Korrektur: Abruf aus Home Assistant gescheitert: %s: %s", type(e).__name__, e)
-        raise KorrekturNichtStartbar(SATZ_NICHT_ERREICHBAR) from e
-
-
-# ── Tage neu bilden ─────────────────────────────────────────────────────────
-
-
-async def tage_neu_bilden_liste(db: AsyncSession, a: Auftrag, ziele) -> list[date]:
-    """§7 Nr. 10, §10 Nr. 35: Tage, deren Fenster ``[f, ab)`` schneidet und deren Tageszeile einen Schlüssel des Felds trägt
-    — **ohne Blick auf seine Herkunft**: die Marke ``auto:kanal_tag`` gilt je Zeile, nicht je Schlüssel
-    (``energie_profil/mengen_weiche``), und der gespeicherte Wert wird gelesen; auch ein schon einmal neu gebildeter Tag
-    gehört dazu. Auch in Monaten mit Abschluss (ihre gespeicherten Monatswerte bleiben)."""
-    from backend.services.kanal.abgeleitet import tag_der_stunde
-    from backend.services.verwerfen_vor_quellbeginn import _tz_zeilen, tz_keys_der_zeile
-
-    bis = tag_der_stunde(int(a.ab.timestamp()) - _STUNDE)
-    von = tag_der_stunde(int(a.falsch_seit.timestamp())) if a.falsch_seit is not None else None
-    return sorted({row.datum for row in await _tz_zeilen(db, a.anlage_id, bis, ziele, von) if tz_keys_der_zeile(row, ziele)})
 
 
 # ── Nachlauf ────────────────────────────────────────────────────────────────

@@ -17,6 +17,7 @@ from backend.core.field_definitions import FELD_LABELS
 from backend.core.field_definitions import basis_feld_key, ist_heimlade_mengen_feld, ist_zaehler_differenz_feld
 from backend.models.monatsdaten import Monatsdaten
 from backend.models.investition import Investition, InvestitionMonatsdaten
+from backend.services.emob_netz_rest import ziehe_wallbox_netz_nach
 from backend.services.provenance import ABGELEITET_KWP_ANTEIL
 from backend.services.provenance import (
     remove_json_subkey_with_provenance,
@@ -347,6 +348,9 @@ async def _schreibe_geraetewerte(db: AsyncSession, inv_id: int, inv_typ: Optiona
                 imd, source=_HA_STATS_SOURCE, writer=_HA_STATS_WRITER,
                 json_subkeys={"verbrauch_daten": list(inv_werte.keys())},
             )
+            await ziehe_wallbox_netz_nach(
+                db, imd, inv_werte, source=_HA_STATS_SOURCE, writer=_HA_STATS_WRITER, inv_typ=inv_typ,
+            )
         return True
 
     # Merge mit existierenden Daten — Per-Sub-Key durch Resolver.
@@ -354,7 +358,7 @@ async def _schreibe_geraetewerte(db: AsyncSession, inv_id: int, inv_typ: Optiona
     if imd.verbrauch_daten is None:
         imd.verbrauch_daten = {}
 
-    inv_importiert = False
+    geschrieben: list[str] = []
     for feld, wert in inv_werte.items():
         vorhandener_wert = imd.verbrauch_daten.get(feld)
         # N-555 Regel 4 (E1 eng): bei einem Heimlade-Mengenfeld ist
@@ -373,8 +377,12 @@ async def _schreibe_geraetewerte(db: AsyncSession, inv_id: int, inv_typ: Optiona
             source=_HA_STATS_SOURCE, writer=_HA_STATS_WRITER,
         )
         if result.applied:
-            inv_importiert = True
-    return inv_importiert
+            geschrieben.append(feld)
+    # N8: die Wallbox hat kein Netz-Feld — eine gespeicherte Netz-Ladung folgt Ladung − PV.
+    await ziehe_wallbox_netz_nach(
+        db, imd, inv_werte, geschrieben, source=_HA_STATS_SOURCE, writer=_HA_STATS_WRITER, inv_typ=inv_typ,
+    )
+    return bool(geschrieben)
 
 
 async def _importiere_geraete(db: AsyncSession, anlage_id: int, jahr: int, monat: int, sensor_mapping: dict,

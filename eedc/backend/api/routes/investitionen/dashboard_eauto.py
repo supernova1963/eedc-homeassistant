@@ -73,6 +73,13 @@ def _bloecke_kennzeichnen(d: dict, entscheid, inv_id: int) -> None:
         d['ladung_speicher_kwh'] = round(a.speicher_kwh, 2)
     bm = (entscheid.bloecke_je_auto.get(inv_id) if entscheid is not None else None)
     if bm is None:
+        # Teil 2t (Punkt 4): im Monat eines Wechsels kommt die Menge aus den Tagen; die Ladevorgänge der Tage, an denen der
+        # Fahrzeug-Zähler gemessen hat, bleiben stehen (ohne «aus Ladevorgängen»).
+        v = (getattr(entscheid, "vorgaenge_je_auto", None) or {}).get(inv_id) if entscheid is not None else None
+        if v is not None and v.ladevorgaenge:
+            d['ladevorgaenge_bloecke'] = v.ladevorgaenge
+            if v.ladevorgaenge_ungedeckt:
+                d['ladevorgaenge_ungedeckt'] = v.ladevorgaenge_ungedeckt
         return
     d['ladung_aus_bloecken'] = True
     d['ladevorgaenge_bloecke'] = bm.ladevorgaenge

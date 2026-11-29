@@ -192,6 +192,8 @@ async def test_zugeordnet_ohne_zeilen_im_abgeschlossenen_monat_bleibt_none():
     """Netz-Sensor zugeordnet, aber ab Juni ohne Statistik-Zeilen — der ABGESCHLOSSENE Juni bleibt ohne Wert.
 
     (Im laufenden Juli liefert die Randstunde der Tagesebene 0,4 kWh — das ist eine andere Frage, Bauplan N-585.)
+    Nachtrag N7 (Q1, 28.11.2026): N6 hatte hier die Randstunde des 01.06. (0,4 kWh, eine Stunde des Mai) als Monatswert gezeigt —
+    im vergangenen Monat trägt ein Feld die Tage seither nur, wenn seine Tagesspur bis zum Monatsletzten reicht.
     """
     ab_juni = lambda t: t >= datetime(2026, 6, 1)  # noqa: E731
     async with _Lauf("F06", None, {"sensor.netz": (None, ab_juni)}) as (db, aid, _ids):
@@ -405,8 +407,20 @@ async def test_halteprobe_wp_strom_flach_bei_waerme():
 
 
 async def test_halteprobe_string_flach_neben_anlagenzaehler():
-    """Ein String gemessen 0 neben dem Anlagenzähler nimmt ihm nicht seinen Rest (PV bleibt 63, nicht 27)."""
+    """Ein String gemessen 0 neben dem Anlagenzähler: *Cockpit → Monat* ist seit Nachtrag N5/N6 (Entscheid H-N5-3 = Weg (B),
+    27.11.2026) die Summe der Tage — am Tag nimmt der String mit seiner gemessenen 0 dem Anlagenzähler den Rest (West 6 +
+    Balkon 3 je Tag ⇒ 27, Quelle «Tageswerte»); den Fall nennt der Daten-Checker (``messpunkt_zaehler_mehr_als_strings``, auch im
+    laufenden Monat). Bis N5: 63 aus der HA-Monatsstatistik (Monatsregel N-585) — eine zweite Zahl neben den Tagen."""
     async with _Lauf("F02", _zusatz(), {"sensor.pv_sued": (_null, None)}) as (db, aid, _ids):
+        d = await _monat(db, aid, mx.JULI)
+        assert _r(d["pv_erzeugung_kwh"]) == 27.0, d["pv_erzeugung_kwh"]
+        assert d["feld_quellen"]["pv_erzeugung_kwh"]["quelle"] == "tagesebene"
+
+
+async def test_halteprobe_string_flach_tage_tragen_nicht():
+    """Halteprobe für den Weg, auf dem die Tage den Monat nicht tragen (Tagesspur beginnt nach dem Ersten, Entscheid H-N5-1):
+    dort gilt die Monatsregel N-585 — ein String gemessen 0 nimmt dem Anlagenzähler seinen Rest nicht (PV 63, nicht 27)."""
+    async with _Lauf("F02", _zusatz(), {"sensor.pv_sued": (_null, None)}, tage=mx.TAGE_JUNI + mx.TAGE_JULI[1:]) as (db, aid, _ids):
         d = await _monat(db, aid, mx.JULI)
         assert _r(d["pv_erzeugung_kwh"]) == 63.0, d["pv_erzeugung_kwh"]
 

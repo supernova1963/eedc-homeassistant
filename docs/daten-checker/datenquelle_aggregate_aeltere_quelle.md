@@ -6,11 +6,9 @@ geschrieben, etwa beim Monatsabschluss. Die Meldung nennt das Datum und die Quel
 aufgebaut sind, gilt sie als Quelle.
 
 ## Lösungsweg
-1. Am Befund **«Tage neu aufbauen»** klicken, die Vorschau lesen und **«Anwenden»** — eedc baut die jüngsten Tage bis zum
-   genannten Tag (höchstens 31 Tage, höchstens bis gestern) aus der Statistik neu auf. Der Bereich beginnt und endet an
-   einem Tag aus eedcs eigener Erfassung; Tage dazwischen, die eedc direkt aus Home Assistant führt, behalten ihre
-   Mengen — die Vorschau nennt sie.
-2. Steht am Befund kein solcher Knopf, gibt es in diesem Fenster keinen Tag, den eedc neu aufbauen müsste. Einen einzelnen
+1. Am Befund **«Tage neu aufbauen»** klicken, die Vorschau lesen und **«Anwenden»** — eedc baut die Tage, deren Tageszeile
+   aus den eigenen Zählerständen stammt, aus der Statistik von Home Assistant neu auf. Die Details nennen die Tage, die der Knopf neu aufbaut (höchstens 31 je Lauf, die jüngsten) — genau diese, keinen Tag dazwischen; Tage, die eedc wegen behaltener Werte nach einem Sensorwechsel nicht neu bildet, nimmt er nicht.
+2. Steht am Befund kein solcher Knopf, gibt es keinen Tag, den eedc neu aufbauen könnte. Einen einzelnen
    Tag baut in der [Reparatur-Werkbank](eedc:/einstellungen/daten?block=energieprofil&karte=werkbank) (*Einstellungen → Daten → Energieprofil-Pflege*) die Operation «Tag neu
    aggregieren» neu auf.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — statt dieser Zeile nennt die Kategorie die Statistik von Home

@@ -1174,6 +1174,10 @@ _ERZEUGER = {
     "datenquelle/monatswert.py": ["monatswert_ueberholt"],
     "datenquelle/mqtt_standsprung.py": ["mqtt_zaehlerstand_springt"],
     "datenquelle/geloescht.py": ["daten_vor_aenderung_geloescht"],
+    "datenquelle/keine_bestand.py": ["feld_keine_mit_werten"],
+    "datenquelle/keine_laeuft.py": ["keine_geraet_zaehlt_weiter"],
+    "datenquelle/behalten.py": ["quelle_gewechselt", "feld_wartet_auf_statistik", "tage_mit_behaltenen_werten",
+                                "quelle_gewechselt_doppelt"],
     # E5: die Drift-Zeilen stehen in `drift_zeilen.py`, die Restzeile `drift_weitere_tage` ist entfallen (V2).
     "datenquelle/drift_zeilen.py": ["drift_tag", "drift_komponente"],
     "datenquelle/speicher.py": ["batterie_vorzeichen_tage", "batterie_vorzeichen_tag"],

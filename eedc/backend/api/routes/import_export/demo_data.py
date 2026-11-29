@@ -755,6 +755,8 @@ async def delete_demo_data(db: AsyncSession = Depends(get_db, scope="function"))
     if not anlage:
         raise not_found("Demo-Anlage")
 
+    from backend.services.snapshot.gehaltene_tage import loeschen as gehaltene_tage_loeschen
+    await gehaltene_tage_loeschen(db, anlage.id)   # «Ein Sensor je Feld» 4b: Vermerk der gehaltenen Tage mit
     await db.delete(anlage)
     await db.commit()
 

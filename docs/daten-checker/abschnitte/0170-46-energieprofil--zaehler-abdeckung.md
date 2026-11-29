@@ -11,7 +11,7 @@ das Energieprofil für die betroffenen Komponenten leer — und damit Prognose-I
 dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren weiter, ergeben aber keine Energiemengen.
 
 > **Die teuerste Folge betrifft Speicher und PV.** Der bilanzielle Gesamtverbrauch einer Stunde entsteht als
-> PV + Netzbezug − Einspeisung − Speicher (= Eigenverbrauch + Netzbezug). Fehlt einer dieser Anteile, wird er als **0**
+> PV + Netzbezug − Einspeisung − Speicher (= Eigenverbrauch + Netzbezug direkt + Netzstrom über den Speicher). Fehlt einer dieser Anteile, wird er als **0**
 > gerechnet: die Stunde bleibt nicht leer, sondern fällt **zu niedrig** aus — und sieht dabei plausibel aus. Daran hängt
 > die **Grundlast** (Median der Nachtstunden 0–5 Uhr) und mit ihr die Monatsansicht im Cockpit, der **Monatsbericht** und
 > der HA-Sensor `eedc_grundlast_kw`. Typisches Bild bei fehlendem Speicher-Zähler: die Grundlast steht im Sommer nahe

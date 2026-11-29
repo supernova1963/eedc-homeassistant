@@ -8,7 +8,7 @@ und anfällig für Lücken. Die Meldung nennt das Feld, die Details die zugeordn
 ## Lösungsweg
 1. Am Befund **«Sensor wechseln»** klicken — die Datenquellen-Zuordnung öffnet sich an diesem Feld.
 2. Dort einen fortlaufenden kWh-Zähler wählen. Hat das Feld schon eigene Werte, fragt eedc vor dem Speichern
-   **„Warum wechselt die Quelle?"** — hier passt meist **„Daten vor der Änderung löschen — das Feld beginnt mit dem neuen
+   **„Was soll mit den bisherigen Werten geschehen?"** — hier passt meist **„Daten vor der Änderung löschen — das Feld beginnt mit dem neuen
    Sensor neu"**: die Werte dieses Felds aus der Zeit davor gehen weg, und eedc übernimmt, was Home Assistant für den neuen
    Zähler führt. Unter **„Was danach geschieht"** steht vorher, welche gespeicherten Monatswerte bleiben; das Löschen lässt
    sich nicht rückgängig machen (Handbuch Einstellungen, §7.7a „Die Frage beim Wechsel: zwei Antworten“).

@@ -10,7 +10,7 @@ bleiben in ``eauto_wirtschaftlichkeit`` und werden von dort gelesen.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Optional
 
 from backend.core.berechnungen.pv_anteil_ladung import pv_anteil_prozent
@@ -60,6 +60,8 @@ class _HeimladeEingang:
     pv_quote: Optional[float]
     wallbox_ids: Optional[Iterable[int]]
     speicher_quote: Optional[float]
+    #: Teil 2t (Punkt 4): Blöcke im Monat eines Wechsels — nur ihre Ladevorgänge (``BlockMonat.nur_vorgaenge``), keine Messung.
+    vorgaenge: dict = field(default_factory=dict)
 
     def hat_quelle(self, inv_id: int) -> bool:
         return any(_inv_der_quelle(q) == inv_id for q in self.quellen)
@@ -86,7 +88,8 @@ def _eingaenge_des_monats(
         dienstliche_wallbox_in_betrieb = bool(dwb_je_inv)
     heim_gesamt = frozenset(heim_gesamt or ())
     quellen = frozenset(heimlade_quellen or ())
-    bloecke = dict(bloecke or {})
+    vorgaenge = {i: b for i, b in (bloecke or {}).items() if getattr(b, "nur_vorgaenge", False)}
+    bloecke = {i: b for i, b in (bloecke or {}).items() if i not in vorgaenge}
     # Stufe 3: ein Dienstwagen mit Blöcken, aber ohne Monatszeile, hat trotzdem eine Messung.
     for _inv_id in dienstwagen_in_betrieb:
         if _inv_id in bloecke:
@@ -105,6 +108,7 @@ def _eingaenge_des_monats(
         pv_quote=pv_quote,
         wallbox_ids=wallbox_ids,
         speicher_quote=speicher_quote,
+        vorgaenge=vorgaenge,
     )
 
 

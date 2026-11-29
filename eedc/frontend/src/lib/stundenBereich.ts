@@ -20,3 +20,11 @@ export function stundenBereich(h: number, raster: StundenRaster = 'ende'): strin
   const beginn = raster === 'beginn' ? ((h % 24) + 24) % 24 : (((h - 1) % 24) + 24) % 24
   return `${beginn}–${beginn + 1}`
 }
+
+/**
+ * Wie viele Zeilen ein Tag zeigt: 24, und 25, wenn die Antwort die Randzeile `stunde = 24` trägt — die Stunde 23–24
+ * eines Bestandstags vor einem Kanal-Tag (Ein Sensor je Feld 2t-N, Backend `services/kanal/tagesnaht.py`).
+ */
+export function stundenZahl(daten: ReadonlyArray<{ stunde: number }>): number {
+  return daten.some((d) => d.stunde === 24) ? 25 : 24
+}

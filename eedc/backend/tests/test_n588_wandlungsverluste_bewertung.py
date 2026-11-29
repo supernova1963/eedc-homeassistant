@@ -131,6 +131,18 @@ def _monat(*, strings, az, bkw=0.0, rest=0.0, dc=None, einsp=None, fehlt=frozens
     return SimpleNamespace(pv=pv, bilanz=bilanz)
 
 
+def _laufender_monat_ohne_zaehler(monkeypatch) -> None:
+    """Die Regeln hier gelten den abgeschlossenen Monaten. Der laufende Monat (``_messpunkt_laufend``, N6/N7) liest die
+    zugeordneten Zähler aus der Datenbank, die diese Proben nicht haben (``DatenChecker(None)``) — ohne Zähler in Home
+    Assistant sagt er nichts; seine Proben stehen in ``test_ein_sensor_je_feld_n6.py``."""
+    from backend.services.daten_checker import DatenChecker
+
+    async def _keine(_self, _anlage, _m):
+        return None
+
+    monkeypatch.setattr(DatenChecker, "_pv_zaehler", _keine)
+
+
 async def _messpunkt(monkeypatch, monate: dict, *, anlagenzaehler: bool = True) -> list[str]:
     from datetime import datetime
 
@@ -144,6 +156,7 @@ async def _messpunkt(monkeypatch, monate: dict, *, anlagenzaehler: bool = True) 
     async def _hat(_db, _aid):
         return anlagenzaehler
 
+    _laufender_monat_ohne_zaehler(monkeypatch)
     monkeypatch.setattr(bilanz_leser, "kanal_kompositionen", _kompositionen)
     monkeypatch.setattr(bilanz_leser, "hat_anlagenzaehler_kanal", _hat)
     monkeypatch.setattr(bilanz_leser, "uhr", lambda: int(datetime(2026, 7, 4).timestamp()))
@@ -183,6 +196,7 @@ async def test_checker_c_strich_nennt_den_kopplungs_handgriff_nur_bei_angenommen
         async def _hat(_db, _aid):
             return True
 
+        _laufender_monat_ohne_zaehler(monkeypatch)
         monkeypatch.setattr(bilanz_leser, "kanal_kompositionen", _k)
         monkeypatch.setattr(bilanz_leser, "hat_anlagenzaehler_kanal", _hat)
         monkeypatch.setattr(bilanz_leser, "uhr", lambda: int(datetime(2026, 7, 4).timestamp()))
@@ -217,6 +231,7 @@ async def test_checker_d_text_nennt_den_ac_ertragszaehler(monkeypatch):
     async def _hat(_db, _aid):
         return False
 
+    _laufender_monat_ohne_zaehler(monkeypatch)
     monkeypatch.setattr(bilanz_leser, "kanal_kompositionen", _k)
     monkeypatch.setattr(bilanz_leser, "hat_anlagenzaehler_kanal", _hat)
     monkeypatch.setattr(bilanz_leser, "uhr", lambda: int(datetime(2026, 7, 4).timestamp()))

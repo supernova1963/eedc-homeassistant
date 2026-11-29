@@ -46,6 +46,7 @@ from backend.core.berechnungen.slot_konvention import (
     FORWARD_FELDER, RASTER_BEGINN, RASTER_ENDE, bestandszeile_fuer_stundenbeginn,
 )
 
+from backend.services.kanal import tagesnaht
 from backend.services.kanal.stunden_adapter import FELDER_JE_GRUPPE, KanalStunden, stunden_aus_kanaelen
 from backend.services.kanal.stunden_leser import (
     GRUPPE_BILANZ,
@@ -164,10 +165,14 @@ async def stunden_des_tages(db: AsyncSession, anlage_id: int, datum: date, zeile
     """``/stunden``: die Mischzeilen eines Tages mit Kanal-Gruppe, sonst die Stundenzeilen des Tages unverändert.
     ``zeilen``: die Stundenzeilen des Tages und des Folgetags (S4-R-3b), aufsteigend."""
     k = await kanal_stunden(db, anlage_id, datum)
-    if k is None:
-        return [z for z in zeilen if z.datum == datum]
+    if k is None:   # 2t-N: ein Bestandstag mit seiner Naht zum Kanal-Tag (Randzeile 24, Slot 0)
+        return await tagesnaht.mit_naht_zeilen(db, anlage_id, datum, [z for z in zeilen if z.datum == datum])
     from backend.services.energie_profil.stillstand_marke import markiere_stillstand  # N-799: Marke je Aufruf
-    return (await markiere_stillstand(db, anlage_id, {datum: mische_stunden(datum, zeilen, *k)}))[datum]
+    # Nachtrag N3 (R5): ist die Bilanz des Tages Bestand und der Folgetag ein Kanal-Tag, trägt die Stunde 23 die
+    # Randstunde, die `/tage` diesem Tag zuzählt (`tagesnaht.mit_randstunde_23`).
+    gemischt = tagesnaht.mit_randstunde_23(datum, mische_stunden(datum, zeilen, *k),
+                                           (await tagesnaht.naehte(db, anlage_id, [datum])).get(datum), zeilen)
+    return (await markiere_stillstand(db, anlage_id, {datum: gemischt}))[datum]
 
 
 async def stunden_der_kanal_tage(
@@ -467,12 +472,12 @@ async def _stunden_der_tage(db: AsyncSession, anlage_id: int, von: Optional[date
     zeilen = [z for z in alle if z.datum <= bis]
     kanal = await _kanal_tage_ab_erstem_stand(db, anlage_id, von, bis)
     if not kanal:
-        return zeilen
+        return await tagesnaht.ohne_doppelte_stunde(db, anlage_id, zeilen)   # 2t-N: Naht Kanal-Tag → Bestandstag
     je_tag: dict[date, list] = defaultdict(list)
     for z in alle:
         je_tag[z.datum].append(z)
-    return stundenzeilen_mit_kanaelen(zeilen, await stunden_der_kanal_tage(
-        db, anlage_id, kanal, je_tag, gruppen=gruppen_des_hinweises(felder)))
+    return await tagesnaht.ohne_doppelte_stunde(db, anlage_id, stundenzeilen_mit_kanaelen(zeilen, await stunden_der_kanal_tage(
+        db, anlage_id, kanal, je_tag, gruppen=gruppen_des_hinweises(felder))))
 
 
 # ── Tagesmengen der Tageszeile an Kanal-Tagen (S5 §3 (A) 11–15, 26): dieselbe Mischung wie `tage-werte` ────────────
@@ -513,6 +518,7 @@ async def pv_ist_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: Sequence[
         return {}
     komp = {z.datum: z.komponenten_kwh for z in tageszeilen}
     gemischt = await _bilanz_gemischt(db, anlage_id, min(komp), max(komp), komp)
+    komp = await tagesnaht.mit_naht_komponenten(db, anlage_id, komp, gemischt)   # 2t-N: Bestandstag an der Naht
     return {d: (summe_pv_bkw_kwh(gemischt[d]) if d in gemischt else (summe_pv_bkw_kwh(k) if k else None))
             for d, k in komp.items()}
 
@@ -599,7 +605,7 @@ async def komponenten_der_tage(db: AsyncSession, anlage_id: int, von: date, bis:
         geraete, emob = await geraete_komponenten_der_kanal_tage(db, anlage_id, sorted(gemischt), gruppen)
         out.update({d: mische_sonstiges(dict(_ohne_emob(k) if d in emob else k), _ohne_bilanz(geraete.get(d), k.ziele))
                     for d, k in gemischt.items()})
-    return out
+    return await tagesnaht.mit_naht_komponenten(db, anlage_id, out, gemischt)   # 2t-N: Bestandstag an der Naht (H62 A)
 
 
 def _ohne_bilanz(werte: Optional[Mapping[str, float]], ziele: frozenset) -> Optional[dict]:
@@ -1055,22 +1061,25 @@ async def tages_eingaenge(db: AsyncSession, anlage, invs_by_id: Mapping[str, Any
     from backend.services.kanal.bilanz_leser import bilanz_ziele, kanal_tage, mische_komponenten
     from backend.services.snapshot.aggregator import get_betriebsart_strom_tageswerte, get_tagesdetail_kwh
     from backend.services.snapshot.boundary_range import tageszeile_ist_rueckwaerts, tageszeile_marken
+    from backend.services.snapshot.feld_bis_grenze import mapping_des_tags
     from backend.services.snapshot.komponenten_beitraege import wallbox_deckt_ladung_ab
 
     # N-434/N-435: die Tageszeile zuerst — ihre Herkunft bestimmt an Bestandstagen das Fenster der WP-Zähler.
     tz_zeile = await tageszeile_marken(db, anlage.id, datum, mit_mengen=True)
-    tz_komp = tz_zeile[2] if tz_zeile else None
+    tz_komp = (await tagesnaht.mit_naht_komponenten(db, anlage.id, {datum: tz_zeile[2]})).get(datum) if tz_zeile else None
     kanal = (await kanal_tage(db, anlage.id, datum, datum)).get(datum)
     if kanal is not None:
         tz_komp = mische_komponenten(tz_komp, kanal, (await bilanz_ziele(db, anlage.id, [datum]))[datum])
     rueckwaerts = tageszeile_ist_rueckwaerts(tz_zeile[0] if tz_zeile else None, tz_zeile[1] if tz_zeile else None)
     kanal_tag = kanal is not None
+    # Nachtrag N2 (H64 = A): am Naht-Tag folgt das Fenster der Zählerstände seinem Bezug (wie ``tz_komp`` oben).
+    naht = None if kanal_tag else (await tagesnaht.fenster_naehte(db, anlage.id, [datum])).get(datum)
     e = TagesEingaenge(
         tz_komp=tz_komp, rueckwaerts=rueckwaerts,
         detail=await get_tagesdetail_kwh(db, anlage, invs_by_id, datum, tageszeile_rueckwaerts=rueckwaerts,
-                                         kanal_tag=kanal_tag),
+                                         kanal_tag=kanal_tag, naht=naht),
         gemessen_je_inv=await get_betriebsart_strom_tageswerte(db, anlage, invs_by_id, datum, rueckwaerts=rueckwaerts,
-                                                               kanal_tag=kanal_tag),
+                                                               kanal_tag=kanal_tag, naht=naht),
         splits=await lade_modus_split_tag(db, anlage.id, datum), kanal_tag=kanal_tag,
     )
     # Die Geräte-Gruppen folgen IHRER Tageswahl (wie `wp_stundenformen`/`wp_strom_je_stunde`), nicht der der Bilanz.
@@ -1079,7 +1088,7 @@ async def tages_eingaenge(db: AsyncSession, anlage, invs_by_id: Mapping[str, Any
         await _wp_aus_kanaelen(db, anlage, invs_by_id, datum, gruppen[GRUPPE_WP], e)
     if GRUPPE_EMOB in gruppen:
         delta = _tages_delta(gruppen[GRUPPE_EMOB])
-        deckt = wallbox_deckt_ladung_ab(invs_by_id.values(), anlage.sensor_mapping,
+        deckt = wallbox_deckt_ladung_ab(invs_by_id.values(), await mapping_des_tags(db, anlage, datum),   # K1 2i
                                         ist_verfuegbar=lambda i, f: f"inv:{i.id}:{f}" in delta, datum=datum)
         e.detail = detail_aus_kanaelen(e.detail, delta, invs_by_id, datum, frozenset({"wallbox", "e-auto"}), deckt)
         e.emob_aus_kanal = True
@@ -1595,7 +1604,7 @@ async def ueberschuss_defizit_der_tage(
             kanal[z.datum].append(z)
     res = await db.execute(select(TZ.datum, TZ.ueberschuss_kwh, TZ.defizit_kwh).where(
         TZ.anlage_id == anlage_id, TZ.datum >= von, TZ.datum <= bis))
-    out = {d: (u, df) for d, u, df in res.all() if d not in kanal}
+    out = await tagesnaht.mit_naht_ueberschuss(db, anlage_id, {d: (u, df) for d, u, df in res.all() if d not in kanal}, kanal)
     out.update({d: _ueberschuss_defizit(zs, tageszeilen_form) for d, zs in kanal.items()})
     return out
 

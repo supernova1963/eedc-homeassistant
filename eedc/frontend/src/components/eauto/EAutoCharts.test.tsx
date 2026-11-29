@@ -46,7 +46,7 @@ describe('EAutoMonatsTabelle — Monat aus Wallbox-Rest (N-564)', () => {
 })
 
 // ─── N-555 Stufe 3 — „aus n Ladevorgängen" (Konzept Heimladung Regel 9) ───────
-import { ladevorgaengeNotiz, LADEVORGAENGE_HINWEIS } from './EAutoCharts'
+import { ladevorgaengeNotiz, LADEVORGAENGE_HINWEIS, LADEVORGAENGE_ZAHL_HINWEIS } from './EAutoCharts'
 
 describe('EAutoMonatsTabelle — Monat aus Ladevorgängen (N-555 Stufe 3)', () => {
   const BLOECKE = [
@@ -60,6 +60,17 @@ describe('EAutoMonatsTabelle — Monat aus Ladevorgängen (N-555 Stufe 3)', () =
     expect(BLOECKE.map(ladevorgaengeNotiz)).toEqual([
       'aus 3 Ladevorgängen', 'aus 5 Ladevorgängen, 1 mit Wallbox-Lücke', 'aus 1 Ladevorgang', null,
     ])
+  })
+
+  it('Teil 2t: im Monat eines Wechsels bleibt die Zahl ohne „aus" (Menge aus den Tagen)', () => {
+    const wechsel = [
+      zeile(11, { ladung_pv_kwh: 5, ladung_netz_kwh: 5, ladevorgaenge_bloecke: 719 }),
+      zeile(12, { ladung_pv_kwh: 5, ladung_netz_kwh: 5, ladevorgaenge_bloecke: 1, ladevorgaenge_ungedeckt: 1 }),
+    ]
+    expect(wechsel.map(ladevorgaengeNotiz)).toEqual(['719 Ladevorgänge', '1 Ladevorgang, 1 mit Wallbox-Lücke'])
+    render(<EAutoMonatsTabelle monatsdaten={wechsel} />)
+    const [nov] = screen.getAllByRole('row').slice(1)
+    expect(within(nov).getByText('· 719 Ladevorgänge').getAttribute('title')).toBe(LADEVORGAENGE_ZAHL_HINWEIS)
   })
 
   it('zeigt die Notiz in der Monatszelle mit dem Hinweis als Tooltip', () => {

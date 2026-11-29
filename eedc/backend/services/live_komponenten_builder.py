@@ -29,7 +29,8 @@ from backend.core import zustands_kanon
 from backend.core.berechnungen.anlagen_kwp import anlagen_kwp
 from backend.core.berechnungen.energie import PV_KOMPONENTEN_PREFIXE
 from backend.core.berechnungen.erzeuger_traeger import bkw_restwerte
-from backend.core.berechnungen.kennzahlen import autarkie_prozent, eigenverbrauchsquote_prozent
+from backend.core.berechnungen.kennzahlen import eigenverbrauchsquote_prozent
+from backend.core.berechnungen.verbrauch import berechne_verbrauchs_kennzahlen
 from backend.core.berechnungen.temperatur import spreizung_k
 from backend.services.pv_orientation import ausrichtung_label
 from backend.services.live_sensor_config import (
@@ -1147,15 +1148,22 @@ def _autarkie_gauges(
             k.get("erzeugung_kw") or 0 for k in b.komponenten
             if k["key"] in b.bidirektionale_keys
         )
-        direktverbrauch_kw = max(0, erzeugung_kw - (einspeisung_w or 0) / 1000 - bat_ladung_kw)
-        # §9.2: abgegebene Leistung ist kein Eigenverbrauch.
-        eigenverbrauch_kw = max(0.0, direktverbrauch_kw + bat_entladung_kw - b.abgabe_w / 1000)
-        gesamt_verbrauch_kw = eigenverbrauch_kw + (netzbezug_w or 0) / 1000
+        # Teil 2u: die Formel des Layers (`berechne_verbrauchs_kennzahlen`, dimensionslos — hier in kW) statt einer
+        # Kopie: ohne Kappung bitgleich (Eigenverbrauch + Netzbezug); lädt der Speicher in diesem Augenblick mehr, als
+        # die PV übrig hat, der Verbrauch des Hauses und die Autarkie bei 0 gekappt (Regel 1 und 3). §9.2: abgegebene
+        # Leistung ist kein Eigenverbrauch.
+        kz = berechne_verbrauchs_kennzahlen(
+            pv_erzeugung_kwh=erzeugung_kw, einspeisung_kwh=(einspeisung_w or 0) / 1000,
+            netzbezug_kwh=(netzbezug_w or 0) / 1000, speicher_ladung_kwh=bat_ladung_kw,
+            speicher_entladung_kwh=bat_entladung_kw, abgabe_dritte_kwh=b.abgabe_w / 1000,
+        )
+        eigenverbrauch_kw = kz.eigenverbrauch_kwh
+        gesamt_verbrauch_kw = kz.gesamtverbrauch_kwh
 
         # Päckchen Z1a: die Quoten sind dimensionslos — die Layer-Helper rechnen auch mit kW; gekappt und gerundet
         # wird hier (``round(min(…, 100), 0)``), deshalb die Eigenverbrauchsquote ungekappt aus dem Layer.
         if gesamt_verbrauch_kw > 0:
-            autarkie = autarkie_prozent(eigenverbrauch_kw, gesamt_verbrauch_kw)
+            autarkie = kz.autarkie_prozent
             b.gauges.append({
                 "key": "autarkie",
                 "label": "Autarkie",

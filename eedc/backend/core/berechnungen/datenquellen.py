@@ -52,6 +52,17 @@ Betrieb gibt es im laufenden Monat immer Tageszeilen; der Anlagen-PV-Zähler aus
 der HA-Monatsstatistik wurde so wie ein Bruchstück behandelt und durch den
 ersten Einzelzähler ersetzt (PV 9 statt 63, Eigenverbrauch 0).
 
+**Der Monat ist die Summe der Tage (Nachtrag N5, 27.11.2026, Regel Gernot).** Trägt die Tagesebene den Monat
+(`tage_tragen`: die Felder eines Monats ohne Abschluss, deren Tage der Aufrufer ab dem Monatsersten gelesen hat),
+gewinnt sie für diese Felder gegen Connector, MQTT und HA-Statistik — nur ein gespeicherter Wert (der Abschluss) geht vor — und sie ist kein
+Teilzeitraum: die Komponenten-Werte aus der HA-Monatsstatistik ersetzen sie nicht mehr. Beginnt die Spur eines Felds
+erst nach dem Monatsersten (später eingerichtetes Add-on, Tage nicht nachgeholt), bleibt es bei der Regel davor. Bis dahin ersetzte in
+*Cockpit → Monat* die Σ der Modul-Felder des heutigen Sensors (Δ über den Monat) die PV der Tage; behaltene Werte vor
+einem Sensorbeginn und MQTT-Module fehlten (Lab Anl. 6 November: 6 650,91 gegen 9 886,07 der Tage). Ohne
+`tage_tragen` ist alles wie vorher. **Nachtrag N6 (Punkt 2):** im laufenden Monat ist eine gespeicherte Monatszeile ein
+Zwischenstand, kein Abschluss — für die Felder in `zwischenstand` (der Aufrufer nennt die, die eine frischere Quelle ersetzen
+würde) gewinnt auch dort die Tagesebene, nicht die HA-Monatsstatistik der Geräte. Ohne `zwischenstand` ist alles wie in N5.
+
 Werte sind `(float, DatenquelleInfo)`-Tupel; diese Funktion bewegt sie nur und
 ist daher bewusst typ-agnostisch über das zweite Tupel-Element (kein Import aus
 api/routes → keine Layer-Inversion). Die Abdeckung kommt deshalb als eigenes
@@ -136,6 +147,8 @@ def gewinner_je_feld(
     connector_abdeckung_von: datetime | None = None,
     monat_start: datetime | None = None,
     tagesebene: dict[str, _V] | None = None,
+    tage_tragen: frozenset[str] = frozenset(),
+    zwischenstand: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """Feld → Name der Quelle, deren Wert gewinnt — DIE Präzedenz (Modul-Docstring).
 
@@ -156,7 +169,12 @@ def gewinner_je_feld(
         for k in ha_stats:
             g.setdefault(k, QUELLE_HA_STATISTIK)
     for k in (tagesebene or {}):
-        g.setdefault(k, QUELLE_TAGESEBENE)
+        # N5: trägt die Tagesebene den Monat, gewinnt sie gegen alles außer dem gespeicherten Wert; N6: auch gegen einen
+        # gespeicherten Zwischenstand des laufenden Monats (Modul-Docstring).
+        if k in tage_tragen and (g.get(k) != QUELLE_GESPEICHERT or k in zwischenstand):
+            g[k] = QUELLE_TAGESEBENE
+        else:
+            g.setdefault(k, QUELLE_TAGESEBENE)
     return g
 
 
@@ -171,6 +189,8 @@ def teilzeitraum_felder(
     monat_start: datetime | None = None,
     tagesebene: dict[str, _V] | None = None,
     mqtt_ab_monatsbeginn: set[str] | None = None,
+    tage_tragen: frozenset[str] = frozenset(),
+    zwischenstand: frozenset[str] = frozenset(),
 ) -> set[str]:
     """Felder, deren Endwert nur einen **Teilzeitraum** des Monats misst.
 
@@ -200,6 +220,9 @@ def teilzeitraum_felder(
     zum letzten Abruf) ersetzbar — wie bisher. Die HA-Statistik und MQTT ab dem
     Monatsersten messen den Monat bis jetzt und sperren.
 
+    **N5 (`tage_tragen`):** für diese Felder ist die Tagesebene die Summe der Tage des Monats, kein Bruchstück — ihr Feld ist kein
+    Teilzeitraum und sperrt die Aggregation der Komponenten-Werte wie jeder Direktwert.
+
     ⚠ **Benannte Grenze:** entsteht der HA-Sensor des Anlagenzählers erst im
     Monat, misst seine Monatsstatistik nur den Rest — sie trägt keine
     Abdeckungs-Auskunft, die das hier sichtbar machen könnte.
@@ -208,13 +231,14 @@ def teilzeitraum_felder(
         saved=saved, connector=connector, mqtt_energy=mqtt_energy, ha_stats=ha_stats,
         ist_aktueller_monat=ist_aktueller_monat,
         connector_abdeckung_von=connector_abdeckung_von, monat_start=monat_start,
-        tagesebene=tagesebene,
+        tagesebene=tagesebene, tage_tragen=tage_tragen, zwischenstand=zwischenstand,
     )
     deckt = connector_deckt_monatsanfang(connector_abdeckung_von, monat_start)
     teil: set[str] = set()
     for k, quelle in gewinner.items():
         if quelle == QUELLE_TAGESEBENE:
-            teil.add(k)
+            if k not in tage_tragen:
+                teil.add(k)
         elif quelle == QUELLE_MQTT:
             if mqtt_ab_monatsbeginn is not None and k not in mqtt_ab_monatsbeginn:
                 teil.add(k)
@@ -236,6 +260,8 @@ def merge_datenquellen(
     connector_abdeckung_von: datetime | None = None,
     monat_start: datetime | None = None,
     tagesebene: dict[str, _V] | None = None,
+    tage_tragen: frozenset[str] = frozenset(),
+    zwischenstand: frozenset[str] = frozenset(),
 ) -> dict[str, _V]:
     """Führt die fünf Datenquellen nach fester Präzedenz zusammen.
 
@@ -256,7 +282,9 @@ def merge_datenquellen(
     mit Connector-Abdeckung ab dem Monatsersten ⇒ der Connector überschreibt
     den gespeicherten Wert (Vorschau), sonst füllt er nur (#325); MQTT
     überschreibt; HA-Statistik überschreibt im laufenden Monat und füllt im
-    abgeschlossenen (#118); die Tagesebene füllt zuletzt (N-472).
+    abgeschlossenen (#118); die Tagesebene füllt zuletzt (N-472) — außer für die Felder, deren Monat sie trägt
+    (`tage_tragen`, N5: dort gewinnt sie gegen alles außer dem gespeicherten Wert; N6: und gegen den gespeicherten
+    Zwischenstand der Felder in `zwischenstand`).
     """
     quellen: dict[str, dict[str, _V]] = {
         QUELLE_GESPEICHERT: saved, QUELLE_CONNECTOR: connector, QUELLE_MQTT: mqtt_energy,
@@ -266,6 +294,6 @@ def merge_datenquellen(
         saved=saved, connector=connector, mqtt_energy=mqtt_energy, ha_stats=ha_stats,
         ist_aktueller_monat=ist_aktueller_monat,
         connector_abdeckung_von=connector_abdeckung_von, monat_start=monat_start,
-        tagesebene=tagesebene,
+        tagesebene=tagesebene, tage_tragen=tage_tragen, zwischenstand=zwischenstand,
     )
     return {k: quellen[quelle][k] for k, quelle in gewinner.items()}

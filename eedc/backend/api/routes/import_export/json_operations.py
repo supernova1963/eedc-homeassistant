@@ -251,6 +251,8 @@ async def _delete_anlage_cascade(db: AsyncSession, anlage_id: int):
     anlage = result.scalar_one_or_none()
     if anlage:
         await db.delete(anlage)
+        from backend.services.snapshot.gehaltene_tage import loeschen as gehaltene_tage_loeschen
+        await gehaltene_tage_loeschen(db, anlage_id)   # «Ein Sensor je Feld» 4b: Vermerk der gehaltenen Tage mit
         await db.flush()
 
 

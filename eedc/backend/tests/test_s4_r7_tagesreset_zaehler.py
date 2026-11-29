@@ -286,11 +286,13 @@ async def test_checker_mit_eigener_summe_sagt_was_ueber_die_kanaele_geht_und_was
     async with datenstand("beide") as (sitzungen, aid, keys):
         (b,) = await _rueckspruenge(sitzungen, aid)
     assert b.kategorie == "zaehler_ruecksprung" and b.schwere.value == "warning"
-    assert b.meldung == ("3 Zähler-Feld(er) werden zwischendurch zurückgesetzt — Tag und Monat rechnet eedc über die "
-                         "Kanäle, Live und Monatsabschluss nicht")
+    # «Ein Sensor je Feld», H32 = (a): seit H28 schlägt der Monatsabschluss die gespeicherte Summe vor (bis dahin «Live und
+    # Monatsabschluss nicht» bzw. «einen Vorschlag im Monatsabschluss gibt es für diese Felder nicht»).
+    assert b.meldung == ("3 Zähler-Feld(er) werden zwischendurch zurückgesetzt — Tag, Monat und Monatsabschluss rechnet eedc "
+                         "über die Kanäle, Live nicht")
     folge, loesung = b.details.split("Folge: ")[1].split("Lösung: ")
     assert "Kanal mit eigener Summe" in folge and "Tag, Monat und Jahr rechnen darüber wie Home Assistant" in folge
-    assert "Live „heute“ und „gestern“" in folge and "Vorschlag im Monatsabschluss gibt es für diese Felder nicht" in folge
+    assert "Live „heute“ und „gestern“" in folge and "Im Monatsabschluss schlägt eedc für diese Felder die gespeicherte Summe vor" in folge
     assert "keine Tages- oder Monatsmenge" not in b.details
     # Die Empfehlung an der Quelle bleibt der erste Satz der Lösung.
     assert loesung.startswith("Schicke den fortlaufenden Stand statt des Tageswerts.") and "„nie“" in loesung

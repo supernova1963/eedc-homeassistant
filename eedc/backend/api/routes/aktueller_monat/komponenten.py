@@ -107,6 +107,77 @@ class _DetailKontext:
     typen_mit_zeile: Any
 
 
+async def speicher_netzladung_des_monats(db, anlage, speicher_invs, mf_speicher, typen_mit_zeile, jahr, monat, heute,
+                                         speicher_ladung, speicher_entladung):
+    """Die Netzladung des Speichers im Monat → ``(kWh gerundet | None, Herkunft | None)`` — die eine Stelle der Route
+    für die Kachel «Batterieladung Netz» und (Teil 2u) die Bilanz des Monats (Netzstrom aus dem Speicher ist kein
+    Eigenverbrauch).
+
+    Sobald Speicher-Monatsdaten existieren, ist auch 0 kWh ein Ergebnis („nichts aus dem Netz geladen", Rainer-PN
+    2026-07-25). Nur ganz ohne Zeile bleibt es None = „keine Daten" und die Kachel aus."""
+    if not speicher_invs:
+        return None, None
+    if mf_speicher is not None and "speicher" in typen_mit_zeile:
+        return round(mf_speicher.netzladung_kwh, 2), None
+    if heute is not None and (speicher_ladung is not None or speicher_entladung is not None):
+        # #427 Punkt 2 (c): das Tor kennt „aus Tagen" — in jedem Monat ohne Speicher-Zeile die Σ der abgelaufenen
+        # Tage (dieselbe Zahl wie Cockpit → Tag je Tag). Entscheid Gernot 13.10.2026: dieselbe Regel wie Ladung/
+        # Entladung im Tageswert-Rückfall der Monats-Fakten — auch ein vergangener Monat ohne Abschluss (bis dahin
+        # nur der laufende). Die Rechenstelle ist die der Schicht (`monats_fakten/netzladung_tage.py`, Option A):
+        # diese Route hat für solche Monate keinen Fakt (Kontext ohne `inkl_nur_tageswerte`) und ruft sie direkt.
+        #
+        # ⛔ Nur, wo dieser Block auch Ladung oder Entladung trägt (Entscheid Master 13.10.2026): wie Ladung und
+        # Entladung; die Fakten (Verlauf, Tabelle, Community) tragen alle drei aus demselben Rückfall. Ein
+        # vergangener Monat ohne Abschluss ohne HA-Monatsweg hat hier keine Ladung/Entladung (N-472/N-677, die
+        # Antwort ist der Monatsabschluss) — eine Netzladung allein wäre dort eine halbe Anzeige.
+        from backend.services.monats_fakten.netzladung_tage import speicher_netzladung_aus_tagen
+
+        _aus_tagen = await speicher_netzladung_aus_tagen(db, anlage, speicher_invs, jahr, monat, heute)
+        if _aus_tagen is not None:
+            return round(_aus_tagen, 2), NETZLADUNG_HERKUNFT_TAGE
+    return None, None
+
+
+async def netzladung_der_bilanz(db, anlage, investitionen, monats_fakt, jahr, monat, heute, speicher_ladung,
+                                speicher_entladung) -> dict:
+    """Teil 2u: die Eingänge der Teilung für die Bilanz des Monats — ``{speicher_netzladung, speicher_wirkungsgrad_prozent}``
+    für ``aggregation.berechne_bilanzwerte`` (Netzladung über `speicher_netzladung_des_monats`, η kleinster der Speicher)."""
+    from backend.core.investition_kennwerte import aggregiere_speicher_basis
+
+    speicher_invs = [i for i in investitionen if i.typ == "speicher" and i.ist_aktiv_im_monat(jahr, monat)]
+    netzladung, herkunft = await speicher_netzladung_des_monats(
+        db, anlage, speicher_invs, monats_fakt.speicher if monats_fakt else None,
+        monats_fakt.meta.typen_mit_zeile if monats_fakt else frozenset(), jahr, monat, heute, speicher_ladung,
+        speicher_entladung)
+    # Nachtrag N3 (R2, Entscheid Master 27.11.2026): ein Monat ohne Abschluss (Netzladung aus den Tagen) ist die Summe
+    # seiner Tage — der Netzstrom über den Speicher ist Σ der Tages-Teilungen (``netzstrom_der_tage``, dieselbe Kette
+    # wie die Tagesliste); ein Monat mit Abschluss teilt seine Monatssummen wie bisher.
+    netzstrom = None
+    if herkunft == NETZLADUNG_HERKUNFT_TAGE:
+        from backend.services.energie_profil.netzstrom_im_speicher import netzstrom_der_tage
+        from backend.services.monats_fakten.netzladung_tage import _fenster
+
+        fenster = _fenster(jahr, monat, heute)
+        netzstrom = await netzstrom_der_tage(db, anlage, speicher_invs, *fenster) if fenster else None
+    return {"speicher_netzladung": netzladung, "speicher_wirkungsgrad_prozent": aggregiere_speicher_basis(speicher_invs)[1],
+            "speicher_teile": await _teile_des_monats(db, anlage, speicher_invs, monats_fakt, jahr, monat, heute)
+            if netzladung and netzstrom is None else None,
+            "speicher_netzstrom": netzstrom}
+
+
+async def _teile_des_monats(db, anlage, speicher_invs, monats_fakt, jahr, monat, heute):
+    """Nachtrag N2: bei mehreren Speichern die Teile je Speicher — aus der Speicher-Zeile des Fakts, sonst aus den Tagen
+    (dieselbe Wahl wie ``speicher_netzladung_des_monats``)."""
+    from backend.services.monats_fakten.netzladung_tage import _fenster, _teile_des_monats as aus_tagen
+
+    if len(speicher_invs) < 2:
+        return None
+    if monats_fakt is not None and "speicher" in monats_fakt.meta.typen_mit_zeile:
+        return monats_fakt.speicher.teile or None
+    fenster = _fenster(jahr, monat, heute) if heute is not None else None
+    return (await aus_tagen(db, anlage, speicher_invs, *fenster) or None) if fenster else None
+
+
 async def _speicher_detail(ctx: _DetailKontext) -> dict:
     """Speicher (F-24 Monatsfilter, Kapazität brutto, Netzladung aus der Zeile sonst aus den Tagen #427, η F-22,
     Vollzyklen, Auslastung mit laufendem Monat, effektiver Ladepreis) — die 13 `speicher_*`-Namen."""
@@ -159,25 +230,9 @@ async def _speicher_detail(ctx: _DetailKontext) -> dict:
         # Sobald Speicher-Monatsdaten existieren, ist auch 0 kWh ein Ergebnis
         # („nichts aus dem Netz geladen", Rainer-PN 2026-07-25). Nur ganz ohne
         # Zeile bleibt es None = „keine Daten" und die Kachel aus.
-        if mf_speicher is not None and "speicher" in typen_mit_zeile:
-            speicher_ladung_netz = round(mf_speicher.netzladung_kwh, 2)
-        elif heute is not None and (speicher_ladung is not None or speicher_entladung is not None):
-            # #427 Punkt 2 (c): das Tor kennt „aus Tagen" — in jedem Monat ohne Speicher-Zeile die Σ der abgelaufenen
-            # Tage (dieselbe Zahl wie Cockpit → Tag je Tag). Entscheid Gernot 13.10.2026: dieselbe Regel wie Ladung/
-            # Entladung im Tageswert-Rückfall der Monats-Fakten — auch ein vergangener Monat ohne Abschluss (bis dahin
-            # nur der laufende). Die Rechenstelle ist die der Schicht (`monats_fakten/netzladung_tage.py`, Option A):
-            # diese Route hat für solche Monate keinen Fakt (Kontext ohne `inkl_nur_tageswerte`) und ruft sie direkt.
-            #
-            # ⛔ Nur, wo dieser Block auch Ladung oder Entladung trägt (Entscheid Master 13.10.2026): wie Ladung und
-            # Entladung; die Fakten (Verlauf, Tabelle, Community) tragen alle drei aus demselben Rückfall. Ein
-            # vergangener Monat ohne Abschluss ohne HA-Monatsweg hat hier keine Ladung/Entladung (N-472/N-677, die
-            # Antwort ist der Monatsabschluss) — eine Netzladung allein wäre dort eine halbe Anzeige.
-            from backend.services.monats_fakten.netzladung_tage import speicher_netzladung_aus_tagen
-
-            _aus_tagen = await speicher_netzladung_aus_tagen(db, anlage, speicher_invs, jahr, monat, heute)
-            if _aus_tagen is not None:
-                speicher_ladung_netz = round(_aus_tagen, 2)
-                speicher_ladung_netz_herkunft = NETZLADUNG_HERKUNFT_TAGE
+        speicher_ladung_netz, speicher_ladung_netz_herkunft = await speicher_netzladung_des_monats(
+            db, anlage, speicher_invs, mf_speicher, typen_mit_zeile, jahr, monat, heute, speicher_ladung,
+            speicher_entladung)
         speicher_imd_ladepreis = (
             mf_speicher.netzladung_preis_cent if mf_speicher is not None else None
         )

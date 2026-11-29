@@ -296,7 +296,9 @@ def _mal(wert, faktor: float) -> Optional[float]:
 
 
 async def _spiegel(db: AsyncSession, k: _Kontext, ha_svc) -> int:
-    ts_bis = _unix(k.zeitpunkt - timedelta(hours=1))
+    # Abschnitt 2m (M5): die eben abgeschlossene Stunde in Unix-Sekunden — ``zeitpunkt − 1 h`` als lokale Wanduhr verfehlte
+    # in der Herbstnacht um 03:05 die zweite 02:00-Stunde (die Wanduhr 02:00 ist die erste), sie fehlte bis 04:05.
+    ts_bis = _unix(k.zeitpunkt) - _STUNDE
     gewuenscht: dict[str, tuple[str, str]] = {}
     for sensor_key in k.counter_map:
         art, einheit = _art_und_einheit(sensor_key, k.invs)
@@ -305,10 +307,10 @@ async def _spiegel(db: AsyncSession, k: _Kontext, ha_svc) -> int:
                 logger.warning("Kanal-Spiegel: %s hat keine Kanal-Art im Katalog — übersprungen", sensor_key)
             continue
         gewuenscht[sensor_key] = (art, einheit)
-    from backend.services.zuordnung_wechsel.ansatz import offene_schluessel
-    from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel
+    from backend.services.zuordnung_wechsel import einzug
 
-    for key in offene_schluessel(await lade_wechsel(db, k.anlage.id)):   # U2 a2 (F3): erst der Dienst setzt die neue Quelle an
+    # «Ein Sensor je Feld» L1/L9: erst der Einzug schreibt (auch für offene Zeilen aus 4.3.2, H5 — es gibt kein Ansetzen mehr)
+    for key in await einzug.offene_schluessel(db, k.anlage.id):
         gewuenscht.pop(key, None)
     if not gewuenscht:
         return 0
@@ -365,9 +367,28 @@ async def _spiegel(db: AsyncSession, k: _Kontext, ha_svc) -> int:
         # Sensorwechsel S3: hinter einem verworfenen Abschnitt («löschen», Werkbank) beginnt immer eine neue Quelle.
         if (st.quelle is None or st.quelle.familie != FAMILIE_SPIEGEL or st.quelle.statistic_id != eid
                 or st.quelle.verworfen_ts is not None):
+            if st.quelle is not None and st.quelle.verworfen_ts is None and st.letzte is not None:
+                await einzug.lauf_anlegen(db, k.anlage.id, key, anlass="stundenlauf")   # L1: ein neuer Sensor zieht ein
+                continue
             await _neue_spiegel_quelle(db, ha_svc, st, eid, zeilen, faktor)
         neue_zeilen.extend(zeilen)
     return await _zeilen_einfuegen(db, neue_zeilen)
+
+
+async def versatz(ha_svc, art: str, bisher: Optional[float], eid: str, letzte_ts: Optional[int], faktor: float,
+                  erste: dict) -> float:
+    """Der ``offset`` einer neuen Spiegel-Quelle an einer Quellgrenze (die eine Regel; auch der Einzug und das Neu-Laden eines
+    Abschnitts mit Vorgänger nutzen sie, «Ein Sensor je Feld» L2/0.8). Anker ist die Zeile des neuen Sensors zur letzten
+    Kanal-Stunde ``letzte_ts`` (oder davor); ohne Anker beginnt eine Menge bei 0 (die erste Stunde zählt ihren Zuwachs, wie
+    HA und der MQTT-Pfad), ein Stand ohne Δ (sein erster Stand ist der Nullpunkt). ``erste``: die erste neue Kanalzeile."""
+    spalte = _wertspalte(art)
+    if bisher is None:
+        return 0.0
+    anker = await asyncio.to_thread(ha_svc.get_stundenzeile_bis, eid, letzte_ts) if letzte_ts is not None else None
+    anker_wert = _mal(anker.get(spalte), faktor) if anker is not None else None
+    if anker_wert is None:
+        anker_wert = 0.0 if art == ART_SUM else erste[spalte]
+    return 0.0 if anker_wert is None else bisher - anker_wert
 
 
 async def _neue_spiegel_quelle(db, ha_svc, st: _KanalStand, eid: str, zeilen: list[dict], faktor: float) -> None:
@@ -384,19 +405,8 @@ async def _neue_spiegel_quelle(db, ha_svc, st: _KanalStand, eid: str, zeilen: li
     erste neue Stunde den eigenen Zuwachs des neuen Sensors. Ohne Anker beginnt er ohne Zuwachs.
     """
     art = st.kanal.art
-    spalte = _wertspalte(art)
-    offset = 0.0
-    bisher = _kanal_wert(st.letzte, st.quelle, art)
-    if bisher is not None:
-        anker = await asyncio.to_thread(ha_svc.get_stundenzeile_bis, eid, st.letzte.start_ts)
-        anker_wert = _mal(anker.get(spalte), faktor) if anker is not None else None
-        if anker_wert is None:
-            # Ohne Ankerzeile (fabrikneuer Sensor): HAs Summe beginnt bei 0, die erste Zeile trägt
-            # schon den Zuwachs ihrer Stunde — wie im MQTT-Pfad (`offset = bisher`). Beim Stand gibt
-            # es keinen Nullpunkt; die erste Stunde bleibt dort ohne Δ.
-            anker_wert = 0.0 if art == ART_SUM else zeilen[0][spalte]
-        if anker_wert is not None:
-            offset = bisher - anker_wert
+    offset = await versatz(ha_svc, art, _kanal_wert(st.letzte, st.quelle, art), eid,
+                           st.letzte.start_ts if st.letzte is not None else None, faktor, zeilen[0])
     db.add(KanalQuelle(kanal_id=st.kanal.id, gueltig_ab=zeilen[0]["start_ts"], familie=FAMILIE_SPIEGEL,
                        statistic_id=eid, offset=offset))
     await db.flush()
@@ -472,7 +482,7 @@ async def _mean_spiegel(db: AsyncSession, k: _Kontext, ha_svc) -> int:
     zuordnung = _mean_zuordnung(k)
     if not zuordnung:
         return 0
-    ts_bis = _unix(k.zeitpunkt - timedelta(hours=1))
+    ts_bis = _unix(k.zeitpunkt) - _STUNDE      # 2m (M5): Unix-Sekunden wie ``_spiegel``
     da = {kn.key: kn for kn in (await db.execute(
         select(Kanal).where(and_(Kanal.anlage_id == k.anlage.id, Kanal.key.in_(list(zuordnung))))
     )).scalars().all()}
@@ -844,13 +854,19 @@ async def _eigene_summe(db: AsyncSession, k: _Kontext) -> int:
     if not auswahl:
         return 0
     staende_kanal = await _staende(db, k.anlage.id, gewuenscht, _unix(bis) - _NAH_STUNDEN * _STUNDE)
+    from backend.services.snapshot.feld_bis_grenze import anfang_nach_spanne
+    from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel
 
-    def _von(st: _KanalStand) -> datetime:
+    wechsel = await lade_wechsel(db, k.anlage.id)
+
+    def _von(sk: str, st: _KanalStand) -> datetime:
         v = (datetime.fromtimestamp(st.letzte.start_ts + _STUNDE) if st.letzte is not None
              else bis - timedelta(hours=1))   # erster Lauf: nur die eben abgeschlossene Stunde
-        return max(v, bis - timedelta(days=MQTT_ROHSTAND_TAGE))
+        # Abschnitt 2m (M11): nach einer beendeten Spanne «Keine» ist der erste Stand nach dem Wechsel der neue Anfang.
+        anfang = anfang_nach_spanne(wechsel.get(sk), _unix(v))
+        return max(v, anfang or v, bis - timedelta(days=MQTT_ROHSTAND_TAGE))
 
-    von_je = {sk: _von(st) for sk, st in staende_kanal.items()}
+    von_je = {sk: _von(sk, st) for sk, st in staende_kanal.items()}
     offen = {sk: v for sk, v in von_je.items() if v < bis}
     if not offen:
         return 0

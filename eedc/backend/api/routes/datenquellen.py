@@ -853,9 +853,6 @@ class QuelleSetRequest(BaseModel):
     # Sensorwechsel (Weg B, Bauplan Nr. 174–180): die Antwort auf eine fragepflichtige Änderung — `fortsetzung` («Bisherige
     # Werte bleiben») oder `loeschen` («Daten vor der Änderung löschen»). Ohne sie lehnt die Route die Änderung mit 422 ab.
     grund: str | None = None
-    # U2 Lauf b (F9): «Der neue Sensor zählt ab» bei «bleiben» zwischen zwei HA-Sensoren mit Überlappung (örtliche Zeit; volle
-    # Stunde). Außerhalb des zulässigen Bereichs oder ohne Überlappung lehnt die Route mit 422 ab.
-    zaehlt_ab: datetime | None = None
 
 
 class InvertSetRequest(BaseModel):
@@ -941,10 +938,6 @@ async def _quelle_zulaessig(db: AsyncSession, anlage: Anlage, field_id: str, bod
         )
     if body.grund is not None and body.grund not in abfrage.GRUENDE:
         raise HTTPException(status_code=400, detail=f"Unbekannter Grund: {body.grund}")
-    if body.zaehlt_ab is not None and body.grund == abfrage.GRUND_LOESCHEN:
-        from backend.services.zuordnung_wechsel.bleiben import SATZ_NUR_BLEIBEN
-
-        raise HTTPException(status_code=422, detail=SATZ_NUR_BLEIBEN)
     return quelle
 
 
@@ -1037,11 +1030,6 @@ def _grund_des_felds(body: QuelleSetRequest) -> dict:
     return {abfrage.ALLE: body.grund} if body.grund else {}
 
 
-def _zaehlt_ab_des_felds(body: QuelleSetRequest) -> dict | None:
-    """«Der neue Sensor zählt ab» der Feld-Route gilt wie der Grund für die fragepflichtige Änderung dieses Felds."""
-    return {abfrage.ALLE: body.zaehlt_ab} if body.zaehlt_ab is not None else None
-
-
 @router.post("/{anlage_id}/felder/{field_id}/quelle/pruefen")
 async def pruefe_feld_quelle(
     anlage_id: int, field_id: str, body: QuelleSetRequest, db: AsyncSession = Depends(get_db, scope="function")
@@ -1050,10 +1038,11 @@ async def pruefe_feld_quelle(
 
     Derselbe Body wie `…/quelle`. Die Route macht dieselbe Änderung in der Sitzung, fragt die eine Prüf-Funktion
     (`zuordnung_wechsel/abfrage.pruefe`) und rollt zurück. Antwort: `grund_erforderlich`, `erster_wert`, `tage`,
-    `stand_alt`, `stand_neu` (dazu `sensor_key`, `label`, `verzeichnet`), `loeschen` = was «Daten vor der Änderung löschen»
-    tut (Sätze, gespeicherte Monate; Weg B). Zwischen zwei HA-Sensoren
-    `bleiben` = was «Bisherige Werte bleiben» tut (`zuordnung_wechsel/bleiben.angaben`; mit `zaehlt_ab` an dieser Stunde,
-    außerhalb des zulässigen Bereichs **422**).
+    `stand_alt`, `stand_neu` (dazu `sensor_key`, `label`, `verzeichnet`, `ziel`, `frage`), `loeschen` = was «Daten vor der
+    Änderung löschen» tut (Sätze, gespeicherte Monate; Weg B). Bei einem HA-Sensor als neuer Quelle `bleiben` = was «Bisherige
+    Werte bleiben» tut (`zuordnung_wechsel/bleiben.angaben`: T1, Werte davor, Monate ab T1 — «Ein Sensor je Feld», L7). Mit
+    `grund = fortsetzung` auf einen Sensor, für den Home Assistant noch keine Statistik führt, **422** wie die Schreib-Route
+    (Entscheid H3).
     """
     anlage = await _anlage_oder_404(db, anlage_id)
     quelle = await _quelle_zulaessig(db, anlage, field_id, body)
@@ -1062,8 +1051,8 @@ async def pruefe_feld_quelle(
     try:
         await _wende_quelle_an(db, anlage, field_id, quelle, body)
         try:
-            fragen = await abfrage.pruefe(db, anlage, wirksam_vorher, await abfrage.lade_wirksame_quellen(db, anlage),
-                                          zaehlt_ab=_zaehlt_ab_des_felds(body))
+            fragen = await abfrage.pruefe(db, anlage, wirksam_vorher, await abfrage.lade_wirksame_quellen(db, anlage))
+            abfrage.pruefe_gruende(fragen, _grund_des_felds(body))
         except abfrage.GrundFehlt as e:
             raise HTTPException(status_code=422, detail=str(e))
         out = abfrage.antwort(fragen[0] if fragen else None, label)
@@ -1097,8 +1086,7 @@ async def set_feld_quelle(
         await _thema_label_aus_ha(db, anlage.sensor_mapping, field_id, (body.entity_id or "").strip())
         flag_modified(anlage, "sensor_mapping")
     try:
-        vollzug = await abfrage.vollziehe(db, anlage, wirksam_vorher, _grund_des_felds(body), labels={abfrage.ALLE: label},
-                                          zaehlt_ab=_zaehlt_ab_des_felds(body))
+        vollzug = await abfrage.vollziehe(db, anlage, wirksam_vorher, _grund_des_felds(body), labels={abfrage.ALLE: label})
     except (abfrage.GrundFehlt, KorrekturNichtStartbar) as e:
         raise HTTPException(status_code=422, detail=str(e))
     quellen = (anlage.sensor_mapping or {}).get(QUELLEN_KEY) or {}
@@ -1136,8 +1124,6 @@ async def set_feld_quelle(
         "field_id": field_id,
         "quelle": quelle,
         "korrektur": vollzug.zusammenfassung({abfrage.ALLE: label}),
-        # U2 Lauf b: je Wechsel «bleiben», den eedc noch nicht wie Home Assistant rechnet, der Grund (Satz).
-        "wartet": vollzug.wartet({abfrage.ALLE: label}),
     }
 
 

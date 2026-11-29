@@ -60,6 +60,8 @@ DETAILS_JSON_SCHLUESSEL = frozenset({
     "wallbox_ladung_kwh", "gefuellt", "zeilen", "bloecke", "markiert", "live_fallback", "unknown",
     "tagesstand_reihen", "kanal", "zeitpunkt", "kanalzeilen_geloescht", "quellen_markiert", "stundenzeilen_geleert",
     "tageszeilen_geleert", "felder_geleert", "pv", "speicher", "wallbox",
+    # «Ein Sensor je Feld» L8: Werkbank «Behaltene Werte löschen» (``verwerfen_vor_quellbeginn``) — Zahlen und Lauf-Kennung.
+    "behaltene_geloescht", "wechsel_geloescht", "zaehlerstaende_geloescht", "tage_neu", "lauf",
 })
 
 #: Schlüssel, die eedc-Code aus ``investitionen.parameter`` liest, ohne dass die Registry sie führt (N-797:
@@ -94,9 +96,12 @@ EINSTELLUNGEN = {
 
 #: ``settings`` mit Schlüssel-Präfix (``<präfix><kennung>``) → was in ``lage.einstellungen`` darf; nur Zustände der Anlage des
 #: Pakets (``anlage_id``), Listen als Anzahl. ``korrektur_lauf:`` — Hintergrund-Lauf nach einem Sensorwechsel («löschen», «bleiben»;
-#: ``services/zuordnung_wechsel/korrektur_lauf.py``).
+#: ``services/zuordnung_wechsel/korrektur_lauf.py``). ``gehaltene_tage:<anlage_id>`` — Vermerk der Tage, die der Tagesweg wegen
+#: behaltener Werte stehen lässt (``services/snapshot/gehaltene_tage.py``); die Anlage steht im Schlüssel, ins Paket gehen nur
+#: die Zahl der Felder und der Tage (keine Kennungen, keine behaltenen Werte).
 EINSTELLUNGEN_PRAEFIX = {
     "korrektur_lauf:": ("sensor_key", "status", "erledigt", "tage", "fehler", "beginn", "ende", "fuellen"),
+    "gehaltene_tage:": ("felder", "tage"),
 }
 
 #: ``gruppen``: Liste fester Gruppennamen aus dem Code (``aggregate_day`` an Kanal-Tagen, ``snapshot/boundary_range.py``) —
@@ -159,10 +164,14 @@ _LEER = _js()
 _PROV = _js("bereinigt:email", ts=_PROVENANCE_TS)
 
 #: Eine wirksame Quelle (``zuordnung_wechsel.vorher``/``nachher``): Oberschlüssel der Beschreibung, Text nur unter Art, Entität,
-#: MQTT-Schlüssel, Topic und Pfad.
+#: MQTT-Schlüssel, Topic und Pfad. «Ein Sensor je Feld», Abschnitt 2n (M8): ``frueher`` (die frühere Quelle einer eingefrorenen
+#: Zeile, dieselbe Beschreibung eine Ebene tiefer — eine Sensor-Kennung ist kein Geheimnis; Token und Passwörter schwärzt die
+#: Blatt-Regel weiter) und ``zaehlt_bis`` (Zeile «Keine»: Unix-Sekunde, bis zu der das Feld zählt — H36). Abschnitt 2p (P7):
+#: ``kennung`` (die frühere Quelle ohne HA-Entität: MQTT-Schlüssel bzw. Kennung der Mitschrift, ``einzug._beschreibung``).
 _ZUORDNUNG = _js("allowlist",
-                 ober=("art", "entity_id", "mqtt_key", "topic", "payload_typ", "json_pfad", "array_index", "faktor", "offset"),
-                 ts=("art", "entity_id", "mqtt_key", "topic", "payload_typ", "json_pfad"))
+                 ober=("art", "entity_id", "mqtt_key", "topic", "payload_typ", "json_pfad", "array_index", "faktor", "offset",
+                       "frueher", "zaehlt_bis", "kennung"),
+                 ts=("art", "entity_id", "mqtt_key", "topic", "payload_typ", "json_pfad", "kennung"))
 
 REGISTER: dict[str, Tabelle] = {
     "activity_log": _tab(
@@ -217,7 +226,7 @@ REGISTER: dict[str, Tabelle] = {
     "kanal": _tab("anlage", "id anlage_id key einheit art aufbaubar_ab"),
     "kanal_nachfuellung": _tab("ueber:kanal.kanal_id", "kanal_id statistic_id abgeschlossen_ts ergebnis",
                                ergebnis=_js(ts=("grund",))),
-    "kanal_quelle": _tab("ueber:kanal.kanal_id", "kanal_id gueltig_ab familie statistic_id offset verworfen_ts"),
+    "kanal_quelle": _tab("ueber:kanal.kanal_id", "kanal_id gueltig_ab familie statistic_id offset verworfen_ts teilung"),
     "kanal_statistik": _tab("ueber:kanal.kanal_id", "kanal_id start_ts sum state mean min max familie"),
     "korrekturprofile": _tab(
         "anlage",

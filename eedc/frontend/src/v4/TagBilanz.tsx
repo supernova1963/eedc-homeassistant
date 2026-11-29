@@ -108,6 +108,13 @@ export function baueTagKpis(
   const mitSpeicher = (t.speicher_ladung ?? 0) > 0 || (t.speicher_entladung ?? 0) > 0
   // #110: V2H-Rückspeisung des Tages (Backend, Zählerpfad) — nur im Rechenweg, wenn > 0.
   const mitV2h = (t.v2h_entladung ?? 0) > 0
+  // Teil 2u «Netzstrom über den Speicher» (Gernot 26.11.2026): mit Netzlade-Zähler ist der Netz-Anteil der Entladung
+  // kein Eigenverbrauch und kein Beitrag zur Autarkie — im Rechenweg nur, wenn er > 0 ist. Ohne Zähler nennt der
+  // Rechenweg die Kappung bei 0, wenn sie greift (`bilanz_gekappt`). Gerechnet wird im Backend.
+  const netzstrom = t.netzstrom_ueber_speicher ?? 0
+  const mitNetzstrom = netzstrom > 0
+  const gekappt = !mitNetzstrom && t.bilanz_gekappt === true
+  const v2hTxt = mitV2h ? ` + ${fmtKwh(t.v2h_entladung)}` : ''
 
   // R15-1: Kosten-Kacheln — nur wenn die Tagesdaten es hergeben. Netzladung-
   // Kosten brauchen den TEP-Tages-Ladepreis (#264); der Tages-Ø-Bezugspreis
@@ -181,10 +188,21 @@ export function baueTagKpis(
       // realen Tagen als „12,6 ÷ 11,3 = 111 %", eine Zahl, die es nicht geben kann.
       title: 'Autarkie', value: fmt(t.autarkie), unit: '%', color: 'green', icon: DATENROLLEN_ICONS.autarkie,
       subtitle: vt ? `VT: ${fmt(vt.autarkie)} %` : undefined,
-      formel: '(Gesamtverbrauch − Netzbezug) ÷ Gesamtverbrauch × 100',
-      berechnung: t.gesamtverbrauch != null && t.gesamtverbrauch > 0
-        ? `(${fmtKwh(t.gesamtverbrauch)} − ${fmtKwh(t.netzbezug)}) ÷ ${fmtKwh(t.gesamtverbrauch)} kWh`
-        : undefined,
+      ...(mitNetzstrom
+        ? {
+            formel: 'Eigenverbrauch ÷ Gesamtverbrauch × 100 — Gesamtverbrauch = Eigenverbrauch + Netzbezug direkt + Netzstrom über den Speicher',
+            berechnung: t.gesamtverbrauch != null && t.gesamtverbrauch > 0
+              ? `${fmtKwh(t.eigenverbrauch)} ÷ (${fmtKwh(t.eigenverbrauch)} + ${fmtKwh(t.netzbezug_direkt)} + ${fmtKwh(netzstrom)}) kWh`
+              : undefined,
+          }
+        : {
+            formel: gekappt
+              ? '(Gesamtverbrauch − Netzbezug) ÷ Gesamtverbrauch × 100, nicht unter 0 (wie Home Assistant)'
+              : '(Gesamtverbrauch − Netzbezug) ÷ Gesamtverbrauch × 100',
+            berechnung: t.gesamtverbrauch != null && t.gesamtverbrauch > 0
+              ? `(${fmtKwh(t.gesamtverbrauch)} − ${fmtKwh(t.netzbezug)}) ÷ ${fmtKwh(t.gesamtverbrauch)} kWh`
+              : undefined,
+          }),
       ergebnis: t.autarkie != null ? `= ${fmtCalc(t.autarkie, 1)} %` : undefined,
     },
     {
@@ -199,10 +217,21 @@ export function baueTagKpis(
       // Rechenweg nur, wenn der Tag sie trägt (> 0). Gerechnet wird im Backend.
       title: 'Eigenverbrauch', value: fmtKwh(t.eigenverbrauch), unit: 'kWh', color: 'purple', icon: DATENROLLEN_ICONS.eigenverbrauch,
       subtitle: `EV-Quote ${fmt(t.evQuote)} %${vt ? ` · VT: ${fmtKwh(vt.eigenverbrauch)} kWh` : ''}`,
-      ...(mitSpeicher
+      ...(mitNetzstrom
+        ? {
+            // Teil 2u: PV in den Speicher = Ladung − Netzladung; von der Entladung zählt nur der PV-Anteil.
+            formel: `Direktverbrauch + PV-Anteil der Speicher-Entladung${mitV2h ? ' + V2H-Rückspeisung' : ''} — ohne Netzstrom über den Speicher`,
+            berechnung: `(${fmtKwh(t.erzeugung)} − ${fmtKwh(t.einspeisung)} − (${fmtKwh(t.speicher_ladung)} − ${fmtKwh(t.speicher_netzladung)})) + (${fmtKwh(t.speicher_entladung)} − ${fmtKwh(netzstrom)})${v2hTxt} kWh`,
+          }
+        : mitSpeicher && gekappt
+        ? {
+            formel: `Direktverbrauch (nicht unter 0) + Speicher-Entladung${mitV2h ? ' + V2H-Rückspeisung' : ''} — der Speicher lud mehr, als die PV übrig hatte`,
+            berechnung: `0 (statt ${fmtKwh(t.erzeugung)} − ${fmtKwh(t.einspeisung)} − ${fmtKwh(t.speicher_ladung)}) + ${fmtKwh(t.speicher_entladung)}${v2hTxt} kWh`,
+          }
+        : mitSpeicher
         ? {
             formel: mitV2h ? 'Direktverbrauch + Speicher-Entladung + V2H-Rückspeisung' : 'Direktverbrauch + Speicher-Entladung',
-            berechnung: `(${fmtKwh(t.erzeugung)} − ${fmtKwh(t.einspeisung)} − ${fmtKwh(t.speicher_ladung)}) + ${fmtKwh(t.speicher_entladung)}${mitV2h ? ` + ${fmtKwh(t.v2h_entladung)}` : ''} kWh`,
+            berechnung: `(${fmtKwh(t.erzeugung)} − ${fmtKwh(t.einspeisung)} − ${fmtKwh(t.speicher_ladung)}) + ${fmtKwh(t.speicher_entladung)}${v2hTxt} kWh`,
           }
         : mitV2h
           ? {
@@ -267,6 +296,10 @@ export function TagBilanz({
     { label: 'Direktverbrauch', ist: t.direktverbrauch, vt: vt?.direktverbrauch, wt: wtStats?.direkt ?? null, unit: 'kWh' },
     { label: 'Einspeisung',     ist: t.einspeisung,    vt: vt?.einspeisung,    wt: wtStats?.einsp ?? null,    unit: 'kWh' },
     { label: 'Netzbezug',       ist: t.netzbezug,      vt: vt?.netzbezug,      wt: wtStats?.netz ?? null,     unit: 'kWh', inv: true },
+    // Teil 2u: der Netz-Anteil der Speicher-Entladung — nur, wenn er > 0 ist (Netzlade-Zähler zugeordnet).
+    ...((t.netzstrom_ueber_speicher ?? 0) > 0
+      ? [{ label: 'Netzstrom über den Speicher', ist: t.netzstrom_ueber_speicher, vt: vt?.netzstrom_ueber_speicher, wt: null, unit: 'kWh', inv: true }]
+      : []),
     { label: 'Gesamtverbrauch', ist: t.gesamtverbrauch, vt: vt?.gesamtverbrauch, wt: wtStats?.gesamt ?? null, unit: 'kWh', inv: true },
     { label: 'Autarkie',        ist: t.autarkie,       vt: vt?.autarkie,       wt: wtStats?.autarkie ?? null, unit: '%'   },
   ]

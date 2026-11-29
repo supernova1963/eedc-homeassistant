@@ -32,7 +32,7 @@ kennt der Tag nicht. Ein Tag ohne Wärmemengenzähler trägt hier deshalb **nich
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Optional
 
@@ -54,7 +54,7 @@ from backend.services.snapshot.aggregator import (
     TAGESDETAIL_AUSGABE,
     WAERME_AUSGABE_KEYS,
     get_betriebsart_strom_tageswerte,
-    get_wp_strom_stufe_je_investition,
+    get_wp_strom_stufe_je_tag,
 )
 from backend.services.snapshot.bereichs_leser import lade_tageswerte_je_geraet
 
@@ -146,11 +146,11 @@ async def lade_waerme_verlauf(
     )
     temperatur_je_tag = await lade_tagesmittel_temperatur(db, anlage.id, von, bis)
     # N-462: Welche K3-Stufe trägt der Bezug je Gerät? Sie hängt an der
-    # **Zuordnung**, nicht am Tag — deshalb einmal vor der Schleife, nicht
-    # 28–31 mal darin (SOLL-§9-E7/Option A: „abgezogen wird nur, was im Nenner
-    # steht" — und was im Nenner steht, entscheidet K3).
-    stufe_je_inv = await get_wp_strom_stufe_je_investition(
-        db, anlage, investitionen_by_id,
+    # **Zuordnung des Tags** (SOLL-§9-E7/Option A: „abgezogen wird nur, was im Nenner
+    # steht" — und was im Nenner steht, entscheidet K3). N10 (Regel 5): einmal die
+    # heutige Zuordnung, je Tag nur dort neu, wo ein Stromfeld vor seinem Beginn leer ist.
+    stufe_je_tag = await get_wp_strom_stufe_je_tag(
+        db, anlage, investitionen_by_id, set(splits_je_tag) | set(zaehler_je_tag) | set(nutzenergie_je_tag),
     )
 
     # ⚠ Zweig 1 (gemessene Betriebsart-Zähler) ist selbst snapshot-basiert und
@@ -178,7 +178,7 @@ async def lade_waerme_verlauf(
             splits_je_tag.get(tag, {}),
             investitionen_by_id,
             tag,
-            stufe_je_inv=stufe_je_inv,
+            stufe_je_inv=stufe_je_tag[tag],
             summanden_je_inv=summanden_aus_tageswerten(werte),
         )
         # ⛔ Nie `sum(werte.values())` — seit 6b steht dort auch die Kälte.
@@ -252,8 +252,8 @@ async def lade_waerme_verlauf_beitraege(
         db, anlage, investitionen_by_id, von, bis, _ACHSEN_FELDER,
         rueckwaerts_tage=rueckwaerts_tage,
     )
-    stufe_je_inv = await get_wp_strom_stufe_je_investition(
-        db, anlage, investitionen_by_id,
+    stufe_je_tag = await get_wp_strom_stufe_je_tag(          # N10 (Regel 5): die Stufe des Tags
+        db, anlage, investitionen_by_id, set(splits_je_tag) | set(zaehler_je_tag),
     )
 
     ergebnis: dict[date, dict[str, "GeraetStromEingabe"]] = {}
@@ -270,7 +270,7 @@ async def lade_waerme_verlauf_beitraege(
             b.inv_id: b
             for b in beitraege_des_tages(
                 gemessen_je_inv, zaehler, splits_je_tag.get(tag, {}),
-                investitionen_by_id, tag, stufe_je_inv=stufe_je_inv,
+                investitionen_by_id, tag, stufe_je_inv=stufe_je_tag[tag],
                 summanden_je_inv=summanden_aus_tageswerten(achsen_je_tag.get(tag, {})),
             )
         }
@@ -371,6 +371,9 @@ class WaermeMonatsMengenJeGeraet:
     #: HA-Bauform E4d (Bauplan §8a, Rest N-585): die Felder, für die mindestens ein Tag einen Wert trug — auch 0.
     #: Die Mengen darüber sind ``float`` mit 0-Default; eine gemessene 0 und „kein Zähler" sähen dort gleich aus.
     gemessen: frozenset[str] = frozenset()
+    #: Nachtrag N6 (Punkt 1, R2): je gemessenem Feld die Tage, an denen es einen Wert trug (auch 0) — ``aktueller_monat/
+    #: tage_tragen`` lässt die Felder eines Geräts den Monat nur tragen, wenn Strom und Wärme aus denselben Tagen stammen.
+    tage: dict = field(default_factory=dict, compare=False, hash=False)
 
 
 #: Die Strom-Achsen je Funktion — dieselbe Ausgabe-Tabelle, anderer Ausschnitt.
@@ -422,30 +425,30 @@ async def lade_waerme_monatsmengen_je_geraet(
         rueckwaerts_tage=rueckwaerts_tage,
     )
     splits_je_tag, wp_kanal = await _modus_eingaenge(db, anlage.id, von, bis, zaehler_je_tag)
-    stufe_je_inv = await get_wp_strom_stufe_je_investition(
-        db, anlage, investitionen_by_id,
-    )
-
     tage = sorted(
         t for t in (set(zaehler_je_tag) | set(werte_je_tag) | set(splits_je_tag))
         if von <= t <= bis
     )
     if not tage:
         return {}, None, None
+    stufe_je_tag = await get_wp_strom_stufe_je_tag(db, anlage, investitionen_by_id, tage)   # N10 (Regel 5)
 
     roh: dict[str, dict[str, float]] = {}
     gemessen: dict[str, set[str]] = {}
+    tage_je: dict[str, dict[str, set]] = {}
 
-    def _addiere(inv_id: str, feld: str, wert: Optional[float]) -> None:
+    def _addiere(inv_id: str, feld: str, wert: Optional[float], tag: Optional[date] = None) -> None:
         if wert is not None:
             gemessen.setdefault(inv_id, set()).add(feld)
             roh.setdefault(inv_id, {})
+            if tag is not None:
+                tage_je.setdefault(inv_id, {}).setdefault(feld, set()).add(tag)
         if wert:
             roh.setdefault(inv_id, {})[feld] = roh.setdefault(inv_id, {}).get(feld, 0.0) + float(wert)
 
     for tag in tage:
         for inv_id, kwh in (zaehler_je_tag.get(tag) or {}).items():
-            _addiere(inv_id, "strom_kwh", kwh)
+            _addiere(inv_id, "strom_kwh", kwh, tag)
         werte = werte_je_tag.get(tag) or {}
         for key, feld in (
             (_WAERME_GESAMT_KEY, "waerme_kwh"),
@@ -456,14 +459,14 @@ async def lade_waerme_monatsmengen_je_geraet(
             (_KAELTE_KEY, "kaelte_kwh"),
         ):
             for inv_id, kwh in (werte.get(key) or {}).items():
-                _addiere(inv_id, feld, kwh)
+                _addiere(inv_id, feld, kwh, tag)
         # E7/Option A je Gerät — dieselbe Auswahl (K2, Zeitfilter) wie im Tag.
         gemessen_je_inv = await _gemessen_des_tages(
             db, anlage, investitionen_by_id, tag, rueckwaerts_tage, wp_kanal,
         )
         for b in beitraege_des_tages(
             gemessen_je_inv, zaehler_je_tag.get(tag, {}), splits_je_tag.get(tag, {}),
-            investitionen_by_id, tag, stufe_je_inv=stufe_je_inv,
+            investitionen_by_id, tag, stufe_je_inv=stufe_je_tag[tag],
             summanden_je_inv=summanden_aus_tageswerten(werte),
         ):
             _addiere(b.inv_id, "modus_strom_kuehlen_kwh", b.kuehlen_kwh)
@@ -473,6 +476,7 @@ async def lade_waerme_monatsmengen_je_geraet(
         {
             inv_id: WaermeMonatsMengenJeGeraet(
                 inv_id=inv_id, gemessen=frozenset(gemessen.get(inv_id, ())), **felder,
+                tage={f: frozenset(t) for f, t in tage_je.get(inv_id, {}).items()},
             )
             for inv_id, felder in roh.items()
         },
@@ -514,8 +518,12 @@ async def _gemessen_des_tages(
     sonst aus den Zählerständen im Fenster der Tageszeile (N-434)."""
     if tag in wp_kanal:
         return wp_kanal[tag].gemessen_je_inv
+    from backend.services.kanal.tagesnaht import fenster_naehte
+
+    # Nachtrag N2 (H64 = A): am Naht-Tag folgt das Fenster dem WP-Strom der Tageszeile.
+    naht = (await fenster_naehte(db, anlage.id, [tag])).get(tag) if tag in rueckwaerts_tage else None
     return await get_betriebsart_strom_tageswerte(
-        db, anlage, investitionen_by_id, tag, rueckwaerts=tag in rueckwaerts_tage,
+        db, anlage, investitionen_by_id, tag, rueckwaerts=tag in rueckwaerts_tage, naht=naht,
     )
 
 
@@ -534,11 +542,16 @@ async def _tageswerte_je_geraet(
     Mess-Kopien: an keinem WP-Kanal-Tag ein solcher Schlüssel — ``e-s5-4/probe_waerme_bestandstage.txt``)."""
     from backend.services.energie_profil.kanal_stunden import wp_werte_der_kanal_tage
 
+    from backend.services.kanal.tagesnaht import fenster_naehte
+
     kanal_werte = await wp_werte_der_kanal_tage(db, anlage.id, investitionen_by_id, von, bis)
+    # Nachtrag N2 (H64 = A): an einem Naht-Tag folgt das Fenster dem WP-Strom der Tageszeile (wie *Cockpit → Tag*).
+    naht = {d: n.fuer("waermepumpe") for d, n in (await fenster_naehte(
+        db, anlage.id, [d for d in rueckwaerts_tage if von <= d <= bis])).items()}
     je_tag: dict[date, dict[str, dict[str, float]]] = {}
     for a, b in _laeufe_ohne(von, bis, set(kanal_werte)):
         je_tag.update(await lade_tageswerte_je_geraet(db, anlage, investitionen_by_id, a, b, felder,
-                                                      rueckwaerts_tage=rueckwaerts_tage))
+                                                      rueckwaerts_tage=rueckwaerts_tage, naht_je_tag=naht))
     keys = set(felder.values())
     for datum, werte in kanal_werte.items():
         kanal = {k: v for k, v in werte.items() if k in keys}

@@ -16,7 +16,7 @@ Zeile nur, wenn ihre geltende Quelle der Spiegel ist. Ein täglich zurückgesetz
 Befund: sein ``state`` fällt, HAs ``sum`` zählt weiter (Reset = neuer Zyklus). Ein Phantomsprung ebenso wenig — dort
 springt ``sum`` nach oben (``ha_sprung``).
 
-**Fenster: der ganze Spiegel, nicht 30 Tage** (anders als ``ha_sprung.FENSTER_TAGE``). Ein Rückgang ist kein
+**Fenster: der ganze Spiegel, nicht 90 Tage** (anders als ``ha_sprung.FENSTER_TAGE``). Ein Rückgang ist kein
 Ereignis der letzten Wochen, sondern eine Eigenschaft der Statistik, die eedc in JEDEM Zeitraum liest, der ihn
 enthält: „Aus HA laden" und der Sammelimport holen jeden alten Monat, Cockpit → Tag/Monat/Jahr rechnen jeden
 gedeckten Zeitraum aus dem Spiegel. Ein Rückgang von vor 16 Monaten (Frank: Juni 2025, gemeldet am 08.10.2026) wäre
@@ -180,7 +180,8 @@ class HaRueckgangChecks:
                 "Energie-Dashboard von Home Assistant sie zeigt — der Rückgang steht deshalb als Abzug (negative Menge) in "
                 "Tag, Monat und Jahr. Das ist kein Vorzeichen für Entladen oder Einspeisen: Lade-, Entlade- und "
                 f"Einspeisezähler laufen nur nach oben, jede Richtung hat ihr eigenes Feld. Gefunden: {namen}. "
-                "Lösung in Home Assistant: Einstellungen → Werkzeuge → Statistik (in älteren Home-Assistant-Versionen: "
+                "Erster Schritt, in Home Assistant (der Knopf „Aus Home Assistant neu übernehmen“ wirkt erst danach): "
+                "Einstellungen → Werkzeuge → Statistik (in älteren Home-Assistant-Versionen: "
                 "Entwicklerwerkzeuge → Statistik) → den Sensor suchen → beim Symbol „Summe anpassen“ unter „Zeitpunkt "
                 "auswählen“ die Zeit des Rückgangs in der genannten Stunde wählen, bei „Neuer Wert“ den echten Wert "
                 "eintragen und „Anpassen“ drücken. eedc gleicht "

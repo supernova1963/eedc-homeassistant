@@ -260,6 +260,8 @@ async def delete_anlage(anlage_id: int, db: AsyncSession = Depends(get_db, scope
         raise not_found("Anlage", anlage_id)
 
     await db.delete(anlage)
+    from backend.services.snapshot.gehaltene_tage import loeschen as gehaltene_tage_loeschen
+    await gehaltene_tage_loeschen(db, anlage_id)   # «Ein Sensor je Feld» 4b: Vermerk der gehaltenen Tage mit
 
 
 @router.get("/{anlage_id}/sensors", response_model=SensorConfigResponse)

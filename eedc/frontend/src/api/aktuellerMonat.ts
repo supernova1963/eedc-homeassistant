@@ -156,6 +156,8 @@ export interface AktuellerMonatResponse {
   eigenverbrauch_kwh: number | null
   direktverbrauch_kwh: number | null  // PV direkt verbraucht (ohne Speicher) = EV − Speicher-Entladung
   gesamtverbrauch_kwh: number | null
+  /** Teil 2u: Netz-Anteil der Speicher-Entladung im Monat (kein Eigenverbrauch); `null` ohne Netzladung. */
+  netzstrom_ueber_speicher_kwh?: number | null
   /** HA-Bauform E4b: Σ String-Zähler − Anlagenzähler; `null` ohne Anlagenzähler oder ohne Kanal-Deckung. Prozent
    *  aus dem Layer (Bezug: Σ der String-Zähler). */
   wandlungsverluste_kwh?: number | null

@@ -213,10 +213,12 @@ def test_mach_kennzahlen_setzt_alle_sieben_pflichtfelder_auf_null():
 
 
 def test_mach_kennzahlen_erfindet_keinen_wert():
-    """Ein Default > 0 hielte jede CO₂-Probe still gruen."""
+    """Ein Default > 0 hielte jede CO₂-Probe still gruen. Teil 2u: die Felder der Netzladung (``netzbezug_direkt_kwh``,
+    ``speicher_netzladung_kwh``) sind ohne Netzlade-Zähler ``None`` — kein Wert, also auch kein erfundener; Nachtrag N2:
+    der Rest je Speicher ist ohne Teilung leer (``()``)."""
     k = mach_kennzahlen()
     for feld in k.__dataclass_fields__:
-        assert getattr(k, feld) == 0.0, feld
+        assert getattr(k, feld) in (0.0, None, ()), feld
 
 
 def test_der_aufrufer_schlaegt_den_kennzahlen_default():

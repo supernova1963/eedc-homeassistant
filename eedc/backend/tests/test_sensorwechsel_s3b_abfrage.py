@@ -4,7 +4,7 @@
 Änderung (samt Gateway-Zeile); gefragt wird, wenn der Schlüssel eigene Werte hat, die neue Quelle Werte liefern kann und sie
 sich von der letzten Quelle mit Werten unterscheidet. Proben aus dem Bauplan §4 zu B-2: Gateway-Topic A → B derselben Zeile ⇒
 Rückfrage · Faktor 1 → 0,001 ⇒ Rückfrage · klassische Zuordnung ohne ``quellen``-Eintrag: gleiche Entität ⇒ keine, andere ⇒
-Rückfrage; dazu A → «Keine» → B / → A, Schlüssel ohne eigene Werte, 422 je Route, Überspringen mit Nennung, die Prüf-Routen
+Rückfrage; dazu A → «Keine» → B / → A (seit «Ein Sensor je Feld» 2h fragt auch → «Keine»), Schlüssel ohne eigene Werte, 422 je Route, Überspringen mit Nennung, die Prüf-Routen
 schreiben nichts (Zeilenzählung je Tabelle), Vorschau = Lauf über den Dialog-Weg (mit Home Assistant), Fortsetzung trägt den
 Grund. **Robustheit des Korrektur-Laufs** (§10 Nr. 40): eine Aufgabe je Lauf auch beim Fortsetzen, Füllen nach dem Commit
 wiederholbar, keine zweite gleiche Korrektur-Zeile, Aufräumen, Diagnose-Paket, Fortschritts-Route, Spiegel hinter einer
@@ -105,16 +105,29 @@ async def test_klassische_zuordnung_gleiche_entitaet_keine_andere_frage(db):
     assert anders["erster_wert"] == "2026-09-01T12:00:00"
 
 
-async def test_a_keine_b_fragt_bei_b_a_keine_a_nicht(db):
+async def test_a_keine_b_und_a_keine_a_fragen(db):
+    """«Ein Sensor je Feld», K1 (Abschnitt 2h; gedreht — bis 2h hieß die Probe ``…_a_keine_a_nicht``): der Wechsel auf
+    «Keine» ist ein Quellenwechsel — er fragt, ohne Grund 422; «bleiben» verzeichnet ``vorher`` Art ``eingefroren`` mit der
+    früheren Quelle. Danach fragen → A und → B (die letzte Quelle mit Werten ist die Art ``eingefroren``). Eine Zeile «Keine»
+    ohne Grund aus der Zeit vor K1 hält die frühere Regel: → A fragt dort nicht."""
     a = await _anlage(db, {"basis": {"netzbezug": {"strategie": "sensor", "sensor_id": "sensor.a"}}})
     aid = a.id
     await db.commit()
     keine = await _pruefe(db, aid, quelle="keine")
-    assert (keine["grund_erforderlich"], keine["verzeichnet"]) == (False, True)       # → «Keine»: ohne Frage verzeichnet
-    await _setze(db, aid, quelle="keine")
-    assert [(w.nachher, w.grund) for w in await _zeilen(db, aid)] == [({"art": "keine"}, None)]
-    assert (await _pruefe(db, aid, quelle="ha_app", entity_id="sensor.a"))["grund_erforderlich"] is False   # → A
+    assert (keine["grund_erforderlich"], keine["verzeichnet"]) == (True, True)        # → «Keine»: gefragt
+    assert (await _ablehnung(_setze(db, aid, quelle="keine"))).status_code == 422
+    await db.rollback()
+    await _setze(db, aid, quelle="keine", grund="fortsetzung")
+    assert [(w.vorher, w.nachher, w.grund) for w in await _zeilen(db, aid)] == [
+        ({"art": "eingefroren", "frueher": {"art": "ha", "entity_id": "sensor.a"}}, {"art": "keine"}, "fortsetzung")]
+    assert (await _pruefe(db, aid, quelle="ha_app", entity_id="sensor.a"))["grund_erforderlich"] is True    # → A
     assert (await _pruefe(db, aid, quelle="ha_app", entity_id="sensor.b"))["grund_erforderlich"] is True    # → B
+    await db.execute(text("update zuordnung_wechsel set vorher = :v, grund = NULL"), {"v": '{"art": "ha", "entity_id": "sensor.a"}'})
+    await db.commit()
+    from backend.services.zuordnung_wechsel.zeitpunkt import vergiss
+
+    vergiss(db)
+    assert (await _pruefe(db, aid, quelle="ha_app", entity_id="sensor.a"))["grund_erforderlich"] is False   # Bestandszeile
 
 
 async def test_schluessel_ohne_eigene_werte_weder_gefragt_noch_verzeichnet(db):
@@ -143,10 +156,17 @@ async def test_pruef_route_schreibt_nichts(db):
 # ═══ Mit Grund ════════════════════════════════════════════════════════════════════════════════════════════════════════
 
 async def test_fortsetzung_traegt_den_grund(db):
+    """Die Zeile trägt den Grund «fortsetzung». Seit «Ein Sensor je Feld» (L1) legt «bleiben» auf einen HA-Sensor den Einzug
+    an — die Antwort nennt seinen Lauf (``art = einzug``); ohne Home Assistant bleibt er offen und schreibt nichts."""
     a = await _anlage(db, {"basis": {"netzbezug": {"strategie": "sensor", "sensor_id": "sensor.a"}}})
     aid = a.id
     r = await _setze(db, aid, quelle="ha_app", entity_id="sensor.b", grund="fortsetzung")
-    assert r["korrektur"] == []
+    for t in list(kl._AUFGABEN.values()):                    # der Lauf nach dem Commit, nicht neben dem Ende der Probe
+        if not t.done():
+            await t
+    db.expunge_all()
+    assert [(x["sensor_key"], x["art"]) for x in r["korrektur"]] == [(NETZ_KEY, "einzug")]
+    assert (await kl.stand(db, r["korrektur"][0]["lauf"]))["status"] == kl.LAEUFT
     assert [(w.grund, w.vorher, w.nachher) for w in await _zeilen(db, aid)] == [
         ("fortsetzung", {"art": "ha", "entity_id": "sensor.a"}, {"art": "ha", "entity_id": "sensor.b"})]
 

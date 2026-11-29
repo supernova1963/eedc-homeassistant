@@ -4,7 +4,8 @@ Gegen die HA-Langzeitstatistik im echten Recorder-Schema (``ha_lts_helfer``): De
 je zugeordnetem Zähler die Stundenzeilen seit der letzten geschriebenen Stunde — ``sum`` und
 ``state`` wörtlich, ``start_ts`` wie HA, einzig die Einheit des heutigen Lesers umgerechnet.
 
-Die Zeit steht fest (``ZEIT``) — keine Probe liest die Uhr.
+Die Zeit steht fest (``ZEIT``) — keine Probe liest die Uhr; nur der Einzug der Sensortausch-Proben («Ein Sensor je Feld»
+L1, ``_einzug``) liest die Wanduhr, die HA-Zeilen enden lange davor, das Ergebnis hängt davon nicht ab.
 
 Schwesterdateien: test_kanal_eigene_summe.py, test_kanal_mitschrift_betriebsart.py, test_kanal_bestand_unberuehrt.py, test_kanal_feld_deckung.py; Lesepfad des Bestands: test_ha_lts_hourly_reader.py.
 """
@@ -12,10 +13,12 @@ Schwesterdateien: test_kanal_eigene_summe.py, test_kanal_mitschrift_betriebsart.
 from __future__ import annotations
 
 import time as _zeit
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 
 from backend.models.investition import Investition
@@ -35,14 +38,16 @@ def _s(sid: str) -> dict:
     return {"strategie": "sensor", "sensor_id": sid}
 
 
-def _reihe(svc, sid: str, unit: str, *, start=500.0, rate=1.25, luecken=(), stand=False, has_sum=True):
+def _reihe(svc, sid: str, unit: str, *, start=500.0, rate=1.25, luecken=(), stand=False, has_sum=True, ab=-2):
+    """Stundenzeilen ``ZEIT − 2 h`` … ``ZEIT + STUNDEN + 5 h``; Wert der Stunde h = ``start + rate · (h + 3)``. ``ab``: HA führt
+    den Sensor erst ab Stunde ``ab`` (die Werte bleiben dieselben)."""
     mid = ha_lts_helfer.sensor(svc, sid, unit, has_sum=has_sum)
     wert = start
     zeilen = {}
     for h in range(-2, STUNDEN + 6):
         t = ZEIT + timedelta(hours=h)
         wert += rate
-        if h in luecken:
+        if h in luecken or h < ab:
             continue
         if stand:
             ha_lts_helfer.zeile(svc, mid, t, state=wert)
@@ -106,6 +111,31 @@ async def _laeufe(db, anlage, svc, stunden):
     return n
 
 
+async def _einzug(db, svc, monkeypatch, tmp_path) -> list[dict]:
+    """«Ein Sensor je Feld» L1: der Stundenlauf legt bei einem neuen Sensor mit Vorgeschichte im Kanal den Einzug an
+    (Anlass ``stundenlauf``); hier läuft er wirklich (``test_kanal_nachfuellen.einzug_laufen``) — auf derselben Datenbank
+    wie ``db`` (In-Memory, eine Verbindung). Danach liest ``db`` frisch. Returns: die Zustände der Einzugs-Läufe."""
+    from backend.tests.test_kanal_nachfuellen import einzug_laufen
+
+    macher = async_sessionmaker(db.bind, class_=AsyncSession, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def sitzungen():
+        async with macher() as s:
+            yield s
+            await s.commit()
+
+    laeufe = await einzug_laufen(sitzungen, svc, monkeypatch, tmp_path)
+    db.expire_all()
+    return laeufe
+
+
+async def _wechsel(db, anlage_id: int) -> list:
+    from backend.models.zuordnung_wechsel import ZuordnungWechsel
+
+    return list((await db.execute(select(ZuordnungWechsel).where(ZuordnungWechsel.anlage_id == anlage_id))).scalars().all())
+
+
 async def test_erster_lauf_schreibt_nur_die_eben_abgeschlossene_stunde(db, ha):
     svc, reihen = ha
     a, sp, _ = await _anlage(db)
@@ -166,32 +196,50 @@ async def test_einheit_wie_der_heutige_leser_wh_nach_kwh_stand_unveraendert(db, 
     assert einheiten[f"inv:{so.id}:zaehlerstand"] == ("stand", "m³")
 
 
-async def test_sensortausch_mit_offset_haelt_die_summe_stetig(db, ha):
-    """Ab Stunde 6 zeigt die Zuordnung auf einen neuen Zähler mit ganz anderem Niveau. Neuer
-    ``kanal_quelle``-Eintrag mit ``offset``; ``sum + offset`` läuft stetig weiter, und die erste Stunde
-    des neuen Zählers trägt dessen eigenen Zuwachs (Anker = seine Zeile zur letzten Kanal-Stunde)."""
+async def test_sensortausch_mit_offset_haelt_die_summe_stetig(db, ha, monkeypatch, tmp_path):
+    """Ab Stunde 6 zeigt die Zuordnung auf einen neuen Zähler mit ganz anderem Niveau (HA-Summe 28,0 in seiner ersten
+    Stunde). «Ein Sensor je Feld» L1–L3: der Stundenlauf legt den Einzug an; T1 = Stunde 6 (erste HA-Zeile des neuen
+    Sensors, nach der letzten alten Kanalzeile Stunde 5). Neue ``kanal_quelle`` ab T1 mit ``offset`` = Kanalwert davor
+    (510,0 — Menge mit Anfangsstand 0, kein Anker: der neue Sensor hat vor T1 keine Zeile); ``sum + offset`` läuft stetig
+    weiter, und die Stunde T1 zählt ihren eigenen Zuwachs (28,0). Die alte Quelle wird eingefroren (L4), die Zeile «Quelle
+    gewechselt» steht an T1 + 1 h (L3).
+
+    Welt: der neue Sensor beginnt erst in Stunde 6 (``ab=6``). Begann er wie die übrigen Reihen in Stunde −2, läge T1 vor
+    der ersten Kanalzeile — der Sensor gälte für alle Zeit, und die Quellgrenze wäre nicht mehr Gegenstand."""
     svc, reihen = ha
-    neu = _reihe(svc, "sensor.einsp_neu", "kWh", start=10.0, rate=2.0)
+    neu = _reihe(svc, "sensor.einsp_neu", "kWh", start=10.0, rate=2.0, ab=6)
     a, *_ = await _anlage(db)
-    await _laeufe(db, a, svc, [1, 6])
+    await _laeufe(db, a, svc, [1, 6])                          # alt: Stunden 0 … 5 (4 ist HA-Lücke)
     m = dict(a.sensor_mapping)
     m["basis"] = {**m["basis"], "einspeisung": _s("sensor.einsp_neu")}
     a.sensor_mapping = m
     flag_modified(a, "sensor_mapping")
     await db.commit()
     await _laeufe(db, a, svc, [9])
-
-    quellen = await _quellen(db, a.id, "basis:einspeisung")
-    assert [(q.statistic_id, q.familie) for q in quellen] == [("sensor.einsp", "spiegel"), ("sensor.einsp_neu", "spiegel")]
-    z = await _zeilen(db, a.id, "basis:einspeisung")
     t_alt, t_neu = _ts(ZEIT + timedelta(hours=5)), _ts(ZEIT + timedelta(hours=6))
-    assert quellen[1].gueltig_ab == t_neu
-    assert z[t_neu].sum == neu[t_neu]["sum"]                                  # die Zeile bleibt wörtlich
+    aid = a.id                                            # ``_einzug`` lässt ``db`` frisch lesen
+    laeufe = await _einzug(db, svc, monkeypatch, tmp_path)
+    assert [(z["status"], z["fuellen"]["anlass"], z["fuellen"]["t1"]) for z in laeufe] == [("fertig", "stundenlauf", t_neu)]
+
+    quellen = await _quellen(db, aid, "basis:einspeisung")
+    assert [(q.statistic_id, q.familie, q.gueltig_ab) for q in quellen] == [
+        ("eingefroren:sensor.einsp", "eingefroren", _ts(ZEIT)), ("sensor.einsp_neu", "spiegel", t_neu)]
+    assert quellen[0].offset == 0.0
+    assert reihen["sensor.einsp"][t_alt]["sum"] == 510.0 and neu[t_neu]["sum"] == 28.0
+    assert quellen[1].offset == pytest.approx(510.0)                          # = Kanalwert davor, Anfangsstand 0
+    z = await _zeilen(db, aid, "basis:einspeisung")
+    assert sorted(t for t in z if t >= t_neu) == sorted(neu)                  # der Kanal ab T1 = der neue Sensor
+    assert all(z[t].sum == w["sum"] for t, w in neu.items())                  # die Zeilen bleiben wörtlich
+    assert all(z[t].sum == reihen["sensor.einsp"][t]["sum"] for t in z if t < t_neu)   # vor T1 unberührt
     kanal_alt = z[t_alt].sum + quellen[0].offset
     kanal_neu = z[t_neu].sum + quellen[1].offset
-    assert kanal_neu - kanal_alt == pytest.approx(neu[t_neu]["sum"] - neu[t_alt]["sum"])   # = 2,0
+    assert kanal_neu - kanal_alt == pytest.approx(neu[t_neu]["sum"])         # = 28,0: die Stunde T1 zählt ihren Zuwachs
     werte = [z[t].sum + (quellen[1].offset if t >= t_neu else quellen[0].offset) for t in sorted(z)]
     assert all(b > a_ for a_, b in zip(werte, werte[1:]))
+    (w,) = await _wechsel(db, aid)
+    assert (w.vorher, w.nachher, w.ab_ts, w.ansatz, w.stand_neu_null) == (
+        {"art": "eingefroren", "frueher": {"art": "ha", "entity_id": "sensor.einsp"}, "tag_von_t1_ohne_wert": True},   # 2k (N3): Vermerk «Tag von T1 vor dem Einzug ohne Wert»
+        {"art": "ha", "entity_id": "sensor.einsp_neu"}, ZEIT + timedelta(hours=7), "schnitt", 0.0)
 
 
 async def test_ohne_ha_schreibt_der_spiegel_nichts(db, ha):
@@ -385,9 +433,10 @@ async def test_mean_quellen_mqtt_nimmt_das_feld_aus_dem_spiegel(db, ha):
 # ── Nachmessung E1 (06.10.): Tausch auf einen fabrikneuen Sensor · Leseregel Stand ──
 
 
-async def test_sensortausch_auf_fabrikneuen_sensor_zaehlt_die_erste_stunde(db, ha):
-    """Der neue Zähler hat in HA keine Vorgeschichte (erste Zeile in Stunde 6, ``sum`` 2,0 · 4,0 · 6,0):
-    ohne Ankerzeile beginnt seine Summe bei 0 — die 2,0 kWh der ersten Stunde zählen."""
+async def test_sensortausch_auf_fabrikneuen_sensor_zaehlt_die_erste_stunde(db, ha, monkeypatch, tmp_path):
+    """Der neue Zähler hat in HA keine Vorgeschichte (erste Zeile in Stunde 6, ``sum`` 2,0 · 4,0 · 6,0): der Einzug (L1)
+    setzt T1 = Stunde 6 an, nach der letzten alten Kanalzeile (Stunde 5, Kanalwert 510,0). Menge mit Anfangsstand 0 (L2):
+    ``offset`` 510,0 — die 2,0 kWh der ersten Stunde zählen."""
     svc, reihen = ha
     mid = ha_lts_helfer.sensor(svc, "sensor.einsp_fabrikneu", "kWh")
     for h, w in ((6, 2.0), (7, 4.0), (8, 6.0)):
@@ -400,18 +449,27 @@ async def test_sensortausch_auf_fabrikneuen_sensor_zaehlt_die_erste_stunde(db, h
     flag_modified(a, "sensor_mapping")
     await db.commit()
     await _laeufe(db, a, svc, [9])
-    quellen = await _quellen(db, a.id, "basis:einspeisung")
-    z = await _zeilen(db, a.id, "basis:einspeisung")
+    aid = a.id                                            # ``_einzug`` lässt ``db`` frisch lesen
+    laeufe = await _einzug(db, svc, monkeypatch, tmp_path)
+    assert [(z["status"], z["fuellen"]["t1"]) for z in laeufe] == [("fertig", _ts(ZEIT + timedelta(hours=6)))]
+    quellen = await _quellen(db, aid, "basis:einspeisung")
+    assert [(q.statistic_id, q.gueltig_ab) for q in quellen] == [
+        ("eingefroren:sensor.einsp", _ts(ZEIT)), ("sensor.einsp_fabrikneu", _ts(ZEIT + timedelta(hours=6)))]
+    z = await _zeilen(db, aid, "basis:einspeisung")
     alt = z[_ts(ZEIT + timedelta(hours=5))].sum + quellen[0].offset
+    assert alt == pytest.approx(510.0) and quellen[1].offset == pytest.approx(510.0)
     neu = [z[_ts(ZEIT + timedelta(hours=h))].sum + quellen[1].offset for h in (6, 7, 8)]
     assert neu == pytest.approx([alt + 2.0, alt + 4.0, alt + 6.0])
     assert [z[_ts(ZEIT + timedelta(hours=h))].sum for h in (6, 7, 8)] == [2.0, 4.0, 6.0]   # wörtlich
+    assert max(z) == _ts(ZEIT + timedelta(hours=8))
 
 
-async def test_sensortausch_bei_stand_rohzeilen_bleiben_und_delta_stimmt(db, ha):
+async def test_sensortausch_bei_stand_rohzeilen_bleiben_und_delta_stimmt(db, ha, monkeypatch, tmp_path):
     """Leseregel ``stand``: der Stand ist ``state`` roh (die Zahl auf dem Zähler, F-58); ``offset``
-    überbrückt nur die Differenz über die Quellgrenze. Gaszähler 1002,4 m³ → neuer Zähler (2,4 zur
-    letzten alten Stunde, dann 2,7 · 3,0): Versatz 1000,0, Δ über die Grenze 0,3."""
+    überbrückt nur die Differenz über die Quellgrenze. Gaszähler 1000,9 … 1002,4 m³ (Stunden 0 … 5) → neuer Zähler mit
+    erster HA-Zeile in Stunde 5 (2,4, dann 2,7 · 3,0). Einzug (L1): T1 = Stunde 5 — die Stunde T1 zählt nur den neuen
+    Zähler, ein Stand ohne Zuwachs (L2), der alte zählt auch seinen Rest in Stunde 5 nicht mehr: Versatz = Kanalwert der
+    Stunde 4 (1002,1) − 2,4 = 999,7, Δ über die Grenze 0, danach 0,3 je Stunde wie der Zähler."""
     svc, _ = ha
     alt_mid = ha_lts_helfer.sensor(svc, "sensor.gas_alt", "m³", has_sum=False)
     neu_mid = ha_lts_helfer.sensor(svc, "sensor.gas_neu", "m³", has_sum=False)
@@ -434,10 +492,17 @@ async def test_sensortausch_bei_stand_rohzeilen_bleiben_und_delta_stimmt(db, ha)
     _zuordnen("sensor.gas_neu")
     await db.commit()
     await _laeufe(db, a, svc, [8])
-    z = await _zeilen(db, a.id, key)
-    quellen = await _quellen(db, a.id, key)
-    t5, t6, t7 = (_ts(ZEIT + timedelta(hours=h)) for h in (5, 6, 7))
-    assert (z[t5].state, z[t6].state, z[t7].state) == pytest.approx((1002.4, 2.7, 3.0))   # roh = Zähler
-    assert quellen[1].offset == pytest.approx(1000.0)
-    assert (z[t6].state + quellen[1].offset) - (z[t5].state + quellen[0].offset) == pytest.approx(0.3)
+    t4, t5, t6, t7 = (_ts(ZEIT + timedelta(hours=h)) for h in (4, 5, 6, 7))
+    aid = a.id                                            # ``_einzug`` lässt ``db`` frisch lesen
+    laeufe = await _einzug(db, svc, monkeypatch, tmp_path)
+    assert [(z["status"], z["fuellen"]["t1"]) for z in laeufe] == [("fertig", t5)]
+    z = await _zeilen(db, aid, key)
+    quellen = await _quellen(db, aid, key)
+    assert [(q.statistic_id, q.gueltig_ab) for q in quellen] == [("eingefroren:sensor.gas_alt", _ts(ZEIT)), ("sensor.gas_neu", t5)]
+    assert (z[t4].state, z[t5].state, z[t6].state, z[t7].state) == pytest.approx((1002.1, 2.4, 2.7, 3.0))   # roh = Zähler
+    assert quellen[1].offset == pytest.approx(999.7)
+    assert (z[t5].state + quellen[1].offset) - (z[t4].state + quellen[0].offset) == pytest.approx(0.0)
+    assert z[t6].state - z[t5].state == pytest.approx(0.3)
     assert z[t7].state - z[t6].state == pytest.approx(0.3)
+    (w,) = await _wechsel(db, aid)
+    assert (w.ab_ts, w.ansatz, w.stand_neu_null) == (ZEIT + timedelta(hours=6), "schnitt", pytest.approx(2.4))

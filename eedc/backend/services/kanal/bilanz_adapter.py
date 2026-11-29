@@ -201,9 +201,11 @@ async def zaehler_eintraege(db: AsyncSession, anlage, invs_by_id: dict, datum: d
     Schlüssel liest der Kanal-Leser einmal je Anfrage (``_mqtt_schluessel``). Tage ohne Stundenwerte (Bestand,
     ``snapshot/lts_aggregator``) bleiben, wie sie sind (benannte Grenze)."""
     from backend.services.snapshot.aggregator import _snapshot_eintraege
+    from backend.services.snapshot.feld_bis_grenze import grenzen
     from backend.services.snapshot.lts_aggregator import _lts_eintraege
 
-    roh = _lts_eintraege(anlage, invs_by_id, datum)
+    roh = _lts_eintraege(anlage, invs_by_id, datum, grenzen=await grenzen(db, anlage.id),    # K1: bis zur Grenze
+                         geloescht=await geloeschte_eauto_felder(db, anlage.id, datum))  # 2s (H59): ohne gelöschte Felder
     mqtt = await _mqtt_schluessel(db, anlage.id)
     if not roh:
         roh, _entity, _quellen = await _snapshot_eintraege(db, anlage, invs_by_id, datum, mqtt_keys=set(mqtt))
@@ -247,13 +249,27 @@ class BewusstLeer:
     einer laufenden Quelle ist davon nicht berührt (Zeilen davor ⇒ benötigt, Zählerlücke wie HA). Im Zweifel (erste Zeile
     nicht als Beginn bestätigt) gilt die Regel nicht. Anders als «verworfen» ist «vor Beginn» kein bewusstes Leer: ein Tag,
     an dem jedes Feld der Gruppe vor seinem Beginn liegt, bleibt ein Bestandstag mit Befund ``tage_ohne_kanal_deckung``
-    (``alle_verworfen``)."""
+    (``alle_verworfen``).
+
+    **Ein Feld auf «Keine» mit «bleiben» (K1; ``snapshot/feld_bis_grenze.py``)** zählt als Feld mit Zähler
+    (``abgeleitet.verfuegbarkeit``) und ist auch nach seiner Grenze benötigt: dort deckt es den Zeitraum mit 0 (Regel-Null,
+    Abschnitt 2i, ``kanal/regel_null.py``) — kein Sonderfall hier."""
 
     kanaele: dict = field(default_factory=dict)
     #: R-D1: je Kanal-Schlüssel, dessen erste Zeile der Beginn seiner Quelle ist, deren ``start_ts``.
     beginn: dict = field(default_factory=dict)
     #: R-D1: die Schlüssel mit mindestens einer Zeile (Mengen und Stände).
     mit_zeile: frozenset = frozenset()
+    #: Nachtrag N10: die Schlüssel aus ``beginn``, deren erste Zeile der erste Stand einer MQTT-Quelle ist (bzw. im Lauf
+    #: «umgelegte Tage» ab dem ersten Stand zählt) — die Stunde dieses Stands trägt keinen Zuwachs.
+    ab_erstem_stand: frozenset = frozenset()
+    #: Nachtrag N10: je Schlüssel mit Zeile die erste Zeile (bestätigt oder nicht) — ob ein Feld einen Tag ganz deckt.
+    erste: dict = field(default_factory=dict)
+
+    def deckt_ab(self, key: str, von: int) -> bool:
+        """N10: führt das Feld ab ``von`` Werte — eine Zeile davor bzw. der bestätigte Beginn spätestens bei ``von``?"""
+        e = self.erste.get(key)
+        return e is not None and (e < von or (key in self.beginn and self.beginn[key] <= von))
 
     @property
     def kanal_aera(self) -> bool:
@@ -280,6 +296,18 @@ class BewusstLeer:
 
     def leer(self, key: str, von: int, bis: int) -> bool:
         return self.verworfen(key, von, bis) or self.vor_beginn(key, von, bis)
+
+    def geloescht(self, key: str, von: int, bis: int, verworfene: frozenset = frozenset()) -> bool:
+        """Teil 2s (H59 = B): hat das Feld in ``[von, bis)`` keine Werte, weil der Anwender sie gelöscht hat — sein Kanal trägt
+        eine verworfene Quelle («Daten vor der Änderung löschen», Werkbank) und keine Zeile vor ``bis``? Anders als
+        ``verworfen`` auch vor dem ersten ``gueltig_ab`` (Tage ohne Kanal, deren Werte das Löschen ebenso nahm). ``verworfene``
+        (``_verworfene_schluessel``): ein Kanal ohne jede Zeile mit verworfener Quelle («Keine» mit «löschen») — ihn lädt
+        ``bewusst_leer`` nicht, wenn kein Kanal mit Zeile eine verworfene Quelle trägt."""
+        k = self.kanaele.get(key)
+        if k is None:
+            return key in verworfene and key not in self.mit_zeile
+        erste, abschnitte = k
+        return any(v for _ab, _b, v in abschnitte) and (erste is None or erste >= bis)
 
     def ohne(self, eintraege: list, von: int, bis: int) -> list:
         """Die Einträge (``TabellenEintrag``) ohne die in ``[von, bis)`` nicht benötigten Felder."""
@@ -318,15 +346,23 @@ async def bewusst_leer(db: AsyncSession, anlage_id: int) -> BewusstLeer:
     from backend.services.kanal.lade_kontext import gemerkt
 
     async def _laden() -> BewusstLeer:
+        from backend.services.kanal.lesen import BEGINN_MQTT, ausnahme_ab_erstem_stand
+
         anfang = (await db.execute(text(_anfang_sql()), {"a": anlage_id})).all()
-        beginn = {key: int(erste) for key, erste, ist_beginn, _v in anfang if ist_beginn}
+        a = ausnahme_ab_erstem_stand()        # Nachtrag N4: im Lauf «umgelegte Tage» beginnt ein Kanal mit seiner ersten Zeile
+        ab_erstem = a.keys if a is not None and a.anlage_id == anlage_id else frozenset()
+        beginn = {key: int(erste) for key, erste, ist_beginn, _v in anfang if ist_beginn or key in ab_erstem}
         mit_zeile = frozenset(key for key, *_r in anfang)
+        erster_stand = frozenset(key for key, _e, ist_beginn, _v in anfang
+                                 if key in beginn and (ist_beginn == BEGINN_MQTT or (not ist_beginn and key in ab_erstem)))
+        kw = dict(beginn=beginn, mit_zeile=mit_zeile, ab_erstem_stand=erster_stand,
+                  erste={key: int(e) for key, e, *_r in anfang})
         if not any(v for *_r, v in anfang):
-            return BewusstLeer(beginn=beginn, mit_zeile=mit_zeile)
+            return BewusstLeer(**kw)
         ids = list((await db.execute(select(KanalQuelle.kanal_id).join(Kanal, Kanal.id == KanalQuelle.kanal_id).where(
             and_(Kanal.anlage_id == anlage_id, KanalQuelle.verworfen_ts.is_not(None))).distinct())).scalars().all())
         if not ids:
-            return BewusstLeer(beginn=beginn, mit_zeile=mit_zeile)
+            return BewusstLeer(**kw)
         keys = dict((await db.execute(select(Kanal.id, Kanal.key).where(Kanal.id.in_(ids)))).all())
         quellen: dict[int, list] = {}
         for q in (await db.execute(select(KanalQuelle).where(KanalQuelle.kanal_id.in_(ids))
@@ -339,9 +375,333 @@ async def bewusst_leer(db: AsyncSession, anlage_id: int) -> BewusstLeer:
             abschnitte = tuple((q.gueltig_ab, qs[i + 1].gueltig_ab if i + 1 < len(qs) else None, q.verworfen_ts is not None)
                                for i, q in enumerate(qs))
             out[keys[kid]] = (erste.get(kid), abschnitte)
-        return BewusstLeer(out, beginn=beginn, mit_zeile=mit_zeile)
+        return BewusstLeer(out, **kw)
 
-    return await gemerkt(db, ("bewusst_leer", anlage_id), _laden)
+    from backend.services.kanal.lesen import ausnahme_ab_erstem_stand
+
+    return await gemerkt(db, ("bewusst_leer", anlage_id, ausnahme_ab_erstem_stand()), _laden)
+
+
+#: **Nachtrag N10 (Konzept Fassung 2 §1, Entscheid Gernot 28.11.2026):** die Regel-Felder — die Felder, nach deren Quelle eine
+#: Auswahl-Regel wählt (Wallbox gegen E-Auto, Heimladung nach Quelle, abgeleiteter PV-Anteil; geschlossene Liste je Gerätetyp).
+REGEL_FELDER: dict[str, tuple[str, ...]] = {
+    "wallbox": ("ladung_kwh", "ladung_pv_kwh", "ladung_netz_kwh"),
+    "e-auto": ("ladung_netz_kwh", "ladung_kwh", "ladung_pv_kwh"),
+    # Regel 5 (K3: Gesamtzähler vor den feinen Achsen) und Regel 4 (gemessene Betriebsart-Zähler vor dem abgeleiteten Strom
+    # je Betriebsart, ``kanal/modus_strom``), Entscheid Master 28.11.2026: die Stromfelder der Wärmepumpe.
+    "waermepumpe": ("stromverbrauch_kwh", "strom_heizen_kwh", "strom_warmwasser_kwh", "betriebsart_strom_heizen_kwh",
+                    "betriebsart_strom_kuehlen_kwh", "betriebsart_strom_lueften_kwh", "betriebsart_strom_entfeuchten_kwh"),
+}
+#: Regel 1 (Wallbox-Ladezähler gegen E-Auto) gilt am Tag des Beginns stundengenau (Abschnitt 2l, ``feld_bis_grenze.
+#: wallbox_vor_erstem_wert``): leer ist er nur an einem Tag ganz vor dem Beginn. Jedes andere Regel-Feld wechselt an der
+#: Tagesgrenze — leer ist es an jedem Tag, den seine Quelle nicht ganz deckt (am Tag des Beginns zählt der bisherige Wert).
+STUNDENGENAU = frozenset({("wallbox", "ladung_kwh")})
+
+
+async def geloeschte_eauto_felder(db, anlage_id: int, datum: date, *, vor_beginn: bool = True) -> frozenset[str]:
+    """**Die eine Menge der am Tag leeren Felder** (Nachtrag N10: H59 und R-D1 zusammengeführt). Ein Feld darin steht in der
+    Auswahl des Tags wie «Keine» (``snapshot/feld_bis_grenze.ohne_geloeschte``): das Gerät zählt wie ohne dieses Feld.
+
+    * **Teil 2s (H59 = B, Master 26.11.2026):** die Auswahl-Felder der E-Autos, die am Tag ``datum`` keine Werte haben, weil
+      der Anwender sie gelöscht hat (``BewusstLeer.geloescht``): «Heim: Netz» gelöscht neben «Ladung gesamt» ⇒ die Ladung
+      gesamt — auch nach «Keine» und vor der ersten Statistik-Stunde eines neuen Sensors.
+    * **Vor dem Beginn seiner Quelle (R-D1, Gernot 22.11.2026; N10):** ein Regel-Feld (``REGEL_FELDER``), dessen Quelle nach dem
+      Tag beginnt (bzw. am Tag, außer ``STUNDENGENAU``) oder das noch keinen Kanal mit Zeile hat (``BewusstLeer.vor_beginn``).
+      Beginn ist nur der **bestätigte** (HA-Statistik über die Nachfüll-Marke, MQTT der erste Stand der ersten Quelle); im
+      Zweifel ist das Feld nicht leer. Eine frühere Quelle des Felds zählt mit (der Kanal des Felds). Bis die neue Quelle
+      liefert, zählt weiter, was vorher galt; danach gilt die Zuordnung (Lücke = Zählerlücke wie HA).
+
+    Die Menge hat eine Tagesart (``feld_bis_grenze.tag_art``): wer die Auswahl je Tag merkt, merkt sie mit. Ohne Gerät mit
+    Regel-Feld und ohne verworfene Quelle leer. ``vor_beginn=False``: nur H59 — für die Prüfungen, die bei der Zuordnung von
+    heute bleiben (Abdeckungs-Check, MQTT-Topic-Erwartung; Konzept N10 §3: kein Befund kommt hinzu oder verschwindet)."""
+    if db is None or not isinstance(getattr(db, "info", None), dict):
+        return frozenset()      # keine Sitzung (Attrappe): wie ``zeitpunkt.lade_wechsel``
+    geloescht = await _geloeschte_felder(db, anlage_id, datum)
+    return geloescht | await _vor_beginn_felder(db, anlage_id, datum) if vor_beginn else geloescht
+
+
+#: Die Felder eines Geräts, die an Stelle eines Regel-Felds zählen, solange es leer ist (über die Regel-Felder hinaus): beim
+#: E-Auto der Fahrverbrauch (Heimlade-Kaskade, N-555).
+WEITERE_QUELLEN: dict[str, tuple[str, ...]] = {"e-auto": ("verbrauch_kwh",)}
+#: Ein Regel-Feld, an dessen Stelle am Tag seines Beginns nur ein Wert **derselben Größe** treten kann (Entscheid Master H-N10-4):
+#: «Heim: PV» — nur der abgeleitete PV-Anteil desselben Geräts; «Ladung gesamt» ist eine andere Größe. Fehlt er an dem Tag,
+#: wird das Feld am Tag seines Beginns nicht geleert (es zählt ab seiner ersten Stunde, wie in Home Assistant).
+GLEICHE_GROESSE: dict[str, str] = {"ladung_pv_kwh": "abgeleitet:inv:{i}:ladung_pv_kwh"}
+
+
+async def _regel_schluessel(db, anlage_id: int) -> dict[str, tuple[bool, tuple[str, ...]]]:
+    """``{inv:<id>:<feld>: (stundengenau, Geschwister)}`` der Regel-Felder der Geräte der Anlage — Geschwister sind die übrigen
+    Felder desselben Geräts, die an seiner Stelle zählen können. Im Lade-Kontext einer Anfrage einmal."""
+    from backend.services.kanal.lade_kontext import sitzung_gemerkt
+
+    async def _laden() -> dict[str, tuple[bool, tuple[str, ...]]]:
+        rows = (await db.execute(select(Investition.id, Investition.typ).where(and_(
+            Investition.anlage_id == anlage_id, Investition.typ.in_(list(REGEL_FELDER)))))).all()
+        out = {}
+        for i, typ in rows:
+            alle = (*REGEL_FELDER[typ], *WEITERE_QUELLEN.get(typ, ()))
+            for f in REGEL_FELDER[typ]:
+                ersatz = GLEICHE_GROESSE.get(f)
+                out[f"inv:{i}:{f}"] = ((typ, f) in STUNDENGENAU, (ersatz.format(i=i),) if ersatz else
+                                       tuple(f"inv:{i}:{g}" for g in alle if g != f))
+        return out
+
+    return await sitzung_gemerkt(db, ("regel_schluessel", anlage_id), _laden)
+
+
+async def _vor_beginn_felder(db, anlage_id: int, datum: date) -> frozenset[str]:
+    """N10: die Regel-Felder, die am Tag vor dem bestätigten Beginn ihrer Quelle liegen (``geloeschte_eauto_felder``) — und,
+    außer ``STUNDENGENAU``, am Tag ihres Beginns, wenn ein Geschwister-Feld desselben Geräts den Tag ganz deckt (dann zählt der
+    bisherige Wert den ganzen Tag; ohne bisherigen Wert zählt das Feld ab seiner ersten Stunde, wie in Home Assistant)."""
+    from backend.services.kanal.fenster import tagesfenster
+
+    regel = await _regel_schluessel(db, anlage_id)
+    if not regel:
+        return frozenset()
+    leer = await leer_fuer_regeln(db, anlage_id)
+    von, bis = tagesfenster(datum)
+    frueher = await _fruehere_quelle_bis(db, anlage_id)
+    staende = await _mit_staenden(db, anlage_id, leer, regel)
+    zugeordnet = await _zugeordnete_felder(db, anlage_id)
+    return frozenset(k for k, (stunde, geschwister) in regel.items()
+                     if k in zugeordnet and not frueher(k, von) and (
+                         (leer.vor_beginn(k, von, bis) and k not in staende) or (
+                             not stunde and von < (leer.beginn.get(k) or von) < bis
+                             and any(leer.deckt_ab(g, von) for g in geschwister))))
+
+
+async def _zugeordnete_felder(db, anlage_id: int) -> frozenset[str]:
+    """N10 (Entscheid Master H-N10-5): die heute zugeordneten Felder (Sensor aus Home Assistant oder eine Quelle wie MQTT bzw.
+    Connector, nicht «Keine») — nur ein zugeordnetes Feld liegt «vor dem Beginn seiner Quelle» (R-D1); ein nie zugeordnetes Feld
+    ist kein leeres Regel-Feld (sonst verlangte die Auswahl seinetwegen den abgeleiteten Anteil vor dem Tag, an dem ihn ein Gerät
+    braucht, H-2). Je Sitzung bis zum nächsten Schreiben gemerkt."""
+    from backend.services.kanal.lade_kontext import sitzung_gemerkt
+    from backend.services.snapshot.keys import QUELLE_KEINE_ENERGY
+
+    async def _laden() -> frozenset[str]:
+        a = await db.get(Anlage, anlage_id)
+        m = (a.sensor_mapping if a is not None else None) or {}
+        quellen = m.get("quellen") if isinstance(m.get("quellen"), dict) else {}
+        out = set()
+        for i, inv in ((m.get("investitionen") or {}) if isinstance(m.get("investitionen"), dict) else {}).items():
+            for f, cfg in ((inv.get("felder") or {}) if isinstance(inv, dict) else {}).items():
+                if isinstance(cfg, dict) and cfg.get("strategie") == "sensor" and cfg.get("sensor_id"):
+                    out.add(f"inv:{i}:{f}")
+        for fid, q in quellen.items():
+            if isinstance(fid, str) and fid.startswith("inv_energy_") and isinstance(q, dict) \
+                    and q.get("quelle") not in (None, QUELLE_KEINE_ENERGY):
+                i, _, f = fid[len("inv_energy_"):].partition("_")
+                out.add(f"inv:{i}:{f}")
+        return frozenset(out)
+    return await sitzung_gemerkt(db, ("zugeordnete_felder", anlage_id), _laden)
+
+
+async def _mit_staenden(db, anlage_id: int, leer: "BewusstLeer", regel: dict) -> frozenset[str]:
+    """N10 (Entscheid Master H-N10-4, «im Zweifel nicht leer»): die Regel-Felder ohne Kanal-Zeile, für die eedc Zählerstände führt
+    (``sensor_snapshots``, Connector und Bestand) — sie haben Werte, auch wenn ihr Kanal noch keine Zeile trägt
+    (``BewusstLeer.vor_beginn``, Zweig «noch kein Kanal»). Je Sitzung bis zum nächsten Schreiben gemerkt."""
+    from backend.models.sensor_snapshot import SensorSnapshot
+    from backend.services.kanal.lade_kontext import sitzung_gemerkt
+
+    ohne = sorted(k for k in regel if k not in leer.mit_zeile)
+    if not ohne or not leer.kanal_aera:
+        return frozenset()
+
+    async def _laden() -> frozenset[str]:
+        return frozenset((await db.execute(select(SensorSnapshot.sensor_key).where(and_(
+            SensorSnapshot.anlage_id == anlage_id, SensorSnapshot.sensor_key.in_(ohne))).distinct())).scalars().all())
+    return await sitzung_gemerkt(db, ("mit_staenden", anlage_id, tuple(ohne)), _laden)
+
+
+async def leer_fuer_regeln(db, anlage_id: int) -> "BewusstLeer":
+    """``bewusst_leer`` für die Menge der leeren Felder und den Beginn der Wallbox — außerhalb einer Anfrage je Sitzung bis
+    zum nächsten Schreiben gemerkt (``lade_kontext.sitzung_gemerkt``, Nachtrag N10: sie wird je Tag gefragt)."""
+    from backend.services.kanal.lade_kontext import sitzung_gemerkt
+    from backend.services.kanal.lesen import ausnahme_ab_erstem_stand
+
+    return await sitzung_gemerkt(db, ("leer_fuer_regeln", anlage_id, ausnahme_ab_erstem_stand()),
+                                 lambda: bewusst_leer(db, anlage_id))
+
+
+async def leistung_beginn_der_wallboxen(db, anlage_id: int) -> dict[str, int]:
+    """**Nachtrag N10, Regel 6:** ``{inv_id: Unix-Zeit}`` — je Wallbox der bestätigte Beginn ihres Leistungs-Kanals
+    (``inv:<id>:leistung_w``, Mittelwert: Spiegel der HA-Statistik bzw. MQTT-Mitschrift) nach derselben Regel wie jeder
+    Kanal (``kanal/lesen._quellbeginn_sql``: HA-Statistik über die Nachfüll-Marke, MQTT der erste Stand). Aus der
+    Datenbank, kein Abruf an Home Assistant. Ein Kanal ohne bestätigten Beginn fehlt (im Zweifel gilt die Regel wie bisher)."""
+    from sqlalchemy import text
+
+    from backend.services.kanal.lesen import _quellbeginn_sql
+
+    if db is None or not isinstance(getattr(db, "info", None), dict):
+        return {}               # keine Sitzung (Attrappe): wie ``geloeschte_eauto_felder`` — die Regel gilt wie bisher
+    wallboxen = {str(i) for i in (await db.execute(select(Investition.id).where(
+        Investition.anlage_id == anlage_id, Investition.typ == "wallbox"))).scalars().all()}
+    if not wallboxen:
+        return {}
+    sql = f"""SELECT x.key, x.erste FROM (SELECT k.id AS kid, k.key AS key, (SELECT MIN(s.start_ts) FROM kanal_statistik s
+        WHERE s.kanal_id = k.id AND s.mean IS NOT NULL) AS erste FROM kanal k WHERE k.anlage_id = :a AND k.art = 'mean'
+        AND k.key LIKE 'inv%leistung_w') x WHERE x.erste IS NOT NULL AND {_quellbeginn_sql('x.kid', 'x.erste')} IS NOT NULL"""
+    out: dict[str, int] = {}
+    for key, erste in (await db.execute(text(sql), {"a": anlage_id})).all():
+        teile = str(key).split(":")
+        if len(teile) == 3 and teile[2] == "leistung_w" and teile[1] in wallboxen:
+            out[teile[1]] = int(erste)
+    return out
+
+
+#: Nachtrag N10 (Klasse K, Entscheid Master 28.11.2026): je Sitzung der Beginn der HA-Statistik je Sensor (``db.info``).
+_HA_BEGINN = "eedc_n10_ha_beginn"
+
+
+async def _ha_regel_felder(db, anlage) -> tuple[frozenset, dict[str, int]]:
+    """Die Regel-Felder mit einem Sensor aus Home Assistant und je Feld der Beginn seiner HA-Statistik
+    (``ha_statistik_rand.erste_zeile``) — je Sitzung und Sensor einmal gelesen (ein Lesen je Lauf, kein Abruf je Tag). Kann der
+    Beginn nicht gelesen werden (kein Recorder, Fehler, keine Zeile), fehlt das Feld im Beginn: die Regel gilt dort nicht."""
+    import time
+
+    from backend.services.ha_statistics_service import get_ha_statistics_service
+    from backend.services.ha_statistik_rand import erste_zeile
+
+    regel = await _regel_schluessel(db, anlage.id)
+    invs = (anlage.sensor_mapping or {}).get("investitionen") or {}
+    sensor = {}
+    for k in regel:
+        _x, i, f = k.split(":")
+        cfg = ((invs.get(i) or {}).get("felder") or {}).get(f)
+        sid = cfg.get("sensor_id") if isinstance(cfg, dict) and cfg.get("strategie") == "sensor" else None
+        if sid and not str(sid).startswith(("eingefroren:", "regel_null:")):
+            sensor[k] = str(sid)
+    merk = db.info.setdefault(_HA_BEGINN, {})
+    svc = get_ha_statistics_service()
+    beginn: dict[str, int] = {}
+    for k, sid in sensor.items():
+        if (anlage.id, sid) not in merk:
+            try:
+                z = await asyncio.to_thread(erste_zeile, svc, sid, time.time() + 3600) if svc.is_available else None
+            except Exception:  # noqa: BLE001 — im Zweifel gilt die Regel nicht
+                z = None
+            merk[(anlage.id, sid)] = None if z is None else int(z["start_ts"])
+        if merk[(anlage.id, sid)] is not None:
+            beginn[k] = merk[(anlage.id, sid)]
+    return frozenset(sensor), beginn
+
+
+async def leere_felder_tagesweg(db, anlage, datum: date) -> frozenset[str]:
+    """**Die Menge der leeren Felder im Tagesweg aus Home Assistant** (Nachtrag N10, Klasse K, Entscheid Master 28.11.2026 —
+    Gernots Prämisse «es gilt der zugeordnete Sensor, soweit Home Assistant ihm Statistik führt»): wie
+    ``geloeschte_eauto_felder``, aber für ein Feld mit HA-Sensor entscheidet der Beginn seiner HA-Statistik (``_ha_regel_felder``),
+    nicht die erste Zeile seines Kanals; ohne lesbaren HA-Beginn ist es nicht leer. MQTT-Felder behalten ihre Definition (erster
+    Stand der ersten Quelle). Leser: der Tagesweg (``snapshot/lts_aggregator``: ``aggregate_day``, Neuaufbau, HA-Vergleich)."""
+    if db is None or not isinstance(getattr(db, "info", None), dict):
+        return frozenset()
+    from backend.services.kanal.fenster import tagesfenster
+
+    regel = await _regel_schluessel(db, anlage.id)
+    if not regel:
+        return await _geloeschte_felder(db, anlage.id, datum)
+    ha_felder, ha_beginn = await _ha_regel_felder(db, anlage)
+    leer = await leer_fuer_regeln(db, anlage.id)
+    von, bis = tagesfenster(datum)
+    frueher = await _fruehere_quelle_bis(db, anlage.id)
+
+    def _deckt(g: str) -> bool:
+        if g in ha_felder and frueher(g, von):
+            return True
+        return (ha_beginn.get(g) or bis) <= von if g in ha_felder else leer.deckt_ab(g, von)
+
+    out = set()
+    zugeordnet = await _zugeordnete_felder(db, anlage.id)
+    for k, (stunde, geschwister) in regel.items():
+        if k not in zugeordnet:
+            continue                # nie zugeordnet: kein leeres Regel-Feld (R-D1 gilt dem zugeordneten Feld)
+        if k in ha_felder and frueher(k, von):
+            continue                # eine frühere Quelle des Felds führt am Tag Werte (Feld, nicht Sensor)
+        if k not in ha_felder:
+            if frueher(k, von):
+                continue
+            if (leer.vor_beginn(k, von, bis) and k not in await _mit_staenden(db, anlage.id, leer, regel)) or (
+                    not stunde and von < (leer.beginn.get(k) or von) < bis
+                                                and any(leer.deckt_ab(g, von) for g in geschwister)):
+                out.add(k)
+            continue
+        b = ha_beginn.get(k)
+        if b is not None and (b >= bis or (not stunde and von < b < bis and any(_deckt(g) for g in geschwister))):
+            out.add(k)
+    return await _geloeschte_felder(db, anlage.id, datum) | frozenset(out)
+
+
+async def wallbox_beginn_tagesweg(db, anlage) -> dict[str, int]:
+    """Der Beginn je Wallbox-Ladezähler im Tagesweg aus Home Assistant (Klasse K): mit HA-Sensor der Beginn seiner HA-Statistik
+    (erste Stunde, Anfangsstand 0), sonst ``feld_bis_grenze.wallbox_beginn`` (Kanal, MQTT)."""
+    from backend.services.snapshot.feld_bis_grenze import wallbox_beginn
+
+    kanal = await wallbox_beginn(db, anlage.id)
+    if not isinstance(getattr(db, "info", None), dict):
+        return kanal
+    ha_felder, ha_beginn = await _ha_regel_felder(db, anlage)
+    stunde = [k for k, (s, _g) in (await _regel_schluessel(db, anlage.id)).items() if s]
+    frueher = await _fruehere_quelle_bis(db, anlage.id)
+    # Führt eine frühere Quelle des Felds bis zum Beginn des heutigen Sensors Werte, ist der Beginn ein Sensorwechsel (die
+    # Grenze des Wechsels gilt stundengenau) und kein Beginn des Felds.
+    from backend.services.snapshot.feld_bis_grenze import eauto_erster_wert
+
+    eauto = await eauto_erster_wert(db, anlage.id, (await leer_fuer_regeln(db, anlage.id)).erste, ha_beginn)
+    return {k: (ha_beginn[k] if k in ha_felder else kanal[k]) for k in stunde
+            if (k in ha_felder and k in ha_beginn and not frueher(k, ha_beginn[k] - 1)
+                and eauto is not None and eauto < ha_beginn[k])
+            or (k not in ha_felder and k in kanal)}
+
+
+async def _fruehere_quelle_bis(db, anlage_id: int):
+    """N10 (Entscheid Master H-N10-4, «eine frühere Quelle des Felds zählt mit»): ``(key, ts) -> bool`` — gilt um ``ts`` für das
+    Feld eine frühere Quelle, die Werte führte (ein verzeichneter Wechsel danach mit ``vorher`` HA, MQTT, eingefroren oder
+    unbekannt, nicht «Keine» und nicht «Daten vor der Änderung löschen»)? Aus den verzeichneten Wechseln der Sitzung
+    (``zuordnung_wechsel.zeitpunkt.lade_wechsel``)."""
+    from backend.services.zuordnung_wechsel.abfrage import GRUND_LOESCHEN
+    from backend.services.zuordnung_wechsel.quelle import ART_KEINE
+    from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel
+
+    wechsel = await lade_wechsel(db, anlage_id)
+
+    def _frueher(key: str, ts: int) -> bool:
+        z = datetime.fromtimestamp(ts)
+        spaetere = [w for w in wechsel.get(key) or () if w.aufgehoben_durch is None and w.ab_ts > z]
+        if not spaetere:
+            return False
+        w = min(spaetere, key=lambda x: (x.ab_ts, x.id or 0))
+        art = w.vorher.get("art") if isinstance(w.vorher, dict) else None
+        return w.grund != GRUND_LOESCHEN and art != ART_KEINE
+    return _frueher
+
+
+async def _geloeschte_felder(db, anlage_id: int, datum: date) -> frozenset[str]:
+    """Teil 2s (H59): die Auswahl-Felder der E-Autos mit gelöschten Werten am Tag (``geloeschte_eauto_felder``). Ohne
+    verworfene Quelle leer (keine Abfrage)."""
+    from backend.models.investition import Investition
+    from backend.services.kanal.fenster import tagesfenster
+    from backend.services.snapshot.feld_bis_grenze import EAUTO_AUSWAHL_FELDER
+
+    kandidaten = {k for k in await _verworfene_schluessel(db, anlage_id)
+                  if k.startswith("inv:") and k.count(":") == 2 and k.rsplit(":", 1)[1] in EAUTO_AUSWAHL_FELDER}
+    if not kandidaten:
+        return frozenset()
+    autos = {str(i) for i in (await db.execute(select(Investition.id).where(and_(
+        Investition.anlage_id == anlage_id, Investition.typ == "e-auto")))).scalars().all()}
+    leer = await bewusst_leer(db, anlage_id)
+    von, bis = tagesfenster(datum)
+    return frozenset(k for k in kandidaten if k.split(":")[1] in autos and leer.geloescht(k, von, bis, frozenset(kandidaten)))
+
+
+async def _verworfene_schluessel(db: AsyncSession, anlage_id: int) -> frozenset[str]:
+    """Die Kanal-Schlüssel der Anlage mit einer verworfenen Quelle — EINE kleine Abfrage, im Lade-Kontext einer Anfrage einmal
+    (ohne solchen Kanal fragt ``geloeschte_eauto_felder`` nichts weiter)."""
+    from backend.services.kanal.lade_kontext import gemerkt
+
+    async def _laden() -> frozenset[str]:
+        return frozenset((await db.execute(select(Kanal.key).join(KanalQuelle, KanalQuelle.kanal_id == Kanal.id).where(and_(
+            Kanal.anlage_id == anlage_id, KanalQuelle.verworfen_ts.is_not(None))).distinct())).scalars().all())
+
+    return await gemerkt(db, ("verworfene_schluessel", anlage_id), _laden)
 
 
 # ── Ergebnisform Tag ────────────────────────────────────────────────────────

@@ -19,8 +19,8 @@ Zählerläufen sähe aus wie eine Messung und wäre keine.
 **Mit eigener Summe.** Führt eedc für das Feld eine eigene Summe aus den MQTT-Ständen, rechnet es den Zähler wie Home
 Assistant: ein Stand unter 90 % des vorigen gilt als Neubeginn, die Summe läuft weiter — Tag, Monat und Jahr stimmen dann
 auch für einen Zähler, der jeden Tag auf null geht. Nicht verlässlich bleiben „heute“ und „gestern“ im Live-Bereich (sie
-vergleichen mit dem Stand um Mitternacht) und Geräte-Tageswerte aus der Zeit davor; einen Vorschlag im Monatsabschluss
-gibt es für so ein Feld weiterhin nicht. Die Meldung nennt dann, welche Felder so rechnen. Die Empfehlung bleibt dieselbe:
+vergleichen mit dem Stand um Mitternacht) und Geräte-Tageswerte aus der Zeit davor; im Monatsabschluss schlägt eedc für so
+ein Feld die gespeicherte Summe vor, so wie die Monatsansicht sie zeigt. Die Meldung nennt dann, welche Felder so rechnen. Die Empfehlung bleibt dieselbe:
 den fortlaufenden Stand schicken.
 
 > ⚠ **eedc rechnet den fehlenden Teil nicht hoch**, obwohl es die Stundenstände hätte. Was zwischen dem letzten

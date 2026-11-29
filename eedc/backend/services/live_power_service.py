@@ -19,7 +19,7 @@ MQTT Topic-Struktur (mit sprechenden Namen):
 """
 
 import logging
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -366,12 +366,19 @@ class LivePowerService:
         heute_pv = heute_kwh.get("pv")
         heute_einsp = heute_kwh.get("einspeisung")
         heute_bezug = heute_kwh.get("netzbezug")
-        heute_ev, heute_hv = self._calc_tages_ev_hv(heute_kwh, abgabe_keys)
+        # Teil 2u: Netzladung des Speichers und Netzstrom vom Vortag (nur mit Netzlade-Zähler) — dieselbe Kette wie
+        # Cockpit → Tag; Autarkie und Quote kommen als Felder, der Client rechnet nicht.
+        from backend.services.energie_profil.netzstrom_im_speicher import netzstrom_fuer_tag
+
+        heute_tag = date.today()
+        heute_k = self._tages_kennzahlen(heute_kwh, abgabe_keys, await netzstrom_fuer_tag(db, anlage, heute_tag))
+        heute_ev, heute_hv = heute_k["eigenverbrauch"], heute_k["gesamtverbrauch"]
 
         gestern_pv = gestern_kwh.get("pv")
         gestern_einsp = gestern_kwh.get("einspeisung")
         gestern_bezug = gestern_kwh.get("netzbezug")
-        gestern_ev, gestern_hv = self._calc_tages_ev_hv(gestern_kwh, abgabe_keys)
+        gestern_ev, gestern_hv = self._calc_tages_ev_hv(
+            gestern_kwh, abgabe_keys, await netzstrom_fuer_tag(db, anlage, heute_tag - timedelta(days=1)))
 
         # Per-Komponente Heute-kWh für Tooltips im Energiefluss
         heute_pro_komp: dict[str, float] = {}
@@ -385,7 +392,7 @@ class LivePowerService:
             heute_pro_komp["netz_bezug"] = heute_bezug
         if heute_einsp is not None:
             heute_pro_komp["netz_einspeisung"] = heute_einsp
-        # Haushalt = Eigenverbrauch + Netzbezug (abzüglich Batterie)
+        # Gesamtverbrauch des Hauses (Layer; Teil 2u: ohne Netzladung und Kappung Eigenverbrauch + Netzbezug)
         if heute_hv is not None:
             heute_pro_komp["haushalt"] = heute_hv
 
@@ -404,6 +411,10 @@ class LivePowerService:
             "heute_einspeisung_kwh": heute_einsp,
             "heute_netzbezug_kwh": heute_bezug,
             "heute_eigenverbrauch_kwh": heute_ev,
+            # Teil 2u: Autarkie, Eigenverbrauchsquote und Netzstrom über den Speicher aus dem Layer (Live-Kacheln).
+            "heute_autarkie_prozent": heute_k["autarkie_prozent"],
+            "heute_eigenverbrauch_quote_prozent": heute_k["eigenverbrauch_quote_prozent"],
+            "heute_netzstrom_ueber_speicher_kwh": heute_k["netzstrom_ueber_speicher"],
             "gestern_pv_kwh": gestern_pv,
             "gestern_einspeisung_kwh": gestern_einsp,
             "gestern_netzbezug_kwh": gestern_bezug,
@@ -436,6 +447,9 @@ class LivePowerService:
             "heute_einspeisung_kwh": None,
             "heute_netzbezug_kwh": None,
             "heute_eigenverbrauch_kwh": None,
+            "heute_autarkie_prozent": None,
+            "heute_eigenverbrauch_quote_prozent": None,
+            "heute_netzstrom_ueber_speicher_kwh": None,
             "gestern_pv_kwh": None,
             "gestern_einspeisung_kwh": None,
             "gestern_netzbezug_kwh": None,
@@ -449,51 +463,77 @@ class LivePowerService:
     def _calc_tages_ev_hv(
         kwh: dict[str, Optional[float]],
         abgabe_keys: frozenset[str] = frozenset(),
+        netzstrom=None,
     ) -> tuple[Optional[float], Optional[float]]:
-        """Berechnet Eigenverbrauch und Hausverbrauch aus Tages-kWh inkl. Batterie.
+        """Eigenverbrauch und Gesamtverbrauch des Tages → ``(eigenverbrauch, gesamtverbrauch)`` — die beiden ersten
+        Werte von ``_tages_kennzahlen`` (Schnittstelle der Tests und Aufrufer seit #157)."""
+        k = LivePowerService._tages_kennzahlen(kwh, abgabe_keys, netzstrom)
+        return k["eigenverbrauch"], k["gesamtverbrauch"]
 
-        **Eine Regel für beide Werte** (KONZEPT-UNVOLLSTAENDIGE-WERTE §3): jeder
-        Wert wird genau dann geliefert, wenn **seine eigenen** Summanden vorliegen.
-        Beide sind Differenzen bzw. bauen auf einer auf — ihre Fehlerrichtung hängt
-        davon ab, *welcher* Summand fehlt, also wird eine Lücke unterdrückt und
-        nicht als 0 eingesetzt. Die Leitfrage ist nie „ist irgendein Sensor
-        ausgefallen", sondern „braucht *dieser* Wert den fehlenden Sensor".
+    @staticmethod
+    def _tages_kennzahlen(
+        kwh: dict[str, Optional[float]],
+        abgabe_keys: frozenset[str] = frozenset(),
+        netzstrom=None,
+    ) -> dict:
+        """Eigenverbrauch, Gesamtverbrauch, Autarkie, Eigenverbrauchsquote und Netzstrom über den Speicher aus den
+        Tages-kWh — **über den Layer** (``berechne_verbrauchs_kennzahlen``, Teil 2u), nicht daneben.
 
-        Vorher galten hier drei verschiedene Regeln nebeneinander: PV/Einspeisung
-        → beide Werte weg, Batterie-Lücke → still 0, Netzbezug-Lücke → `bezug or 0`
-        und damit ein Hausverbrauch, der ohne Kennzeichnung zu niedrig war.
+        **Eine Regel für alle Werte** (KONZEPT-UNVOLLSTAENDIGE-WERTE §3): jeder Wert wird genau dann geliefert, wenn
+        **seine eigenen** Summanden vorliegen — Eigenverbrauch braucht PV und Einspeisung, Gesamtverbrauch und
+        Autarkie zusätzlich den Netzbezug, die Quote die PV. Eine Lücke wird unterdrückt, nicht als 0 eingesetzt.
 
-        Returns:
-            (eigenverbrauch, hausverbrauch) — jeweils Optional[float]
+        ``netzstrom`` (``netzstrom_im_speicher.NetzstromTag``, ``None`` ohne Netzlade-Zähler): Netzladung des Tages,
+        Netzstrom vom Vortag, η, Kapazität — Netzstrom aus dem Speicher ist kein Eigenverbrauch (Regel 2).
+
+        Teil 2u (Gernot 26.11.2026): bis dahin stand hier eine eigene Formel — Gesamtverbrauch = Eigenverbrauch +
+        Netzbezug mit der Kappung des Direktverbrauchs bei 0; an einem Tag mit Netzladung zählte die Ladung doppelt
+        (Rainer: 19,3 statt 13,3 kWh), und Autarkie und Quote rechnete der Client.
         """
+        from backend.core.berechnungen.verbrauch import berechne_verbrauchs_kennzahlen
+
         pv = kwh.get("pv")
         einsp = kwh.get("einspeisung")
         bezug = kwh.get("netzbezug")
-
-        # Batterie-Ladung/-Entladung summieren (Keys: batterie_X_ladung, batterie_X_entladung).
-        # `is not None` statt `and v`: eine gemessene 0 ist eine Aussage, keine Lücke.
-        bat_ladung = sum(
-            v for k, v in kwh.items() if k.endswith("_ladung") and v is not None
+        aus = {"eigenverbrauch": None, "gesamtverbrauch": None, "autarkie_prozent": None,
+               "eigenverbrauch_quote_prozent": None, "netzstrom_ueber_speicher": None}
+        if pv is None or einsp is None:
+            return aus
+        # Batterie-Ladung/-Entladung (Keys: batterie_X_ladung, batterie_X_entladung). `is not None` statt `and v`:
+        # eine gemessene 0 ist eine Aussage, keine Lücke.
+        bat_ladung = sum(v for k, v in kwh.items() if k.endswith("_ladung") and v is not None)
+        bat_entladung = sum(v for k, v in kwh.items() if k.endswith("_entladung") and v is not None)
+        # §9.2: die Tagesmenge der Abgabe-Geräte (Schlüssel `sonstige_<id>`) ist kein Eigenverbrauch.
+        abgabe = sum(v for k, v in kwh.items() if k in abgabe_keys and v is not None)
+        kz = berechne_verbrauchs_kennzahlen(
+            pv_erzeugung_kwh=pv, einspeisung_kwh=einsp, netzbezug_kwh=bezug or 0.0,
+            speicher_ladung_kwh=bat_ladung, speicher_entladung_kwh=bat_entladung, abgabe_dritte_kwh=abgabe,
+            **({} if netzstrom is None else dict(
+                speicher_netzladung_kwh=netzstrom.netzladung_kwh,
+                speicher_wirkungsgrad_prozent=netzstrom.wirkungsgrad_prozent,
+                netz_im_speicher_kwh=netzstrom.netz_im_speicher_vortag_kwh,
+                speicher_kapazitaet_kwh=netzstrom.kapazitaet_kwh,
+                # Nachtrag N2: bei mehreren Speichern je Speicher (Entladung je Speicher aus `batterie_<id>_entladung`).
+                speicher_teile=netzstrom.teile({k[len("batterie_"):-len("_entladung")]: v for k, v in kwh.items()
+                                                if k.startswith("batterie_") and k.endswith("_entladung")})
+                if hasattr(netzstrom, "teile") else None)),
         )
-        bat_entladung = sum(
-            v for k, v in kwh.items() if k.endswith("_entladung") and v is not None
-        )
-
-        # Eigenverbrauch = (PV − Einspeisung − Ladung) + Entladung.
-        eigenverbrauch: Optional[float] = None
-        if pv is not None and einsp is not None:
-            direktverbrauch = max(0, pv - einsp - bat_ladung)
-            # §9.2: die Tagesmenge der Abgabe-Geräte (Schlüssel `sonstige_<id>`)
-            # ist kein Eigenverbrauch — dieselbe Regel wie im Monats-Layer.
-            abgabe = sum(v for k, v in kwh.items() if k in abgabe_keys and v is not None)
-            eigenverbrauch = round(max(0.0, direktverbrauch + bat_entladung - abgabe), 1)
-
-        # Hausverbrauch = Eigenverbrauch + Netzbezug — beide Summanden nötig.
-        hausverbrauch: Optional[float] = None
-        if eigenverbrauch is not None and bezug is not None:
-            hausverbrauch = round(eigenverbrauch + bezug, 1)
-
-        return eigenverbrauch, hausverbrauch
+        eigenverbrauch = round(kz.eigenverbrauch_kwh, 1)
+        aus["eigenverbrauch"] = eigenverbrauch
+        if pv > 0:
+            aus["eigenverbrauch_quote_prozent"] = round(kz.eigenverbrauchsquote_prozent, 1)
+        if kz.speicher_netzladung_kwh is not None:
+            aus["netzstrom_ueber_speicher"] = round(kz.netzstrom_ueber_speicher_kwh, 1)
+        if bezug is None:
+            return aus
+        # Ohne Netzladung und ohne Kappung die Summe wie bisher (bitgleich); sonst der Gesamtverbrauch des Hauses
+        # (Regel 1: PV + Netzbezug + Entladung − Einspeisung − Ladung, einmal bei 0 gekappt).
+        mit_netz = kz.speicher_netzladung_kwh is not None
+        aus["gesamtverbrauch"] = (
+            round(kz.gesamtverbrauch_kwh, 1) if (kz.gekappt or mit_netz) else round(eigenverbrauch + bezug, 1))
+        if kz.gesamtverbrauch_kwh > 0:
+            aus["autarkie_prozent"] = round(kz.autarkie_prozent, 1)
+        return aus
 
     async def get_tagesverlauf(
         self, anlage: Anlage, db: AsyncSession, tage_zurueck: int = 0,
@@ -525,6 +565,11 @@ class LivePowerService:
             get_verbrauchsprofil as _get_vp,
         )
         return await _get_vp(anlage, db, self._kwh_cache)
+
+    async def heute_kwh(self, anlage: Anlage, db: AsyncSession) -> dict[str, Optional[float]]:
+        """Die Tages-kWh von heute aus derselben Quelle und demselben Zwischenspeicher wie «Auf einen Blick» (H65 = A,
+        Abschnitt 4a): *Cockpit → Tag* teilt am laufenden Tag die Entladung je Speicher damit wie Live."""
+        return await safe_get_tages_kwh(anlage, db, 0, self._kwh_cache)
 
 
 # Singleton

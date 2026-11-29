@@ -77,7 +77,6 @@ class TageChecks:
         from backend.services.snapshot.komponenten_beitraege import (
             erwartete_komponenten_keys, komponenten_key_label,
         )
-        from backend.services.repair_orchestrator import REAGGREGATE_RANGE_MAX_DAYS
         from backend.services.energie_profil.kanal_stunden import gruppen_der_schluessel, komponenten_der_tage
         from backend.models.investition import Investition as _Inv
 
@@ -110,7 +109,7 @@ class TageChecks:
         # Kanal-Deckung ist damit kein Befund (Cockpit → Tag zeigt ihn); Wärmepumpe, Wallbox und Sonstiges ohne Kanal
         # bleiben die der Tageszeile. Geladen wird unten, nach den versprochenen Schlüsseln.
 
-        def _erwartet_am_tag(tag: date) -> set[str]:
+        def _erwartet_am_tag(tag: date, leer: frozenset) -> set[str]:
             """Welche Keys verspricht die Zuordnung für GENAU diesen Tag?
 
             Dieselbe Normalisierung, die auch der Aggregator benutzt — keine
@@ -127,18 +126,30 @@ class TageChecks:
             und hat mit `_check_batterie_vorzeichen_historie` seinen eigenen
             Punkt.
             """
+            # K1 «Keine» (2i): die Zuordnung des Tags — vor der Grenze verspricht das Feld (gegen nichts verglichen, es
+            # hat keinen Sensor), danach zählt es 0 nach Regel und verspricht nichts Gemessenes (``ohne_regel_null``).
             return {
-                k for k in erwartete_komponenten_keys(sensor_mapping, invs_by_id, tag)
+                k for k in erwartete_komponenten_keys(ohne_regel_null(mapping_am_tag(sensor_mapping, g_keine, tag)),
+                                                      invs_by_id, tag, leer=leer)      # N10: am Tag leere Felder
                 if not k.startswith("batterie_")
             }
 
+        from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder
+        from backend.services.snapshot.feld_bis_grenze import grenzen, mapping_am_tag, ohne_regel_null
+
+        g_keine = await grenzen(self.db, anlage.id)
         tage = [bis - _td(days=i) for i in range((bis - von).days + 1)]
-        erwartet_je_tag = {d: _erwartet_am_tag(d) for d in tage}
+        erwartet_je_tag = {d: _erwartet_am_tag(d, await geloeschte_eauto_felder(self.db, anlage.id, d)) for d in tage}
         # Die Lesestelle (s. o.) mit Lade-Hinweis (E-S5-3 Nachzug M-1): die Regel liest genau die versprochenen Schlüssel —
         # die Gruppen dieser Schlüssel (`gruppen_der_schluessel`); an einem Kanal-Tag trägt die Tageszeile sie seit S5b
         # nicht mehr, ohne die Gruppe wäre ein Kanal-Tag eine Phantom-Lücke.
         komp_je_tag = await komponenten_der_tage(
             self.db, anlage.id, von, bis, gruppen=gruppen_der_schluessel(set().union(*erwartet_je_tag.values())))
+        # «Ein Sensor je Feld» C1: ein Schlüssel, der an einem Tag aus den gespeicherten Stundenwerten kommt (die Weiche des
+        # Schreibers), wird hier nicht geprüft — ein Neu-Aufbau schriebe ihn nicht; dort fragt ``stundenwerte.py``.
+        from backend.services.energie_profil.mengen_weiche_bereich import weichen_der_tage
+
+        weichen = await weichen_der_tage(self.db, anlage.id, von, bis)
 
         # Vorfilter aus der DB — teuer ist nur der LTS-Read. Eine gesunde
         # Anlage kommt so ganz ohne HA-Abfrage aus.
@@ -164,8 +175,8 @@ class TageChecks:
                 gespeichert = komp_je_tag[d] or {}
             leer = {
                 k for k in pruef_keys
-                if not isinstance(gespeichert.get(k), (int, float))
-                or gespeichert.get(k) <= 0
+                if (not isinstance(gespeichert.get(k), (int, float)) or gespeichert.get(k) <= 0)
+                and not weichen.aus_kanal(d, k)
             }
             if leer:
                 kandidaten.append((d, leer))
@@ -213,7 +224,7 @@ class TageChecks:
                     self.db, anlage, min(d for d, _ in gepruefte), max(d for d, _ in gepruefte))
                 ha_komp = await vergleich.tag(
                     {k: v for k, v in invs_by_id.items() if v.ist_aktiv_an(datum_)},
-                    datum_,   # B-0 (§8 Nr. 22 c), Quelle des Tageswerts (F1)
+                    datum_,   # B-0 (§8 Nr. 22 c), zugeordneter Sensor (L5)
                 )
             except Exception as e:
                 logger.debug(
@@ -259,11 +270,12 @@ class TageChecks:
             await ermittle_aggregations_quelle(self.db, anlage, aeltester)
         ).vorhanden
 
-        # Bereichs-Knopf auf das jüngste erlaubte Fenster begrenzen; ältere Tage
-        # bleiben für einen zweiten Lauf stehen (Cap mehrfach anbieten statt
-        # still abschneiden).
-        range_von = max(aeltester, neuester - _td(days=REAGGREGATE_RANGE_MAX_DAYS - 1))
-        rest_aelter = sum(1 for dt, _ in befunde if dt < range_von)
+        # C2 («Ein Sensor je Feld»): der Knopf bekommt die Tagesliste des Befunds (höchstens 31 je Lauf, die jüngsten), ohne
+        # die Tage, die eedc wegen behaltener Werte nicht neu bildet; ältere Tage nennt die Zeile nach dem Lauf.
+        from backend.services.daten_checker.datenquelle.neu_aufbau import aktion_tage, gehaltene_tage, liste_text, tagesliste
+
+        liste, rest_aelter, n_gehalten = await tagesliste(self.db, anlage, [dt for dt, _ in befunde])
+        gehalten = await gehaltene_tage(self.db, anlage, [dt for dt, _ in befunde])
 
         def _key_label(key: str) -> str:
             # Geteilt mit der Reparatur-Rückmeldung (N-58) — dieselbe Komponente
@@ -284,11 +296,7 @@ class TageChecks:
             f"aufgeschrieben."
         )
         if reparatur_moeglich:
-            summen_details += (
-                f" „Tage neu aufbauen“ holt {range_von.isoformat()} bis "
-                f"{neuester.isoformat()} aus HA-Statistics nach "
-                f"(max. {REAGGREGATE_RANGE_MAX_DAYS} Tage/Lauf)."
-            )
+            summen_details += " " + liste_text(liste, rest_aelter, n_gehalten)
         else:
             summen_details += (
                 " Nachrechnen ist hier allerdings NICHT möglich: der Tages-Lauf "
@@ -298,11 +306,6 @@ class TageChecks:
                 "durchlaufen und nichts schreiben —, sondern „Sensor zuordnen“: "
                 "zuerst in den Datenquellen einen Leistungssensor zuordnen (z. B. „Netz-"
                 "Leistung“), danach erscheint die Reparatur hier."
-            )
-        if rest_aelter > 0:
-            summen_details += (
-                f" {rest_aelter} ältere(r) Tag(e) liegen außerhalb des Fensters — "
-                f"nach dem Lauf erneut prüfen oder einzeln reparieren."
             )
         if ungeprueft > 0:
             summen_details += (
@@ -325,16 +328,13 @@ class TageChecks:
                 f"({aeltester.isoformat()} … {neuester.isoformat()})"
             ),
             details=summen_details,
-            action=Aktion("reaggregate_range", {
-                "von": range_von.isoformat(),
-                "bis": neuester.isoformat(),
-            }) if reparatur_moeglich else None,
+            action=aktion_tage(liste) if reparatur_moeglich else None,
             # E5 (E4 ⚑1, Master-Entscheid): ohne Reparaturweg springt der Befund auf das fehlende Feld (Leistung am Netz).
             ziel=ziel_datenquelle(feld="netzbezug_w") if not reparatur_moeglich else None,
             code="tageswerte_fehlen_tage",
             werte={"tage": len(befunde), "von": aeltester.isoformat(), "bis": neuester.isoformat(),
                    "komponenten": betroffene_keys, "reparatur_moeglich": reparatur_moeglich,
-                   "bereich_von": range_von.isoformat(), "aelter_ausserhalb": rest_aelter,
+                   "liste": [d.isoformat() for d in liste], "aelter_ausserhalb": rest_aelter,
                    "ungeprueft": ungeprueft},
         ))
 
@@ -345,7 +345,8 @@ class TageChecks:
 
         MAX_EINZEL = 15
         weitere = max(0, len(befunde) - MAX_EINZEL)  # E5 V2: statt Restzeile `weitere` an der Gruppenzeile
-        for datum_, fehlend in sorted(befunde, key=lambda x: x[0], reverse=True)[:MAX_EINZEL]:
+        for datum_, fehlend in [b for b in sorted(befunde, key=lambda x: x[0], reverse=True)
+                                if b[0] not in gehalten][:MAX_EINZEL]:
             teile = ", ".join(
                 f"{_key_label(k)} {fmt_zahl(v, 1)} kWh" for k, v in sorted(fehlend.items())
             )

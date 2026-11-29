@@ -126,7 +126,9 @@ async def antwort(form_id: str, *, gespeichert=None, connector=None, mqtt=None, 
                 flag_modified(a, "connector_config")
                 await db.commit()
             with mx._umgebung(svc):
-                if spaet_zugeordnet:          # Anlagenzähler erst am 03.07. zugeordnet
+                if spaet_zugeordnet == "route":      # Nachtrag N7: zugeordnet über die Feld-Route, der Lauf bildet die Tage
+                    await _ueber_die_feld_route(db, engine, form, aid, a)
+                elif spaet_zugeordnet:          # Anlagenzähler erst am 03.07. zugeordnet
                     voll = dict(a.sensor_mapping)
                     a.sensor_mapping = {**voll, "basis": {k: v for k, v in voll["basis"].items() if k != "pv_gesamt"}}
                     flag_modified(a, "sensor_mapping")
@@ -147,12 +149,73 @@ async def antwort(form_id: str, *, gespeichert=None, connector=None, mqtt=None, 
                         return mqtt(am)
                     monkeypatch.setattr(am, "_collect_mqtt_inbound_data", _m)
                 r = await am.get_aktueller_monat(anlage_id=aid, jahr=mx.JAHR, monat=mx.JULI, db=db)
-            return _putz(r.model_dump(mode="json"))
+                d = _putz(r.model_dump(mode="json"))
+                if spaet_zugeordnet == "route":      # Nachtrag N7: dieselbe Zahl in Energieprofil → Monat und je Tag
+                    d["_n7"] = await _n7_sichten(db, aid)
+            return d
         finally:
             await db.close()
             await engine.dispose()
     finally:
         shutil.rmtree(verz, ignore_errors=True)
+
+
+async def _ueber_die_feld_route(db, engine, form: mx.Form, aid: int, a) -> None:
+    """Nachtrag N7 (H81 = A): Anlagenzähler ohne Zuordnung (auch nicht in ``quellen``), Tage 01./02.07. gebildet, am 03.07.
+    über die Feld-Route zum ersten Mal zugeordnet; danach die Läufe wie nach dem Start und der 03.07. Die Läufe bilden einen Tag
+    über «Tag neu aggregieren» (``_reparatur_aggregat``) — die Kurve der Matrix steht dort für den Verlauf aus Home Assistant
+    (wie ``mx.aggregiere_tage``)."""
+    from contextlib import ExitStack
+    from unittest.mock import patch
+
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    import backend.services.energie_profil_service as eps
+    from backend.api.routes.datenquellen import QuelleSetRequest, set_feld_quelle
+    from backend.services.zuordnung_wechsel import korrektur_lauf
+
+    voll = dict(a.sensor_mapping)
+    a.sensor_mapping = {**voll, "basis": {k: v for k, v in voll["basis"].items() if k != "pv_gesamt"},
+                        "quellen": {k: v for k, v in (voll.get("quellen") or {}).items() if "pv_gesamt" not in k}}
+    flag_modified(a, "sensor_mapping")
+    await db.commit()
+    await mx.aggregiere_tage(db, form, aid, mx.TAGE_JULI[:2])
+    sitz = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    orig = eps.aggregate_day
+
+    async def _mit_kurve(anlage, datum, db_, **kw):
+        kw.setdefault("prefetched_tagesverlauf", mx._kurve(form))
+        return await orig(anlage, datum, db_, **kw)
+
+    with ExitStack() as st:
+        st.enter_context(patch("backend.core.database.get_session", sitz))
+        st.enter_context(patch("backend.core.database.async_session_maker", sitz))
+        st.enter_context(patch.object(eps, "aggregate_day", _mit_kurve))
+        await set_feld_quelle(aid, "basis_energy_pv_gesamt_kwh", QuelleSetRequest(quelle="ha_app", entity_id="sensor.pv_gesamt"),
+                              db)
+        for _ in range(3):
+            await korrektur_lauf.fortsetzen_nach_dem_start(warte_s=0, sitzungen=sitz)
+    db.expire_all()
+    await mx.aggregiere_tage(db, form, aid, mx.TAGE_JULI[2:])
+
+
+async def _n7_sichten(db, aid: int) -> dict:
+    """Erzeugung je Tag (``/tage-werte``, wie die Tagesliste) und *Energieprofil → Monat*."""
+    from backend.api.routes.energie_profil.monat import get_monatsauswertung
+    from backend.services.energie_profil.tage_werte import baue_tage_werte
+
+    a = (await db.execute(select(Anlage).where(Anlage.id == aid))).scalar_one()
+    tage = await baue_tage_werte(db, a, mx.TAGE_JULI[0], mx.TAGE_JULI[-1])
+    ep = await get_monatsauswertung(anlage_id=aid, jahr=mx.JAHR, monat=mx.JULI, top_n=10, db=db)
+    from unittest.mock import patch
+
+    from backend.services.daten_checker import DatenChecker
+
+    with patch("backend.services.daten_checker.uhr", lambda: mx.JETZT, create=True):
+        res = await DatenChecker(db).check_anlage(aid)
+    await db.rollback()
+    return {"tage": {t.datum.isoformat(): t.erzeugung for t in tage}, "ep_monat_pv": ep.pv_kwh,
+            "checker": [(e.code, e.meldung) for e in res.ergebnisse]}
 
 
 def stand_tag_2(form_id: str, mit_gesamt: bool):
@@ -198,14 +261,16 @@ def _mqtt_gesamt_ab_monatsbeginn(am):
 
 def _ohne_pv_folgen_gleich(d: dict, *, gespeichert: bool = False):
     """Speicher, Wärmepumpe, Wallbox, Netz: unberührt von der PV-Achse (vor und nach N-624
-    gemessen gleich). Mit gespeicherter Zeile (Stand Tag 2) bleiben Wärmepumpe und Wallbox auf
-    dem gespeicherten Stand (14,4 / 43,2 / 6) — Bestand, nicht Gegenstand dieser Regel."""
+    gemessen gleich). Mit gespeicherter Zeile (Stand Tag 2) bleibt die Wallbox auf dem gespeicherten
+    Stand (6) — Bestand, nicht Gegenstand dieser Regel. Die Wärmepumpe blieb bis Nachtrag N7 ebenso auf
+    14,4 / 43,2; seit N7 (Q8, 28.11.2026) ist die gespeicherte Zeile auch für sie ein Zwischenstand
+    (Strom und Wärme aus denselben Tagen, Home Assistant liefert weiter): 21,6 / 64,8 = Σ der Tage."""
     assert d["speicher_ladung_kwh"] == pytest.approx(9.0)
     assert d["speicher_entladung_kwh"] == pytest.approx(6.0)
     assert d["einspeisung_kwh"] == pytest.approx(18.0)
     assert d["netzbezug_kwh"] == pytest.approx(21.6)
-    assert d["wp_strom_kwh"] == pytest.approx(14.4 if gespeichert else 21.6)
-    assert d["wp_waerme_kwh"] == pytest.approx(43.2 if gespeichert else 64.8)
+    assert d["wp_strom_kwh"] == pytest.approx(21.6)
+    assert d["wp_waerme_kwh"] == pytest.approx(64.8)
     assert d["emob_ladung_kwh"] == pytest.approx(6.0 if gespeichert else 9.0)
 
 
@@ -225,7 +290,9 @@ async def test_f03_ohne_zeile_anlagenzaehler_gewinnt():
     d = await antwort("F03")
     _pv_folgen(d)
     assert d["bkw_erzeugung_kwh"] == pytest.approx(9.0)
-    assert d["feld_quellen"]["pv_erzeugung_kwh"]["quelle"] == "ha_statistics"
+    # Nachtrag N5 (27.11.2026): die Tage tragen den laufenden Monat ab dem Ersten — dieselbe Zahl, Quelle die Tagesebene
+    # (bis N5 `ha_statistics`; die Tage zählen den Anlagenzähler genauso, Tagesregel `pv_tages_praezedenz`).
+    assert d["feld_quellen"]["pv_erzeugung_kwh"]["quelle"] == "tagesebene"
     _ohne_pv_folgen_gleich(d)
 
 
@@ -280,17 +347,33 @@ async def test_f06_mqtt_anlagenzaehler_ab_monatsbeginn_alle_strings_gemessen(mon
 
 async def test_f03_anlagenzaehler_spaet_zugeordnet():
     """Der Anlagenzähler wird erst am 03.07. zugeordnet (seine HA-Statistik kennt den ganzen
-    Monat): 63."""
+    Monat), die Tage 01./02. sind ohne ihn gebildet (BKW 3 je Tag) und hier nicht neu gebildet
+    (die Zuordnung steht direkt im Mapping, kein Lauf der Feld-Route).
+    Nachtrag N5 (27.11.2026, Regel «der Monat ist die Summe der Tage»): 27 = 3 + 3 + 21 wie die
+    Tage (bis N5: 63 aus der HA-Monatsstatistik — eine zweite Zahl neben den Tagen)."""
     d = await antwort("F03", spaet_zugeordnet=True)
-    _pv_folgen(d)
+    assert d["pv_erzeugung_kwh"] == pytest.approx(27.0)
+    assert d["feld_quellen"]["pv_erzeugung_kwh"]["quelle"] == "tagesebene"
+
+
+async def test_f03_anlagenzaehler_spaet_zugeordnet_ueber_die_feld_route():
+    """Nachtrag N7 (H81 = A): derselbe Anlagenzähler, am 03.07. über die Feld-Route zum ersten Mal zugeordnet (der Weg der
+    Oberfläche). Seine Statistik beginnt vor dem 01.07. ⇒ der Lauf bildet die vorhandenen Tage ab dort neu: je Tag 21,
+    *Cockpit → Monat* = *Energieprofil → Monat* = 63 (der Weg direkt ins Mapping oben bleibt bei 27 — er läuft am Lauf vorbei)."""
+    d = await antwort("F03", spaet_zugeordnet="route")
+    assert d["_n7"]["tage"] == {t.isoformat(): pytest.approx(21.0) for t in mx.TAGE_JULI}
+    assert d["pv_erzeugung_kwh"] == pytest.approx(63.0)
+    assert d["_n7"]["ep_monat_pv"] == pytest.approx(63.0)
+    assert d["feld_quellen"]["pv_erzeugung_kwh"]["quelle"] == "tagesebene"
 
 
 async def test_benannte_grenze_ha_sensor_entsteht_im_monat():
-    """⚠ Benannte Grenze (Bauplan T3): entsteht der HA-Sensor des Anlagenzählers erst am
-    03.07., misst seine Monatsstatistik nur den 03.07. (21) — sie trägt keine Abdeckungs-
-    Auskunft. Festgehalten, damit eine Änderung hier auffällt, nicht weil 21 richtig wäre."""
+    """Entsteht der HA-Sensor des Anlagenzählers erst am 03.07., misst seine Monatsstatistik nur
+    den 03.07. (21). Bis Nachtrag N5 stand hier die benannte Grenze (Bauplan T3: 21, «nicht weil
+    21 richtig wäre»). Seit N5 (27.11.2026, Regel «der Monat ist die Summe der Tage») zeigt der
+    Monat die Tage: 01./02. ohne den Sensor (BKW 3 je Tag) + 03.07. 21 = 27."""
     d = await antwort("F03", statistik_ab=datetime(mx.JAHR, mx.JULI, 3, 0))
-    assert d["pv_erzeugung_kwh"] == pytest.approx(21.0)
+    assert d["pv_erzeugung_kwh"] == pytest.approx(27.0)
 
 
 # ── Layer: Gewinner, Merge, Marke ──────────────────────────────────────────

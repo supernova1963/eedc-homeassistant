@@ -342,9 +342,9 @@ def _protokoll_aktion(erg: KonsistenzErgebnis) -> str:
     if erg.fehler:
         return "Kanalstatistik: Konsistenzlauf unvollständig"
     if erg.korrigiert:
-        return "Kanalstatistik: Spiegel an HA angeglichen"
+        return "Gespeicherte Stundenwerte an Home Assistant angeglichen"
     if erg.gekuerzt:
-        return "Kanalstatistik: HA hält nicht mehr die ganze Spiegel-Historie"
+        return "Gespeicherte Stundenwerte: Home Assistant führt nicht mehr alle"
     return "Kanalstatistik: Konsistenzlauf — alle Abschnitte stimmen mit HA überein"
 
 
@@ -354,7 +354,7 @@ def _protokoll_details(erg: KonsistenzErgebnis) -> str:
         return (f"{erg.abschnitte} Abschnitte in {erg.kanaele} Kanälen geprüft · gleich {erg.gleich} · korrigiert 0 · "
                 f"gekürzt 0 · Fehler 0")
     return (f"{len(erg.korrigiert)} Abschnitt(e) ab der ersten Abweichung neu gespiegelt"
-            + (f", {len(erg.gekuerzt)} Abschnitt(e) ohne HAs Anfang (älterer Spiegel bleibt)" if erg.gekuerzt else "")
+            + (f", {len(erg.gekuerzt)} Abschnitt(e) ohne den Anfang in Home Assistant (die älteren gespeicherten Stundenwerte bleiben)" if erg.gekuerzt else "")
             + (f", {erg.fehler} Fehler" if erg.fehler else ""))
 
 

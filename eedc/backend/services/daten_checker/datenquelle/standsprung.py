@@ -38,10 +38,10 @@ aus dem Kanal), beginnt die Summe in HA mitten in der Reihe neu, während der St
 finde_summe_neu``). Tag und Tabelle zählen den Stand, der Monatswert (Monatsabschluss-Vorschlag, «Aus HA laden») die Summe — für
 denselben Monat zwei Zahlen. Die Zeile nennt den Tag mit beiden Tageszahlen. Lösungsweg an der Quelle: «Summe anpassen» in HA an
 der genannten Stunde auf die Zunahme des Stands, danach gleicht eedc nachts ab (oder sofort mit «Aus Home Assistant neu
-übernehmen» in der Reparatur-Werkbank) — dann zählen Tag, Tabelle und Monatswert dieselbe Zahl. Warnung. **Fix 4.3.3 (F2):** der
-Knopf dieses Falls ist ein Sprung in die Reparatur-Werkbank («Werte davor verwerfen», ``ziel_werkbank`` mit Operation «Werte eines
-Felds vor einem Zeitpunkt verwerfen», Feld und Stunde vorbelegt, nichts ausgeführt) — «Aus Home Assistant neu übernehmen» am Befund
-änderte nichts, solange die Summe in HA nicht berichtigt war. Steht in derselben Zeile ein Mengen-Fund, trägt sie dessen Aktion.
+übernehmen» in der Reparatur-Werkbank) — dann zählen Tag, Tabelle und Monatswert dieselbe Zahl. **«Ein Sensor je Feld» (E1 a):**
+dieser Fall hat keinen Knopf in eedc (Auskunft): innerhalb der Statistik des zugeordneten Sensors verwirft eedc nichts, der
+Lösungsweg liegt in Home Assistant (Summe anpassen bzw. Template-Helfer). Bis dahin war der Knopf ein Sprung in die Werkbank
+(«Werte davor verwerfen»). Steht in derselben Zeile ein Mengen-Fund, trägt sie dessen Aktion.
 
 Der Kanalwert eines Mengen-Kanals ist ``sum + offset``; die Differenz zweier Zeilen derselben Quelle ist Δ ``sum`` — der Kern
 liest ``sum`` und ``state`` wörtlich.
@@ -196,7 +196,8 @@ SATZ_WAS = ("In diesen Stunden ist der Zählerstand eines Sensors gesprungen —
             "und Jahr.")
 SATZ_BEGINN = ("Beginnt die Statistik eines Sensors in Home Assistant mit einem großen Stand statt bei 0 — etwa, weil sie "
                "importiert wurde —, zählt Home Assistant diesen Stand als Menge der ersten Stunde, eedc ebenso.")
-SATZ_MENGE = ("Gefunden: {namen}. Lösung in Home Assistant: Einstellungen → Werkzeuge → Statistik (in älteren "
+SATZ_MENGE = ("Gefunden: {namen}. Erster Schritt, in Home Assistant (der Knopf „Aus Home Assistant neu übernehmen“ wirkt "
+              "erst danach): Einstellungen → Werkzeuge → Statistik (in älteren "
               "Home-Assistant-Versionen: Entwicklerwerkzeuge → Statistik) → den Sensor suchen → beim Symbol „Summe anpassen“ "
               "unter „Zeitpunkt auswählen“ die Zeit des Sprungs in der genannten Stunde wählen, bei „Neuer Wert“ die echte "
               "Menge eintragen und „Anpassen“ drücken. eedc gleicht die "
@@ -221,10 +222,10 @@ SATZ_SUMME_NEU = ("An einem Zählerstand, dessen Monatswert eedc aus der Summe d
                   "bei „Neuer Wert“ die Zunahme des Stands in dieser Stunde eintragen und „Anpassen“ drücken. eedc gleicht die "
                   "berichtigte Statistik beim nächsten nächtlichen Abgleich von selbst ab — oder sofort in der Reparatur-Werkbank "
                   "mit der Operation „Aus Home Assistant neu übernehmen“ für den genannten Tag; dann zählen Tag, Tabelle und "
-                  "Monatswert dieselbe Zahl. Weg 2, wenn die Kilometer davor ohnehin nicht stimmen: in der Reparatur-Werkbank "
-                  "„Werte eines Felds vor einem Zeitpunkt verwerfen“ mit diesem Feld und dieser Stunde — der Knopf „Werte davor "
-                  "verwerfen“ öffnet sie vorbelegt, die Vorschau nennt, was gelöscht wird. Gespeicherte Monate ändern sich nicht "
-                  "von allein: im Monatsabschluss neu übernehmen oder von Hand berichtigen.")
+                  "Monatswert dieselbe Zahl. Weg 2, wenn die Kilometer davor ohnehin nicht stimmen: in Home Assistant einen "
+                  "Template-Helfer anlegen, der erst ab der genannten Stunde zählt, und ihn diesem Feld zuordnen — eedc zeigt, "
+                  "was Home Assistant führt, und verwirft Werte innerhalb der Statistik des zugeordneten Sensors nicht. "
+                  "Gespeicherte Monate ändern sich nicht von allein: im Monatsabschluss neu übernehmen oder von Hand berichtigen.")
 
 
 class ZaehlerstandSpringtChecks:
@@ -245,8 +246,8 @@ class ZaehlerstandSpringtChecks:
         mengen = [f for f in funde if not f.stand]
         staende = [f for f in funde if f.stand and not f.summe_neu]
         summe_neu = [f for f in funde if f.summe_neu]
-        # Fix 4.3.3 (F2): «Aus Home Assistant neu übernehmen» nur für Mengen-Funde; «Summe beginnt neu» allein springt in die
-        # Werkbank (Werte davor verwerfen, vorbelegt) — der Abgleich änderte dort nichts, solange HA nicht berichtigt war.
+        # Fix 4.3.3 (F2): «Aus Home Assistant neu übernehmen» nur für Mengen-Funde. «Summe beginnt neu» hat keinen Knopf in eedc
+        # («Ein Sensor je Feld», E1 a): der Lösungsweg liegt in Home Assistant (Summe anpassen bzw. Template-Helfer).
         mit_aktion = mengen
         teile = ([SATZ_WAS] if mengen or staende else []) + (
             [SATZ_BEGINN] if any(f.sprung.art == BEGINN for f in funde) else [])
@@ -259,15 +260,12 @@ class ZaehlerstandSpringtChecks:
         return [CheckErgebnis(
             kategorie=CheckKategorie.HA_ZAEHLERSTAND_SPRINGT.value,
             # Ohne Mengen-Fund wirkt kein Handgriff in eedc: Auskunft mit Info (W-6).
-            schwere=CheckSeverity.WARNING if mit_aktion or summe_neu else CheckSeverity.INFO,
+            schwere=CheckSeverity.WARNING if mit_aktion else CheckSeverity.INFO,
             meldung=_meldung(len(funde), len(summe_neu)),
             details=" ".join(teile),
             # Der Schritt nach der Berichtigung in HA (wie `ha_zaehlersprung`): Abgleich + Tag des größten Mengen-Funds.
             action=(aktion_spiegel_abgleich_tag(anlage.id, datetime.fromtimestamp(mit_aktion[0].sprung.start_ts).date())
                     if mit_aktion else None),
-            ziel=((ziel_werkbank(operation="verwerfen_vor_zeitpunkt", kanal=summe_neu[0].key,
-                                 zeitpunkt=datetime.fromtimestamp(summe_neu[0].sprung.start_ts).isoformat(timespec="minutes"))
-                   if summe_neu else None) if not mit_aktion else None),
             code="ha_zaehlerstand_springt",
             werte={"stunden": len(funde), "funde": [
                 {"feld": f.key, "sensor": f.sensor, "art": f.sprung.art, "stand_zaehler": f.stand,

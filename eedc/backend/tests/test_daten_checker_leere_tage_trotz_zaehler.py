@@ -189,9 +189,7 @@ async def test_basis_zaehler_leer_wird_gemeldet():
     re_ = range_eintraege[0]
     assert re_.kategorie == _KAT
     assert re_.schwere == "warning"
-    assert befund_params(re_) == {
-        "von": tag.isoformat(), "bis": tag.isoformat(),
-    }, f"params: {befund_params(re_)}"
+    assert befund_params(re_) == {"tage": [tag.isoformat()]}, f"params: {befund_params(re_)}"   # 4b (C2): Tagesliste
     assert re_.knopf == "Tage neu aufbauen"
     # Reichweite muss benannt sein: Tag/Stunden ja, Monatswerte nein.
     assert "NICHT die Monatswerte" in re_.details, re_.details
@@ -298,9 +296,8 @@ async def test_span_groesser_31_fenster_begrenzt():
     assert len(range_eintraege) == 1
     params = befund_params(range_eintraege[0])
     neuester = today - timedelta(days=1)
-    assert params["bis"] == neuester.isoformat()
-    assert params["von"] == (neuester - timedelta(days=30)).isoformat(), params["von"]
-    assert "ältere" in range_eintraege[0].details
+    assert params["tage"] == [(neuester - timedelta(days=30 - i)).isoformat() for i in range(31)], params   # 4b (C2)
+    assert "Die übrigen 9 Tag(e) nennt diese Zeile nach dem Lauf" in range_eintraege[0].details
 
     day_eintraege = [r for r in result if befund_op(r) == "reaggregate_day"]
     assert len(day_eintraege) == 15, f"Erwartet 15 Einzeltage, bekommen {len(day_eintraege)}"

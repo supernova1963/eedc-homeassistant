@@ -26,13 +26,22 @@ mit voller Deckung, kein Rest des Anlagenzählers an ein Gerät ohne eigenen Zä
   Zähler und ein Balkonkraftwerk mit eigenem Zähler ⇒ INFO (``_messpunkt_pv_gesamt_neben_bkw``) — genau die Lage, in der
   (a)–(c') wegen des verteilten Rests schweigen.
 
+**Nachtrag N6 (Punkt 3, R5): (b) auch im laufenden Monat**, im Zustand «Kanal» aus der Komposition des Monats, im Zustand
+«Bestand» (die gespeicherten Stundenwerte decken den Monat nicht) aus der Monatsstatistik der Zähler in Home Assistant
+(``_messpunkt_laufend``). Seit Nachtrag N5 zeigt *Cockpit → Monat* die Summe der Tage — ein String, dessen Zähler 0 liefert, nimmt
+dem Anlagenzähler dort den Rest (gemessen: 26 Novembertage, *Cockpit → Monat* 234,0, der Anlagenzähler 546; der Checker meldete
+nur «3 Erzeuger über den Anlagen-Zählerstand abgedeckt»). Der Satz nennt Anlagenzähler, Summe und Geräte, den String mit 0 kWh,
+seit wann sein Zähler in Home Assistant steht, und den Lösungsweg an der Quelle.
+
 ⛔ Kein Reparatur-Knopf, keine Schätzung, kein Verlustfaktor (F3). Die Schwellen sind konservativ gesetzt und nicht an
 einer realen Anlage gemessen — die Konstanten stehen im Layer neben dem Vertrag, nicht hier.
 """
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
+from typing import Optional
 
 from backend.core.berechnungen.pv_verteilung import (
     VERLUSTE_GRUND_DC_SPEICHER,
@@ -58,6 +67,14 @@ VOLLEINSPEISUNG_MONATE = 3
 BEISPIELE = 6
 
 
+def _mitternacht(tag) -> int:
+    """Wanduhr ``tag`` 00:00 in der Prozesszone als Unix-Sekunden — dieselbe Grenze wie das Tagesfenster der Kanal-Schicht
+    (``kanal/fenster.tagesfenster``; die Schicht importiert der Daten-Checker nicht, Wächter ``test_kanal_lesen_waechter``)."""
+    from datetime import time
+
+    return int(round(datetime.combine(tag, time()).timestamp()))
+
+
 def _monat(m: tuple[int, int]) -> str:
     return f"{m[1]:02d}/{m[0]}"
 
@@ -78,11 +95,13 @@ class MesspunktChecks:
         heute = datetime.fromtimestamp(bilanz_leser.uhr()).date()
         # #428: Stammdaten-Hinweis, unabhängig von Monatszahlen (auch ohne einen einzigen Kanal-Monat).
         stamm = await self._messpunkt_pv_gesamt_neben_bkw(anlage, heute)
-        # Abgeschlossen = vor dem laufenden Monat.
-        bis = (heute.year - 1, 12) if heute.month == 1 else (heute.year, heute.month - 1)
-        kanal = {m: k for m, k in (await bilanz_leser.kanal_kompositionen(self.db, anlage.id, bis=bis)).items()
-                 if k.pv is not None}
-        if not kanal:
+        # Abgeschlossen = vor dem laufenden Monat; der laufende nur für (b) (N6, ``_messpunkt_laufend``).
+        bis, jetzt_m = (heute.year - 1, 12) if heute.month == 1 else (heute.year, heute.month - 1), (heute.year, heute.month)
+        alle = {m: k for m, k in (await bilanz_leser.kanal_kompositionen(self.db, anlage.id, bis=jetzt_m)).items()
+                if k.pv is not None}
+        kanal = {m: k for m, k in alle.items() if m <= bis}
+        laufend = await self._messpunkt_laufend(anlage, heute, jetzt_m in alle)
+        if not kanal and laufend is None:
             return stamm
 
         ueber, bkw_aussen, mehr, dc_gepflegt, dc_angenommen = [], [], [], [], []
@@ -136,6 +155,8 @@ class MesspunktChecks:
                 ),
                 ziel=ziel_datenquelle(feld="pv_gesamt_kwh"),
             ))
+        if laufend is not None:
+            mehr.append(laufend[0])
         if mehr:
             out.append(CheckErgebnis(
                 kategorie=CheckKategorie.MESSPUNKT.value,
@@ -146,7 +167,7 @@ class MesspunktChecks:
                     f"{_liste(mehr)}. Nach dem Wechselrichter kann nicht mehr ankommen, als die Strings davor liefern — "
                     "meist zählt der Anlagenzähler eine weitere Quelle mit (ein Balkonkraftwerk, ein zweiter "
                     "Wechselrichter) oder ein String-Zähler misst zu wenig. eedc rechnet mit der Summe der Strings; "
-                    "Wandlungsverluste gibt es in diesen Monaten keine."
+                    "Wandlungsverluste gibt es in diesen Monaten keine." + (" " + laufend[1] if laufend is not None else "")
                 ),
                 ziel=ziel_datenquelle(feld="pv_gesamt_kwh"),
             ))
@@ -173,6 +194,119 @@ class MesspunktChecks:
             ))
         out.extend(await self._messpunkt_volleinspeisung(anlage, kanal))
         return out
+
+    async def _messpunkt_laufend(self, anlage: Anlage, heute, kanal_zustand: bool) -> Optional[tuple[str, str]]:
+        """N6 (Punkt 3): Regel (b) im laufenden Monat — im Zustand «Kanal» aus der Komposition, sonst aus der Statistik der
+        Zähler in Home Assistant (``_messpunkt_ha_monat``). Returns ``(Eintrag der Monatsliste, Satz mit Zahlen und Lösungsweg)``
+        oder ``None``. **Nachtrag N7 (Q6, Nachmessung 8 S6):** nur die abgeschlossenen Tage (bis gestern, ``_bis_gestern``) —
+        am Ersten des Monats nichts. Gemessen vorher: 01.07. 11:30 Anlagenzähler 4,0 gegen Geräte 3,5 ⇒ «+14,3 %»; am 02.07.
+        00:30 war der Befund weg (eine Zeitverschiebung der Zähler innerhalb des Tags, kein Vorlauf)."""
+        if heute.day == 1:
+            return None
+        m = (heute.year, heute.month)
+        sensoren = await self._pv_zaehler(anlage, m)
+        komp = await self._komposition_bis_gestern(anlage, m, heute) if kanal_zustand else None
+        if kanal_zustand and komp is None:
+            return None
+        if komp is not None:
+            pv = komp.pv
+            if pv.anlagenzaehler_kwh is None or pv.verteilter_rest_kwh > 0 or pv.dc_grund is not None:
+                return None
+            az, werte = pv.anlagenzaehler_kwh, {int(k): float(v) for k, v in pv.werte.items()}
+        else:
+            r = await self._messpunkt_ha_monat(anlage, m, sensoren, heute)
+            if r is None:
+                return None
+            az, werte = r
+        strings = sum(werte.values())
+        if strings <= 0 or az - strings <= strings * MEHR_ALS_STRINGS_PROZENT / 100:
+            return None
+        namen = {i.id: (i.bezeichnung or f"#{i.id}") for i in (getattr(anlage, "investitionen", None) or [])}
+        je = ", ".join(f"{namen.get(i, f'#{i}')} {fmt_zahl(v, 1)} kWh" for i, v in sorted(werte.items(), key=lambda x: -x[1]))
+        satz = (f"Im laufenden Monat {_monat(m)} zählt der Anlagenzähler bis gestern {fmt_zahl(az, 1)} kWh, die Zähler deiner "
+                f"PV-Geräte zusammen {fmt_zahl(strings, 1)} kWh ({je}); die Monatsansicht im Cockpit zeigt die Summe der Tage, "
+                "also die der Geräte.")
+        for i in sorted(i for i, v in werte.items() if abs(v) < 0.005):
+            seit = await _null_seit((sensoren or {}).get(i), heute)
+            satz += (f" {namen.get(i, f'#{i}')} zählt {seit + ' ' if seit else ''}nichts (0 kWh): prüfe den Sensor dieses Strings "
+                     "in Home Assistant; liefert er dauerhaft nichts, entferne in den Datenquellen die Zuordnung des Strings — "
+                     "dann füllt der Anlagenzähler seinen Anteil.")
+        return f"{_monat(m)} (+{fmt_zahl((az - strings) / strings * 100, 1)} %, bis gestern)", satz
+
+    async def _komposition_bis_gestern(self, anlage: Anlage, m: tuple[int, int], heute):
+        """N7 (Q6): die Komposition der Bilanz über die abgeschlossenen Tage des laufenden Monats ``[Monatserster 00:00, heute
+        00:00)`` mit den Zählern von gestern (``bilanz_leser.zeitraum_bilanz``; die Uhr hinter das Fenster gestellt — es zählt,
+        ob die Stunden des Fensters geschrieben sind) — ``None``, wenn die Bilanz dort nicht aus den Kanälen kommt."""
+        from datetime import date, timedelta
+
+        from backend.services.kanal import bilanz_leser
+
+        von, bis = _mitternacht(date(*m, 1)), _mitternacht(heute)
+        komp = await bilanz_leser.zeitraum_bilanz(self.db, anlage.id, heute - timedelta(days=1), von, bis,
+                                                  jetzt=bis + 86400)
+        return komp if komp is not None and komp.pv is not None else None
+
+    async def _pv_zaehler(self, anlage: Anlage, m: tuple[int, int]) -> Optional[dict]:
+        """Die Sensoren in Home Assistant für Regel (b) im laufenden Monat: ``{"az": Anlagenzähler, <inv_id>: Sensor}`` für jede im
+        Monat aktive PV-Quelle (Module, Balkonkraftwerke; ein abgetretenes Balkonkraftwerk zählt über seine Module). ``None``,
+        wenn der Anlagenzähler oder eine PV-Quelle keinen Sensor in Home Assistant hat (dann verteilt eedc einen Rest — F1 (ii)
+        gilt nicht) oder ein DC-Speicher aktiv ist."""
+        from backend.core.berechnungen.erzeuger_traeger import abgetretene_bkw_ids
+        from backend.services.kanal.bilanz_leser import _dc_grund
+        from backend.services.zuordnung_wechsel.quelle import ART_HA, lade_wirksame_quellen
+
+        invs = list(getattr(anlage, "investitionen", None) or [])
+
+        def aktiv(i) -> bool:
+            return bool(i.aktiv) and i.ist_aktiv_im_monat(*m)
+        if _dc_grund(invs, aktiv) is not None:
+            return None
+        pv = [i for i in invs if i.typ in ("pv-module", "balkonkraftwerk") and aktiv(i)]
+        abgetreten = abgetretene_bkw_ids(pv)
+        wq = await lade_wirksame_quellen(self.db, anlage)
+
+        def eid(key: str) -> Optional[str]:
+            q = wq.get(key) or {}
+            return q.get("entity_id") if q.get("art") == ART_HA else None
+        out: dict = {"az": eid("basis:pv_gesamt")}
+        for i in pv:
+            if not (i.typ == "balkonkraftwerk" and i.id in abgetreten):
+                out[i.id] = eid(f"inv:{i.id}:pv_erzeugung_kwh")
+        return out if len(out) > 1 and all(out.values()) else None
+
+    async def _messpunkt_ha_monat(self, anlage: Anlage, m: tuple[int, int], sensoren: Optional[dict], heute):
+        """Zustand «Bestand»: der Monat bis gestern (``[Monatserster 00:00, heute 00:00)``, N7 Q6) aus der Statistik der Zähler
+        in Home Assistant — dieselbe Zeilenregel wie «Aus HA laden», ein Sensorwechsel im Fenster je Abschnitt
+        (``zuordnung_wechsel/monat.abschnitte_des_fensters``). Returns ``(Anlagenzähler, {inv_id: kWh})`` oder ``None``."""
+        from datetime import date
+
+        from backend.core.berechnungen.zaehler_naht import monat_aus_abschnitten
+        from backend.services.ha_statistics_service import get_ha_statistics_service
+        from backend.services.zuordnung_wechsel.monat import abschnitte_des_fensters, live_zeilen
+
+        svc = get_ha_statistics_service()
+        if sensoren is None or not svc.is_available:
+            return None
+        von, bis = _mitternacht(date(*m, 1)), _mitternacht(heute)
+        zeilen = await live_zeilen(self.db, anlage.id)
+        je = {}
+        try:
+            for sid in sorted(set(sensoren.values())):
+                teile = abschnitte_des_fensters(zeilen.get(sid) or [], von, bis) or [(sid, von, bis, False)]
+                da = [w for w in await asyncio.to_thread(svc.get_fensterwerte, teile) if w is not None]
+                if da:
+                    _s, _e, differenz, _v, intervalle = monat_aus_abschnitten(
+                        [(w.start_wert, w.differenz, w.verworfen_kwh, w.intervalle) for w in da])
+                    je[sid] = (differenz, intervalle)
+        except Exception:  # noqa: BLE001 — ohne Antwort keine Aussage
+            return None
+        werte = {}
+        for k, sid in sensoren.items():
+            s = je.get(sid)
+            if s is None or s[0] is None or (s[0] == 0 and (s[1] or 0) < 1):
+                return None
+            werte[k] = float(s[0])
+        return werte.pop("az"), werte
 
     async def _messpunkt_pv_gesamt_neben_bkw(self, anlage: Anlage, heute) -> list[CheckErgebnis]:
         """(e) GitHub #428 (chuck2941, 16.10.2026): Anlagenzähler „PV gesamt“, mindestens ein aktives PV-Modul OHNE eigenen
@@ -251,6 +385,40 @@ class MesspunktChecks:
             ),
             ziel=ziel_datenquelle(feld="pv_gesamt_kwh"),
         )]
+
+
+async def _null_seit(eid: Optional[str], heute) -> Optional[str]:
+    """Seit wann der Zähler ``eid`` in Home Assistant steht: die Stunde nach dem letzten Zuwachs der Summe (Halbierung über die
+    Stundenzeilen, ``get_stundenzeile_bis``) als «seit dem TT.MM.JJJJ HH:MM Uhr», «seit Beginn seiner Statistik», ohne Home
+    Assistant ``None``."""
+    from backend.services.ha_statistics_service import get_ha_statistics_service
+    from backend.services.ha_statistik_rand import erste_zeile
+
+    svc = get_ha_statistics_service()
+    if not eid or not svc.is_available:
+        return None
+    bis = datetime.combine(heute, datetime.max.time()).timestamp()
+
+    def suche() -> Optional[str]:
+        ende, anfang = svc.get_stundenzeile_bis(eid, bis), erste_zeile(svc, eid, bis)
+        if not ende or ende.get("sum") is None or not anfang:
+            return None
+        s = float(ende["sum"])
+
+        def flach(ts: float) -> bool:
+            z = svc.get_stundenzeile_bis(eid, ts)
+            return z is not None and z.get("sum") is not None and abs(float(z["sum"]) - s) < 1e-6
+        lo, hi = float(anfang["start_ts"]), float(ende["start_ts"])
+        if flach(lo):
+            return "seit Beginn seiner Statistik in Home Assistant"
+        while hi - lo > 3600:
+            mitte = lo + ((hi - lo) // 7200) * 3600
+            lo, hi = (lo, mitte) if flach(mitte) else (mitte, hi)
+        return f"seit dem {datetime.fromtimestamp(hi + 3600):%d.%m.%Y %H:%M} Uhr"
+    try:
+        return await asyncio.to_thread(suche)
+    except Exception:  # noqa: BLE001 — ohne Antwort keine Zeitangabe
+        return None
 
 
 __all__ = [

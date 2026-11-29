@@ -669,6 +669,15 @@ class TagWerteResponse(BaseModel):
     # (`komponenten_kwh["v2h_<id>"]`), steckt in Eigenverbrauch, Gesamtverbrauch und Autarkie.
     # `None` = der Tag hat keinen V2H-Wert (kein Zähler, Standalone ohne Rollup); 0 ist gemessen.
     v2h_entladung: Optional[float] = None
+    # Teil 2u «Netzstrom über den Speicher» (Gernot 26.11.2026): mit Netzlade-Zähler die Netzladung des Tages, der
+    # Netz-Anteil der Entladung (kein Eigenverbrauch, kein Beitrag zur Autarkie) und der Netzbezug ohne die Netzladung.
+    # Eigenverbrauch + Netzbezug direkt + Netzstrom über den Speicher = Gesamtverbrauch. `None` ohne Zähler.
+    speicher_netzladung: Optional[float] = None
+    netzstrom_ueber_speicher: Optional[float] = None
+    netzbezug_direkt: Optional[float] = None
+    # Teil 2u, Regel 4: die Kappung bei 0 hat gegriffen (Direktverbrauch unter 0 — der Speicher lud mehr, als die PV
+    # übrig hatte); der Rechenweg von Eigenverbrauch und Autarkie nennt sie. `None` ohne Eigenverbrauch.
+    bilanz_gekappt: Optional[bool] = None
     speicher_effizienz: Optional[float] = None
     # Worauf der η beruht — dasselbe Vokabular wie im Monat
     # (`soc_korrigiert` · `roh-unkorrigiert` · `keine-ladung` ·

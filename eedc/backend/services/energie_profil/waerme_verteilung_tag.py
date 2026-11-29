@@ -129,7 +129,7 @@ async def lade_tages_verteilung(
         eingaenge.gemessen_je_inv, menge_je_inv, eingaenge.splits,
         investitionen_by_id, datum,
         stufe_je_inv=await get_wp_strom_stufe_je_investition(
-            db, anlage, investitionen_by_id,
+            db, anlage, investitionen_by_id, tag=datum,      # N10 (Regel 5): die Stufe des Tags
         ),
         # N-766: dieselben Summanden wie im Tag-Detail.
         summanden_je_inv=summanden_aus_tageswerten(eingaenge.detail.werte_je_inv),

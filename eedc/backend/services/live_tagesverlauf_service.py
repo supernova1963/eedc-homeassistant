@@ -25,6 +25,7 @@ from backend.services.live_sensor_config import (
     UNIT_TO_W,
     baue_investitions_serien,
     emob_auto_verdraengt,
+    leistungsbeginn_je_anfrage,
     extract_live_config,
     inv_ids_mit_serie,
     uebersprungene_investitionen,
@@ -926,6 +927,7 @@ def _ha_anteil_traegt_leistung(
     return kurve_traegt_leistung(nur_ha(punkte), nur_ha(vortagsrand), serien)
 
 
+@leistungsbeginn_je_anfrage      # N10 (Regel 6): der Beginn der Leistungs-Kanäle der Wallboxen
 async def get_tagesverlauf(
     anlage: Anlage, db: AsyncSession, tage_zurueck: int = 0,
     *, mit_vortagsrand: bool = False,

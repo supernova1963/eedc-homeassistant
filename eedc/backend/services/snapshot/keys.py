@@ -253,6 +253,10 @@ def _is_kumulativ_feld(feld_name: str) -> bool:
 QUELLE_HA_ENERGY = ("ha_app", "ha_connector")
 QUELLE_MQTT_ENERGY = ("mqtt_inbound_standard", "mqtt_gateway")
 QUELLE_KEINE_ENERGY = "keine"
+#: «Ein Sensor je Feld», K1 (Abschnitt 2h): ein Feld auf «Keine» mit «Bisherige Werte bleiben» an einem Tag vor seiner
+#: Grenze — nur in der Auswahl des Tags (``feld_bis_grenze.mapping_am_tag``), nie im gespeicherten ``quellen``-Eintrag. Es
+#: hat einen Zähler (das Gespeicherte), aber keine Entität: gelesen wird nur, was eedc gespeichert hat.
+QUELLE_EINGEFROREN_ENERGY = "eingefroren"
 
 
 def _energy_field_id_to_sensor_key(field_id: str) -> Optional[str]:
@@ -295,7 +299,11 @@ def extract_quellen_energy(anlage) -> dict[str, tuple[Optional[str], Optional[st
          "inv:2:pv_erzeugung_kwh": ("mqtt_inbound_standard", None),
          "inv:5:ladung_kwh": ("keine", None)}
     """
-    mapping = anlage.sensor_mapping or {}
+    return quellen_aus_mapping(anlage.sensor_mapping or {})
+
+
+def quellen_aus_mapping(mapping: Optional[dict]) -> dict[str, tuple[Optional[str], Optional[str]]]:
+    """``extract_quellen_energy`` über ein Mapping statt einer Anlage (die Auswahl des Tags, ``feld_bis_grenze``)."""
     quellen = mapping.get("quellen") if isinstance(mapping, dict) else None
     out: dict[str, tuple[Optional[str], Optional[str]]] = {}
     if not isinstance(quellen, dict):
@@ -399,6 +407,8 @@ def feld_hat_zaehler(
     quelle = (quellen_energy.get(sensor_key) or (None, None))[0]
     if quelle == QUELLE_KEINE_ENERGY:
         return False
+    if quelle == QUELLE_EINGEFROREN_ENERGY:
+        return True     # K1: bis zur Grenze zählt das Gespeicherte des Felds
     if (
         isinstance(config, dict)
         and config.get("strategie") == "sensor"
@@ -426,8 +436,8 @@ def resolve_energy_snapshot_eid(
     quelle, entity = quellen_energy[sensor_key]
     if quelle in QUELLE_HA_ENERGY:
         return entity, True
-    if quelle in QUELLE_MQTT_ENERGY:
-        return None, True
+    if quelle in QUELLE_MQTT_ENERGY or quelle == QUELLE_EINGEFROREN_ENERGY:
+        return None, True   # K1 «eingefroren»: nur gespeicherte Stände, kein Heilen (``reader.get_snapshot``)
     return None, False  # keine
 
 
@@ -449,6 +459,10 @@ def resolve_energy_ha_eid(
     quelle, entity = quellen_energy[sensor_key]
     if quelle in QUELLE_HA_ENERGY:
         return entity, True
+    if quelle == QUELLE_EINGEFROREN_ENERGY:
+        # K1: der Eintrag bleibt in der Auswahl mit dem Schlüssel selbst — ``eingefroren.trenne`` liest ihn aus dem
+        # Gespeicherten (``schluessel == sensor_key`` ⇒ keine Entität aus Home Assistant).
+        return sensor_key, True
     return None, False  # mqtt oder keine → HA-Pfad überspringt
 
 

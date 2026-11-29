@@ -7,15 +7,17 @@
  * (nach «Übernehmen» im Dialog und für jeden laufenden Lauf beim Laden). Ein Abruf-Fehler hält das Nachfragen nicht an: es fragt mit wachsendem Abstand weiter,
  * höchstens `FORTSCHRITT_VERSUCHE` Mal hintereinander; ein unbekannter Lauf (404) beendet es sofort.
  *
- * U2 Lauf b (a2 E-2): der Lauf eines Wechsels «bleiben» (`art: 'ansetzen'`) ist keine Korrektur — er liest die Werte nach dem
- * Sensorwechsel neu und bildet die Tage neu; seine Sätze sagen das. Weg B: der Lauf von «Daten vor der Änderung löschen»
- * (`art: 'loeschen'`) ebenso. `WartendeWechsel` zeigt die Wechsel «bleiben», die eedc
- * noch nicht wie Home Assistant rechnet, mit dem Satz des Backends.
+ * U2 Lauf b (a2 E-2): der Lauf eines Wechsels «bleiben» (`art: 'ansetzen'`, nur noch aus 4.3.2) ist keine Korrektur — er liest
+ * die Werte nach dem Sensorwechsel neu und bildet die Tage neu; seine Sätze sagen das. Weg B: der Lauf von «Daten vor der
+ * Änderung löschen» (`art: 'loeschen'`) ebenso. «Ein Sensor je Feld», Abschnitt 3: der Einzug (`art: 'einzug'` — «Bisherige
+ * Werte bleiben» auf einen Sensor aus Home Assistant und das Update) übernimmt die Werte des zugeordneten Sensors; wartet er auf
+ * Home Assistant, sagt es `SATZ_FUELLEN_OFFEN` (die frühere Liste `WartendeWechsel` ist entfallen). Abschnitt 2r (H53): die Sätze
+ * `saetze` (Ergebnis zu den gemeinsamen Tageswerten eines Geräts) zeigt es, wie das Backend sie schickt.
  */
 import { useEffect, useState } from 'react'
 import { Alert } from '../ui'
 import { ApiError } from '../../api/client'
-import { datenquellenApi, type KorrekturLaufStand, type WartenderWechsel } from '../../api/datenquellen'
+import { datenquellenApi, type KorrekturLaufStand } from '../../api/datenquellen'
 import { fmtZahl } from '../../lib/einheiten'
 import { plural } from '../../lib/plural'
 
@@ -31,6 +33,10 @@ export const ANSETZEN_FERTIG = 'Werte nach dem Sensorwechsel neu gelesen.'
 /** Lab-K W1: «1 Tag» / «2 Tage» — die Anzahl mit Ein- oder Mehrzahl (`lib/plural.ts`). */
 export const tageText = (n: number) => `${fmtZahl(n)} ${plural(n, 'Tag', 'Tage')}`
 export const ANSETZEN_FERTIG_TAGE = (tage: string) => `Werte nach dem Sensorwechsel neu gelesen, ${tage} neu gebildet.`
+/** «Ein Sensor je Feld»: der Einzug — eedc übernimmt die Werte des zugeordneten Sensors aus Home Assistant. */
+export const EINZUG_LAEUFT = 'eedc übernimmt die Werte des zugeordneten Sensors aus Home Assistant …'
+export const EINZUG_FERTIG = 'Werte des zugeordneten Sensors aus Home Assistant übernommen.'
+export const EINZUG_FERTIG_TAGE = (tage: string) => `Werte des zugeordneten Sensors aus Home Assistant übernommen, ${tage} neu gebildet.`
 /** Weg B: der Lauf von «Daten vor der Änderung löschen» (Nachfüllen, Tage neu bilden). */
 export const LOESCHEN_LAEUFT = 'Daten vor der Änderung gelöscht — eedc liest, was die neue Quelle führt, und bildet die Tage neu …'
 export const LOESCHEN_FERTIG = 'Daten vor der Änderung gelöscht.'
@@ -47,6 +53,11 @@ export function fortschrittSatz(z: KorrekturLaufStand): string {
   if (z.art === 'loeschen') {
     if (z.status === 'fertig') return (z.tage > 0 ? LOESCHEN_FERTIG_TAGE(tageText(z.tage)) : LOESCHEN_FERTIG) + mitFehler
     if (z.erledigt === 0) return LOESCHEN_LAEUFT
+    return `Tage werden im Hintergrund neu gebildet: ${fmtZahl(z.erledigt)} von ${fmtZahl(z.tage)}.${mitFehler}`
+  }
+  if (z.art === 'einzug') {
+    if (z.status === 'fertig') return (z.tage > 0 ? EINZUG_FERTIG_TAGE(tageText(z.tage)) : EINZUG_FERTIG) + mitFehler
+    if (z.tage === 0) return EINZUG_LAEUFT
     return `Tage werden im Hintergrund neu gebildet: ${fmtZahl(z.erledigt)} von ${fmtZahl(z.tage)}.${mitFehler}`
   }
   if (z.art === 'ansetzen') {
@@ -90,19 +101,7 @@ export default function KorrekturFortschritt({ anlageId, lauf, label }: { anlage
     <Alert type={stand.status === 'fertig' ? 'success' : 'info'} title={label}>
       <span data-korrektur-fortschritt={lauf}>{fortschrittSatz(stand)}</span>
       {stand.fuellen_offen && <span className="mt-1 block">{SATZ_FUELLEN_OFFEN}</span>}
+      {(stand.saetze ?? []).map((satz) => <span key={satz} className="mt-1 block" data-korrektur-ergebnis>{satz}</span>)}
     </Alert>
-  )
-}
-
-/** U2 Lauf b: je Wechsel «bleiben», den eedc noch nicht wie Home Assistant rechnet, der Satz des Backends. */
-export function WartendeWechsel({ liste }: { liste: WartenderWechsel[] }) {
-  return (
-    <>
-      {liste.map((w) => (
-        <Alert key={w.sensor_key} type="info" title={w.label}>
-          <span data-wartender-wechsel={w.sensor_key}>{w.satz}</span>
-        </Alert>
-      ))}
-    </>
   )
 }

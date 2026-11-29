@@ -70,7 +70,7 @@ async def test_c_komponenten_tageskwh_lts_mit_den_wechseln(db):
         assert (await lts.get_hourly_kwh_by_category_lts(db, a, {}, D))[5]["netzbezug"] == 0.5
         with patch("backend.services.ha_statistics_service.get_ha_statistics_service",
                    return_value=SimpleNamespace(is_available=True)):
-            assert (await _ha_tageswerte(a, {}, D, {"netzbezug"}, kw)) is not None
+            assert (await _ha_tageswerte(db, a, {}, D, {"netzbezug"})) is not None   # Fix 4.3.3 (P2): Wechsel über ha_vergleich
         # Sprengsatz: ohne die Wechsel liest der Tag die heutige Entität B
         assert (await lts.get_komponenten_tageskwh_lts(a, {}, D))["netzbezug"] == 24.0
 
@@ -89,7 +89,7 @@ async def test_c_tag_status_reicht_die_wechsel_durch(db, monkeypatch):
     monkeypatch.setattr(lts, "get_komponenten_tageskwh_lts", _lts)
     with patch("backend.services.ha_statistics_service.get_ha_statistics_service",
                return_value=SimpleNamespace(is_available=True)):
-        await tag_status._ha_tageswerte(a, {}, D, set(), await lts.wechsel_kwargs(db, a.id))
+        await tag_status._ha_tageswerte(db, a, {}, D, set())          # Fix 4.3.3 (P2): liest die Wechsel selbst (ha_vergleich)
     assert set(gesehen["wechsel"]) == {"basis:netzbezug"}
 
 

@@ -1373,6 +1373,9 @@ class EmobHeimladungEntscheid:
     #: ⭐ Stufe 3: je Auto die Ladeblöcke (``BlockMonat``), die in diesem Monat seine Messung
     #: sind — Menge, Anteil, Zahl der Ladevorgänge, Kennzeichen. Leer ⇒ Stufe 2.
     bloecke_je_auto: dict = field(default_factory=dict)
+    #: Teil 2t (Punkt 4): je Auto die Blöcke im Monat eines Wechsels — nur ihre Ladevorgänge (``BlockMonat.nur_vorgaenge``);
+    #: die Menge kommt aus den Tagen. Leser: das E-Auto-Dashboard (``ladevorgaenge_bloecke``).
+    vorgaenge_je_auto: dict = field(default_factory=dict)
 
     @property
     def quelle(self) -> str:
@@ -1644,6 +1647,7 @@ def entscheide_emob_heimladung(
         dienstliche_wallbox_in_betrieb=e.dienstliche_wallbox_in_betrieb,
         wallbox_summe=wb,
         bloecke_je_auto=_bloecke_der_messungen(e, gemessen, dw_gemessen),
+        vorgaenge_je_auto=dict(e.vorgaenge),
     )
 
 

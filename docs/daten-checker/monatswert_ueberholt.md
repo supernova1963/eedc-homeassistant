@@ -2,9 +2,13 @@
 
 ## Was eedc sieht
 Für diesen Monat ist ein Monatswert gespeichert, und ein Wechsel der Quelle («Bisherige Werte bleiben») oder ein eingetragener
-Zählertausch hat seither geändert, was die Quelle für diesen Monat ergibt — um mindestens 1 kWh. eedc prüft
-nur Monate bis zu dem Monat, in dem der Wechsel eingetragen wurde; einen späteren Monat hast du schon mit dem Wechsel gespeichert. Die
-Meldung nennt Feld und Monat, die Details den gespeicherten Wert, den Wert der Quelle und seit wann er gilt. Alles, was eedc für
+Zählertausch hat seither geändert, was die Quelle für diesen Monat ergibt — um mindestens 1 kWh. Dazu zählt auch die Übernahme
+der Werte des zugeordneten Sensors ab dem Beginn seiner Statistik in Home Assistant, die eedc nach «Bisherige Werte bleiben»
+und einmal beim Update macht: ab diesem Beginn zeigt eedc für den Monat die Werte dieses Sensors. eedc prüft
+nur Monate bis zu dem Monat, in dem der Wechsel eingetragen wurde; einen späteren Monat hast du schon mit dem Wechsel gespeichert.
+Fehlt Home Assistant am Monatsende die Statistik des Sensors, vergleicht eedc diesen Monat nicht. Die
+Meldung nennt Feld und Monat, die Details den gespeicherten Wert, den Wert der Quelle und seit wann er gilt (Wechsel,
+Zählertausch oder Übernahme). Alles, was eedc für
 diesen Monat zeigt, rechnet mit dem gespeicherten Wert.
 
 ## Lösungsweg
@@ -12,7 +16,8 @@ diesen Monat zeigt, rechnet mit dem gespeicherten Wert.
    Feld, bei einem Gerät beim Gerät; dort das Feld aus der Meldung suchen.
 2. Den Wert der Quelle aus den Details in das Feld eintragen. Steht unter dem Feld «Sensor meldet …», genügt
    **«Sensorwert übernehmen»**, wenn dort derselbe Wert steht.
-3. **«Speichern & abschließen»** klicken.
+3. **«Speichern & abschließen»** klicken. Bei einer Wallbox zieht eedc dabei die gespeicherte Netz-Ladung mit: sie wird Ladung
+   minus «Ladung PV» (Ladung 164,9 und PV 40 ergeben Netz 124,9 kWh, 40 + 124,9 = 164,9).
 4. Soll der gespeicherte Wert bleiben (etwa, weil er von einem geeichten Zähler abgelesen ist): im Formular beim Feld
    **«gespeicherten behalten»** wählen und speichern — dann nennt eedc den Monat nicht mehr.
 5. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — der Monat ist aus der Liste verschwunden.

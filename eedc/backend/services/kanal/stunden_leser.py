@@ -186,12 +186,30 @@ async def _lies_stunden(db: AsyncSession, anlage_id: int, keys: set[str], datum:
     return await stunden_stapel(db, mengen, von, bis, jetzt=jetzt) if mengen else {}
 
 
+def _im_fenster(eintraege: Sequence[TabellenEintrag], je: dict) -> dict:
+    """Abschnitt 2l (K1 «Keine», Tag der Grenze): ein Zähler der Gruppe mit Spannen (``TabellenEintrag.zaehlt_in`` — das
+    E-Auto neben einer Wallbox, die bis zur Grenze deckt) trägt nur die Stunden, die ihm gehören
+    (``feld_bis_grenze.stunde_des_eautos``); in den übrigen steht er (0) — dort zählt die Wallbox. **Abschnitt 2q
+    (Herbstnacht):** entschieden je Kanalzeile (Unix-Stunde ihres Beginns), bevor die Zeilen auf die Wanduhr-Stunden fallen —
+    die Stunde 2 der Herbstnacht trägt zwei Zeilen, und die zweite kann dem E-Auto gehören, wenn die erste der Wallbox
+    gehört. Sonst dasselbe Objekt."""
+    mit = {e.schluessel: e.zaehlt_in for e in eintraege if e.zaehlt_in and e.schluessel in je}
+    if not mit:
+        return je
+    from backend.services.snapshot.feld_bis_grenze import stunde_des_eautos
+
+    def _nur_eigene(sp, st: Stunden) -> Stunden:
+        return dataclasses.replace(st, werte=[w if w.change is None or stunde_des_eautos(sp, w.start_ts)
+                                              else dataclasses.replace(w, change=0.0) for w in st.werte])
+    return {k: (_nur_eigene(mit[k], st) if k in mit else st) for k, st in je.items()}
+
+
 def _gruppe_aus(datum: date, gruppe: str, wahl: Quellenwahl, je: dict, eintraege: Sequence[TabellenEintrag],
                 ) -> GruppenStunden:
     """Eine Gruppe aus den Stunden ihrer Kanäle im Tagesfenster (``Stunden`` des Tages oder sein Ausschnitt aus einem
     Bereich — dieselben Zeilen, dieselbe Abdeckung)."""
     merk: dict = {}
-    slots = {key: slots_der_stunden(datum, st, merk) for key, st in je.items()}
+    slots = {key: slots_der_stunden(datum, st, merk) for key, st in _im_fenster(eintraege, je).items()}
     gedeckt_von, gedeckt_bis, groesste = _abdeckung(list(je.values()))
     return GruppenStunden(
         gruppe=gruppe, wahl=wahl, mengen={k: m for k, (m, _s) in slots.items()},
@@ -675,7 +693,10 @@ async def geraete_tageswerte(db: AsyncSession, anlage_id: int, tage: Sequence[da
         bedarfe[d] = sonst_b if nur_sonstiges else emob_b
     z = await _deltas_bereich(db, anlage_id, set().union(*(b.keys() for b in bedarfe.values())), tage, jetzt)
     out: dict[date, dict[str, float]] = {}
-    zaehler_je_satz: dict[frozenset, list] = {}
+    zaehler_je_satz: dict[tuple, list] = {}
+    from backend.services.kanal.bilanz_adapter import geloeschte_eauto_felder
+    from backend.services.snapshot.feld_bis_grenze import grenzen, tag_art
+    g_keine = await grenzen(db, anlage_id)
     for d in tage:
         g = geraete_leser.waehle_gruppe(bedarfe[d], z[d], lueckentag=True)
         if not g.kanal:
@@ -684,16 +705,34 @@ async def geraete_tageswerte(db: AsyncSession, anlage_id: int, tage: Sequence[da
         # Die Zähler des Tages hängen nur an den aktiven Geräten (``zaehler_eintraege``: ``datum`` nur für die
         # Wallbox-Regel über eben diese Geräte) — je Gerätesatz einmal (Laufzeit, Gate B).
         aktiv = {str(i.id): i for i in stamm.invs if i.ist_aktiv_an(d)}
-        satz = frozenset(aktiv)
+        # K1 «Keine» (2i): die Auswahl hängt auch am Tag der Grenze; N10: und an den am Tag leeren Feldern (Befund F1)
+        satz = (frozenset(aktiv), tag_art(g_keine, d, await geloeschte_eauto_felder(db, anlage_id, d)))
         if satz not in zaehler_je_satz:
             zaehler_je_satz[satz] = await zaehler_eintraege(db, stamm.anlage, aktiv, d)
         werte: dict[str, float] = {}
         for e in _zaehler_der_gruppe(zaehler_je_satz[satz], keys[gruppe]):
             delta = geraete_leser.gedeckt_delta(z[d].get(e.schluessel), True)      # dieselbe Regel wie die Wahl (N-818)
+            if delta is not None and e.zaehlt_in:          # Abschnitt 2l: das E-Auto am Tag der Grenze nur in seinen Stunden
+                delta = await _delta_im_fenster(db, anlage_id, e, d, jetzt)
             if delta is not None:
                 werte[e.target_key] = werte.get(e.target_key, 0.0) + e.vorzeichen * delta
         out[d] = werte
     return out
+
+
+async def _delta_im_fenster(db: AsyncSession, anlage_id: int, e: TabellenEintrag, d: date, jetzt: int) -> Optional[float]:
+    """Abschnitt 2l: der Zuwachs eines Zählers mit Spannen (``zaehlt_in``) im Kalendertag ``d`` nur über seine Stunden
+    (``feld_bis_grenze.eauto_fenster``) — eine Anfrage je Teilfenster, nur an einem Tag der Grenze."""
+    from backend.services.snapshot.feld_bis_grenze import eauto_fenster
+
+    summe = 0.0
+    for a, b in eauto_fenster(e.zaehlt_in, *tagesfenster(d)):
+        z = (await _tages_deltas(db, anlage_id, {e.schluessel}, a, b, jetzt)).get(e.schluessel)
+        delta = geraete_leser.gedeckt_delta(z, True)
+        if delta is None:
+            return None
+        summe += delta
+    return summe
 
 
 # ── Fassade ─────────────────────────────────────────────────────────────────

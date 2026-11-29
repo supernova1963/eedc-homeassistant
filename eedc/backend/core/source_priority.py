@@ -170,6 +170,9 @@ SOURCE_LABELS: dict[str, SourcePriority] = {
     # Lauf ohne HA-Statistik (`auto:monatsabschluss`): eine Aggregation, die eedc selbst bildet; ein Anwender-Eingriff
     # (Werkbank, Formular) und jeder externe Schreiber schlagen sie.
     "auto:kanal_tag":        SourcePriority.AUTO_AGGREGATION,
+    # Nachtrag N4 (H69 = Weg (b)): ein umgelegter Kanal-Tag, aus den gespeicherten Stundenwerten als Bestandstag geschrieben
+    # (`boundary_range.TZ_QUELLE_GESPEICHERT`) — dieselbe Klasse wie der Kanal-Tag; «Tag neu aggregieren» schlägt ihn.
+    "auto:gespeicherte_stunden": SourcePriority.AUTO_AGGREGATION,
     # Aggregator-Preserve-Restore (#299): der Delete-and-Recreate-Pfad in
     # `aggregate_day` rettet extern-additiv befüllte TZ-Felder (Prognose +
     # Kraftstoffpreis) und schreibt sie über write_with_provenance zurück.

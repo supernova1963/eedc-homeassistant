@@ -96,33 +96,44 @@ async def _drift(ds) -> list:
         return await DatenChecker(ds.db)._check_datenquelle_drift(a)
 
 
+#: «Ein Sensor je Feld», Abschnitt 4b (C1): an einem Kanal-Tag vergleicht die Tageswert-Prüfung (``_drift``) den Schlüssel nicht
+#: mehr — die Frage dort ist «gespeicherte Stundenwerte = Home Assistant?» (``_check_stundenwerte_gegen_ha``). Die Proben (a)/(c)
+#: mit veraltetem Spiegel prüfen seitdem diese Zeile; der Handgriff und die Kette sind dieselben.
+STUNDEN = "stundenwerte_weichen_von_ha_ab"
+
+
+async def _stunden(ds) -> list:
+    a = await _anlage(ds)
+    with heute_fest():
+        return await DatenChecker(ds.db)._check_stundenwerte_gegen_ha(a)
+
+
 # ── (a) Drift-Zeilen beider Achsen ───────────────────────────────────────────
 
 
 async def test_a_pv_achse_mit_spiegel_traegt_den_handgriff(uhr, monkeypatch):
     async with kg.datenstand("achsen", "M01", "HA") as ds:
-        ha = await _komp(ds)
-        _ha(monkeypatch, ha)
         await _spiegel_veraltet(ds, "inv:1:pv_erzeugung_kwh", _ts(TAG, 12), 10.0)
-        erg = await _drift(ds)
-    (e,) = [e for e in erg if e.meldung.startswith(TAG.isoformat())]
+        with am.umgebung(kg._form("achsen", "M01"), ds.svc):
+            erg = await _stunden(ds)
+            assert not [x for x in await _drift(ds) if befund_op(x)]      # C1: kein Tageswert-Befund am Kanal-Tag
+    (e,) = erg
+    assert e.code == STUNDEN and f"{TAG:%d.%m.%Y} 12:00 Uhr" in e.meldung
     assert befund_op(e) == AKTION
     assert e.knopf == LABEL
     assert befund_params(e) == {"datum": TAG.isoformat()}
     assert "„Aus Home Assistant neu übernehmen“" in e.details
-    assert "Hast du in Home Assistant korrigiert, ist das der Weg." in e.details
     assert "Tag reparieren" not in e.details
 
 
 async def test_a_komponenten_achse_mit_spiegel_traegt_den_handgriff(uhr, monkeypatch):
     """Der Fall des Melders: die Wärmepumpe (Form M05) — der Spiegel ihres Stromzählers trägt einen Sprung, HA nicht."""
     async with kg.datenstand("achsen", "M05", "HA") as ds:
-        ha = await _komp(ds)
-        _ha(monkeypatch, ha)
         await _spiegel_veraltet(ds, "inv:3:stromverbrauch_kwh", _ts(TAG, 12), 10.0)
-        erg = await _drift(ds)
-    (e,) = [e for e in erg if "weichen von HA-Statistics ab" in e.meldung]
-    assert e.investition_id == 3
+        with am.umgebung(kg._form("achsen", "M05"), ds.svc):
+            erg = await _stunden(ds)
+    (e,) = erg
+    assert e.code == STUNDEN and e.werte["feld"] == "inv:3:stromverbrauch_kwh"
     assert befund_op(e) == AKTION
     assert e.knopf == LABEL
     assert befund_params(e) == {"datum": TAG.isoformat()}
@@ -202,12 +213,12 @@ async def test_n1_tag_reparieren_allein_behebt_die_drift_nicht(uhr, monkeypatch)
         form = kg._form("achsen", "M05")
         await _spiegel_veraltet(ds, "inv:3:stromverbrauch_kwh", _ts(TAG, 12), 10.0)
         with am.umgebung(form, ds.svc):
-            vorher = [e.meldung for e in await _drift(ds) if "weichen von HA-Statistics ab" in e.meldung]
+            vorher = [e.meldung for e in await _stunden(ds)]
             # «Tag reparieren» = ``aggregate_day`` des Tages wie im Produkt (mit Mengen-Weiche); die Matrix reicht die
             # Leistungskurve selbst herein (die Route fände für die Matrix-Form keine).
             await kg.neu_aggregieren(ds, tage=[TAG])
-            nachher = [e.meldung for e in await _drift(ds) if "weichen von HA-Statistics ab" in e.meldung]
-    assert len(vorher) == 1 and "2026-06-10: 17,2 → 7,2 kWh" in vorher[0], vorher
+            nachher = [e.meldung for e in await _stunden(ds)]
+    assert len(vorher) == 1 and f"{TAG:%d.%m.%Y} 12:00 Uhr" in vorher[0], vorher
     assert nachher == vorher
 
 
@@ -228,13 +239,13 @@ async def test_c_kette_spiegel_veraltet_route_gleicht_ab_und_der_befund_verschwi
 
         monkeypatch.setattr("backend.services.strompreis_markt_service.fetch_marktpreise", _ohne_boerse)
         with am.umgebung(form, ds.svc):
-            vorher = await _drift(ds)
-            (e,) = [e for e in vorher if "weichen von HA-Statistics ab" in e.meldung]
+            vorher = await _stunden(ds)
+            (e,) = vorher
             assert befund_op(e) == AKTION and befund_params(e)["datum"] == TAG.isoformat()
 
             antwort = await spiegel_abgleich_tag(
                 ds.aid, SpiegelAbgleichTagRequest(datum=befund_params(e)["datum"]), db=ds.db)
-            nachher = await _drift(ds)
+            nachher = await _stunden(ds) + [x for x in await _drift(ds) if x.schwere != "ok"]
         eintraege = (await ds.db.execute(select(ActivityLog).where(
             ActivityLog.anlage_id == ds.aid, ActivityLog.kategorie == "ha_statistics"))).scalars().all()
 
@@ -247,7 +258,7 @@ async def test_c_kette_spiegel_veraltet_route_gleicht_ab_und_der_befund_verschwi
     assert antwort["datum"] == TAG.isoformat()
     assert antwort["meldung"].startswith("Statistik aus Home Assistant neu übernommen, 1 Kanal ab ")
     assert f"den Tag {TAG.strftime('%d.%m.%Y')} konnte eedc nicht neu aufbauen" in antwort["meldung"]
-    assert [x.schwere for x in nachher] == ["ok"], [x.meldung for x in nachher]
+    assert nachher == [], [x.meldung for x in nachher]
     assert len(eintraege) == 1 and eintraege[0].erfolg is False
     assert eintraege[0].details == antwort["meldung"]
 
@@ -273,18 +284,18 @@ async def test_c_kette_ueber_plan_und_ausfuehren(uhr, monkeypatch):
 
         monkeypatch.setattr("backend.services.strompreis_markt_service.fetch_marktpreise", _ohne_boerse)
         with am.umgebung(form, ds.svc):
-            (e,) = [e for e in await _drift(ds) if "weichen von HA-Statistics ab" in e.meldung]
+            (e,) = await _stunden(ds)
             p = await plan(RepairOperationRequest(anlage_id=ds.aid, operation=RepairOperationType(befund_op(e)),
                                                   params=befund_params(e)), ds.db)
             assert p.operation_preview["hat_spiegel"] is True and p.estimated_changes["spiegel_kanaele"] >= 1
             r = await execute(p.plan_id, ds.db)
-            nachher = await _drift(ds)
+            nachher = await _stunden(ds) + [x for x in await _drift(ds) if x.schwere != "ok"]
         zeilen = (await ds.db.execute(select(ActivityLog).where(ActivityLog.anlage_id == ds.aid))).scalars().all()
 
     assert [(k["key"], k["ab_ts"]) for k in r.operation_summary["abgleich"]["korrigiert"]] == [
         ("inv:3:stromverbrauch_kwh", ab)]
     assert r.operation_summary["meldung"].startswith("Statistik aus Home Assistant neu übernommen, 1 Kanal ab ")
-    assert [x.schwere for x in nachher] == ["ok"], [x.meldung for x in nachher]
+    assert nachher == [], [x.meldung for x in nachher]
     assert [z.kategorie for z in zeilen if z.kategorie in ("repair", "ha_statistics")] == ["repair"]
     assert [z.details for z in zeilen if z.kategorie == "repair"] == [r.operation_summary["meldung"]]
 

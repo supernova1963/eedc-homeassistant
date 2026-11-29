@@ -61,6 +61,13 @@ class FinanzZeileEingabe:
     v2h_entladung_kwh: float = 0.0
     #: §9.2 — an Dritte abgegebene kWh, vom Eigenverbrauch abgezogen (Layer).
     abgabe_dritte_kwh: float = 0.0
+    #: Teil 2u (Regel 5): Netzladung des Speichers, Wirkungsgrad und Netzstrom vom Vortag — die Ersparnis rechnet auf
+    #: demselben Eigenverbrauch wie die Energie-Seite (Netzstrom aus dem Speicher ist keiner). ``None`` ⇒ bitgleich.
+    speicher_netzladung_kwh: Optional[float] = None
+    speicher_wirkungsgrad_prozent: float = 95.0
+    netz_im_speicher_kwh: float = 0.0
+    #: Nachtrag N2: die Teilung je Speicher (``SpeicherTeil``), bei mehreren Speichern.
+    speicher_teile: tuple = ()
     bkw_eigenverbrauch_kwh: float = 0.0
     neg_preis_kwh: Optional[float] = None
     monatsdaten: Any = None
@@ -134,6 +141,10 @@ async def baue_finanz_zeile(
         speicher_entladung_kwh=eingabe.speicher_entladung_kwh or 0,
         v2h_entladung_kwh=eingabe.v2h_entladung_kwh or 0,
         abgabe_dritte_kwh=eingabe.abgabe_dritte_kwh or 0,
+        speicher_netzladung_kwh=eingabe.speicher_netzladung_kwh,
+        speicher_wirkungsgrad_prozent=eingabe.speicher_wirkungsgrad_prozent,
+        netz_im_speicher_kwh=eingabe.netz_im_speicher_kwh,
+        speicher_teile=eingabe.speicher_teile,
         bkw_eigenverbrauch_kwh=eingabe.bkw_eigenverbrauch_kwh or 0,
         netzbezug_preis_cent=preis.cent,
         # A-2 auf JEDER Ebene (seit 18.09.2026): kennt der Aufrufer den

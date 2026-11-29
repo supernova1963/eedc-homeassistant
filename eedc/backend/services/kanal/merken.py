@@ -376,6 +376,11 @@ async def je_tag(db, speicher: Speicher, anlage_id: int, tage: Iterable[date], r
     tage = list(tage)
     if not tage:
         return {}
+    from backend.services.kanal.lesen import ausnahme_ab_erstem_stand
+
+    if ausnahme_ab_erstem_stand() is not None:     # Nachtrag N4: was der Lauf «umgelegte Tage» liest, merkt kein Speicher
+        neu = await laden(tage)
+        return {d: neu[d] for d in tage if d in neu}
     marke, mqtt, stand0 = _db_marke(db), await mqtt_schluessel(db, anlage_id), stand()
     gefunden: dict[date, Any] = {}
     fehl: list[date] = []

@@ -260,14 +260,13 @@ def frisch(w) -> None:
 
 
 async def lauf_05(w, h: datetime) -> None:
-    """Der Stundenlauf um ``h``:05 wie ``scheduler.sensor_snapshot_job``: MQTT-Rohstände der Stunde, Reihe, Kanäle, offene
-    Wechsel ansetzen, Nachfüllen (Kanäle ohne Marke), offene Läufe."""
+    """Der Stundenlauf um ``h``:05 wie ``scheduler.sensor_snapshot_job``: MQTT-Rohstände der Stunde, Reihe, Kanäle, Nachfüllen
+    (Kanäle ohne Marke), offene Läufe (seit «Ein Sensor je Feld», Entscheid H5, kein Ansetzen offener Wechsel mehr)."""
     from backend.models.mqtt_energy_snapshot import MqttEnergySnapshot
     from backend.services.kanal.nachfuellen import nachfuellen_spiegel
     from backend.services.kanal.schreiber import schreibe_kanaele_im_stundenlauf
     from backend.services.sensor_snapshot_service import snapshot_anlage
     from backend.services.zuordnung_wechsel import korrektur_lauf
-    from backend.services.zuordnung_wechsel.ansatz import offene_ansetzen
 
     if w.mit_mqtt:
         for m in (-45, -30, -15, 0):
@@ -282,9 +281,6 @@ async def lauf_05(w, h: datetime) -> None:
     await w.db.commit()
     await schreibe_kanaele_im_stundenlauf(w.db, a, h)
     await w.db.commit()
-    await offene_ansetzen(w.sitzungen, jetzt=_FDT.now())
-    await laeufe()
-    frisch(w)
     await nachfuellen_spiegel(w.sitzungen, w.a.id, jetzt=_FDT.now(), ha_svc=w.svc, nur_vorhandene=True)
     frisch(w)
     await korrektur_lauf.offene_anstossen(sitzungen=w.sitzungen)
@@ -521,16 +517,14 @@ async def _pruefe_soll(w, T: datetime, e_neu: datetime, neu: str, okt_vorher: di
             von = datetime(jm[0], jm[1], 1)
             bis = datetime(jm[0] + (jm[1] == 12), jm[1] % 12 + 1, 1)
             ha_monat = w.ha_summe(ha_eid[feld], von, bis)
+            # Nachtrag N10 (A1, Entscheid Master H-N10-4): der abgeleitete «PV-Anteil der Heimladung» beginnt mit dem Ladezähler
+            # wie dessen HA-Statistik (Anfangsstand 0) — die Naht am ersten Tag der Welt (S4-R-3c, bis N10 HA − 1,32) ist
+            # aufgehoben; Monat und Weltrand-Tag = Summe der HA-Attrappe (gemessen in allen sechs Lagen: Oktober 165,0, 26.10. 6,6).
             sicht = ha_monat
-            if feld == "wb" and jm == (WELTBEGINN.year, WELTBEGINN.month):
-                # Weltrand (benannte Grenze, kein Wechsel-Thema): am ersten Tag der Welt beginnt auch der abgeleitete Kanal
-                # «PV-Anteil der Heimladung» — die Regel «Anfangsstand 0» gilt nur für den HA-Spiegel, die Gruppe
-                # E-Mobilität liest den Tag aus dem Bestand und verliert an der Naht zum Kanal-Tag eine Stunde (S4-R-3c).
-                sicht = r3(ha_monat - 1.32)
             assert (s["monatssicht"], s["aus_ha_laden"], s["vorschlag"]) == (sicht, ha_monat, round(ha_monat, 1)), \
                 (feld, jm, s, ha_monat)
             for d in tage:
-                if (d.year, d.month) != jm or (feld == "wb" and d == WELTBEGINN):
+                if (d.year, d.month) != jm:
                     continue
                 tag_ha = w.ha_summe(ha_eid[feld], datetime.combine(d, datetime.min.time()),
                                     datetime.combine(d + timedelta(days=1), datetime.min.time()))
@@ -617,9 +611,12 @@ async def test_a_importierte_statistik_zeigt_den_sprung_wie_ha(db, monkeypatch, 
     p, _r = await loeschen(w, T, "inv_energy_1_pv_erzeugung_kwh", quelle="ha_app", entity_id=neu)
     assert p["stand_neu"] == 1000.8                        # der Dialog zeigt den Stand der neuen Quelle
     await _nach_dem_wechsel(w, T)
-    # Gemessen (Lage a): die Drift-Prüfung nennt den Tag — ihr LTS-Tagesweg verwirft die Stunde mit 1 000 kWh als
-    # unplausibel (PV 1.054,4 → HA 53,6), Tagesansicht und Monat zählen sie wie HAs Energie-Dashboard.
-    erg = await _pruefe_soll(w, T, e_neu, neu, okt, drift_tage=(T.date(),), erwartet=("ha_zaehlerstand_springt",))
+    # Bis Abschnitt 4a nannte die Drift-Prüfung den Tag — ihr LTS-Tagesweg verwarf die Stunde mit 1 000 kWh als unplausibel
+    # (PV 1.054,4 → HA 53,6), obwohl Tagesansicht und Monat sie wie HAs Energie-Dashboard zählen. Seit «Ein Sensor je Feld»
+    # (Abschnitt 4a/4b: Vergleich je Feld mit dem zugeordneten Sensor, Frage «Tageszeile = Neu-Aufbau?») stimmt die Prüfung mit
+    # der Sicht überein und nennt den Tag nicht mehr (gemessen 27.11.2026: Tag 1 006,4 = HA, kein ``drift_tag``); den Sprung
+    # nennt «Zählerstand springt».
+    erg = await _pruefe_soll(w, T, e_neu, neu, okt, drift_tage=(), erwartet=("ha_zaehlerstand_springt",))
     assert "+1.000,4 kWh (Stand 0,0 → 1.000,4, die Statistik beginnt mit diesem Stand statt bei 0)" in \
         erg["befunde"]["ha_zaehlerstand_springt"][0]
     pv = erg["bild"][("pv", (2026, 11))]
@@ -698,7 +695,8 @@ async def test_c_mqtt_feld_allein_sichtbare_netz_tageswerte(db, monkeypatch, ste
 
 async def test_dialog_zwei_antworten_und_kein_verwerfen(db, monkeypatch, stehende_uhr):
     """Der Abfrage-Vertrag: «löschen» und «bleiben»; «korrektur» (verwerfen) ist an der Feld-Route kein Grund mehr (400),
-    ohne Antwort 422 mit dem Satz, der beide Antworten nennt; «Der neue Sensor zählt ab» gehört zu «bleiben» (422)."""
+    ohne Antwort 422 mit dem Satz, der beide Antworten nennt. «Der neue Sensor zählt ab» gibt es nicht mehr («Ein Sensor je
+    Feld», Abschnitt 3: kein Feld im Body)."""
     from fastapi import HTTPException
 
     from backend.api.routes.datenquellen import QuelleSetRequest, set_feld_quelle
@@ -708,11 +706,10 @@ async def test_dialog_zwei_antworten_und_kein_verwerfen(db, monkeypatch, stehend
     UHR.stelle(START + timedelta(days=1, hours=1, minutes=20))
     w.ha_bis(ep(START + timedelta(days=1)))
     fid = "inv_energy_1_pv_erzeugung_kwh"
-    assert "falsch_seit" not in QuelleSetRequest.model_fields
+    assert "falsch_seit" not in QuelleSetRequest.model_fields and "zaehlt_ab" not in QuelleSetRequest.model_fields
     for body, status, satz in (
         ({"grund": "korrektur"}, 400, "Unbekannter Grund: korrektur"),
         ({}, 422, "Sag eedc, ob die bisherigen Werte bleiben oder die Daten vor der Änderung gelöscht werden."),
-        ({"grund": "loeschen", "zaehlt_ab": START + timedelta(days=1)}, 422, None),
     ):
         with pytest.raises(HTTPException) as e:
             await set_feld_quelle(w.a.id, fid, QuelleSetRequest(quelle="ha_app", entity_id=neu, **body), w.db)

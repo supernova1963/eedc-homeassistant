@@ -10,8 +10,12 @@
  *
  * Reihenfolge nach Energiebilanz (#157 detLAN):
  *   Quellen:    PV + Batterie-Entladung      → Σ Eigenverbrauch
- *   Verbrauch:  Eigenverbrauch + Netzbezug   → Σ Gesamtverbrauch
+ *   Verbrauch:  PV + Netzbezug + Entladung − Einspeisung − Ladung → Gesamtverbrauch
  *   Einspeisung als PV-Überschuss separat am Ende.
+ *
+ * Teil 2u «Netzstrom über den Speicher» (Gernot 26.11.2026): Eigenverbrauch, Gesamtverbrauch, Autarkie und
+ * Eigenverbrauchsquote rechnet das Backend (Layer); mit Netzlade-Zähler ist Netzstrom aus dem Speicher kein
+ * Eigenverbrauch — der Posten steht im Rechenweg, wenn er > 0 ist. Der Client rechnet nichts.
  */
 import { Info } from 'lucide-react'
 import type { LiveDashboardResponse } from '../../api/liveDashboard'
@@ -22,6 +26,12 @@ export default function LiveHeuteKacheln({ data }: { data: LiveDashboardResponse
   if (data.heute_pv_kwh === null && data.heute_einspeisung_kwh === null && data.heute_netzbezug_kwh === null) {
     return null
   }
+  const netzstrom = data.heute_netzstrom_ueber_speicher_kwh ?? 0
+  const evText = netzstrom > 0
+    ? `Selbst genutzter PV-Strom: Direktverbrauch + PV-Anteil der Batterieentladung. Nicht darin: Netzstrom über den Speicher ${fmtZahl(netzstrom, 1)} kWh`
+    : 'Selbst genutzter PV-Strom (Direktverbrauch + Batterieentladung)'
+  const gesamtText = 'Gesamtverbrauch = PV-Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung'
+    + (netzstrom > 0 ? ` | davon Netzstrom über den Speicher ${fmtZahl(netzstrom, 1)} kWh` : '')
   return (
     <div>
       <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Heute</h3>
@@ -58,7 +68,7 @@ export default function LiveHeuteKacheln({ data }: { data: LiveDashboardResponse
         })()}
         {data.heute_eigenverbrauch_kwh !== null && (
           <div className="bg-violet-50 dark:bg-violet-900/20 rounded-lg px-3 py-2">
-            <div className="text-xs text-gray-500 dark:text-gray-400">Eigenverbrauch <SimpleTooltip text={`Selbst genutzter PV-Strom (Direktverbrauch + Batterieentladung)${data.gestern_eigenverbrauch_kwh !== null ? ` | Gestern: ${fmtZahl(data.gestern_eigenverbrauch_kwh, 1)} kWh` : ''}`}><Info className="inline w-3 h-3 opacity-50 cursor-help" /></SimpleTooltip></div>
+            <div className="text-xs text-gray-500 dark:text-gray-400">Eigenverbrauch <SimpleTooltip text={`${evText}${data.gestern_eigenverbrauch_kwh !== null ? ` | Gestern: ${fmtZahl(data.gestern_eigenverbrauch_kwh, 1)} kWh` : ''}`}><Info className="inline w-3 h-3 opacity-50 cursor-help" /></SimpleTooltip></div>
             <div className="text-lg font-bold text-violet-600 dark:text-violet-400">{fmtZahl(data.heute_eigenverbrauch_kwh, 1)}<span className="text-xs font-normal ml-0.5">kWh</span></div>
           </div>
         )}
@@ -68,10 +78,10 @@ export default function LiveHeuteKacheln({ data }: { data: LiveDashboardResponse
             <div className="text-lg font-bold text-red-600 dark:text-red-400">{fmtZahl(data.heute_netzbezug_kwh, 1)}<span className="text-xs font-normal ml-0.5">kWh</span></div>
           </div>
         )}
-        {/* Gesamtverbrauch heute (= Eigenverbrauch + Netzbezug; N-603: kein „Hausverbrauch" mehr) */}
+        {/* Gesamtverbrauch heute (Backend-Layer; N-603: kein „Hausverbrauch" mehr) */}
         {data.heute_kwh_pro_komponente?.haushalt != null && (
           <div className="bg-indigo-50 dark:bg-indigo-900/20 rounded-lg px-3 py-2">
-            <div className="text-xs text-gray-500 dark:text-gray-400">Gesamtverbrauch <SimpleTooltip text="Gesamtverbrauch = Eigenverbrauch + Netzbezug"><Info className="inline w-3 h-3 opacity-50 cursor-help" /></SimpleTooltip></div>
+            <div className="text-xs text-gray-500 dark:text-gray-400">Gesamtverbrauch <SimpleTooltip text={gesamtText}><Info className="inline w-3 h-3 opacity-50 cursor-help" /></SimpleTooltip></div>
             <div className="text-lg font-bold text-indigo-600 dark:text-indigo-400">{fmtZahl(data.heute_kwh_pro_komponente.haushalt, 1)}<span className="text-xs font-normal ml-0.5">kWh</span></div>
           </div>
         )}
@@ -84,17 +94,10 @@ export default function LiveHeuteKacheln({ data }: { data: LiveDashboardResponse
           </div>
         )}
       </div>
-      {/* Autarkie + Eigenverbrauchsquote */}
+      {/* Autarkie + Eigenverbrauchsquote — Felder aus dem Backend (Teil 2u; bis dahin rechnete der Client sie) */}
       {(() => {
-        const ev = data.heute_eigenverbrauch_kwh
-        const nb = data.heute_netzbezug_kwh
-        const pv = data.heute_pv_kwh
-        const autarkie = ev !== null && nb !== null && (ev + nb) > 0
-          ? (ev / (ev + nb)) * 100 : null
-        // Cap analog zum Backend-Pattern aus 588a8b07: Bat-Entladung aus Vortagen
-        // kann ev > pv erzeugen (Zähler/Nenner gemischter Zeitraum) — visuell auf 100 % begrenzen
-        const evQuote = ev !== null && pv !== null && pv > 0
-          ? Math.min((ev / pv) * 100, 100) : null
+        const autarkie = data.heute_autarkie_prozent ?? null
+        const evQuote = data.heute_eigenverbrauch_quote_prozent ?? null
         if (autarkie === null && evQuote === null) return null
         return (
           <div className="grid grid-cols-2 gap-2 mt-2">

@@ -80,6 +80,9 @@ class TabellenEintrag:
     sensor_key: str
     target_key: str
     vorzeichen: int
+    #: Abschnitt 2l (K1 «Keine», Tag der Grenze): die Spannen, in denen der Eintrag zählt (Stand am Ende der Stunde,
+    #: ``feld_bis_grenze.zaehlt_das_eauto``) — nur das E-Auto neben einer Wallbox, die bis zur Grenze deckt; sonst ``()``.
+    zaehlt_in: tuple = ()
 
 
 @dataclass
@@ -171,6 +174,18 @@ class _Stunde:
         fenster_achse[achse] = max(fenster_achse.get(achse, 1), fenster)
 
 
+def nur_im_fenster(datum: date, eintraege, slots_je_schluessel: dict) -> dict:
+    """Abschnitt 2l: ein Eintrag mit Spannen (``zaehlt_in``, das E-Auto am Tag der Grenze) trägt nur die Slots seiner
+    Spannen (``feld_bis_grenze.slots_der_spannen``) — die übrigen gehören der Wallbox. Ohne solchen Eintrag dasselbe Objekt."""
+    mit = {e.schluessel: e.zaehlt_in for e in eintraege if e.zaehlt_in}
+    if not mit:
+        return slots_je_schluessel
+    from backend.services.snapshot.feld_bis_grenze import slots_der_spannen
+
+    return {k: ({h: v for h, v in sl.items() if h in slots_der_spannen(mit[k], datum)} if k in mit else sl)
+            for k, sl in slots_je_schluessel.items()}
+
+
 def baue_tagestabelle(
     anlage,
     investitionen_by_id: dict,
@@ -193,6 +208,8 @@ def baue_tagestabelle(
             Menge; Rücksprung-Entscheid 28.08.: am Tag keine Aussage). Ihre
             Slots gehen in die Stunden, nicht in `komponenten_kwh`.
     """
+
+    slots_je_schluessel = nur_im_fenster(datum, eintraege, slots_je_schluessel)
 
     def _hat_tagesdaten(e: TabellenEintrag) -> bool:
         return bool(slots_je_schluessel.get(e.schluessel))
