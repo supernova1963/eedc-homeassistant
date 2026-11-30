@@ -1234,7 +1234,7 @@ Am E-Auto gibt es zwei Energiemengen, die leicht zu verwechseln sind:
 
 **Monat des Beginns eines Heimlade-Felds (Nachtrag N11, Entscheid H-N11-2):** Die Tage vor dem Beginn zeigen die Schätzung aus
 dem Fahrverbrauch, der Monat nicht — er zählt das Heimlade-Feld allein (Prüfwelt Fahrverbrauch 1,5 kWh/h, «Heim: Netz» 0,9 ab
-02.11. 04:00: Tage 36,0 · 36,0 · 21,6, November 21,6; vorher 38,4 mit dem abgeleiteten Rest des 01.11.,
+02.11. 04:00: Tage 36,0 · 36,0 · 21,6, November 21,6;
 `kanal/geraete_leser._summe_der_tagesgruppen` nimmt in den Anteil je Gerät nur Tage mit einem Ladefeld).
 
 **Regel 1 — der Fahrverbrauch springt nur ein, wenn über die Heimladung nichts bekannt ist:** Er zählt nur dann als
@@ -5758,7 +5758,7 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
   E-Autos), erst im Monat, ist der Monat die Summe der Tage — die Tage, an denen das Auto ohne Aufteilung zählte («Heim: gesamt»),
   kommen in seine Aufteilung: ihr abgeleiteter PV-Teil nach «Heim: PV», der Rest nach «Heim: Netz»
   (`_netz_ab_dem_beginn`). Prüfwelt «Heim: Netz» (0,9) ab 02.11. 04:00 neben «Heim: gesamt» (1,5), Uhr 04.11.: November 93,6 =
-  36,0 + 36,0 + 21,6 (vorher 38,4 = 21,6 + 16,8 aus dem abgeleiteten Rest des 01.11.). Deckt die gewählte Quelle den Monat ganz,
+  36,0 + 36,0 + 21,6. Deckt die gewählte Quelle den Monat ganz,
   bleibt N-555 unverändert: unter einer zählenden Wallbox folgt der Monat der eigenen Messung des Autos («Heim: gesamt» 72,0),
   die Tage der Wallbox (63,36). Mit Monatsabschluss gilt der Abschluss; der Vorschlag je Feld im Monatsabschluss liest das
   Kanal-Δ des Felds (`wahl.ergebnisse`) und bleibt der Teilmonat mit Warnung (39,6 ab 02.11.).
@@ -5777,6 +5777,9 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
   Wallbox. Die kW-Kurve des E-Autos steht nur, wo die Wallbox am Tag keine Werte hat **und** das Auto welche hat; hat auch das
   Auto keine, fällt seine Serie wie bis 4.3.2 (keine leere Serie). Vor dem HA-Abruf verdrängt eine MQTT-Wallbox mit Werten
   (N-779); der reine MQTT-Tagesverlauf (`_mqtt_emob_quelle`) entscheidet ohne die Werte des Tags.
+  Der gespeicherte Leistungsverlauf vor dem Beginn der Statistik eines Sensors (0.4, `energie_profil/leistung_vor_beginn`) folgt
+  derselben Entscheidung mit den Werten der Kurve des Tags (Nachtrag N13): steht die Kurve des E-Autos, bleiben auch seine
+  gespeicherten Stunden davor; verdrängt die Wallbox das Auto, kommt keine Auto-Stunde aus dem gespeicherten Verlauf.
 - **Was versprochen ist** (`komponenten_beitraege.erwartete_komponenten_keys`, `leer`): vor dem Beginn verspricht der Tag, was
   der Tagesweg dann zählt — der Daten-Checker «Tageswerte fehlen» und die Tages-Reparatur fragen dasselbe.
 - **Bleibt bei der Zuordnung von heute** (`feld_bis_grenze.mapping_des_tags(…, vor_beginn=False)`): der Daten-Checker
@@ -5874,7 +5877,12 @@ dem Zeitpunkt), bleibt er, wie er war (31.10. 21,6).
 [00:00, 24:00), ein älterer gespeicherter Tag das Fenster [Vortag 23:00, 23:00). Am Übergang zählt jede Stunde genau einmal: vor
 einem Tag aus der Statistik nimmt der ältere Tag die Stunde 23–24 aus dem Kanal dazu (seine Stundentabelle zeigt dann 25 Zeilen,
 «23–24» am Ende), nach einem solchen Tag zählt die erste Stunde des älteren Tags nicht. Gelesen wird beim Lesen, gespeichert wird
-nichts. Gemessen (Lab): 2,64 → 2,76 kWh. **Was der ältere Tag abgibt (Nachtrag N3, R4):** seine Tageszeile gibt nach einem Tag aus
+nichts. Gemessen (Lab): 2,64 → 2,76 kWh. Jedes Gerät, für das der Kanal die Stunde 23–24 führt, zählt sie am älteren Tag mit —
+auch wenn dessen Tageszeile das Gerät sonst nicht trägt (seine erste Stunde in Home Assistant ist die Stunde 23–24; Nachtrag N13,
+`tagesnaht._plus_minus`): Tagesliste, Aufteilung in *Energieprofil → Monat*, *Cockpit → Monat/Jahr* und der Kopf von
+*Energieprofil → Monat* (Summe der Stundentabelle) zählen dieselbe Menge (Lab, Anlage 6, 18.11.2026: Modul 58 mit 3,36 kWh,
+November 23 252,32 kWh in jeder Sicht). Ausgenommen ist ein Feld, dessen Werte gelöscht sind («Daten vor der Änderung löschen»):
+seine Kanalzeilen sind gelöscht, die Stunde 23–24 trägt es nicht, es bleibt «—». **Was der ältere Tag abgibt (Nachtrag N3, R4):** seine Tageszeile gibt nach einem Tag aus
 der Statistik ab, was der Tag für die Stunde Vortag 23–24 **selbst** trägt — Slot 0 seiner eigenen Stundenzeile (Netzbezug und Einspeisung
 aus ihren Stundenfeldern; die Geräte einer Art aus dem Stundenfeld ihrer Art — `pv_kw` für PV, BKW und Erzeuger hinter dem Zähler,
 `waermepumpe_kw`, `wallbox_kw`, `batterie_kw`: trägt es dieselbe Summe wie die Stunde des Tags aus der Statistik davor über alle

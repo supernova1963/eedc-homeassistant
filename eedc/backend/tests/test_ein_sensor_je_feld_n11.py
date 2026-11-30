@@ -517,3 +517,97 @@ def test_n12_tag_ansicht_entscheidet_ueber_dieselbe_stelle():
            for fall, werte in {"wb_mit": (-7.0, -5.0), "wb_ohne": (None, -5.0), "beide_ohne": (None, None)}.items()}
     print(f"N12 Tag-Ansicht: {ist}")
     assert ist == {"wb_mit": 14.0, "wb_ohne": 10.0, "beide_ohne": 0}, ist
+
+
+#: N13 (Weg 1, Entscheid Master 30.11.2026) — je Fall: Wallbox (``None`` = keine, sonst ob ihre Reihe am Tag Werte hat) und ob die
+#: gespeicherten Stunden 8/9 auch die Wallbox tragen (Altstunden vor dem 25.09.2026: beide Serien).
+_N13_FAELLE = {"A_wallbox_ohne_werte": (False, False), "B_ohne_wallbox": (None, False),
+               "C_wallbox_mit_werten": (True, False), "D_altstunden_beider_serien": (True, True)}
+#: Soll: Stunden des Autos · Stunden der Wallbox · Tagesladung der Tag-Ansicht (Leistungspfad).
+_N13_AUTO = {8: -3.0, 9: -3.0, **{h: 0.0 for h in range(13, 24)}, 15: -7.0, 16: -7.0}
+_N13_SOLL = {"A_wallbox_ohne_werte": (_N13_AUTO, {}, 20.0), "B_ohne_wallbox": (_N13_AUTO, None, 20.0),
+             "C_wallbox_mit_werten": ({}, {15: -7.0, 16: -7.0}, 14.0),
+             "D_altstunden_beider_serien": ({}, {8: -3.0, 9: -3.0, 15: -7.0, 16: -7.0}, 20.0)}
+
+
+async def _n13_welt(db, monkeypatch, fall):
+    """E-Auto mit eigenem Leistungssensor, dessen Statistik am Tag erst 12:00 beginnt (7 kW um 14 und 15 Uhr, sonst 0 W); der Tag
+    trägt gespeicherte Stunden mit dem Auto −3,0 um 8 und 9 Uhr (vor dem Beginn). Dazu je Fall eine Wallbox in Betrieb mit
+    Leistungssensor (Werte 7 kW um 14/15 Uhr oder keine). Langzeitstatistik als HA-Attrappe (Singleton)."""
+    from backend.models.anlage import Anlage
+    from backend.models.investition import Investition
+    from backend.models.tages_energie_profil import TagesEnergieProfil as TEP
+    from backend.services import strompreis_markt_service as sms
+    import backend.services.ha_statistics_service as HSS
+    from backend.tests import ha_lts_helfer as H
+
+    async def keine_preise(land, tag):
+        return {}
+
+    monkeypatch.setattr(sms, "get_strompreis_stunden", keine_preise)
+    wb_werte, alt_wb = _N13_FAELLE[fall]
+    tag = date(2026, 6, 20)
+    a = Anlage(anlagenname="N13", leistung_kwp=10.0, sensor_mapping={})
+    db.add(a)
+    await db.flush()
+    auto = Investition(anlage_id=a.id, typ="e-auto", bezeichnung="Auto", anschaffungsdatum=date(2024, 1, 1))
+    wb = None if wb_werte is None else Investition(anlage_id=a.id, typ="wallbox", bezeichnung="WB",
+                                                   anschaffungsdatum=date(2024, 1, 1))
+    invs = [auto] + ([wb] if wb is not None else [])
+    db.add_all(invs)
+    await db.flush()
+    mapping = {str(i.id): {"live": {"leistung_w": f"sensor.{i.typ}_w"}} for i in invs}
+    a.sensor_mapping = {"basis": {"live": {"pv_gesamt_w": "sensor.pv_w", "netzbezug_w": "sensor.bezug_w"}},
+                        "investitionen": mapping}
+    for h in range(24):
+        komp = {"netz": 0.5}
+        if h in (8, 9):
+            komp[f"eauto_{auto.id}"] = -3.0
+            if alt_wb:
+                komp[f"wallbox_{wb.id}"] = -3.0
+        db.add(TEP(anlage_id=a.id, datum=tag, stunde=h, komponenten=komp))
+    await db.commit()
+    svc = H.mach_service(thread_sicher=True)
+    plan = {"sensor.pv_w": {h: 4000.0 for h in range(8, 18)}, "sensor.bezug_w": {h: 500.0 for h in range(24)},
+            "sensor.e-auto_w": {h: (7000.0 if h in (14, 15) else 0.0) for h in range(12, 24)}}
+    if wb is not None:
+        plan["sensor.wallbox_w"] = {14: 7000.0, 15: 7000.0} if wb_werte else {}
+    null = datetime.combine(tag, datetime.min.time())
+    for eid, werte in plan.items():
+        mid = H.sensor(svc, eid, "W", has_sum=False, has_mean=True)
+        for h, w in werte.items():
+            H.zeile(svc, mid, null + timedelta(hours=h), mean=w)
+    monkeypatch.setattr(HSS, "_ha_statistics_service", svc)
+    return a, auto, wb, tag
+
+
+@pytest.mark.parametrize("fall", list(_N13_FAELLE))
+async def test_n13_verlauf_vor_dem_beginn_folgt_regel6(db, monkeypatch, fall):
+    """N13 (Fehler P4 aus N12, Weg 1): «Tag neu aggregieren» über die Langzeitstatistik (``_reparatur_aggregat``). Der gespeicherte
+    Verlauf vor dem Beginn des Auto-Sensors (0.4, ``leistung_vor_beginn``) folgt derselben Regel-6-Entscheidung wie die Kurve des
+    Tags (``verdraengte_autos`` mit den Werten der Kurve): A — Wallbox in Betrieb ohne Werte, die Auto-Kurve steht ⇒ die Stunden 8/9
+    des Autos bleiben, Tagesladung 20,0; B — ohne Wallbox gleich; C — Wallbox mit Werten ⇒ das Auto fällt ganz, 14,0 von der
+    Wallbox; D — dazu Altstunden beider Serien ⇒ keine Doppelkurve, die Wallbox behält ihre Stunden vor dem Beginn.
+    Sprengsätze (Bericht N13): Behebung zurück (Regel ohne Werte im Serien-Bau) ⇒ A rot (14,0, Stunden 8/9 fehlen); nur
+    ``emob_regel=False`` (Weg 2) ⇒ C und D rot (Auto-Stunden 8/9 neben der Wallbox)."""
+    from sqlalchemy import select
+
+    from backend.api.routes.energie_profil.tag import _emob_ladung_leistung
+    from backend.models.tages_energie_profil import TagesEnergieProfil as TEP
+    from backend.services.repair_orchestrator import _reparatur_aggregat
+
+    a, auto, wb, tag = await _n13_welt(db, monkeypatch, fall)
+    _z, quelle = await _reparatur_aggregat(a, tag, db)
+    await db.commit()
+    zeilen = sorted((await db.execute(select(TEP).where(TEP.anlage_id == a.id, TEP.datum == tag))).scalars().all(),
+                    key=lambda z: z.stunde)
+
+    def serie(key):
+        return {z.stunde: z.komponenten[key] for z in zeilen if (z.komponenten or {}).get(key) is not None}
+
+    geraete = [auto] + ([wb] if wb is not None else [])
+    ist = (serie(f"eauto_{auto.id}"), None if wb is None else serie(f"wallbox_{wb.id}"),
+           _emob_ladung_leistung(zeilen, [str(i.id) for i in geraete], {str(i.id): i for i in geraete}, tag))
+    print(f"N13 {fall}: Quelle {quelle} · {ist}")
+    assert quelle == "lts", quelle
+    assert ist == _N13_SOLL[fall], ist

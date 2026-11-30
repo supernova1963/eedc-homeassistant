@@ -11,6 +11,9 @@ dem Beginn** der Statistik des zugeordneten Sensors aus dem gespeicherten ``komp
   Zeile, keine gespeicherte Marke. Nur «vor dem Beginn»: eine Lücke mitten in der Statistik füllt diese Regel nie.
 * Ein Wert, den die Kurve für die Stunde trägt, gewinnt immer; gefüllt wird nur eine Stunde ohne Wert des Geräts.
 * Ohne Home Assistant, ohne gespeicherte Stundenzeilen oder ohne Leistungs-Sensor: nichts zu tun.
+* E-Mob (Nachtrag N13, Regel 6): ob die Serie des E-Autos fällt, entscheidet dieselbe Stelle wie Live, Langzeitstatistik und
+  Tag-Ansicht (``live_sensor_config.verdraengte_autos``) mit den Werten der Kurve des Tags — steht die Auto-Kurve, bleibt auch
+  ihr gespeicherter Verlauf vor dem Beginn; verdrängt die Wallbox das Auto, kommt keine Auto-Stunde aus dem gespeicherten Verlauf.
 
 Slot-Raster wie ``aggregator.bucket_nach_slot``: Punkt ``"HH:00"`` = Slot ``h`` = Leistung in ``[h − 1, h)``.
 """
@@ -25,8 +28,26 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-async def _beginn_je_serie(anlage, datum: date, keys: set[str], ha_svc, db: AsyncSession) -> dict[str, Optional[float]]:
-    """Je Serie der Beginn der Statistik ihrer Sensoren (frühester ``start_ts``; ``None`` = keine Statistik bis Tagesende)."""
+def _verdraengte_auto_keys(serien: list, invs: dict, datum: date, punkte: list) -> set[str]:
+    """N13 (Regel 6): die Keys der E-Auto-Serien, die eine Wallbox am Tag verdrängt — über die eine Stelle
+    ``live_sensor_config.verdraengte_autos`` mit den Werten der Kurve des Tags (``punkte``), wie Live, Langzeitstatistik und
+    Tag-Ansicht. Ein verdrängtes Auto bekommt auch vor dem Beginn keine Stunden aus dem gespeicherten Verlauf."""
+    from backend.services.live_sensor_config import verdraengte_autos
+
+    emob = [s for s in serien if s.kategorie in ("wallbox", "eauto")]
+    if not any(s.kategorie == "eauto" for s in emob):
+        return set()
+    werte: dict[str, list] = {}
+    for s in emob:
+        werte.setdefault(str(s.inv_id), []).extend((p.get("werte") or {}).get(s.key) for p in punkte)
+    weg = verdraengte_autos(((s.kategorie, str(s.inv_id)) for s in emob), invs, datum, werte)
+    return {s.key for s in emob if s.kategorie == "eauto" and str(s.inv_id) in weg}
+
+
+async def _beginn_je_serie(anlage, datum: date, keys: set[str], ha_svc, db: AsyncSession,
+                           punkte: list) -> dict[str, Optional[float]]:
+    """Je Serie der Beginn der Statistik ihrer Sensoren (frühester ``start_ts``; ``None`` = keine Statistik bis Tagesende).
+    Die Serien ohne die E-Mob-Regel gebaut; welche Auto-Serie fällt, entscheiden die Werte der Kurve des Tags (N13)."""
     from backend.models.investition import Investition
     from backend.services.ha_statistik_rand import erste_zeile
     from backend.services.live_sensor_config import baue_investitions_serien, extract_live_config
@@ -35,10 +56,11 @@ async def _beginn_je_serie(anlage, datum: date, keys: set[str], ha_svc, db: Asyn
     if not inv_live_map:
         return {}
     invs = {str(i.id): i for i in (await db.execute(select(Investition).where(Investition.anlage_id == anlage.id))).scalars()}
-    _core, entities = baue_investitions_serien(inv_live_map, invs, tag=datum)
+    core, entities = baue_investitions_serien(inv_live_map, invs, tag=datum, emob_regel=False)
+    weg = _verdraengte_auto_keys(core, invs, datum, punkte)
     tagesende = datetime.combine(datum + timedelta(days=1), datetime.min.time()).timestamp()
     out: dict[str, Optional[float]] = {}
-    for key in keys:
+    for key in keys - weg:
         beginne = []
         for eid in entities.get(key) or ():
             z = await asyncio.to_thread(erste_zeile, ha_svc, eid, tagesende)
@@ -65,7 +87,7 @@ async def mische(db: AsyncSession, anlage, datum: date, punkte: list) -> list:
     if not svc.is_available:
         return punkte
     keys = {k for komp in gespeichert.values() for k in komp if k != "strompreis"}
-    beginn = await _beginn_je_serie(anlage, datum, keys, svc, db)
+    beginn = await _beginn_je_serie(anlage, datum, keys, svc, db, punkte)
     null = datetime.combine(datum, datetime.min.time())
     je_slot = {int(str(p.get("zeit", "0"))[:2]): p for p in punkte}
     for h in range(24):

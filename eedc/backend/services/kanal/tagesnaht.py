@@ -21,7 +21,12 @@ ihre Schlüssel in ``komponenten_kwh``, ihre Felder der Stundenzeile (``KanalStu
 Stunde vor einem Kanal-Tag ist die Stunde 23 des Kanal-Stundentags davor (Slot 0 zählt dort); die Stunde D 23–24 vor
 einem Kanal-Tag kommt für die Bilanz aus ihrer Komposition (``bilanz_leser.zeitraum_bilanz``, die Wahl wie am Tag), für
 eine Geräte-Gruppe aus Stunde 23 ihres Kanal-Stundentags D (nur, wenn sie an beiden Tagen Wahl ``kanal`` hat). Ein
-Schlüssel bzw. Feld, das der Bestandstag nicht trägt, bleibt leer («—»; eine einzelne Stunde ist kein Tageswert). Die
+Schlüssel, den die Randstunde aus dem Kanal trägt, zählt am Bestandstag mit seinem Wert der Randstunde, auch wenn die
+Tageszeile ihn sonst nicht trägt (Nachtrag N13, Entscheid Master 30.11.2026, Grundregel «eedc zeigt, was Home Assistant
+führt» — Lab Anl. 6 18.11.: die erste Stunde eines Moduls ist die Randstunde); so zählen ``komponenten_kwh`` und das
+Summenfeld der Randzeile (``pv_kw`` …) dieselbe Menge. Ein Feld, dessen Werte gelöscht sind («Daten vor der Änderung
+löschen»), trägt die Randstunde nicht (gemessen N13: der Tag wird neu gebildet, die Kanalzeilen sind gelöscht); ein Schlüssel,
+den die Tageszeile mit ``None`` trägt, bleibt leer. Die
 Verbraucher-Schlüssel (``wallbox_*``, ``eauto_*``, ``waermepumpe_*``) rechnet die Naht als Betrag mit dem Vorzeichen der
 Tageszeile (``energie.verbraucher_als_betrag``). Die Tageszeile nur, wenn sie im Rückwärts-Fenster steht
 (``boundary_range.tageszeile_ist_rueckwaerts``); die Stundenzeilen stehen es immer (N-382). Eine Randstunde, die der
@@ -312,11 +317,12 @@ def _ohne_eigene_stunde(w: float, v: float, verbraucher: bool, netto: bool = Fal
     return round(min(max(rest, 0.0), w) if w >= 0 else max(min(rest, 0.0), w), 2)
 
 
-def _plus_minus(werte: Mapping[str, Any], naht: Naht, aus) -> dict:
+def _plus_minus(werte: Mapping[str, Any], naht: Naht, aus, *, neue_schluessel: bool = False) -> dict:
     """``werte`` − die eigene Stunde in Slot 0 (``anfang_eigen``, Nachtrag N3 R4: der Tag gibt ab, was er selbst trägt) +
     die Randstunde aus dem Kanal (``ende``) je Schlüssel, den ``werte`` trägt (``aus``: Randstunde → ihr Dict). Trägt der
     Tag für einen Schlüssel keine eigene Stunde, bleibt sein Tageswert dafür (der Kanal-Tag davor behält die Stunde).
-    Ein Verbraucher-Schlüssel als Betrag mit dem Vorzeichen des Tageswerts (``verbraucher_als_betrag``)."""
+    Ein Verbraucher-Schlüssel als Betrag mit dem Vorzeichen des Tageswerts (``verbraucher_als_betrag``). ``neue_schluessel``
+    (``komponenten_kwh``, Nachtrag N13): ein Schlüssel der Randstunde, der in ``werte`` fehlt, kommt mit ihrem Wert dazu."""
     out = dict(werte)
     if naht.anfang_eigen is not None:
         eigen = aus(naht.anfang_eigen)
@@ -329,7 +335,11 @@ def _plus_minus(werte: Mapping[str, Any], naht: Naht, aus) -> dict:
                                          str(k).startswith(BATTERIE_KOMPONENTEN_PREFIXE))
     for k, v in (aus(naht.ende) if naht.ende is not None else {}).items():
         w = out.get(k)
-        if w is None or v is None:
+        if v is None:
+            continue
+        if w is None:
+            if neue_schluessel and k not in werte:   # N13 (Variante B): die Randstunde trägt ihn, der Tag sonst nicht
+                out[k] = round(v, 2)
             continue
         if str(k).startswith(VERBRAUCHER_BETRAG_PREFIXE):
             out[k] = round(math.copysign(abs(w) + abs(v), w if w else 1.0), 2)
@@ -342,7 +352,7 @@ def mische_komponenten(komp: Optional[dict], naht: Optional[Naht]) -> Optional[d
     """``komponenten_kwh`` eines Bestandstags mit seiner Randstunde (nur im Rückwärts-Fenster der Tageszeile)."""
     if not komp or naht is None or not naht.tz_rueckwaerts:
         return komp
-    return _plus_minus(komp, naht, lambda rs: rs.komponenten)
+    return _plus_minus(komp, naht, lambda rs: rs.komponenten, neue_schluessel=True)
 
 
 async def mit_naht_komponenten(db: AsyncSession, anlage_id: int, komp_je_tag: Mapping[date, Optional[dict]],
