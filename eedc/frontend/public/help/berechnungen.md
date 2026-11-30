@@ -1220,7 +1220,7 @@ E-Mob-Ersparnis     = Benzin_Kosten - Strom_Kosten - Fossile_Kosten
 
 > **G20-2 — Aggregat bei mehreren E-Autos = Σ der Einzel-Fahrzeuge:** Die Gesamt-E-Mob-Ersparnis wird als **Summe der pro Fahrzeug** gerechneten Ersparnisse gebildet — jedes E-Auto mit seinem **eigenen** Vergleichsverbrauch (L/100 km) und Benzinpreis, wie die Per-Fahrzeug-Zeilen im T-Konto. Sie ist NICHT ein Einmal-Lauf über die Gesamt-Kilometer mit dem Parametersatz des ersten Fahrzeugs.
 
-**Heimladung je Auto (N-555 Stufe 2):** Die Wallbox ist die **Summe** aller Ladungen an ihr; jedes Auto mit eigener Messung trägt seine eigene Heimladung, die Wallbox den Rest (Regel 2 und 3 unten). Bei mehreren Wallboxen zählt ihre Summe. Die Netzladung **je Fahrzeug** in der Ersparnis ist die Summe seiner Monatsmengen aus dem Entscheid (`EmobFakten.je_auto`), kein km-Anteil an einem gemeinsamen Topf; ein Auto, das geladen hat, aber nicht gefahren ist, trägt seine Stromkosten (Ersparnis negativ statt 0). Zentraler Helper: `entscheide_emob_heimladung()` (`services/eauto_wirtschaftlichkeit.py`; `get_emob_heimladung_canonical()` ist seine Kurzform).
+**Heimladung je Auto (N-555 Stufe 2):** Die Wallbox ist die **Summe** aller Ladungen an ihr; jedes Auto mit eigener Messung trägt seine eigene Heimladung, die Wallbox den Rest (Regel 2 und 3 unten). Bei mehreren Wallboxen zählt ihre Summe. Die Netzladung **je Fahrzeug** in der Ersparnis ist die Summe seiner Monatsmengen aus dem Entscheid (`EmobFakten.je_auto`), kein km-Anteil an einem gemeinsamen Topf; ein Auto, das geladen hat, aber nicht gefahren ist, trägt seine Stromkosten (Ersparnis negativ statt 0). Zentraler Helper: `entscheide_emob_heimladung()` (`services/eauto_wirtschaftlichkeit.py`; `get_emob_heimladung_canonical()` ist seine Kurzform). **Monat des Beginns (Nachtrag N11):** beginnt die Quelle, die diese Funktion für den Monat wählt, erst im Monat (ohne Abschluss), ist der Monat die Summe der Tage — der Leser gibt ihr die Tage vor dem Beginn in der Aufteilung des Autos (`kanal/geraete_leser._netz_ab_dem_beginn`, Abschnitt «Ein Sensor je Feld»); die Funktion selbst ist unverändert. Unter einer zählenden Wallbox folgt der Monat der eigenen Messung des Autos, die Tage der Wallbox.
 
 #### Heimladung und Fahrverbrauch — zwei verschiedene Mengen (ab N-555)
 
@@ -1231,6 +1231,11 @@ Am E-Auto gibt es zwei Energiemengen, die leicht zu verwechseln sind:
   **Heimlade-Felder** (`core/field_definitions/heimladung.py::HEIMLADE_FELDER`).
 - **Fahrverbrauch** — das Feld **„Verbrauch"** am E-Auto (`verbrauch_kwh`): was das Auto beim Fahren aus seiner
   Batterie verbraucht. Daraus rechnet eedc die kWh/100 km und beim Plug-in-Hybrid den elektrischen Anteil.
+
+**Monat des Beginns eines Heimlade-Felds (Nachtrag N11, Entscheid H-N11-2):** Die Tage vor dem Beginn zeigen die Schätzung aus
+dem Fahrverbrauch, der Monat nicht — er zählt das Heimlade-Feld allein (Prüfwelt Fahrverbrauch 1,5 kWh/h, «Heim: Netz» 0,9 ab
+02.11. 04:00: Tage 36,0 · 36,0 · 21,6, November 21,6; vorher 38,4 mit dem abgeleiteten Rest des 01.11.,
+`kanal/geraete_leser._summe_der_tagesgruppen` nimmt in den Anteil je Gerät nur Tage mit einem Ladefeld).
 
 **Regel 1 — der Fahrverbrauch springt nur ein, wenn über die Heimladung nichts bekannt ist:** Er zählt nur dann als
 Heimladung, wenn für die Heimladung **weder ein Wert erfasst** (auch **0** ist ein Wert) **noch** — im laufenden Monat,
@@ -1319,7 +1324,7 @@ Tag des Monats bis gestern, an dem das Auto in Betrieb war, nach dem Lückenhand
 Regelmarke); die Blöcke von heute zählen, sobald die heutige Tageszeile existiert. Sonst rechnet der Monat ohne sie. *Grund:* die Blöcke entstehen nur an so gerechneten Tagen; ein Monat mit
 nur einem Teil davon hätte eine zu kleine Menge je Auto und einen zu großen Rest. **Zweite Bedingung (Nachtrag N9):** die
 Quelle von „Heim: gesamt" führt ab dem ersten Tag Werte, an dem das Auto im Monat in Betrieb ist (bis gestern; Beginn = der
-früheste Kanal-Stand des Felds, Zählerstand oder Sprung eines Blocks, `monats_aus_tagen._messung_beginnt`/`_deckt_ab`, die eine
+früheste Kanal-Stand des Felds oder sein frühester Zählerstand — nicht der erste Ladeblock, der eine Ladung markiert, nicht den ersten Wert; ohne beides gilt die Bedingung nicht (Nachtrag N10), `monats_aus_tagen._messung_beginnt`/`_deckt_ab`, die eine
 Stelle `emob_je_auto_monate` für jeden Leser). Sonst rechnet der Monat nach Stufe 2 (Abschluss-Felder des Autos bzw. Rest der
 Wallbox) — auch der laufende Monat. Beispiel (Kopie einer Anlage): Quelle ab 27.03.2026 ⇒ März nach Stufe 2 statt 41,35 kWh
 aus den Blöcken ab dem 27. (5,2 kWh/100 km gegen 239,8 kWh der Wallbox-Zeile); April gilt mit den Blöcken. Im Monatsabschluss
@@ -5020,7 +5025,8 @@ nach denselben Regeln wie die Tagessummen:
   Geräte-Gruppe, die nur am Folgetag aus dem Kanal liest (ihre Randstunde fehlt dort weiter). Ein Tag in
   einer Zählerlücke ist seit Fund-Päckchen E in jeder Gruppe ein Kanal-Tag (Lückentag wie HA) — dort entsteht die Naht nicht
   mehr; bis 4.3.2 blieb sie an den Grenzen echter Bestandstage einer Gruppe: vor ihrem ersten Kanal-Stand, nach dem letzten Stand einer
-  Quelle (`endet_vor_bis`), am ersten Tag eines abgeleiteten Kanals ohne Anfangsstand (Weltrand, Grenze 4 des Sensorwechsels). Fehlt eine Stunde, trägt die nächste belegte ihren Zuwachs und ihre Spanne (`spannen`, „enthält n Stunden"); eine
+  Quelle (`endet_vor_bis`); am ersten Tag eines abgeleiteten Kanals ohne Anfangsstand (Weltrand, Grenze 4 des Sensorwechsels) bis
+  4.3.2 — seit 4.3.3 beginnt der abgeleitete Anteil mit dem Ladezähler (Nachtrag N10, A1). Fehlt eine Stunde, trägt die nächste belegte ihren Zuwachs und ihre Spanne (`spannen`, „enthält n Stunden"); eine
   Stunde ohne Zeile ist **keine 0**. HA-Kanäle wörtlich: kein Deckel, keine Reset-Regel, keine Lückenfüllung.
 * **Weg 2 je Stunde:** die Bilanz-Gruppe komponiert jede Stunde mit derselben Layer-Funktion wie den Tag
   (`core/berechnungen/bilanz_zeitraum.py::komponiere_bilanz_zeitraum`, W2-R1…R5). Die Entweder-oder-Wahl des Tages gilt
@@ -5748,7 +5754,14 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
   (bis 4.3.2: 62,04 aus der eigenen Messung des Autos gegen 25,08 der Tage). Trägt ein Gerät an einem Teil der Tage den
   abgeleiteten Anteil und an den übrigen eine gemessene Aufteilung, trägt der Monat die Summe beider
   (`_mit_abgeleitetem_anteil`; Prüfwelt «Heim: PV» ab 01.11. 04:00: November 31,2 = 19,2 abgeleitet + 12,0 gemessen, bis 4.3.2
-  22,0). Mit Monatsabschluss gilt der Abschluss.
+  22,0). **Nachtrag N11 (Entscheid Master H-N11-1):** beginnt die Quelle, die der Monat nach N-555 wählt («Heim: Netz» eines
+  E-Autos), erst im Monat, ist der Monat die Summe der Tage — die Tage, an denen das Auto ohne Aufteilung zählte («Heim: gesamt»),
+  kommen in seine Aufteilung: ihr abgeleiteter PV-Teil nach «Heim: PV», der Rest nach «Heim: Netz»
+  (`_netz_ab_dem_beginn`). Prüfwelt «Heim: Netz» (0,9) ab 02.11. 04:00 neben «Heim: gesamt» (1,5), Uhr 04.11.: November 93,6 =
+  36,0 + 36,0 + 21,6 (vorher 38,4 = 21,6 + 16,8 aus dem abgeleiteten Rest des 01.11.). Deckt die gewählte Quelle den Monat ganz,
+  bleibt N-555 unverändert: unter einer zählenden Wallbox folgt der Monat der eigenen Messung des Autos («Heim: gesamt» 72,0),
+  die Tage der Wallbox (63,36). Mit Monatsabschluss gilt der Abschluss; der Vorschlag je Feld im Monatsabschluss liest das
+  Kanal-Δ des Felds (`wahl.ergebnisse`) und bleibt der Teilmonat mit Warnung (39,6 ab 02.11.).
 - **K3 der Wärmepumpe**: Tagesweg und Nenner-Abzug der Arbeitszahl wählen dieselbe Stufe je Tag
   (`snapshot/aggregator.get_wp_strom_stufe_je_investition(…, tag=…)`, `get_wp_strom_stufe_je_tag`; Klasse N-462). Prüfwelt
   Gesamtzähler (1,0 kWh/h) ab 31.10. 04:00 neben Heizen 0,5 + Warmwasser 0,3: 30.10. 19,2 · 31.10. 19,2 · 01.11. 24,0 (bis 4.3.2:
@@ -5757,9 +5770,13 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
   gelesen bis zum Ende des letzten Tags, an dem die gemessenen Betriebsart-Zähler leer sind; an einem solchen Tag misst der
   Zähler nicht (`snapshot/aggregator.get_betriebsart_strom_tageswerte`). Prüfwelt (Mitschrift «Heizen», Strom 0,8 kWh/h, Zähler
   ab 01.11. 04:00): 29.–31.10. und 01.11. je 19,2 (bis 4.3.2: «—» und 16,0).
-- **Leistungspfad** (`live_sensor_config.emob_auto_verdraengt`, Daten: `leistung_beginn_der_wallboxen` — bestätigter Beginn des
-  Leistungs-Kanals der Wallbox, aus der Datenbank, kein Abruf an Home Assistant): eine Wallbox-Serie, deren Kanal erst nach dem
-  Tag beginnt, verdrängt die kW-Kurve des E-Autos nicht; ab dem Tag des Beginns gilt die Regel unverändert.
+- **Leistungspfad** (Regel 6, Nachtrag N11/N12; `live_sensor_config.emob_auto_verdraengt` über `verdraengte_autos`, dieselbe
+  Stelle für *Live → Tagesverlauf*, die Langzeitstatistik (`lts_tagesverlauf._emob_quelle_mit_werten`) und die Tag-Ansicht
+  (`energie_profil/tag._emob_ladung_leistung`)): entschieden wird an den Werten der Leistungsreihen des Tags, nicht am Beginn eines
+  eedc-Kanals. Hat die Reihe einer Wallbox in Betrieb am Tag Werte — auch eine gemessene 0 W ist ein Wert —, steht nur die
+  Wallbox. Die kW-Kurve des E-Autos steht nur, wo die Wallbox am Tag keine Werte hat **und** das Auto welche hat; hat auch das
+  Auto keine, fällt seine Serie wie bis 4.3.2 (keine leere Serie). Vor dem HA-Abruf verdrängt eine MQTT-Wallbox mit Werten
+  (N-779); der reine MQTT-Tagesverlauf (`_mqtt_emob_quelle`) entscheidet ohne die Werte des Tags.
 - **Was versprochen ist** (`komponenten_beitraege.erwartete_komponenten_keys`, `leer`): vor dem Beginn verspricht der Tag, was
   der Tagesweg dann zählt — der Daten-Checker «Tageswerte fehlen» und die Tages-Reparatur fragen dasselbe.
 - **Bleibt bei der Zuordnung von heute** (`feld_bis_grenze.mapping_des_tags(…, vor_beginn=False)`): der Daten-Checker
@@ -5781,8 +5798,7 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
 - **Nur ein zugeordnetes Feld liegt «vor Beginn»** (`bilanz_adapter._zugeordnete_felder`, H-N10-5): ein nie zugeordnetes Regel-Feld
   ist kein leeres Feld. **Am Tag des Beginns einer Wallbox** zählt das E-Auto nur dann bis zu ihrer ersten Stunde, wenn eines seiner
   Felder davor Werte führt (`feld_bis_grenze.eauto_erster_wert`); sonst zählt die Wallbox ab ihrer ersten Stunde, wie in Home
-  Assistant. Die Werkbank «Werte eines Felds vor einem Zeitpunkt verwerfen» sperrt den Tag des bestätigten Beginns eines
-  Ladezählers (`verwerfen_vor_zeitpunkt._erster_tag_des_ladezaehlers`). **Monat mit Ladeblöcken** (N9 P2): als Beginn der Quelle
+  Assistant. **Monat mit Ladeblöcken** (N9 P2): als Beginn der Quelle
   «Heim: gesamt» zählt die früheste Kanalzeile oder der früheste Zählerstand, nicht der erste Ladeblock (eine Ladung ist nicht der
   erste Wert); ist der Beginn unbekannt, gilt die eigene Messung wie vor N9 (Produktiv-Kopie 03/2026 unverändert 165,43, Vorschlag
   41,4 «ab 27.03.» mit Warnung).
@@ -5794,9 +5810,10 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
   «Kein Zähler zugeordnet» (`snapshot/aggregator._vor_beginn_des_tags`); der Tag-Status sagt «Für diesen Tag führt der
   zugeordnete Sensor noch keine Werte.» (Lage `vor_erstem_wert`). Die Werkbank-Vorschau «Tag neu aggregieren» und die
   Rückmeldung des Laufs nehmen die Menge des Tagesweges (`mapping_des_tags(…, tagesweg=True)`) — sie sagen, was der Lauf liest.
-- **Werkbank «Werte eines Felds vor einem Zeitpunkt verwerfen» (Matrix H1 unverändert):** der Tag, an dem der Ladezähler einer
-  Wallbox bzw. eines E-Autos bestätigt beginnt und mit ihm der abgeleitete PV-Anteil, bleibt gesperrt
-  (`verwerfen_vor_zeitpunkt._erster_tag_des_ladezaehlers`) — bis N10 lag er für die E-Mob-Gruppe im Bestand.
+- **Werkbank «Werte eines Felds vor einem Zeitpunkt verwerfen»:** gesperrt ist nur, wo ein Neuaufbau des Tags den Wert wieder aus
+  Home Assistant schriebe (die allgemeine Regel, `verwerfen_vor_zeitpunkt._ha_bestandstage`). Der Tag, an dem der Ladezähler einer
+  Wallbox bzw. eines E-Autos bestätigt beginnt, ist seit N10 ein Kanal-Tag — dort trifft der Grund nicht zu, die Werkbank führt
+  aus (Nachtrag N11; gemessen: nach Werkbank und Neuaufbau bleiben die verworfenen Tage «—»).
 - **Kanal-Tag ohne Wert in der Tageszeile:** kommt jede Gruppe aus den Kanälen und bleibt kein Wert in der Tageszeile, trägt
   sie die Herkunft «Kanal-Tag» am Ganzen (`energie_profil/mengen_weiche.Weiche.herkunft`, Schlüssel `komponenten_kwh`) — sonst
   fände der Lauf «umgelegte Tage» ihn später nicht wieder.
@@ -6359,7 +6376,7 @@ Geschätzt, verteilt oder überbrückt wird nichts. Eine Regel für jede Zuordnu
 | vor der ersten Zeile | kein Wert | «—»; ein Feld, dessen Quellen dort alle verworfen sind (Platzhalter von «löschen», Marke der Werkbank), nimmt der Anlage die Kanal-Deckung nicht (`kanal/bilanz_leser.GRUND_BEWUSST_LEER`, `bilanz_adapter.BewusstLeer`) | — |
 | erste Zeile einer späteren Quelle derselben Entity (A → B → A mit «bleiben», danach Werkbank «Werte vor dem Sensorbeginn verwerfen») | die Statistik von A beginnt früher; die Stunde zählt gegen die Zeile davor | kein Beginn: die erste Stunde nach dem Verwerfen zeigt «—», Tag und Monat ohne sie (wie v4.3.1); nie der laufende `sum` von A als Menge | `test_sensorwechsel_wegb_k_proben.py` (R1, Lagen-Tabelle) |
 | Lücke mitten in der Statistik | die Zeile nach der Lücke trägt die Menge der Lücke | Zählerlücke wie HA — gegen die Zeile vor der Lücke, kein Anfangsstand 0 | `test_kanal_lesen.py::test_anfangsstand_null_nur_am_beginn_der_statistik_luecke_mitten_drin_bleibt_zaehlerluecke` |
-| erste Zeile mit großem `sum` (importierte Statistik) | zählt ganz | zählt ganz (Tag, Monat, «Aus HA laden» = HA); über der Grenze (b) nennt `ha_zaehlerstand_springt` die erste Stunde an jedem Feld (Fund-Päckchen B; gemessen PV 1 000,4, Wallbox 5 000,7, Wärmepumpe 3 000,5); an einem PV-Feld nennt zusätzlich `drift_tag` den Tag (sein Tagesweg verwirft die Stunde als unplausibel); an einer Wallbox zählt der Tag ohne die erste Stunde (Grenze 4) | Bericht B1, Lage (a): 1 006,4 bzw. 1 007,6 ×3 = HA; Wallbox: Nachmessung Weg B, C3 (Tag 5 004,66, HA 5 005,98) |
+| erste Zeile mit großem `sum` (importierte Statistik) | zählt ganz | zählt ganz (Tag, Monat, «Aus HA laden» = HA); über der Grenze (b) nennt `ha_zaehlerstand_springt` die erste Stunde an jedem Feld (Fund-Päckchen B; gemessen PV 1 000,4, Wallbox 5 000,7, Wärmepumpe 3 000,5); an einem PV-Feld nennt zusätzlich `drift_tag` den Tag (sein Tagesweg verwirft die Stunde als unplausibel); seit 4.3.3 auch an einer Wallbox (bis 4.3.2 ohne die erste Stunde, Grenze 4) | Bericht B1, Lage (a): 1 006,4 bzw. 1 007,6 ×3 = HA; Wallbox: Nachmessung N10 (erster Tag 5 000,0 wie HA) |
 | der erste Wert eines neuen Zählers springt | zählt ganz | zählt ganz; nach «Summe anpassen» in HA nennt `drift_komponente` den Tag, «Aus Home Assistant neu übernehmen» übernimmt ihn; «Tag neu aggregieren» nicht | `test_n791_reparatur_zaehler_ohne_leistungskurve.py` (123 923,3 → 13,7) |
 | «Daten vor der Änderung löschen» | unverändert (eedc schreibt nicht nach Home Assistant) | das Feld wie «erst jetzt zugeordnet» (Abschnitt oben); Geschichte des neuen Sensors, soweit HA sie führt | `services/feld_loeschen.py` |
 | «Bisherige Werte bleiben» zwischen zwei Sensoren | zwei Statistiken | je Geltungsabschnitt die Zeilen des jeweiligen Sensors (Rand-Werte oben); die Stunde des ersten Werts des neuen zählt beide | `zuordnung_wechsel/ansatz.py`, `monat.py` |
@@ -6406,10 +6423,10 @@ springt» (a)–(d) und der MQTT-Regeln (a)–(l) stehen bei ihren Abschnitten o
    oder Netz. Der Nachtjob (02:45) zieht nicht nach; dort folgt der Stundenlauf um 03:05 (`test_funde_c.py`).
 3. **Erster Wert eines neuen Zählers springt (N-791):** nur «Aus Home Assistant neu übernehmen» behebt die Drift nach der
    Berichtigung in HA, «Tag neu aggregieren» nicht (Probe N-791).
-4. **Abgeleiteter Kanal** (PV-Anteil der Heimladung) beginnt ohne Anfangsstand 0 — beginnt er am selben Tag wie die
-   Wallbox-Statistik, liest die Gruppe E-Mobilität diesen Tag aus dem Bestand (Abschnitt 1, Naht S4-R-3c): der erste Tag einer
-   Wallbox zeigt Home Assistant **minus die erste Stunde** (gemessen 12,0 statt 15,0, Monatssicht 165,0 statt 168,0, «Aus HA
-   laden» 168,0 = HA; Nachmessung Weg B, C2). Wie v4.3.1.
+4. **Abgeleiteter Kanal** (PV-Anteil der Heimladung): bis 4.3.2 begann er ohne Anfangsstand 0, und der erste Tag einer Wallbox
+   zeigte Home Assistant minus die erste Stunde (Naht S4-R-3c). **Seit 4.3.3 aufgehoben** (Nachtrag N10, A1): er beginnt mit
+   dem Ladezähler wie dessen HA-Statistik — der erste Tag und der Monat zeigen Home Assistant (gemessen 1,32 bzw. 5 000,0 am
+   ersten Tag, wie HA).
 5. **Auskunft zum unvollständigen ersten Tag nur nach «löschen»:** eine erste Zuordnung ohne «löschen» zählt den Tag ebenso ab
    der ersten Stunde, ohne Daten-Checker-Satz (`datenquelle/geloescht.py` liest nur den Platzhalter).
 6. **Gespeicherte Monate:** der Dialog nennt Monate mit gespeichertem Monatswert vom ersten eigenen Wert bis zur Änderung — eedc

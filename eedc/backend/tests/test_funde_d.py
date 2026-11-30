@@ -197,7 +197,7 @@ async def test_zaehler_getauscht_zieht_die_abgeleiteten_kanaele_sofort_nach(db, 
     P.frisch(w)
     nachher = await P.sichten(w, "wb", tage, (2026, 10))
     assert nachher["tage"] == vorher["tage"] == {tage[0]: 31.68, tage[1]: 31.68}
-    # Nachtrag N10 (A1): der abgeleitete PV-Anteil beginnt mit dem Ladezähler — die Monatssicht ist die HA-Summe des Oktobers
+    # Nachtrag N10 (Regel-Lage `geraete_leser._regel_lage` mit A1): der Tag des Beginns ist ein Kanal-Tag, der abgeleitete PV-Anteil beginnt mit dem Ladezähler — die Monatssicht ist die HA-Summe des Oktobers
     # (56 Stunden × 1,32 = 73,92, erste Zeile der Statistik ab 0); bis N10 fehlte die Stunde 26.10. 23–24 (72,6).
     ha = w.ha_summe(P.WB, datetime(2026, 10, 1), datetime(2026, 11, 1))
     assert ha == 73.92

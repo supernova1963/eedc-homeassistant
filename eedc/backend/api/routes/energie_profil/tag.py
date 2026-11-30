@@ -270,9 +270,9 @@ def _emob_ladung_leistung(zeilen: list, geraete: list[str], investitionen_by_id:
     """Leistungspfad der Tagesladung (BB2, Rückfall): je Serie ``wallbox``/``eauto`` der Geräte die Σ der Stunden-
     ``komponenten`` (dieselben Zeilen und Schlüssel wie ``/stunden``), davon der Betrag, summiert — Reihenfolge und
     Betrag je Serien-Summe wie bis dahin der Client (``TagKomponenten.tsx``: ``Math.abs`` der Tagessumme). Die
-    N-555-Serienregel beim Lesen (``emob_auto_verdraengt``): Bestandsstunden vor dem 25.9.2026 können Wallbox- und
-    E-Auto-Serie derselben Ladung tragen. ``None`` ohne Serie."""
-    from backend.services.live_sensor_config import emob_auto_verdraengt
+    N-555-Serienregel beim Lesen (``emob_auto_verdraengt`` über ``verdraengte_autos``): Bestandsstunden vor dem 25.9.2026
+    können Wallbox- und E-Auto-Serie derselben Ladung tragen. ``None`` ohne Serie."""
+    from backend.services.live_sensor_config import verdraengte_autos
     from ._shared import _key_to_serie_info
 
     inv_map = {int(i): inv for i, inv in investitionen_by_id.items()}
@@ -283,8 +283,11 @@ def _emob_ladung_leistung(zeilen: list, geraete: list[str], investitionen_by_id:
             serien.append((info["kategorie"], key.split("_")[1], key))
     if not serien:
         return None
-    if emob_auto_verdraengt(((kat, i) for kat, i, _ in serien), investitionen_by_id, datum):
-        serien = [s for s in serien if s[0] != "eauto"]
+    # N11 (Regel 6): eine Wallbox verdrängt das E-Auto nur, wenn ihre Serie an dem Tag Werte hat; N12: hat auch das Auto
+    # keine, fällt es wie bisher — dieselbe Stelle wie Live und Langzeitstatistik (``verdraengte_autos``).
+    werte = {i: [(z.komponenten or {}).get(key) for z in zeilen] for kat, i, key in serien}
+    weg = verdraengte_autos(((kat, i) for kat, i, _ in serien), investitionen_by_id, datum, werte)
+    serien = [s for s in serien if s[0] != "eauto" or str(s[1]) not in weg]
     summe = 0
     for _, _, key in serien:
         serie = 0
@@ -311,11 +314,8 @@ async def _emob_ladung_tag(ctx: "_TagKontext") -> None:
     komp, deckt = await _emob_komp_und_deckung(ctx.db, ctx.anlage, ctx.investitionen_by_id, ctx.datum)
     ladung, quelle = _emob_ladung_zaehler(geraete, ctx.investitionen_by_id, komp, deckt), "zaehler"
     if ladung is None:
-        from backend.services.live_sensor_config import leistung_beginn_der_wallboxen, mit_leistungsbeginn
-
         _vortag, zeilen = await zeilen_der_stunden_sicht(ctx.db, ctx.anlage.id, ctx.datum)
-        with mit_leistungsbeginn(await leistung_beginn_der_wallboxen(ctx.db, ctx.anlage.id)):     # N10 (Regel 6)
-            ladung, quelle = _emob_ladung_leistung(zeilen, geraete, ctx.investitionen_by_id, ctx.datum), "leistung"
+        ladung, quelle = _emob_ladung_leistung(zeilen, geraete, ctx.investitionen_by_id, ctx.datum), "leistung"
     mit_ladung = ladung is not None and ladung > 0
     autos = [i for i in geraete if ctx.investitionen_by_id[i].typ == "e-auto"]
     fahrt = await fahrt_je_tag(ctx.db, ctx.anlage, ctx.investitionen_by_id, ctx.datum) if autos else {}

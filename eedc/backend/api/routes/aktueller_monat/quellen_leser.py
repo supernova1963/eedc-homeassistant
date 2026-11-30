@@ -247,8 +247,38 @@ def _emob_aus_kanaelen(g, emob_zeile: bool, out: dict, typ_je_inv: dict[str, str
                     out[key] = (wert, quelle)
                 else:
                     out.pop(key, None)
+        for inv_id, feld in _ohne_felder_vor_beginn(emob_zeilen, typ_je_inv) or ():
+            out.pop(f"inv_{inv_id}_{feld}", None)
         emob = (True, g.emob.quote)
     return emob, emob_zeilen
+
+
+def _ohne_felder_vor_beginn(emob_zeilen: dict, typ_je_inv: dict[str, str]) -> frozenset:
+    """**Nachtrag N11 (Fund 1, Monat des Beginns = Summe der Tage):** die Regel-Felder (und der Fahrverbrauch) der Geräte der
+    E-Mob-Gruppe, die in ihrer Kanal-Zeile des Monats NICHT stehen — sie standen an keinem Tag des Monats in der Auswahl (vor dem
+    bestätigten Beginn ihrer Quelle, am Tag des Beginns tagesgenau; ``kanal/geraete_leser._monat_aus_tagen``). Ihr HA-Monatswert
+    und ihre bloße Zuordnung gelten dann im Monat nicht: sonst nähme die Monatsregel N-555 («Heim: Netz» vor «Heim: gesamt») den
+    Teilmonat des neuen Felds statt der Summe der Tage (gemessen: November 18,0 statt Σ Tage 72,0). ``{(inv_id, feld)}``."""
+    from backend.services.kanal.bilanz_adapter import REGEL_FELDER, WEITERE_QUELLEN
+
+    out = set()
+    for inv_id, zeile in emob_zeilen.items():
+        typ = typ_je_inv.get(str(inv_id))
+        for feld in (*REGEL_FELDER.get(typ, ()), *WEITERE_QUELLEN.get(typ, ())):
+            if feld not in zeile:
+                out.add((int(inv_id), feld))
+    return frozenset(out)
+
+
+def felder_der_tage(heimlade_quellen: frozenset, ha_felder_mit_daten: set, emob_zeilen: dict,
+                    investitionen) -> tuple[frozenset, set]:
+    """N11 (Fund 1): die Heimlade-Quellen des laufenden Monats und die HA-Felder mit Daten ohne die Felder, die im Monat an keinem
+    Tag in der Auswahl standen (``_ohne_felder_vor_beginn``) — für die eine Funktion (``emob_heimladung_pool``)."""
+    weg = _ohne_felder_vor_beginn(emob_zeilen, {str(i.id): i.typ for i in investitionen}) or frozenset()
+    if not weg:
+        return heimlade_quellen, ha_felder_mit_daten
+    return (frozenset(q for q in heimlade_quellen if (int(q[0]), q[1]) not in weg),
+            {k for k in ha_felder_mit_daten if not any(k == f"inv_{i}_{f}" for i, f in weg)})
 
 
 def _sonstiges_aus_kanaelen(g, investitionen, jahr: int, monat: int, out: dict, quelle: DatenquelleInfo, *,

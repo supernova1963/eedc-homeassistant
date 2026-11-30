@@ -166,7 +166,7 @@ def _bleibt_im_bestand(weiche, ziele: vq.BestandZiele) -> bool:
 
 
 async def _ha_bestandstage(db: AsyncSession, anlage: Anlage, ziele: vq.BestandZiele, kanal_v: kv.KanalVorschau,
-                           bestand: vq.BestandZaehlung, bis_tag: date, key: str = "") -> tuple[date, ...]:
+                           bestand: vq.BestandZaehlung, bis_tag: date) -> tuple[date, ...]:
     """Die Tage bis ``bis_tag``, an denen ein Neu-Aufbau das Feld aus der HA-Statistik in den Bestand schriebe
     (``mengen_weiche`` des Tages, eine Stelle mit ``aggregate_day``). Nur für Felder mit Bestand-Schlüssel."""
     from backend.services.energie_profil.mengen_weiche import mengen_weiche
@@ -179,27 +179,7 @@ async def _ha_bestandstage(db: AsyncSession, anlage: Anlage, ziele: vq.BestandZi
     for d in sorted(x for x in tage if x <= bis_tag):
         if _bleibt_im_bestand(await mengen_weiche(db, anlage, d), ziele):
             out.append(d)
-    erster = await _erster_tag_des_ladezaehlers(db, anlage.id, key)
-    if erster is not None and erster <= bis_tag and erster not in out:
-        out.append(erster)
     return tuple(sorted(out))
-
-
-async def _erster_tag_des_ladezaehlers(db: AsyncSession, anlage_id: int, key: str) -> Optional[date]:
-    """Nachtrag N10 (Matrix H1 unverändert): der Tag, an dem die Statistik des Ladezählers einer Wallbox bzw. eines E-Autos
-    bestätigt beginnt. Bis N10 lag dieser Tag für die E-Mob-Gruppe im Bestand (der abgeleitete PV-Anteil begann dort ohne
-    Anfang); seit N10 beginnt der Anteil mit seinem Ladezähler (``kanal/lesen._abgeleitet_beginn_sql``) und der Tag ist ein
-    Kanal-Tag. Er bleibt gesperrt wie bisher — ein Neu-Aufbau am ersten Tag der Statistik schriebe den Wert wieder aus Home
-    Assistant. Für andere Felder ``None``."""
-    from backend.services.kanal.bilanz_adapter import _regel_schluessel, leer_fuer_regeln
-
-    if not str(key).endswith(":ladung_kwh") or key not in await _regel_schluessel(db, anlage_id):
-        return None
-    leer = await leer_fuer_regeln(db, anlage_id)
-    b = leer.beginn.get(key)
-    # Entscheid Master H-N10-5: der Tag des bestätigten Beginns bleibt gesperrt, ob der abgeleitete Anteil dort beginnt oder
-    # nicht (am Weltbeginn ohne früheren Wert des E-Autos entsteht er erst, wenn ein Gerät ihn braucht — H-2).
-    return None if b is None else datetime.fromtimestamp(b).date()
 
 
 async def lage(db: AsyncSession, anlage_id: int, params: dict[str, Any]) -> LageZ:
@@ -226,7 +206,7 @@ async def lage(db: AsyncSession, anlage_id: int, params: dict[str, Any]) -> Lage
     monate = await gespeicherte_monate(db, anlage_id, datetime.fromtimestamp(erster) if erster is not None else None,
                                        datetime.fromtimestamp(t))
     bilanz = key in await bilanz_benoetigte_kanaele(db, anlage_id, bis_tag)
-    ha_tage = await _ha_bestandstage(db, anlage, ziele, kanal_v, bestand, bis_tag, key) if quelle == QUELLE_HA else ()
+    ha_tage = await _ha_bestandstage(db, anlage, ziele, kanal_v, bestand, bis_tag) if quelle == QUELLE_HA else ()
     wechsel = await zaehle_wechsel(db, anlage_id, key, bis=datetime.fromtimestamp(t + 3600),
                                    gleiche_quelle_bis=datetime.fromtimestamp(t))
     return LageZ(anlage, key, vq.feld_label(key, await vq._investitionen(db, anlage_id)), t, kanal_v, ziele, bestand,

@@ -523,32 +523,6 @@ async def leer_fuer_regeln(db, anlage_id: int) -> "BewusstLeer":
                                  lambda: bewusst_leer(db, anlage_id))
 
 
-async def leistung_beginn_der_wallboxen(db, anlage_id: int) -> dict[str, int]:
-    """**Nachtrag N10, Regel 6:** ``{inv_id: Unix-Zeit}`` — je Wallbox der bestätigte Beginn ihres Leistungs-Kanals
-    (``inv:<id>:leistung_w``, Mittelwert: Spiegel der HA-Statistik bzw. MQTT-Mitschrift) nach derselben Regel wie jeder
-    Kanal (``kanal/lesen._quellbeginn_sql``: HA-Statistik über die Nachfüll-Marke, MQTT der erste Stand). Aus der
-    Datenbank, kein Abruf an Home Assistant. Ein Kanal ohne bestätigten Beginn fehlt (im Zweifel gilt die Regel wie bisher)."""
-    from sqlalchemy import text
-
-    from backend.services.kanal.lesen import _quellbeginn_sql
-
-    if db is None or not isinstance(getattr(db, "info", None), dict):
-        return {}               # keine Sitzung (Attrappe): wie ``geloeschte_eauto_felder`` — die Regel gilt wie bisher
-    wallboxen = {str(i) for i in (await db.execute(select(Investition.id).where(
-        Investition.anlage_id == anlage_id, Investition.typ == "wallbox"))).scalars().all()}
-    if not wallboxen:
-        return {}
-    sql = f"""SELECT x.key, x.erste FROM (SELECT k.id AS kid, k.key AS key, (SELECT MIN(s.start_ts) FROM kanal_statistik s
-        WHERE s.kanal_id = k.id AND s.mean IS NOT NULL) AS erste FROM kanal k WHERE k.anlage_id = :a AND k.art = 'mean'
-        AND k.key LIKE 'inv%leistung_w') x WHERE x.erste IS NOT NULL AND {_quellbeginn_sql('x.kid', 'x.erste')} IS NOT NULL"""
-    out: dict[str, int] = {}
-    for key, erste in (await db.execute(text(sql), {"a": anlage_id})).all():
-        teile = str(key).split(":")
-        if len(teile) == 3 and teile[2] == "leistung_w" and teile[1] in wallboxen:
-            out[teile[1]] = int(erste)
-    return out
-
-
 #: Nachtrag N10 (Klasse K, Entscheid Master 28.11.2026): je Sitzung der Beginn der HA-Statistik je Sensor (``db.info``).
 _HA_BEGINN = "eedc_n10_ha_beginn"
 

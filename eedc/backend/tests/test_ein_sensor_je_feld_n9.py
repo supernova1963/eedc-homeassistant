@@ -558,7 +558,10 @@ def test_jedes_feld_der_registry_hat_eine_feldart():
 
 #: Zellen, in denen die Werkbank ablehnt (benannte Sperre ``verwerfen_vor_zeitpunkt``, Matrix H1: am ersten Tag der Statistik
 #: schriebe jeder Neu-Aufbau den Wert des Geräts wieder aus Home Assistant) — der Weg ist dort nicht ausführbar.
-GESPERRT = {("eauto_heim_gesamt", "W6c"), ("wallbox", "W6c"), ("wp_strom", "W6c")}
+#: Nachtrag N11 (Entscheid Master 29.11.2026): die Zellen «Wallbox» und «E-Auto Heim: gesamt» führen aus — der Tag ist seit
+#: N10 ein Kanal-Tag, der Grund der Sperre trifft dort nicht zu (gemessen: nach Werkbank und Nachlauf unterscheiden sich die zwei
+#: Fassungen der gelöschten Werte in keinem Speicher und keiner Sicht).
+GESPERRT = {("wp_strom", "W6c")}
 
 
 def _protokoll(zeile: dict) -> None:

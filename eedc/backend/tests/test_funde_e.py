@@ -80,7 +80,7 @@ async def _pruefe_wb_wie_ha(w, tage: list[date], monate: list[tuple[int, int]]) 
         s = await P.sichten(w, "wb", tage, jm)
         bild[jm] = s
         ha = _ha_monat(w, P.WB, jm)
-        # Nachtrag N10 (A1, Entscheid Master 28.11.2026): der abgeleitete PV-Anteil beginnt mit dem Ladezähler der Wallbox —
+        # Nachtrag N10 (Regel-Lage `geraete_leser._regel_lage` mit A1, Entscheid Master 28.11.2026): der abgeleitete PV-Anteil beginnt mit dem Ladezähler der Wallbox —
         # der Weltrand (am 26.10. las die E-Mob-Gruppe den Bestand, die Stunde 26.10. 23–24 fehlte der Monatssicht) entfällt;
         # die Monatssicht ist der HA-Kalendermonat (Σ der HA-Statistik der Attrappe, ``_ha_monat``).
         assert (s["monatssicht"], s["aus_ha_laden"]) == (ha, ha), (jm, s, ha)

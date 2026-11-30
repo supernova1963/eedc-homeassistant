@@ -130,6 +130,7 @@ from backend.api.routes.aktueller_monat.komponenten import (  # Vorlage 2
 from backend.api.routes.aktueller_monat.quellen_leser import (  # RF-12 (`_collect_saved_data` auch für Tests/`__all__`)
     _collect_saved_data,
     _geraete_aus_kanaelen,
+    felder_der_tage,
     _ha_statistik_aus_kanaelen_mit_marke,
     _null_ist_messwert,
     _sensor_to_feld,
@@ -763,13 +764,14 @@ async def _berechne_monat(
     # ── emob_heimladung_pool (Vorlage 2: Abschnitt in aggregation.py, Schnittstelle 5 ein / 0 aus) ──
     # N-555: dazu die Heimlade-Quellen (nur laufender Monat), die gespeicherte
     # Zeile des Monats und die HA-Felder mit Daten — die eine Funktion entscheidet.
+    # N11 (Fund 1): Felder, die im Monat an keinem Tag in der Auswahl standen, zählen dort weder als Quelle noch mit Daten.
+    _quellen, ha_felder_mit_daten = felder_der_tage(
+        await emob_heimlade_quellen(db, anlage, investitionen, jahr, monat) if ist_aktueller_monat else frozenset(),
+        ha_felder_mit_daten, _emob_kanal_zeilen, investitionen)
     _out = emob_heimladung_pool(
         direct_fields=direct_fields, investitionen=investitionen, jahr=jahr, monat=monat, resolved=resolved,
         monats_fakt=monats_fakt, ist_aktueller_monat=ist_aktueller_monat,
-        heimlade_quellen=(
-            await emob_heimlade_quellen(db, anlage, investitionen, jahr, monat)
-            if ist_aktueller_monat else frozenset()
-        ),
+        heimlade_quellen=_quellen,
         ha_felder_mit_daten=ha_felder_mit_daten,
         # N-555 Stufe 3: die geltenden Ladeblöcke des Monats (W-C geprüft) — dieselbe
         # Messung je Auto wie in den Monats-Fakten, auch wenn hier entschieden wird.

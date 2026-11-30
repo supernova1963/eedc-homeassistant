@@ -156,7 +156,7 @@ async def test_b2_nach_summe_anpassen_in_ha_und_uebernahme_ist_der_befund_weg(db
     ha_okt = w.ha_summe(eid, datetime(2026, 10, 1), datetime(2026, 11, 1))
     assert s["aus_ha_laden"] == ha_okt and ha_okt < 200.0
     # Fund-Päckchen C (N-814): seit die Knöpfe die abgeleiteten Kanäle sofort nachziehen, folgt auch die Wallbox. Nachtrag N10
-    # (A1, Entscheid Master H-N10-4): auch am Weltrand 26.10. — die Naht S4-R-3c (bis N10 Tag und Monat je HA − 1,32) ist
+    # (Regel-Lage `geraete_leser._regel_lage` mit A1, Entscheid Master H-N10-4): auch am Weltrand 26.10. — die Naht S4-R-3c (bis N10 Tag und Monat je HA − 1,32) ist
     # aufgehoben; Tag und Monat = Summe der HA-Attrappe (Wallbox 26.10. 6,6, Oktober 73,92).
     assert (s["tage"][P.WELTBEGINN], s["monatssicht"]) == (ha_tag, ha_okt), s
 

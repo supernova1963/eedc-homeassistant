@@ -25,10 +25,10 @@ from backend.services.live_sensor_config import (
     UNIT_TO_W,
     baue_investitions_serien,
     emob_auto_verdraengt,
-    leistungsbeginn_je_anfrage,
     extract_live_config,
     inv_ids_mit_serie,
     uebersprungene_investitionen,
+    verdraengte_autos,
 )
 from backend.core.field_definitions import (
     SONSTIGES_KATEGORIE_UNGEPFLEGT,
@@ -612,7 +612,7 @@ def _ha_serien(
     # rekonstruieren wir hier aus den Kern-Specs; sie sind Live-spezifisch.
     # N-555 Stufe 2 (Regel 0/8): „Wallbox in Betrieb" am betrachteten Tag, nicht heute.
     serien_core, serie_entities = baue_investitions_serien(
-        inv_live_map, investitionen, tag=start.date(),
+        inv_live_map, investitionen, tag=start.date(), emob_regel=False,    # N11 (Regel 6): die Regel nach dem Abruf
     )
 
     # Wer NICHT gezeichnet wird, und warum — die geteilte Bedingung (N-447).
@@ -869,17 +869,42 @@ def _emob_quelle_ueber_beide_wege(
     (oder umgekehrt); dann sah jeder Weg nur ein Gerät, und die Ladung stand zweimal im Stapel (gemessen 8.11.2026:
     `['wallbox_2', 'eauto_1', …]`, je −7,0 kW). Hier gilt die Regel einmal über beide: steht eine Wallbox in Betrieb mit
     Serie da (gleich auf welchem Weg), fallen die Auto-Serien beider Wege samt Entities bzw. Snapshot-Schlüsseln.
-    Ohne MQTT-Serien oder ohne Verdrängung bleibt alles unverändert (die HA-Antwort bitgleich).
-    """
-    if not mqtt.serien:
-        return serien_core, serien, mqtt
+    Ohne Verdrängung bleibt alles unverändert (die HA-Antwort bitgleich).
 
+    **N11 (Regel 6):** verdrängt wird nur von einer Wallbox, deren Leistungsreihe am Tag Werte hat. VOR dem HA-Abruf kennt
+    die Regel nur die MQTT-Reihen (``mqtt.history``) — eine MQTT-Wallbox mit Werten verdrängt das Auto, bevor seine
+    HA-Entität abgefragt wird (N-779); eine HA-Wallbox entscheidet nach dem Abruf (``_emob_quelle_nach_dem_abruf``).
+    """
+    return _ohne_verdraengte_autos(serien_core, serie_entities, serien, mqtt, investitionen, tag,
+                                   _werte_je_geraet(serien_core, serie_entities, mqtt, mqtt.history, tag, ("wallbox",)))
+
+
+def _emob_quelle_nach_dem_abruf(
+    serien_core: list, serie_entities: dict[str, list[str]], serien: list[dict], mqtt: _MqttGeraete,
+    investitionen: dict, tag: Optional[date], history: dict,
+) -> tuple[list, list[dict], _MqttGeraete]:
+    """N11 (Regel 6): dieselbe Regel NACH dem HA-Abruf — die Werte der HA- und MQTT-Reihen der Wallboxen am Tag
+    (``history`` vereint beide). N12: dazu die Werte der E-Autos — hat auch das Auto am Tag keine, fällt seine Serie wie
+    bisher (keine leere Auto-Serie neben einer Wallbox ohne Werte)."""
+    return _ohne_verdraengte_autos(serien_core, serie_entities, serien, mqtt, investitionen, tag,
+                                   _werte_je_geraet(serien_core, serie_entities, mqtt, history, tag, ("wallbox", "eauto")))
+
+
+def _ohne_verdraengte_autos(
+    serien_core: list, serie_entities: dict[str, list[str]], serien: list[dict], mqtt: _MqttGeraete,
+    investitionen: dict, tag: Optional[date], werte_je_geraet: dict,
+) -> tuple[list, list[dict], _MqttGeraete]:
+    """Die Auto-Serien beider Wege fallen, die eine Wallbox in Betrieb am Tag verdrängt (``verdraengte_autos``)."""
     def _mqtt_inv(serie: dict) -> str:
         return mqtt.keys[serie["key"]][0].split(":")[1]
 
     paare = [(s.kategorie, s.inv_id) for s in serien_core] + [(s["kategorie"], _mqtt_inv(s)) for s in mqtt.serien]
-    weg = {s.key for s in serien_core if s.kategorie == "eauto"} | {s["key"] for s in mqtt.serien if s["kategorie"] == "eauto"}
-    if not weg or not emob_auto_verdraengt(paare, investitionen, tag):
+    if not any(kategorie == "eauto" for kategorie, _ in paare):
+        return serien_core, serien, mqtt
+    autos = verdraengte_autos(paare, investitionen, tag, werte_je_geraet)
+    weg = ({s.key for s in serien_core if s.kategorie == "eauto" and str(s.inv_id) in autos}
+           | {s["key"] for s in mqtt.serien if s["kategorie"] == "eauto" and _mqtt_inv(s) in autos})
+    if not weg:
         return serien_core, serien, mqtt
     for key in weg:
         serie_entities.pop(key, None)
@@ -891,6 +916,19 @@ def _emob_quelle_ueber_beide_wege(
         mit_serie=frozenset(k.split(":")[1] for k in benutzt),
     )
     return [s for s in serien_core if s.key not in weg], [s for s in serien if s["key"] not in weg], mqtt
+
+
+def _werte_je_geraet(serien_core: list, serie_entities: dict[str, list[str]], mqtt: _MqttGeraete, history: dict,
+                     tag: Optional[date], kategorien: tuple[str, ...]) -> dict[str, list]:
+    """N11 (Regel 6), N12: je Gerät der ``kategorien`` mit Serie die Werte seiner Leistungsreihe am Tag ``tag`` (lokale Zeit,
+    ohne den Vortagsrand) — HA-Entitäten und MQTT-Schlüssel aus ``history`` (``{Schlüssel: [(Zeit, Wert)]}``)."""
+    out: dict[str, list] = {}
+    quellen = [(s.inv_id, serie_entities.get(s.key) or []) for s in serien_core if s.kategorie in kategorien]
+    quellen += [(mqtt.keys[m["key"]][0].split(":")[1], mqtt.keys[m["key"]]) for m in mqtt.serien if m["kategorie"] in kategorien]
+    for inv_id, keys in quellen:
+        out.setdefault(str(inv_id), []).extend(
+            v for k in keys for t, v in (history.get(k) or []) if tag is None or t.date() == tag)
+    return out
 
 
 async def _ohne_ha_leistungs_entitaet(
@@ -927,7 +965,6 @@ def _ha_anteil_traegt_leistung(
     return kurve_traegt_leistung(nur_ha(punkte), nur_ha(vortagsrand), serien)
 
 
-@leistungsbeginn_je_anfrage      # N10 (Regel 6): der Beginn der Leistungs-Kanäle der Wallboxen
 async def get_tagesverlauf(
     anlage: Anlage, db: AsyncSession, tage_zurueck: int = 0,
     *, mit_vortagsrand: bool = False,
@@ -1019,7 +1056,8 @@ async def get_tagesverlauf(
     serien_core, serie_entities, serien, uebersprungen = _ha_serien(
         inv_live_map, investitionen, start, mqtt_geraete,
     )
-    # N-779 (Mischform über Kreuz): die E-Mob-Quellen-Regel einmal über HA- und MQTT-Serien zusammen.
+    # N-779 (Mischform über Kreuz): die E-Mob-Quellen-Regel einmal über HA- und MQTT-Serien zusammen (vor dem Abruf: die
+    # MQTT-Reihen; nach dem Abruf unten: auch die HA-Reihen der Wallboxen, N11 Regel 6).
     serien_core, serien, mqtt_geraete = _emob_quelle_ueber_beide_wege(
         serien_core, serie_entities, serien, mqtt_geraete, investitionen, start.date(),
     )
@@ -1048,6 +1086,14 @@ async def get_tagesverlauf(
     # Nach Overlay und Invert: die MQTT-Punkte tragen eigene Schlüssel (`inv:<id>:<feld>`, nie eine Entity-ID) und
     # werden wie im MQTT-Zweig gelesen — ohne short_term-Overlay und ohne Invert.
     history.update(mqtt_geraete.history)
+    # N-779 (Mischform über Kreuz) und N11 (Regel 6): die E-Mob-Quellen-Regel einmal über HA- und MQTT-Serien zusammen,
+    # NACH dem Abruf — eine Wallbox verdrängt das E-Auto nur, wenn ihre Leistungsreihe an dem Tag Werte hat.
+    _ohne_mqtt = [s for s in serien if s["key"] not in {m["key"] for m in mqtt_geraete.serien}]
+    serien_core, _ohne_mqtt, mqtt_geraete = _emob_quelle_nach_dem_abruf(
+        serien_core, serie_entities, _ohne_mqtt, mqtt_geraete, investitionen, start.date(), history,
+    )
+    serien = [s for s in serien if s["kategorie"] != "eauto" or s["key"] in {x.key for x in serien_core}
+              or s["key"] in {m["key"] for m in mqtt_geraete.serien}]
 
     punkte, vortagsrand = _raster(
         _SlotQuellen(

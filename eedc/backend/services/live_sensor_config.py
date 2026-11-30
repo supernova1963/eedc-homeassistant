@@ -5,12 +5,9 @@ Ausgelagert aus live_power_service.py (Schritt 1 des Refactorings).
 Enthält nur reine Daten und Logik ohne I/O.
 """
 
-import functools
 import logging
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date
 from typing import Callable, Container, Iterable, Mapping, Optional, Sequence
 
 from backend.core.field_definitions import (
@@ -255,45 +252,17 @@ def _pool_schutz(
     return dedupliziert
 
 
-#: Nachtrag N10 (Regel 6, Entscheid Master 28.11.2026, Weg b): je Wallbox (``inv_id``) der bestätigte Beginn ihres
-#: Leistungs-Kanals (Unix-Zeit) — gesetzt von den Aufrufern mit Datenbank (``mit_leistungsbeginn``), gelesen nur von
-#: ``emob_auto_verdraengt``. Ohne Eintrag gilt die Regel wie bisher.
-_LEISTUNG_BEGINN: ContextVar[Optional[Mapping[str, int]]] = ContextVar("eedc_leistung_beginn", default=None)
-
-
-@contextmanager
-def mit_leistungsbeginn(beginn: Optional[Mapping[str, int]]):
-    """Für die Dauer des Blocks gilt ``beginn`` (``leistung_beginn_der_wallboxen``) in ``emob_auto_verdraengt``."""
-    token = _LEISTUNG_BEGINN.set(beginn)
-    try:
-        yield
-    finally:
-        _LEISTUNG_BEGINN.reset(token)
-
-
-async def leistung_beginn_der_wallboxen(db, anlage_id: int) -> dict[str, int]:
-    """**Nachtrag N10, Regel 6:** ``{inv_id: Unix-Zeit}`` — je Wallbox der bestätigte Beginn ihres Leistungs-Kanals
-    (``kanal/bilanz_adapter.leistung_beginn_der_wallboxen``; aus der Datenbank, kein Abruf an Home Assistant)."""
-    from backend.services.kanal.bilanz_adapter import leistung_beginn_der_wallboxen as _laden
-
-    return await _laden(db, anlage_id)
-
-
-def leistungsbeginn_je_anfrage(fn):
-    """Dekorator für einen Aufrufer ``fn(anlage, db, …)``: die Regel 6 sieht den Beginn der Leistungs-Kanäle der Wallboxen
-    (``mit_leistungsbeginn``) — ohne die Signatur von ``fn`` zu ändern."""
-    @functools.wraps(fn)
-    async def _mit(anlage, db, *args, **kwargs):
-        beginn = await leistung_beginn_der_wallboxen(db, anlage.id) if db is not None else {}
-        with mit_leistungsbeginn(beginn):
-            return await fn(anlage, db, *args, **kwargs)
-    return _mit
+def wallbox_hat_werte(werte: Iterable) -> bool:
+    """**Nachtrag N11 (Regel 6, Entscheid Master 29.11.2026):** hat die Leistungsreihe einer Wallbox am Tag Werte? Eine gemessene
+    0 W ist ein Wert; nur eine Reihe ohne jeden Wert am Tag zählt nicht."""
+    return any(v is not None for v in werte)
 
 
 def emob_auto_verdraengt(
     serien: Iterable[tuple[str, str]],
     investitionen: Mapping[str, object],
     tag: Optional[date],
+    werte_je_wallbox: Optional[Mapping[str, Iterable]] = None,
 ) -> bool:
     """Die Quellen-Regel für E-Mob im Tagesverlauf (#356, N-555 Stufe 2) — **die eine Stelle für HA- und MQTT-Weg**
     (N-779): steht eine Serie einer am ``tag`` in Betrieb befindlichen Wallbox da, fallen die E-Auto-Serien.
@@ -332,16 +301,39 @@ def emob_auto_verdraengt(
             return True
         return inv.ist_aktiv_an(tag)
 
-    # ⭐ Nachtrag N10, Regel 6 (Weg b): eine Wallbox-Serie, deren Leistungs-Kanal erst nach dem Tag beginnt (bestätigter
-    # Beginn, ``leistung_beginn_der_wallboxen``), verdrängt die Kurve des E-Autos an diesem Tag nicht — bis der neue Sensor
-    # liefert, zählt, was vorher galt. Ab dem Tag des Beginns gilt die Regel unverändert; eine Lücke danach ändert nichts.
-    beginn = _LEISTUNG_BEGINN.get() or {}
+    # ⭐ Nachtrag N11, Regel 6 (Entscheid Master 29.11.2026): kennt der Aufrufer die Werte der Leistungsreihen des Tages
+    # (``werte_je_wallbox``: je Wallbox die Werte ihrer Reihe am Tag), verdrängt nur eine Wallbox, deren Reihe an dem Tag Werte
+    # hat (``wallbox_hat_werte``) — die Kurve des E-Autos erscheint nur, wo die Wallbox keine hat. Ohne die Werte (Serien-Bau
+    # vor dem Abruf) gilt die Regel wie bisher. Entschieden an den Daten der Reihe, nicht am Beginn ihres eedc-Kanals.
+    def _mit_werten(inv_id: str) -> bool:
+        return werte_je_wallbox is None or wallbox_hat_werte(werte_je_wallbox.get(str(inv_id)) or ())
 
-    def _begonnen(inv_id: str) -> bool:
-        b = beginn.get(str(inv_id))
-        return b is None or tag is None or b < datetime.combine(tag + timedelta(days=1), time.min).timestamp()
+    # ⭐ Nachtrag N12 (Entscheid Master 30.11.2026): die Kurve des E-Autos steht nur, wo die Wallbox am Tag keine Werte hat
+    # UND das Auto welche hat. Hat auch kein Auto Werte, verdrängt die Wallbox in Betrieb wie bisher (keine leere Auto-Serie).
+    # Ein Auto, dessen Werte der Aufrufer nicht kennt (nicht in ``werte_je_wallbox``, z. B. vor dem HA-Abruf), zählt nicht als
+    # «ohne Werte».
+    serien = list(serien)
+    autos = [str(inv_id) for kategorie, inv_id in serien if kategorie == "eauto"]
+    ohne_auto_werte = werte_je_wallbox is not None and bool(autos) and all(
+        a in werte_je_wallbox and not wallbox_hat_werte(werte_je_wallbox[a]) for a in autos)
+    return any(kategorie == "wallbox" and _in_betrieb(inv_id) and (_mit_werten(inv_id) or ohne_auto_werte)
+               for kategorie, inv_id in serien)
 
-    return any(kategorie == "wallbox" and _in_betrieb(inv_id) and _begonnen(inv_id) for kategorie, inv_id in serien)
+
+def verdraengte_autos(
+    serien: Iterable[tuple[str, str]],
+    investitionen: Mapping[str, object],
+    tag: Optional[date],
+    werte_je_geraet: Mapping[str, Iterable],
+) -> set[str]:
+    """**Nachtrag N12:** die ``inv_id`` der E-Autos, deren Serie am ``tag`` fällt — ``emob_auto_verdraengt`` je Auto (mit den
+    Wallboxen), mit den Werten der Leistungsreihen am Tag (``werte_je_geraet``: je Wallbox und je E-Auto). Die eine Stelle
+    für Live-Tagesverlauf, Langzeitstatistik und Tag-Ansicht."""
+    serien = [(kategorie, str(inv_id)) for kategorie, inv_id in serien]
+    wallboxen = [s for s in serien if s[0] == "wallbox"]
+    return {inv_id for kategorie, inv_id in serien
+            if kategorie == "eauto" and emob_auto_verdraengt(wallboxen + [(kategorie, inv_id)], investitionen, tag,
+                                                             werte_je_geraet)}
 
 
 def _emob_quelle(
@@ -368,6 +360,8 @@ def baue_investitions_serien(
     inv_live_map: dict[str, dict[str, str]],
     investitionen: dict[str, "object"],
     tag: Optional[date] = None,
+    *,
+    emob_regel: bool = True,
 ) -> tuple[list[TagesverlaufSerie], dict[str, list[str]]]:
     """Single Source of Truth für die Investitions-Serien-Selektion des
     Tagesverlaufs (Issue #318, M1).
@@ -405,7 +399,8 @@ def baue_investitions_serien(
     """
     serien, serie_entities = _serien_je_investition(inv_live_map, investitionen)
     dedupliziert = _pool_schutz(serien, serie_entities)
-    dedupliziert = _emob_quelle(dedupliziert, serie_entities, investitionen, tag)
+    if emob_regel:      # N11 (Regel 6): ``False`` — der Aufrufer wendet die Regel nach dem Abruf mit den Werten an
+        dedupliziert = _emob_quelle(dedupliziert, serie_entities, investitionen, tag)
     return dedupliziert, serie_entities
 
 

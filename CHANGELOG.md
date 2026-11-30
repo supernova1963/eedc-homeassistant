@@ -185,14 +185,27 @@ Zeile nennt.
   galt. Bisher galt der neue Sensor ab der Zuordnung, und die Tage davor zeigten nichts. Das betrifft die Wallbox gegenüber
   dem E-Auto, „Heim: Netz“ gegenüber „Heim: gesamt“ und dem Fahrverbrauch, „Heim: PV/Netz“ gegenüber dem berechneten
   PV-Anteil, den Gesamtzähler der Wärmepumpe gegenüber „Strom Heizen/Warmwasser“, gemessene Betriebsart-Zähler gegenüber dem
-  berechneten Strom je Betriebsart und die Leistungskurve der Wallbox gegenüber der des E-Autos. Beispiel: Wallbox zugeordnet,
+  berechneten Strom je Betriebsart. Beispiel: Wallbox zugeordnet,
   ihre Statistik beginnt am 31.10. um 04:00 – der 30.10. zeigt die Ladung des E-Autos (36,0 kWh statt nichts), der 31.10. das
   E-Auto bis 04:00 und die Wallbox ab dann (6,0 + 26,4 kWh statt nur 25,08 kWh). An der Wallbox wechselt eedc zur Stunde, bei der
   Leistungskurve am Tag des ersten Werts, sonst zum nächsten Tag: am Tag des ersten Werts zählt der bisherige Wert noch den
-  ganzen Tag. Der Monat, in dem die neue Quelle
-  beginnt, ist die Summe seiner Tage. Hast du die Daten vor dem Wechsel gelöscht, zählt bis zum ersten Wert, was ohne das Feld
-  zählt. *Cockpit → Tag* und *Energieprofil → Tage* zeigen für die Wärmepumpe vor dem ersten Wert des Gesamtzählers dieselbe
-  Zahl (bisher zeigte nur *Cockpit → Tag* den Strom aus Heizen und Warmwasser).
+  ganzen Tag. In *Cockpit → Monat* ist ein Monat ohne Abschluss, in dem die gewählte Quelle erst beginnt, die Summe seiner
+  Tage (Beispiel: „Heim: Netz“ ab dem 02.11. um 04:00 neben „Heim: gesamt“ – November 93,6 kWh wie die Tage 36,0 + 36,0 +
+  21,6; ohne gezählten Tag von „Heim: Netz“ 72,0 wie die Tage) – hatte ein E-Auto bis dahin nur den Fahrverbrauch, zählt der
+  Monat die gemessene Heimladung, wie bisher; deckt die gewählte Quelle den Monat ganz, etwa „Heim: gesamt“ am E-Auto neben
+  einer zählenden Wallbox, gilt sie wie bisher, und ein gespeicherter Monatsabschluss bleibt, wie er ist. Der Vorschlag je Feld im Monatsabschluss zeigt weiter nur die Werte ab dem Beginn, mit Warnung. Hast du die Daten vor dem Wechsel gelöscht, zählt bis zum ersten
+  Wert, was ohne das Feld zählt. *Cockpit → Tag* und *Energieprofil → Tage* zeigen für die Wärmepumpe vor dem ersten Wert des
+  Gesamtzählers dieselbe Zahl (bisher zeigte nur *Cockpit → Tag* den Strom aus Heizen und Warmwasser). Vor dem ersten Wert
+  sagt *Cockpit → Tag* „Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände vor“ und der Tag-Status „Für diesen
+  Tag führt der zugeordnete Sensor noch keine Werte.“ – nicht mehr „Kein Zähler zugeordnet“.
+- **Die erste Stunde einer Wallbox zählt.** Am ersten Tag der Statistik eines Ladezählers zählt eedc jetzt auch die erste Stunde,
+  wie Home Assistant (bis 4.3.2 fehlte sie dort, Beispiel 12,0 statt 15,0 kWh); auch der Monat zeigt die Zahl aus Home Assistant.
+- **Leistungskurve:** die Kurve der Wallbox verdrängt die des E-Autos an jedem Tag, an dem sie Werte hat; hat sie an einem Tag
+  keine (etwa vor dem ersten Wert ihres Leistungssensors), steht dort die Kurve des E-Autos, sofern das Auto an dem Tag Werte
+  hat – sonst entfällt sie wie bisher.
+- **Reparatur-Werkbank „Werte eines Felds vor einem Zeitpunkt verwerfen“:** gesperrt ist sie nur noch, wo ein Neuaufbau des
+  Tags den Wert wieder aus Home Assistant schriebe. Am ersten Tag eines Ladezählers führt sie wieder aus; die verworfenen Tage
+  bleiben danach „—“.
 
 ## [4.3.2] - 2026-11-24
 

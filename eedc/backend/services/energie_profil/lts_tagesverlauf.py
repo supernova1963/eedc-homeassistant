@@ -211,6 +211,27 @@ def _stunden_werte(
     return werte
 
 
+def _emob_quelle_mit_werten(serien_je_tag: dict, serie_entities: dict, investitionen: dict, hourly_data: dict) -> None:
+    """N11 (Regel 6, Entscheid Master 29.11.2026) und N12: je Tag die E-Mob-Quellen-Regel (``live_sensor_config.verdraengte_autos``)
+    mit den Werten der Leistungsreihen des Tages — eine Wallbox verdrängt das E-Auto nur, wenn ihre Reihe an dem Tag Werte hat;
+    hat auch das Auto keine, fällt es wie bisher. Ändert nur ``serien_je_tag`` (in place).
+
+    Die Vereinigung ``serien`` bleibt, wie sie ist: ``_tages_serien`` nimmt aus ihr nur die Basis-Serien (PV Gesamt, Netz), die
+    ``_basis_serien`` angehängt hat. N12 (Fund A der Nachmessung N11): ein Neubau der Vereinigung allein aus ``serien_je_tag``
+    verlor sie — «Tag neu aggregieren» schrieb Peak PV 0,5 (den Netzbezug) statt 4,0 kW."""
+    from backend.services.live_sensor_config import verdraengte_autos
+
+    for tag, liste in serien_je_tag.items():
+        if not any(s["kategorie"] == "eauto" for s in liste):
+            continue
+        werte = {str(s["inv_id"]): [v for eid in serie_entities.get(s["key"]) or []
+                                    for v in ((hourly_data.get(eid) or {}).get(tag.isoformat()) or {}).values()]
+                 for s in liste if s["kategorie"] in ("wallbox", "eauto")}
+        weg = verdraengte_autos(((s["kategorie"], str(s["inv_id"])) for s in liste), investitionen, tag, werte)
+        if weg:
+            serien_je_tag[tag] = [s for s in liste if s["kategorie"] != "eauto" or str(s["inv_id"]) not in weg]
+
+
 def _serien_je_tag(
     inv_live_map: dict, investitionen: dict, von: date, bis: date, nur_tage: Optional[set[date]],
 ) -> tuple[dict[date, list[dict]], dict[str, list[str]], list[dict]]:
@@ -237,7 +258,8 @@ def _serien_je_tag(
     _tag = von
     while _tag <= bis:
         if nur_tage is None or _tag in nur_tage:
-            _core, _entities = baue_investitions_serien(inv_live_map, investitionen, tag=_tag)
+            # N11 (Regel 6): die E-Mob-Quellen-Regel erst mit den Werten des Tages (``_emob_quelle_mit_werten``)
+            _core, _entities = baue_investitions_serien(inv_live_map, investitionen, tag=_tag, emob_regel=False)
             serien_je_tag[_tag] = [
                 {"key": s.key, "inv_id": s.inv_id, "kategorie": s.kategorie,
                  "seite": s.seite, "bidirektional": s.bidirektional}
@@ -468,10 +490,7 @@ async def lade_tagesverlauf_aus_lts(
         logger.info(f"Anlage {anlage.id}: Keine Live-Sensoren konfiguriert, LTS-Tagesverlauf übersprungen")
         return LtsTagesverlauf(grund="keine_live_zuordnung")
 
-    from backend.services.live_sensor_config import leistung_beginn_der_wallboxen, mit_leistungsbeginn
-
-    with mit_leistungsbeginn(await leistung_beginn_der_wallboxen(db, anlage.id)):     # N10 (Regel 6)
-        serien_je_tag, serie_entities, serien = _serien_je_tag(inv_live_map, investitionen, von, bis, nur_tage)
+    serien_je_tag, serie_entities, serien = _serien_je_tag(inv_live_map, investitionen, von, bis, nur_tage)
     netz_kombi_eid, netz_bezug_eid, netz_einspeisung_eid = _basis_serien(serien, serie_entities, basis_live)
     all_entity_ids = _alle_entity_ids(serie_entities, netz_kombi_eid, netz_bezug_eid, netz_einspeisung_eid)
 
@@ -502,6 +521,7 @@ async def lade_tagesverlauf_aus_lts(
         return LtsTagesverlauf(grund="keine_daten")
 
     _invertieren(hourly_data, basis_live, inv_live_map, basis_invert, inv_invert_map)
+    _emob_quelle_mit_werten(serien_je_tag, serie_entities, investitionen, hourly_data)
 
     kurve = _KurvenBasis(
         hourly_data=hourly_data, serie_entities=serie_entities, serien_je_tag=serien_je_tag, serien=serien,

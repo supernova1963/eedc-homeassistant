@@ -472,20 +472,41 @@ async def test_regel4_strom_je_betriebsart_vor_dem_ersten_wert_des_zaehlers(dbs,
 
 @pytest.mark.parametrize("auto", ["gesamt", "fahrverbrauch"])
 async def test_monat_des_beginns_ist_die_summe_der_tage(dbs, monkeypatch, stehende_uhr, auto):  # noqa: F811
-    """Wallbox ab T1 (02.11. 04:00, laufender Monat; die Läufe enden mit dem 02.11.), das E-Auto misst mit gleicher Rate «Ladung gesamt» bzw. nur den
-    Fahrverbrauch: *Cockpit → Monat* November (``emob_ladung_kwh``) = Σ der Tage (``eauto_5`` + ``wallbox_2``)."""
+    """Wallbox ab T1 (02.11. 04:00, laufender Monat; die Läufe enden mit dem 02.11.), Raten verschieden (Wallbox 1,32, E-Auto 1,5).
+    ``fahrverbrauch`` (das Auto misst nur den Fahrverbrauch): *Cockpit → Monat* November (``emob_ladung_kwh``) = Σ der Tage
+    (``eauto_5`` + ``wallbox_2``) — der Monat des Beginns nimmt die Tage (``geraete_leser._beginn_im_fenster``). ``gesamt`` (das
+    Auto misst «Ladung gesamt»): es gilt die Monatsregel N-555 «eigene Messung des Autos hat im Monat Vorrang» (kein Gegenstand
+    von N10, Nachmessung Fund 3) — der Monat ist die Summe der HA-Attrappe des Autos im November. Sprengsatz (``fahrverbrauch``):
+    ohne «Monat des Beginns» ⇒ der Monat ist nicht die Σ der Tage. (Nachtrag N11: bis dahin gleiche Raten, blind.)"""
+    import backend.services.kanal.geraete_leser as GL
+
     feld = "inv:5:ladung_kwh" if auto == "gesamt" else "inv:5:verbrauch_kwh"
     wb = FeldA("inv:2:ladung_kwh", 1.32, 1.1)
-    with monkeypatch.context() as m:
-        w = await welt(await dbs.neu(), m, NOV, {feld: 1.32}, wb, "V")
+
+    async def _lauf(m):
+        w = await welt(await dbs.neu(), m, NOV, {feld: 1.5}, wb, "V")
         s = await sicht(w, NOV)
-    tage = {d: (z.get("eauto_5"), z.get("wallbox_2")) for d, z in s["tage"].items()}
-    summe = {mon: round(sum((e or 0) + (b or 0) for d, (e, b) in tage.items() if d.startswith(mon)), 2)
-             for mon in ("2026-11",)}
-    cockpit = {mon: s["cockpit"][mon].get("emob_ladung_kwh") for mon in summe}
-    _protokoll({"probe": "monat", "welt": auto, "tage": tage, "summe": summe, "cockpit": s["cockpit"]})
-    print(f"N10 Monat ({auto}): Tage {tage} · Σ {summe} · Cockpit {cockpit}")
-    assert {k: round(v or 0, 2) for k, v in cockpit.items()} == summe
+        tage = {d: (z.get("eauto_5"), z.get("wallbox_2")) for d, z in s["tage"].items()}
+        summe = round(sum((e or 0) + (b or 0) for d, (e, b) in tage.items() if d.startswith("2026-11")), 2)
+        ha_auto = round(w.ha_summe(_eid(feld), datetime(2026, 11, 1), datetime(2026, 12, 1)), 2)
+        return tage, summe, s["cockpit"]["2026-11"].get("emob_ladung_kwh"), ha_auto
+    with monkeypatch.context() as m:
+        tage, summe, cockpit, ha_auto = await _lauf(m)
+    spreng = None
+    if auto == "fahrverbrauch":
+        async def _nie(*_a, **_k):
+            return False
+        with monkeypatch.context() as m:
+            m.setattr(GL, "_beginn_im_fenster", _nie)
+            spreng = (await _lauf(m))[2]
+    _protokoll({"probe": "monat", "welt": auto, "tage": tage, "summe": summe, "cockpit": cockpit, "ha_auto": ha_auto,
+                "sprengsatz": spreng})
+    print(f"N10 Monat ({auto}): Tage {tage} · Σ {summe} · Cockpit {cockpit} · HA Auto {ha_auto} · Sprengsatz {spreng}")
+    if auto == "fahrverbrauch":
+        assert round(cockpit or 0, 2) == summe, (cockpit, summe)
+        assert round(spreng or 0, 2) != summe, spreng
+    else:
+        assert round(cockpit or 0, 2) == ha_auto != summe, (cockpit, ha_auto, summe)
 
 
 # ── MQTT-Wallbox mit späterem ersten Stand ────────────────────────────────────────────────────────────────────────────
@@ -578,8 +599,8 @@ async def test_unbestaetigter_beginn_aendert_keine_auswahl(dbs, monkeypatch, ste
 async def test_regel6_kw_kurve_des_eautos_vor_dem_ersten_wert_der_wallbox(db, monkeypatch, stehende_uhr):  # noqa: F811
     """*Live → Tagesverlauf* (HA-Weg) am 30.10.: die Wallbox hat einen Leistungssensor, der erst am 31.10. Werte führt
     (Statistik und Leistungs-Kanal ab 31.10. 00:00); das E-Auto hat seinen eigenen (1 000 W um 10 und 11 Uhr). Soll: die
-    Kurve des E-Autos steht da (vor dem ersten Wert des Wallbox-Sensors zählt, was vorher galt); ab dem 31.10. nur die
-    Wallbox (Regel unverändert)."""
+    Kurve des E-Autos steht da (die Leistungsreihe der Wallbox hat an dem Tag keine Werte — Nachtrag N11: entschieden an den
+    Daten der Reihe, nicht am Beginn ihres Kanals); ab dem 31.10. nur die Wallbox (Regel unverändert)."""
     from backend.models.anlage import Anlage
     from backend.models.investition import Investition
     from backend.services import live_tagesverlauf_service as ltv
@@ -632,15 +653,13 @@ async def test_regel6_kw_kurve_des_eautos_vor_dem_ersten_wert_der_wallbox(db, mo
     P.UHR.stelle(datetime(2026, 11, 2, 12))
     from backend.services import live_sensor_config as LSC
 
-    async def _keiner(*_a, **_k):
-        return {}
     ist, spreng = {}, None
     monkeypatch.setattr(ltv, "datetime", P._FDT)       # die Uhr des Leistungspfads steht (der Tag aus ``tage_zurueck``)
     for zurueck, tag in ((3, "2026-10-30"), (2, "2026-10-31"), (1, "2026-11-01")):
         erg = await ltv.get_tagesverlauf(a, db, tage_zurueck=zurueck)
         ist[tag] = sorted(s["key"] for s in erg["serien"] if s["key"].startswith(("wallbox_", "eauto_")))
-    with monkeypatch.context() as m:          # Sprengsatz: ohne den Beginn (wie vor N10) ⇒ das Auto fällt am 30.10.
-        m.setattr(LSC, "leistung_beginn_der_wallboxen", _keiner)
+    with monkeypatch.context() as m:          # Sprengsatz: jede Wallbox-Serie verdrängt (wie vor N10) ⇒ das Auto fällt am 30.10.
+        m.setattr(LSC, "wallbox_hat_werte", lambda *_a, **_k: True)
         erg = await ltv.get_tagesverlauf(a, db, tage_zurueck=3)
         spreng = sorted(s["key"] for s in erg["serien"] if s["key"].startswith(("wallbox_", "eauto_")))
     # 30.10.: die Kurve des E-Autos steht da; die Serie der Wallbox bleibt (ohne Wert — ihr Sensor führt noch keinen).

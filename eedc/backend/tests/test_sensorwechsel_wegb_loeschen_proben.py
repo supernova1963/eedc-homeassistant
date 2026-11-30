@@ -517,7 +517,7 @@ async def _pruefe_soll(w, T: datetime, e_neu: datetime, neu: str, okt_vorher: di
             von = datetime(jm[0], jm[1], 1)
             bis = datetime(jm[0] + (jm[1] == 12), jm[1] % 12 + 1, 1)
             ha_monat = w.ha_summe(ha_eid[feld], von, bis)
-            # Nachtrag N10 (A1, Entscheid Master H-N10-4): der abgeleitete «PV-Anteil der Heimladung» beginnt mit dem Ladezähler
+            # Nachtrag N10 (Regel-Lage `geraete_leser._regel_lage` mit A1, Entscheid Master H-N10-4; Träger gemessen in der Nachmessung N10): der abgeleitete «PV-Anteil der Heimladung» beginnt mit dem Ladezähler
             # wie dessen HA-Statistik (Anfangsstand 0) — die Naht am ersten Tag der Welt (S4-R-3c, bis N10 HA − 1,32) ist
             # aufgehoben; Monat und Weltrand-Tag = Summe der HA-Attrappe (gemessen in allen sechs Lagen: Oktober 165,0, 26.10. 6,6).
             sicht = ha_monat

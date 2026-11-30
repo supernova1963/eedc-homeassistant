@@ -331,6 +331,9 @@ def _tage_des_fensters(fenster: tuple[int, int], jetzt: int) -> list[date]:
             if tagesfenster(d)[0] < se]
 
 
+_LADEFELDER = frozenset({"ladung_kwh", "ladung_pv_kwh", "ladung_netz_kwh"})
+
+
 async def _summe_der_tagesgruppen(db, stamm: _Stamm, tage: list[date], jetzt: int):
     """Je Tag die Wahl der E-Mob-Gruppe wie im Tagespfad (``_bedarf`` des Tages, Lückentag-Regel) und die Σ ihrer Zeilen und
     ihres abgeleiteten Anteils — ``None``, sobald ein Tag mit Bedarf nicht aus den Kanälen kommt."""
@@ -344,6 +347,7 @@ async def _summe_der_tagesgruppen(db, stamm: _Stamm, tage: list[date], jetzt: in
     zeilen: dict[int, dict[str, float]] = {}
     pv = ladung = 0.0
     je_inv: dict[int, tuple[float, float]] = {}
+    gesamt_tage: dict[int, tuple[float, float]] = {}
     for n, d in enumerate(tage):
         if bedarfe[d].leer:
             continue
@@ -353,12 +357,47 @@ async def _summe_der_tagesgruppen(db, stamm: _Stamm, tage: list[date], jetzt: in
         for inv_id, zeile in g.zeilen.items():
             for f, v in zeile.items():
                 zeilen.setdefault(inv_id, {})[f] = zeilen.get(inv_id, {}).get(f, 0.0) + v
+            if "ladung_kwh" in zeile and not {"ladung_pv_kwh", "ladung_netz_kwh"} & set(zeile):    # N11: Tag ohne Aufteilung
+                alt = gesamt_tage.get(inv_id, (0.0, 0.0))
+                gesamt_tage[inv_id] = (alt[0] + g.abgeleitet_je_inv.get(inv_id, (0.0, 0.0))[0], alt[1] + zeile["ladung_kwh"])
         pv += g.abgeleitet_pv_kwh
         ladung += g.abgeleitet_ladung_kwh
         for inv_id, (p, lad) in g.abgeleitet_je_inv.items():
+            # N11 (H-N11-2): nur Tage, an denen das Gerät mit einem Ladefeld zählte — ein Tag mit der Schätzung aus dem
+            # Fahrverbrauch kommt im Monat nicht in eine gemessene Aufteilung (N-555 Regel 1); er bleibt in der Quote der Gruppe.
+            if not _LADEFELDER & set(g.zeilen.get(inv_id, ())):
+                continue
             alt = je_inv.get(inv_id, (0.0, 0.0))
             je_inv[inv_id] = (alt[0] + p, alt[1] + lad)
-    return zeilen, pv, ladung, keys, je_inv
+    return zeilen, pv, ladung, keys, je_inv, gesamt_tage
+
+
+async def _netz_ab_dem_beginn(db, stamm: _Stamm, fenster: tuple[int, int], zeilen: dict, pv: float, ladung: float,
+                              je_inv: dict, gesamt_tage: dict) -> tuple[float, float]:
+    """**Nachtrag N11 (Fund 1, Entscheid Master H-N11-1):** beginnt die Quelle von «Heim: Netz» eines E-Autos im Fenster, wählt
+    die eine Funktion für den Monat «Heim: PV/Netz» (N-555) — diese Quelle deckt den Monat nicht. Der Monat ist dann die Summe
+    der Tage: die Tage, an denen das Auto ohne Aufteilung zählte («Ladung gesamt», ``gesamt_tage``; ein Tag mit der Schätzung
+    aus dem Fahrverbrauch nicht — sie zählt im Monat nur ohne Heimlade-Wert, N-555 Regel 1, H-N11-2), kommen in seine Aufteilung — ihr abgeleiteter PV-Teil nach «Heim: PV», der Rest nach «Heim: Netz» (ohne Ableitung ganz
+    Netz, wie die eine Funktion «Ladung gesamt» ohne Anteil teilt). Deckt «Heim: Netz» den Monat, gibt es keinen solchen Tag. Die Zeilen der
+    Werkzeuge pro Feld (Vorschlag, «Aus HA laden») lesen das Kanal-Δ (``wahl.ergebnisse``), nicht diese Zeilen.
+    Gibt ``(pv, ladung)`` der Ableitung ohne diese Autos zurück; ``je_inv`` verliert sie (kein zweites Mal in
+    ``_mit_abgeleitetem_anteil``)."""
+    from backend.services.kanal.bilanz_adapter import bewusst_leer
+
+    if not gesamt_tage:
+        return pv, ladung
+    beginn = (await bewusst_leer(db, stamm.anlage.id)).beginn
+    autos = {i.id for i in stamm.invs if i.typ == "e-auto"}
+    for inv_id, (p, g) in gesamt_tage.items():
+        z = zeilen.get(inv_id)
+        b = beginn.get(f"inv:{inv_id}:ladung_netz_kwh")
+        if inv_id not in autos or not z or "ladung_netz_kwh" not in z or b is None or not fenster[0] < b < fenster[1]:
+            continue
+        z["ladung_pv_kwh"] = z.get("ladung_pv_kwh", 0.0) + p
+        z["ladung_netz_kwh"] += g - p
+        p_abg, lad_abg = je_inv.pop(inv_id, (0.0, 0.0))
+        pv, ladung = pv - p_abg, ladung - lad_abg
+    return pv, ladung
 
 
 def _mit_abgeleitetem_anteil(zeilen: dict, pv: float, ladung: float, je_inv: dict) -> tuple[float, float]:
@@ -425,7 +464,8 @@ async def _monat_aus_tagen(db, stamm: _Stamm, fenster: tuple[int, int], jetzt: i
     summe = await _summe_der_tagesgruppen(db, stamm, tage, jetzt) if tage else None
     if summe is None:
         return None
-    zeilen, pv, ladung, keys, je_inv = summe
+    zeilen, pv, ladung, keys, je_inv, gesamt_tage = summe
+    pv, ladung = await _netz_ab_dem_beginn(db, stamm, fenster, zeilen, pv, ladung, je_inv, gesamt_tage)
     pv, ladung = _mit_abgeleitetem_anteil(zeilen, pv, ladung, je_inv)
     ohne = await _ohne_sensor(db, stamm, fenster, aktiv)
     zeilen = {i: z for i, z in ((i, {f: v for f, v in z.items() if f"inv:{i}:{f}" not in ohne})
