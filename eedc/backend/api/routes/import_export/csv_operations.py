@@ -278,6 +278,8 @@ class _ImportKontext:
     has_personalized_columns: bool = False
     inv_by_type: dict[str, Investition] = field(default_factory=dict)
     alt_spalten_gesperrt: dict[str, str] = field(default_factory=dict)
+    #: N14: die vor dem ersten Schreiben geholten Wetterwerte je ``(jahr, monat)`` (`_wetter_vorab`).
+    wetter_vorab: dict[tuple[int, int], tuple[Optional[float], Optional[float]]] = field(default_factory=dict)
 
 
 @dataclass
@@ -341,6 +343,8 @@ async def import_csv(
     )
 
     stand = _ImportStand()
+    zeilen = list(reader)
+    kontext.wetter_vorab = await _wetter_vorab(db, kontext, zeilen)
 
     # ⛔ Kein Schutz-Zaehler auf diesem Weg (N-538, gemessen 20.09.2026): die Quelle
     # ist `manual:*`, und eine manuelle Quelle schreibt seit #251 (`f0b45bcc`)
@@ -354,7 +358,7 @@ async def import_csv(
     # einem SAVEPOINT außerhalb einer Transaktion SELBST die Transaktion, und dessen RELEASE COMMITTET sie (bis hier liefen
     # nur SELECTs) — ohne diese Klammer wäre jede Zeile sofort dauerhaft. Dieselbe Bauform wie `custom_import/apply.py`.
     async with db.begin_nested():
-        for i, row in enumerate(reader, start=2):
+        for i, row in enumerate(zeilen, start=2):
             await _importiere_zeile(db, kontext, stand, i, row)
 
         await db.flush()
@@ -572,6 +576,7 @@ async def _schreibe_zeile(
     werte = _lies_basiswerte(row, i, stand.warnungen)
     werte.globalstrahlung, werte.sonnenstunden = await _wetter_nachholen(
         db, kontext.anlage, kontext.auto_wetter, werte.globalstrahlung, werte.sonnenstunden, jahr, monat,
+        vorab=kontext.wetter_vorab,
     )
     summen = await _summen_aus_geraete_spalten(db, kontext, row, jahr, monat)
 
@@ -654,11 +659,13 @@ async def _wetter_nachholen(
     sonnenstunden: Optional[float],
     jahr: int,
     monat: int,
+    *,
+    vorab: Optional[dict[tuple[int, int], tuple[Optional[float], Optional[float]]]] = None,
 ) -> tuple[Optional[float], Optional[float]]:
-    """Phase Z5 (RF-14): beide Wetterzellen leer ⇒ Monatswerte über die Auflösung des Monatsformulars."""
-    import logging
-    logger = logging.getLogger(__name__)
+    """Phase Z5 (RF-14): beide Wetterzellen leer ⇒ Monatswerte über die Auflösung des Monatsformulars.
 
+    N14: die Werte kommen aus ``vorab`` (vor dem ersten Schreiben geholt, `_wetter_vorab`); der Abruf hier ist nur
+    der Rückfall für einen Monat, den der Vorlauf nicht kannte."""
     # Wetterdaten automatisch abrufen — über DIESELBE Auflösung wie das
     # Monatsformular (`services/wetter/monatswerte.py`).
     #
@@ -672,14 +679,53 @@ async def _wetter_nachholen(
     # Quellen beantwortet „war mein Jahr schwach?" falsch.
     if auto_wetter and globalstrahlung is None and sonnenstunden is None:
         if anlage.latitude and anlage.longitude:
-            try:
-                wetter = await loese_monats_wetter(db, anlage, jahr, monat)
-                globalstrahlung = wetter.get("globalstrahlung_kwh_m2")
-                sonnenstunden = wetter.get("sonnenstunden")
-            except Exception as e:
-                logger.warning(f"Wetterdaten für {monat}/{jahr} nicht abrufbar: {type(e).__name__}: {e}")
+            if vorab is not None and (jahr, monat) in vorab:
+                return vorab[(jahr, monat)]
+            return await _wetter_abruf(db, anlage, jahr, monat)
 
     return globalstrahlung, sonnenstunden
+
+
+async def _wetter_abruf(db: AsyncSession, anlage: Anlage, jahr: int, monat: int) -> tuple[Optional[float], Optional[float]]:
+    """Der eine Netzabruf eines Monats für den Import; ein Fehler lässt beide Werte leer."""
+    import logging
+    logger = logging.getLogger(__name__)
+    try:
+        wetter = await loese_monats_wetter(db, anlage, jahr, monat)
+        return wetter.get("globalstrahlung_kwh_m2"), wetter.get("sonnenstunden")
+    except Exception as e:
+        logger.warning(f"Wetterdaten für {monat}/{jahr} nicht abrufbar: {type(e).__name__}: {e}")
+        return None, None
+
+
+async def _wetter_vorab(
+    db: AsyncSession, kontext: _ImportKontext, zeilen: list[dict],
+) -> dict[tuple[int, int], tuple[Optional[float], Optional[float]]]:
+    """N14 (30.11.2026): alle Wetterabrufe des Imports VOR dem ersten Schreiben — nur lesend.
+
+    ⛔ Bis dahin holte Phase Z5 je Zeile, nachdem die Zeilen davor schon geschrieben waren; die Sitzung hielt die
+    Schreibsperre der Datenbank dann über jeden weiteren Netzabruf (MQTT- und Sensor-Snapshots, Protokoll: «database is
+    locked»). Gefragt wird genau für die Zeilen, für die Z5 fragen würde: Jahr/Monat gültig, Monat nicht übersprungen
+    (vorhanden ohne Haken), Z4 ohne Fehler, beide Wetterzellen leer — je Monat einmal."""
+    vorab: dict[tuple[int, int], tuple[Optional[float], Optional[float]]] = {}
+    if not (kontext.auto_wetter and kontext.anlage.latitude and kontext.anlage.longitude):
+        return vorab
+    for i, row in enumerate(zeilen, start=2):
+        try:
+            jahr, monat = int(row.get("Jahr", "").strip()), int(row.get("Monat", "").strip())
+            basis = _lies_basiswerte(row, i, [])
+        except Exception:  # noqa: BLE001 — die Zeile scheitert im Import selbst und fragt dort nicht
+            continue
+        if not (2000 <= jahr <= 2100 and 1 <= monat <= 12) or (jahr, monat) in vorab:
+            continue
+        if basis.globalstrahlung is not None or basis.sonnenstunden is not None:
+            continue
+        if not kontext.ueberschreiben and (await db.execute(select(Monatsdaten.id).where(
+            Monatsdaten.anlage_id == kontext.anlage_id, Monatsdaten.jahr == jahr, Monatsdaten.monat == monat,
+        ))).first() is not None:
+            continue
+        vorab[(jahr, monat)] = await _wetter_abruf(db, kontext.anlage, jahr, monat)
+    return vorab
 
 
 async def _summen_aus_geraete_spalten(

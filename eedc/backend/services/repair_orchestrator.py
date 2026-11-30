@@ -973,6 +973,27 @@ async def _plan_wetter_backfill(
     )
 
 
+def _wetter_backfill_werte(data: dict[str, Any], label: str) -> list[tuple[str, float, str]]:
+    """Die zu schreibenden ``(feld, wert, quelle)`` eines Monats aus der Antwort von ``loese_monats_wetter``."""
+    werte: list[tuple[str, float, str]] = []
+    for feld in ("globalstrahlung_kwh_m2", "sonnenstunden"):
+        wert = data.get(feld)
+        if wert is None:
+            continue
+        if feld == "sonnenstunden" and not wert > 0:
+            continue
+        werte.append((feld, float(wert), label))
+
+    temperatur = data.get("durchschnittstemperatur_c")
+    if temperatur is not None:
+        werte.append((
+            "durchschnittstemperatur",
+            float(temperatur),
+            "manual:form" if data.get("temperatur_herkunft") == "messung" else label,
+        ))
+    return werte
+
+
 async def _execute_wetter_backfill(
     req: RepairOperationRequest, db: AsyncSession
 ) -> dict[str, Any]:
@@ -1005,6 +1026,16 @@ async def _execute_wetter_backfill(
     eine Station ohne Sonnenschein-Fühler rutschte mit ``0.0 h`` durch. Ein
     Monat mit Strahlung und ohne eine einzige Sonnenstunde ist keine Messung,
     sondern eine Lücke — und eine Lücke nennt der Daten-Checker.
+
+    ⛔ **Erst alle Monate holen, dann schreiben (N14, 30.11.2026).** Bis dahin
+    schrieb die Schleife je Monat und holte danach den nächsten; ab dem zweiten
+    Monat hielt die Sitzung die Schreibsperre der Datenbank über jeden weiteren
+    Netzabruf (gemessen im Lab: 39 Monate ≈ 10 min, ``busy_timeout`` 30 s ⇒
+    MQTT- und Sensor-Snapshots, Prognose und Protokoll «database is locked»).
+    Jetzt liest der erste Durchgang nur, der zweite schreibt in einer kurzen
+    Transaktion. Vor dem Schreiben werden die Monatszeilen neu gelesen — was
+    während der Abrufe gespeichert wurde, überschreibt der Nachzug nicht mit
+    dem Stand von vorher.
     """
     from backend.services.wetter.monatswerte import (
         loese_monats_wetter,
@@ -1019,6 +1050,7 @@ async def _execute_wetter_backfill(
     ohne_messende_quelle: list[str] = []
     fehler: list[str] = []
     je_quelle: dict[str, int] = {}
+    geholt: list[tuple[Monatsdaten, str, list[tuple[str, float, str]]]] = []
 
     for md in monate:
         try:
@@ -1031,27 +1063,11 @@ async def _execute_wetter_backfill(
         if label is None:
             ohne_messende_quelle.append(f"{md.jahr}-{md.monat:02d}")
             continue
+        geholt.append((md, label, _wetter_backfill_werte(data, label)))
 
-        werte: list[tuple[str, float, str]] = []
-        for feld, schluessel in (
-            ("globalstrahlung_kwh_m2", "globalstrahlung_kwh_m2"),
-            ("sonnenstunden", "sonnenstunden"),
-        ):
-            wert = data.get(schluessel)
-            if wert is None:
-                continue
-            if feld == "sonnenstunden" and not wert > 0:
-                continue
-            werte.append((feld, float(wert), label))
-
-        temperatur = data.get("durchschnittstemperatur_c")
-        if temperatur is not None:
-            werte.append((
-                "durchschnittstemperatur",
-                float(temperatur),
-                "manual:form" if data.get("temperatur_herkunft") == "messung" else label,
-            ))
-
+    for md, _, _ in geholt:
+        await db.refresh(md)
+    for md, label, werte in geholt:
         vorher = geschrieben
         for feld, wert, quelle in werte:
             ergebnis = await write_with_provenance(

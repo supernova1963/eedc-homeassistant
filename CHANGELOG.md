@@ -99,8 +99,8 @@ Zeile nennt.
 ### Fixed
 
 - **Cockpit → Monat ist die Summe der Tage.** Reichen die Tageswerte eines Monats ohne Monatsabschluss bis zum Monatsersten
-  zurück – in einem vergangenen Monat dazu bis zum Monatsletzten –, zeigt *Cockpit → Monat* für Erzeugung, Einspeisung, Netzbezug und Speicher dieselbe Menge wie *Energieprofil →
-  Monat* – die Summe der Tage, der heutige Tag eingeschlossen; das gilt im laufenden und in einem vergangenen Monat ohne
+  zurück – in einem vergangenen Monat dazu bis zum Monatsletzten –, zeigt *Cockpit → Monat* für Erzeugung, Einspeisung, Netzbezug und Speicher in den Kennzahlen dieselbe Menge wie im Block
+  „Kategorien“ darunter – die Summe der Tage, der heutige Tag eingeschlossen; das gilt im laufenden und in einem vergangenen Monat ohne
   Abschluss. Fehlt danach ein Tag, fehlt er auch im Monat; führt Home Assistant für ihn Werte, nennt ihn der Daten-Checker
   („Tage neu aufbauen“). Die
   Wärmepumpe folgt im laufenden Monat den Tagen, wenn Strom und Wärme für dieselben Tage vorliegen, sonst nimmt sie für
@@ -194,7 +194,7 @@ Zeile nennt.
   21,6; ohne gezählten Tag von „Heim: Netz“ 72,0 wie die Tage) – hatte ein E-Auto bis dahin nur den Fahrverbrauch, zählt der
   Monat die gemessene Heimladung, wie bisher; deckt die gewählte Quelle den Monat ganz, etwa „Heim: gesamt“ am E-Auto neben
   einer zählenden Wallbox, gilt sie wie bisher, und ein gespeicherter Monatsabschluss bleibt, wie er ist. Der Vorschlag je Feld im Monatsabschluss zeigt weiter nur die Werte ab dem Beginn, mit Warnung. Hast du die Daten vor dem Wechsel gelöscht, zählt bis zum ersten
-  Wert, was ohne das Feld zählt. *Cockpit → Tag* und *Energieprofil → Tage* zeigen für die Wärmepumpe vor dem ersten Wert des
+  Wert, was ohne das Feld zählt. *Cockpit → Tag* und die Tagesliste der API (`/energie-profil/{id}/tage`) zeigen für die Wärmepumpe vor dem ersten Wert des
   Gesamtzählers dieselbe Zahl (bisher zeigte nur *Cockpit → Tag* den Strom aus Heizen und Warmwasser). Vor dem ersten Wert
   sagt *Cockpit → Tag* „Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände vor“ und der Tag-Status „Für diesen
   Tag führt der zugeordnete Sensor noch keine Werte.“ – nicht mehr „Kein Zähler zugeordnet“.
@@ -206,6 +206,11 @@ Zeile nennt.
 - **Reparatur-Werkbank „Werte eines Felds vor einem Zeitpunkt verwerfen“:** gesperrt ist sie nur noch, wo ein Neuaufbau des
   Tags den Wert wieder aus Home Assistant schriebe. Am ersten Tag eines Ladezählers führt sie wieder aus; die verworfenen Tage
   bleiben danach „—“.
+- **„Wetterreihe nachziehen“ hält eedc nicht mehr auf.** Solange der Knopf die Wetterwerte aller Monate holte (bei drei
+  Jahren rund zehn Minuten), konnte eedc nichts anderes speichern: Zählerstände aus MQTT, Stundenwerte, Prognose und
+  Aktivitätsprotokoll gingen in dieser Zeit verloren – an einer MQTT-Anlage fehlte danach etwa der Zählerstand einer Stunde.
+  Dasselbe galt für das nächtliche Auffüllen fehlender Wetterwerte und für den CSV-Import, wenn er Wetterwerte holt. Die
+  geholten Werte sind dieselben wie bisher; was währenddessen gespeichert wird, bleibt stehen.
 
 ## [4.3.2] - 2026-11-24
 

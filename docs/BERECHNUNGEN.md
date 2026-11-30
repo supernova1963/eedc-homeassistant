@@ -5765,7 +5765,7 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
 - **K3 der Wärmepumpe**: Tagesweg und Nenner-Abzug der Arbeitszahl wählen dieselbe Stufe je Tag
   (`snapshot/aggregator.get_wp_strom_stufe_je_investition(…, tag=…)`, `get_wp_strom_stufe_je_tag`; Klasse N-462). Prüfwelt
   Gesamtzähler (1,0 kWh/h) ab 31.10. 04:00 neben Heizen 0,5 + Warmwasser 0,3: 30.10. 19,2 · 31.10. 19,2 · 01.11. 24,0 (bis 4.3.2:
-  «—» · 20,0 · 24,0); *Cockpit → Tag* und *Energieprofil → Tage* zeigen vor dem Beginn dieselbe Zahl.
+  «—» · 20,0 · 24,0); *Cockpit → Tag* und die Tagesliste der API (`/energie-profil/{id}/tage`) zeigen vor dem Beginn dieselbe Zahl.
 - **Betriebsart-Zähler** (`kanal/modus_strom.betriebsart_leer_bis`): der abgeleitete Strom je Betriebsart wird geschrieben und
   gelesen bis zum Ende des letzten Tags, an dem die gemessenen Betriebsart-Zähler leer sind; an einem solchen Tag misst der
   Zähler nicht (`snapshot/aggregator.get_betriebsart_strom_tageswerte`). Prüfwelt (Mitschrift «Heizen», Strom 0,8 kWh/h, Zähler

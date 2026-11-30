@@ -108,6 +108,13 @@ async def schliesse_wetter_luecken(
         `LueckenErgebnis`. ``abrufe`` zählt die Monate, für die überhaupt eine
         Quelle gefragt wurde; **ohne Lücke ist sie 0**, und das prüft eine
         Probe ausdrücklich (Idempotenz).
+
+    ⛔ **Erst alle Monate holen, dann schreiben (N14, 30.11.2026)** — dieselbe
+    Bauart wie der angeordnete Nachzug (``repair_orchestrator``): kein
+    Netzabruf, während die Sitzung schon geschrieben hat; sonst hielte sie die
+    Schreibsperre der Datenbank über alle weiteren Abrufe. Die offenen Felder
+    werden nach dem Neulesen der Zeile bestimmt — ein Wert, der während der
+    Abrufe gespeichert wurde, ist keine Lücke mehr. Der Job committet je Anlage.
     """
     ergebnis = LueckenErgebnis(anlage_id=anlage.id)
 
@@ -119,8 +126,8 @@ async def schliesse_wetter_luecken(
     if not offen:
         return ergebnis
 
+    geholt: list[tuple[Monatsdaten, dict]] = []
     for md in offen:
-        felder = _offene_felder(md)
         try:
             data = await loese_monats_wetter(db, anlage, md.jahr, md.monat)
         except Exception as e:  # noqa: BLE001 — ein Monat darf den Lauf nicht töten
@@ -135,30 +142,40 @@ async def schliesse_wetter_luecken(
             # bleibt, und der Daten-Checker nennt sie.
             ergebnis.ohne_messende_quelle.append(f"{md.jahr}-{md.monat:02d}")
             continue
+        geholt.append((md, data))
 
-        vorher = ergebnis.felder_gefuellt
-        for feld in felder:
-            if feld == "durchschnittstemperatur":
-                wert = data.get("durchschnittstemperatur_c")
-                quelle = "manual:form" if temperatur_aus_messung else label
-            else:
-                wert = data.get(feld)
-                quelle = label
-            if wert is None or quelle is None:
-                continue
-            # ⚠ Null Sonnenstunden sind keine Messung, sondern eine Station
-            # ohne Sonnenschein-Fühler (#386 zählt Tage mit `solar`, nicht mit
-            # `sunshine`). Eine Lücke bleibt eine Lücke.
-            if feld == "sonnenstunden" and not wert > 0:
-                continue
-            # ⛔ KEIN `benutzer_override`. Das Feld ist leer — es gibt nichts zu
-            # durchbrechen, und ein Hintergrundjob darf es auch nicht.
-            schreib = await write_with_provenance(
-                db, md, feld, float(wert), source=quelle, writer=WRITER,
-            )
-            if schreib.applied:
-                ergebnis.felder_gefuellt += 1
-        if ergebnis.felder_gefuellt > vorher:
-            ergebnis.monate_gefuellt += 1
-
+    for md, _ in geholt:
+        await db.refresh(md)
+    for md, data in geholt:
+        await _fuelle_monat(db, md, data, ergebnis)
     return ergebnis
+
+
+async def _fuelle_monat(db: AsyncSession, md: Monatsdaten, data: dict, ergebnis: LueckenErgebnis) -> None:
+    """Schreibt die geholten Werte eines Monats in seine leeren Wetterfelder — und nur in die."""
+    label = provenance_label(data.get("datenquelle"))
+    temperatur_aus_messung = data.get("temperatur_herkunft") == "messung"
+    vorher = ergebnis.felder_gefuellt
+    for feld in _offene_felder(md):
+        if feld == "durchschnittstemperatur":
+            wert = data.get("durchschnittstemperatur_c")
+            quelle = "manual:form" if temperatur_aus_messung else label
+        else:
+            wert = data.get(feld)
+            quelle = label
+        if wert is None or quelle is None:
+            continue
+        # ⚠ Null Sonnenstunden sind keine Messung, sondern eine Station
+        # ohne Sonnenschein-Fühler (#386 zählt Tage mit `solar`, nicht mit
+        # `sunshine`). Eine Lücke bleibt eine Lücke.
+        if feld == "sonnenstunden" and not wert > 0:
+            continue
+        # ⛔ KEIN `benutzer_override`. Das Feld ist leer — es gibt nichts zu
+        # durchbrechen, und ein Hintergrundjob darf es auch nicht.
+        schreib = await write_with_provenance(
+            db, md, feld, float(wert), source=quelle, writer=WRITER,
+        )
+        if schreib.applied:
+            ergebnis.felder_gefuellt += 1
+    if ergebnis.felder_gefuellt > vorher:
+        ergebnis.monate_gefuellt += 1

@@ -1415,6 +1415,9 @@ async def wetter_luecken_job() -> None:
             for anlage in anlagen:
                 try:
                     r = await schliesse_wetter_luecken(db, anlage)
+                    # N14: je Anlage committen — sonst hielte die Sitzung die
+                    # Schreibsperre über die Abrufe der nächsten Anlage.
+                    await db.commit()
                     gefuellt += r.felder_gefuellt
                     monate += r.monate_gefuellt
                     offen += len(r.ohne_messende_quelle)
