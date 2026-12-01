@@ -67,12 +67,13 @@ async def test_4a_quelle_gewechselt_nennt_aeltere_statistik(db, monkeypatch, ste
     w = await W.welt(db, monkeypatch, "kanal", tmp_path)
     if lage == "aelter":
         m = w.mids[W.WB_NEU]
+        from backend.tests.ha_lts_helfer import STAND_VERSATZ
         with w.svc._engine.begin() as c:
             c.execute(text("delete from statistics where metadata_id=:m"), {"m": m})
             t, s = P.ep(datetime(2026, 10, 27)), 0.0
             while t <= P.ep(datetime(2026, 11, 3, 2)):
                 s += 1100.0
-                c.execute(text("insert into statistics (metadata_id, start_ts, state, sum) values (:m, :t, :s, :s)"),
+                c.execute(text(f"insert into statistics (metadata_id, start_ts, state, sum) values (:m, :t, :s + {STAND_VERSATZ}, :s)"),
                           {"m": m, "t": t, "s": s})
                 t += 3600
     _meldung, details = _zeilen(await P.befunde(w), "quelle_gewechselt")[0]

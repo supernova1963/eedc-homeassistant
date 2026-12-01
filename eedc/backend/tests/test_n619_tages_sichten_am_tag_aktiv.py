@@ -78,7 +78,7 @@ def _ha(vor: date, nach: date):
                 t = datetime.combine(basis - timedelta(days=2), datetime.min.time())
                 ende = datetime.combine(basis + timedelta(days=2), datetime.min.time())
                 while t <= ende:
-                    conn.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :w, :w)"),
+                    conn.execute(text(f"INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :w + {ha_lts_helfer.STAND_VERSATZ}, :w)"),
                                  {"m": mid, "t": t.timestamp(), "w": round(w, 3)})
                     if 10 <= t.hour <= 15:
                         w += rate

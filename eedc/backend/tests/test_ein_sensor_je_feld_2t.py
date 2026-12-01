@@ -223,7 +223,7 @@ async def test_p5_fruehjahrsstand_neu_aus_home_assistant(db, monkeypatch, spreng
     mid = h.sensor(svc, "sensor.b", "kWh", has_sum=True)
     for k in range(-3, 4):
         e = u + k * 3600                                   # Stand am Ende der Stunde ⇒ HA-Zeile start_ts = Ende − 1 h
-        h.zeile(svc, mid, datetime.fromtimestamp(e - 3600), state=stand(e), sum_wert=stand(e))
+        h.zeile(svc, mid, datetime.fromtimestamp(e - 3600), state=stand(e) + h.STAND_VERSATZ, sum_wert=stand(e))
 
     @asynccontextmanager
     async def sitzungen():

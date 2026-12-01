@@ -62,6 +62,15 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     shutil.rmtree(_TEST_DB_DIR, ignore_errors=True)
 
 
+def pytest_configure(config):
+    """Commit-Satz (Test-Index Stufe 3, Teil E): ``EEDC_COMMIT_SATZ=1`` nimmt die Nacht-Liste aus der Sammlung; ohne Schalter
+    wirkt das Modul nicht (``backend/tests/commit_satz_auswahl.py``)."""
+    from backend.tests import commit_satz_auswahl
+
+    if not config.pluginmanager.is_registered(commit_satz_auswahl):
+        config.pluginmanager.register(commit_satz_auswahl, "eedc-commit-satz")
+
+
 @pytest.fixture(autouse=True)
 def _kanal_merken_leer():
     """HA-Bauform S5 E-S5-1c: der Speicher der Kanal-Tage je Prozess (``services/kanal/merken.py``) überlebt keinen Test —

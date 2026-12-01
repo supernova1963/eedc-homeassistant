@@ -83,7 +83,7 @@ def _neuer_sensor(svc, sid: str, ab, *, start: float = 0.0) -> int:
     wert, t = start, ab
     while t < JETZT.replace(minute=0):
         wert += 2.0
-        ha_lts_helfer.zeile(svc, mid, t, state=wert, sum_wert=wert)
+        ha_lts_helfer.zeile(svc, mid, t, state=wert + ha_lts_helfer.STAND_VERSATZ, sum_wert=wert)
         t += timedelta(hours=1)
     return mid
 

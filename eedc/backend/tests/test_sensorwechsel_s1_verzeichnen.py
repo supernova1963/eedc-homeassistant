@@ -138,7 +138,7 @@ async def test_w1_erstwahl_ohne_werte_korrigiert_resnap_liest_die_heutige(db):
     t0 = datetime(2026, 9, 20, 10)
     for eid, wert in (("sensor.a", 1.0), ("sensor.b", 2.0)):
         mid = ha_lts_helfer.sensor(svc, eid, "kWh", has_sum=True)
-        ha_lts_helfer.zeile(svc, mid, t0 - timedelta(hours=1), state=wert, sum_wert=wert)
+        ha_lts_helfer.zeile(svc, mid, t0 - timedelta(hours=1), state=wert + ha_lts_helfer.STAND_VERSATZ, sum_wert=wert)
     with patch("backend.services.snapshot.writer.get_ha_statistics_service", lambda: svc):
         await resnap_anlage_range(db, a, von=t0, bis=t0 + timedelta(hours=1), include_5min=False)
     wert = (await db.execute(select(SensorSnapshot.wert_kwh).where(SensorSnapshot.anlage_id == a.id))).scalar_one()

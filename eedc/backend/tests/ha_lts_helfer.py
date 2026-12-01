@@ -45,6 +45,12 @@ from sqlalchemy import create_engine, text
 
 from backend.services.ha_statistics_service import HAStatisticsService
 
+#: Home Assistant führt in ``statistics`` den Zählerstand (``state``) und die laufende Summe (``sum``) getrennt — am Lab-HA
+#: unterscheiden sie sich bei 325 von 403 Zählern (Messung Test-Index Stufe 1, 30.11.2026). Die Testwelten schreiben deshalb
+#: ``state = sum + STAND_VERSATZ`` statt ``state = sum`` (Test-Index Stufe 2, Teil B, 1.12.2026). Lücken und Rückläufe sind
+#: kein Grundzustand, sondern eigene Fälle.
+STAND_VERSATZ = 5000.0
+
 #: Die beiden Werte-Tabellen des Recorders — gleiche Struktur, andere Auflösung.
 _WERTE_TABELLEN = ("statistics", "statistics_short_term")
 

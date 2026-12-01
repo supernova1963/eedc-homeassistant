@@ -116,8 +116,9 @@ def _ha_bis(w: Welt, bis: int) -> None:
     zeilen = [{"m": w.mids[eid], "t": e, "s": s} for eid, reihe in ((ALT, w.lab.alt), (NEU, w.lab.neu))
               for e, (_z, s) in reihe.items() if w.bis < e <= bis]
     if zeilen:
+        from backend.tests.ha_lts_helfer import STAND_VERSATZ
         with w.svc._engine.begin() as c:
-            c.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s, :s)"), zeilen)
+            c.execute(text(f"INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s + {STAND_VERSATZ}, :s)"), zeilen)
     w.bis = bis
 
 

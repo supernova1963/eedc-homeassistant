@@ -75,7 +75,7 @@ def _svc_sql(zeilen_je_sensor: dict):
         with svc._engine.begin() as conn:
             for ts, w in zeilen:
                 conn.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) "
-                                  "VALUES (:m, :t, :w, :w)"), {"m": mid, "t": ts, "w": w})
+                                  f"VALUES (:m, :t, :w + {ha_lts_helfer.STAND_VERSATZ}, :w)"), {"m": mid, "t": ts, "w": w})
     return svc
 
 

@@ -147,7 +147,7 @@ class _Lernwoche:
                 t += timedelta(hours=1)
             with svc._engine.begin() as conn:
                 conn.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) "
-                                  "VALUES (:m, :t, :w, :w)"), zeilen)
+                                  f"VALUES (:m, :t, :w + {ha_lts_helfer.STAND_VERSATZ}, :w)"), zeilen)
             eintrag = {"felder": {"stromverbrauch_kwh": {"strategie": "sensor", "sensor_id": sid}}}
             if self.mit_modus and modus is not None:
                 eintrag["live"] = {"betriebsmodus": f"climate.{name.lower()}"}

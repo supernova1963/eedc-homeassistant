@@ -253,7 +253,7 @@ async def _ohne_zeile(fall: str) -> dict:
                         t += timedelta(hours=1)
                     with svc._engine.begin() as conn:
                         conn.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) "
-                                          "VALUES (:m, :t, :w, :w)"), zeilen)
+                                          f"VALUES (:m, :t, :w + {ha_lts_helfer.STAND_VERSATZ}, :w)"), zeilen)
                 inv_map[str(inv.id)] = {"felder": fm}
             m["investitionen"] = inv_map
             a.sensor_mapping = m

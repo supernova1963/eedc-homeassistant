@@ -573,7 +573,8 @@ def _w9_ep(t):
 
 @pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_vorher_runden"])
 async def test_lk_b5_mwh_stand_erst_umrechnen_dann_runden(monkeypatch, sprengsatz):
-    """LK-B5: Kurzzeit-Stand 5,1851667 MWh ⇒ 5 185,167 kWh (vorher 5 185,0). Sprengsatz: ``roh`` ignoriert (auf drei Stellen)."""
+    """LK-B5: Kurzzeit-Stand 5,1851667 MWh ⇒ 5 185,167 kWh (vorher 5 185,0). Sprengsatz: ``roh`` ignoriert (auf drei Stellen).
+    Der Stand trägt seit Test-Index Stufe 2 (1.12.2026) den Versatz ``H.STAND_VERSATZ`` (5 000 MWh) über der Summe."""
     from backend.services.kanal.angaben import _stand_kurzzeit
     from backend.tests import ha_lts_helfer as H
 
@@ -581,12 +582,12 @@ async def test_lk_b5_mwh_stand_erst_umrechnen_dann_runden(monkeypatch, sprengsat
     mid = H.sensor(svc, "sensor.mwh", "MWh", has_sum=True)
     jetzt = datetime(2026, 11, 20, 1, 27)
     with svc._engine.begin() as c:
-        c.execute(text("INSERT INTO statistics_short_term (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s, :s)"),
+        c.execute(text(f"INSERT INTO statistics_short_term (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s + {H.STAND_VERSATZ}, :s)"),
                   {"m": mid, "t": _w9_ep(jetzt - timedelta(minutes=15)), "s": 5.1851667})
     if sprengsatz:
         echt = svc.get_value_at
         monkeypatch.setattr(svc, "get_value_at", lambda *a, roh=False, **k: echt(*a, **k))
-    assert _stand_kurzzeit(svc, "sensor.mwh", "sum", jetzt) == (5185.0 if sprengsatz else 5185.167)
+    assert _stand_kurzzeit(svc, "sensor.mwh", "sum", jetzt) == (5005185.0 if sprengsatz else 5005185.167)
 
 
 @pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_ohne_immer"])

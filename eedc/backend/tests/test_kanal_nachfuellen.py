@@ -375,7 +375,7 @@ async def test_neu_laden_ersetzt_nur_spiegelzeilen(ha, datei):
         conn.execute(text("UPDATE statistics SET sum = sum - 480 WHERE metadata_id = :m AND start_ts >= :t"),
                      {"m": mid, "t": t})
         # dieselben zwei Stunden, die eedc als Bestand/Mitschrift führt, liefert HA jetzt auch
-        conn.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, 1, 1)"),
+        conn.execute(text(f"INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, 1 + {ha_lts_helfer.STAND_VERSATZ}, 1)"),
                      {"m": mid, "t": t_b})
     n = await neu_spiegeln(sitzungen, kid, _ts(ZEIT + timedelta(days=5)), ha_svc=svc, block_stunden=24)
     assert n > 0

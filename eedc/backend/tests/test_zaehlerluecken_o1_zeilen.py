@@ -49,7 +49,7 @@ def _svc_902():
         with svc._engine.begin() as conn:
             for ts, wert in zeilen:
                 conn.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) "
-                                  "VALUES (:m, :t, :w, :w)"), {"m": mid, "t": ts, "w": wert})
+                                  f"VALUES (:m, :t, :w + {ha_lts_helfer.STAND_VERSATZ}, :w)"), {"m": mid, "t": ts, "w": wert})
     return svc
 
 

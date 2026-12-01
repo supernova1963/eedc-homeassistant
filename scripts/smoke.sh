@@ -13,7 +13,8 @@
 #   3. Prod-Paritäts-Check: App-Boot + Routen auf FRISCHEM Python 3.11 mit
 #      frischem `pip install -r requirements.lock` (spiegelt das Add-on-Image;
 #      fängt prod-only-Dependency-Skew VOR dem Tag — Lehre v3.45.1)
-#   4. pytest läuft alle Akzeptanz-Tests aus eedc/backend/tests/
+#   4. pytest: volle Suite, oder — mit gültigem Suite-Beleg von heute — nur geänderte/neue
+#      test_*.py + Wächter-Liste (Teil D1 Test-Index, scripts/suite_beleg.py)
 #
 # Nutzung:
 #   - Manuell zwischen Sessions als Sanity-Check
@@ -156,11 +157,66 @@ if n < $EXPECTED_ROUTES:
 fi
 
 # ── 4. pytest ────────────────────────────────────────────────────────────────
+# Suite-Beleg (Test-Index Stufe 2, Teil D1, 1.12.2026; Logik in scripts/suite_beleg.py): nach einer grünen VOLLEN Suite
+# (Summenzeile «N passed» und sonst nichts) ein Beleg außerhalb des Repos. Beim nächsten Lauf: Produkt-Stand und
+# Test-Infrastruktur gleich und Beleg von heute ⇒ nur geänderte/neue test_*.py + Wächter-Liste (CLAUDE.md Nr. 3); sonst voll.
+#   SMOKE_VOLL=1     volle Suite erzwingen
+#   SMOKE_TROCKEN=1  nur ansagen, was liefe (kein pytest, kein Beleg) — für die Abnahme
+#   EEDC_SUITE_BELEG Pfad des Belegs (Vorgabe ~/.cache/eedc/suite-beleg.json)
+#   SMOKE_PYTEST     anderer pytest-Befehl — nur für die Abnahme (Fall «roter Lauf schreibt keinen Beleg»)
 echo -e "${CYAN}[4/4] Akzeptanz-Tests via pytest...${NC}"
 
-if ! "$PYTEST" -q --no-header -n 6 -p no:cacheprovider 2>&1 | tee /tmp/eedc-smoke-pytest.log | tail -3; then
-    echo -e "${RED}  pytest fehlgeschlagen — Detail in /tmp/eedc-smoke-pytest.log${NC}"
-    exit 3
+BELEG="${EEDC_SUITE_BELEG:-$HOME/.cache/eedc/suite-beleg.json}"
+WAECHTER_K="konformitaet or waechter or wurzelmuster or rechenstellen or komplexitaet or dateilaenge or layer or budget or uebersicht or schwester"
+PYTEST_LOG=/tmp/eedc-smoke-pytest.log
+STAND_JSON=$(mktemp)
+ENTSCHEID=$(mktemp)
+trap 'cleanup; rm -f "$STAND_JSON" "$ENTSCHEID"' EXIT
+read -r -a PYTEST_BEFEHL <<< "${SMOKE_PYTEST:-$PYTEST}"
+
+python3 "$SCRIPT_DIR/suite_beleg.py" stand "$REPO_DIR" "$STAND_JSON"
+python3 "$SCRIPT_DIR/suite_beleg.py" entscheiden "$STAND_JSON" "$BELEG" \
+    $([ "${SMOKE_VOLL:-0}" = "1" ] && echo voll) > "$ENTSCHEID"
+ART=$(sed -n 1p "$ENTSCHEID")
+GRUND=$(sed -n 2p "$ENTSCHEID")
+mapfile -t AUSWAHL < <(sed -n '3,$p' "$ENTSCHEID")
+
+if [ "$ART" = "voll" ]; then
+    echo -e "  Suite: ${BOLD}voll${NC} — $GRUND."
+    if [ "${SMOKE_TROCKEN:-0}" = "1" ]; then
+        echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n 6 -p no:cacheprovider"
+    else
+        if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n 6 -p no:cacheprovider 2>&1 | tee "$PYTEST_LOG" | tail -3; then
+            echo -e "${RED}  pytest fehlgeschlagen — Detail in $PYTEST_LOG (kein Suite-Beleg)${NC}"
+            exit 3
+        fi
+        SUMME=$(grep -v '^\s*$' "$PYTEST_LOG" | tail -1)
+        if python3 "$SCRIPT_DIR/suite_beleg.py" schreiben "$STAND_JSON" "$BELEG" "$SUMME"; then
+            echo -e "${GREEN}  Suite-Beleg geschrieben: $BELEG${NC}"
+        else
+            echo -e "${YELLOW}  Kein Suite-Beleg: Summenzeile ist nicht «N passed» allein ($SUMME).${NC}"
+        fi
+    fi
+else
+    echo -e "  Suite: ${BOLD}Auswahl${NC} — $GRUND (SMOKE_VOLL=1 erzwingt die volle Suite)."
+    for f in "${AUSWAHL[@]}"; do echo "    $f"; done
+    if [ "${SMOKE_TROCKEN:-0}" = "1" ]; then
+        [ ${#AUSWAHL[@]} -gt 0 ] && echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n 6 -p no:cacheprovider ${AUSWAHL[*]}"
+        echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n 6 -p no:cacheprovider backend/tests -k \"$WAECHTER_K\""
+    else
+        : > "$PYTEST_LOG"
+        if [ ${#AUSWAHL[@]} -gt 0 ] && ! "${PYTEST_BEFEHL[@]}" -q --no-header -n 6 -p no:cacheprovider "${AUSWAHL[@]}" 2>&1 \
+                | tee -a "$PYTEST_LOG" | tail -3; then
+            echo -e "${RED}  pytest (geänderte Testdateien) fehlgeschlagen — Detail in $PYTEST_LOG${NC}"
+            exit 3
+        fi
+        if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n 6 -p no:cacheprovider backend/tests -k "$WAECHTER_K" 2>&1 \
+                | tee -a "$PYTEST_LOG" | tail -3; then
+            echo -e "${RED}  pytest (Wächter-Liste) fehlgeschlagen — Detail in $PYTEST_LOG${NC}"
+            exit 3
+        fi
+        echo "  (Auswahl-Lauf: der Beleg bleibt der der letzten vollen Suite.)"
+    fi
 fi
 
 echo ""

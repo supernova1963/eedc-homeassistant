@@ -86,9 +86,10 @@ def _recorder(staende: dict, kurz: dict | None = None):
     for eid in set(staende) | set(kurz or {}):
         mid = ha_lts_helfer.sensor(svc, eid, "kWh", has_sum=True)
         for t, w in (staende.get(eid) or {}).items():
-            ha_lts_helfer.zeile(svc, mid, t - timedelta(hours=1), state=w, sum_wert=w)
+            ha_lts_helfer.zeile(svc, mid, t - timedelta(hours=1), state=w + ha_lts_helfer.STAND_VERSATZ, sum_wert=w)
         for t, w in ((kurz or {}).get(eid) or {}).items():
-            ha_lts_helfer.zeile(svc, mid, t - timedelta(minutes=5), state=w, sum_wert=w, tabelle="statistics_short_term")
+            ha_lts_helfer.zeile(svc, mid, t - timedelta(minutes=5), state=w + ha_lts_helfer.STAND_VERSATZ, sum_wert=w,
+                                tabelle="statistics_short_term")
     return svc
 
 

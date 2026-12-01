@@ -79,8 +79,9 @@ class Welt:
                 e += STUNDE
             self.naechste[eid] = e
         if zeilen:
+            from backend.tests.ha_lts_helfer import STAND_VERSATZ
             with self.svc._engine.begin() as c:
-                c.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s, :s)"), zeilen)
+                c.execute(text(f"INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s + {STAND_VERSATZ}, :s)"), zeilen)
 
     def kurz(self, eid: str, von: datetime, bis: datetime) -> None:
         """HAs Kurzzeitstatistik für ``eid`` in ``[von, bis)``: der Zuwachs der Stunde gleich auf zwölf Zeilen verteilt."""
@@ -92,8 +93,9 @@ class Welt:
                 s = round(s + z / 12, 6)
                 if _ep(von) <= e + k * 300 < _ep(bis):
                     zeilen.append({"m": self.mids[eid], "t": e + k * 300, "s": s})
+        from backend.tests.ha_lts_helfer import STAND_VERSATZ
         with self.svc._engine.begin() as c:
-            c.execute(text("INSERT INTO statistics_short_term (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s, :s)"),
+            c.execute(text(f"INSERT INTO statistics_short_term (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s + {STAND_VERSATZ}, :s)"),
                       zeilen)
 
 
@@ -435,7 +437,7 @@ async def _f4_welt(db, monkeypatch, wechsel: list[tuple[str, str, str, datetime,
             s = round(s + rate, 6)
             zeilen.append({"m": mid, "t": e, "s": s})
         with svc._engine.begin() as c:
-            c.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s, :s)"), zeilen)
+            c.execute(text(f"INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s + {H.STAND_VERSATZ}, :s)"), zeilen)
     inv = {"1": {"felder": {"pv_erzeugung_kwh": {"strategie": "sensor", "sensor_id": zuordnung["pv"]}}},
            "2": {"felder": {"ladung_kwh": {"strategie": "sensor", "sensor_id": zuordnung["wb"]}}}}
     a = Anlage(anlagenname="F4", leistung_kwp=10.0, sensor_mapping={"basis": {}, "investitionen": inv})
@@ -509,10 +511,10 @@ async def test_w6_stand_jetzt_aus_der_kurzzeitstatistik(monkeypatch, variante):
     svc = H.mach_service(thread_sicher=True)
     mid = H.sensor(svc, NEU, "kWh", has_sum=True)
     for k in range(1, 6):
-        H.zeile(svc, mid, jetzt - timedelta(minutes=5 * k + 5), state=0.5 - 0.1 * (k - 1), sum_wert=0.5 - 0.1 * (k - 1),
-                tabelle="statistics_short_term")
+        H.zeile(svc, mid, jetzt - timedelta(minutes=5 * k + 5), state=0.5 - 0.1 * (k - 1) + H.STAND_VERSATZ,
+                sum_wert=0.5 - 0.1 * (k - 1), tabelle="statistics_short_term")
     stand = await ag.zaehlerstand_ha_jetzt(svc, 0, "sum", NEU)
-    assert stand == (pytest.approx(0.5) if variante == "gebaut" else None)
+    assert stand == (pytest.approx(0.5 + H.STAND_VERSATZ) if variante == "gebaut" else None)   # Stand = Summe + Versatz (Teil B)
 
 
 async def test_w2_erster_eigener_wert_aus_kanal_oder_reihe(db):

@@ -54,7 +54,7 @@ def _beide(zeilen: list[tuple[float, float]], unit: str = "kWh"):
         for ts, wert in zeilen:
             conn.execute(text(
                 "INSERT INTO statistics (metadata_id, start_ts, state, sum) "
-                "VALUES (:mid, :ts, :w, :w)"), {"mid": mid, "ts": ts, "w": wert})
+                f"VALUES (:mid, :ts, :w + {ha_lts_helfer.STAND_VERSATZ}, :w)"), {"mid": mid, "ts": ts, "w": wert})
     ws, _ = _service_mit_ws(
         {SID: WsSensorMeta(unit, True, False)},
         {SID: [_zeile(ts, sum=wert, state=wert) for ts, wert in zeilen]},

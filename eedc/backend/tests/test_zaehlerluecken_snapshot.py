@@ -78,7 +78,7 @@ def _lts_svc(reihen_lts: dict[str, list[tuple[datetime, float]]]):
         with svc._engine.begin() as conn:
             for ts, w in staende:
                 conn.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) "
-                                  "VALUES (:m, :t, :w, :w)"),
+                                  f"VALUES (:m, :t, :w + {ha_lts_helfer.STAND_VERSATZ}, :w)"),
                              {"m": mid, "t": (ts - timedelta(hours=1)).timestamp(), "w": w})
     return svc
 

@@ -64,7 +64,7 @@ def _falscher_sensor(svc, sid="sensor.falsch", start=9000.0, rate=3.0) -> int:
     wert, t = start, ZEIT
     while t < JETZT.replace(minute=0):
         wert += rate
-        ha_lts_helfer.zeile(svc, mid, t, state=wert, sum_wert=wert)
+        ha_lts_helfer.zeile(svc, mid, t, state=wert + ha_lts_helfer.STAND_VERSATZ, sum_wert=wert)
         t += timedelta(hours=1)
     return mid
 

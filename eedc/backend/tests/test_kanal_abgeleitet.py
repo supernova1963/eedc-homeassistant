@@ -75,7 +75,7 @@ def _reihe(svc, sid, rate_fn, *, start=500.0, luecken=()):
         wert += rate_fn(t)
         if h in luecken:
             continue
-        ha_lts_helfer.zeile(svc, mid, t, state=wert, sum_wert=wert)
+        ha_lts_helfer.zeile(svc, mid, t, state=wert + ha_lts_helfer.STAND_VERSATZ, sum_wert=wert)
 
 
 def _ladung(t):        # Wallbox lädt 2 kWh je Stunde zwischen 02:00 und 06:00

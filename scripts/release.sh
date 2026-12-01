@@ -185,11 +185,16 @@ fi
 # anfasst. Bei Fehler hartes Abbrechen — kein Skip-Override.
 echo ""
 echo -e "${CYAN}Pre-Release-Smoke-Check...${NC}"
-if ! "$REPO_DIR/scripts/smoke.sh" >/dev/null 2>&1; then
+# Suite-Beleg (Test-Index Stufe 2, 1.12.2026): smoke.sh fährt die volle Suite oder — mit Beleg von heute bei gleichem
+# Produkt-Stand — nur geänderte Testdateien + Wächter; die Zeile «Suite: …» sagt, was lief.
+SMOKE_AUSGABE=$(mktemp)
+if ! "$REPO_DIR/scripts/smoke.sh" >"$SMOKE_AUSGABE" 2>&1; then
     echo -e "${RED}Fehler: Smoke-Check fehlgeschlagen.${NC}"
-    echo -e "${YELLOW}  Detail: $REPO_DIR/scripts/smoke.sh ausführen.${NC}"
+    echo -e "${YELLOW}  Detail: $SMOKE_AUSGABE bzw. $REPO_DIR/scripts/smoke.sh ausführen.${NC}"
     exit 1
 fi
+grep -m1 "Suite:" "$SMOKE_AUSGABE" || true
+rm -f "$SMOKE_AUSGABE"
 echo -e "${GREEN}  Smoke OK.${NC}"
 
 # Aktuelle Version lesen

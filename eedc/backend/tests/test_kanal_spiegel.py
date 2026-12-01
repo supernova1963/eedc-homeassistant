@@ -291,7 +291,7 @@ async def test_nachholen_nach_langer_pause_findet_die_letzte_zeile(db, ha):
     for h in range(0, 100):
         t = ZEIT + timedelta(hours=h)
         werte[_ts(t)] = 100.0 + h
-        ha_lts_helfer.zeile(svc, mid, t, state=100.0 + h, sum_wert=100.0 + h)
+        ha_lts_helfer.zeile(svc, mid, t, state=100.0 + h + ha_lts_helfer.STAND_VERSATZ, sum_wert=100.0 + h)
     a, sp, _ = await _anlage(db)
     m = dict(a.sensor_mapping)
     m["basis"] = {**m["basis"], "einspeisung": _s("sensor.lang")}
@@ -440,7 +440,7 @@ async def test_sensortausch_auf_fabrikneuen_sensor_zaehlt_die_erste_stunde(db, h
     svc, reihen = ha
     mid = ha_lts_helfer.sensor(svc, "sensor.einsp_fabrikneu", "kWh")
     for h, w in ((6, 2.0), (7, 4.0), (8, 6.0)):
-        ha_lts_helfer.zeile(svc, mid, ZEIT + timedelta(hours=h), state=w, sum_wert=w)
+        ha_lts_helfer.zeile(svc, mid, ZEIT + timedelta(hours=h), state=w + ha_lts_helfer.STAND_VERSATZ, sum_wert=w)
     a, *_ = await _anlage(db)
     await _laeufe(db, a, svc, [1, 6])                          # alt bis Stunde 5
     m = dict(a.sensor_mapping)

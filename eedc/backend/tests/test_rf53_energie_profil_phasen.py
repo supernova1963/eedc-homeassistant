@@ -302,7 +302,7 @@ def _sql(zeilen: list[tuple[float, float | None]], unit: str = "kWh", has_sum: b
     mid = ha_lts_helfer.sensor(svc, SID, unit, has_sum=has_sum, has_mean=not has_sum)
     with svc._engine.begin() as conn:
         for ts, w in zeilen:
-            conn.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :w, :w)"),
+            conn.execute(text(f"INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :w + {ha_lts_helfer.STAND_VERSATZ}, :w)"),
                          {"m": mid, "t": ts, "w": w})
     return svc
 

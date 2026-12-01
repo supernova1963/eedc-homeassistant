@@ -320,7 +320,7 @@ async def _lab_welt(db, monkeypatch, lab: Lab, *, art="beide", rand=None):
     with svc._engine.begin() as c:
         for eid, reihe in ((ALT, lab.alt), (NEU, lab.neu)):
             mid = H.sensor(svc, eid, "kWh", has_sum=True)
-            c.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s, :s)"),
+            c.execute(text(f"INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s + {H.STAND_VERSATZ}, :s)"),
                       [{"m": mid, "t": e, "s": s} for e, (_z, s) in reihe.items()])
     monkeypatch.setattr(hss, "_ha_statistics_service", svc)
     a = Anlage(anlagenname="Lab", leistung_kwp=10.0, sensor_mapping={"investitionen": {"2": {"felder": {

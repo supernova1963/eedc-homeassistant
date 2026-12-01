@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import datetime as _dtm
 import importlib
+import os
 import pkgutil
 import sys
 import time as _time
@@ -71,6 +72,7 @@ _REAL_DT, _REAL_D, _REAL_TIME = _dtm.datetime, _dtm.date, _time.time
 
 class _Uhr:
     ts: float | None = None
+    monkeypatch = None
 
     def stelle(self, t: datetime) -> None:
         self.ts = float(_time.mktime(t.timetuple()))
@@ -122,13 +124,24 @@ class _FD(_REAL_D, metaclass=_MetaD):
 
 
 def _alle_module_laden() -> None:
+    """Alle Produktmodule vor dem Tausch der Uhr laden. ``pkgutil.walk_packages`` erreicht die Namensraum-Pakete ohne
+    ``__init__.py`` nicht (``backend/services`` — gemessen 1.12.2026: 259 Module gefunden, 0 aus ``services``, 350 Dateien dort);
+    ein Modul, das erst während eines Tests geladen wurde, lief dort mit der echten Uhr, und der Abdruck des Gedächtnisses
+    (``welt_gedaechtnis``) wuchs mit jedem nachgeladenen Modul. Deshalb über den Dateibaum (Test-Index Stufe 3, Teil 0)."""
     import backend
 
-    for m in pkgutil.walk_packages(backend.__path__, "backend."):
-        if ".tests" in m.name or m.name.endswith("__main__"):
+    namen = {m.name for m in pkgutil.walk_packages(backend.__path__, "backend.")}
+    for wurzel in backend.__path__:
+        for ordner, unter, dateien in os.walk(wurzel):
+            unter[:] = sorted(u for u in unter if u not in ("tests", "venv", "__pycache__") and not u.startswith("."))
+            rel = os.path.relpath(ordner, wurzel)
+            praefix = "backend" if rel == "." else "backend." + rel.replace(os.sep, ".")
+            namen |= {f"{praefix}.{d[:-3]}" for d in dateien if d.endswith(".py") and d != "__init__.py"}
+    for name in sorted(namen):
+        if ".tests" in name or name.endswith("__main__"):
             continue
         try:
-            importlib.import_module(m.name)
+            importlib.import_module(name)
         except Exception:  # noqa: BLE001 — optionale Module dürfen fehlen
             pass
 
@@ -145,16 +158,18 @@ def _tausche(alt_dt, neu_dt, alt_d, neu_d) -> None:
 
 
 @pytest.fixture
-def stehende_uhr():
+def stehende_uhr(monkeypatch):
     _alle_module_laden()
     _tausche(_REAL_DT, _FDT, _REAL_D, _FD)
     _time.time = lambda: _REAL_TIME() if UHR.ts is None else float(UHR.ts)
+    UHR.monkeypatch = monkeypatch            # für den Schlüssel des Gedächtnisses (welt_gedaechtnis): was der Test ersetzt hat
     try:
         yield UHR
     finally:
         _tausche(_FDT, _REAL_DT, _FD, _REAL_D)
         _time.time = _REAL_TIME
         UHR.ts = None
+        UHR.monkeypatch = None
 
 
 # ── Welt ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -182,8 +197,9 @@ class Welt:
                 e += STUNDE
             self.naechste[eid] = e
         if zeilen:
+            from backend.tests.ha_lts_helfer import STAND_VERSATZ
             with self.svc._engine.begin() as c:
-                c.execute(text("INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s, :s)"), zeilen)
+                c.execute(text(f"INSERT INTO statistics (metadata_id, start_ts, state, sum) VALUES (:m, :t, :s + {STAND_VERSATZ}, :s)"), zeilen)
 
     def ha_summe(self, eid: str, von: datetime, bis: datetime):
         """HAs Zuwachs in ``[von, bis)`` (erste Zeile einer Statistik ab 0, wie HAs Energie-Dashboard)."""
@@ -301,6 +317,15 @@ async def aggregiere(w, t: datetime, tag: date) -> None:
 
 
 async def betrieb_bis(w, von: datetime, bis: datetime, *, heute: bool = False) -> None:
+    """Betrieb Stunde für Stunde von ``von`` bis ``bis``; gleicher Ausgangszustand + gleiche Argumente ⇒ Endzustand aus dem
+    Gedächtnis der Sitzung (``welt_gedaechtnis``, Schalter ``EEDC_WELT_GEDAECHTNIS=aus``)."""
+    from backend.tests import welt_gedaechtnis
+
+    await welt_gedaechtnis.mit_gedaechtnis(w, UHR, "betrieb_bis", (von, bis, heute), bis,
+                                           lambda: _betrieb_bis_rechnen(w, von, bis, heute=heute))
+
+
+async def _betrieb_bis_rechnen(w, von: datetime, bis: datetime, *, heute: bool = False) -> None:
     h = von
     while h <= bis:
         await lauf_05(w, h)
@@ -609,7 +634,7 @@ async def test_a_importierte_statistik_zeigt_den_sprung_wie_ha(db, monkeypatch, 
     w, T, e_neu, neu = await _welt_der_lage(db, monkeypatch, "import_1000")
     okt = await _bis_zum_wechsel(w, T)
     p, _r = await loeschen(w, T, "inv_energy_1_pv_erzeugung_kwh", quelle="ha_app", entity_id=neu)
-    assert p["stand_neu"] == 1000.8                        # der Dialog zeigt den Stand der neuen Quelle
+    assert p["stand_neu"] == 6000.8                        # der Dialog zeigt den Stand der neuen Quelle (Summe + H.STAND_VERSATZ)
     await _nach_dem_wechsel(w, T)
     # Bis Abschnitt 4a nannte die Drift-Prüfung den Tag — ihr LTS-Tagesweg verwarf die Stunde mit 1 000 kWh als unplausibel
     # (PV 1.054,4 → HA 53,6), obwohl Tagesansicht und Monat sie wie HAs Energie-Dashboard zählen. Seit «Ein Sensor je Feld»

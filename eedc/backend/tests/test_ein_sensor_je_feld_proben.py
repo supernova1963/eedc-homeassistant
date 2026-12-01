@@ -343,6 +343,7 @@ async def test_08_aeltere_statistik_versatz_neu(db, monkeypatch, stehende_uhr, t
 
     w = await welt(db, monkeypatch, "kanal", tmp_path)
     m = w.mids[WB_NEU]
+    from backend.tests.ha_lts_helfer import STAND_VERSATZ
     with w.svc._engine.begin() as c:
         c.execute(text("delete from statistics where metadata_id=:m"), {"m": m})
         t, s, zeilen = P.ep(datetime(2026, 10, 27)), 0.0, []
@@ -350,7 +351,7 @@ async def test_08_aeltere_statistik_versatz_neu(db, monkeypatch, stehende_uhr, t
             s += 1100.0
             zeilen.append({"m": m, "t": t, "s": s})
             t += 3600
-        c.execute(text("insert into statistics (metadata_id, start_ts, state, sum) values (:m, :t, :s, :s)"), zeilen)
+        c.execute(text(f"insert into statistics (metadata_id, start_ts, state, sum) values (:m, :t, :s + {STAND_VERSATZ}, :s)"), zeilen)
     orig = NF._versatz_neu
     for sprengsatz in (False, True):
         if sprengsatz:

@@ -184,7 +184,7 @@ async def test_berichtigung_des_frueheren_sensors_vor_t1_aendert_nach_dem_einzug
     neu, h = {}, t1
     while h < JETZT.replace(minute=0):
         neu[_ts(h)] = 2.0 * (len(neu) + 1)
-        ha_lts_helfer.zeile(svc, mid, h, state=neu[_ts(h)], sum_wert=neu[_ts(h)])
+        ha_lts_helfer.zeile(svc, mid, h, state=neu[_ts(h)] + ha_lts_helfer.STAND_VERSATZ, sum_wert=neu[_ts(h)])
         h += timedelta(hours=1)
     await nachfuellen_spiegel(sitzungen, aid, jetzt=tausch, ha_svc=svc)
     async with sitzungen() as s:
