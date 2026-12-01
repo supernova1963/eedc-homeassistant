@@ -7,6 +7,211 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [4.3.3] - 2026-12-01
+
+Hat ein Feld in eedc Werte aus einer anderen Quelle als dem Sensor, der ihm heute zugeordnet ist – etwa nach einem
+Sensortausch oder dem Wechsel von MQTT zu Home Assistant –, übernimmt eedc beim Update für dieses Feld die Werte des
+zugeordneten Sensors ab dem Beginn seiner Statistik in Home Assistant; die Werte davor bleiben, und die ersetzten Werte sichert
+eedc vorher in eine Datei. Sonst ändert dieser Teil des Updates nichts. Wechselst du künftig die Quelle eines Felds, fragt
+eedc, was mit den bisherigen Werten geschehen soll, und nennt den Zeitpunkt, ab dem der neue Sensor zählt – wählen lässt er
+sich nicht mehr. Lädt dein Speicher aus dem Netz, zählt dieser Strom mit Netzlade-Zähler nicht mehr als Eigenverbrauch und
+Autarkie, sondern als eigener Posten „Netzstrom über den Speicher“. Der Daten-Checker vergleicht jedes Feld mit seinem
+zugeordneten Sensor, nennt neue Zeilen zum Sensorwechsel, und die Knöpfe „Tage neu aufbauen“ bauen genau die Tage, die die
+Zeile nennt.
+
+### Changed
+
+- **Werkbank: „HA-Spiegel jetzt abgleichen“ heißt „Gespeicherte Stundenwerte jetzt abgleichen“.** Auch die
+  übrigen Texte nennen die bei eedc gespeicherten Stundenwerte aus Home Assistant so statt „HA-Spiegel“.
+
+- **Beim Update: eedc übernimmt die Werte des zugeordneten Sensors.** Betroffen ist nur ein Feld, dessen Werte in eedc
+  aus einer anderen Quelle stammen als dem Sensor, der ihm heute zugeordnet ist (früherer Sensor, MQTT, eigene
+  Zählerstände von eedc). Für dieses Feld gilt ab der ersten Stunde, für die Home Assistant dem Sensor Statistik führt, was
+  Home Assistant zeigt; die Werte davor bleiben, wie sie sind. eedc braucht dafür Home Assistant und arbeitet im
+  Hintergrund, sobald es erreichbar ist. Vorher sichert es die ersetzten Werte des Felds und die neu gebildeten Tage als
+  ZIP-Datei im Datenverzeichnis von eedc, Ordner `sicherung-sensoruebernahme` (im Add-on Teil jeder Sicherung von Home Assistant).
+  Neu gebildet werden nur Tage, an denen sich ein Stundenwert des Felds ändert; an diesen Tagen bildet eedc alle Felder neu
+  wie „Tag neu aggregieren“. Im Aktivitätsprotokoll steht „Update: Werte der zugeordneten Sensoren werden übernommen“ mit
+  den Feldern, danach je Feld „Update: Werte des zugeordneten Sensors übernommen“ mit dem Zeitpunkt, der Zahl der neu
+  gebildeten Tage und dem Ort der Sicherung. Welche Felder es an deiner Anlage sind, nennt der Daten-Checker unter
+  „Quelle gewechselt“. Abgeschlossene Monate ändert eedc nicht; weicht ein gespeicherter Monatswert danach ab, nennt ihn
+  der Daten-Checker („Gespeicherter Monatswert passt nicht mehr“); fehlt Home Assistant am Monatsende die Statistik des
+  Sensors, vergleicht eedc diesen Monat nicht.
+- **Sensorwechsel: der Zeitpunkt kommt aus Home Assistant.** Wechselst du unter *Einstellungen → Datenquellen* ein Feld
+  auf einen Sensor aus Home Assistant, nennt der Dialog „Was soll mit den bisherigen Werten geschehen?“, seit wann Home
+  Assistant für den Sensor Statistik führt. Ab dann gelten seine Werte – auch für die Zeit vor deinem Wechsel. Die
+  Antworten heißen „Bisherige Werte bleiben — ab TT.MM.JJJJ HH:MM Uhr zählt der neue Sensor“ und „Daten vor der Änderung
+  löschen — das Feld beginnt mit dem neuen Sensor neu“. Das Feld „Der neue Sensor zählt ab“ entfällt. Hat eedc vor diesem
+  Zeitpunkt keine Werte des Felds, fragt der Dialog nicht, sondern bittet unter „Sensor übernehmen?“ nur um Bestätigung.
+  Ordnest du einem Feld ohne eigene Werte zum ersten Mal einen Sensor aus Home Assistant zu, bildet eedc die Tage, die es
+  schon führt, ab der ersten Stunde seiner Statistik im Hintergrund neu.
+  Führt Home Assistant für den Sensor noch keine Statistik, geht „Bisherige Werte bleiben“ erst, sobald die erste volle
+  Stunde da ist; ist Home Assistant nicht erreichbar, übernimmt eedc die Werte, sobald es wieder erreichbar ist.
+  Behaltene Werte gleicht eedc nicht mehr mit Home Assistant ab: eine spätere Berichtigung des früheren Sensors kommt in
+  eedc nicht an. Für MQTT bleibt der Wechsel stundengenau wie bisher.
+- **Daten-Checker: Vergleich mit Home Assistant je Feld mit dem zugeordneten Sensor.** „Abweichung zu Home Assistant“,
+  „Tage ohne Werte trotz zugeordnetem Zähler“, „Batterie-Vorzeichen in der Historie“ und der Hinweis am leeren Tag in
+  *Cockpit → Tag* lesen je Feld den heute zugeordneten Sensor, in dessen eigener Einheit (Wh oder kWh). Nach einem
+  Sensortausch standen bisher Abweichungen in der Liste, die kein Knopf beseitigen konnte. Behaltene Werte aus der Zeit davor vergleicht eedc nicht – auch nicht am Tag des
+  Wechsels; die übrigen Felder dieses Tags schon. Ein Feld, dessen Übernahme noch läuft, nennt der Vergleich nicht.
+- **Daten-Checker: zwei Fragen statt einer.** Tage, die eedc aus den gespeicherten Stundenwerten der Statistik von Home
+  Assistant bildet, prüft der Daten-Checker mit der Frage „Stimmen die gespeicherten Stundenwerte noch mit Home Assistant
+  überein?“ – neue Zeile „gespeicherte Stundenwerte weichen ab … von Home Assistant ab“ mit „Aus Home Assistant neu
+  übernehmen“. Alle übrigen Tage prüft er wie bisher gegen den Tageswert, den ein Neu-Aufbau schriebe; „Abweichung zu
+  Home Assistant“ und „Batterie-Vorzeichen“ stehen nur noch dort, wo der Knopf sie beseitigt.
+- **„Werte eines Felds vor einem Zeitpunkt verwerfen“ bei Sensoren aus Home Assistant nur vor dem Beginn ihrer
+  Statistik.** Innerhalb der Statistik des zugeordneten Sensors verwirft eedc nichts; die Werkbank nennt dann den Weg in
+  Home Assistant (Statistik berichtigen oder einen Template-Helfer zuordnen). Für MQTT-Felder gilt sie wie bisher.
+  Verworfene Zeit innerhalb dieser Statistik aus 4.3.2 übernimmt das Update wieder aus Home Assistant. Am Befund
+  „Zählerstand springt“ bei gefahrenen Kilometern steht dafür kein Knopf mehr; der Lösungsweg führt zu „Summe anpassen“ in
+  Home Assistant.
+- **„Werte vor dem Sensorbeginn verwerfen“ löscht behaltene Werte.** Trägt das Feld behaltene Werte aus der Zeit vor dem
+  zugeordneten Sensor, löscht die Operation sie wie „Daten vor der Änderung löschen“ im Dialog (die Vorschau nennt sie
+  „Behaltene Werte löschen“); danach übernimmt eedc ältere Statistik des Sensors, soweit Home Assistant sie führt.
+
+### Added
+
+- **Netzstrom über den Speicher.** Lädt dein Speicher aus dem Netz und ist am Speicher der Zähler „Netzladung“ zugeordnet,
+  zählt der Strom, den der Speicher aus dieser Netzladung wieder abgibt, nicht mehr als Eigenverbrauch und nicht für die
+  Autarkie – auch, wenn er nachts geladen und am nächsten Tag oder Tage später entladen wird, solange der Speicher ihn noch
+  hält. *Cockpit → Tag* zeigt ihn als eigene Zeile
+  „Netzstrom über den Speicher“, die Live-Kacheln „Eigenverbrauch“ und „Gesamtverbrauch“ nennen ihn im Tooltip. Beispiel eines Tags mit 2,2 kWh PV und Netzladung: Eigenverbrauch
+  1,9 + Netzbezug direkt 5,7 + Netzstrom über den Speicher 4,9 = Gesamtverbrauch 12,5 kWh; Autarkie 15,2 % (1,9 ÷ 12,5)
+  statt negativ.
+  Der Gesamtverbrauch der Live-Kachel zählt die Netzladung nicht mehr doppelt (im Beispiel 13,3 statt 19,3 kWh). Die
+  Autarkie fällt nie unter 0 %. Ohne Netzlade-Zähler schätzt eedc nichts; der neue Daten-Checker-Befund „Der Speicher lädt
+  aus dem Netz, ein Netzlade-Zähler ist nicht zugeordnet“ führt mit „Sensor zuordnen“ zum Feld. Mehrere Speicher: Netzstrom
+  zählt nur aus dem Speicher mit Netzlade-Zähler. Ein Monat ohne Abschluss ist die Summe seiner Tage; Jahr, Übersicht und PDF
+  nehmen Autarkie und Eigenverbrauchsquote nach derselben Regel wie ihre Monate (die Quote höchstens 100 %).
+- **Daten-Checker: neue Zeilen zum Sensorwechsel** (Kategorie „Zählerstände – Behaltene Werte nach einem
+  Sensorwechsel“): „Quelle gewechselt“ (je Feld mit behaltenen Werten: bis wann die frühere Quelle, ab wann der Sensor
+  zählt), „dieselben Werte zählen auch in …“ (derselbe Sensor in zwei Feldern), „… wird nicht neu gebildet“ (Tage mit
+  behaltenen Werten, die eedc nicht neu bilden kann), „eedc wartet auf die Statistik von …“ (Sensor ohne Statistik in
+  Home Assistant) und „steht seit … auf „Keine“, … zählt aber weiter“ (Gerät auf „Keine“, das weiter erzeugt oder lädt).
+- **Daten-Checker: weitere neue Zeilen.** „Home Assistant führt … nicht mehr“ (Auskunft ohne Knopf, wenn Home Assistant
+  einen Teil der gespeicherten Stunden nicht mehr führt – eedc behält sie) und „an n Tag(en) steht ein Tageswert, obwohl
+  das Gerät dort nicht in Betrieb ist“ (vor der Anschaffung, nach der Stilllegung oder „nicht aktiv“; „Tage neu
+  aufbauen“ entfernt den Wert).
+- **Daten-Checker: „Tage neu aufbauen“ mit Tagesliste.** Die Sammelzeilen nennen die Tage, die der Knopf neu aufbaut
+  (höchstens 31 je Lauf, die jüngsten), und der Knopf baut genau diese – keinen Tag dazwischen. Tage, die eedc wegen
+  behaltener Werte nicht neu bildet, nimmt er nicht.
+
+### Fixed
+
+- **Cockpit → Monat ist die Summe der Tage.** Reichen die Tageswerte eines Monats ohne Monatsabschluss bis zum Monatsersten
+  zurück – in einem vergangenen Monat dazu bis zum Monatsletzten –, zeigt *Cockpit → Monat* für Erzeugung, Einspeisung, Netzbezug und Speicher in den Kennzahlen dieselbe Menge wie im Block
+  „Kategorien“ darunter – die Summe der Tage, der heutige Tag eingeschlossen; das gilt im laufenden und in einem vergangenen Monat ohne
+  Abschluss. Fehlt danach ein Tag, fehlt er auch im Monat; führt Home Assistant für ihn Werte, nennt ihn der Daten-Checker
+  („Tage neu aufbauen“). Die
+  Wärmepumpe folgt im laufenden Monat den Tagen, wenn Strom und Wärme für dieselben Tage vorliegen, sonst nimmt sie für
+  beide die Monatsstatistik – so passt die Arbeitszahl. Eine im laufenden Monat gespeicherte Monatszeile ist ein
+  Zwischenstand: liefert Home Assistant, ein Connector oder MQTT für das Feld weiter Werte, zählen dort die Tage. Bisher ersetzte eedc die Erzeugung der Tage durch den Monatswert der heute
+  zugeordneten Sensoren; nach einem Sensortausch mit „Bisherige Werte bleiben“ fehlten dann die Werte vor dem Tausch, und
+  PV-Module über MQTT fehlten ganz (Beispiel aus einer Prüfwelt: 50 statt 155 kWh). *Cockpit → Jahr* und der
+  PDF-Monatsbericht lesen den Monat auf demselben Weg, der Vorjahresvergleich ebenso, wo er einen Wert zeigt.
+- **Cockpit → Monat im Monat eines Wechsels auf „Keine“.** Stellst du ein Feld der E-Mobilität mit „Bisherige Werte
+  bleiben“ auf „Keine“, zeigt der Monat des Wechsels die Summe der Tage (gemessen in einer Prüfwelt: 1 140,48 statt
+  167,77 kWh). Die Ladevorgänge dieses Monats bleiben stehen („n Ladevorgänge“). Steht die Wallbox auf „Keine“, zählt ab dem
+  Wechsel der Ladezähler des E-Autos.
+- **„Daten vor der Änderung löschen“ trifft nur dieses Feld.** Teilen sich zwei Felder eines Geräts einen Tageswert
+  (etwa Netz- und PV-Ladung eines E-Autos), bleibt der Wert des anderen Felds stehen; eedc bildet solche Tage nach dem
+  Löschen neu, wenn sich dabei kein anderer Wert ändert. Die gelöschte Zeit eines E-Auto-Felds zählt wie ein Auto ohne
+  dieses Feld (gemessen: 26,4 statt „—“).
+- **Tag aus Zählerständen am Tag eines Wechsels.** Je Stunde zählt eedc die gespeicherte Stundenzeile aus Home Assistant,
+  sonst die Zählerstände – bisher fehlten an einem solchen Tag Stunden (gemessen: 5,02 → 12,85 kWh). Nach „Werte eines
+  Felds vor einem Zeitpunkt verwerfen“ zählt die erste Stunde ab dem Zeitpunkt mit (gemessen: 30,36 → 31,68 kWh, gleich
+  Home Assistant). Ein Stand-Feld (Gas, Wasser) zählt ab dem Zeitpunkt, der Vortag zeigt „—“ (gemessen: 12, 12, 5 → —, 9,5,
+  5,0).
+- **Übergang zwischen älteren Tagen und Tagen aus der Statistik von Home Assistant.** Am Übergang zählt die Stunde 23–24
+  genau einmal (gemessen: 2,64 → 2,76 kWh); zählt der Tag davor von 23 bis 23 Uhr, zeigt seine Stundentabelle dafür 25
+  Zeilen („23–24“ am Ende), ein älterer Kalendertag bleibt bei 24.
+  *Cockpit → Tag* liest die Zählerstände am Übergang ohne doppelte oder fehlende Stunde.
+- **Zeitumstellung.** In der Herbstnacht liest eedc den Zählerstand um 03:00 Uhr zur richtigen Stunde (auch den Tageswert
+  eines Gaszählers bei einem Wechsel in der Nacht und die Stundensicht). Gespeicherte Stände der Frühjahrsnacht, die den
+  Stand von 04:00 Uhr tragen, liest eedc nach dem Update einmal neu aus Home Assistant (Protokoll „Stände der
+  Frühjahrsnacht werden neu gelesen“).
+- **Neues Gerät mit Beginn in der Vergangenheit.** Legst du ein Gerät mit einem Anschaffungsdatum in der Vergangenheit an,
+  zeigen die Tage, die dadurch leer geworden waren, wieder die Werte der übrigen Geräte: eedc bildet sie aus Home Assistant neu
+  oder, wo Home Assistant nicht für jedes Gerät Werte hat, aus den gespeicherten Stundenwerten; das neue Gerät zählt dort, was
+  eedc für es gespeichert hat (Protokoll nach dem Lauf „n Tage neu gebildet“; Tage, die es nicht bilden kann, nennt es dort
+  mit „nicht gebildet“).
+- **Monatsabschluss: neuer Vorschlag „gespeichert“.** Hat ein Feld keinen Vorschlag aus einem Sensor (etwa nach einem
+  Wechsel auf „Keine“), schlägt der Monatsabschluss „Summe der von eedc gespeicherten Werte dieses Monats“ vor – so, wie
+  die Monatsansicht sie zeigt; beginnen die Werte erst im Monat, nennt er den ersten Tag („…, ab TT.MM.“) und steht hinter
+  Vormonat, Vorjahr und Durchschnitt. Springt der Zähler im Monat zurück, gibt es diesen Vorschlag nicht.
+- **Daten-Checker „Zählersprung“ sieht 90 Tage** wie der Vergleich mit Home Assistant (bisher 30). „Aggregate aus älterer
+  Quelle“ erscheint an Anlagen ohne Zähler aus Home Assistant (etwa MQTT) nicht mehr, und ohne Wirkung steht dort kein Knopf.
+- **Cockpit → Tag: die Pfeile blättern bis zum ältesten Tag mit Tageswerten** (#448). Auf dem Smartphone und im
+  Fokus/Vollbild sprang „ältester Tag mit Daten“ nur zum ältesten Tag der letzten 90 Tage, und vor diesen 90 Tagen waren
+  „voriger Tag mit Daten“ und „~7 Tage zurück“ ohne Funktion. Jetzt springt der Knopf zum ältesten Tag mit Tageswerten,
+  und alle Pfeile blättern über jeden Tag mit Tageswerten, Lücken übersprungen. Die Datumsauswahl beginnt genau an diesem
+  Tag statt am Ersten seines Monats. Tagesleiste und Liste unter dem Datum zeigen weiter die letzten 90 Tage.
+- **Wallbox: die Netz-Ladung folgt „Ladung gesamt“ und „Ladung PV“.** Das Formular der Wallbox hat kein Feld für die
+  Netz-Ladung; eine gespeicherte Netz-Ladung (etwa aus einem Import) blieb beim Speichern stehen, und *Cockpit → Monat*
+  zeigte eine andere Ladung als die Wallbox (Ladung 164,9 kWh, Cockpit 40 + 75 = 115 kWh). Jetzt setzt eedc sie beim
+  Speichern – Monatsabschluss, Formular „Monatsdaten“, Import aus Home Assistant oder Datei – auf Ladung minus PV:
+  40 + 124,9 = 164,9 kWh. Ist „Ladung PV“ leer, löscht eedc sie; liefert ein Import selbst eine Netz-Ladung, gilt diese.
+  Ältere Monate stimmen nach dem nächsten Speichern.
+
+- **Quelle geändert: auch die daraus gebildeten Werte folgen der neuen Quelle.** Löschst du die Daten eines Felds – „Daten vor
+  der Änderung löschen“ beim Quellenwechsel oder beim Wechsel auf „Keine“, „Werte löschen“ im Daten-Checker oder eine
+  Operation der Reparatur-Werkbank –, bildet eedc danach jeden Tag neu, an dem das Feld Werte hatte, auch an Tagen aus den
+  gespeicherten Stundenwerten von Home Assistant. Bisher blieben dort Werte stehen, die aus den gelöschten Werten gebildet
+  waren: die Ladeblöcke eines E-Autos, der Anteil aus PV, Netz und Speicher an der Heimladung, Überschuss und Defizit des
+  Monats. Beispiel (Kopie einer Anlage): „Heim: gesamt“ eines E-Autos auf „Keine“ mit „löschen“ – vorher blieben alle 156
+  Ladeblöcke, und *Cockpit → Monat* zeigte im April weiter 220,8 kWh aus ihnen; jetzt sind sie weg, und der Monat zeigt die
+  Ladung der Wallbox. Ordnest du einem Feld zum ersten Mal einen Sensor zu, dessen Statistik in Home Assistant früher
+  beginnt, rechnet eedc auch den PV-Anteil der Heimladung und die übrigen abgeleiteten Stundenwerte ab dort neu. Was du im
+  Monatsabschluss eingetragen hast, bleibt in jedem Fall; Überschuss, Defizit, Vollzyklen, Performance Ratio und Spitze
+  des Netzbezugs eines abgeschlossenen Monats rechnet eedc aus den neuen Tagen nach.
+
+- **E-Auto: die eigene Messung gilt nur für ganze Monate.** Beginnt die Quelle von „Heim: gesamt“ erst im Lauf eines Monats
+  (etwa am 27.03.), zählt im Monat ihres Beginns die Ladung der Wallbox bzw. der Monatsabschluss des Autos, nicht nur die
+  Ladung ab dem 27. (vorher März: 41,35 kWh, 5,2 kWh/100 km gegen 239,8 kWh der Wallbox). Ab dem ersten vollen Monat gilt
+  die eigene Messung wie bisher. Im Monatsabschluss trägt ein Vorschlag aus einer Quelle, die erst im Monat beginnt, das
+  Datum („…, ab 27.03.“) und die Warnung „Die Quelle führt erst ab 27.03. Werte; der Vorschlag deckt nicht den ganzen
+  Monat.“ – übernehmen kannst du ihn weiter.
+
+- **Monatsabschluss: ein geleertes Feld löscht den Wert.** Leerst du unter *Einstellungen → Daten → Monatsdaten* ein Feld
+  eines Geräts, das einen gespeicherten Wert hatte, löscht eedc ihn beim Speichern (bisher blieb er stehen). Beispiel:
+  „Heim: PV“ 74 und „Heim: Netz“ 50 am E-Auto geleert – *Cockpit → Monat* zeigt die Ladung der Wallbox (188,1 kWh) statt
+  124 kWh.
+
+- **Gerät löschen räumt auch die abgeleiteten Stundenwerte.** Mit einem Gerät löscht eedc jetzt auch seine abgeleiteten
+  Stundenwerte (etwa den PV-Anteil der Heimladung einer Wallbox); bisher blieben sie liegen.
+
+- **Ein neu zugeordneter Sensor verdrängt erst ab seinem ersten Wert.** Ordnest du einem Feld einen Sensor zu, dessen
+  Statistik in Home Assistant erst später beginnt (oder der noch nichts geliefert hat), zählt bis dahin weiter, was vorher
+  galt. Bisher galt der neue Sensor ab der Zuordnung, und die Tage davor zeigten nichts. Das betrifft die Wallbox gegenüber
+  dem E-Auto, „Heim: Netz“ gegenüber „Heim: gesamt“ und dem Fahrverbrauch, „Heim: PV/Netz“ gegenüber dem berechneten
+  PV-Anteil, den Gesamtzähler der Wärmepumpe gegenüber „Strom Heizen/Warmwasser“, gemessene Betriebsart-Zähler gegenüber dem
+  berechneten Strom je Betriebsart. Beispiel: Wallbox zugeordnet,
+  ihre Statistik beginnt am 31.10. um 04:00 – der 30.10. zeigt die Ladung des E-Autos (36,0 kWh statt nichts), der 31.10. das
+  E-Auto bis 04:00 und die Wallbox ab dann (6,0 + 26,4 kWh statt nur 25,08 kWh). An der Wallbox wechselt eedc zur Stunde, bei der
+  Leistungskurve am Tag des ersten Werts, sonst zum nächsten Tag: am Tag des ersten Werts zählt der bisherige Wert noch den
+  ganzen Tag. In *Cockpit → Monat* ist ein Monat ohne Abschluss, in dem die gewählte Quelle erst beginnt, die Summe seiner
+  Tage (Beispiel: „Heim: Netz“ ab dem 02.11. um 04:00 neben „Heim: gesamt“ – November 93,6 kWh wie die Tage 36,0 + 36,0 +
+  21,6; ohne gezählten Tag von „Heim: Netz“ 72,0 wie die Tage) – hatte ein E-Auto bis dahin nur den Fahrverbrauch, zählt der
+  Monat die gemessene Heimladung, wie bisher; deckt die gewählte Quelle den Monat ganz, etwa „Heim: gesamt“ am E-Auto neben
+  einer zählenden Wallbox, gilt sie wie bisher, und ein gespeicherter Monatsabschluss bleibt, wie er ist. Der Vorschlag je Feld im Monatsabschluss zeigt weiter nur die Werte ab dem Beginn, mit Warnung. Hast du die Daten vor dem Wechsel gelöscht, zählt bis zum ersten
+  Wert, was ohne das Feld zählt. *Cockpit → Tag* und die Tagesliste der API (`/energie-profil/{id}/tage`) zeigen für die Wärmepumpe vor dem ersten Wert des
+  Gesamtzählers dieselbe Zahl (bisher zeigte nur *Cockpit → Tag* den Strom aus Heizen und Warmwasser). Vor dem ersten Wert
+  sagt *Cockpit → Tag* „Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände vor“ und der Tag-Status „Für diesen
+  Tag führt der zugeordnete Sensor noch keine Werte.“ – nicht mehr „Kein Zähler zugeordnet“.
+- **Die erste Stunde einer Wallbox zählt.** Am ersten Tag der Statistik eines Ladezählers zählt eedc jetzt auch die erste Stunde,
+  wie Home Assistant (bis 4.3.2 fehlte sie dort, Beispiel 12,0 statt 15,0 kWh); auch der Monat zeigt die Zahl aus Home Assistant.
+- **Leistungskurve:** die Kurve der Wallbox verdrängt die des E-Autos an jedem Tag, an dem sie Werte hat; hat sie an einem Tag
+  keine (etwa vor dem ersten Wert ihres Leistungssensors), steht dort die Kurve des E-Autos, sofern das Auto an dem Tag Werte
+  hat – sonst entfällt sie wie bisher.
+- **Reparatur-Werkbank „Werte eines Felds vor einem Zeitpunkt verwerfen“:** gesperrt ist sie nur noch, wo ein Neuaufbau des
+  Tags den Wert wieder aus Home Assistant schriebe. Am ersten Tag eines Ladezählers führt sie wieder aus; die verworfenen Tage
+  bleiben danach „—“.
+- **„Wetterreihe nachziehen“ hält eedc nicht mehr auf.** Solange der Knopf die Wetterwerte aller Monate holte (bei drei
+  Jahren rund zehn Minuten), konnte eedc nichts anderes speichern: Zählerstände aus MQTT, Stundenwerte, Prognose und
+  Aktivitätsprotokoll gingen in dieser Zeit verloren – an einer MQTT-Anlage fehlte danach etwa der Zählerstand einer Stunde.
+  Dasselbe galt für das nächtliche Auffüllen fehlender Wetterwerte und für den CSV-Import, wenn er Wetterwerte holt. Die
+  geholten Werte sind dieselben wie bisher; was währenddessen gespeichert wird, bleibt stehen.
+
 ## [4.3.2] - 2026-11-24
 
 Wechselst du die Quelle eines Felds, fragt eedc jetzt, was mit den bisherigen Werten geschieht. In der Reparatur-Werkbank kannst du die Werte eines Felds vor einem Zeitpunkt verwerfen. Zählerlücken zeigt eedc wie Home Assistant: Die Menge steht in der ersten Stunde danach, nichts wird verteilt. Wetter, Börsenpreis und Stundenwerte bleiben beim Neu-Aggregieren und dauerhaft gespeichert. Dazu Korrekturen an Heimladung, Wärmepumpe, Daten-Checker und am Datei-Upload bei gesetzter PIN.
