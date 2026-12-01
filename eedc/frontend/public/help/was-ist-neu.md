@@ -1,6 +1,6 @@
 # Was ist neu
 
-> **Stand:** November 2026 (v4.3.2)
+> **Stand:** Dezember 2026 (v4.3.3)
 > **Diese Seite** zeigt pro Version, was sich für dich als Anwender geändert hat — kürzer als der technische [CHANGELOG](https://github.com/supernova1963/eedc-homeassistant/blob/main/CHANGELOG.md), ausführlicher als die Schnellübersicht-Tabelle in der [Übersicht](BENUTZERHANDBUCH.md#was-ist-neu-seit-v316).
 >
 > **Kein Banner, kein Pop-up:** eedc zeigt diese Liste nicht ungefragt an. HA-App-Nutzer sehen den Changelog ohnehin schon im Add-on-Store, GitHub-Releases haben einen eigenen. Wer wissen will, was neu ist, schaut hier rein — Pull statt Push.
@@ -9,7 +9,7 @@
 
 ---
 
-## Unveröffentlicht
+## v4.3.3 — 1. Dezember 2026
 
 **Nur wenn ein Feld einmal einen anderen Sensor hatte: eedc übernimmt die Werte des heutigen Sensors.** Stammen die Werte eines Felds in eedc aus einer anderen Quelle als dem Sensor, der ihm heute zugeordnet ist – etwa nach einem Sensortausch, nach dem Wechsel von MQTT zu Home Assistant oder aus eedcs eigenen Zählerständen –, übernimmt eedc nach dem Update für dieses Feld die Werte des zugeordneten Sensors ab der ersten Stunde, für die Home Assistant ihm Statistik führt; sonst ändert dieser Teil des Updates keine Zahl. Danach stimmt das Feld ab diesem Zeitpunkt mit Home Assistant überein; die Werte davor bleiben, wie sie sind. eedc braucht dafür Home Assistant und arbeitet im Hintergrund, sobald es erreichbar ist. Vorher sichert es die ersetzten Werte des Felds und die neu gebildeten Tage als ZIP-Datei im Datenverzeichnis von eedc, Ordner `sicherung-sensoruebernahme` – sie ist Teil jeder Sicherung von Home Assistant. Neu gebildet werden nur die Tage, an denen sich ein Stundenwert des Felds ändert; an ihnen bildet eedc alle Felder neu wie „Tag neu aggregieren“, und es können dort Werte erscheinen, die Home Assistant führt, eedc aber bisher nicht gespeichert hatte. Gespeicherte Monatswerte ändert eedc nicht; weicht einer danach ab, nennt ihn der Daten-Checker; fehlt Home Assistant am Monatsende die Statistik des Sensors, vergleicht eedc diesen Monat nicht. Welche Felder und Tage es an deiner Anlage sind, steht im Daten-Checker unter **„Quelle gewechselt“**, im Aktivitätsprotokoll unter „Update: Werte der zugeordneten Sensoren werden übernommen“. Gelernte Prognose-Größen können sich leicht ändern, weil sie diese Tage mitlernen. → [Daten-Checker §4.8n](HANDBUCH_DATEN_CHECKER.md#48n-zaehlerstaende--behaltene-werte)
 

@@ -7,7 +7,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unreleased]
+## [4.3.3] - 2026-12-01
 
 Hat ein Feld in eedc Werte aus einer anderen Quelle als dem Sensor, der ihm heute zugeordnet ist – etwa nach einem
 Sensortausch oder dem Wechsel von MQTT zu Home Assistant –, übernimmt eedc beim Update für dieses Feld die Werte des
