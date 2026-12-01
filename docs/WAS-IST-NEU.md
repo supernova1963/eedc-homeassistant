@@ -9,6 +9,12 @@
 
 ---
 
+## Unveröffentlicht
+
+**Cockpit → Tag und → Monat laden wieder schnell, wenn dein Speicher einen Netzlade-Zähler hat.** Seit 4.3.3 brauchten *Cockpit → Tag*, *Cockpit → Monat* und die Tagesliste bei solchen Anlagen je Aufruf mehrere Sekunden – bei langer Vorgeschichte vor dem Netzlade-Zähler auch eine halbe Minute. Die angezeigten Zahlen bleiben dieselben.
+
+---
+
 ## v4.3.3 — 1. Dezember 2026
 
 **Nur wenn ein Feld einmal einen anderen Sensor hatte: eedc übernimmt die Werte des heutigen Sensors.** Stammen die Werte eines Felds in eedc aus einer anderen Quelle als dem Sensor, der ihm heute zugeordnet ist – etwa nach einem Sensortausch, nach dem Wechsel von MQTT zu Home Assistant oder aus eedcs eigenen Zählerständen –, übernimmt eedc nach dem Update für dieses Feld die Werte des zugeordneten Sensors ab der ersten Stunde, für die Home Assistant ihm Statistik führt; sonst ändert dieser Teil des Updates keine Zahl. Danach stimmt das Feld ab diesem Zeitpunkt mit Home Assistant überein; die Werte davor bleiben, wie sie sind. eedc braucht dafür Home Assistant und arbeitet im Hintergrund, sobald es erreichbar ist. Vorher sichert es die ersetzten Werte des Felds und die neu gebildeten Tage als ZIP-Datei im Datenverzeichnis von eedc, Ordner `sicherung-sensoruebernahme` – sie ist Teil jeder Sicherung von Home Assistant. Neu gebildet werden nur die Tage, an denen sich ein Stundenwert des Felds ändert; an ihnen bildet eedc alle Felder neu wie „Tag neu aggregieren“, und es können dort Werte erscheinen, die Home Assistant führt, eedc aber bisher nicht gespeichert hatte. Gespeicherte Monatswerte ändert eedc nicht; weicht einer danach ab, nennt ihn der Daten-Checker; fehlt Home Assistant am Monatsende die Statistik des Sensors, vergleicht eedc diesen Monat nicht. Welche Felder und Tage es an deiner Anlage sind, steht im Daten-Checker unter **„Quelle gewechselt“**, im Aktivitätsprotokoll unter „Update: Werte der zugeordneten Sensoren werden übernommen“. Gelernte Prognose-Größen können sich leicht ändern, weil sie diese Tage mitlernen. → [Daten-Checker §4.8n](HANDBUCH_DATEN_CHECKER.md#48n-zaehlerstaende--behaltene-werte)

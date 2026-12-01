@@ -21,8 +21,11 @@ Folgetage beim nächsten Lesen von selbst (es gibt nichts nachzuschreiben).
 
 **Wie weit zurück gelesen wird** (``lade_netzstrom_kette``): zuerst ``VORLAUF_TAGE`` Tage vor dem ersten gezeigten Tag;
 reicht deren Entladung nicht an die Kapazität jedes Speichers, verdoppelt sich der Rückblick, bis sie es tut oder der
-erste Tag mit Netzladung erreicht ist (``_erste_tage``, je Anlage fünf Minuten gemerkt); ohne gepflegte Kapazität gleich bis
-dorthin. **Nachtrag N4 (Laufzeit):** je ``(Speicher, Beginn)`` und Aufruf wird die Kette einmal vorwärts gerechnet und für den
+erste Tag mit Netzladung erreicht ist (``_erste_tage``, je Anfrage gemerkt — ``db.info`` der Sitzung, nichts darüber hinaus);
+ohne gepflegte Kapazität gleich bis dorthin. **N-831 (Laufzeit):** ``_erste_tage`` liest den Netzlade-Zähler erst ab zwei Tagen
+vor dem frühesten Stand, den ein Weg des Bereichs-Lesers finden kann (``bereichs_leser.fruehester_stand``: Reihe, MQTT,
+Kanal, Beginn der HA-Statistik) — davor hat kein Tag einen Wert, und die Heilung fragte je Tag und Anfrage vergebens.
+**Nachtrag N4 (Laufzeit):** je ``(Speicher, Beginn)`` und Aufruf wird die Kette einmal vorwärts gerechnet und für den
 nächsten Tag desselben Beginns fortgesetzt — dieselben Schritte, dieselbe Zahl wie ab dem eigenen Beginn (eine Kette ab dem
 frühesten Beginn aller Tage wäre es mit Kapazität nicht: ein früherer Beginn trägt einen älteren Bestand weiter).
 """
@@ -161,12 +164,15 @@ class NetzstromKette:
 
 
 async def _erste_tage(db, anlage, speicher_invs, bis: date) -> tuple[Optional[date], Optional[date]]:
-    """``(erster Tag mit Wert, erster Tag mit Netzladung > 0)`` des Netzlade-Zählers bis ``bis`` — über die ganze
-    Geschichte der Anlage (``speicher_netzladung_je_tag``), je Anlage und Lauf (Sitzung ``db.info``) einmal gelesen."""
+    """``(erster Tag mit Wert, erster Tag mit Netzladung > 0)`` des Netzlade-Zählers bis ``bis`` — über die Geschichte der
+    Anlage (``speicher_netzladung_je_tag``) ab zwei Tagen vor dem frühesten Stand, den ein Weg des Bereichs-Lesers finden kann
+    (N-831, ``bereichs_leser.fruehester_stand``; ein Tag davor hat keinen Wert, dasselbe Ergebnis wie ab dem ersten Tag der
+    Anlage), je Anlage und Anfrage (Sitzung ``db.info``) einmal gelesen."""
     from sqlalchemy import func, select
 
     from backend.models.tages_energie_profil import TagesZusammenfassung
-    from backend.services.monats_fakten.netzladung_tage import speicher_netzladung_je_tag
+    from backend.services.monats_fakten.netzladung_tage import NL_FELD, speicher_netzladung_je_tag
+    from backend.services.snapshot.bereichs_leser import BEGINN_UNBEKANNT, fruehester_stand
 
     gemerkt = db.info.setdefault("netzstrom_erste_tage", {})
     schluessel = (anlage.id, tuple(sorted(i.id for i in speicher_invs)), bis)
@@ -174,7 +180,14 @@ async def _erste_tage(db, anlage, speicher_invs, bis: date) -> tuple[Optional[da
         return gemerkt[schluessel]
     erster_tag = (await db.execute(select(func.min(TagesZusammenfassung.datum)).where(
         TagesZusammenfassung.anlage_id == anlage.id))).scalar_one_or_none()
-    je_tag = await speicher_netzladung_je_tag(db, anlage, speicher_invs, min(erster_tag, bis), bis) if erster_tag else {}
+    ab = min(erster_tag, bis) if erster_tag else None
+    if ab is not None:
+        beginn = await fruehester_stand(db, anlage, {str(i.id): i for i in speicher_invs}, NL_FELD, bis)
+        if beginn is None:
+            ab = None
+        elif beginn is not BEGINN_UNBEKANNT:
+            ab = max(ab, (beginn - timedelta(days=2)).date())
+    je_tag = await speicher_netzladung_je_tag(db, anlage, speicher_invs, ab, bis) if ab is not None else {}
     erste = (min(je_tag) if je_tag else None, min((t for t, w in je_tag.items() if w > 0), default=None))
     gemerkt[schluessel] = erste
     return erste

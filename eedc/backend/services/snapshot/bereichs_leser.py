@@ -52,6 +52,7 @@ Monat wöge das schwerer als über einen Tag.
 from __future__ import annotations
 
 import logging
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Optional
@@ -97,15 +98,27 @@ def _tagesgrenzen(von: date, bis: date) -> list[datetime]:
     ]
 
 
+def _zeiten(reihe: list[tuple[datetime, float]]) -> Optional[list[datetime]]:
+    """N-831 (Laufzeit): die Zeitpunkte der Reihe, wenn sie aufsteigend sortiert ist (``_reihe_ueber_bereich`` sortiert in
+    SQL) — dann suchen Rand, Zwischenstände und Anker per Bisektion im Ausschnitt statt je Tag über die ganze Reihe (vorher
+    Tage × Stände). Der Ausschnitt enthält genau die Stände, die die Bedingung der Suche erfüllt, in derselben Reihenfolge —
+    dieselbe Auswahl, auch bei gleichem Abstand zweier Stände. Unsortiert: ``None``, die Suche läuft wie bisher über alle."""
+    zeiten = [ts for ts, _wert in reihe]
+    return zeiten if all(a <= b for a, b in zip(zeiten, zeiten[1:])) else None
+
+
 def _naechster_stand(
-    reihe: list[tuple[datetime, float]], ziel: datetime,
+    reihe: list[tuple[datetime, float]], ziel: datetime, zeiten: Optional[list[datetime]] = None,
 ) -> Optional[float]:
     """Der Stand, der ``ziel`` am nächsten liegt — innerhalb der Toleranz.
 
     Dieselbe Auswahl, die ``get_snapshot`` in SQL trifft (``ORDER BY
-    abs(zeitpunkt − ziel) LIMIT 1``), nur lokal auf der geladenen Reihe.
+    abs(zeitpunkt − ziel) LIMIT 1``), nur lokal auf der geladenen Reihe; bei gleichem Abstand der frühere Stand der Reihe.
+    Mit ``zeiten`` (``_zeiten``) nur über den Ausschnitt ``[ziel − Toleranz, ziel + Toleranz]`` (N-831).
     """
     grenze = timedelta(minutes=RAND_TOLERANZ_MINUTEN)
+    if zeiten is not None:
+        reihe = reihe[bisect_left(zeiten, ziel - grenze):bisect_right(zeiten, ziel + grenze)]
     bester: Optional[tuple[timedelta, float]] = None
     for ts, wert in reihe:
         abstand = abs(ts - ziel)
@@ -238,6 +251,99 @@ async def lade_tageswerte_je_geraet(
     return ctx.ergebnis
 
 
+#: N-831: ``fruehester_stand``, wenn der Beginn der HA-Statistik nicht lesbar ist — dann gilt keine Grenze.
+BEGINN_UNBEKANNT = datetime.min
+
+
+async def fruehester_stand(
+    db: AsyncSession, anlage, investitionen_by_id: dict, felder: dict[tuple[str, str], str], bis: date,
+) -> Optional[datetime]:
+    """N-831 (Laufzeit): der früheste Zeitpunkt, an dem ein Weg dieses Lesers für ``felder`` bis ``bis`` einen Stand findet —
+    ein Tag, dessen Fenster davor endet, hat auf keinem Weg einen Wert (der Leser fragte für ihn je Rand die Heilung, mit
+    Home Assistant je Rand eine HA-Abfrage, und fand nichts). ``None``: kein Weg führt bis ``bis`` einen Stand;
+    ``BEGINN_UNBEKANNT``: der Beginn einer HA-Statistik ist nicht lesbar (der Aufrufer liest dann wie bisher alles).
+
+    Die Wege, dieselben wie in ``_tageswerte_des_feldes`` je Schlüssel (Gerätefeld und Innengerät-Kopien): die Reihe, der Anker
+    und die Regel «Keine» (``sensor_snapshots``, der MQTT-Rückfall ``mqtt_energy_snapshots`` — je der erste Zeitpunkt, ohne
+    Blick auf den Wert), der Kanal (``kanal/feld_leser.erste_mengen_zeile``) und die Heilung aus Home Assistant
+    (``get_value_at`` findet nur eine Zeile um den Rand; der Beginn je Entität über ``ha_statistik_rand.erste_zeile``, einmal je
+    Aufruf: die zugeordnete, die über die Quellen-Zuordnung aufgelöste und jede eines verzeichneten Wechsels des Schlüssels)."""
+    from sqlalchemy import func
+
+    from backend.models.mqtt_energy_snapshot import MqttEnergySnapshot
+    from backend.services.kanal.feld_leser import erste_mengen_zeile
+    from backend.services.snapshot.keys import _sensor_key_to_mqtt_key
+
+    schluessel, entitaeten = await _schluessel_und_entitaeten(db, anlage, investitionen_by_id, felder)
+    if not schluessel:
+        return None
+    zeiten = [(await db.execute(select(func.min(SensorSnapshot.zeitpunkt)).where(
+        SensorSnapshot.anlage_id == anlage.id, SensorSnapshot.sensor_key.in_(schluessel)))).scalar_one_or_none(),
+        await erste_mengen_zeile(db, anlage.id, schluessel)]
+    mqtt = sorted({m for k in schluessel if (m := _sensor_key_to_mqtt_key(k))})
+    if mqtt:
+        zeiten.append((await db.execute(select(func.min(MqttEnergySnapshot.timestamp)).where(
+            MqttEnergySnapshot.anlage_id == anlage.id, MqttEnergySnapshot.energy_key.in_(mqtt)))).scalar_one_or_none())
+    ha = await _ha_beginn(entitaeten, bis)
+    if ha is BEGINN_UNBEKANNT:
+        return BEGINN_UNBEKANNT
+    zeiten = [z for z in (*zeiten, *ha) if z is not None]
+    return min(zeiten) if zeiten else None
+
+
+async def _schluessel_und_entitaeten(db, anlage, investitionen_by_id: dict, felder) -> tuple[set[str], set[str]]:
+    """Die Zählerschlüssel, die ``lade_tageswerte_je_geraet`` für ``felder`` liest, und die HA-Entitäten, aus denen
+    ``get_snapshot`` sie heilen kann (``fruehester_stand``)."""
+    from backend.services.snapshot.keys import resolve_energy_snapshot_eid
+    from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel
+
+    ctx = _BereichKontext(db=db, anlage=anlage,
+                          investitionen_map=(anlage.sensor_mapping or {}).get("investitionen", {}) or {},
+                          quellen_energy=extract_quellen_energy(anlage), mqtt_keys=await mqtt_zaehler_keys(db, anlage.id),
+                          fenster_je_tag={}, grenzen=[])
+    wechsel = await lade_wechsel(db, anlage.id)
+    schluessel: set[str] = set()
+    entitaeten: set[str] = set()
+    for inv_id_str, inv in investitionen_by_id.items():
+        geraet = _geraete_aufloesung(ctx, inv_id_str, inv)
+        if geraet is None:
+            continue
+        typ, geraet_felder, kandidaten = geraet
+        for k in (k for (t, feld) in felder if t == typ for k in (feld, *innengeraet_felder(feld, kandidaten))):
+            key = f"inv:{inv_id_str}:{k}"
+            cfg = geraet_felder.get(k)
+            sid = cfg.get("sensor_id") if isinstance(cfg, dict) else None
+            eid = resolve_energy_snapshot_eid(ctx.quellen_energy, key, sid)[0] if ctx.quellen_energy else sid
+            schluessel.add(key)
+            entitaeten |= {e for e in (sid, eid) if e}
+            entitaeten |= {q["entity_id"] for w in wechsel.get(key) or () for q in (w.vorher, w.nachher)
+                           if isinstance(q, dict) and q.get("entity_id")}
+    return schluessel, entitaeten
+
+
+async def _ha_beginn(entitaeten: set[str], bis: date) -> object:
+    """Je Entität der Beginn ihrer HA-Statistik bis kurz nach ``bis`` (``ha_statistik_rand.erste_zeile``) — ohne erreichbares
+    HA keiner (``get_value_at`` fragt dann nicht); nicht lesbar ⇒ ``BEGINN_UNBEKANNT``."""
+    import asyncio
+
+    from backend.services.ha_statistics_service import get_ha_statistics_service
+    from backend.services.ha_statistik_rand import erste_zeile
+
+    svc = get_ha_statistics_service()
+    if not entitaeten or not svc.is_available:
+        return []
+    bis_ts = datetime.combine(bis + timedelta(days=2), time.min).timestamp()
+    out = []
+    for eid in sorted(entitaeten):
+        try:
+            z = await asyncio.to_thread(erste_zeile, svc, eid, bis_ts)
+        except Exception:  # noqa: BLE001 — im Zweifel gilt keine Grenze
+            return BEGINN_UNBEKANNT
+        if z is not None:
+            out.append(datetime.fromtimestamp(float(z["start_ts"])))
+    return out
+
+
 def _tagesfenster(
     von: date, bis: date, rueckwaerts_tage: frozenset[date] | set[date],
     naht_je_tag: Optional[dict[date, tuple[bool, bool]]] = None,
@@ -312,8 +418,9 @@ async def _tageswerte_des_feldes(
         reihe = await _reihe_ueber_bereich(
             ctx.db, ctx.anlage.id, sensor_key, ctx.grenzen[0], ctx.grenzen[-1],
         )
+        zeiten = _zeiten(reihe)
         staende = await _raender_mit_heilung(
-            ctx.db, ctx.anlage, sensor_key, sensor_id, ctx.quellen_energy, ctx.grenzen, reihe,
+            ctx.db, ctx.anlage, sensor_key, sensor_id, ctx.quellen_energy, ctx.grenzen, reihe, zeiten=zeiten,
         )
         stand_am = dict(zip(ctx.grenzen, staende))
         naehte = await fortsetzungs_naehte(ctx.db, ctx.anlage.id, sensor_key)
@@ -321,7 +428,7 @@ async def _tageswerte_des_feldes(
         for tag, fenster in ctx.fenster_je_tag.items():
             if tag in kanal:
                 continue
-            wert = await _randstaende(ctx, sensor_key, sensor_id, reihe, stand_am, tag, fenster, naehte)
+            wert = await _randstaende(ctx, sensor_key, sensor_id, reihe, stand_am, tag, fenster, naehte, zeiten)
             if wert is not None:
                 je_tag_je_key.setdefault(k, {})[tag] = wert
     return je_tag_je_key
@@ -343,6 +450,7 @@ async def _randstaende(
     tag: date,
     fenster: tuple[datetime, datetime],
     naehte: list[datetime],
+    zeiten: Optional[list[datetime]] = None,
 ) -> Optional[float]:
     """Ein Tag eines Zählers (RF-57): Randstand-Differenz über das Fenster samt Zwischenständen
     (``tageswert_aus_reihe``); fehlt der Anfangsstand, trägt der Lückenanker R1 (letzter Stand davor, aus der Reihe
@@ -351,12 +459,15 @@ async def _randstaende(
     s0, s1 = stand_am[tages_start], stand_am[tages_ende]
     anker_ts = tages_start
     if s0 is None and s1 is not None:
-        anker_ts, s0 = await _anker(ctx, sensor_key, sensor_id, reihe, fenster)
+        anker_ts, s0 = await _anker(ctx, sensor_key, sensor_id, reihe, fenster, zeiten)
     if s0 is None or s1 is None:
         return None
-    zwischen = [
-        (ts, w) for ts, w in reihe if anker_ts < ts < tages_ende
-    ]
+    if zeiten is not None:      # N-831: derselbe Ausschnitt per Bisektion (``_zeiten``)
+        zwischen = reihe[bisect_right(zeiten, anker_ts):bisect_left(zeiten, tages_ende)]
+    else:
+        zwischen = [
+            (ts, w) for ts, w in reihe if anker_ts < ts < tages_ende
+        ]
     folge = [(anker_ts, s0), *zwischen, (tages_ende, s1)]
     # Sensorwechsel B-3: über eine Fortsetzungs-Naht keine Differenz (ohne Naht wörtlich `tageswert_aus_reihe`).
     wert = tageswert_ueber_abschnitte(folge, naehte)
@@ -375,6 +486,7 @@ async def _anker(
     sensor_id: Optional[str],
     reihe: list[tuple[datetime, float]],
     fenster: tuple[datetime, datetime],
+    zeiten: Optional[list[datetime]] = None,
 ) -> tuple[datetime, Optional[float]]:
     """Der linke Rand, wenn der Stand am Tagesbeginn fehlt.
 
@@ -382,7 +494,10 @@ async def _anker(
     Reihe, sonst beliebig weit zurück. Die Energie einer Lücke über Mitternacht gehört zu diesem Tag (wie im HA-Dashboard,
     wie Cockpit → Tag)."""
     tages_start, _tages_ende = fenster
-    vorher = [(ts, w) for ts, w in reihe if ts < tages_start]
+    if zeiten is not None:      # N-831: der letzte Stand vor dem Tagesbeginn per Bisektion (``_zeiten``)
+        vorher = reihe[max(bisect_left(zeiten, tages_start) - 1, 0):bisect_left(zeiten, tages_start)]
+    else:
+        vorher = [(ts, w) for ts, w in reihe if ts < tages_start]
     anker = vorher[-1] if vorher else await letzter_stand_vor(
         ctx.db, ctx.anlage.id, sensor_key, tages_start, sensor_id=sensor_id, quellen_energy=ctx.quellen_energy,
     )
@@ -443,6 +558,8 @@ async def _raender_mit_heilung(
     quellen_energy: dict,
     grenzen: list[datetime],
     reihe: list[tuple[datetime, float]],
+    *,
+    zeiten: Optional[list[datetime]] = None,
 ) -> list[Optional[float]]:
     """Je Tagesgrenze ein Stand — lokal, sonst über die Heilungs-Kaskade.
 
@@ -452,7 +569,7 @@ async def _raender_mit_heilung(
     sich dabei aber und ist beim nächsten Mal lokal da.
     """
     staende: list[Optional[float]] = [
-        _naechster_stand(reihe, ziel) for ziel in grenzen
+        _naechster_stand(reihe, ziel, zeiten) for ziel in grenzen
     ]
     for i, wert in enumerate(staende):
         if wert is not None:

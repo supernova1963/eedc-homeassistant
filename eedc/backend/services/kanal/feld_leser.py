@@ -52,6 +52,15 @@ async def _mengen_kanaele(db: AsyncSession, anlage_id: int, keys: Iterable[str])
     return [k for k in (await kanaele_laden(db, anlage_id, keys)).values() if k.art == ART_SUM]
 
 
+async def erste_mengen_zeile(db: AsyncSession, anlage_id: int, keys: Iterable[str]) -> Optional[datetime]:
+    """N-831: die erste geschriebene Stunde der Mengen-Kanäle von ``keys`` (``angaben.erste_zeile``) — vor ihr deckt
+    ``kanal_feldwerte_je_fenster`` kein Fenster. ``None`` ohne Mengen-Kanal oder ohne Zeile."""
+    from backend.services.kanal.angaben import erste_zeile
+
+    zeiten = [z for k in await _mengen_kanaele(db, anlage_id, keys) if (z := await erste_zeile(db, k.id)) is not None]
+    return min(zeiten, default=None)
+
+
 async def kanal_feldzeitraeume(db: AsyncSession, anlage_id: int, keys: Iterable[str], von: datetime,
                                bis: datetime) -> dict[str, "Zeitraum"]:
     """Je Schlüssel der Kanal-``Zeitraum`` über ``[von, bis)`` (Wanduhr der Reihe) — nur Schlüssel mit Mengen-Kanal und

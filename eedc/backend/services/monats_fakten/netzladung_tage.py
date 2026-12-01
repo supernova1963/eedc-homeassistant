@@ -115,6 +115,8 @@ async def _fenster_der_tage(db, anlage, von: date, bis: date) -> tuple[frozenset
 
 #: Nachtrag N2: die Felder der Teilung je Speicher — Netzladung (Name aus ``TAGESDETAIL_AUSGABE``) und Entladung des Geräts.
 NL_KEY, ENTLADUNG_KEY = "speicher_ladung_netz_kwh", "speicher_entladung_kwh"
+#: N-831: das Feld des Netzlade-Zählers für den Bereichs-Leser (``speicher_netzladung_je_tag``, ``bereichs_leser.fruehester_stand``).
+NL_FELD = {("speicher", "ladung_netz_kwh"): NL_KEY}
 
 
 async def speicher_je_geraet_je_tag(db, anlage, speicher_invs, von: date, bis: date) -> dict[date, dict[str, tuple]]:
