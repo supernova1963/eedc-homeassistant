@@ -535,7 +535,12 @@ async def test_die_mengenneutrale_grundrechnung_entsteht_einmal_je_anlage(db, mo
     from sqlalchemy import select
 
     kontext: dict = {}
-    await calculate_anlage_sensors(db, anlage, skip_jitter=True, kontext_out=kontext)
+    # Gestellte Uhr wie überall in dieser Datei: mit der echten Uhr fiel der Mengen-Monat (August) am 1.12.2026
+    # aus dem Drei-Monats-Fenster der Geräte, und die Probe zählte nur noch die Grundrechnung.
+    await calculate_anlage_sensors(
+        db, anlage, skip_jitter=True, kontext_out=kontext,
+        jetzt=datetime.combine(HEUTE, datetime.min.time()),
+    )
     geraete = list((await db.execute(
         select(Investition).where(Investition.anlage_id == anlage.id)
     )).scalars().all())
