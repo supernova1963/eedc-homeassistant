@@ -68,3 +68,22 @@ async def test_schwere_nacheinander_leichte_sofort():
     await asyncio.gather(*(app(_scope(p), nichts, nichts) for p in (
         "/api/investitionen/roi/1", "/api/aussichten/finanzen/1", "/api/monatsdaten/aggregiert/1")))
     assert laeuft["max"] == 3
+
+    # Obergrenze (Nachtrag 2.12.2026): ein Abruf, der die Reihe länger hält als die Obergrenze (hier klein gesetzt), lässt den
+    # nächsten nach der Obergrenze rechnen — er selbst rechnet weiter, nichts wird abgebrochen. Gegenprobe ohne Obergrenze.
+    async def haengt(scope, receive, send):
+        await asyncio.sleep(0.4 if scope["path"].startswith("/api/cockpit/jahr") else 0.01)
+        reihenfolge.append(scope["path"])
+
+    for hoechstens_s, nach_s in ((0.05, 0.1), (10.0, 0.35)):
+        reihenfolge.clear()
+        mw2 = SchwereAbrufeNacheinander(haengt, hoechstens_s=hoechstens_s)
+        t0 = asyncio.get_running_loop().time()
+        lang = asyncio.ensure_future(mw2(_scope("/api/cockpit/jahr/1"), nichts, nichts))
+        await asyncio.sleep(0)
+        await mw2(_scope("/api/monatsdaten/aggregiert/1"), nichts, nichts)
+        dauer = asyncio.get_running_loop().time() - t0
+        await lang
+        assert reihenfolge == (["/api/monatsdaten/aggregiert/1", "/api/cockpit/jahr/1"] if hoechstens_s < 1
+                               else ["/api/cockpit/jahr/1", "/api/monatsdaten/aggregiert/1"])
+        assert (dauer < nach_s) if hoechstens_s < 1 else (dauer > nach_s), f"Obergrenze {hoechstens_s}: {dauer:.2f} s"

@@ -4,7 +4,7 @@
  * neben dem Inhalt der Sicht (Sicht Sekunden später da).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { _abrufRuheZuruecksetzen, abrufBeginnt, OHNE_ABRUF_MS, RUHE_MS, warteAufAbrufRuhe } from './abrufRuhe'
+import { _abrufRuheZuruecksetzen, abrufBeginnt, OHNE_ABRUF_MS, RUHE_MS, WARTEN_HOECHSTENS_MS, warteAufAbrufRuhe } from './abrufRuhe'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -34,6 +34,16 @@ describe('warteAufAbrufRuhe', () => {
     zweiter() // doppelt gemeldetes Ende zählt einmal
     await vi.advanceTimersByTimeAsync(RUHE_MS + 200)
     expect(z.fertig).toBe(true)
+
+    // Obere Schranke (Nachtrag 2.12.2026): eine Sicht, die im Takt unter RUHE_MS fragt (Live), lässt nie RUHE_MS Pause —
+    // `fertig` erfüllt sich trotzdem nach WARTEN_HOECHSTENS_MS.
+    const dauer = beobachte()
+    const takt = setInterval(() => { const f = abrufBeginnt('/live/1'); setTimeout(f, RUHE_MS - 500) }, RUHE_MS - 300)
+    await vi.advanceTimersByTimeAsync(WARTEN_HOECHSTENS_MS - 500)
+    expect(dauer.z.fertig).toBe(false)
+    await vi.advanceTimersByTimeAsync(700)
+    expect(dauer.z.fertig).toBe(true)
+    clearInterval(takt)
   })
 
   it('Abrufe der Shell/Statuszeile zählen nicht; ohne Sicht-Abruf erst nach OHNE_ABRUF_MS', async () => {

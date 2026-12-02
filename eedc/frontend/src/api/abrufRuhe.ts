@@ -18,6 +18,10 @@
  * (Klick 0,8 s nach dem ersten Inhalt: Jahr 5,0 s statt 3,5 s, mit HA-Statistik 11,4 s statt 5,3 s). Mit 2 s Ruhe wartet bei
  * einem Klick bis 2 s nach dem Inhalt nichts (Jahr 3,3–3,4 s, mit HA 5,2–5,3 s); klickt er später, kann der laufende
  * Checker die Sicht weiter aufhalten (offene Grenze; ein Abbruch des laufenden Checkers ist nicht sicher gebaut).
+ *
+ * **Obere Schranke (Nachtrag 2.12.2026, Einwertung Master):** spätestens `WARTEN_HOECHSTENS_MS` (20 s) nach Beginn des Wartens
+ * gilt die Ruhe auch ohne 2 s Pause — sonst begänne der Checker in einer Sicht, die dauernd fragt, nie (Cockpit → Live fragt
+ * alle 5 s; dauert ein Live-Abruf auf einer langsamen Box länger als etwa 3 s, entstünde nie eine Pause von 2 s).
  */
 
 /** Abrufe der Shell/Statuszeile — zählen nicht als Inhalt einer Sicht (Pfad ohne `./api`, ohne Abfrageteil). */
@@ -32,6 +36,7 @@ const HINTERGRUND: RegExp[] = [
 
 export const RUHE_MS = 2000
 export const OHNE_ABRUF_MS = 3000
+export const WARTEN_HOECHSTENS_MS = 20_000
 const TAKT_MS = 100
 
 let offen = 0
@@ -68,6 +73,11 @@ export function warteAufAbrufRuhe(): { fertig: Promise<void>; abbrechen: () => v
     takt = setInterval(() => {
       const jetzt = Date.now()
       if (offen > 0 || begonnen > begonnenBeiStart) gesehen = true
+      if (jetzt - start >= WARTEN_HOECHSTENS_MS) {
+        clearInterval(takt)
+        resolve()
+        return
+      }
       if (offen > 0) return
       const ruhig = jetzt - Math.max(letzteBewegung, start) >= RUHE_MS
       if (ruhig && (gesehen || jetzt - start >= OHNE_ABRUF_MS)) {
