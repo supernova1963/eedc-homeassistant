@@ -7,7 +7,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unreleased]
+## [4.3.4] - 2026-12-02
+
+Korrektur zu 4.3.3: *Cockpit → Tag*, *Cockpit → Monat* und die Tagesliste laden bei Anlagen mit Netzlade-Zähler am Speicher wieder schnell.
 
 ### Fixed
 

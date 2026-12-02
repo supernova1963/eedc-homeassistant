@@ -1,6 +1,6 @@
 # Was ist neu
 
-> **Stand:** Dezember 2026 (v4.3.3)
+> **Stand:** Dezember 2026 (v4.3.4)
 > **Diese Seite** zeigt pro Version, was sich für dich als Anwender geändert hat — kürzer als der technische [CHANGELOG](https://github.com/supernova1963/eedc-homeassistant/blob/main/CHANGELOG.md), ausführlicher als die Schnellübersicht-Tabelle in der [Übersicht](BENUTZERHANDBUCH.md#was-ist-neu-seit-v316).
 >
 > **Kein Banner, kein Pop-up:** eedc zeigt diese Liste nicht ungefragt an. HA-App-Nutzer sehen den Changelog ohnehin schon im Add-on-Store, GitHub-Releases haben einen eigenen. Wer wissen will, was neu ist, schaut hier rein — Pull statt Push.
@@ -9,7 +9,7 @@
 
 ---
 
-## Unveröffentlicht
+## v4.3.4 — 2. Dezember 2026
 
 **Cockpit → Tag und → Monat laden wieder schnell, wenn dein Speicher einen Netzlade-Zähler hat.** Seit 4.3.3 brauchten *Cockpit → Tag*, *Cockpit → Monat* und die Tagesliste bei solchen Anlagen je Aufruf mehrere Sekunden – bei langer Vorgeschichte vor dem Netzlade-Zähler auch eine halbe Minute. Die angezeigten Zahlen bleiben dieselben.
 
