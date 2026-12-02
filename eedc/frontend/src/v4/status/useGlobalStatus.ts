@@ -22,7 +22,9 @@ import { createContext, useContext, useState, useEffect } from 'react'
 import { systemApi, type UpdateCheckResponse } from '../../api/system'
 import { monatsabschlussApi, type NaechsterMonat } from '../../api/monatsabschluss'
 import { liveDashboardApi, type MqttInboundStatus } from '../../api/liveDashboard'
-import { datenCheckerApi, type DatenCheckResponse, type CheckErgebnis } from '../../api/datenChecker'
+import { type DatenCheckResponse, type CheckErgebnis } from '../../api/datenChecker'
+import { aufDatenCheck, datenCheckLauf } from '../../api/datenCheckLauf'
+import { warteAufAbrufRuhe } from '../../api/abrufRuhe'
 import { anlagenApi } from '../../api/anlagen'
 import { useSelectedAnlage } from '../../hooks'
 
@@ -82,10 +84,19 @@ function useGlobalStatusFetch(enabled: boolean): GlobalStatus {
     // Community-Teilen-Status frisch je Anlage (community_hash), Fehler = unbekannt.
     setCommunityGeteilt(null)
     anlagenApi.get(anlageId).then((a) => setCommunityGeteilt(!!a.community_hash)).catch(() => {})
-    // Voll-Check (wie die Daten-Checker-Seite) — einmal je Anlage: Aggregat + Befunde.
-    datenCheckerApi.check(anlageId)
-      .then((r) => { setDatencheck(r.zusammenfassung); setDatencheckErgebnisse(r.ergebnisse) })
-      .catch(() => {})
+    // Voll-Check (wie die Daten-Checker-Seite) — einmal je Anlage: Aggregat + Befunde. Ladezeiten Stufe 1:
+    // L1 — der Lauf beginnt erst, wenn der Inhalt der Sicht da ist (kein sichteigener Abruf mehr offen, `api/abrufRuhe.ts`);
+    // L2 — ein Lauf je Anlage, geteilt mit Seite und Block (`api/datenCheckLauf.ts`): die Statuszeile zeigt jedes
+    // Ergebnis, auch das von «Aktualisieren» auf der Seite; kam während des Wartens schon eins, startet sie keinen eigenen.
+    let erhalten = false
+    const abmelden = aufDatenCheck(anlageId, (r) => {
+      erhalten = true
+      setDatencheck(r.zusammenfassung)
+      setDatencheckErgebnisse(r.ergebnisse)
+    })
+    const ruhe = warteAufAbrufRuhe()
+    ruhe.fertig.then(() => { if (!erhalten) datenCheckLauf(anlageId).catch(() => {}) })
+    return () => { abmelden(); ruhe.abbrechen() }
   }, [anlageId, enabled])
 
   // MQTT-Inbound global gepollt; bei inaktivem Subscriber blendet die Fusszeile aus.

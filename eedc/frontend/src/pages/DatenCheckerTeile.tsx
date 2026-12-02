@@ -12,7 +12,8 @@ import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { RefreshCw, ChevronRight, ChevronDown, FileText } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { LoadingSpinner, Button } from '../components/ui'
-import { datenCheckerApi, type DatenCheckResponse, type CheckErgebnis } from '../api/datenChecker'
+import { type DatenCheckResponse, type CheckErgebnis } from '../api/datenChecker'
+import { datenCheckLauf } from '../api/datenCheckLauf'
 import DiagnosePaketDialog from '../components/datenchecker/DiagnosePaketDialog'
 import BefundHandgriff, { type HandgriffProps } from '../components/datenchecker/BefundHandgriff'
 import BefundGruppe from '../components/datenchecker/BefundGruppe'
@@ -143,13 +144,14 @@ export function DatenCheckerVerwaltung({ anlageId, kopfZusatz }: { anlageId: num
     setRefreshKey(k => k + 1)
   }
 
-  // Check laden wenn Anlage ausgewählt / neu angefordert
+  // Check laden wenn Anlage ausgewählt / neu angefordert. L2 (Ladezeiten Stufe 1): ein Lauf je Anlage, geteilt mit
+  // Statuszeile und Block — beim Öffnen den laufenden mitnehmen, «Aktualisieren»/«Anwenden» stoßen genau einen neuen an.
   useEffect(() => {
     const load = async () => {
       try {
         setLoading(true)
         setError(null)
-        const data = await datenCheckerApi.check(anlageId)
+        const data = await datenCheckLauf(anlageId, refreshKey === 0 ? 'mitlaufen' : 'frisch')
         setResult(data)
         setStand(new Date())
       } catch {

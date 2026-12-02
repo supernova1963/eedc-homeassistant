@@ -96,6 +96,7 @@ from backend.api.routes import (
 )
 from backend.core.log_buffer import setup_log_buffer
 from backend.core.laufzeit import merke_start
+from backend.core.schwere_abrufe import SchwereAbrufeNacheinander
 from backend.services.diagnose_paket.ablage import raeume_beim_start as raeume_diagnose_ablage
 from backend.models.anlage import Anlage
 from backend.models.monatsdaten import Monatsdaten
@@ -646,6 +647,11 @@ async def kanal_lade_kontext(request: Request, call_next):
 
     with lese_anfrage():
         return await call_next(request)
+
+
+# Schwere Lese-Abrufe nacheinander (Ladezeiten Stufe 1, L3): gleichzeitig kosten sie das 1,2- bis 3,6-Fache an CPU.
+# Liste und Begründung in ``core/schwere_abrufe.py``; leichte und schreibende Abrufe laufen unverändert sofort.
+app.add_middleware(SchwereAbrufeNacheinander)
 
 
 # =============================================================================

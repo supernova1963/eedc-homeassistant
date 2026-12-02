@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { StatusFusszeile } from './StatusFusszeile'
 import { AppStatusProvider, useReportDatenStatus, type SichtStatus } from './AppStatusContext'
 import { WizardSteuerungContext } from '../wizardHost'
+import { _datenCheckLaufZuruecksetzen } from '../../api/datenCheckLauf'
 
 // Global-Zone-Quellen mocken (Shell-Ebene, P2).
 const checkUpdate = vi.fn()
@@ -18,8 +19,11 @@ vi.mock('../../api/liveDashboard', () => ({ liveDashboardApi: { getMqttStatus: (
 vi.mock('../../api/datenChecker', () => ({ datenCheckerApi: { check: () => datenCheck() } }))
 vi.mock('../../api/anlagen', () => ({ anlagenApi: { get: () => getAnlage() } }))
 vi.mock('../../hooks', () => ({ useSelectedAnlage: () => ({ selectedAnlage: { id: 7 } }) }))
+// Ladezeiten Stufe 1 (L1): das Warten auf die Ruhe der Sicht prüft `useGlobalStatus.ruhe.test.tsx`; hier sofort.
+vi.mock('../../api/abrufRuhe', () => ({ warteAufAbrufRuhe: () => ({ fertig: Promise.resolve(), abbrechen: () => {} }) }))
 
 beforeEach(() => {
+  _datenCheckLaufZuruecksetzen()
   checkUpdate.mockResolvedValue({ update_verfuegbar: false, aktuelle_version: '3.45.5' })
   getNaechsterMonat.mockResolvedValue(null)
   getMqttStatus.mockResolvedValue({ subscriber_aktiv: false })

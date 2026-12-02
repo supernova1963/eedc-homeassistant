@@ -63,7 +63,7 @@ Deine Klapp-Zustände, die Reihenfolge und die geparkten Elemente werden **pro S
 
 - **Anlagen-Auswahl:** Hast du mehrere Anlagen angelegt, wählst du die aktive Anlage über den **Anlagen-Selektor** in der oberen Leiste. Alle Sichten beziehen sich dann auf diese Anlage; die Auswahl wird gemerkt.
 - **Status-Fußzeile:** Am unteren Rand läuft eine dünne Statusleiste mit drei Zonen:
-  - **Links (global):** installations-weite Hinweise — aktuelle **Version / Update-Verfügbarkeit**, ein **offener Monatsabschluss**, der **Community-Teilen**-Status und die **MQTT-Verbindung**. Jedes Symbol öffnet bei Tipp/Klick ein kleines Popover mit Erklärung und oft einem Direktsprung zur passenden Stelle.
+  - **Links (global):** installations-weite Hinweise — die Zahl der **Daten-Checker**-Befunde (nur wenn es welche gibt), aktuelle **Version / Update-Verfügbarkeit**, ein **offener Monatsabschluss**, der **Community-Teilen**-Status und die **MQTT-Verbindung**. Jedes Symbol öffnet bei Tipp/Klick ein kleines Popover mit Erklärung und oft einem Direktsprung zur passenden Stelle. Die Daten-Checker-Zahl erscheint beim Start erst etwa zwei Sekunden, nachdem die geöffnete Sicht geladen ist — die Prüfung läuft danach, damit sie den Aufbau der Sicht nicht bremst.
   - **Rechts (Sicht):** die **Frische** der gerade gezeigten Daten (z. B. ein Live-Punkt mit „(5 s)").
   - **Ganz rechts (Meta):** ein Demo-Schalter (nur im Debug-Betrieb).
 

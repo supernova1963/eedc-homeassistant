@@ -53,6 +53,8 @@ vi.mock('../api/energie_profil', () => ({
 import CockpitTagV4 from './CockpitTagV4'
 import { renderMitProvidern, stubMatchMedia } from '../test/render'
 import { tagWerte } from '../test/factories'
+import { energieProfilApi } from '../api/energie_profil'
+import { heuteIso, verschiebeIsoTage } from '../lib'
 
 // CockpitTagV4 liest seit B3 `?datum=` via useSearchParams → Router-Context nötig.
 function renderView(initialEntry = '/v4/cockpit/tag') {
@@ -85,5 +87,19 @@ describe('CockpitTagV4 — Einzeltag', () => {
     expect(screen.getByText('Speicher')).toBeInTheDocument()
     expect(screen.getByText('Wärme/Klima')).toBeInTheDocument()
     expect(screen.getByText('Finanzen')).toBeInTheDocument()
+  })
+
+  it('L4 (Ladezeiten Stufe 1): Rail und gewählter Tag (gestern) teilen EIN 90-Tage-Fenster statt zwei', async () => {
+    vi.mocked(energieProfilApi.getTageWerte).mockClear()
+    renderView()
+    expect(await screen.findByText('Kennzahlen')).toBeInTheDocument()
+    const heute = heuteIso()
+    const gesternLokal = verschiebeIsoTage(heute, -1)
+    const aufrufe = vi.mocked(energieProfilApi.getTageWerte).mock.calls.map((c) => `${c[1]}..${c[2]}`)
+    expect(aufrufe).toContain(`${verschiebeIsoTage(gesternLokal, -90)}..${heute}`)
+    // Gegenprobe: die beiden früheren Fenster werden nicht mehr gefragt.
+    expect(aufrufe).not.toContain(`${verschiebeIsoTage(heute, -90)}..${heute}`)
+    expect(aufrufe).not.toContain(`${verschiebeIsoTage(gesternLokal, -90)}..${gesternLokal}`)
+    expect(aufrufe.filter((a) => a.endsWith(`..${heute}`))).toHaveLength(1)
   })
 })

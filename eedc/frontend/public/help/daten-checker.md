@@ -67,7 +67,7 @@ Der Daten-Checker ist eine der Kacheln in der Einstellungs-Kategorie **Daten** (
 
 ### Aufruf
 
-Die Prüfung läuft pro Anlage, ist nicht zeitgesteuert und liest immer den aktuellen Stand. Beim Öffnen des Blocks wird automatisch geprüft; **Aktualisieren** im Kopf startet die Prüfung neu (z. B. nach einer Korrektur).
+Die Prüfung läuft pro Anlage, ist nicht zeitgesteuert und liest immer den aktuellen Stand. Beim Öffnen des Blocks wird automatisch geprüft; **Aktualisieren** im Kopf startet die Prüfung neu (z. B. nach einer Korrektur). Je Anlage läuft immer nur eine Prüfung: Läuft beim Öffnen schon eine (etwa die für die Status-Fußzeile), zeigt der Block deren Ergebnis, statt eine zweite zu starten; das Ergebnis von **Aktualisieren** erscheint auch in der Status-Fußzeile und im Block **Daten-Qualität**.
 
 ### Aufbau der Ergebnis-Fläche
 

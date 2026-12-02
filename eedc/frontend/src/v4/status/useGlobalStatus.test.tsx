@@ -2,12 +2,15 @@
  * Paket Q (Doppel-Fetch-Bereinigung): useGlobalStatus fetcht EINMAL auf
  * Shell-Ebene (GlobalStatusProvider) — zwei Konsumenten teilen sich die
  * Instanz (vorher: Quintett ×2 + doppeltes MQTT-Polling auf einstellungen/*).
- * Ohne Provider gilt der Fallback-Vertrag: lokal fetchen wie zuvor.
+ * Ohne Provider gilt der Fallback-Vertrag: lokal fetchen wie zuvor — außer dem Daten-Checker: seit Ladezeiten Stufe 1
+ * (L2, 2.12.2026) läuft je Anlage ein Lauf zur Zeit (`api/datenCheckLauf.ts`), zwei Instanzen teilen ihn.
+ * Das Warten auf die Ruhe der Sicht (L1, `api/abrufRuhe.ts`) ist hier ausgeblendet; es prüft `useGlobalStatus.ruhe.test.tsx`.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, waitFor, act } from '@testing-library/react'
 import { GlobalStatusProvider } from './GlobalStatusProvider'
 import { useGlobalStatus } from './useGlobalStatus'
+import { _datenCheckLaufZuruecksetzen } from '../../api/datenCheckLauf'
 
 const checkUpdate = vi.fn()
 const getNaechsterMonat = vi.fn()
@@ -21,9 +24,11 @@ vi.mock('../../api/liveDashboard', () => ({ liveDashboardApi: { getMqttStatus: (
 vi.mock('../../api/datenChecker', () => ({ datenCheckerApi: { check: () => datenCheck() } }))
 vi.mock('../../api/anlagen', () => ({ anlagenApi: { get: () => getAnlage() } }))
 vi.mock('../../hooks', () => ({ useSelectedAnlage: () => ({ selectedAnlage: { id: 7 } }) }))
+vi.mock('../../api/abrufRuhe', () => ({ warteAufAbrufRuhe: () => ({ fertig: Promise.resolve(), abbrechen: () => {} }) }))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  _datenCheckLaufZuruecksetzen()
   checkUpdate.mockResolvedValue({ update_verfuegbar: false, aktuelle_version: '3.45.9' })
   getNaechsterMonat.mockResolvedValue(null)
   getMqttStatus.mockResolvedValue({ subscriber_aktiv: true })
@@ -64,10 +69,10 @@ describe('useGlobalStatus + GlobalStatusProvider (EINE Instanz)', () => {
     await waitFor(() => expect(letzter).toBe(true))
   })
 
-  it('Gegenprobe/Fallback-Vertrag: OHNE Provider fetcht jede Instanz selbst (wie zuvor)', async () => {
+  it('Gegenprobe/Fallback-Vertrag: OHNE Provider fetcht jede Instanz selbst (wie zuvor), den Daten-Checker teilen sie (L2)', async () => {
     render(<><Konsument /><Konsument /></>)
-    await waitFor(() => expect(datenCheck).toHaveBeenCalledTimes(2))
-    expect(checkUpdate).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(checkUpdate).toHaveBeenCalledTimes(2))
+    expect(datenCheck).toHaveBeenCalledTimes(1)
     expect(getMqttStatus).toHaveBeenCalledTimes(2)
   })
 

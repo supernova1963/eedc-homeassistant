@@ -90,6 +90,10 @@ cd eedc/frontend && npm run lint && npx tsc --noEmit && npm run test
 
 Vor einem Release: Kandidat ins HAOS-Lab (`bash ~/.claude/plans/lab-werkzeug/lab-rc.sh <rc> <version>`, Lab `10.100.1.167`),
 Gernot klickt durch, dann `./scripts/release.sh <version>` (bumpt fünf Versionsdateien, taggt, pusht beide Repos, baut Images).
+**Ladezeit-Tabelle vor jedem Release (Gernot 2.12.2026):** `~/.claude/plans/ladezeiten-werkzeug/tabelle.sh` misst je Sicht die Zeit
+bis zum Inhalt an den zwei Mess-Datensätzen und vergleicht mit dem letzten Release; eine Sicht, die langsamer geworden ist, wird vor
+dem Release eingewertet. Grenze: Wechsel in laufender App höchstens 2 s, App-Start direkt auf eine Sicht höchstens 3 s (Mess-Datensatz
+des Melders, Dev-Box); Ausnahmen Daten-Checker-Seite und erster Aufruf des Tages.
 Danach `gh run list` in **beiden** Repos prüfen. Galerie-Screenshots nur auf Nachfrage (`scripts/galerie-screenshots.mjs`).
 Produktiv-Box `10.100.1.13:8099` **nur lesen**; `eedc/data/eedc.db` nie anfassen; kein Serverstart gegen die Demo-DB mit Broker.
 

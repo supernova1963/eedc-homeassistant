@@ -529,6 +529,7 @@ eedc-homeassistant/                  ← Source of Truth (alle Änderungen hier)
     │   ├── core/
     │   │   ├── config.py                # APP_VERSION + Settings
     │   │   ├── database.py              # Engine, Schema-Nachzug (ALTER TABLE), Daten-Migrationen
+    │   │   ├── schwere_abrufe.py        # Middleware: schwere Lese-Abrufe nacheinander (benannte Liste, Ladezeiten L3)
     │   │   ├── berechnungen/            # ADR-001: HIER und nur hier liegen Aggregat-Formeln
     │   │   │   ├── energie.py · verbrauch.py · tagesbilanz.py · kennzahlen.py
     │   │   │   ├── finanz_aggregat.py · einspeise_erloes.py · netzbezug_kosten.py
@@ -676,7 +677,7 @@ eedc-homeassistant/                  ← Source of Truth (alle Änderungen hier)
             │   ├── calculations.ts · constants.ts · fieldDefinitions.ts · flags.ts
             │   ├── download.ts · wirtschaftlichkeitDefaults.ts · werte/
             │
-            ├── api/                 # ein Modul je Backend-Router (client.ts = Basis)
+            ├── api/                 # ein Modul je Backend-Router (client.ts = Basis; abrufRuhe.ts · datenCheckLauf.ts: Ladezeiten L1/L2)
             ├── hooks/               # useApiData (SWR-Cache) · useAnlagen · useSectionOrder …
             ├── config/              # version.ts · einstellungenKatalog.tsx · v3ZuV4Route.ts
             ├── routes/              # routeManifest.ts + redirects (V3 → V4)

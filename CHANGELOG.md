@@ -7,6 +7,22 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **Die Sichten laden schneller, vor allem beim Öffnen der App.** eedc rechnet die aufwendigen Abrufe einer Sicht jetzt
+  nacheinander statt gleichzeitig – gleichzeitig kosteten sie ein Mehrfaches an Rechenzeit –, der Daten-Checker der
+  Status-Fußzeile wartet, bis die geöffnete Sicht geladen ist, und läuft für eine Anlage nur noch einmal zur Zeit, auch wenn
+  die Seite *Daten-Checker* oder der Block „Daten-Qualität“ ihn zugleich brauchen. *Cockpit → Tag* fragt seine 90 Tage nur
+  noch einmal ab. Gemessen an einer nachgebauten Anlage mit dreieinhalb Jahren Daten (Entwicklungsrechner) beim Öffnen der
+  App direkt auf die Sicht: *Auswertungen → ROI* 14,1 → 4,3 s, *Aussichten → Langfristig* 7,8 → 2,9 s, *Cockpit → Jahr*
+  6,8 → 3,6 s, *Cockpit → Monat* 5,9 → 3,7 s, *Auswertungen → Finanzen* 5,2 → 2,7 s, *Cockpit → Tag* 3,2 → 1,6 s, Seite
+  *Daten-Checker* 4,0 → 2,1 s; beim Wechsel in der laufenden App *ROI* 8,9 → 4,2 s, *Cockpit → Tag* 2,2 → 1,2 s. Der
+  erste Aufruf nach einem Neustart von eedc ist am deutlichsten kürzer (*ROI* 56 → 7 s). Die angezeigten Zahlen ändern
+  sich nicht. Sichtbar anders: die Zahl der Daten-Checker-Befunde in der Status-Fußzeile erscheint erst etwa zwei Sekunden,
+  nachdem die geöffnete Sicht geladen ist.
+
 ## [4.3.4] - 2026-12-02
 
 Korrektur zu 4.3.3: *Cockpit → Tag*, *Cockpit → Monat* und die Tagesliste laden bei Anlagen mit Netzlade-Zähler am Speicher wieder schnell.

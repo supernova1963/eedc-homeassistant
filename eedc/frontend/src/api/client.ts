@@ -6,6 +6,7 @@
  */
 
 import { entsperrungAnfordern, sperrHeader } from '../lib/sperreSpeicher'
+import { abrufBeginnt } from './abrufRuhe'
 
 // Relative Basis-URL für HA Ingress Support
 // './api' wird relativ zur aktuellen Seite aufgelöst
@@ -40,6 +41,20 @@ class ApiClient {
     endpoint: string,
     options: RequestInit = {},
     schonWiederholt = false,
+  ): Promise<T> {
+    // L1 (Ladezeiten Stufe 1): offene sichteigene Abrufe zählen — die Statuszeile wartet, bis keiner mehr offen ist.
+    const fertig = abrufBeginnt(endpoint)
+    try {
+      return await this.anfrage<T>(endpoint, options, schonWiederholt)
+    } finally {
+      fertig()
+    }
+  }
+
+  private async anfrage<T>(
+    endpoint: string,
+    options: RequestInit,
+    schonWiederholt: boolean,
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`
 

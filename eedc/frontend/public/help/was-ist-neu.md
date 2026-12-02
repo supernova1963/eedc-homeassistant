@@ -9,6 +9,12 @@
 
 ---
 
+## Unveröffentlicht
+
+**Die Sichten laden schneller, vor allem beim Öffnen der App.** eedc rechnet die aufwendigen Abrufe einer Sicht jetzt nacheinander statt gleichzeitig – gleichzeitig kosteten sie ein Mehrfaches an Rechenzeit. Der Daten-Checker der Status-Fußzeile wartet, bis die geöffnete Sicht geladen ist, und läuft für eine Anlage nur noch einmal zur Zeit, auch wenn die Seite *Daten-Checker* oder der Block „Daten-Qualität“ ihn zugleich brauchen; *Cockpit → Tag* fragt seine 90 Tage nur noch einmal ab. An einer nachgebauten Anlage mit dreieinhalb Jahren Daten (gemessen auf einem Entwicklungsrechner, beim Öffnen der App direkt auf die Sicht): *Auswertungen → ROI* 4,3 statt 14,1 s, *Aussichten → Langfristig* 2,9 statt 7,8 s, *Cockpit → Jahr* 3,6 statt 6,8 s, *Cockpit → Monat* 3,7 statt 5,9 s, *Cockpit → Tag* 1,6 statt 3,2 s, die Seite *Daten-Checker* 2,1 statt 4,0 s. Der erste Aufruf nach einem Neustart von eedc wird am deutlichsten kürzer (*ROI* 7 statt 56 s). Die Zahlen in den Sichten bleiben dieselben. Neu für dich sichtbar: die Zahl der Daten-Checker-Befunde in der Status-Fußzeile erscheint erst etwa zwei Sekunden, nachdem die Sicht geladen ist. → [Bedienung §1.4](HANDBUCH_BEDIENUNG.md#14-anlagen-auswahl-und-status-fußzeile)
+
+---
+
 ## v4.3.4 — 2. Dezember 2026
 
 **Cockpit → Tag und → Monat laden wieder schnell, wenn dein Speicher einen Netzlade-Zähler hat.** Seit 4.3.3 brauchten *Cockpit → Tag*, *Cockpit → Monat* und die Tagesliste bei solchen Anlagen je Aufruf mehrere Sekunden – bei langer Vorgeschichte vor dem Netzlade-Zähler auch eine halbe Minute. Die angezeigten Zahlen bleiben dieselben.
@@ -8064,7 +8070,7 @@ Jetzt öffnet auch sie den **laufenden** Monat — mit einer Einschränkung, und
 - **Ist noch ein Monatsabschluss offen**, bleibt alles beim Alten: die Sicht geht auf dem jüngsten Monat auf, für den Werte gepflegt sind. Dort beginnt der Weg zum offenen Abschluss, und der Knopf „Abschluss starten" steht direkt daneben. Es wäre wenig hilfreich, in den laufenden Monat zu springen und den offenen Abschluss aus dem Blick zu verlieren.
 - **In einen Monat nach dem laufenden** springt die Sicht nie.
 
-Bei der Gelegenheit wurde die Frage „ist überhaupt noch etwas offen?" richtiggestellt: Sie hieß in dieser Sicht bisher „ist der jüngste gepflegte Monat älter als der Vormonat?" — ein **fehlender Monat mitten in der Historie** fiel damit durch, obwohl der Hinweis unten in der Statusleiste ihn längst nennt. Beide antworten jetzt gleich. Merken wirst du das nur, wenn du eine solche Lücke hast: dann steht der Knopf „Abschluss starten" da, wo er vorher fehlte.
+Bei der Gelegenheit wurde die Frage „ist überhaupt noch etwas offen?" richtiggestellt: Sie hieß in dieser Sicht bisher „ist der jüngste gepflegte Monat älter als der Vormonat?" — ein **fehlender Monat mitten in der Historie** fiel damit durch, obwohl der Hinweis unten in der Status-Fußzeile ihn längst nennt. Beide antworten jetzt gleich. Merken wirst du das nur, wenn du eine solche Lücke hast: dann steht der Knopf „Abschluss starten" da, wo er vorher fehlte.
 
 > Über die Monatsleiste erreichst du weiterhin jeden Monat; ein Direktsprung aus *Cockpit → Jahr* landet unverändert auf dem angeklickten Monat. *(coolxmad, [#353](https://github.com/supernova1963/eedc-homeassistant/issues/353))*
 
@@ -9176,7 +9182,7 @@ Was du jetzt siehst:
 
 **Was du tun musst: nichts.** Wenn deine Jahres-Erzeugung sichtbar **gestiegen** ist, ist das die
 Korrektur — die alte Zahl war zu klein, deine Anlage ist unverändert. Den offenen Monatsabschluss
-meldet eedc weiterhin: als Symbol in der Statusleiste unten und als Befund im Daten-Checker.
+meldet eedc weiterhin: als Symbol in der Status-Fußzeile unten und als Befund im Daten-Checker.
 → [Handbuch → Cockpit → Jahr/Gesamt](HANDBUCH_BEDIENUNG.md#24-jahrgesamt)
 
 ### … und der Verlauf darunter zeigt diesen Monat jetzt auch

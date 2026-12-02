@@ -38,7 +38,8 @@ import { useDeepLinkFokus } from '../hooks/useDeepLinkFokus'
 import { ueberblickGeparkt } from '../components/komponenten/ueberblick/ueberblickPark'
 import { infothekApi } from '../api/infothek'
 import { KATEGORIE_CONFIG } from '../config/infothekKategorien'
-import { datenCheckerApi, type CheckErgebnis } from '../api/datenChecker'
+import { type CheckErgebnis } from '../api/datenChecker'
+import { datenCheckLauf } from '../api/datenCheckLauf'
 import BefundHandgriff from '../components/datenchecker/BefundHandgriff'
 import LoesungswegPanel from '../components/datenchecker/LoesungswegPanel'
 import type { ReparaturMeldung } from '../pages/datenCheckerMeldungen'
@@ -376,7 +377,8 @@ export function DatenCheckerBlock({ anlageId, invs }: { anlageId: number; invs: 
     let ab = false
     const ids = new Set(idKey ? idKey.split(',').map(Number) : [])
     setLoading(true)
-    datenCheckerApi.check(anlageId)
+    // L2 (Ladezeiten Stufe 1): derselbe Lauf wie Seite und Statuszeile; nach «Anwenden» ein neuer (`frisch`).
+    datenCheckLauf(anlageId, refreshKey === 0 ? 'mitlaufen' : 'frisch')
       .then((r) => {
         if (ab) return
         const eigene = r.ergebnisse
