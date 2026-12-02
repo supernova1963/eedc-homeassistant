@@ -28,6 +28,10 @@ on:
       - 'eedc/pytest.ini'
       - '.github/workflows/tests.yml'
   workflow_dispatch:
+  # Auckland nur noch einmal je Woche (Entscheid Gernot 2.12.2026, Test-Index Stufe 3): sonntags 03:00 UTC, voll samt
+  # Gegenproben; von Hand über workflow_dispatch (dann beide Zonen). Geplante Läufe startet GitHub nur auf dem Standard-Zweig.
+  schedule:
+    - cron: '0 3 * * 0'
 
 permissions:
   contents: read
@@ -50,7 +54,8 @@ jobs:
   # Zonen parallel UND `-n 4` je Zone ist deshalb richtig, nicht verboten.
   # Gegenprobe des ersten Laufs: beide Zonen gruen mit DERSELBEN Zaehlung
   # (10 122 passed · 1 skipped · 105 xfailed am 09.10.), `nproc` = 4 im Log.
-  # Weicht die Zaehlung ab, hat xdist eine Probe verloren — Ursache, kein Re-Push.
+  # Seit 2.12.2026 laeuft Auckland nur noch im woechentlichen Lauf (schedule) und von
+  # Hand (workflow_dispatch); bei Push/Release faehrt allein UTC.
   backend-tests:
     name: backend-tests (${{ matrix.tz }})
     runs-on: ubuntu-latest
@@ -65,7 +70,9 @@ jobs:
         # Auckland liegt 10-12 Stunden entfernt und trifft damit verlaesslich eine ganz andere
         # Stunde und regelmaessig einen anderen Tag. Am 23.08.2026 ueber sieben Zonen gemessen:
         # kein Fehlschlag, aber es hielt bis dahin auch nichts. (Uhr-Hermetik)
-        tz: ['UTC', 'Pacific/Auckland']
+        # Seit 2.12.2026 (Entscheid Gernot): Push/Pull-Request/Release nur UTC; Auckland nur im geplanten Wochenlauf
+        # (schedule) und von Hand (workflow_dispatch: beide Zonen).
+        tz: ${{ fromJSON(github.event_name == 'schedule' && '["Pacific/Auckland"]' || (github.event_name == 'workflow_dispatch' && '["UTC", "Pacific/Auckland"]' || '["UTC"]')) }}
     env:
       TZ: ${{ matrix.tz }}
     steps:
@@ -121,9 +128,15 @@ jobs:
           echo "TZ=$TZ"
           date
 
+      # Test-Index Stufe 3 (Entscheid Gernot 2.12.2026): beide Zonen fahren die volle Suite EINSCHLIESSLICH der Gegenproben
+      # (Sprengsatz-Varianten, backend/tests/gegenproben_auswahl.py, EEDC_GEGENPROBEN=1) — UTC bei jedem Push/Release,
+      # Auckland im Wochenlauf. Die Zeile «Gegenproben: alle dabei …» steht vor der Summenzeile.
       - name: Akzeptanz-Tests (pytest, ${{ matrix.tz }}, -n 4)
         working-directory: eedc
-        run: python -m pytest -q --no-header -n 4
+        env:
+          EEDC_GEGENPROBEN: '1'
+        # --dist worksteal wie lokal (scripts/smoke.sh, commit-gate.sh; Phase B 2.12.2026).
+        run: python -m pytest -q --no-header -n 4 --dist worksteal
 
   frontend-tests:
     runs-on: ubuntu-latest

@@ -58,17 +58,29 @@ Base.metadata.create_all(_sync_engine)
 _sync_engine.dispose()
 
 
+# Ablage der geteilten Kanal-Datenstände (``kanal_bilanz_gleichheit._geteilt``, Test-Index Stufe 3 Phase B): einmal im
+# Hauptprozess angelegt; die xdist-Arbeiter erben die Umgebung und teilen den Ordner. Abgeräumt nur vom Prozess, der ihn anlegte.
+_KANAL_WELTEN_EIGEN = "EEDC_KANAL_WELTEN" not in os.environ
+if _KANAL_WELTEN_EIGEN:
+    os.environ["EEDC_KANAL_WELTEN"] = tempfile.mkdtemp(prefix="eedc-kanal-welten-")
+
+
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     shutil.rmtree(_TEST_DB_DIR, ignore_errors=True)
+    if _KANAL_WELTEN_EIGEN:
+        shutil.rmtree(os.environ["EEDC_KANAL_WELTEN"], ignore_errors=True)
 
 
 def pytest_configure(config):
     """Commit-Satz (Test-Index Stufe 3, Teil E): ``EEDC_COMMIT_SATZ=1`` nimmt die Nacht-Liste aus der Sammlung; ohne Schalter
-    wirkt das Modul nicht (``backend/tests/commit_satz_auswahl.py``)."""
-    from backend.tests import commit_satz_auswahl
+    wirkt das Modul nicht (``backend/tests/commit_satz_auswahl.py``). Gegenproben (Phase B, Entscheid Gernot 2.12.2026): ohne
+    ``EEDC_GEGENPROBEN=1`` nimmt ``backend/tests/gegenproben_auswahl.py`` die Liste ``gegenproben.txt`` aus der Sammlung."""
+    from backend.tests import commit_satz_auswahl, gegenproben_auswahl
 
     if not config.pluginmanager.is_registered(commit_satz_auswahl):
         config.pluginmanager.register(commit_satz_auswahl, "eedc-commit-satz")
+    if not config.pluginmanager.is_registered(gegenproben_auswahl):
+        config.pluginmanager.register(gegenproben_auswahl, "eedc-gegenproben")
 
 
 @pytest.fixture(autouse=True)
@@ -255,6 +267,29 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):  # noqa: ARG0
         terminalreporter.write_line(f"  {nodeid} → {', '.join(sorted(ziele))}")
 
 
+_SCHEMA_SKRIPT: dict[tuple[str, ...], str] = {}
+
+
+def _schema_skript() -> str:
+    """Das Schema als ein DDL-Skript (Test-Index Stufe 3, Phase B): dieselben ``CREATE TABLE``/``CREATE INDEX`` wie
+    ``Base.metadata.create_all`` in derselben Reihenfolge, aber ohne die Rückfrage je Tabelle — gemessen 4 statt 61 ms je Test,
+    ``sqlite_master`` danach gleich. Je Tabellen-Menge einmal je Prozess gebaut (ein später geladenes Modell gibt ein neues Skript)."""
+    from sqlalchemy.dialects import sqlite
+    from sqlalchemy.schema import CreateIndex, CreateTable
+
+    schluessel = tuple(sorted(Base.metadata.tables))
+    skript = _SCHEMA_SKRIPT.get(schluessel)
+    if skript is None:
+        dialekt = sqlite.aiosqlite.dialect()
+        teile = []
+        for tabelle in Base.metadata.sorted_tables:
+            teile.append(str(CreateTable(tabelle).compile(dialect=dialekt)).strip() + ";")
+            for index in sorted(tabelle.indexes, key=lambda i: i.name or ""):
+                teile.append(str(CreateIndex(index).compile(dialect=dialekt)).strip() + ";")
+        skript = _SCHEMA_SKRIPT[schluessel] = "\n".join(teile)
+    return skript
+
+
 @pytest_asyncio.fixture
 async def db() -> AsyncSession:
     """Frisches In-Memory-SQLite + Schema pro Test, sauberes Teardown.
@@ -263,8 +298,9 @@ async def db() -> AsyncSession:
     Depends(get_db)`) und die in den Tests übliche Variable.
     """
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    async with engine.connect() as conn:
+        roh = await conn.get_raw_connection()
+        await roh.driver_connection.executescript(_schema_skript())
     Session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     session = Session()
     try:

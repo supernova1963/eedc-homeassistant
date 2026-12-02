@@ -144,7 +144,7 @@ W2_KLASSEN: dict[tuple[str, str, str], dict[str, int]] = {
 
 @pytest.mark.parametrize("matrix,fid,art", _FAELLE, ids=[f"{a}-{m}-{f}" for m, f, a in _FAELLE])
 async def test_adapter_der_bilanz_gruppe_gleich_dem_heutigen_leser(matrix, fid, art):
-    async with kg.datenstand(matrix, fid, art) as ds:
+    async with kg.datenstand(matrix, fid, art, teilen=True) as ds:
         ba, bb = await kg.probe(ds)
         w2_abw, w2_klassen, w2_n = await kg.probe_w2(ds)
         namen = _namen(ds)

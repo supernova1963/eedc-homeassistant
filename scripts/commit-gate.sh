@@ -11,7 +11,8 @@
 #   Die volle Suite fährt der Nachtlauf (scripts/suite-nachtlauf.sh), CI und der Release (smoke.sh).
 #
 # Ausgabe gekürzt; Log in ~/.cache/eedc/commit-gate.log (umlenkbar mit EEDC_COMMIT_GATE_LOG). Letzte Zeile:
-#   «Commit-Satz: N passed in … — M Nacht-Tests ausgelassen»
+#   «Commit-Satz: N passed in … — M Nacht-Tests ausgelassen · Wochen-Lauf ausgelassen: Gegenproben G · Matrix M · Übergang U»
+#   Der Wochen-Lauf (eedc/backend/tests/gegenproben_auswahl.py) läuft nur in geänderten/neuen Testdateien.
 # Exit-Codes: 0 grün · 1 ruff rot · 3 pytest rot oder Summenzeile nicht «N passed» allein · 6 eine Suite läuft schon (Sperre).
 # =============================================================================
 set -uo pipefail
@@ -52,7 +53,8 @@ grep -E '^(Hilfsdatei geändert|Test-Infrastruktur geändert): ' "$LOG" || true
 grep -v '^\s*$' "$LOG" | tail -4
 SUMME=$(grep -v '^\s*$' "$LOG" | tail -1 | sed 's/^=* *//; s/ *=*$//')
 AUSGELASSEN=$(grep -o 'Commit-Satz: [0-9]* Nacht-Tests ausgelassen' "$LOG" | tail -1 | grep -o '[0-9]*' | head -1)
-echo "Commit-Satz: $SUMME — ${AUSGELASSEN:-?} Nacht-Tests ausgelassen (Wand ${WAND} s)"
+WOCHE=$(grep -o 'Wochen-Lauf: Gegenproben [0-9]* · Matrix [0-9]* · Übergang [0-9]*' "$LOG" | tail -1 | sed 's/^Wochen-Lauf: //')
+echo "Commit-Satz: $SUMME — ${AUSGELASSEN:-?} Nacht-Tests ausgelassen · Wochen-Lauf ausgelassen: ${WOCHE:-0} (Wand ${WAND} s)"
 if [ $RC -ne 0 ]; then
     exit 3
 fi

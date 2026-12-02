@@ -35,10 +35,10 @@ from sqlalchemy.orm.attributes import flag_modified
 
 import backend.tests.test_ein_sensor_je_feld_2k as ZK
 import backend.tests.test_ein_sensor_je_feld_2l as L
-import backend.tests.test_ein_sensor_je_feld_keine as K
+import backend.tests.welt_feld_keine as K
 import backend.tests.test_ein_sensor_je_feld_proben as E
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 WB_FID, WB_KEY, EA = L.WB_FID, L.WB_KEY, L.EA
 D31, N01, N02, N03, N04 = K.D31, K.N01, K.N02, date(2026, 11, 3), date(2026, 11, 4)

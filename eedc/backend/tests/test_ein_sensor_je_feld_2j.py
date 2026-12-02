@@ -23,9 +23,9 @@ from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
 import backend.tests.test_ein_sensor_je_feld_2i as I
-import backend.tests.test_ein_sensor_je_feld_keine as K
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+import backend.tests.welt_feld_keine as K
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 WB_KEY, WB_FID = K.FELDARTEN["wallbox"][1], K.FELDARTEN["wallbox"][0]
 CODE = "feld_keine_mit_werten"

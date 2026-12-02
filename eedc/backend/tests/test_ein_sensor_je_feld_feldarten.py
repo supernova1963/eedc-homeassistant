@@ -51,11 +51,11 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
+import backend.tests.welt_stundenlauf as P
 from backend.tests.test_ein_sensor_je_feld_proben import (
     D27, D28, D29, D30, ENDE, HIST, JETZT, T1, TABS, WECHSEL, nachtlauf, werkbank, zurueck,
 )
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 WP, NB, ES, PV = "sensor.wp", "sensor.netz_bezug", "sensor.netz_einsp", P.ALT
 SPALTEN = ("pv_kw", "einspeisung_kw", "netzbezug_kw", "batterie_kw", "waermepumpe_kw", "wallbox_kw")

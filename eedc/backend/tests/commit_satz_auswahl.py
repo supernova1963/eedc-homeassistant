@@ -10,7 +10,7 @@ Nr. 3). **Ohne Schalter ändert sich nichts** (volle Suite, CI, Nachtlauf).
 
 **Geänderte Hilfsdatei (Entscheid Gernot 1.12.2026).** Ist eine andere ``.py``-Datei unter ``backend/tests/`` geändert oder neu —
 ein Hilfsmodul oder eine Testdatei, die andere Testdateien einbinden (etwa die Welt in
-``test_sensorwechsel_wegb_loeschen_proben.py``) —, laufen alle Tests der Testdateien, die sie **direkt** einbinden (statisch über
+``welt_stundenlauf.py``) —, laufen alle Tests der Testdateien, die sie **direkt** einbinden (statisch über
 ``ast``: ``import``, ``from … import``, ``from backend.tests[.x] import``, ``from . import``; keine Ketten), auch ihre Nacht-Tests.
 Ausgenommen sind die Dateien in ``INFRASTRUKTUR``, die für alle Tests gelten: für sie fährt der Nachtlauf die volle Suite, der
 Commit-Lauf nennt sie nur («Test-Infrastruktur geändert: … — volle Suite fährt der Nachtlauf»).
@@ -44,7 +44,7 @@ WAECHTER_K = ("konformitaet or waechter or wurzelmuster or rechenstellen or komp
               "or uebersicht or schwester")
 NEU_ERZEUGEN = "Nacht-Liste neu erzeugen (scripts/commit_satz.py erzeugen …)"
 #: Dateien, die für alle Tests gelten — ihre Änderung zieht nicht die ganze Suite in den Commit-Lauf (das tut der Nachtlauf).
-INFRASTRUKTUR = frozenset({"conftest.py", "commit_satz_auswahl.py", "welt_gedaechtnis.py"})
+INFRASTRUKTUR = frozenset({"conftest.py", "commit_satz_auswahl.py", "welt_gedaechtnis.py", "gegenproben_auswahl.py"})
 _STAND: dict = {}
 
 

@@ -44,7 +44,7 @@ AUSNAHMEN: dict[tuple[str, str, str], dict[str, int]] = {}
 
 @pytest.mark.parametrize("matrix,fid,art", _FAELLE, ids=[f"{a}-{m}-{f}" for m, f, a in _FAELLE])
 async def test_summe_der_stunden_gleich_dem_tag(matrix, fid, art):
-    async with kg.datenstand(matrix, fid, art) as ds:
+    async with kg.datenstand(matrix, fid, art, teilen=True) as ds:
         s = await ks.summen_tage(ds.db, ds.aid, kg.TAGE, jetzt=kg.JETZT_TS)
     assert s.verglichen["komposition"] >= 32 * 6, dict(s.verglichen)
     assert s.abweichungen == [], s.abweichungen[:6]

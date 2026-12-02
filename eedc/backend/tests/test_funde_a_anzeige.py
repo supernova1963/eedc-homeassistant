@@ -127,8 +127,8 @@ async def test_a1_bestandstag_gleicher_zeitraum_bleibt_eine_zahl(db):
 
 # ── A1: Kanal-Tag über die Route (Welt der Löschen-Proben) ────────────────────────────────────────────────────────────
 
-from backend.tests import test_sensorwechsel_wegb_loeschen_proben as P  # noqa: E402
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: E402,F401 — Fixture
+from backend.tests import welt_stundenlauf as P  # noqa: E402
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: E402,F401 — Fixture
 
 
 async def test_a1_kanal_tag_nach_loeschen_am_wp_stromfeld(db, monkeypatch, stehende_uhr):  # noqa: F811

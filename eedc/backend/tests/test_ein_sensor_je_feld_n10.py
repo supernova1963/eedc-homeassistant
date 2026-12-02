@@ -37,11 +37,11 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
-import backend.tests.test_ein_sensor_je_feld_keine as K
+import backend.tests.welt_feld_keine as K
 import backend.tests.test_ein_sensor_je_feld_n9 as N
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
+import backend.tests.welt_stundenlauf as P
 from backend.tests.test_ein_sensor_je_feld_n9 import dbs  # noqa: F401
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 START = N.START                     # 30.10. 00:00; die Statistiken beginnen am 28.10. 23:00
 
@@ -545,17 +545,22 @@ async def test_mqtt_wallbox_deckt_erst_ab_ihrem_ersten_stand(dbs, monkeypatch, s
     assert spreng["2026-10-30"][0] is None, spreng
 
 
-# ── Kanal mit unbestätigtem Beginn: die Auswahl bleibt an jedem Tag ───────────────────────────────────────────────────
+# ── Unbestätigte Nachfüll-Marke: es gilt der Beginn der HA-Statistik (N10, Regel 1) ─────────────────────────────────────
 
-#: Gemessen am Anfangsstand N10 (Schritt 0, Protokoll ``schritt0_vorher.jsonl``): so bleibt es — die Wallbox deckt per
-#: Zuordnung, vor ihrem ersten Wert zeigt der Tag nichts (wie in v4.3.2).
-SOLL_UNBESTAETIGT = {"2026-10-30": (None, None), "2026-10-31": (None, 25.08), "2026-11-01": (None, 31.68)}
+#: Gemessen am 1.12.2026 mit frischem Sitzungs-Merker (``test-index/stufe3/merker_frisch/``, Ist ``(36.0, None)/(7.5, 25.08)/
+#: (None, 31.68)``) — die Regel 1 aus N10: die Wallbox deckt erst ab ihrem ersten Wert in Home Assistant, davor zählt das
+#: E-Auto. Bis 2.12.2026 stand hier ``(None, None)/(None, 25.08)/(None, 31.68)`` («die Auswahl bleibt»): das entstand nur, weil die
+#: Testwelt den Merker aus einer früheren Uhr über die simulierten Tage behielt (Entscheid Gernot 2.12.2026: an die geltende Regel
+#: anpassen).
+SOLL_HA_BEGINN = {"2026-10-30": (36.0, None), "2026-10-31": (7.5, 25.08), "2026-11-01": (None, 31.68)}
 
 
-async def test_unbestaetigter_beginn_aendert_keine_auswahl(dbs, monkeypatch, stehende_uhr):  # noqa: F811
-    """Wie Produktiv Wallbox 2: die Marke der Nachfüllung trägt den Grund ``vorgeschichte_andere_quelle`` — der Beginn ist
-    nicht bestätigt, die Regel gilt nicht (im Zweifel nicht leer). Sprengsatz (nach dem Bau): ``MIN(start_ts)`` statt des
-    bestätigten Beginns ⇒ die Tage davor verlieren die Wallbox-Auswahl."""
+async def test_unbestaetigte_marke_aendert_nichts_es_gilt_der_beginn_der_ha_statistik(dbs, monkeypatch, stehende_uhr):  # noqa: F811
+    """Wie Produktiv Wallbox 2: die Marke der Nachfüllung trägt den Grund ``vorgeschichte_andere_quelle`` (Beginn «nicht
+    bestätigt»). Für ein Feld mit HA-Sensor entscheidet N10 am Beginn der HA-Statistik (``bilanz_adapter._ha_regel_felder``),
+    nicht an der Marke: vor dem ersten Wert der Wallbox zählt das E-Auto (Regel 1), ab ihm die Wallbox. Die frühere Gegenprobe
+    («``MIN(start_ts)`` statt des bestätigten Beginns ⇒ die Tage davor verlieren die Wallbox») ergibt jetzt dieselbe Zahl wie die
+    Regel und hat keine eigene Aussage mehr — sie ist entfallen (Bericht Test-Index Stufe 3, Phase B)."""
     with monkeypatch.context() as m:
         w = await welt(await dbs.neu(), m, OKT, EAUTO_GESAMT, WALLBOX, "V")
         n = (await w.db.execute(text(
@@ -566,31 +571,10 @@ async def test_unbestaetigter_beginn_aendert_keine_auswahl(dbs, monkeypatch, ste
             await P.aggregiere(w, OKT.jetzt, d)
         P.UHR.stelle(OKT.jetzt)
         ist = _tage_der(await sicht(w, OKT), ("eauto_5", "wallbox_2"))
-    import dataclasses
-
-    import backend.services.kanal.bilanz_adapter as BA
-
-    echt = BA.bewusst_leer
-
-    async def _min_start(db, anlage_id):                   # Sprengsatz: jede erste Zeile gilt als Beginn (MIN(start_ts))
-        b = await echt(db, anlage_id)
-        return dataclasses.replace(b, beginn={**b.erste, **b.beginn})
-    with monkeypatch.context() as m:
-        w = await welt(await dbs.neu(), m, OKT, EAUTO_GESAMT, WALLBOX, "V")
-        await w.db.execute(text(
-            "update kanal_nachfuellung set ergebnis = json('{\"grund\": \"vorgeschichte_andere_quelle\"}') where kanal_id = "
-            "(select id from kanal where anlage_id = :a and key = 'inv:2:ladung_kwh')"), {"a": w.a.id})
-        await w.db.commit()
-        m.setattr(BA, "bewusst_leer", _min_start)
-        for d in OKT.tage:
-            await P.aggregiere(w, OKT.jetzt, d)
-        P.UHR.stelle(OKT.jetzt)
-        spreng = _tage_der(await sicht(w, OKT), ("eauto_5", "wallbox_2"))
-    _protokoll({"probe": "unbestaetigt", "marken": n, "ist": ist, "sprengsatz": spreng})
-    print(f"N10 unbestätigt: Marken {n} · {ist} · Sprengsatz {spreng}")
+    _protokoll({"probe": "unbestaetigt", "marken": n, "ist": ist})
+    print(f"N10 unbestätigte Marke: Marken {n} · {ist}")
     assert n == 1
-    assert ist == SOLL_UNBESTAETIGT
-    assert spreng != SOLL_UNBESTAETIGT, spreng
+    assert ist == SOLL_HA_BEGINN
 
 
 # ── Regel 6: Leistungspfad (kW-Kurve des E-Autos vor dem ersten Wert des Leistungssensors der Wallbox) ──────────────────

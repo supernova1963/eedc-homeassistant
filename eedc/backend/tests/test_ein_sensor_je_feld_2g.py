@@ -56,9 +56,9 @@ from sqlalchemy.orm.attributes import flag_modified
 import backend.tests.test_ein_sensor_je_feld_lagen as L
 import backend.tests.test_ein_sensor_je_feld_proben as E
 import backend.tests.test_ein_sensor_je_feld_update as U
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
+import backend.tests.welt_stundenlauf as P
 from backend.tests.test_ein_sensor_je_feld_2b import route_tag
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 D28, D25 = date(2026, 10, 28), date(2026, 10, 25)
 KEY2, KEY5, KEY6 = "inv:2:ladung_kwh", "inv:5:ladung_kwh", "inv:6:ladung_kwh"

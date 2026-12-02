@@ -1,6 +1,6 @@
 """Gedächtnis für die Vorgeschichte der Welt Sensorwechsel (Test-Index Stufe 2, Teil C, 1.12.2026).
 
-**Anlass.** ``betrieb_bis`` der Welt in ``test_sensorwechsel_wegb_loeschen_proben.py`` spielt den Betrieb Stunde für Stunde nach
+**Anlass.** ``betrieb_bis`` der Welt in ``welt_stundenlauf.py`` spielt den Betrieb Stunde für Stunde nach
 (Stundenlauf, Tagesabschluss, Self-Healing). 538 Tests rufen ihn, 340 davon beginnen mit demselben Abschnitt 27.10. 00:00 → 1.11.
 10:00 (≈ 34 s); gemessen am 30.11./1.12.2026 (Sonde ``~/.claude/plans/test-index/welt_vorgeschichte_sonde.py``) wurde der gemeinsame
 Anfang 11 352 s doppelt gerechnet.
@@ -26,7 +26,7 @@ Datenbanken steht — sonst gehörte der Pfad zum Ergebnis, und die Rechnung ble
 **Sitzungs-Merker (Test-Index Stufe 3, Entscheid Master H-0a, 1.12.2026).** Produktcode merkt sich Werte je Sitzung in
 ``db.info`` (``zuordnung_wechsel``, ``netzstrom_erste_tage``, ``eedc_n10_ha_beginn``, …). Die Rechnung füllt sie zur Uhr der
 Vorgeschichte; ein Test liest sie danach in derselben Sitzung weiter (gemessen: ``test_ein_sensor_je_feld_n10.py::
-test_unbestaetigter_beginn_aendert_keine_auswahl`` hängt an ``eedc_n10_ha_beginn``). Sie gehören deshalb zum Zustand: der
+test_unbestaetigte_marke_aendert_nichts_es_gilt_der_beginn_der_ha_statistik`` hing bis 2.12.2026 an ``eedc_n10_ha_beginn``). Sie gehören deshalb zum Zustand: der
 Vorstand von ``db.info`` steht im Schlüssel, der Endstand wird als Kopie abgelegt und bei einem Treffer zurückgelegt; der
 Prüfmodus vergleicht ihn mit. Lässt sich ein Eintrag nicht sicher kopieren (ORM-Objekt, Sitzung, Engine, nicht picklebar), wird
 nicht abgelegt (Protokoll ``nicht_ablegbar`` mit dem Eintrag).
@@ -38,7 +38,7 @@ nichts überdauert die Sitzung.
 vergleicht bei einem Treffer den gerechneten Endzustand Spalte für Spalte mit der Ablage (Abweichung ⇒ ``AssertionError``);
 sonst an.
 
-Schwesterdateien: test_sensorwechsel_wegb_loeschen_proben.py (die Welt; ``betrieb_bis`` ruft ``mit_gedaechtnis``),
+Schwesterdateien: welt_stundenlauf.py (die Welt; ``betrieb_bis`` ruft ``mit_gedaechtnis``),
 test_welt_gedaechtnis.py (Proben dieses Moduls).
 """
 
@@ -353,7 +353,7 @@ def lies_ha(w, streng: bool = False) -> list:
 
 
 def _reihen(w, bis) -> tuple:
-    from backend.tests.test_sensorwechsel_wegb_loeschen_proben import ep
+    from backend.tests.welt_stundenlauf import ep
 
     ende = ep(bis)
     teile = []
@@ -623,7 +623,7 @@ async def mit_gedaechtnis(w, uhr, name: str, argumente: tuple, bis, rechnen) -> 
     schreibzeiten_start = await aio._execute(schreibzeiten_sync, aio._conn)
     if art == "an" and vorhanden(key):
         await wiederherstellen(w, key, uhr, schreibzeiten_start)
-        from backend.tests.test_sensorwechsel_wegb_loeschen_proben import frisch
+        from backend.tests.welt_stundenlauf import frisch
 
         frisch(w)
         info_zuruecklegen(w, key)              # nach ``frisch``: der Sitzungs-Merker steht wie nach der Rechnung

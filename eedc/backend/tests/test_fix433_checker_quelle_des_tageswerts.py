@@ -34,8 +34,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401 — Fixture
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401 — Fixture
 
 WB_NEU = "sensor.wb_neu"
 WECHSEL = datetime(2026, 11, 1, 10, 20)

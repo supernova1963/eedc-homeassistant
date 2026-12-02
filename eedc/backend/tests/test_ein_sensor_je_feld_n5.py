@@ -22,8 +22,8 @@ from datetime import date, datetime, timedelta
 import pytest
 from sqlalchemy.orm.attributes import flag_modified
 
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 #: Der Wechsel des PV-Moduls 1 von ``sensor.alt`` auf ``sensor.neu`` («Bisherige Werte bleiben»); die Statistik des neuen
 #: Sensors beginnt am selben Tag um 06:00 — ab ihrem ersten Wert gilt er (Regel), davor bleiben die Werte von ``sensor.alt``.
@@ -110,7 +110,7 @@ async def test_p1_cockpit_monat_ist_summe_der_tage(db, monkeypatch, stehende_uhr
     w = await _welt_bis_jetzt(db, monkeypatch)
 
     tage = [date(2026, 11, d) for d in range(1, JETZT.day + 1)]
-    import backend.tests.test_ein_sensor_je_feld_keine as K
+    import backend.tests.welt_feld_keine as K
     pv1 = await K.sicht(w, "pv_1", tage)
     pv3 = await K.sicht(w, "pv_3", tage)
     assert all(pv1[d] is not None and pv3[d] is not None for d in tage), (pv1, pv3)
@@ -153,7 +153,7 @@ async def test_p4_vergangener_monat_mit_behaltenen_werten(db, monkeypatch, stehe
     behaltene Werte. *Cockpit → Monat* Oktober = Σ der Tage 26.–31.10. (pv_1 + pv_3; der 26.10. trägt die ersten fünf Stunden). Sprengsatz «ohne behaltene» (die
     Bedingung des Baus aus): keine PV (wie seit dem Vorhaben; v4.3.2 zeigte den damals zugeordneten Sensor)."""
     import backend.api.routes.aktueller_monat as AM
-    import backend.tests.test_ein_sensor_je_feld_keine as K
+    import backend.tests.welt_feld_keine as K
 
     if sprengsatz == "ohne_behaltene":
         async def _nie(*_a, **_k):

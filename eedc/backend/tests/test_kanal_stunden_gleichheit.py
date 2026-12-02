@@ -78,7 +78,7 @@ LETZTE_STUNDE_FELDER: dict[tuple[str, str], int] = {
 
 @pytest.mark.parametrize("matrix,fid,art", _FAELLE, ids=[f"{a}-{m}-{f}" for m, f, a in _FAELLE])
 async def test_kanal_stundentag_gleich_der_stundenzeile_bis_auf_benannte_klassen(matrix, fid, art):
-    async with kg.datenstand(matrix, fid, art) as ds:
+    async with kg.datenstand(matrix, fid, art, teilen=True) as ds:
         b = await ks.probe_tage(ds.db, ds.aid, kg.TAGE, jetzt=kg.JETZT_TS, art=art)
     kanal_tage = b.tage["bilanz:kanal"]
     assert kanal_tage >= 32 and sum(b.verglichen.values()) > 0, dict(b.tage)

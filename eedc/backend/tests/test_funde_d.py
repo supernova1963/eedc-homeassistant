@@ -20,8 +20,8 @@ from datetime import date, datetime, timedelta
 import pytest
 from sqlalchemy import text
 
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401 — Fixture
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401 — Fixture
 
 NEU_PV = "sensor.pv_neu"
 FID_5 = "inv_energy_5_pv_erzeugung_kwh"

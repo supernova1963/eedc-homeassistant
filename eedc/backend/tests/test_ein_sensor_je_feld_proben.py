@@ -25,8 +25,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 WB, WB_NEU, WP, NB, ES, PV = "sensor.wb", "sensor.wb_neu", "sensor.wp", "sensor.netz_bezug", "sensor.netz_einsp", P.ALT
 T1 = datetime(2026, 10, 29, 10)

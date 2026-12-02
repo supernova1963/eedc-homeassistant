@@ -24,10 +24,10 @@ from sqlalchemy import text
 
 import backend.tests.test_ein_sensor_je_feld_2i as I
 import backend.tests.test_ein_sensor_je_feld_2j as J
-import backend.tests.test_ein_sensor_je_feld_keine as K
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
+import backend.tests.welt_feld_keine as K
+import backend.tests.welt_stundenlauf as P
 from backend.services.kanal import tagesnaht as TN
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 D29, D30, D31, N01 = date(2026, 10, 29), date(2026, 10, 30), date(2026, 10, 31), date(2026, 11, 1)
 

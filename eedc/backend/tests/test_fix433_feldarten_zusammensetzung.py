@@ -30,7 +30,7 @@ from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
 import backend.tests.test_fix433_checker_quelle_des_tageswerts as F
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401 — Fixture
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401 — Fixture
 
 P = F.P
 ALT_X, NEU_X, NEBEN = F.ALT_X, F.NEU_X, F.NEBEN

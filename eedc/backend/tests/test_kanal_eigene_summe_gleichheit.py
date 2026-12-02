@@ -102,7 +102,7 @@ def _vergleiche_stand_fuer_stand(snap: dict, roh: dict) -> list[tuple]:
 
 @pytest.mark.parametrize("matrix,fid", _FORMEN, ids=[f"{m}-{f}" for m, f in _FORMEN])
 async def test_nachgefuellte_eigene_summe_gleich_der_aus_den_rohstaenden(matrix, fid):
-    async with kg.datenstand(matrix, fid, "MQTT", eigene_summe_aus="sensor_snapshots") as ds:
+    async with kg.datenstand(matrix, fid, "MQTT", eigene_summe_aus="sensor_snapshots", teilen=True) as ds:
         snap = await _eigene_summe(ds.db, ds.aid)
         stunden = await ks.probe_tage(ds.db, ds.aid, kg.TAGE, jetzt=kg.JETZT_TS, art="MQTT")
         bilanz = (await kg.probe(ds), await kg.probe_w2(ds)) if (matrix, fid) in _BILANZ_FORMEN else None
@@ -135,7 +135,7 @@ async def test_mit_ha_zuordnung_dieselben_zeilen_wie_ohne(matrix, fid):
     Kanäle Stand für Stand (Toleranz 0), jeder Zähler mit HA-Entity hat seine Marke mit dem Stände-Teil."""
     from contextlib import asynccontextmanager
 
-    async with kg.datenstand(matrix, fid, "MQTT", eigene_summe_aus="sensor_snapshots") as ds:
+    async with kg.datenstand(matrix, fid, "MQTT", eigene_summe_aus="sensor_snapshots", teilen=True) as ds:
         ohne = await _eigene_summe(ds.db, ds.aid)
         assert ohne and (ds.zuordnung.get("basis") or ds.zuordnung.get("investitionen")), ds.zuordnung
         anlage = (await ds.db.execute(select(Anlage).where(Anlage.id == ds.aid))).scalar_one()

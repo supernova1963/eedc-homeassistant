@@ -38,9 +38,9 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
-import backend.tests.test_ein_sensor_je_feld_keine as K
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+import backend.tests.welt_feld_keine as K
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 START = datetime(2026, 10, 30)
 #: Wechsel A → B «bleiben» für die Werkbank-Wege (W6a/W6b); die Statistik von B beginnt um T1.

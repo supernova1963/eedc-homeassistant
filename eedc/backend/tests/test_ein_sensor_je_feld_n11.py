@@ -29,9 +29,9 @@ import pytest
 
 import backend.tests.test_ein_sensor_je_feld_n10 as T
 import backend.tests.test_ein_sensor_je_feld_n9 as N9
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
+import backend.tests.welt_stundenlauf as P
 from backend.tests.test_ein_sensor_je_feld_n9 import dbs  # noqa: F401
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 #: Der Monat des Beginns mit einem vollen Tag danach (T1 02.11. 04:00, Läufe bis 04.11. 00:00).
 NOV_FOLGETAG = T.Zeit(datetime(2026, 11, 2, 4), datetime(2026, 11, 2, 10, 20), datetime(2026, 11, 4, 0),

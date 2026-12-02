@@ -36,9 +36,9 @@ from sqlalchemy import select, text
 
 import backend.tests.test_sensorwechsel_u2a2_proben as U
 import backend.tests.test_sensorwechsel_wegb_k_proben as K
-from backend.tests import test_sensorwechsel_wegb_loeschen_proben as P
+from backend.tests import welt_stundenlauf as P
 from backend.tests.test_kanal_nachfuellen import datei, ha  # noqa: F401 — Fixtures (Datei-DB, HA-Attrappe)
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401 — Fixture
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401 — Fixture
 
 
 # ── H1 / H2: Lab-Welt der Umstellung ────────────────────────────────────────────────────────────────────────────────

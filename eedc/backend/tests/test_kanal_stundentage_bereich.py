@@ -45,7 +45,7 @@ def _ungleich(einzeln: dict, bereich: dict) -> list:
 
 @pytest.mark.parametrize("matrix,fid,art", _FAELLE, ids=[f"{a}-{m}-{f}" for m, f, a in _FAELLE])
 async def test_bereich_gleich_dem_tages_leser_je_tag(matrix, fid, art):
-    async with kg.datenstand(matrix, fid, art) as ds:
+    async with kg.datenstand(matrix, fid, art, teilen=True) as ds:
         bereich = await sl.kanal_stundentage(ds.db, ds.aid, kg.TAGE[0], kg.TAGE[-1], jetzt=kg.JETZT_TS)
         einzeln = {d: await sl.kanal_stundentag(ds.db, ds.aid, d, jetzt=kg.JETZT_TS) for d in kg.TAGE}
     assert list(bereich) == list(kg.TAGE)

@@ -27,9 +27,9 @@ from sqlalchemy.orm.attributes import flag_modified
 
 import backend.tests.test_ein_sensor_je_feld_2j as J
 import backend.tests.test_ein_sensor_je_feld_2l as L
-import backend.tests.test_ein_sensor_je_feld_keine as K
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+import backend.tests.welt_feld_keine as K
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 WB_FID, WB_KEY = L.WB_FID, L.WB_KEY
 KM, LV = "sensor.km", "sensor.ladevorgaenge"

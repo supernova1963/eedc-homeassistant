@@ -47,9 +47,9 @@ import backend.tests.test_ein_sensor_je_feld_2f as F
 import backend.tests.test_ein_sensor_je_feld_lagen as L
 import backend.tests.test_ein_sensor_je_feld_proben as E
 import backend.tests.test_ein_sensor_je_feld_update as U
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
+import backend.tests.welt_stundenlauf as P
 from backend.tests.test_ein_sensor_je_feld_2b import route_tag
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 T1_Z = "2026-10-29 10:00:00"
 

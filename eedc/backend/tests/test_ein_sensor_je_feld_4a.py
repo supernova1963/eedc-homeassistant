@@ -26,7 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
 import backend.tests.test_ein_sensor_je_feld_proben as W
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401 — Fixture
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401 — Fixture
 
 P = W.P
 
@@ -210,7 +210,7 @@ async def test_4a_keine_geraet_zaehlt_weiter(db, monkeypatch, stehende_uhr, lage
     der Regel «nicht stillgelegt»). Wird der Sensor wieder zugeordnet (Weg 1 des Lösungswegs, «bleiben») ⇒ die Zeile ist weg."""
     from datetime import date as _date
 
-    import backend.tests.test_ein_sensor_je_feld_keine as K
+    import backend.tests.welt_feld_keine as K
     from backend.tests import ha_lts_helfer as H
 
     w = await K.welt(db, monkeypatch)

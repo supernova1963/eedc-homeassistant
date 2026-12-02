@@ -181,12 +181,18 @@ ART=$(sed -n 1p "$ENTSCHEID")
 GRUND=$(sed -n 2p "$ENTSCHEID")
 mapfile -t AUSWAHL < <(sed -n '3,$p' "$ENTSCHEID")
 
+# Arbeiterzahl SMOKE_N (Vorgabe 6; der Nachtlauf setzt 8 — Parallel-Messung Phase B 2.12.2026: auf der 8-vCPU-Box ist die
+# Gast-CPU bei -n 6 nur zu 49 % belegt, der Durchsatz steigt von 2,84 (n=6) auf 3,85 Einzelprozesse (n=8)).
+SMOKE_N="${SMOKE_N:-6}"
+# --dist worksteal (Test-Index Stufe 3, Phase B, 2.12.2026): mit dem Gedächtnis der Welt-Vorgeschichte verteilte «load» die
+# Tests einer Datei auf alle Prozesse (Lesart der Gegenprüfung); worksteal gibt jedem Prozess zusammenhängende Blöcke und
+# nimmt sich erst am Ende Arbeit von den anderen — im Commit-Satz gemessen 45,3 → 30,9 min (1.12.2026).
 if [ "$ART" = "voll" ]; then
     echo -e "  Suite: ${BOLD}voll${NC} — $GRUND."
     if [ "${SMOKE_TROCKEN:-0}" = "1" ]; then
-        echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n 6 -p no:cacheprovider"
+        echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider"
     else
-        if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n 6 -p no:cacheprovider 2>&1 | tee "$PYTEST_LOG" | tail -3; then
+        if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider 2>&1 | tee "$PYTEST_LOG" | tail -3; then
             echo -e "${RED}  pytest fehlgeschlagen — Detail in $PYTEST_LOG (kein Suite-Beleg)${NC}"
             exit 3
         fi
@@ -196,21 +202,24 @@ if [ "$ART" = "voll" ]; then
         else
             echo -e "${YELLOW}  Kein Suite-Beleg: Summenzeile ist nicht «N passed» allein ($SUMME).${NC}"
         fi
+        # Wochen-Lauf (eedc/backend/tests/gegenproben_auswahl.py: Gegenproben, N9-Matrix-Zellen, Übergang): ohne
+        # EEDC_GEGENPROBEN=1 nicht in der vollen Suite.
+        grep -h '^Wochen-Lauf: ' "$PYTEST_LOG" | tail -1 | sed 's/^/  /' || true
     fi
 else
     echo -e "  Suite: ${BOLD}Auswahl${NC} — $GRUND (SMOKE_VOLL=1 erzwingt die volle Suite)."
     for f in "${AUSWAHL[@]}"; do echo "    $f"; done
     if [ "${SMOKE_TROCKEN:-0}" = "1" ]; then
-        [ ${#AUSWAHL[@]} -gt 0 ] && echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n 6 -p no:cacheprovider ${AUSWAHL[*]}"
-        echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n 6 -p no:cacheprovider backend/tests -k \"$WAECHTER_K\""
+        [ ${#AUSWAHL[@]} -gt 0 ] && echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider ${AUSWAHL[*]}"
+        echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider backend/tests -k \"$WAECHTER_K\""
     else
         : > "$PYTEST_LOG"
-        if [ ${#AUSWAHL[@]} -gt 0 ] && ! "${PYTEST_BEFEHL[@]}" -q --no-header -n 6 -p no:cacheprovider "${AUSWAHL[@]}" 2>&1 \
+        if [ ${#AUSWAHL[@]} -gt 0 ] && ! "${PYTEST_BEFEHL[@]}" -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider "${AUSWAHL[@]}" 2>&1 \
                 | tee -a "$PYTEST_LOG" | tail -3; then
             echo -e "${RED}  pytest (geänderte Testdateien) fehlgeschlagen — Detail in $PYTEST_LOG${NC}"
             exit 3
         fi
-        if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n 6 -p no:cacheprovider backend/tests -k "$WAECHTER_K" 2>&1 \
+        if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider backend/tests -k "$WAECHTER_K" 2>&1 \
                 | tee -a "$PYTEST_LOG" | tail -3; then
             echo -e "${RED}  pytest (Wächter-Liste) fehlgeschlagen — Detail in $PYTEST_LOG${NC}"
             exit 3

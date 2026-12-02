@@ -5,7 +5,7 @@ Spalte gleich dem gerechneten — bis auf die Schreibzeit-Spalten (``welt_gedaec
 erste Rechnung geschrieben hat. Ein Unterschied in Reihe, ersetzter Methode der Welt oder einer Ersetzung im Produktmodul ergibt
 einen anderen Schlüssel (kein Treffer). Abgeschaltet (``EEDC_WELT_GEDAECHTNIS=aus``) rechnet jede Welt.
 
-Schwesterdateien: welt_gedaechtnis.py, test_sensorwechsel_wegb_loeschen_proben.py (die Welt).
+Schwesterdateien: welt_gedaechtnis.py, welt_stundenlauf.py (die Welt).
 """
 
 from __future__ import annotations
@@ -15,9 +15,9 @@ from datetime import datetime
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
+import backend.tests.welt_stundenlauf as P
 from backend.tests import welt_gedaechtnis as G
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401 — Fixture
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401 — Fixture
 
 BIS = datetime(2026, 10, 27, 3)
 

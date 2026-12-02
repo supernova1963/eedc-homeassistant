@@ -52,8 +52,8 @@ from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
 import backend.tests.test_ein_sensor_je_feld_proben as E
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 WB, WB_NEU, KEY, FID, HIST = E.WB, E.WB_NEU, E.KEY, E.FID, E.HIST
 D27, D28, D29, D30, D31 = date(2026, 10, 27), date(2026, 10, 28), date(2026, 10, 29), date(2026, 10, 30), date(2026, 10, 31)

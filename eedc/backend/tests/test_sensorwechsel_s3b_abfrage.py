@@ -50,6 +50,8 @@ from backend.tests.test_kanal_nachfuellen import (  # noqa: F401 — Fixtures
 )
 from backend.tests.test_sensorwechsel_s1_verzeichnen import NETZ, NETZ_KEY, _anlage, _zeilen
 
+from backend.tests.hintergrund_aufgaben import hintergrund_abwarten
+
 GW = "inv_energy_2_ladung_kwh"
 GW_KEY = "inv:2:ladung_kwh"
 TABELLEN = ("anlagen", "zuordnung_wechsel", "mqtt_gateway_mappings", "sensor_snapshots", "mqtt_energy_snapshots",
@@ -194,6 +196,7 @@ async def test_loeschen_ohne_home_assistant_nur_dieses_feld(db):
     staende = (await db.execute(select(SensorSnapshot.sensor_key).where(SensorSnapshot.anlage_id == aid))).scalars().all()
     assert staende == ["basis:einspeisung"]                      # nur dieses Feld
     assert await _zeilen(db, aid) == []
+    await hintergrund_abwarten()          # den gestarteten Hintergrund-Lauf vor dem Abbau abwarten (H-A1)
 
 
 async def test_loeschen_ohne_erreichbares_home_assistant(db, monkeypatch):
@@ -206,6 +209,7 @@ async def test_loeschen_ohne_erreichbares_home_assistant(db, monkeypatch):
     await db.commit()
     r = await _setze(db, aid, quelle="ha_app", entity_id="sensor.b", grund="loeschen")
     assert r["gespeichert"] and r["korrektur"][0]["art"] == "loeschen" and await _zeilen(db, aid) == []
+    await hintergrund_abwarten()          # den gestarteten Hintergrund-Lauf vor dem Abbau abwarten (H-A1)
 
 
 # ═══ Wege: Preset, Energie-Vorschläge, Gateway-Zeile ════════════════════════════════════════════════════════════════════

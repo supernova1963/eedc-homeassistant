@@ -60,4 +60,4 @@ def test_infrastruktur_zieht_nichts_und_wird_genannt(tmp_path, monkeypatch):
 def test_einbindung_am_echten_baum():
     einb = C.einbindungen(Path(C.__file__).parent)
     assert "backend/tests/test_kanal_spiegel.py" in einb["ha_lts_helfer.py"]
-    assert "backend/tests/test_ein_sensor_je_feld_2d.py" in einb["test_sensorwechsel_wegb_loeschen_proben.py"]
+    assert "backend/tests/test_ein_sensor_je_feld_2d.py" in einb["welt_stundenlauf.py"]

@@ -26,9 +26,9 @@ from sqlalchemy.orm.attributes import flag_modified
 import backend.tests.test_ein_sensor_je_feld_2i as I
 import backend.tests.test_ein_sensor_je_feld_2j as J
 import backend.tests.test_ein_sensor_je_feld_2k as ZK
-import backend.tests.test_ein_sensor_je_feld_keine as K
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+import backend.tests.welt_feld_keine as K
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 EA = "sensor.ea"
 STD = 3600
@@ -389,7 +389,7 @@ async def test_p6a_ruecksprung_kein_vorschlag_gespeichert(db, monkeypatch, stehe
     positiv, aber ein Rücksprung im Zeitraum): kein Vorschlag «gespeichert» (Stand 2n: −336,3 bzw. die Summe); die Sicht
     ``/monat`` bleibt, wie sie ist. Sprengsatz «nur Stände» (Rücksprung-Regel nur für Stand-Kanäle, Stand 2n) ⇒ «gespeichert»."""
     import backend.services.kanal.feld_leser as FL
-    import backend.tests.test_sensorwechsel_wegb_loeschen_proben as PP
+    import backend.tests.welt_stundenlauf as PP
 
     if sprengsatz == "nur_staende":
         echt_fl = FL.kanal_monatszeitraeume

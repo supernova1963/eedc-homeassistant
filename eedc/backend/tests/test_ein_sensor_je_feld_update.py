@@ -32,8 +32,8 @@ from sqlalchemy.orm.attributes import flag_modified
 
 import backend.tests.test_ein_sensor_je_feld_lagen as L
 import backend.tests.test_ein_sensor_je_feld_proben as E
-import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401
+import backend.tests.welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 
 WB, WB_NEU, KEY, HIST, T1 = E.WB, E.WB_NEU, E.KEY, E.HIST, E.T1
 D27, D28, D29, D30, D31, N01 = L.D27, L.D28, L.D29, L.D30, L.D31, L.N01

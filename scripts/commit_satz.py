@@ -20,6 +20,8 @@ Befehle (nur Standardbibliothek; Speicher mit ``ulimit -v`` begrenzen, die Abdec
   commit_satz.py erzeugen --abdeckung A.coverage --junit J.xml [--schwelle 1.0] [--aus eedc/backend/tests/nacht_tests.txt]
   commit_satz.py pruefen  --abdeckung A.coverage --liste eedc/backend/tests/nacht_tests.txt [--junit J.xml]
       zählt die Zeilen, die die volle Suite deckt und der Commit-Satz nicht (muss 0 sein), und rechnet die Zeiten.
+  beide: [--gegenproben eedc/backend/tests/gegenproben.txt] — diese Tests (Wochen-Lauf: Gegenproben, N9-Matrix-Zellen, Übergang) zählen nicht;
+         [--sammlung S.txt] — nur Tests, die die heutige Sammlung kennt (``pytest --collect-only -q``, eine nodeid je Zeile).
 """
 from __future__ import annotations
 
@@ -38,6 +40,9 @@ WAECHTER_K = ("konformitaet or waechter or wurzelmuster or rechenstellen or komp
               "or uebersicht or schwester")
 WAECHTER_WOERTER = tuple(w.strip() for w in WAECHTER_K.split(" or "))
 LISTE_VORGABE = "eedc/backend/tests/nacht_tests.txt"
+#: Gegenproben (Sprengsatz-Varianten) laufen weder im Commit-Satz noch in der Regel-Suite (Entscheid Gernot 2.12.2026,
+#: ``eedc/backend/tests/gegenproben_auswahl.py``) — sie zählen weder zur vollen Suite noch zu den Kandidaten.
+GEGENPROBEN_VORGABE = "eedc/backend/tests/gegenproben.txt"
 
 
 def ist_waechter(nodeid: str) -> bool:
@@ -132,8 +137,17 @@ def lies_liste(pfad: str) -> list[str]:
         return [z.strip() for z in f if z.strip() and not z.startswith("#")]
 
 
+def _ohne_gegenproben(maske: dict[str, int], pfad: str, sammlung: str | None = None) -> tuple[dict[str, int], int]:
+    """Ohne die Gegenproben; mit ``sammlung`` (nodeids der heutigen Sammlung, eine je Zeile) auch ohne Tests, die es nicht mehr
+    gibt (umbenannt/entfernt seit der Abdeckungs-Messung) — sonst stünde ein verwaister Eintrag in der Nacht-Liste."""
+    ohne = {z.split("\t")[0] for z in lies_liste(pfad)} if pfad and os.path.exists(pfad) else set()   # «nodeid<TAB>Gruppe»
+    da = set(lies_liste(sammlung)) if sammlung else None
+    return {t: m for t, m in maske.items() if t not in ohne and (da is None or t in da)}, len(ohne)
+
+
 def erzeugen(a) -> int:
     maske, n_dateien = masken(a.abdeckung)
+    maske, n_gegen = _ohne_gegenproben(maske, a.gegenproben, a.sammlung)
     dauer = dauern(a.junit)
     ohne = sorted(t for t in maske if t not in dauer)
     if ohne:
@@ -147,7 +161,8 @@ def erzeugen(a) -> int:
         f"# Erzeugt {dt.datetime.now().isoformat(timespec='seconds')} aus {os.path.basename(a.abdeckung)} "
         f"(md5 {_md5(a.abdeckung)}) und {os.path.basename(a.junit)} (md5 {_md5(a.junit)}).",
         f"# Tests der Abdeckung {len(maske)} · Produktzeilen der vollen Suite {zeilen} in {n_dateien} Dateien · Schwelle "
-        f"{a.schwelle:g} s · Kandidaten {len(kandidaten)} · Nacht-Tests {len(nacht)}.",
+        f"{a.schwelle:g} s · Kandidaten {len(kandidaten)} · Nacht-Tests {len(nacht)} · ohne {n_gegen} Gegenproben "
+        f"({os.path.basename(a.gegenproben)}).",
         f"# Gerechnet (Dauern der JUnit, -n 6): volle Suite {s_alle:.0f} s = {s_alle / 360:.1f} min · Commit-Satz "
         f"{s_alle - s_nacht:.0f} s = {(s_alle - s_nacht) / 360:.1f} min · Nacht-Tests {s_nacht:.0f} s.",
     ]
@@ -159,6 +174,7 @@ def erzeugen(a) -> int:
 
 def pruefen(a) -> int:
     maske, _n = masken(a.abdeckung)
+    maske, _g = _ohne_gegenproben(maske, a.gegenproben, a.sammlung)
     nacht = set(lies_liste(a.liste))
     fremd = sorted(nacht - set(maske))
     alle, satz = 0, 0
@@ -186,10 +202,14 @@ def main(argv: list[str]) -> int:
     e.add_argument("--junit", required=True)
     e.add_argument("--schwelle", type=float, default=1.0)
     e.add_argument("--aus", default=LISTE_VORGABE)
+    e.add_argument("--gegenproben", default=GEGENPROBEN_VORGABE)
+    e.add_argument("--sammlung")
     k = sub.add_parser("pruefen")
     k.add_argument("--abdeckung", required=True)
     k.add_argument("--liste", default=LISTE_VORGABE)
     k.add_argument("--junit")
+    k.add_argument("--gegenproben", default=GEGENPROBEN_VORGABE)
+    k.add_argument("--sammlung")
     a = p.parse_args(argv[1:])
     return erzeugen(a) if a.befehl == "erzeugen" else pruefen(a)
 

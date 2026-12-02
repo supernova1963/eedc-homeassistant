@@ -120,6 +120,13 @@ Produktiv-Box `10.100.1.13:8099` **nur lesen**; `eedc/data/eedc.db` nie anfassen
   `backend/tests/test_dezentrale_rechenstellen.py` (Werkzeug `werkzeug_rechenstellen.py`, Baseline `rechenstellen_baseline.txt`) und
   `npm run check:rechenstellen` (`frontend/rechenstellen-baseline.txt`); beide Baselines schrumpfen nur, ein verwaister Eintrag ist rot. Erlaubt bleiben
   Einheitenumrechnung, Zähler, Summen, Verteilung nach Anteil und die Monats-Fakten selbst (ADR-002/P10).
+- **Testkosten (Gernot 2.12.2026):** Tests mit simuliertem Betrieb sind teuer; jede eigene Testwelt kostet in jedem Lauf rund eine
+  halbe Minute. Deshalb: (1) Eine neue Testwelt gibt es nur, wenn keine vorhandene die Datenlage trägt; sie wird benannt und geteilt,
+  nicht je Testdatei neu gebaut. (2) Weitere Prüfungen derselben Datenlage kommen in denselben Test, nicht in einen neuen Test mit
+  eigener Welt. (3) Die Gegenprobe (Sprengsatz) läuft im selben Test auf derselben Welt. (4) Eine geschlossene Matrix (jede Feldart ×
+  jeder Weg) ist ein Werkzeug des Baus: täglich läuft je Zeile und Spalte ein Vertreter, die volle Matrix läuft mit den Gegenproben
+  (bei geänderter Datei, je Release, wöchentlich). (5) Jeder Bau-Bericht nennt die Sekunden, die seine neuen Tests der vollen Suite
+  hinzufügen, und für jede Testdatei über 60 Sekunden die Regel, deren Bruch ein Anwender als falsche Zahl, Absturz oder Datenverlust sähe.
 - **Kognitive Komplexität:** Schwelle 50 je Funktion, keine über 100; Wächter `backend/tests/test_kognitive_komplexitaet.py`
   mit Baseline, die nur schrumpft (Neuschreiben per Befehl im Docstring). Ein Neuzugang über 50 wird aufgeteilt (Bauform RF-1).
   Datei-Kriterium 900 netto-Codezeilen: keine neue Datei darüber, eine Bestandsdatei wächst höchstens 2 % — Wächter

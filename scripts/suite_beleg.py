@@ -11,7 +11,8 @@ Testdatei nicht.
 
 Beim nächsten Lauf gilt: Produkt-Stand **und** Test-Infrastruktur gleich **und** Beleg vom selben Kalendertag ⇒ nur die
 geänderten und neuen ``test_*.py`` plus die feste Wächter-Liste; sonst die volle Suite. Der Kalendertag ist Absicht: am 1.12.2026
-wurde ein Test allein durch den Monatswechsel rot.
+wurde ein Test allein durch den Monatswechsel rot. Der Beleg nennt unter ``gegenproben``, ob die Gegenproben dabei waren
+(``mit``/``ohne``); er gilt für die volle Suite ohne sie.
 
 Befehle (stdlib, ohne venv):
   suite_beleg.py stand <repo> <stand.json>                     Prüfsummen jetzt (vor dem Lauf) festhalten
@@ -92,12 +93,18 @@ def entscheiden(jetzt: dict, beleg: dict | None, voll: bool, heute: str) -> tupl
     return "auswahl", grund, auswahl
 
 
+def gegenproben() -> str:
+    """``mit`` / ``ohne``: liefen die Gegenproben (``EEDC_GEGENPROBEN=1``)? Der Beleg gilt für die volle Suite ohne Gegenproben
+    (Entscheid Gernot 2.12.2026: sie laufen bei GitHub-Release, sonntags im Nachtlauf und in geänderten Testdateien)."""
+    return "mit" if os.environ.get("EEDC_GEGENPROBEN", "").strip() == "1" else "ohne"
+
+
 def schreiben(jetzt: dict, pfad: str, summe: str, heute: str) -> bool:
     if not GRUEN.match(summe.strip()):
         return False
     os.makedirs(os.path.dirname(os.path.abspath(pfad)), exist_ok=True)
     beleg = {"datum": heute, "geschrieben": dt.datetime.now().isoformat(timespec="seconds"), "summenzeile": summe.strip(),
-             **jetzt}
+             "gegenproben": gegenproben(), **jetzt}
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(beleg, f, indent=1, sort_keys=True)

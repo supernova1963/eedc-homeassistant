@@ -153,16 +153,72 @@ class Datenstand:
     zuordnung: Optional[dict] = None
 
 
+def ablage_geteilter_welten() -> str:
+    """Ablage der geteilten Datenstände (``teilen=True``): ein Ordner je Lauf, angelegt von ``conftest.py`` im Hauptprozess
+    (``EEDC_KANAL_WELTEN``) und von den xdist-Arbeitern geerbt; ohne ihn je Prozess."""
+    import os
+
+    return os.environ.get("EEDC_KANAL_WELTEN") or os.path.join(tempfile.gettempdir(), f"eedc-kanal-welten-p{os.getpid()}")
+
+
+@asynccontextmanager
+async def _geteilt(matrix: str, fid: str, art: str, eigene_summe_aus: str):
+    """Ein Datenstand je (Matrix, Form, Art, Weg der eigenen Summe) und Lauf (Test-Index Stufe 3, Phase B): der erste Test baut
+    ihn wie ``datenstand`` und legt die Datei ab (Dateisperre, über die xdist-Arbeiter hinweg wie ``_messung`` der Matrizen);
+    **jeder** Test — auch der bauende — öffnet eine eigene Kopie mit frischer Sitzung und frisch gesäter HA-Attrappe. Der Seed ist
+    fest, die Welt also für alle Tests dieselbe; ein Test, der die Datenbank ändert, ändert nur seine Kopie."""
+    import fcntl
+    import json
+    import os
+
+    ordner = ablage_geteilter_welten()
+    os.makedirs(ordner, exist_ok=True)
+    name = f"{matrix}-{fid}-{art}-{eigene_summe_aus}"
+    vorlage, kopf = os.path.join(ordner, name + ".db"), os.path.join(ordner, name + ".json")
+    with open(os.path.join(ordner, name + ".lock"), "w") as sperre:
+        fcntl.flock(sperre, fcntl.LOCK_EX)
+        try:
+            if not os.path.exists(kopf):
+                async with datenstand(matrix, fid, art, eigene_summe_aus=eigene_summe_aus, _ablage=vorlage) as ds:
+                    daten = {"aid": ds.aid, "ids": ds.ids, "zuordnung": ds.zuordnung}
+                with open(kopf + ".neu", "w") as f:
+                    json.dump(daten, f)
+                os.replace(kopf + ".neu", kopf)
+            with open(kopf) as f:
+                daten = json.load(f)
+        finally:
+            fcntl.flock(sperre, fcntl.LOCK_UN)
+    verz = tempfile.mkdtemp(prefix="eedc-kanal-bilanz-")
+    try:
+        shutil.copyfile(vorlage, f"{verz}/x.db")
+        engine, db = await mx._oeffne_db(f"{verz}/x.db")
+        try:
+            form = _form(matrix, fid)
+            svc = (am.seed_ha(form) if matrix == "achsen" else mx.seed_ha(form)) if art == "HA" else mx._ha_aus()
+            yield Datenstand(matrix, fid, art, db, daten["aid"], daten["ids"], svc, daten["zuordnung"])
+        finally:
+            await db.close()
+            await engine.dispose()
+    finally:
+        shutil.rmtree(verz, ignore_errors=True)
+
+
 @asynccontextmanager
 async def datenstand(matrix: str, fid: str, art: str, *, ha_abweichung: Optional[dict] = None,
-                     eigene_summe_aus: str = "mqtt"):
-    """Seed → Kanäle → Tageszeilen; ``yield Datenstand``. Die Tageszeilen schreibt der **Bestands-Algorithmus** (HA-Bauform S5b,
+                     eigene_summe_aus: str = "mqtt", teilen: bool = False, _ablage: Optional[str] = None):
+    """Seed → Kanäle → Tageszeilen; ``yield Datenstand``. ``teilen=True`` (nur ohne ``ha_abweichung``): derselbe Datenstand aus
+    der Ablage des Laufs (``_geteilt``) — nur für Proben, die vor dem Bau nichts ersetzen. ``_ablage``: nach dem Bau die
+    Datei dorthin kopieren (intern für ``_geteilt``). Die Tageszeilen schreibt der **Bestands-Algorithmus** (HA-Bauform S5b,
     E-S5-3: ``aggregiere_tage(ohne_weiche=True)`` — wie ein Tag, der vor S5b geschrieben wurde; die Gleichheitsproben
     vergleichen die Kanäle mit ihm). Den Schreiber wie im Produkt nimmt ``neu_aggregieren``. Wegwerf-Datei je Lauf. ``ha_abweichung`` (nur PV-Matrix,
     HA): ``{sensor_id: (Rate | None, ohne_Zeile | None)}`` wie ``pv_achse_matrix.seed_ha``. ``eigene_summe_aus`` (nur
     MQTT): ``"mqtt"`` (Stundenlauf über die Rohstände) oder ``"sensor_snapshots"`` (Nachfüllen über die Stundenstände)."""
     from backend.services.kanal.nachfuellen import nachfuellen_eigene_summe, nachfuellen_spiegel
 
+    if teilen and ha_abweichung is None:
+        async with _geteilt(matrix, fid, art, eigene_summe_aus) as ds:
+            yield ds
+        return
     verz = tempfile.mkdtemp(prefix="eedc-kanal-bilanz-")
     try:
         engine, db = await mx._neue_db(f"{verz}/x.db")
@@ -206,6 +262,14 @@ async def datenstand(matrix: str, fid: str, art: str, *, ha_abweichung: Optional
                     await mx.baue_abgeleitete(sitzungen, aid)     # E4c: aus der eigenen Summe, wie im Stundenlauf
                     await mx.aggregiere_tage(db, pf, aid, TAGE, ohne_weiche=True)  # Bestand für die Gleichheit (S5b)
                     await mx.baue_abgeleitete(sitzungen, aid)     # E4d: Strom je Betriebsart aus der Mitschrift
+            if _ablage is not None:                       # für ``_geteilt``: die fertige Datei ablegen
+                import os
+
+                await db.commit()
+                await db.close()
+                await engine.dispose()
+                shutil.copyfile(f"{verz}/x.db", _ablage + ".neu")
+                os.replace(_ablage + ".neu", _ablage)
             yield Datenstand(matrix, fid, art, db, aid, ids, svc, zuordnung if art != "HA" else None)
         finally:
             await db.close()

@@ -39,6 +39,8 @@ from backend.models.sensor_snapshot import SensorSnapshot
 from backend.models.zuordnung_wechsel import ZuordnungWechsel
 from backend.services.zuordnung_wechsel.quelle import wirksame_quellen
 
+from backend.tests.hintergrund_aufgaben import hintergrund_abwarten
+
 NETZ = "basis_energy_netzbezug_kwh"
 NETZ_KEY = "basis:netzbezug"
 
@@ -104,6 +106,7 @@ async def test_w1_ha_wechsel_wird_verzeichnet_mit_grund(db):
         (NETZ_KEY, {"art": "ha", "entity_id": "sensor.a"}, {"art": "ha", "entity_id": "sensor.b"}, "fortsetzung", "wechsel")]
     assert z[1].ab_ts == z[1].erklaert_ts.replace(minute=0, second=0) + timedelta(
         hours=0 if z[1].erklaert_ts.minute == z[1].erklaert_ts.second == 0 else 1)
+    await hintergrund_abwarten()          # den gestarteten Hintergrund-Lauf vor dem Abbau abwarten (H-A1)
 
 
 async def test_w1_ohne_eigene_werte_wird_nichts_verzeichnet(db):
@@ -153,6 +156,7 @@ async def test_w1_klassische_zuordnung_ohne_quellen_eintrag(db):
     await _quelle(db, a2.id, quelle="ha_app", entity_id="sensor.b", grund="fortsetzung")   # andere ⇒ vorher = klassisch
     assert [(w.vorher, w.nachher) for w in await _zeilen(db, a2.id)] == [
         ({"art": "ha", "entity_id": "sensor.a"}, {"art": "ha", "entity_id": "sensor.b"})]
+    await hintergrund_abwarten()          # den gestarteten Hintergrund-Lauf vor dem Abbau abwarten (H-A1)
 
 
 async def test_w1_gateway_topic_wechsel_derselben_zeile_und_faktor(db):
@@ -352,3 +356,4 @@ async def test_w7_w8_w9_verzeichnen_nicht(db):
     assert await _zeilen(db, a.id) == []                                              # … und nichts verzeichnet
     await _quelle(db, a.id, quelle="ha_app", entity_id="sensor.b", grund="fortsetzung")
     assert len(await _zeilen(db, a.id)) == 1                                          # Gegenprobe
+    await hintergrund_abwarten()          # den gestarteten Hintergrund-Lauf vor dem Abbau abwarten (H-A1)

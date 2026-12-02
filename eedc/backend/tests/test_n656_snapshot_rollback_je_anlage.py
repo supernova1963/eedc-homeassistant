@@ -32,6 +32,8 @@ from backend.models.anlage import Anlage
 from backend.models.sensor_snapshot import SensorSnapshot
 from backend.tests import pv_achse_matrix as mx
 
+from backend.tests.hintergrund_aufgaben import hintergrund_abwarten
+
 
 @pytest.fixture
 async def drei_anlagen():
@@ -107,6 +109,7 @@ async def test_stundenlauf_zweite_anlage_wirft_die_anderen_behalten_ihren_snapsh
             )
         )).scalars().all()
     assert a2 in fehler
+    await hintergrund_abwarten()          # den gestarteten Hintergrund-Lauf vor dem Abbau abwarten (H-A1)
 
 
 async def test_startlauf_zweite_anlage_wirft_die_anderen_behalten_ihre_stunden(drei_anlagen, monkeypatch):

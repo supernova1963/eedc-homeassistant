@@ -36,8 +36,8 @@ from backend.models.kanal import (
     KanalStatistik,
 )
 from backend.services.kanal.lesen import GRUND_BEGINNT_NACH_VON, deltas_stapel, stunden, zeitraum
-from backend.tests import test_sensorwechsel_wegb_loeschen_proben as P
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: F401 — Fixture
+from backend.tests import welt_stundenlauf as P
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401 — Fixture
 
 H = 3600
 T0 = 1_767_571_200            # 2026-01-05 00:00 UTC

@@ -108,9 +108,9 @@ async def test_p2_zwischenstand_im_laufenden_monat(db, monkeypatch, stehende_uhr
     """Welt N5-P1 (PV-Modul 1 wechselt am 15.11. mit «bleiben», MQTT-Modul 3 daneben), dazu eine gespeicherte Monatszeile
     November (Modul 1 = 100,0). *Cockpit → Monat* = Σ der Tage; Sprengsatz ⇒ die Modul-Felder der HA-Monatsstatistik."""
     import backend.api.routes.aktueller_monat as AM
-    import backend.tests.test_ein_sensor_je_feld_keine as K
+    import backend.tests.welt_feld_keine as K
     import backend.tests.test_ein_sensor_je_feld_n5 as N5
-    import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
+    import backend.tests.welt_stundenlauf as P
     from backend.api.routes.monatsdaten import MonatsdatenCreate, create_monatsdaten
 
     if sprengsatz == "zwischenstand_gilt":
@@ -137,7 +137,7 @@ async def test_p2_zwischenstand_im_laufenden_monat(db, monkeypatch, stehende_uhr
         assert abs(res.pv_erzeugung_kwh - summe) > 100, (res.pv_erzeugung_kwh, summe)
 
 
-from backend.tests.test_sensorwechsel_wegb_loeschen_proben import stehende_uhr  # noqa: E402,F401
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: E402,F401
 
 
 # ── Punkt 3 · flacher String neben dem Anlagenzähler, laufender Monat ─────────────────────────────────────────────────
@@ -270,7 +270,7 @@ async def test_pp1_uebernahme_ohne_werte_davor(db, monkeypatch, stehende_uhr, tm
     import backend.services.zuordnung_wechsel.uebernahme as UE
     import backend.tests.test_ein_sensor_je_feld_proben as E
     import backend.tests.test_ein_sensor_je_feld_update as U
-    import backend.tests.test_sensorwechsel_wegb_loeschen_proben as P
+    import backend.tests.welt_stundenlauf as P
     from backend.models.investition import InvestitionMonatsdaten
     from backend.services.daten_checker import DatenChecker
 
