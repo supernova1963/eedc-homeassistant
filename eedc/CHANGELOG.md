@@ -7,6 +7,16 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [4.3.4] - 2026-12-02
+
+Korrektur zu 4.3.3: *Cockpit → Tag*, *Cockpit → Monat* und die Tagesliste laden bei Anlagen mit Netzlade-Zähler am Speicher wieder schnell.
+
+### Fixed
+
+- **Cockpit → Tag und → Monat laden wieder schnell, wenn dein Speicher einen Netzlade-Zähler hat.** Seit 4.3.3 brauchten
+  *Cockpit → Tag*, *Cockpit → Monat* und die Tagesliste bei solchen Anlagen je Aufruf mehrere Sekunden, bei langer
+  Vorgeschichte vor dem Netzlade-Zähler auch eine halbe Minute. Die angezeigten Zahlen ändern sich nicht.
+
 ## [4.3.3] - 2026-12-01
 
 Hat ein Feld in eedc Werte aus einer anderen Quelle als dem Sensor, der ihm heute zugeordnet ist – etwa nach einem
