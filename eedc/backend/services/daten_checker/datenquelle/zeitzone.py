@@ -79,6 +79,9 @@ class ZeitzoneChecks:
                 ha_zone = (resp.json() or {}).get("time_zone")
         except Exception as e:
             logger.debug(f"Zeitzonen-Check: HA-Konfiguration nicht lesbar: {e}")
+            from backend.core.vorhalten import rueckfall
+
+            rueckfall("ha_config")      # Ladezeiten Stufe 2 (A4): diese Daten-Checker-Antwort nicht vorhalten
             return []
 
         if not ha_zone:

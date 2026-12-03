@@ -13,7 +13,8 @@
  * - `'mitlaufen'` (Seite und Block beim Öffnen, Statuszeile): läuft einer, dessen Ergebnis; sonst ein neuer Lauf.
  * - `'frisch'` («Aktualisieren», nach «Anwenden»): ein Lauf, der **nach** dem Aufruf beginnt — läuft gerade einer, beginnt
  *   der neue nach ihm (sonst zeigte die Seite ein Ergebnis von vor der Änderung); mehrere solche Wünsche in dieser Zeit
- *   teilen sich den einen neuen Lauf.
+ *   teilen sich den einen neuen Lauf. Seit Ladezeiten Stufe 2 rechnet er auch im Backend frisch (Kopf `x-eedc-frisch`) und
+ *   ersetzt dort die vorgehaltene Antwort; `'mitlaufen'` nimmt sie (bis 15 min alt).
  */
 import { datenCheckerApi, type DatenCheckResponse } from './datenChecker'
 
@@ -24,8 +25,8 @@ const laufend = new Map<number, Promise<DatenCheckResponse>>()
 const danach = new Map<number, Promise<DatenCheckResponse>>()
 const hoererJe = new Map<number, Set<Hoerer>>()
 
-function starte(anlageId: number): Promise<DatenCheckResponse> {
-  const p = datenCheckerApi.check(anlageId).then((r) => {
+function starte(anlageId: number, frisch = false): Promise<DatenCheckResponse> {
+  const p = datenCheckerApi.check(anlageId, frisch).then((r) => {
     hoererJe.get(anlageId)?.forEach((h) => h(r))
     return r
   })
@@ -39,11 +40,11 @@ export function datenCheckLauf(anlageId: number, art: LaufArt = 'mitlaufen'): Pr
   const wartend = danach.get(anlageId)
   if (wartend) return wartend
   const l = laufend.get(anlageId)
-  if (!l) return starte(anlageId)
+  if (!l) return starte(anlageId, art === 'frisch')
   if (art === 'mitlaufen') return l
   const n = l.then(() => undefined, () => undefined).then(() => {
     danach.delete(anlageId)
-    return starte(anlageId)
+    return starte(anlageId, true)
   })
   danach.set(anlageId, n)
   return n

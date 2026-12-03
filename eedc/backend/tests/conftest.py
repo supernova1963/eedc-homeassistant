@@ -95,6 +95,18 @@ def _kanal_merken_leer():
 
 
 @pytest.fixture(autouse=True)
+def _vorhalten_leer():
+    """Ladezeiten Stufe 2: die Ablage der vorgehaltenen Antworten (``core/vorhalten.py``) hängt an Pfad und Abfrage, nicht an
+    der Datenbank — ein Worker öffnet viele Datenbanken mit derselben Anlage 1. Jeder Test beginnt und endet mit leerer
+    Ablage, ohne Füll-Lauf und ohne dessen Hörer (eine Lifespan-Probe mit gestelltem Scheduler meldet ihn an)."""
+    from backend.services import vorhalten_fuellen
+
+    vorhalten_fuellen.zuruecksetzen()
+    yield
+    vorhalten_fuellen.zuruecksetzen()
+
+
+@pytest.fixture(autouse=True)
 def _korrektur_laeufe_leer():
     """«Ein Sensor je Feld» (Bericht Teil 1c, u3b): ``korrektur_lauf._AUFGABEN`` hält die Hintergrund-Läufe je Prozess. Eine
     Route «bleiben» bzw. «löschen» startet einen Lauf, den manche Probe nicht abwartet; mit dem Ende ihrer Ereignisschleife wird

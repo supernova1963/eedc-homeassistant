@@ -43,6 +43,8 @@ from sqlalchemy.engine import Engine
 
 from backend.core.config import settings
 from backend.core.berechnungen.slot_konvention import lts_boundary_index
+# Ladezeiten Stufe 2 (A4): ein fehlgeschlagener Abruf / eingerichtet, aber nicht erreichbar ⇒ Antwort nicht vorhalten.
+from backend.core.vorhalten import rueckfall as _rueckfall, rueckfall_bei_sql_fehler
 
 if TYPE_CHECKING:  # pragma: no cover — nur für die Typprüfung
     from backend.services.ha_statistics_ws import HAStatisticsWebsocket
@@ -363,11 +365,11 @@ class HAStatisticsService:
             elif url.startswith("mariadb://"):
                 url = "mariadb+pymysql://" + url[len("mariadb://"):]
             try:
-                self._engine = create_engine(
+                self._engine = rueckfall_bei_sql_fehler(create_engine(
                     url,
                     pool_pre_ping=True,
                     pool_recycle=3600,
-                )
+                ))
                 self._is_mysql = "mysql" in url or "mariadb" in url
                 # Verbindungstest
                 with self._engine.connect() as conn:
@@ -378,6 +380,7 @@ class HAStatisticsService:
                 )
                 return
             except Exception as e:
+                _rueckfall("ha_statistik")
                 logger.warning(f"HA Recorder DB Verbindung fehlgeschlagen: {type(e).__name__}: {e}")
                 self._engine = None
                 self._url_rueckfall = type(e).__name__
@@ -391,10 +394,10 @@ class HAStatisticsService:
             logger.info("Verwende lokale HA-Datenbank-Kopie für Tests")
 
         if db_path:
-            self._engine = create_engine(
+            self._engine = rueckfall_bei_sql_fehler(create_engine(
                 f"sqlite:///{db_path}",
                 connect_args={"timeout": 30},
-            )
+            ))
             self._is_mysql = False
             # ── Der Datei-Zweig prüft jetzt auch, ob er wirklich lesen kann ──
             #
@@ -460,7 +463,11 @@ class HAStatisticsService:
         self._init_engine()
         if self._engine is not None:
             return True
-        return self._ws_verfuegbar()
+        if self._ws_verfuegbar():
+            return True
+        if self._ws_client is not None or settings.ha_recorder_db_url:
+            _rueckfall("ha_statistik")        # eingerichtet, aber nicht erreichbar (A4); ohne Einrichtung ist «ohne HA» kein Rückfall
+        return False
 
     @property
     def db_path(self) -> Optional[str]:
@@ -511,6 +518,7 @@ class HAStatisticsService:
             try:
                 return len(ws.metadaten())
             except Exception:
+                _rueckfall("ha_statistik")
                 return 0
         try:
             with self._engine.connect() as conn:
@@ -518,6 +526,7 @@ class HAStatisticsService:
                 row = result.fetchone()
                 return row[0] if row else 0
         except Exception:
+            _rueckfall("ha_statistik")
             return 0
 
     # ------------------------------------------------------------------
@@ -630,6 +639,7 @@ class HAStatisticsService:
             if eintrag is None and self._ws_meta_erneuern_faellig():
                 eintrag = ws.metadaten(erneuern=True).get(sensor_id)
         except Exception as e:  # noqa: BLE001
+            _rueckfall("ha_statistik")
             logger.warning("HA-Statistik-Metadaten nicht abrufbar: %s", e)
             return None
         if eintrag is None:
@@ -1081,6 +1091,7 @@ class HAStatisticsService:
         try:
             monate = ws.statistiken(sensor_ids, anfang, ende, "month", ["sum", "state"])
         except Exception as e:  # noqa: BLE001
+            _rueckfall("ha_statistik")
             logger.warning("HA-Statistik-Zeitraum nicht ermittelbar: %s", e)
             return None
         starts = [z["start_ts"] for zeilen in monate.values() for z in zeilen]
@@ -1096,6 +1107,7 @@ class HAStatisticsService:
             try:
                 tage = ws.statistiken(sensor_ids, monats_start, naechster, "day", ["sum", "state"])
             except Exception:  # noqa: BLE001 — Monatsanfang ist ein brauchbarer Rückfall
+                _rueckfall("ha_statistik")
                 return monats_ts
             treffer = [z["start_ts"] for zeilen in tage.values() for z in zeilen]
             if not treffer:
@@ -1224,6 +1236,7 @@ class HAStatisticsService:
                     result[entity_id][datum_iso][hour] = kw
 
         except Exception as e:
+            _rueckfall("ha_statistik")
             logger.warning(f"get_hourly_sensor_data Fehler: {type(e).__name__}: {e}")
 
         return result
@@ -1324,6 +1337,7 @@ class HAStatisticsService:
                     if slot:
                         bucket[hour] = slot
         except Exception as e:
+            _rueckfall("ha_statistik")
             logger.warning(f"get_hourly_minmax_sensor_data Fehler: {type(e).__name__}: {e}")
 
         return result
@@ -1399,6 +1413,7 @@ class HAStatisticsService:
                         continue
                     slots[dt.hour] = float(mean)
         except Exception as e:
+            _rueckfall("ha_statistik")
             logger.warning(f"get_hourly_mean_for_day Fehler: {type(e).__name__}: {e}")
             return {}, unit
 
@@ -1883,6 +1898,7 @@ class HAStatisticsService:
                 self._anker_vor_fenster(conn, lesen)
 
         except Exception as e:
+            _rueckfall("ha_statistik")
             logger.warning(f"get_hourly_slots_for_day Fehler: {type(e).__name__}: {e}")
             return {}
 
@@ -2099,6 +2115,7 @@ class HAStatisticsService:
                     }
 
         except Exception as e:
+            _rueckfall("ha_statistik")
             logger.warning(f"get_short_term_5min_for_day Fehler: {type(e).__name__}: {e}")
             return {}
 

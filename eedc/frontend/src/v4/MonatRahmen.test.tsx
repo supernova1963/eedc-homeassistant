@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { isValidElement } from 'react'
 import { finanzTeaserBlock, MonatHeader } from './MonatRahmen'
+import { JahrHeader } from './JahrRahmen'
 import type { ParkApi } from '../components/park'
 import { aktuellerMonat } from '../test/factories'
 
@@ -102,13 +103,23 @@ describe('finanzTeaserBlock', () => {
 })
 
 describe('MonatHeader — C1/C2 Sicht-Aktionen', () => {
-  it('C1: Aktualisieren nur im laufenden Monat', () => {
+  it('C1: Aktualisieren in jedem Monat, auch vergangen (Gernot 3.12.2026); ohne onReload kein Knopf', () => {
     const onReload = vi.fn()
     const { rerender } = render(<MonatHeader titel="Mai 2026" laufend d={d} onReload={onReload} />)
     screen.getByRole('button', { name: /Aktualisieren/ }).click()
     expect(onReload).toHaveBeenCalledOnce()
     rerender(<MonatHeader titel="Apr 2026" laufend={false} d={d} onReload={onReload} />)
+    screen.getByRole('button', { name: /Aktualisieren/ }).click()
+    expect(onReload).toHaveBeenCalledTimes(2)
+    rerender(<MonatHeader titel="Apr 2026" laufend={false} d={d} />)
     expect(screen.queryByRole('button', { name: /Aktualisieren/ })).not.toBeInTheDocument()
+  })
+
+  it('Jahr: Aktualisieren auch im vergangenen Jahr (Gernot 3.12.2026)', () => {
+    const onReload = vi.fn()
+    render(<JahrHeader jahr={2025} laufend={false} d={d} onReload={onReload} />)
+    screen.getByRole('button', { name: /Aktualisieren/ }).click()
+    expect(onReload).toHaveBeenCalledOnce()
   })
 
   it('C2: Abschluss-Cross-Link nur laufend + offene Abschlüsse, zeigt auf Einstellungen/Daten', () => {

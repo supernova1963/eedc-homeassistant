@@ -185,7 +185,20 @@ def leeren() -> None:
 # ── Invalidierung ───────────────────────────────────────────────────────────
 
 
+#: Ladezeiten Stufe 2 (3.12.2026): Hörer auf jede Invalidierung — die Ablage der vorgehaltenen Antworten
+#: (``core/vorhalten.py``) verwirft damit Vergangenes ab dem Tag; ``(anlage_id | "alle", von, bis)``.
+_HOERER: list = []
+
+
+def melde_hoerer(fn: Callable[[Any, Optional[date], Optional[date]], None]) -> None:
+    """Einen Hörer an jede Invalidierung hängen (einmal je Prozess)."""
+    if fn not in _HOERER:
+        _HOERER.append(fn)
+
+
 def _anwenden(anlage_id: Any, von: Optional[date], bis: Optional[date]) -> None:
+    for h in _HOERER:
+        h(anlage_id, von, bis)
     if anlage_id == _ALLE:
         _Z.gen_alle += 1
     elif von is None and bis is None:

@@ -5,6 +5,7 @@
  */
 import type { TagWerte } from '../api/energie_profil'
 import { ReloadButton } from './ReloadButton'
+import { StandUhrzeit } from './StandUhrzeit'
 // R3b S7: Provenance-Labels + Wochentage aus der SoT (vorher 3 gedriftete lokale Kopien).
 import { DATENQUELLE_LABELS, WT_LANG } from '../lib/constants'
 // #360: die Quellen-Zeile selbst liegt seither auch nur noch einmal.
@@ -22,7 +23,7 @@ function kurzesDatum(iso: string): string {
     .toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
-export function TagHeader({ datum, laedtTag, laufend, tag, onReload, reloading }: {
+export function TagHeader({ datum, laedtTag, laufend, tag, onReload, reloading, standAuswahl }: {
   /** Der Tag, zu dem die Zahlen unter dem Kopf gehören — nicht zwingend der gewählte. */
   datum: string
   /**
@@ -36,6 +37,8 @@ export function TagHeader({ datum, laedtTag, laufend, tag, onReload, reloading }
   tag: TagWerte | null
   onReload?: () => void
   reloading?: boolean
+  /** Ladezeiten Stufe 2: Auswahl der Sicht für «Stand HH:MM» (fehlt → keine Angabe). */
+  standAuswahl?: string
 }) {
   const quelle = tag?.datenquelle ? (DATENQUELLE_LABELS[tag.datenquelle] ?? tag.datenquelle) : null
   // F3 (2026-07-29): Am laufenden Tag steht die Tages-Sicht auf den
@@ -69,6 +72,7 @@ export function TagHeader({ datum, laedtTag, laufend, tag, onReload, reloading }
         )}
       </div>
       <div className="flex items-center gap-2 flex-wrap">
+        {standAuswahl && <StandUhrzeit auswahl={standAuswahl} />}
         {onReload && <ReloadButton onClick={onReload} loading={!!reloading} />}
         {stand != null && (
           <span

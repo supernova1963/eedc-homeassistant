@@ -43,7 +43,8 @@ let offen = 0
 let begonnen = 0
 let letzteBewegung = 0
 
-function istHintergrund(endpoint: string): boolean {
+/** Abruf der Shell/Statuszeile (kein Inhalt einer Sicht)? Auch `api/vorhalten.ts` (Stand der Sicht). */
+export function istHintergrund(endpoint: string): boolean {
   const pfad = endpoint.split('?')[0]
   return HINTERGRUND.some((m) => m.test(pfad))
 }

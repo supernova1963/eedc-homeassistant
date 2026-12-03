@@ -85,6 +85,7 @@ GESTELLT = {
         *_HINTERGRUND,
         "ruf:_load_mqtt_config",
         "task:_initial_prefetch",
+        "task:vorhalten_start_lauf",           # Ladezeiten Stufe 2: Füll-Lauf nur mit laufendem Scheduler
     ] + _STOP_OHNE_INBOUND,
     ("kalt", True): _START_KOPF + [
         "task:prefetch_all_prognosen",
@@ -95,6 +96,7 @@ GESTELLT = {
         *_HINTERGRUND,
         "ruf:_load_mqtt_config",
         "task:_initial_prefetch",
+        "task:vorhalten_start_lauf",           # Ladezeiten Stufe 2: Füll-Lauf nur mit laufendem Scheduler
     ] + _STOP_OHNE_INBOUND,
     ("warm", False): _START_KOPF + [
         "print:Cache-Warmup: 3 Einträge aus L2 geladen.",
@@ -131,6 +133,7 @@ MQTT = {
     "inbound_startet_nicht": _MQTT_KOPF + [
         "print:  MQTT-Inbound: konnte nicht gestartet werden",
         "task:_initial_prefetch",
+        "task:vorhalten_start_lauf",           # Ladezeiten Stufe 2: Füll-Lauf nur mit laufendem Scheduler
     ] + _STOP_MIT_INBOUND,
     "mit_mapping_und_geraet": _MQTT_KOPF + [
         "print:  MQTT-Inbound: aktiv (127.0.0.1:1883)",
@@ -146,6 +149,7 @@ MQTT = {
         "ruf:bridge.start",
         "print:  Connector-Bridge: aktiv (1 Geräte)",
         "task:_initial_prefetch",
+        "task:vorhalten_start_lauf",           # Ladezeiten Stufe 2: Füll-Lauf nur mit laufendem Scheduler
     ] + _STOP_MIT_INBOUND,
     "gateway_und_bridge_starten_nicht": _MQTT_KOPF + [
         "print:  MQTT-Inbound: aktiv (127.0.0.1:1883)",
@@ -161,6 +165,7 @@ MQTT = {
         "ruf:bridge.start",
         "print:  Connector-Bridge: konnte nicht gestartet werden",
         "task:_initial_prefetch",
+        "task:vorhalten_start_lauf",           # Ladezeiten Stufe 2: Füll-Lauf nur mit laufendem Scheduler
     ] + _STOP_MIT_INBOUND,
     "ohne_mapping_ohne_geraet": _MQTT_KOPF + [
         "print:  MQTT-Inbound: aktiv (127.0.0.1:1883)",
@@ -172,6 +177,7 @@ MQTT = {
         "ruf:build_targets_from_db",
         "print:  Connector-Bridge: keine Connectors konfiguriert",
         "task:_initial_prefetch",
+        "task:vorhalten_start_lauf",           # Ladezeiten Stufe 2: Füll-Lauf nur mit laufendem Scheduler
     ] + _STOP_MIT_INBOUND,
 }
 
@@ -404,6 +410,7 @@ FEHLER_EREIGNISSE = [
     "ruf:init_mqtt_gateway_service",
     "ruf:init_connector_mqtt_bridge",
     "task:_initial_prefetch",
+    "task:vorhalten_start_lauf",           # Ladezeiten Stufe 2: Füll-Lauf nur mit laufendem Scheduler
     "yield",
     "ruf:inbound.stop",
     "ruf:get_mqtt_gateway_service",

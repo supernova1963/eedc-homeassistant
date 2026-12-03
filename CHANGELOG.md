@@ -22,6 +22,25 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   erste Aufruf nach einem Neustart von eedc ist am deutlichsten kürzer (*ROI* 56 → 7 s). Die angezeigten Zahlen ändern
   sich nicht. Sichtbar anders: die Zahl der Daten-Checker-Befunde in der Status-Fußzeile erscheint erst etwa zwei Sekunden,
   nachdem die geöffnete Sicht geladen ist.
+- **Die aufwendigen Sichten erscheinen ohne Wartezeit.** eedc rechnet die Zahlen von *Cockpit → Tag, Monat und Jahr*, den
+  Auswertungen, den Aussichten, den Komponenten-Übersichten und dem Daten-Checker im Hintergrund vorab und hält sie bereit:
+  den laufenden Zeitraum und die Jahressicht nach jeder neuen Stunde und alle 15 Minuten, vergangene Monate jede Nacht und
+  nach einem Neustart im Leerlauf. Gemessen an
+  derselben nachgebauten Anlage: *Cockpit → Monat* 3,7 → 0,3 s, *Cockpit → Jahr* 3,5 → 0,3 s, *Auswertungen → ROI*
+  4,3 → 0,3 s, *Auswertungen → Finanzen* 2,7 → 0,4 s, *Aussichten → Langfristig* 2,9 → 0,3 s, *Cockpit → Tag*
+  2,5 → 0,4 s, Seite *Daten-Checker* 2,1 → 0,3 s (mit Home-Assistant-Statistik 6,4 → 0,3 s). Im Kopf von *Cockpit → Tag,
+  Monat und Jahr* steht neu klein **„Stand HH:MM“** – die Uhrzeit, zu der eedc die ältesten Zahlen der Ansicht gerechnet
+  hat; **Aktualisieren** rechnet sofort neu – in *Cockpit → Monat* und *Jahr* jetzt auch für vergangene Monate und Jahre
+  (etwa nach einer nachträglichen Korrektur in Home Assistant), ebenso in *Cockpit → Aussicht*; im Daten-Checker
+  **Aktualisieren** und jedes **Anwenden**. Änderst du etwas – auch über einen Lauf, den du startest und der im Hintergrund
+  weiterschreibt –, verwirft eedc die vorgehaltenen Zahlen der Anlage sofort und rechnet sie im Hintergrund neu; der nächste
+  Aufruf zeigt nie den Stand von vor der Änderung. Zahlen, die eedc rechnet, während Home Assistant nicht erreichbar ist,
+  hält es nicht vor. Die angezeigten Zahlen ändern sich nicht.
+
+### Fixed
+
+- **Auswertungen → Tabelle: der Block „Energieprofil“ beginnt wieder im letzten Monat mit Tagesdaten.** Kam die Liste der
+  Monate mit Abschluss vor der Liste der Monate mit Tagesdaten an, begann der Block im Monat des letzten Abschlusses.
 
 ## [4.3.4] - 2026-12-02
 

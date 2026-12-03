@@ -128,8 +128,9 @@ export async function diagnosePaketPruefen(anlageId: number, marke: string): Pro
 }
 
 export const datenCheckerApi = {
-  async check(anlageId: number): Promise<DatenCheckResponse> {
-    return api.get<DatenCheckResponse>(`/system/daten-check/${anlageId}`)
+  /** `frisch`: neu rechnen statt aus der Ablage des Backends (bis 15 min alt) — «Aktualisieren», nach «Anwenden». */
+  async check(anlageId: number, frisch = false): Promise<DatenCheckResponse> {
+    return api.get<DatenCheckResponse>(`/system/daten-check/${anlageId}`, frisch ? { frisch: true } : undefined)
   },
 
   /** Diagnose-Paket v4 bereitstellen (synchron, Variante A): baut die ZIP-Datei und antwortet mit Marke und Inhaltsliste. */

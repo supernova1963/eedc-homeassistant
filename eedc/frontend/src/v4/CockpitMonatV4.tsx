@@ -352,7 +352,7 @@ function CockpitMonatInner({ anlageId }: { anlageId: number | undefined }) {
   const error = monateQ.data == null && monateQ.error
     ? 'Fehler beim Laden der Monate'
     : tageQ.data == null && tageQ.error ? 'Fehler beim Laden der Tageswerte' : null
-  // C1: Aktualisieren (nur laufender Monat) — refetcht dieselben Quellen wie der
+  // C1: Aktualisieren (jeder Monat, frisch gerechnet — Gernot 3.12.2026) — refetcht dieselben Quellen wie der
   // Initial-Load, ohne den Voll-Spinner (refetch ist bei Cache-Stand still).
   const reload = tageQ.refetch
 
@@ -577,6 +577,7 @@ function CockpitMonatInner({ anlageId }: { anlageId: number | undefined }) {
             onReload={reload}
             reloading={reloading}
             zeigeAbschlussLink={offeneAbschluesse}
+            standAuswahl={`${anlageId}:${gewaehlt?.jahr}-${gewaehlt?.monat}`}
           />
 
           {error ? (

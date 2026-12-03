@@ -112,7 +112,15 @@ class _BrueckenLoop:
         """Führt eine Coroutine im Brücken-Loop aus und wartet synchron."""
         loop = self._sicherstellen()
         future = asyncio.run_coroutine_threadsafe(coro, loop)
-        return future.result(timeout=timeout)
+        try:
+            return future.result(timeout=timeout)
+        except BaseException:
+            # Ladezeiten Stufe 2 (A4): HA nicht erreichbar, Befehl abgelehnt, Zeit überschritten — der Aufrufer rechnet
+            # mit Ersatzwerten weiter; die Antwort dieser Rechnung wird nicht vorgehalten.
+            from backend.core.vorhalten import rueckfall
+
+            rueckfall("ha_statistik_ws")
+            raise
 
 
 _bruecke = _BrueckenLoop()

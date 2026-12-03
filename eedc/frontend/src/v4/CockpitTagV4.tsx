@@ -278,6 +278,8 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
   // Vortages — dasselbe „zwei Tage in einer Anzeige" eine Ebene höher.
   const angezeigterTag = tagQ.data?.datum ?? datum
   const laedtTag = angezeigterTag !== datum ? datum : null
+  // Ladezeiten Stufe 2: Auswahl der Sicht für «Stand HH:MM» (ein Schlüssel, keine Anzeige).
+  const standAuswahl = [anlageId, datum].join(':')
   // **Paarung** — der Verlauf gehört zu DIESEN Kacheln, oder er wird nicht
   // gezeigt. Das ist die Klausel, die zwei Tage in einem Block ausschließt,
   // egal welche der beiden Abfragen zuerst antwortet.
@@ -424,7 +426,7 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
         </div>
 
         <div className="flex-1 min-w-0 space-y-4">
-          <TagHeader datum={angezeigterTag} laedtTag={laedtTag} laufend={istHeute} tag={tag} onReload={laden} reloading={reloading} />
+          <TagHeader datum={angezeigterTag} laedtTag={laedtTag} laufend={istHeute} tag={tag} onReload={laden} reloading={reloading} standAuswahl={standAuswahl} />
 
           {/* Päckchen CC: `tag-detail` wird mit `.catch` geladen — fehlt es bei vorhandener Tag-Zeile, fehlen Speicher-Bilanz,
               Wirkungsverluste und E-Mobilität im Hub. Das sagt die Sicht, statt still leere Blöcke zu zeigen. */}

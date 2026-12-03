@@ -8,7 +8,7 @@ import { _datenCheckLaufZuruecksetzen, aufDatenCheck, datenCheckLauf } from './d
 import type { DatenCheckResponse } from './datenChecker'
 
 const check = vi.fn()
-vi.mock('./datenChecker', () => ({ datenCheckerApi: { check: (id: number) => check(id) } }))
+vi.mock('./datenChecker', () => ({ datenCheckerApi: { check: (id: number, frisch?: boolean) => check(id, frisch) } }))
 
 function offenerLauf() {
   let erfuelle!: (r: DatenCheckResponse) => void
@@ -54,6 +54,8 @@ describe('datenCheckLauf', () => {
     expect((await neu1).zusammenfassung.error).toBe(0)
     expect(await neu2).toBe(await neu1)
     expect(check).toHaveBeenCalledTimes(2)
+    // Ladezeiten Stufe 2: der neue Lauf rechnet auch im Backend frisch (Kopf `x-eedc-frisch`), der laufende nahm die Ablage.
+    expect(check.mock.calls).toEqual([[7, false], [7, true]])
   })
 
   it('nach dem Ende eines Laufs startet «mitlaufen» einen neuen; andere Anlage eigener Lauf; Abmelden wirkt', async () => {
@@ -64,7 +66,11 @@ describe('datenCheckLauf', () => {
     await datenCheckLauf(8)
     ab()
     await datenCheckLauf(7)
-    expect(check.mock.calls).toEqual([[7], [8], [7]])
+    expect(check.mock.calls).toEqual([[7, false], [8, false], [7, false]])
+    // «Aktualisieren» ohne laufenden Lauf: sofort und frisch.
+    check.mockResolvedValueOnce(antwort(4))
+    await datenCheckLauf(7, 'frisch')
+    expect(check.mock.calls[3]).toEqual([7, true])
     expect(gehoert).toEqual([1])
   })
 })

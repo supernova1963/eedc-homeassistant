@@ -82,6 +82,10 @@ IMMER_REGISTRIERT = {
     # kostet ein gleicher Spiegel vier Abfragen je Kanal-Abschnitt (gemessen, `test_kanal_konsistenz.py`).
     # Ein Schalter davor hieße, dass eine Korrektur in HA je nach Konfiguration nie ankommt.
     "kanal_konsistenz",
+    # Ladezeiten Stufe 2 (03.12.2026): der Nacht-Lauf der vorgehaltenen Antworten läuft BEDINGUNGSLOS. #322 fragt
+    # «soll er das?» — ja: ohne ihn gälten vorgehaltene Antworten vergangener Monate nach den Nacht-Jobs (Archiv-Nachzug,
+    # Kraftstoff, Wetter-Lücken) bis zur 26-Stunden-Sicherung alt; er hängt an keinem Schalter und kostet nur Rechenzeit.
+    "vorhalten_nacht",
 }
 
 #: Erst über `add_mqtt_snapshot_jobs()` (#322).

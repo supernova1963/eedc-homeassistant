@@ -537,7 +537,7 @@ function CockpitJahrInner({ anlageId }: { anlageId: number | undefined }) {
         </div>
 
         <div className="flex-1 min-w-0 space-y-4">
-          <JahrHeader jahr={angezeigtesJahr ?? 0} laedtJahr={laedtJahr} laufend={istLaufend} d={jahrData} onReload={reload} reloading={reloading} />
+          <JahrHeader jahr={angezeigtesJahr ?? 0} laedtJahr={laedtJahr} laufend={istLaufend} d={jahrData} onReload={reload} reloading={reloading} standAuswahl={`${anlageId}:${jahr}`} />
 
           {error ? (
             // B8-Fehler-Baustein (S15). Retry nur wenn reload greifen kann (Jahr gewählt);

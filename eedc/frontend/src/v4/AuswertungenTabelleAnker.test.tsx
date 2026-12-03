@@ -22,6 +22,7 @@ import { render, screen } from '@testing-library/react'
 const monatsRows = { current: [{ jahr: 2026, monat: 7, erzeugung: 1960, eigenverbrauch: 634, einspeisung: 1318, netzbezug: 9, gesamtverbrauch: 644, autarkie: 98.5, evQuote: 31.9 }] }
 // Monate MIT TAGESSPUR — bei ihm laeuft die Aggregation durch bis September.
 const tagMonate: { current: Array<{ jahr: number; monat: number; tage: number }> | null } = { current: [] }
+const tagFehler: { current: string | null } = { current: null }
 
 vi.mock('../hooks', () => ({
   useSchmaleAchse: () => false,
@@ -30,7 +31,7 @@ vi.mock('../hooks', () => ({
     anlagen: [{ id: 1, anlagenname: 'Test' }], selectedAnlageId: 1,
     selectedAnlage: { id: 1, anlagenname: 'Test' }, loading: false,
   }),
-  useApiData: () => ({ data: tagMonate.current, loading: false, error: null }),
+  useApiData: () => ({ data: tagMonate.current, loading: false, error: tagFehler.current }),
 }))
 vi.mock('./useWerteZeitreihe', () => ({
   useWerteZeitreihe: () => ({
@@ -66,6 +67,7 @@ describe('N-368 — Tages-Anker der Werte-Werkbank', () => {
     vi.setSystemTime(new Date(2026, 8, 2))   // 2. September 2026
     monatsRows.current = [{ jahr: 2026, monat: 7, erzeugung: 1960, eigenverbrauch: 634, einspeisung: 1318, netzbezug: 9, gesamtverbrauch: 644, autarkie: 98.5, evQuote: 31.9 }]
     tagMonate.current = []
+    tagFehler.current = null
   })
   afterEach(() => { vi.useRealTimers() })
 
@@ -94,6 +96,23 @@ describe('N-368 — Tages-Anker der Werte-Werkbank', () => {
 
   it('GEGENPROBE — ohne Tagesspur bleibt es beim Abschluss-Anker (reine Handpflege)', () => {
     tagMonate.current = []
+    render(<AuswertungenTabelleV4 basis={basisMock} />)
+    expect(tagesZeitraum()).toContain('2026-07-01')
+  })
+
+  it('Ladezeiten Stufe 2: antwortet `aggregiert` vor den Tagesmonaten, startet der Block trotzdem im letzten Monat mit Tagesdaten', () => {
+    // Mit vorgehaltenen Antworten kommt die Abschluss-Zeile in 1 ms, `verfuegbare-monate` danach.
+    tagMonate.current = null
+    const { rerender } = render(<AuswertungenTabelleV4 basis={basisMock} />)
+    tagMonate.current = [{ jahr: 2026, monat: 9, tage: 2 }, { jahr: 2026, monat: 8, tage: 31 }]
+    rerender(<AuswertungenTabelleV4 basis={basisMock} />)
+    expect(tagesZeitraum()).toContain('2026-09-01')
+    expect(tagesZeitraum()).not.toContain('2026-07-01')
+  })
+
+  it('GEGENPROBE — scheitert die Abfrage der Tagesmonate, gilt der Abschluss-Anker', () => {
+    tagMonate.current = null
+    tagFehler.current = 'Netzwerkfehler'
     render(<AuswertungenTabelleV4 basis={basisMock} />)
     expect(tagesZeitraum()).toContain('2026-07-01')
   })

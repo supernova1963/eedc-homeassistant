@@ -50,6 +50,14 @@ _STATE_CACHE_TTL = 3.0
 _state_cache: dict[tuple[str, str], tuple[float, Optional[dict]]] = {}
 
 
+def _rueckfall() -> None:
+    """Ladezeiten Stufe 2 (A4): ein Abruf an HA ist fehlgeschlagen — der Aufrufer rechnet ohne den Wert weiter; eine
+    Antwort aus dieser Rechnung wird nicht vorgehalten (``core/vorhalten.py::rueckfall``)."""
+    from backend.core.vorhalten import rueckfall
+
+    rueckfall("ha_zustand")
+
+
 async def fetch_selected_states(
     api_url: str,
     token: str,
@@ -99,12 +107,16 @@ async def fetch_selected_states(
             try:
                 resp = await client.get(f"{api_url}/states/{eid}", headers=kopf)
             except Exception:  # noqa: BLE001 — Netz/TLS: diese eine Entity fehlt
+                _rueckfall()
                 return eid, None
             if resp.status_code != 200:
+                if resp.status_code != 404:     # 404 = die Entity gibt es nicht (eine Tatsache, kein Rückfall)
+                    _rueckfall()
                 return eid, None
             try:
                 return eid, resp.json()
             except Exception:  # noqa: BLE001 — unerwarteter Body
+                _rueckfall()
                 return eid, None
 
     grenzen = httpx.Limits(
@@ -377,6 +389,7 @@ class HAStateService:
                 )
 
                 if response.status_code != 200:
+                    _rueckfall()
                     logger.warning(f"HA History API (Zustand): Status {response.status_code}")
                     return {}
 
@@ -438,6 +451,7 @@ class HAStateService:
             return result
 
         except Exception as e:
+            _rueckfall()
             logger.warning(f"HA History API (Zustand) Fehler: {type(e).__name__}: {e}")
             return {}
 
@@ -544,6 +558,7 @@ class HAStateService:
                 )
 
                 if response.status_code != 200:
+                    _rueckfall()
                     logger.warning(f"HA History API: Status {response.status_code}")
                     return {}
 
@@ -593,6 +608,7 @@ class HAStateService:
             return result
 
         except Exception as e:
+            _rueckfall()
             logger.warning(f"HA History API Fehler: {type(e).__name__}: {e}")
             return {}
 

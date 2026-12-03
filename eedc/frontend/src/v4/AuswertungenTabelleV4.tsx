@@ -121,7 +121,13 @@ function TabelleInner({ basis }: { basis: AuswertungBasis }) {
     { enabled: !!selectedAnlageId, swrKey: `v4-tabelle-tagmonate:${selectedAnlageId}` },
   )
   const tagMonate = useMemo(() => tagMonateQ.data ?? [], [tagMonateQ.data])
+  const tagMonateOffen = tagMonateQ.data == null && !tagMonateQ.error
   const tagAnker = useMemo<MonatRef | null>(() => {
+    // Ladezeiten Stufe 2 (3.12.2026): erst entscheiden, wenn die Tagesmonate da sind. Antwortet `aggregiert` vor
+    // `verfuegbare-monate` (mit vorgehaltenen Antworten der Regelfall), setzte der Effekt unten `tagVon` sonst
+    // einmalig auf den Abschluss-Anker — der Block startete im Monat des letzten Abschlusses statt im letzten Monat
+    // mit Tagesdaten. Nur ein Fehler der Abfrage fällt auf den Abschluss-Anker zurück.
+    if (tagMonateOffen) return null
     // Gedeckelt auf den laufenden Monat — dieselbe Auflage wie `waehleDefaultMonat`
     // (CockpitMonatV4): eine Snapshot-Streuzeile in der Zukunft darf keine leere
     // Sicht oeffnen. ⚠ RUECKFALL auf den Abschluss-Anker, wenn es KEINE Tagesspur
@@ -134,7 +140,7 @@ function TabelleInner({ basis }: { basis: AuswertungBasis }) {
     if (bisHeute.length === 0) return anker
     const max = bisHeute.reduce((a, m) => (m.jahr * 100 + m.monat > a.jahr * 100 + a.monat ? m : a), bisHeute[0])
     return { jahr: max.jahr, monat: max.monat }
-  }, [tagMonate, anker])
+  }, [tagMonate, anker, tagMonateOffen])
 
   // N-368, zweite Haelfte (Gernot 2026-09-02): Der richtige Zeitraum darf das
   // VERSAEUMNIS nicht verschlucken. Bis hierher war der schiefe Anker das Einzige,

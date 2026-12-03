@@ -97,6 +97,7 @@ from backend.api.routes import (
 from backend.core.log_buffer import setup_log_buffer
 from backend.core.laufzeit import merke_start
 from backend.core.schwere_abrufe import SchwereAbrufeNacheinander
+from backend.core.vorhalten import Vorhalten, anmelden as _vorhalten_anmelden
 from backend.services.diagnose_paket.ablage import raeume_beim_start as raeume_diagnose_ablage
 from backend.models.anlage import Anlage
 from backend.models.monatsdaten import Monatsdaten
@@ -214,8 +215,10 @@ async def _start_cache_warmup() -> bool:
     return _cache_cold
 
 
-def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -> None:
-    """Start-Phase 4: Sofort-Prefetch, Scheduler und die Startläufe, die nicht am Scheduler hängen."""
+def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -> bool:
+    """Start-Phase 4: Sofort-Prefetch, Scheduler und die Startläufe, die nicht am Scheduler hängen. Gibt zurück, ob der
+    Scheduler läuft (Start-Phase 7, Vorhalten)."""
+    _scheduler_laeuft = False
     # Kein L2-Inhalt → Prefetch sofort im Hintergrund starten
     # Damit ist der Cache warm bevor der erste User die Seite lädt.
     if _cache_cold and not _disable_scheduler:
@@ -231,6 +234,7 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
     if _disable_scheduler:
         print("Scheduler deaktiviert (EEDC_DISABLE_SCHEDULER=true) — statische Demo.")
     elif start_scheduler():
+        _scheduler_laeuft = True
         print("Scheduler gestartet.")
         # Snapshot-Recovery für Restart-Edge-Case (verpasste :05/:55-Jobs)
         try:
@@ -309,6 +313,7 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
             asyncio.create_task(fortsetzen_nach_dem_start())
         except Exception as e:
             logger.debug(f"Korrektur-Läufe nicht fortgesetzt: {e}")
+    return _scheduler_laeuft
 
 
 async def _start_mqtt_gateway(host, port, mqtt_cfg: dict) -> None:
@@ -475,6 +480,18 @@ def _start_initial_prefetch(_disable_scheduler: bool) -> None:
         asyncio.create_task(_initial_prefetch())
 
 
+def _start_vorhalten(_scheduler_laeuft: bool) -> None:
+    """Start-Phase 7 (Ladezeiten Stufe 2): mit Scheduler füllt ein Lauf die vorgehaltenen Antworten (Reihenfolge Monat,
+    Jahr, übrige Sichten, Daten-Checker); ohne Scheduler legen nur Besuche ab (``core/vorhalten.py``)."""
+    try:
+        from backend.services.vorhalten_fuellen import starte, vorhalten_start_lauf
+
+        if starte(app, _scheduler_laeuft):
+            asyncio.create_task(vorhalten_start_lauf())
+    except Exception as e:
+        logger.debug(f"Vorhalten nicht gestartet: {e}")
+
+
 async def _shutdown(mqtt_inbound) -> None:
     """Stop-Phase: MQTT-Inbound, Gateway, Bridge — erst danach der Scheduler (Reihenfolge ist Vertrag)."""
     if mqtt_inbound:
@@ -535,9 +552,10 @@ async def lifespan(app: FastAPI):
     # Default-Monat-Drift bei festen Daten), keine Wetter/Preis-API-Calls.
     _disable_scheduler = os.environ.get("EEDC_DISABLE_SCHEDULER", "").lower() == "true"
 
-    _start_scheduler_und_prefetch(_cache_cold, _disable_scheduler)
+    _scheduler_laeuft = _start_scheduler_und_prefetch(_cache_cold, _disable_scheduler)
     mqtt_inbound = await _start_mqtt()
     _start_initial_prefetch(_disable_scheduler)
+    _start_vorhalten(_scheduler_laeuft)
 
     yield
 
@@ -567,13 +585,10 @@ app = FastAPI(
 # (allow_credentials=False); Anfragen senden kann sie ohnehin. Bleibt, weil Dritt-Werkzeuge
 # (eigene Dashboards gegen den freigegebenen Port 8099) darauf aufsetzen können; wer das im
 # Standalone-Betrieb nicht will, stellt eedc hinter einen Reverse-Proxy mit Login (SECURITY.md).
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+#: Eine Stelle für die CORS-Einstellung — die Ablage der vorgehaltenen Antworten (``core/vorhalten.py``) setzt mit ihr die
+#: CORS-Köpfe einer Antwort aus der Ablage genau wie für eine frisch gerechnete.
+CORS_EINSTELLUNG = dict(allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, **CORS_EINSTELLUNG)
 
 
 # =============================================================================
@@ -652,6 +667,11 @@ async def kanal_lade_kontext(request: Request, call_next):
 # Schwere Lese-Abrufe nacheinander (Ladezeiten Stufe 1, L3): gleichzeitig kosten sie das 1,2- bis 3,6-Fache an CPU.
 # Liste und Begründung in ``core/schwere_abrufe.py``; leichte und schreibende Abrufe laufen unverändert sofort.
 app.add_middleware(SchwereAbrufeNacheinander)
+
+# Schwere Antworten vorhalten (Ladezeiten Stufe 2): äußerste Schicht, vor der Reihe — ein Treffer wartet nie in ihr. Ablage,
+# Klassen, Verwerfen und Sitzungs-Haken in ``core/vorhalten.py``, Füll-Lauf in ``services/vorhalten_fuellen.py``.
+app.add_middleware(Vorhalten, cors=CORS_EINSTELLUNG)
+_vorhalten_anmelden()
 
 
 # =============================================================================

@@ -5,10 +5,11 @@
  */
 import type { AktuellerMonatResponse } from '../api/aktuellerMonat'
 import { ReloadButton } from './ReloadButton'
+import { StandUhrzeit } from './StandUhrzeit'
 import { PROVENANZ_BADGE, provenanzQuellen, ProvenanzQuellenZeile } from './ProvenanzQuellen'
 import { LAUFEND_ZUSTAND } from '../lib'
 
-export function JahrHeader({ jahr, laedtJahr, laufend, d, onReload, reloading }: {
+export function JahrHeader({ jahr, laedtJahr, laufend, d, onReload, reloading, standAuswahl }: {
   /** Das Jahr, zu dem die Zahlen unter dem Kopf gehören — nicht zwingend das gewählte. */
   jahr: number
   /**
@@ -20,6 +21,8 @@ export function JahrHeader({ jahr, laedtJahr, laufend, d, onReload, reloading }:
   d: AktuellerMonatResponse | null
   onReload?: () => void
   reloading?: boolean
+  /** Ladezeiten Stufe 2: Auswahl der Sicht für «Stand HH:MM» (fehlt → keine Angabe). */
+  standAuswahl?: string
 }) {
   // #360/E3 bewusst OHNE Monatskontext: die Jahresroute faltet zwölf Monate zu
   // EINER Badge-Liste. Ein Connector-Zeitraum je Quelle wäre hier entweder falsch
@@ -47,7 +50,9 @@ export function JahrHeader({ jahr, laedtJahr, laufend, d, onReload, reloading }:
         )}
       </div>
       <div className="flex items-center gap-2 flex-wrap">
-        {laufend && onReload && <ReloadButton onClick={onReload} loading={!!reloading} />}
+        {standAuswahl && <StandUhrzeit auswahl={standAuswahl} />}
+        {/* Aktualisieren in jedem Jahr (Gernot 3.12.2026), rechnet frisch (`ReloadButton`). */}
+        {onReload && <ReloadButton onClick={onReload} loading={!!reloading} />}
         <ProvenanzQuellenZeile quellen={quellen} />
       </div>
     </div>

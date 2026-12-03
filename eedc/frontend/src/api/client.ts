@@ -7,6 +7,7 @@
 
 import { entsperrungAnfordern, sperrHeader } from '../lib/sperreSpeicher'
 import { abrufBeginnt } from './abrufRuhe'
+import { frischGewuenscht, KOPF_FRISCH, KOPF_STAND, standGemeldet } from './vorhalten'
 
 // Relative Basis-URL für HA Ingress Support
 // './api' wird relativ zur aktuellen Seite aufgelöst
@@ -62,16 +63,23 @@ class ApiClient {
     // `options.headers` sie nicht, und die Wiederholung nach dem Entsperren trägt den frischen
     // Nachweis. Bei FormData setzt der Browser den Content-Type (multipart mit Grenze) selbst.
     const istFormular = typeof FormData !== 'undefined' && options.body instanceof FormData
+    // Ladezeiten Stufe 2: «frisch rechnen» statt aus der Ablage (Aktualisieren-Knöpfe, `api/vorhalten.ts`).
+    const frisch: Record<string, string> =
+      (options.method ?? 'GET') === 'GET' && frischGewuenscht(endpoint) ? { [KOPF_FRISCH]: '1' } : {}
     const config: RequestInit = {
       ...options,
       headers: {
         ...(istFormular ? {} : { 'Content-Type': 'application/json' }),
         ...sperrHeader(),
+        ...frisch,
         ...options.headers,
       },
     }
 
     const response = await fetch(url, config)
+    // Ladezeiten Stufe 2: Stand-Uhrzeit einer vorgehaltenen Antwort merken (Anzeige «Stand HH:MM» im Kopf der Sicht).
+    const stand = response.headers?.get?.(KOPF_STAND)
+    if (response.ok && stand) standGemeldet(endpoint, stand)
 
     // Einstellungs-Sperre: einmal den Dialog anbieten, dann denselben Aufruf
     // wiederholen. Nur EIN Wiederholungsversuch — sonst dreht sich der Aufruf im
@@ -117,9 +125,13 @@ class ApiClient {
     return response.json()
   }
 
-  // GET Request
-  async get<T>(endpoint: string, options?: { signal?: AbortSignal }): Promise<T> {
-    return this.request<T>(endpoint, { method: 'GET', signal: options?.signal })
+  // GET Request — `frisch`: die Antwort frisch rechnen statt aus der Ablage (Kopf `x-eedc-frisch`, gleicher Schlüssel).
+  async get<T>(endpoint: string, options?: { signal?: AbortSignal; frisch?: boolean }): Promise<T> {
+    return this.request<T>(endpoint, {
+      method: 'GET',
+      signal: options?.signal,
+      ...(options?.frisch ? { headers: { [KOPF_FRISCH]: '1' } } : {}),
+    })
   }
 
   // POST Request

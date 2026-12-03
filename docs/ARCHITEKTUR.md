@@ -1581,11 +1581,45 @@ POST /api/ha-statistics/import/{anlage_id}                         # Import mit 
 | `mqtt_auto_publish` | Intervall (konfigurierbar) | HA-Export per MQTT, mit Start-Publish beim Hochlauf |
 | `mqtt_energy_snapshot` · `mqtt_live_snapshot` | je alle 5 min | MQTT-Inbound: Energie-Zählerstände bzw. Live-Werte sichern |
 | `mqtt_energy_cleanup` · `mqtt_live_cleanup` | täglich 03:00 / 03:18 (nicht auf :05 — dort schreibt der Stundenlauf) | MQTT-Snapshots älter als die Aufbewahrung löschen |
+| `vorhalten_nacht` | täglich 06:37 | vorgehaltene Antworten der Klasse (b) (vergangene Monate/Tage) verwerfen und neu füllen (nach allen Nacht-Jobs bis 06:20; siehe «Vorgehaltene Antworten») |
 
 ⚠ **Dass `monthly_snapshot` nichts abschließt, hat Folgen für jede Monats-Auswertung:** eine
 `Monatsdaten`-Zeile entsteht erst, wenn der Nutzer den Abschluss macht. Dem laufenden Monat fehlt sie
 immer, dem Vormonat bis zum Abschluss — Sichten müssen einen gelaufenen Monat also auch **ohne**
 Zählerzeile kennen (`meta.hat_zaehlerzeile`, Flag `inkl_ohne_zaehlerzeile`).
+
+### Vorgehaltene Antworten (Ladezeiten Stufe 2, 3.12.2026)
+
+**Dateien:** `backend/core/vorhalten.py` (Ablage, Klassen, Verwerfen, Middleware, Sitzungs-Haken),
+`backend/services/vorhalten_fuellen.py` (Füll-Lauf), Vorstufe `backend/core/schwere_abrufe.py` (Reihe, Stufe 1);
+Frontend `api/vorhalten.ts` + `v4/StandUhrzeit.tsx`. Tests `tests/test_vorhalten.py`, `frontend/src/api/vorhalten.test.tsx`.
+
+**Was:** eedc hält die fertigen Antworten der schweren GET-Routen (`VORHALTBAR` = `SCHWERE_ROUTEN` + Tages-/Wärme-Abrufe
+des Energieprofils) im Prozess vor. Keine Route und keine Formel ändert sich; der Körper einer vorgehaltenen Antwort ist Byte
+für Byte die Antwort der Route. Die Middleware `Vorhalten` ist die äußerste Schicht vor der Reihe — ein Treffer wartet nie.
+
+| Regel | Umsetzung |
+| --- | --- |
+| Schlüssel | Pfad + sortierte Abfrage; kein Anfrage-Kopf (keine vorgehaltene Route liest einen — Test). CORS-Köpfe hängen am Kopf `Origin` und werden je Auslieferung mit `CORS_EINSTELLUNG` (`main.py`) neu gesetzt. Eine Abfrage mit doppeltem Parameternamen wird nicht vorgehalten |
+| Klasse (a) laufend | alles außer (b): 15 min gültig, neu gefüllt nach `sensor_snapshot` und `energie_profil_heute` (Scheduler-Hörer) |
+| Klasse (b) vergangen | Abfrage nennt ausdrücklich einen Zeitraum, der vor gestern endet, und die Antwort hängt nur an ihm: gültig bis zum Nacht-Lauf `vorhalten_nacht` bzw. bis zu einer Schreibung, die ihn erreicht; Sicherung 26 h. **Nie (b):** `cockpit/jahr` (Ø über alle Jahre hängt an späteren Monaten) und `energie-profil/…/tag-detail` (Soll mit dem Lernfaktor von heute) — gemessen in der Nachmessung 3.12. |
+| Änderung von Hand | jede HTTP-Anfrage außer GET/HEAD/OPTIONS unter `/api/` verwirft alle Antworten ihrer Anlage (`anlage_id` im Routenpfad, sonst alle Anlagen) beim Eingang, mit dem Ende der Antwort und mit dem Ende des ganzen Aufrufs (Hintergrund-Aufgaben der Route); 2 s danach füllt der Lauf die Anlage neu. Was ein so gestarteter Hintergrund-Lauf danach schreibt, verwirft ebenfalls (Zeile darunter). Ein alter Stand wird danach nie ausgeliefert |
+| Schreibung außerhalb der Anfrage | Quell-Ereignis (Anlage, ab Tag): (b) ab dem Tag verworfen. (a) nur aus einem **Scheduler-Job** «veraltet» (weiter ausgeliefert, 10 s später neu gefüllt; Kontext-Variable `aus_scheduler`, gesetzt vom Executor `vorhalten_fuellen._JobExecutor`), aus jeder anderen Schreibung (von HTTP gestartete Läufe, Start-Aufgaben, Heilung im Leser) verworfen. Quellen: ORM-`commit` an den Tabellen der vorgehaltenen Routen (Sitzungs-Haken, `_KLASSEN_NAMEN`; nur der äußerste commit meldet, ein Savepoint-Rollback verwirft nur seine eigenen Marken) und jede Invalidierung der Kanal-Merker (`merken.melde_hoerer`) |
+| Ablegen | nur Status 200, nur wenn während der Rechnung kein Ereignis die Antwort traf und keine externe Quelle einen Rückfall nahm (`rueckfall`: HA-Statistik bzw. HA-Zustände eingerichtet, aber nicht erreichbar, oder ein Abruf schlug fehl; MQTT-Eingang an, seit dem Start noch keine Nachricht und Prozess jünger als `MQTT_START_FRIST_S` = 5 min — der Füll-Lauf wartet so lange), nie über einen Eintrag mit jüngerem Rechenbeginn, **vor** dem Weiterreichen des letzten Teils |
+| Gleichzeitigkeit | je Schlüssel rechnet eine Anfrage; ein Besuch wartet auf sie. Der Füll-Lauf beginnt keine Anfrage, solange ein Besuch rechnet oder wartet und bis 1 s danach |
+| Frisch | Kopf `x-eedc-frisch` rechnet neu und ersetzt die Ablage (Daten-Checker «Aktualisieren»/nach «Anwenden»; jeder `ReloadButton` ruft selbst `frischAnfordern`) |
+| Stand | Kopf `x-eedc-stand` (Ortszeit des Beginns der Rechnung) an jeder Antwort (200) einer vorgehaltenen Route; die Sicht zeigt den ältesten als «Stand HH:MM» |
+| Grenzen | 64 MB Ablage, 256 gelernte Schlüssel (älteste fallen heraus); ein Prozess, eine Ablage |
+
+**Füll-Lauf:** über ASGI durch die volle Kette, eine Anfrage nach der anderen, alle Anlagen. Nach dem Start frühestens nach
+10 s und nach der Besuchs-Ruhe (ein Besuch in den ersten Sekunden rechnet allein, wie vor dem Bau), Reihenfolge
+**Monat, Jahr, übrige Sichten, Daten-Checker zuletzt**, dazu jeder von Besuchen der letzten 24 h gelernte Schlüssel; nachts
+alle Schlüssel der Klasse (b) ab dem ersten Monat mit Daten (Nacht-Liste). Fehlt danach (nach dem Start, nach einem
+Verwerfen durch eine Schreibung) eine Antwort der Nacht-Liste, füllt der Arbeiter sie im Leerlauf nach — höchstens einmal je
+Stunde, ein anderer Auftrag unterbricht ihn. **Ohne Scheduler** (`EEDC_DISABLE_SCHEDULER=true`, Demo)
+läuft kein Füll-Lauf: Besuche legen ab, jede Antwort gilt 15 min. Abschalten: `EEDC_VORHALTEN_AUS=1`; Mess-Schalter
+`EEDC_VORHALTEN_MESSUNG=1` (Füll-Lauf ohne Scheduler, `/api/_vorhalten/status|fuellen|leeren` — nur für das Werkzeug der
+Ladezeit-Messung).
 
 ### Kraftstoffpreis Service (v3.16.16)
 

@@ -69,6 +69,30 @@ Deine Klapp-Zustände, die Reihenfolge und die geparkten Elemente werden **pro S
 
   Die Farbe eines Symbols folgt der Schwere (grün = ok, blau = Info, amber = Warnung, rot = Fehler, grau = kein Zustand).
 
+- **Ladezeit und „Stand HH:MM“:** Die aufwendigen Zahlen (Monat, Jahr, Finanzen, ROI, Aussichten, Daten-Checker u. a.) rechnet
+  eedc im Hintergrund vorab und hält sie bereit — die Sicht erscheint dann ohne Wartezeit. Im Kopf von *Cockpit → Tag*,
+  *Monat* und *Jahr* steht klein **„Stand HH:MM“**: die Uhrzeit, zu der eedc die ältesten Zahlen der Ansicht gerechnet hat.
+  - Den **laufenden** Tag, Monat und das laufende Jahr rechnet eedc nach jeder neuen Stunde und alle 15 Minuten neu; diese
+    Zahlen sind also höchstens etwa eine Viertelstunde alt. Ebenso die Jahressicht eines **vergangenen** Jahres und die
+    Tagesdetails eines vergangenen Tages: sie enthalten Werte, die sich mit der Zeit ändern (den Durchschnitt über alle
+    Jahre bzw. das Tages-Soll mit dem Lernfaktor von heute).
+  - **Vergangene** Monate (und die übrigen Werte vergangener Tage) gelten bis zum nächsten Morgen (eedc rechnet sie um 06:37
+    neu), bis eedc für diesen Zeitraum etwas Neues speichert, oder bis du **Aktualisieren** drückst. Eine nachträgliche
+    Korrektur in der Home-Assistant-Statistik an einem vergangenen Monat ohne Abschluss zeigt eedc also am nächsten Morgen
+    oder nach **Aktualisieren**.
+  - **Änderst du etwas** (Monatsabschluss, Gerät, Tarif, Zuordnung, ein Korrektur-Lauf, den du startest …), verwirft eedc die
+    vorgehaltenen Zahlen der Anlage sofort — auch alles, was ein so gestarteter Lauf danach im Hintergrund schreibt — und
+    rechnet sie im Hintergrund neu; der nächste Aufruf zeigt nie den Stand von vor der Änderung. Wechselst du direkt nach dem
+    Speichern in eine Sicht, dauert sie einmal so lange wie früher.
+  - **Aktualisieren** im Kopf rechnet die Ansicht sofort neu — in *Cockpit → Monat* und *Jahr* auch für einen vergangenen
+    Monat bzw. ein vergangenes Jahr, ebenso in *Cockpit → Aussicht*.
+  - Ist Home Assistant gerade nicht erreichbar (oder schlägt ein Abruf fehl), zeigt eedc wie bisher, was es ohne diese Werte
+    rechnen kann, hält diese Zahlen aber nicht vor: der nächste Aufruf rechnet wieder neu.
+  - Kommen Werte über MQTT, hält eedc in den ersten Minuten nach einem Neustart nichts vor, bis die erste MQTT-Nachricht da
+    ist (höchstens 5 Minuten).
+  - Direkt nach einem Neustart von eedc rechnet eedc zuerst Monat und Jahr, dann die übrigen Sichten, den Daten-Checker zuletzt;
+    danach, wenn nichts anderes zu tun ist, die vergangenen Monate.
+
 ### 1.5 Eine eedc-Anzeige im Home-Assistant-Dashboard
 
 Manchmal will man nur **eine** Anzeige sehen — den Energiefluss auf dem Wandtablet, die Energie-Bilanz des Monats neben den übrigen HA-Karten. Dafür gibt es den **Fokus-Link**: eine Adresse, die eedc mit genau dieser Anzeige im Vollbild öffnet, ohne die übrige Sicht.

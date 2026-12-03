@@ -400,6 +400,26 @@ if val is not None:
     ...
 ```
 
+### Schwere Lese-Routen und Schreiber ohne HTTP (Ladezeiten, seit 3.12.2026)
+
+- **Neue schwere GET-Route ⇒ Liste.** Rechnet eine Lese-Route am Mess-Datensatz mehr als 0,3 s, kommt sie nach der Messung in
+  `SCHWERE_ROUTEN` (`core/schwere_abrufe.py`, nacheinander) — und damit in `VORHALTBAR` (`core/vorhalten.py`, vorgehalten).
+  Voraussetzung: sie liest keinen Anfrage-Kopf (Test `test_vorhalten.py`). Hängt ihre Antwort an einem Zeitraum, den die
+  Abfrage nennt, gehört er in `periode_ende` (sonst gilt sie als laufend, 15 min). Die Start-Liste des Füll-Laufs
+  (`services/vorhalten_fuellen.py::start_liste`) trägt die Schlüssel, die das Frontend stellt.
+- **Neuer Schreiber ohne HTTP ⇒ verwerfen.** Was eine Tabelle schreibt, die eine vorgehaltene Route liest, und nicht aus einer
+  HTTP-Anfrage mit POST/PUT/PATCH/DELETE heraus läuft (Scheduler-Job, Start-Aufgabe, Hintergrund-Lauf, Heilung im Leser), muss
+  ein Quell-Ereignis auslösen: über ein ORM-`commit` an einer Tabelle aus `_KLASSEN_NAMEN` (geschieht von selbst), über
+  `merken.invalidiere` (Kanal-Schreiber) oder ausdrücklich über `vorhalten.quell_ereignis(anlage, von=Tag)` (Core-SQL an
+  anderen Tabellen). Sonst zeigt eine vergangene Sicht bis zum Nacht-Lauf die alte Zahl. Nur Schreibungen aus einem
+  Scheduler-Job lassen eine laufende Antwort «veraltet» stehen; alles andere verwirft sie.
+- **Neue Lesestelle einer externen Quelle ⇒ Rückfall melden.** Rechnet eine vorgehaltene Route mit einer Quelle außerhalb der
+  eedc-Datenbank (HA-Statistik, HA-Zustände) und nimmt bei «eingerichtet, aber nicht erreichbar» oder einem Fehler einen
+  Rückfall (leere Werte, andere Quelle), ruft die Stelle `vorhalten.rueckfall(quelle)` — sonst hält eedc die Ersatzzahl bis
+  zu 15 min bzw. bis zum Morgen vor. Gedeckt sind `ha_statistics_service` (alle `except`, `is_available`, SQL-Fehler über
+  `rueckfall_bei_sql_fehler`), `ha_statistics_ws` (Brücke) und `ha_state_service`.
+- **Neuer Aktualisieren-Knopf ⇒ `ReloadButton`.** Er ruft selbst `frischAnfordern()`; ein eigener Knopf müsste es auch.
+
 ### Datenquellen-Trennung
 
 - `Monatsdaten` = Nur Zählerwerte (Einspeisung, Netzbezug)
@@ -530,6 +550,7 @@ eedc-homeassistant/                  ← Source of Truth (alle Änderungen hier)
     │   │   ├── config.py                # APP_VERSION + Settings
     │   │   ├── database.py              # Engine, Schema-Nachzug (ALTER TABLE), Daten-Migrationen
     │   │   ├── schwere_abrufe.py        # Middleware: schwere Lese-Abrufe nacheinander (benannte Liste, Ladezeiten L3); ein Abruf hält die Reihe höchstens 30 s
+    │   │   ├── vorhalten.py             # Middleware: fertige Antworten schwerer GET-Routen vorhalten, verwerfen bei Schreibung/Quell-Ereignis (Ladezeiten Stufe 2)
     │   │   ├── berechnungen/            # ADR-001: HIER und nur hier liegen Aggregat-Formeln
     │   │   │   ├── energie.py · verbrauch.py · tagesbilanz.py · kennzahlen.py
     │   │   │   ├── finanz_aggregat.py · einspeise_erloes.py · netzbezug_kosten.py
@@ -596,6 +617,7 @@ eedc-homeassistant/                  ← Source of Truth (alle Änderungen hier)
     │   │   ├── prognose_service.py · solar_forecast_service.py · brightsky_service.py
     │   │   ├── kraftstoff_preis_service.py  # EU Oil Bulletin
     │   │   ├── scheduler.py          # APScheduler (Snapshot-, Prognose-, Korrektur-Jobs)
+    │   │   ├── vorhalten_fuellen.py  # Füll-Lauf der vorgehaltenen Antworten (Start, Takt, nach Schreibung, Nacht 06:37)
     │   │   └── …                     # vollständige Liste: ls eedc/backend/services/
     │   │
     │   ├── tests/                   # ~400 pytest-Dateien, darunter die Wächter:
@@ -677,7 +699,7 @@ eedc-homeassistant/                  ← Source of Truth (alle Änderungen hier)
             │   ├── calculations.ts · constants.ts · fieldDefinitions.ts · flags.ts
             │   ├── download.ts · wirtschaftlichkeitDefaults.ts · werte/
             │
-            ├── api/                 # ein Modul je Backend-Router (client.ts = Basis; abrufRuhe.ts · datenCheckLauf.ts: Ladezeiten L1/L2)
+            ├── api/                 # ein Modul je Backend-Router (client.ts = Basis; abrufRuhe.ts · datenCheckLauf.ts: Ladezeiten L1/L2; vorhalten.ts: Stand-Uhrzeit und «frisch», Stufe 2)
             ├── hooks/               # useApiData (SWR-Cache) · useAnlagen · useSectionOrder …
             ├── config/              # version.ts · einstellungenKatalog.tsx · v3ZuV4Route.ts
             ├── routes/              # routeManifest.ts + redirects (V3 → V4)
@@ -1218,6 +1240,7 @@ Ein `*` ist ein Glob; jedes Muster trifft mindestens eine Datei. Verzeichnisse e
 | Rechenkern-Wächter (bereichsübergreifend) | — | — | `B/invarianten.py`, `services/monats_fakten/`, `core/berechnungen/` | `T/test_wurzelmuster_*.py`, `T/test_berechnungs_layer_konformitaet.py`, `T/test_kognitive_komplexitaet.py`, `T/test_dateilaenge.py` (Client-Hälfte `check:dateilaenge`), `T/test_dezentrale_rechenstellen.py` (Werkzeug `T/werkzeug_rechenstellen.py`; Client-Hälfte `check:rechenstellen`), `T/test_konformitaet_*.py`, `T/test_achsen_matrix.py`, `T/test_pv_achse_matrix.py` (Register der benannten Grenzen: `URSACHE`/`ROT` in der Matrixdatei, zählen grün — [Summenzeile](#tests--gates)), `T/test_quellbaum.py`, `T/test_routen_baseline.py` | `ergebnisgroessen`, Fixture `tagesbilanz` (`core/berechnungen/tagesbilanz.py`, RF-73) | `D/ADR-001-BERECHNUNGS-LAYER.md`, `D/ADR-002-WURZELMUSTER.md`, `D/BERECHNUNGEN.md` |
 | Proben-Wächter Frontend (Vitest, bereichsübergreifend) | — | — | — | `F/test/feste-uhr-in-tests.test.ts` mit Baseline `F/test/feste-uhr-baseline.json` (Nachlauf 4.2.1 N7: Datums-Literal ohne `vi.setSystemTime`/`vi.useFakeTimers({ now })` nur in der Baseline, die nur schrumpft; Neuschreiben per Befehl im Docstring; kein Hook, läuft mit `npm run test`) | — | — |
 | Größen-Übersicht, Sensor-Referenz und MQTT-Inbound (erzeugte Referenzen, Bauplan «Übersicht der Größen» U1–U6, 7./8.11.2026) | In-App-Hilfe `?doc=groessen`, `?doc=sensor-referenz` und `?doc=mqtt-inbound`, Website `uebersicht-groessen`, `sensor-referenz` und `mqtt-inbound` | — | Erzeuger `T/groessen_uebersicht.py` (liest `core/field_definitions/registry.py`, `S/kanal/katalog.py`, `core/feld_auswertungen.py` (Sichten), `S/monats_fakten/fakten.py` + `fakten_wp.py` + Bau-Funktionen per AST, `F/lib/werte/registry.ts` per Regex, `F/pages/auswertung/types.ts::createMonatsZeitreihe`, `R/monatsdaten_aggregiert.py`, `S/energie_profil/tage_werte*.py`, `S/ha_sensors_export.py`), Hand-Datei `T/groessen_hand.yaml`, Baseline `T/groessen_offen_baseline.txt`, Bausteine `D/sensor-referenz/NN-*.md` und `D/mqtt-inbound/NN-*.md`, für MQTT-Inbound zusätzlich `S/mqtt_topic_registry.py`, `S/snapshot/keys.py`, `S/mqtt_energy_history_service.py`, `S/mqtt_presets.py`, `core/zustands_kanon.py`, `core/betriebsmodus.py`; Aufruf `scripts/groessen-uebersicht.sh` | `T/test_groessen_uebersicht.py` (Wächter (a)–(e) inkl. Anker-Probe aller Verweise auf BERECHNUNGEN, SENSOR-REFERENZ und MQTT_INBOUND, Totalität der Marker, Sollbild gegen `build_expected_topics`) | — | `D/UEBERSICHT-GROESSEN.md`, `D/SENSOR-REFERENZ.md`, `D/MQTT_INBOUND.md` (alle erzeugt, nie von Hand); Regeln in `D/BERECHNUNGEN.md` (Spalte «Regel») |
+| Ladezeiten (Reihe, Ablage, Füll-Lauf) | jede Sicht; «Stand HH:MM» im Kopf von Cockpit → Tag/Monat/Jahr (`F/v4/StandUhrzeit.tsx`), `F/api/abrufRuhe.ts`, `F/api/datenCheckLauf.ts`, `F/api/vorhalten.ts` | Middleware in `main.py` (keine eigene Route; Mess-Steuerung `/api/_vorhalten/*` nur mit `EEDC_VORHALTEN_MESSUNG=1`) | `eedc/backend/core/schwere_abrufe.py`, `eedc/backend/core/vorhalten.py`, `S/vorhalten_fuellen.py` | `T/test_schwere_abrufe.py`, `T/test_vorhalten.py`, `F/api/abrufRuhe.test.ts`, `F/api/datenCheckLauf.test.ts`, `F/api/vorhalten.test.tsx` | – (Ladezeit-Tabelle `~/.claude/plans/ladezeiten-werkzeug/tabelle.sh`) | `D/HANDBUCH_BEDIENUNG.md` §1.4 |
 
 ### Nicht zugeordnet
 

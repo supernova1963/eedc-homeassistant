@@ -375,6 +375,12 @@ class EEDCScheduler:
                 replace_existing=True,
             )
 
+            # Vorgehaltene Antworten (Ladezeiten Stufe 2, 3.12.2026): Nacht-Lauf `vorhalten_nacht` um 06:37 — NACH allen
+            # Nacht-Jobs, die Vergangenes schreiben (bis Wetter-Lücken 06:20), in einer Minute ohne anderen Job und auf keinem
+            # Vielfachen von 5 (F13) — und ein Hörer, der nach `sensor_snapshot` und `energie_profil_heute` neu füllt.
+            from backend.services.vorhalten_fuellen import beim_scheduler_anmelden
+            beim_scheduler_anmelden(self._scheduler)
+
             self._scheduler.start()
             self._running = True
             logger.info("EEDC Scheduler gestartet")

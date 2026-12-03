@@ -17,6 +17,7 @@
  */
 import { ArrowRight, CalendarClock } from 'lucide-react'
 import { ReloadButton } from './ReloadButton'
+import { StandUhrzeit } from './StandUhrzeit'
 import { fmtCalc } from '../components/ui'
 import { KomponentenFinanzTabelle, komponentenFinanzSaldo } from '../components/finanzen/KomponentenFinanzTabelle'
 import { BLOCK_IDENTITAET, LAUFEND_ZUSTAND } from '../lib'
@@ -27,7 +28,7 @@ import { PROVENANZ_BADGE, provenanzQuellen, ProvenanzQuellenZeile } from './Prov
 
 const euro = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${fmtCalc(v, 2)} €`)
 
-export function MonatHeader({ titel, laedtTitel, laufend, d, onReload, reloading, zeigeAbschlussLink }: {
+export function MonatHeader({ titel, laedtTitel, laufend, d, onReload, reloading, zeigeAbschlussLink, standAuswahl }: {
   /** Der Monat, zu dem die Zahlen unter dem Kopf gehören — nicht zwingend der gewählte. */
   titel: string
   /**
@@ -38,9 +39,11 @@ export function MonatHeader({ titel, laedtTitel, laufend, d, onReload, reloading
   laedtTitel?: string | null
   laufend: boolean
   d: AktuellerMonatResponse | null
-  /** C1: Aktualisieren-Aktion (nur laufender Monat); fehlt → Button entfällt. */
+  /** C1: Aktualisieren-Aktion (jeder Monat, rechnet frisch — Gernot 3.12.2026); fehlt → Button entfällt. */
   onReload?: () => void
   reloading?: boolean
+  /** Ladezeiten Stufe 2: Auswahl der Sicht für «Stand HH:MM» (fehlt → keine Angabe). */
+  standAuswahl?: string
   /** C2: „Abschluss starten"-Cross-Link zeigen (laufend + offene Vergangenheits-Monate). */
   zeigeAbschlussLink?: boolean
 }) {
@@ -72,8 +75,10 @@ export function MonatHeader({ titel, laedtTitel, laufend, d, onReload, reloading
         )}
       </div>
       <div className="flex items-center gap-2 flex-wrap">
-        {/* C1: Aktualisieren — nur im laufenden Monat (IST-Parität MonatsabschlussView). */}
-        {laufend && onReload && <ReloadButton onClick={onReload} loading={!!reloading} />}
+        {standAuswahl && <StandUhrzeit auswahl={standAuswahl} />}
+        {/* C1: Aktualisieren — in jedem Monat (Gernot 3.12.2026): eine nachträgliche Korrektur in HA an einem vergangenen
+            Monat ohne Abschluss soll sofort neu gerechnet werden können; der Knopf rechnet frisch (`ReloadButton`). */}
+        {onReload && <ReloadButton onClick={onReload} loading={!!reloading} />}
         {/* C2: Cross-Link zu Einstellungen/Daten (Abschluss) statt Inline-Wizard (B5/SPEC). */}
         {laufend && zeigeAbschlussLink && (
           <a

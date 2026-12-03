@@ -67,7 +67,10 @@ Der Daten-Checker ist eine der Kacheln in der Einstellungs-Kategorie **Daten** (
 
 ### Aufruf
 
-Die Prüfung läuft pro Anlage, ist nicht zeitgesteuert und liest immer den aktuellen Stand. Beim Öffnen des Blocks wird automatisch geprüft; **Aktualisieren** im Kopf startet die Prüfung neu (z. B. nach einer Korrektur). Je Anlage läuft immer nur eine Prüfung: Läuft beim Öffnen schon eine (etwa die für die Status-Fußzeile), zeigt der Block deren Ergebnis, statt eine zweite zu starten; das Ergebnis von **Aktualisieren** erscheint auch in der Status-Fußzeile und im Block **Daten-Qualität**.
+Die Prüfung läuft pro Anlage. eedc hält ihr Ergebnis bis zu 15 Minuten bereit (es wird nach jeder neuen Stunde und alle
+15 Minuten im Hintergrund neu gerechnet, nach jeder Änderung sofort verworfen; war Home Assistant bei der Prüfung nicht
+erreichbar, hält eedc das Ergebnis nicht vor); deshalb erscheinen Block und Status-Fußzeile ohne Wartezeit. **Aktualisieren** im Kopf prüft immer neu, mit dem Stand dieses Augenblicks (z. B. nach einer Korrektur);
+ebenso nach jedem **Anwenden** eines Handgriffs. Je Anlage läuft immer nur eine Prüfung: Läuft beim Öffnen schon eine (etwa die für die Status-Fußzeile), zeigt der Block deren Ergebnis, statt eine zweite zu starten; das Ergebnis von **Aktualisieren** erscheint auch in der Status-Fußzeile und im Block **Daten-Qualität**.
 
 ### Aufbau der Ergebnis-Fläche
 
