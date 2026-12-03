@@ -30,7 +30,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   4,3 → 0,3 s, *Auswertungen → Finanzen* 2,7 → 0,4 s, *Aussichten → Langfristig* 2,9 → 0,3 s, *Cockpit → Tag*
   2,5 → 0,4 s, Seite *Daten-Checker* 2,1 → 0,3 s (mit Home-Assistant-Statistik 6,4 → 0,3 s). Im Kopf von *Cockpit → Tag,
   Monat und Jahr* steht neu klein **„Stand HH:MM“** – die Uhrzeit, zu der eedc die ältesten Zahlen der Ansicht gerechnet
-  hat; **Aktualisieren** rechnet sofort neu – in *Cockpit → Monat* und *Jahr* jetzt auch für vergangene Monate und Jahre
+  hat; **Aktualisieren** rechnet die ganze Ansicht sofort neu, alle Blöcke – in *Cockpit → Monat* und *Jahr* jetzt auch für vergangene Monate und Jahre
   (etwa nach einer nachträglichen Korrektur in Home Assistant), ebenso in *Cockpit → Aussicht*; im Daten-Checker
   **Aktualisieren** und jedes **Anwenden**. Änderst du etwas – auch über einen Lauf, den du startest und der im Hintergrund
   weiterschreibt –, verwirft eedc die vorgehaltenen Zahlen der Anlage sofort und rechnet sie im Hintergrund neu; der nächste

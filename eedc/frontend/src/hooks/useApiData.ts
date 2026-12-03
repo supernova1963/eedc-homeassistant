@@ -19,6 +19,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { aktualisierenAnmelden, durchgangImAnstoss } from '../api/vorhalten'
 
 // Modul-Singleton — überlebt unmount/remount, stirbt mit dem Browser-Tab (bewusst:
 // nach Browser-Refresh ist ein Erst-Load korrekt und ehrlich). Kleine LRU-Grenze,
@@ -147,11 +148,25 @@ export function useApiData<T>(
     }
   }, [enabled])
 
+  // «Aktualisieren» (Ladezeiten Stufe 2, Lab rc58): je Durchgang lädt die Abfrage genau einmal — der Knopf stößt alle
+  // angemeldeten Abfragen an und dazu seine eigene Aktion, die meist `refetch` einer davon ist.
+  const durchgangRef = useRef<{ nr: number; lauf: Promise<void> } | null>(null)
+
   const refetch = useCallback(async () => {
+    const nr = durchgangImAnstoss()
+    if (nr !== 0 && durchgangRef.current?.nr === nr) return durchgangRef.current.lauf
     // Manueller Reload: bei vorhandenem Cache-Stand still (kein Skeleton-Blitz).
     const hit = swrKeyRef.current !== undefined && swrCache.has(swrKeyRef.current)
-    await ladeIntern(hit)
+    const lauf = ladeIntern(hit)
+    if (nr !== 0) durchgangRef.current = { nr, lauf }
+    await lauf
   }, [ladeIntern])
+
+  // Jede eingehängte Abfrage gehört zur gezeigten Sicht: «Aktualisieren» (`v4/ReloadButton.tsx`) lädt sie neu und frisch
+  // gerechnet (`api/vorhalten.ts::aktualisieren`) — auch die Blöcke, die nicht am Hauptabruf der Sicht hängen.
+  const refetchRef = useRef(refetch)
+  refetchRef.current = refetch
+  useEffect(() => aktualisierenAnmelden(() => refetchRef.current()), [])
 
   useEffect(() => {
     if (!enabled) {

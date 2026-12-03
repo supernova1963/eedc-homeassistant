@@ -8,15 +8,25 @@
  * vergleicht und zeigt die Zeichenkette des Backends.
  *
  * «Frisch rechnen» (Kopf `x-eedc-frisch`, gleicher Schlüssel): der Daten-Checker bei «Aktualisieren» und nach «Anwenden»
- * (`api/datenCheckLauf.ts`, ausdrücklich je Abruf) und jeder Aktualisieren-Knopf `v4/ReloadButton.tsx` (er ruft selbst
- * `frischAnfordern`: die sichteigenen Abrufe der nächsten `FRISCH_FENSTER_MS`).
+ * (`api/datenCheckLauf.ts`, ausdrücklich je Abruf) und jeder Aktualisieren-Knopf `v4/ReloadButton.tsx` über einen
+ * **Aktualisieren-Durchgang** (`aktualisieren`).
+ *
+ * **Durchgang (Lab-Befund rc58, 3.12.2026):** bis dahin rechneten nur die Abrufe der ersten 2 s nach dem Klick frisch, und
+ * der Knopf lud nur den Hauptabruf der Sicht — in Cockpit → Monat gingen 2 von 7 vorgehaltenen Abrufen neu hinaus, «Stand»
+ * blieb stehen. Jetzt lädt der Knopf **jede eingehängte Abfrage** neu, die sich hier angemeldet hat (`useApiData` meldet
+ * jede an, `aktualisierenAnmelden`; die Statuszeile hat ihre eigenen Lader und ist nicht dabei), und der Durchgang bleibt
+ * offen, **bis alle diese Ladevorgänge fertig sind** — jeder sichteigene Abruf, der in dieser Zeit beginnt, rechnet frisch,
+ * auch einer, der hinter einem anderen wartet oder erst nach einer ersten Antwort gestellt wird. Keine Uhr entscheidet;
+ * nur eine Sicherung (`FRISCH_HOECHSTENS_MS`) schließt einen Durchgang, dessen Abruf nie zurückkommt — sonst rechnete
+ * danach jeder Abruf frisch und die Ablage wäre still abgeschaltet.
  */
 import { useEffect, useReducer, useState } from 'react'
 import { istHintergrund } from './abrufRuhe'
 
 export const KOPF_STAND = 'x-eedc-stand'
 export const KOPF_FRISCH = 'x-eedc-frisch'
-export const FRISCH_FENSTER_MS = 2000
+/** Sicherung: ein Durchgang endet spätestens so lange nach dem Klick (ein Abruf hält die Reihe höchstens 30 s, Stufe 1). */
+export const FRISCH_HOECHSTENS_MS = 120_000
 
 interface Gemeldet {
   stand: string
@@ -25,7 +35,13 @@ interface Gemeldet {
 
 const staende = new Map<string, Gemeldet>()
 const hoerer = new Set<() => void>()
-let frischBis = 0
+/** Lader, die ein «Aktualisieren» neu anstößt (je eingehängter `useApiData`-Abfrage einer). */
+const lader = new Set<() => unknown>()
+/** Offene Aktualisieren-Durchgänge (frisch, solange > 0). */
+let durchgaengeOffen = 0
+let durchgangNr = 0
+/** Nummer des Durchgangs, solange seine Lader angestoßen werden (synchron im Klick), sonst 0. */
+let imAnstoss = 0
 
 /** Von `api/client.ts` je Antwort mit Kopf `x-eedc-stand` gerufen. */
 export function standGemeldet(endpoint: string, stand: string): void {
@@ -43,14 +59,58 @@ export function aeltesterStandSeit(seit: number): string | null {
   return aeltester
 }
 
-/** Die nächsten sichteigenen GET-Abrufe (`FRISCH_FENSTER_MS`) rechnen frisch statt aus der Ablage. */
-export function frischAnfordern(): void {
-  frischBis = Date.now() + FRISCH_FENSTER_MS
+/** Ein Lader, den «Aktualisieren» neu anstößt (`hooks/useApiData.ts`); er gibt das Versprechen seines Ladevorgangs zurück.
+ *  Rückgabe: Abmelden. */
+export function aktualisierenAnmelden(fn: () => unknown): () => void {
+  lader.add(fn)
+  return () => {
+    lader.delete(fn)
+  }
 }
 
-/** Soll dieser Abruf frisch gerechnet werden? (`api/client.ts`) */
+/** Die Nummer des Durchgangs, dessen Lader gerade angestoßen werden (0 außerhalb) — `useApiData` lädt je Durchgang einmal. */
+export function durchgangImAnstoss(): number {
+  return imAnstoss
+}
+
+/**
+ * «Aktualisieren»: alle angemeldeten Lader und `zusatz` (die Aktion des Knopfs) neu anstoßen; jeder sichteigene GET-Abruf,
+ * der beginnt, bevor der letzte dieser Ladevorgänge fertig ist, rechnet frisch. Erfüllt sich, wenn der Durchgang endet.
+ */
+export function aktualisieren(zusatz?: () => unknown): Promise<void> {
+  durchgangNr += 1
+  durchgaengeOffen += 1
+  imAnstoss = durchgangNr
+  const laeufe: Promise<unknown>[] = []
+  const stossAn = (fn: () => unknown) => {
+    try {
+      laeufe.push(Promise.resolve(fn()))
+    } catch (e) {
+      laeufe.push(Promise.reject(e))
+    }
+  }
+  try {
+    Array.from(lader).forEach(stossAn)
+    if (zusatz) stossAn(zusatz)
+  } finally {
+    imAnstoss = 0
+  }
+  let offen = true
+  const ende = () => {
+    if (!offen) return
+    offen = false
+    durchgaengeOffen -= 1
+  }
+  const sicherung = setTimeout(ende, FRISCH_HOECHSTENS_MS)
+  return Promise.allSettled(laeufe).then(() => {
+    clearTimeout(sicherung)
+    ende()
+  })
+}
+
+/** Soll dieser Abruf frisch gerechnet werden? (`api/client.ts`) — solange ein Aktualisieren-Durchgang offen ist. */
 export function frischGewuenscht(endpoint: string): boolean {
-  return Date.now() < frischBis && !istHintergrund(endpoint)
+  return durchgaengeOffen > 0 && !istHintergrund(endpoint)
 }
 
 /**
@@ -76,5 +136,7 @@ export function useAeltesterStand(auswahl: string): string | null {
 export function _vorhaltenZuruecksetzen(): void {
   staende.clear()
   hoerer.clear()
-  frischBis = 0
+  lader.clear()
+  durchgaengeOffen = 0
+  imAnstoss = 0
 }

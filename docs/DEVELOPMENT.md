@@ -418,7 +418,10 @@ if val is not None:
   Rückfall (leere Werte, andere Quelle), ruft die Stelle `vorhalten.rueckfall(quelle)` — sonst hält eedc die Ersatzzahl bis
   zu 15 min bzw. bis zum Morgen vor. Gedeckt sind `ha_statistics_service` (alle `except`, `is_available`, SQL-Fehler über
   `rueckfall_bei_sql_fehler`), `ha_statistics_ws` (Brücke) und `ha_state_service`.
-- **Neuer Aktualisieren-Knopf ⇒ `ReloadButton`.** Er ruft selbst `frischAnfordern()`; ein eigener Knopf müsste es auch.
+- **Neuer Aktualisieren-Knopf ⇒ `ReloadButton`.** Er öffnet selbst einen Aktualisieren-Durchgang (`aktualisieren()` in
+  `api/vorhalten.ts`); ein eigener Knopf müsste es auch. **Neuer Lader einer Sicht ⇒ `useApiData`:** nur was sich dort
+  anmeldet (`aktualisierenAnmelden`), lädt der Knopf neu — ein eigener `useEffect`-Lader bliebe nach «Aktualisieren» alt und
+  hielte «Stand» alt.
 
 ### Datenquellen-Trennung
 

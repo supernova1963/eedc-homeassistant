@@ -84,8 +84,9 @@ Deine Klapp-Zustände, die Reihenfolge und die geparkten Elemente werden **pro S
     vorgehaltenen Zahlen der Anlage sofort — auch alles, was ein so gestarteter Lauf danach im Hintergrund schreibt — und
     rechnet sie im Hintergrund neu; der nächste Aufruf zeigt nie den Stand von vor der Änderung. Wechselst du direkt nach dem
     Speichern in eine Sicht, dauert sie einmal so lange wie früher.
-  - **Aktualisieren** im Kopf rechnet die Ansicht sofort neu — in *Cockpit → Monat* und *Jahr* auch für einen vergangenen
-    Monat bzw. ein vergangenes Jahr, ebenso in *Cockpit → Aussicht*.
+  - **Aktualisieren** im Kopf rechnet die ganze Ansicht sofort neu — alle Blöcke, nicht nur die Kennzahlen; „Stand“ zeigt
+    danach die Uhrzeit des Klicks. In *Cockpit → Monat* und *Jahr* gilt das auch für einen vergangenen Monat bzw. ein
+    vergangenes Jahr, ebenso in *Cockpit → Aussicht*.
   - Ist Home Assistant gerade nicht erreichbar (oder schlägt ein Abruf fehl), zeigt eedc wie bisher, was es ohne diese Werte
     rechnen kann, hält diese Zahlen aber nicht vor: der nächste Aufruf rechnet wieder neu.
   - Kommen Werte über MQTT, hält eedc in den ersten Minuten nach einem Neustart nichts vor, bis die erste MQTT-Nachricht da

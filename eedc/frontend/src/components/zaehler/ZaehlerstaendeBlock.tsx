@@ -14,7 +14,7 @@
  * erst im Zeitraum, steht das an der Zahl, statt sie kommentarlos zu klein
  * hinzustellen.
  */
-import { useEffect, useState } from 'react'
+import { useApiData } from '../../hooks/useApiData'
 import { fmtZahl } from '../../lib'
 import { Table, TableBody, TableHead } from '../ui'
 import { Parkbar, usePark } from '../park'
@@ -60,21 +60,24 @@ export function useZaehlerstaende(
   zeitraum: ZaehlerZeitraum,
   opts: { datum?: string; jahr?: number; monat?: number } = {}
 ): ZaehlerAntwort | null {
-  const [antwort, setAntwort] = useState<ZaehlerAntwort | null>(null)
   const { datum, jahr, monat } = opts
-  useEffect(() => {
-    if (!anlageId) return
-    let aktiv = true
-    const fenster: ZaehlerFenster = { zeitraum, datum, jahr, monat }
-    zaehlerstaendeApi
-      .get(anlageId, { zeitraum, datum, jahr, monat })
-      .then((r) => { if (aktiv) setAntwort({ staende: r, fenster }) })
-      // Still: wer keinen Zähler pflegt, soll keine Fehlermeldung über eine
-      // Funktion sehen, die er nicht benutzt.
-      .catch(() => { if (aktiv) setAntwort({ staende: [], fenster }) })
-    return () => { aktiv = false }
-  }, [anlageId, zeitraum, datum, jahr, monat])
-  return antwort
+  // Über `useApiData` (Ladezeiten Stufe 2, Lab rc58): so lädt «Aktualisieren» auch diesen Block neu. Die Vordaten bleiben
+  // beim Fensterwechsel stehen, bis die neue Antwort da ist (die Paarung über `fenster` trennt sie); nur die jüngste
+  // Anfrage schreibt.
+  const { data } = useApiData<ZaehlerAntwort>(
+    () => {
+      const fenster: ZaehlerFenster = { zeitraum, datum, jahr, monat }
+      return zaehlerstaendeApi
+        .get(anlageId!, { zeitraum, datum, jahr, monat })
+        .then((r) => ({ staende: r, fenster }))
+        // Still: wer keinen Zähler pflegt, soll keine Fehlermeldung über eine
+        // Funktion sehen, die er nicht benutzt.
+        .catch(() => ({ staende: [], fenster }))
+    },
+    [anlageId, zeitraum, datum, jahr, monat],
+    { enabled: !!anlageId },
+  )
+  return data
 }
 
 /**
