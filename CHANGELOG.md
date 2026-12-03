@@ -55,6 +55,17 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   wieder hochlädt. Deine Daten in eedc bleiben unverändert.
 - **Auswertungen → Tabelle: der Block „Energieprofil“ beginnt wieder im letzten Monat mit Tagesdaten.** Kam die Liste der
   Monate mit Abschluss vor der Liste der Monate mit Tagesdaten an, begann der Block im Monat des letzten Abschlusses.
+- **Blöcke, die etwas später erscheinen, stehen eingeklappt und an ihrem Platz, wenn du in der Sicht nichts selbst
+  gestellt hast.** Einige Blöcke kommen mit einem eigenen Abruf erst kurz nach dem Rest der Sicht: „CO₂-Bilanz“ und
+  „Zählerstände“ in *Cockpit → Jahr*, „Kategorien“, „Typisches Tagesprofil“, „Top-Stunden“, „Börsenpreis (§51 EEG)“ und
+  „Zählerstände“ in *Cockpit → Monat*, „Zählerstände“ in *Cockpit → Tag*, „Finanzen“ in *Cockpit → Aussicht*,
+  „Berichte & Dokumente“ in *Auswertungen → Finanzen* und einige Blöcke in *Community*; dazu die Komponenten-Blöcke
+  („Speicher“, „Wärmepumpe“ …), wenn du in *Cockpit → Tag, Monat oder Jahr* zu einem Zeitraum mit Daten blätterst. Bisher
+  hing es von der Ladezeit ab, ob ein solcher Block offen oder eingeklappt stand und ob er an seinem Platz oder ganz unten
+  erschien. Jetzt folgt er seiner Voreinstellung. eedc merkt sich den Klapp-Zustand einer Sicht erst, wenn du einen Block auf- oder zuklappst, und die
+  Reihenfolge erst, wenn du einen Block verschiebst (bisher beides schon beim ersten Öffnen); was du so gestellt hast,
+  bleibt wie bisher erhalten. Hast du eine Sicht in diesem Browser schon früher geöffnet, gilt ihr gemerkter Zustand
+  weiter – **zurücksetzen** in der Sicht löscht ihn, danach gilt die neue Regel.
 
 ## [4.3.4] - 2026-12-02
 

@@ -1,7 +1,8 @@
 /**
  * BlockShell — rendert eine Liste universeller {@link Block}s mit Einklappen,
  * Fokus/Vollbild und (optional) ↑↓-Reihenfolge; merkt Klapp-/Reihenfolge-
- * Zustand pro Sicht in localStorage.
+ * Zustand pro Sicht in localStorage — sobald der Anwender ihn selbst stellt
+ * (vorher gelten Block-Liste und `defaultOpen`, auch für später erscheinende Blöcke).
  *
  * Promoviert aus `components/preview/IASkeleton.tsx` (dort `BloeckeView`).
  * Hier die echte, getestete Variante für den IA-v4-Routenbaum.
@@ -32,11 +33,19 @@ export function ladeBlockState(key: string): BlockState {
     return {}
   }
 }
-export function speichereBlockState(key: string, state: { order: string[]; zu: string[] }) {
+/** Schreibt nur die übergebenen Teile (`order` und/oder `zu`); der andere Teil bleibt, wie er gespeichert ist. */
+export function speichereBlockState(key: string, state: BlockState) {
   try {
-    localStorage.setItem(LS_PREFIX + key, JSON.stringify(state))
+    localStorage.setItem(LS_PREFIX + key, JSON.stringify({ ...ladeBlockState(key), ...state }))
   } catch {
     /* localStorage nicht verfügbar (Privatmodus o. Ä.) — Persistenz still überspringen */
+  }
+}
+function loescheBlockState(key: string) {
+  try {
+    localStorage.removeItem(LS_PREFIX + key)
+  } catch {
+    /* wie oben */
   }
 }
 
@@ -67,8 +76,9 @@ export function BlockShell({
   oeffnenAnlass?: string
   /** P-433-2 (E-P2-7): Block-IDs, die als NEUE ID **vorn** statt hinten in eine
    *  gespeicherte Reihenfolge kommen — ein Block, den das Konzept „oberster Block"
-   *  nennt («Überblick»), stünde bei Bestandsanwendern sonst unten (die
-   *  Reihenfolge ist schon beim ersten Besuch persistiert). Wirkt nur beim
+   *  nennt («Überblick»), stünde bei Bestandsanwendern sonst unten (bis
+   *  3.12.2026 wurde die Reihenfolge schon beim ersten Besuch gespeichert;
+   *  ohne gespeicherte Reihenfolge gilt die Block-Liste). Wirkt nur beim
    *  ersten Auftauchen der ID; wer ihn danach verschiebt, behält seine Wahl. */
   voranstellen?: string[]
   /** Nachlauf 4.2.1 N5: weitere Parameter für die Adresse von «Link / Einbetten» (z. B. `{ geraet: '31' }` auf einer
@@ -76,8 +86,19 @@ export function BlockShell({
   einbettenZusatz?: Record<string, string>
 }) {
   const ids = useMemo(() => bloecke.map((b) => b.id), [bloecke])
+  // Gespeicherter Zustand beim Öffnen der Sicht — einmal gelesen.
+  const [start] = useState<BlockState>(() => ladeBlockState(persistKey))
+  // Gemerkt wird nur, was der Anwender selbst gestellt hat (Entscheid Gernot 3.12.2026): Klapp-Zustand nach einem Klapp-Klick,
+  // Reihenfolge nach einem Verschieben — je für sich. Ein schon gespeicherter Teil wird wie bisher bei jeder Änderung
+  // nachgeschrieben. Vorher schrieb schon der erste Render, und ein Zwischen-Render ohne die späten Blöcke wurde zum «Zustand».
+  const gemerkt = useRef({ order: start.order !== undefined, zu: start.zu !== undefined })
+  // Ein Block, den diese Instanz zum ersten Mal sieht (er kommt mit einem späteren Abruf oder beim Blättern), folgt seiner
+  // Voreinstellung (`defaultOpen === false` ⇒ zu), solange beim Öffnen der Sicht kein Klapp-Zustand gespeichert war — sonst
+  // hinge das Bild davon ab, ob seine Antwort vor oder nach dem ersten Render kam. Mit gespeichertem Zustand wie bisher.
+  const voreinstellungFuerNeue = useRef(start.zu === undefined)
+  const gesehen = useRef<Set<string>>(new Set(ids))
   const [order, setOrder] = useState<string[]>(() => {
-    const gespeichert = ladeBlockState(persistKey).order
+    const gespeichert = start.order
     if (!gespeichert) return ids
     // Lücken-fest (detLAN-Vollbild-Bug 2026-06-30): die gespeicherte Reihenfolge
     // VOLLSTÄNDIG behalten — auch IDs, die gerade nicht in der Liste sind (z. B.
@@ -91,7 +112,7 @@ export function BlockShell({
   const [zu, setZu] = useState<Set<string>>(() => {
     // D14-2: Klapp-Zustand wird überall gemerkt (die A3-Flüchtigkeit der
     // Einstellungen ist zurückgenommen — detLAN #113, Gernot-Entscheid).
-    const gespeichert = ladeBlockState(persistKey).zu
+    const gespeichert = start.zu
     return gespeichert
       ? new Set(gespeichert)  // Lücken-fest: Klappzustand auch absenter Blöcke behalten
       : new Set(bloecke.filter((b) => b.defaultOpen === false).map((b) => b.id))
@@ -139,16 +160,37 @@ export function BlockShell({
     [order, byId],
   )
 
-  // Lücken-fest: neu auftauchende Block-IDs hinten anhängen, vorhandene Position
-  // behalten, NIE entfernen — verschwundene Blöcke eines Lücken-Tags bleiben in der
-  // Reihenfolge und kommen an ihrer Stelle zurück (kein „nur noch ein Block").
+  // Neu auftauchende Block-IDs. Ein neuer Block kommt erst mit diesem Effekt in `order` und wird vorher nicht gezeigt —
+  // Klapp-Zustand und Platz stehen also schon beim ersten Zeigen fest.
   useEffect(() => {
+    const unbekannt = ids.filter((id) => !gesehen.current.has(id))
+    unbekannt.forEach((id) => gesehen.current.add(id))
+    if (voreinstellungFuerNeue.current) {
+      // Nur IDs, die diese Instanz noch nicht gesehen hat — was der Anwender schon gestellt hat, bleibt. Der per
+      // Deep-Link angesteuerte Block bleibt offen, auch wenn er spät kommt.
+      const einklappen = unbekannt.filter((id) => byId[id]?.defaultOpen === false && id !== oeffneBeimMount)
+      if (einklappen.length) setZu((prev) => new Set([...prev, ...einklappen]))
+    }
     setOrder((prev) => {
+      // Lücken-fest: vorhandene Position behalten, NIE entfernen — verschwundene Blöcke eines Lücken-Tags kommen an ihrer
+      // Stelle zurück (kein „nur noch ein Block").
       const neu = ids.filter((id) => !prev.includes(id))
+      if (!neu.length) return prev
+      if (!gemerkt.current.order) {
+        // Ohne gespeicherte Reihenfolge kommt ein neuer Block an seine Stelle der Block-Liste der Sicht (hinter seinen
+        // Vorgänger dort) — unabhängig davon, welche Antwort zuerst kam.
+        const next = [...prev]
+        for (const id of neu) {
+          const vorgaenger = ids.slice(0, ids.indexOf(id)).reverse().find((v) => next.includes(v))
+          next.splice(vorgaenger === undefined ? 0 : next.indexOf(vorgaenger) + 1, 0, id)
+        }
+        return next
+      }
+      // Mit gespeicherter Reihenfolge wie bisher: neue IDs hinten anhängen (bzw. vorn, `voranstellen`).
       const vorn = neu.filter((id) => voranstellen?.includes(id))
-      return neu.length ? [...vorn, ...prev, ...neu.filter((id) => !vorn.includes(id))] : prev
+      return [...vorn, ...prev, ...neu.filter((id) => !vorn.includes(id))]
     })
-  }, [ids, voranstellen])
+  }, [ids, byId, voranstellen, oeffneBeimMount])
 
   // Default-Klappzustand (defaultOpen === false → eingeklappt) für den Reset.
   const defaultZu = useMemo(
@@ -165,8 +207,13 @@ export function BlockShell({
     return sameOrder && sameZu
   }, [order, ids, zu, defaultZu])
   const zuruecksetzen = () => {
-    // Aktuelle Blöcke in Natur-Reihenfolge nach vorn; absente (Lücken-Tag-)IDs
-    // behalten ihre Position dahinter — niemals wegwerfen (sonst Reihenfolge weg).
+    // «zurücksetzen» = wie eine Sicht, in der der Anwender nichts gestellt hat: nichts mehr gespeichert, Block-Liste der
+    // Sicht, Voreinstellungen — auch für Blöcke, die danach erst erscheinen.
+    gemerkt.current = { order: false, zu: false }
+    voreinstellungFuerNeue.current = true
+    gesehen.current = new Set(ids)
+    loescheBlockState(persistKey)
+    // Aktuelle Blöcke in Natur-Reihenfolge nach vorn; absente (Lücken-Tag-)IDs dahinter.
     setOrder([...ids, ...order.filter((id) => !ids.includes(id))])
     setZu(new Set(defaultZu))
     setFokus(null)
@@ -176,12 +223,19 @@ export function BlockShell({
   // Kompromiss neben „zurücksetzen" — hilft, die mühsam erstellte Sortierung zu
   // erhalten (Reset=Standard bleibt unverändert). Lücken-fest: der Klappzustand
   // absenter Block-IDs bleibt erhalten, es werden nur die sichtbaren geändert.
-  const alleAufklappen = () => setZu(new Set([...zu].filter((id) => !ids.includes(id))))
-  const alleZuklappen = () => setZu(new Set([...zu, ...ids]))
+  const stelleZu = (next: Set<string>) => {
+    gemerkt.current.zu = true
+    setZu(next)
+  }
+  const alleAufklappen = () => stelleZu(new Set([...zu].filter((id) => !ids.includes(id))))
+  const alleZuklappen = () => stelleZu(new Set([...zu, ...ids]))
 
-  // Klappzustand (+ Reihenfolge) pro Sicht merken.
+  // Pro Sicht merken — nur die Teile, die der Anwender gestellt hat (bzw. die schon gespeichert waren).
   useEffect(() => {
-    speichereBlockState(persistKey, { order, zu: [...zu] })
+    const teil: BlockState = {}
+    if (gemerkt.current.order) teil.order = order
+    if (gemerkt.current.zu) teil.zu = [...zu]
+    if (teil.order || teil.zu) speichereBlockState(persistKey, teil)
   }, [persistKey, order, zu])
 
   // R13-1 (Rainer #101): `i` ist der Index der SICHTBAREN Liste (`ordered`); die
@@ -197,12 +251,13 @@ export function BlockShell({
     if (a < 0 || b < 0) return
     const next = [...order]
     ;[next[a], next[b]] = [next[b], next[a]]
+    gemerkt.current.order = true
     setOrder(next)
   }
   const toggle = (id: string) => {
     const next = new Set(zu)
     next.has(id) ? next.delete(id) : next.add(id)
-    setZu(next)
+    stelleZu(next)
   }
 
   // ── Fokus/Vollbild: nur dieser Block, bildschirmfüllend (geteiltes Overlay) ──

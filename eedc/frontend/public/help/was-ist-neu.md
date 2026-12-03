@@ -17,6 +17,8 @@
 
 **Community-Vergleich: jede Anlage zählt einmal.** Wer seine Anlagendaten teilt, wird beim Community-Server jetzt an einer festen Kennung wiedererkannt – auch wenn sich Leistung, Region oder Installationsjahr ändern. Bisher entstand dadurch ein zweiter Eintrag, und eine Anlage zählte im Vergleich doppelt. Ohne Installationsdatum geht kein Installationsjahr mehr mit; trage es unter *Einstellungen → Stammdaten → Anlage* nach, wenn du „Seit Installation“ vergleichen möchtest. Die Vorschau zeigt zusätzlich, welche eedc-Version teilt und ob als Add-on oder Standalone. Die Demo-Anlage wird nicht geteilt. Geteilte Daten löschst du wieder direkt im Block Community-Share; das schaltet das automatische Teilen aus.
 
+**Später erscheinende Blöcke beginnen so, wie sie vorgesehen sind.** Blöcke wie „CO₂-Bilanz“ und „Zählerstände“ in *Cockpit → Jahr*, die erst kurz nach dem Rest der Sicht kommen, stehen jetzt eingeklappt und an ihrem Platz, solange du in der Sicht nichts selbst gestellt hast – bisher hing das von der Ladezeit ab. eedc merkt sich Klapp-Zustand und Reihenfolge erst, wenn du selbst klappst oder verschiebst; ein früher gemerkter Zustand gilt weiter, bis du die Sicht **zurücksetzt**. → [Bedienung §1.3](HANDBUCH_BEDIENUNG.md#13-das-block-modell-klappen-fokussieren-umsortieren-parken)
+
 ---
 
 ## v4.3.4 — 2. Dezember 2026

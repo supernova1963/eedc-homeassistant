@@ -155,6 +155,77 @@ describe('BlockShell', () => {
   })
 })
 
+// ── Spät erscheinende Blöcke (Entscheid Gernot 3.12.2026) ─────────────────────
+// Ein Block, der erst mit einem späteren Abruf in die Liste kommt (`co2`/`zaehlerstaende` in Cockpit → Jahr), folgt seiner
+// Voreinstellung und steht an seiner Stelle der Block-Liste, solange in der Sicht nichts gespeichert ist; gespeichert wird
+// nur, was der Anwender stellt. Vorher hing das Bild davon ab, ob die Antwort vor oder nach dem ersten Render kam.
+
+describe('BlockShell — spät erscheinende Blöcke', () => {
+  const blk = (id: string, offen = true): Block => ({ id, title: `Block ${id}`, defaultOpen: offen, render: () => <p>Inhalt {id}</p> })
+  const titel = () => screen.getAllByText(/^Block /).map((e) => e.textContent)
+  const gespeichert = () => localStorage.getItem('eedc-bloecke:' + KEY)
+  beforeEach(() => localStorage.clear())
+
+  it('ohne gespeicherten Zustand: eingeklappt und an seiner Stelle der Liste — nichts gespeichert, auch beim nächsten Öffnen', () => {
+    // Zwei Besuche, die Antworten der beiden späten Blöcke kommen in umgekehrter Reihenfolge — das Bild ist dasselbe.
+    for (const zuerst of ['x', 'y']) {
+      const { rerender, unmount } = render(<BlockShell bloecke={[blk('a'), blk('c')]} persistKey={KEY} sortierbar />)
+      rerender(<BlockShell bloecke={[blk('a'), blk(zuerst, false), blk('c')]} persistKey={KEY} sortierbar />)
+      rerender(<BlockShell bloecke={[blk('a'), blk('x', false), blk('y', false), blk('c')]} persistKey={KEY} sortierbar />)
+      expect(titel()).toEqual(['Block a', 'Block x', 'Block y', 'Block c'])
+      expect(screen.queryByText('Inhalt x')).not.toBeInTheDocument()
+      expect(screen.queryByText('Inhalt y')).not.toBeInTheDocument()
+      expect(screen.getByText('Inhalt a')).toBeInTheDocument()
+      expect(gespeichert()).toBeNull()
+      unmount()
+    }
+    // Lücken-Tag: der Block fällt weg und kommt wieder — diese Instanz kennt ihn, der Anwender klappt ihn auf, er bleibt auf.
+    const { rerender } = render(<BlockShell bloecke={[blk('a'), blk('x', false), blk('c')]} persistKey={KEY} />)
+    fireEvent.click(screen.getAllByLabelText('aufklappen')[0])
+    rerender(<BlockShell bloecke={[blk('a'), blk('c')]} persistKey={KEY} />)
+    rerender(<BlockShell bloecke={[blk('a'), blk('x', false), blk('c')]} persistKey={KEY} />)
+    expect(screen.getByText('Inhalt x')).toBeInTheDocument()
+    // Gespeichert ist nur der Klapp-Zustand, den der Anwender gestellt hat — keine Reihenfolge.
+    expect(JSON.parse(gespeichert()!)).toEqual({ zu: [] })
+  })
+
+  it('Anwender-Klick vor dem Eintreffen bleibt; der späte Block folgt trotzdem seiner Voreinstellung', () => {
+    const { rerender } = render(<BlockShell bloecke={[blk('a'), blk('b')]} persistKey={KEY} />)
+    fireEvent.click(screen.getAllByLabelText('einklappen')[0]) // A zu — vor dem zweiten Abruf
+    rerender(<BlockShell bloecke={[blk('a'), blk('x', false), blk('b')]} persistKey={KEY} />)
+    expect(screen.queryByText('Inhalt a')).not.toBeInTheDocument()
+    expect(screen.queryByText('Inhalt x')).not.toBeInTheDocument()
+    expect(screen.getByText('Inhalt b')).toBeInTheDocument()
+    expect(titel()).toEqual(['Block a', 'Block x', 'Block b'])
+    expect(new Set(JSON.parse(gespeichert()!).zu)).toEqual(new Set(['a', 'x']))
+  })
+
+  it('mit gespeichertem Zustand wie gespeichert (Reihenfolge: hinten); «zurücksetzen» löscht ihn, danach gilt die Regel', () => {
+    localStorage.setItem('eedc-bloecke:' + KEY, JSON.stringify({ order: ['a', 'c'], zu: [] }))
+    const { rerender } = render(<BlockShell bloecke={[blk('a'), blk('c')]} persistKey={KEY} />)
+    rerender(<BlockShell bloecke={[blk('a'), blk('x', false), blk('c')]} persistKey={KEY} />)
+    expect(screen.getByText('Inhalt x')).toBeInTheDocument()
+    expect(titel()).toEqual(['Block a', 'Block c', 'Block x'])
+    expect(JSON.parse(gespeichert()!)).toEqual({ order: ['a', 'c', 'x'], zu: [] })
+    fireEvent.click(screen.getByText('zurücksetzen'))
+    expect(gespeichert()).toBeNull()
+    expect(screen.queryByText('Inhalt x')).not.toBeInTheDocument()
+    expect(titel()).toEqual(['Block a', 'Block x', 'Block c'])
+    rerender(<BlockShell bloecke={[blk('a'), blk('x', false), blk('y', false), blk('c')]} persistKey={KEY} />)
+    expect(screen.queryByText('Inhalt y')).not.toBeInTheDocument()
+    expect(titel()).toEqual(['Block a', 'Block x', 'Block y', 'Block c'])
+    expect(gespeichert()).toBeNull()
+  })
+
+  it('Deep-Link (`oeffneBeimMount`) hat Vorrang: der angesteuerte Block bleibt offen, auch wenn er spät kommt', () => {
+    const { rerender } = render(<BlockShell bloecke={[blk('a')]} persistKey={KEY} oeffneBeimMount="x" />)
+    rerender(<BlockShell bloecke={[blk('a'), blk('x', false), blk('y', false)]} persistKey={KEY} oeffneBeimMount="x" />)
+    expect(screen.getByText('Inhalt x')).toBeInTheDocument()
+    expect(screen.queryByText('Inhalt y')).not.toBeInTheDocument()
+    expect(gespeichert()).toBeNull()
+  })
+})
+
 // ── FD: Fokus-Deep-Link (`#/<sicht>?fokus=<block-id>`) ────────────────────────
 // ⚠ Die Proben setzen `window.location.hash` — NICHT `renderMitProvidern({ route })`.
 // Der füllt nur `MemoryRouter.initialEntries` und lässt `window.location` unberührt;
