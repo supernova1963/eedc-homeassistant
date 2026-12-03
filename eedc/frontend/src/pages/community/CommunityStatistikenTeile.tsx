@@ -39,7 +39,7 @@ export const STAT_PARK_IDS = {
   uebersicht: ['stat-ueb-anlagen', 'stat-ueb-spezertrag', 'stat-ueb-region', 'stat-ueb-regionertrag'],
   position: ['stat-pos-gesamt', 'stat-pos-region'],
   anlage: [
-    'stat-anlage-leistung', 'stat-anlage-ausrichtung', 'stat-anlage-neigung', 'stat-anlage-installation',
+    'stat-anlage-leistung', 'stat-anlage-ausrichtung', 'stat-anlage-neigung',
     'stat-ausstattung-speicher', 'stat-ausstattung-bkw', 'stat-ausstattung-wp', 'stat-ausstattung-wallbox', 'stat-ausstattung-eauto',
   ],
   quoten: [
@@ -62,6 +62,21 @@ export const STAT_PARK_IDS = {
  * Verlauf; beide gefunden von `check:park-idliste` (Regel L2). Der Laufzeit-Leertest hat
  * `#/community/statistiken` nie besucht.
  */
+/**
+ * Die Park-IDs des Blocks «Deine Anlage» bei DIESEN Daten (N-833, 2026-12-03).
+ *
+ * Die Kachel «Installation» rendert {@link DeineAnlage} nur mit einem Installationsjahr —
+ * ohne Installationsdatum sendet eedc keines mehr. Stünde die ID fest in
+ * `STAT_PARK_IDS.anlage`, würde `alleGeparkt` für solche Anlagen nie wahr (Regel L2 von
+ * `check:park-idliste`, dieselbe Klasse wie {@link top10ParkIds}).
+ */
+export function anlageParkIds(benchmark: CommunityBenchmarkResponse): string[] {
+  return [
+    ...STAT_PARK_IDS.anlage,
+    ...(benchmark.anlage.installation_jahr != null ? ['stat-anlage-installation'] : []),
+  ]
+}
+
 export function top10ParkIds(ranking: Ranking): string[] {
   return [...STAT_PARK_IDS.top10, ...(ranking.eigener_rang ? ['stat-top10-eigener'] : [])]
 }
@@ -364,13 +379,16 @@ export function DeineAnlage({ benchmark, ausstattung }: { benchmark: CommunityBe
             icon={<BarChart3 className="h-5 w-5 text-green-500" />}
           />
         </Parkbar>
-        <Parkbar id="stat-anlage-installation" titel="Installation">
-          <DetailCard
-            label="Installation"
-            value={String(benchmark.anlage.installation_jahr)}
-            icon={<Calendar className="h-5 w-5 text-gray-500" />}
-          />
-        </Parkbar>
+        {/* N-833: ohne gepflegtes Installationsdatum sendet eedc kein Jahr — dann keine Kachel statt «null». */}
+        {benchmark.anlage.installation_jahr != null && (
+          <Parkbar id="stat-anlage-installation" titel="Installation">
+            <DetailCard
+              label="Installation"
+              value={String(benchmark.anlage.installation_jahr)}
+              icon={<Calendar className="h-5 w-5 text-gray-500" />}
+            />
+          </Parkbar>
+        )}
       </div>
 
       {/* Ausstattung */}

@@ -185,10 +185,11 @@ REGISTER: dict[str, Tabelle] = {
         "id anlagenname leistung_kwp installationsdatum standort_land standort_plz standort_ort standort_strasse latitude "
         "longitude horizont_daten ausrichtung neigung_grad wechselrichter_hersteller ha_sensor_pv_erzeugung "
         "ha_sensor_einspeisung ha_sensor_netzbezug ha_sensor_batterie_ladung ha_sensor_batterie_entladung mastr_id "
-        "versorger_daten wetter_provider wetter_modell sensor_mapping connector_config community_hash community_auto_share "
+        "versorger_daten wetter_provider wetter_modell sensor_mapping connector_config community_hash community_hash_ausstehend "
+        "community_auto_share "
         "netz_puffer_w prognose_quelle guenstig_schwelle_prozent prognose_basis vollbackfill_durchgefuehrt "
         "steuerliche_behandlung ust_satz_prozent unterliegt_eeg_51 created_at updated_at",
-        standort_strasse=_RAUS, mastr_id=_RAUS, community_hash=_RAUS, latitude=_RUND, longitude=_RUND,
+        standort_strasse=_RAUS, mastr_id=_RAUS, community_hash=_RAUS, community_hash_ausstehend=_RAUS, latitude=_RUND, longitude=_RUND,
         horizont_daten=_LEER,
         versorger_daten=Spalte("raus", json=True),
         # `updated_at`: ISO-Zeitstempel, maschinengeschrieben (`datetime.now().isoformat()` der bis N-241 offenen Schreibtür

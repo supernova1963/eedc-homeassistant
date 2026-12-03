@@ -3954,7 +3954,8 @@ ausrichtung     = genau ein Erzeuger, und der trägt „Ost-West"     ⇒ "ost-w
                   ohne Erzeuger: 30° und "süd" (Defaults)
 sonstiges       = die ersten 3 nicht leeren Bezeichnungen der Sonstiges-Geräte, mit „, " verbunden
 hat_* / wp_art  = alle erfassten Geräte (ohne Zeitfilter); wp_art und kuehlung_art der ersten Wärmepumpe
-installation_jahr = Jahr des Installationsdatums, sonst das laufende Jahr
+installation_jahr = Jahr des Installationsdatums | None ohne Datum                       (N-833)
+eedc_version / herkunft = APP_VERSION / "addon"|"standalone" (HA_INTEGRATION_AVAILABLE) (N-833)
 soll_jahr_kwh   = round(Jahresertrag der aktiven PVGIS-Prognose, 1)  | None ohne aktive Prognose oder bei 0 (#387)
 ```
 
@@ -3965,7 +3966,8 @@ dem Server den Vergleich der historischen Monatswerte (N-617, Abgrenzung im Test
 
 Code-Orte: `_stammdaten` (Region, Investitionen, `hat_*`, Sonstiges, Stichtag und Jetzt-Menge) ·
 `_speicher_und_wallbox` · `_bkw_wp` · `_neigung_ausrichtung` · `_payload` (Schlüssel-Reihenfolge, Installationsjahr,
-Wärmepumpen-Art) · `_monatswerte` (SOLL-Jahr, Monatswerte).
+Wärmepumpen-Art) · `_monatswerte` (SOLL-Jahr, Monatswerte) · Senden mit Kennung: `services/community_senden.py` (Knopf,
+Monatsabschluss, Nachsende-Lauf).
 
 ## 4. Prognosen (Aussichten)
 

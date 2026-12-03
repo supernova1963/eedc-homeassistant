@@ -6,16 +6,20 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { GeteilteFelderDetail, CommunityTeilenSchalter } from './CommunityShareBlock'
-import type { CommunityDataPreview } from '../api/community'
+import { GeteilteFelderDetail, CommunityTeilenSchalter, CommunityShareBlockInhalt } from './CommunityShareBlock'
+import { communityApi, type CommunityDataPreview } from '../api/community'
 
 const refreshMock = vi.fn()
+// Veränderlich für den Löschen-Knopf (N-833 Nachtrag); Standard: nicht geteilt.
+const ANLAGE_NICHT_GETEILT = { id: 1, anlagenname: 'Demo', community_auto_share: false, community_hash: null as string | null }
+let aktuelleAnlage = { ...ANLAGE_NICHT_GETEILT }
+const deleteMock = vi.fn()
 const updateMock = vi.fn().mockResolvedValue({})
 const shareMock = vi.fn().mockResolvedValue({ success: true })
 
 vi.mock('../hooks', () => ({
   useSelectedAnlage: () => ({
-    selectedAnlage: { id: 1, anlagenname: 'Demo', community_auto_share: false, community_hash: null },
+    selectedAnlage: aktuelleAnlage,
     selectedAnlageId: 1,
     refresh: refreshMock,
   }),
@@ -25,6 +29,8 @@ vi.mock('../api/community', () => ({
   communityApi: {
     share: (...a: unknown[]) => shareMock(...a),
     getPreview: vi.fn().mockResolvedValue(null),
+    getNachsendeStatus: vi.fn().mockResolvedValue({ erledigt: true, offen: [] }),
+    delete: (...a: unknown[]) => deleteMock(...a),
   },
 }))
 
@@ -130,5 +136,80 @@ describe('CommunityTeilenSchalter', () => {
     fireEvent.click(screen.getByRole('switch'))
     await waitFor(() => expect(refreshMock).toHaveBeenCalled())
     expect(updateMock).toHaveBeenCalledWith(1, { community_auto_share: true })
+  })
+})
+
+// ─── N-833 (3.12.2026): Kennung, Version, Herkunft, Installationsjahr, Demo-Anlage ───
+describe('Vorschau «Was wird geteilt» (N-833)', () => {
+  it('zeigt Version und Herkunft, nennt die Kennung, ohne Installationsdatum keine Jahres-Zeile', () => {
+    render(<GeteilteFelderDetail v={{ ...PAYLOAD, installation_jahr: null, eedc_version: '4.3.5', herkunft: 'addon' }} />)
+    expect(screen.queryByText('Installationsjahr')).toBeNull()
+    expect(screen.getByText('eedc-Version')).toBeInTheDocument()
+    expect(screen.getByText('4.3.5')).toBeInTheDocument()
+    expect(screen.getByText('Home-Assistant-Add-on')).toBeInTheDocument()
+    expect(screen.getByText(/zufällige Kennung/)).toBeInTheDocument()
+    // 8 Anlagendaten (7 bisher − Jahr + Version + Herkunft) + 9 Monats-Kennzahlen
+    expect(screen.getByText(/17 Felder/)).toBeInTheDocument()
+  })
+
+  it('Demo-Anlage: der Satz ersetzt den Übertragungsstatus, kein «Jetzt übertragen»', async () => {
+    const grund = 'Die Demo-Anlage wird nicht geteilt: ihre Beispielwerte würden den Community-Vergleich mit echten Anlagen verfälschen.'
+    vi.mocked(communityApi.getPreview).mockResolvedValueOnce({
+      vorschau: { ...PAYLOAD, installation_jahr: null }, anzahl_monate: 2, community_url: 'x',
+      bereits_geteilt: false, nicht_teilbar_grund: grund,
+    })
+    render(<CommunityShareBlockInhalt />)
+    expect(await screen.findByText(grund)).toBeInTheDocument()
+    expect(screen.queryByText('Jetzt übertragen')).toBeNull()
+    expect(screen.queryByText(/würden geteilt/)).toBeNull()
+    expect(screen.queryByText(/Teilen ist ausgeschaltet/)).toBeNull()
+  })
+
+  it('Gegenprobe echte Anlage: Status wie bisher, kein Demo-Satz', async () => {
+    vi.mocked(communityApi.getPreview).mockResolvedValueOnce({
+      vorschau: PAYLOAD, anzahl_monate: 2, community_url: 'x', bereits_geteilt: false, nicht_teilbar_grund: null,
+    })
+    render(<CommunityShareBlockInhalt />)
+    expect(await screen.findByText(/2 Monatswerte würden geteilt/)).toBeInTheDocument()
+    expect(screen.queryByText(/Demo-Anlage/)).toBeNull()
+  })
+})
+
+// ─── N-833 Nachtrag (3.12.2026): «Geteilte Daten löschen» ───────────────────────────
+describe('Geteilte Daten löschen (N-833 Nachtrag)', () => {
+  beforeEach(() => { deleteMock.mockReset(); refreshMock.mockReset(); aktuelleAnlage = { ...ANLAGE_NICHT_GETEILT } })
+
+  it('kein Knopf ohne bestätigte Kennung', async () => {
+    render(<CommunityShareBlockInhalt />)
+    await waitFor(() => expect(communityApi.getPreview).toHaveBeenCalled())
+    expect(screen.queryByText('Geteilte Daten löschen')).toBeNull()
+  })
+
+  it('Rückfrage nennt Server, Auto-Teilen und eedc; Löschen ruft die Route, danach «nicht geteilt»', async () => {
+    aktuelleAnlage = { ...ANLAGE_NICHT_GETEILT, community_auto_share: true, community_hash: 'b'.repeat(64) }
+    deleteMock.mockResolvedValue({ success: true, message: 'Daten erfolgreich gelöscht.', anzahl_geloeschte_monate: 3 })
+    refreshMock.mockImplementation(() => { aktuelleAnlage = { ...ANLAGE_NICHT_GETEILT } })
+    const { rerender } = render(<CommunityShareBlockInhalt />)
+
+    fireEvent.click(screen.getByText('Geteilte Daten löschen'))
+    expect(screen.getByText(/Daten dieser Anlage auf dem Community-Server.*automatische Teilen wird ausgeschaltet.*Daten in eedc bleiben/)).toBeInTheDocument()
+    expect(deleteMock).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Löschen' }))
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled())
+    expect(deleteMock).toHaveBeenCalledWith(1)
+
+    rerender(<CommunityShareBlockInhalt />)
+    expect(screen.queryByRole('button', { name: 'Geteilte Daten löschen' })).toBeNull()
+    expect(screen.getByText('Daten erfolgreich gelöscht.')).toBeInTheDocument()
+  })
+
+  it('Fehler des Servers steht im Dialog, der Zustand bleibt «geteilt»', async () => {
+    aktuelleAnlage = { ...ANLAGE_NICHT_GETEILT, community_hash: 'b'.repeat(64) }
+    deleteMock.mockRejectedValue(new Error('Community-Server antwortet nicht. Bitte später erneut versuchen.'))
+    render(<CommunityShareBlockInhalt />)
+    fireEvent.click(screen.getByText('Geteilte Daten löschen'))
+    fireEvent.click(screen.getByRole('button', { name: 'Löschen' }))
+    expect(await screen.findByText('Community-Server antwortet nicht. Bitte später erneut versuchen.')).toBeInTheDocument()
+    expect(refreshMock).not.toHaveBeenCalled()
   })
 })

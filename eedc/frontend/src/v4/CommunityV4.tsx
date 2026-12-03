@@ -46,6 +46,15 @@ const ZEITRAUM_OPTIONS: { value: ZeitraumTyp; label: string; tooltip: string }[]
   { value: 'seit_installation', label: 'Seit Installation', tooltip: 'Alle Daten seit Inbetriebnahme der Anlage' },
 ]
 
+/** N-833: ohne Installationsjahr (kein Installationsdatum gepflegt) ist «Seit Installation» nicht
+ *  wählbar — der Server antwortete darauf ohnehin mit den letzten 12 Monaten. Solange der Vergleich
+ *  noch nicht geladen ist (`undefined`), bleibt die Auswahl vollständig. */
+export function zeitraumOptionen(installationJahr: number | null | undefined) {
+  return installationJahr === null
+    ? ZEITRAUM_OPTIONS.filter((o) => o.value !== 'seit_installation')
+    : ZEITRAUM_OPTIONS
+}
+
 export default function CommunityV4() {
   const navigate = useNavigate()
   const { sub = 'uebersicht' } = useParams<{ sub: string }>()
@@ -86,6 +95,13 @@ export default function CommunityV4() {
     return () => { ab = true }
   }, [anlageId, zeitraum, communityHash])
 
+  // N-833: ohne Installationsjahr folgt die Auswahl der Antwort des Servers (letzte 12 Monate).
+  const installationJahr = benchmark ? benchmark.anlage.installation_jahr : undefined
+  const optionen = zeitraumOptionen(installationJahr)
+  useEffect(() => {
+    if (installationJahr === null && zeitraum === 'seit_installation') setZeitraum('letzte_12_monate')
+  }, [installationJahr, zeitraum])
+
   // Index / unbekannter Sub → Default (Übersicht).
   if (!SUBS.some((s) => s.key === sub)) return <Navigate to="/community/uebersicht" replace />
 
@@ -119,7 +135,7 @@ export default function CommunityV4() {
               value={zeitraum}
               onChange={(e) => setZeitraum(e.target.value as ZeitraumTyp)}
               aria-label="Zeitraum wählen"
-              options={ZEITRAUM_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+              options={optionen.map((opt) => ({ value: opt.value, label: opt.label }))}
             />
             <SimpleTooltip text={ZEITRAUM_OPTIONS.find((o) => o.value === zeitraum)?.tooltip || 'Betrachtungszeitraum wählen'}>
               <HelpCircle className="h-4 w-4 text-gray-400 dark:text-gray-500 cursor-help" />

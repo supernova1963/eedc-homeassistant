@@ -16,6 +16,7 @@ from backend.api.deps import get_db
 from backend.models import Anlage
 from backend.services.activity_service import log_activity
 from backend.services.community_client import community_client
+from backend.services.community_senden import DEMO_GRUND, ist_demo_anlage, sende_datensatz
 from backend.services.community_service import (
     prepare_community_data,
     get_community_preview,
@@ -49,6 +50,9 @@ class PreviewResponse(BaseModel):
     anzahl_monate: int
     community_url: str
     bereits_geteilt: bool = False
+    # N-833: gesetzt, wenn die Anlage nie gesendet wird (Demo-Anlage) — der eine Satz,
+    # den die Oberfläche statt des Übertragungsstatus zeigt.
+    nicht_teilbar_grund: str | None = None
 
 
 class DeleteResponse(BaseModel):
@@ -79,7 +83,8 @@ async def get_share_preview(
     anlage = result.scalar_one_or_none()
     bereits_geteilt = bool(anlage and anlage.community_hash)
 
-    return PreviewResponse(**preview, bereits_geteilt=bereits_geteilt)
+    grund = DEMO_GRUND if await ist_demo_anlage(db, anlage_id) else None
+    return PreviewResponse(**preview, bereits_geteilt=bereits_geteilt, nicht_teilbar_grund=grund)
 
 
 @router.post("/share/{anlage_id}", response_model=ShareResponse)
@@ -97,7 +102,13 @@ async def share_to_community(
 
     Returns:
         Erfolgsmeldung mit optionalen Benchmark-Daten
+
+    Kennung und Übernahme der Antwort-Kennung: ``services/community_senden.py``
+    (N-833, dieselbe Stelle wie Monatsabschluss und Nachsende-Lauf).
     """
+    if await ist_demo_anlage(db, anlage_id):
+        raise HTTPException(status_code=400, detail=DEMO_GRUND)
+
     # Daten vorbereiten
     data = await prepare_community_data(db, anlage_id)
 
@@ -116,83 +127,10 @@ async def share_to_community(
             detail="Anlagenleistung (kWp) muss größer als 0 sein."
         )
 
-    # An Community-Server senden
+    # An Community-Server senden — mit Kennung; bei HTTP 200 ist die Kennung der
+    # Antwort bereits als `community_hash` gespeichert (N-833).
     try:
-        async with community_client(timeout=30.0) as client:
-            response = await client.post(
-                f"{COMMUNITY_SERVER_URL}/api/submit",
-                json=data,
-            )
-
-            if response.status_code == 200:
-                result = response.json()
-                anlage_hash = result.get("anlage_hash")
-
-                # Hash in der Anlage speichern für späteren Delete
-                if anlage_hash:
-                    anlage_result = await db.execute(select(Anlage).where(Anlage.id == anlage_id))
-                    anlage = anlage_result.scalar_one_or_none()
-                    if anlage:
-                        anlage.community_hash = anlage_hash
-                        await db.commit()
-
-                # #387 Schritt 3: Ein Voll-Submit über den Knopf ist dasselbe
-                # wie der automatische Nachsende-Lauf — beide schicken den
-                # kompletten Verlauf im neuen Format. Wer hier gedrückt hat,
-                # braucht den Hinweis nicht mehr.
-                from backend.services.community_nachsenden import merke_gesendet
-
-                await merke_gesendet(db, anlage_id)
-
-                # N-523: der Server nennt übersprungene Monate im Klartext —
-                # sie gehören ins Protokoll und in die Antwort, nicht ins Nichts.
-                hinweise = [h for h in (result.get("hinweise") or []) if isinstance(h, str)]
-                await log_activity(
-                    kategorie="community",
-                    aktion="Community-Daten geteilt",
-                    erfolg=True,
-                    details=f"{result.get('anzahl_monate', 0)} Monate"
-                    + (f" — {'; '.join(hinweise)}" if hinweise else ""),
-                    anlage_id=anlage_id,
-                    db=db,
-                )
-                return ShareResponse(
-                    success=True,
-                    message="Daten erfolgreich geteilt!",
-                    anlage_hash=anlage_hash,
-                    anzahl_monate=result.get("anzahl_monate"),
-                    hinweise=hinweise,
-                    benchmark=result.get("benchmark"),
-                )
-            elif response.status_code == 429:
-                raise HTTPException(
-                    status_code=429,
-                    detail="Zu viele Anfragen. Bitte später erneut versuchen."
-                )
-            elif response.status_code == 400:
-                error = response.json().get("detail", "Ungültige Daten")
-                raise HTTPException(status_code=400, detail=error)
-            elif response.status_code == 422:
-                # FastAPI/Pydantic-Validierungsfehler — feldgenaues Detail
-                # lesbar durchreichen statt nur "422" zu zeigen (#282).
-                detail_raw = response.json().get("detail")
-                if isinstance(detail_raw, list) and detail_raw:
-                    teile = []
-                    for f in detail_raw:
-                        loc = [str(p) for p in f.get("loc", []) if p != "body"]
-                        feld = " → ".join(loc)
-                        msg = f.get("msg", "ungültiger Wert")
-                        teile.append(f"{feld}: {msg}" if feld else msg)
-                    error = "Der Community-Server hat die Daten abgelehnt — " + "; ".join(teile)
-                else:
-                    error = "Der Community-Server hat die Daten als ungültig abgewiesen."
-                raise HTTPException(status_code=422, detail=error)
-            else:
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"Community-Server Fehler: {response.status_code}"
-                )
-
+        response = await sende_datensatz(db, anlage_id, data, timeout=30.0)
     except httpx.TimeoutException:
         await log_activity(
             kategorie="community",
@@ -218,6 +156,69 @@ async def share_to_community(
         raise HTTPException(
             status_code=503,
             detail=f"Verbindung zum Community-Server fehlgeschlagen: {str(e)}"
+        )
+
+    if response is None:  # Anlage zwischenzeitlich gelöscht
+        raise not_found("Anlage")
+    if response.status_code == 200:
+        result = response.json()
+        anlage_hash = result.get("anlage_hash")
+
+        # #387 Schritt 3: Ein Voll-Submit über den Knopf ist dasselbe
+        # wie der automatische Nachsende-Lauf — beide schicken den
+        # kompletten Verlauf im neuen Format. Wer hier gedrückt hat,
+        # braucht den Hinweis nicht mehr.
+        from backend.services.community_nachsenden import merke_gesendet
+
+        await merke_gesendet(db, anlage_id)
+
+        # N-523: der Server nennt übersprungene Monate im Klartext —
+        # sie gehören ins Protokoll und in die Antwort, nicht ins Nichts.
+        hinweise = [h for h in (result.get("hinweise") or []) if isinstance(h, str)]
+        await log_activity(
+            kategorie="community",
+            aktion="Community-Daten geteilt",
+            erfolg=True,
+            details=f"{result.get('anzahl_monate', 0)} Monate"
+            + (f" — {'; '.join(hinweise)}" if hinweise else ""),
+            anlage_id=anlage_id,
+            db=db,
+        )
+        return ShareResponse(
+            success=True,
+            message="Daten erfolgreich geteilt!",
+            anlage_hash=anlage_hash,
+            anzahl_monate=result.get("anzahl_monate"),
+            hinweise=hinweise,
+            benchmark=result.get("benchmark"),
+        )
+    elif response.status_code == 429:
+        raise HTTPException(
+            status_code=429,
+            detail="Zu viele Anfragen. Bitte später erneut versuchen."
+        )
+    elif response.status_code == 400:
+        error = response.json().get("detail", "Ungültige Daten")
+        raise HTTPException(status_code=400, detail=error)
+    elif response.status_code == 422:
+        # FastAPI/Pydantic-Validierungsfehler — feldgenaues Detail
+        # lesbar durchreichen statt nur "422" zu zeigen (#282).
+        detail_raw = response.json().get("detail")
+        if isinstance(detail_raw, list) and detail_raw:
+            teile = []
+            for f in detail_raw:
+                loc = [str(p) for p in f.get("loc", []) if p != "body"]
+                feld = " → ".join(loc)
+                msg = f.get("msg", "ungültiger Wert")
+                teile.append(f"{feld}: {msg}" if feld else msg)
+            error = "Der Community-Server hat die Daten abgelehnt — " + "; ".join(teile)
+        else:
+            error = "Der Community-Server hat die Daten als ungültig abgewiesen."
+        raise HTTPException(status_code=422, detail=error)
+    else:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Community-Server Fehler: {response.status_code}"
         )
 
 
@@ -270,6 +271,13 @@ async def get_nachsende_status(db: AsyncSession = Depends(get_db)):
     return await nachsende_status(db)
 
 
+def _nicht_mehr_geteilt(anlage: Anlage) -> None:
+    """Zustand nach dem Löschen: keine Kennung, kein automatisches Teilen (N-833 Nachtrag)."""
+    anlage.community_hash = None
+    anlage.community_hash_ausstehend = None
+    anlage.community_auto_share = False
+
+
 @router.delete("/delete/{anlage_id}", response_model=DeleteResponse)
 async def delete_from_community(
     anlage_id: int,
@@ -280,6 +288,12 @@ async def delete_from_community(
 
     Verwendet den gespeicherten Anlage-Hash zur Authentifizierung.
     Nur wer die Daten geteilt hat, kann sie auch löschen.
+
+    N-833 (Nachtrag, Entscheid Gernot 3.12.2026): nach dem Löschen sind beide Kennungen leer
+    (`community_hash`, `community_hash_ausstehend`) und das automatische Teilen ist aus — sonst
+    stünden die Daten nach dem nächsten Monatsabschluss bzw. Nachsende-Lauf wieder auf dem
+    Server. Wer wieder teilen will, schaltet «Teilen» neu ein; das sendet mit neuer Kennung.
+    Eine nur ausstehende Kennung (nie bestätigt) ist kein Teilen: 400 wie bisher.
     """
     # Anlage mit Hash laden
     result = await db.execute(select(Anlage).where(Anlage.id == anlage_id))
@@ -304,8 +318,7 @@ async def delete_from_community(
             if response.status_code == 200:
                 result_data = response.json()
 
-                # Hash aus Anlage entfernen
-                anlage.community_hash = None
+                _nicht_mehr_geteilt(anlage)
                 await db.commit()
 
                 await log_activity(
@@ -323,7 +336,7 @@ async def delete_from_community(
                 )
             elif response.status_code == 404:
                 # Daten wurden bereits gelöscht oder existieren nicht mehr
-                anlage.community_hash = None
+                _nicht_mehr_geteilt(anlage)
                 await db.commit()
 
                 return DeleteResponse(

@@ -56,6 +56,16 @@ def community_user_agent(*, addon: bool | None = None, version: str = APP_VERSIO
     return f"{PRODUKT_ADDON if ist_addon else PRODUKT_STANDALONE}/{version}"
 
 
+def community_herkunft(*, addon: bool | None = None) -> str:
+    """``addon`` im Add-on, ``standalone`` sonst — die Angabe ``herkunft`` im Datensatz (N-833).
+
+    Dieselbe Erkennung wie der User-Agent (``HA_INTEGRATION_AVAILABLE``); der Server
+    nimmt nur diese zwei Werte an (``eedc-community/backend/schemas.py``).
+    """
+    ist_addon = HA_INTEGRATION_AVAILABLE if addon is None else addon
+    return "addon" if ist_addon else "standalone"
+
+
 def community_client(timeout: float, **kwargs: Any) -> httpx.AsyncClient:
     """Ein ``httpx.AsyncClient`` mit dem eedc-User-Agent — sonst wie bisher.
 

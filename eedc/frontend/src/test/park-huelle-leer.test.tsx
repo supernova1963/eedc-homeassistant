@@ -5,7 +5,7 @@ import { FokusKachel } from '../components/blocks/FokusKachel'
 import { BlockShell } from '../components/blocks/BlockShell'
 import type { Block } from '../components/blocks/types'
 import { zaehlerParkIds } from '../components/zaehler/ZaehlerstaendeBlock'
-import { top10ParkIds, STAT_PARK_IDS } from '../pages/community/CommunityStatistikenTeile'
+import { top10ParkIds, anlageParkIds, STAT_PARK_IDS } from '../pages/community/CommunityStatistikenTeile'
 import type { Ranking } from '../api/community'
 import type { ZaehlerStand } from '../api/zaehlerstaende'
 import {
@@ -176,6 +176,15 @@ describe('Klasse 2 — die ID-Liste folgt den Daten (die zwei Befunde vom 2026-0
   it('die feste Liste trägt die bedingte ID NICHT mehr', () => {
     // Gegenprobe zur Regel L2: stünde sie wieder drin, wäre der Fund zurück.
     expect([...STAT_PARK_IDS.top10]).toEqual(['stat-top10-tabelle'])
+  })
+
+  it('«Deine Anlage»: die Kachel «Installation» zählt nur mit Installationsjahr (N-833)', () => {
+    const b = (installation_jahr: number | null) =>
+      ({ anlage: { installation_jahr } }) as Parameters<typeof anlageParkIds>[0]
+    expect(anlageParkIds(b(2023))).toContain('stat-anlage-installation')
+    expect(anlageParkIds(b(null))).not.toContain('stat-anlage-installation')
+    // Gegenprobe zur Regel L2: die feste Liste trägt die bedingte ID nicht.
+    expect([...STAT_PARK_IDS.anlage]).not.toContain('stat-anlage-installation')
   })
 })
 

@@ -1577,13 +1577,13 @@ Bevor der Vergleich Werte zeigt, teilst du deine Anlagendaten anonym. Den Schalt
 
 - **Vorschau:** zeigt, welche Daten geteilt werden
 - **Anonymisierung:** nur Bundesland, keine Adresse/PLZ
-- **Jederzeit löschbar** — auch rückwirkend
+- **Jederzeit löschbar:** „Geteilte Daten löschen“ im selben Block entfernt die Daten dieser Anlage vom Community-Server und schaltet das automatische Teilen aus
 
 Solange nichts geteilt ist, führt der Community-Bereich dich mit „Jetzt teilen" direkt zu diesem Schalter. Der Teilen-Status ist zusätzlich in der Status-Fußzeile sichtbar.
 
 ### 5.2 Die Community-Reiter
 
-Oben wählst du einen **Zeitraum** (letzter Monat, letzte 12 Monate, letztes vollständiges Jahr, seit Installation) sowie — bei mehreren Anlagen — die Anlage. Ein Symbol öffnet den Community-Server (energy.raunet.eu) im Browser.
+Oben wählst du einen **Zeitraum** (letzter Monat, letzte 12 Monate, letztes vollständiges Jahr, seit Installation) sowie — bei mehreren Anlagen — die Anlage. „Seit Installation“ steht nur zur Wahl, wenn an der Anlage ein Installationsdatum eingetragen ist. Ein Symbol öffnet den Community-Server (energy.raunet.eu) im Browser.
 
 Der Community-Bereich hat **sechs Reiter**: **Übersicht · PV-Ertrag · Komponenten · Regional · Trends · Statistiken**.
 
@@ -1612,7 +1612,7 @@ Der Community-Bereich hat **sechs Reiter**: **Übersicht · PV-Ertrag · Kompone
 ### 5.3 Datenschutz
 
 - Nur aggregierte Statistiken werden angezeigt; kein Rückschluss auf einzelne Anlagen.
-- Daten sind jederzeit — auch rückwirkend — wieder löschbar.
+- Die geteilten Daten einer Anlage sind jederzeit wieder löschbar (*Einstellungen → Stammdaten → Community-Share*, „Geteilte Daten löschen“).
 - Server: https://energy.raunet.eu (Open Source).
 - Bei jedem Aufruf des Community-Servers nennt eedc **Produktvariante und Version** (`eedc-homeassistant/4.0.47` oder `eedc/4.0.47`), so wie ein Browser seinen Namen mitschickt. Damit lässt sich im Zugriffsprotokoll des Servers zählen, wie viele Installationen aktiv sind und welche Versionen laufen. Es geht keine Kennung deiner Installation mit, und es entsteht kein zusätzlicher Kontakt: Die Angabe steckt nur in Aufrufen, die es vorher schon gab.
 

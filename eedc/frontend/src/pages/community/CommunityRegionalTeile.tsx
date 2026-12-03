@@ -407,10 +407,13 @@ export function RegionaleEinordnung({ benchmark, regionalStats }: { benchmark: C
             <span className="text-gray-500 dark:text-gray-400">Leistung:</span>
             <span className="text-gray-900 dark:text-white">{fmtZahl(benchmark.anlage.kwp, 1)} kWp</span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-gray-500 dark:text-gray-400">Installation:</span>
-            <span className="text-gray-900 dark:text-white">{benchmark.anlage.installation_jahr}</span>
-          </div>
+          {/* N-833: ohne gepflegtes Installationsdatum kein Jahr — keine leere Zeile. */}
+          {benchmark.anlage.installation_jahr != null && (
+            <div className="flex justify-between">
+              <span className="text-gray-500 dark:text-gray-400">Installation:</span>
+              <span className="text-gray-900 dark:text-white">{benchmark.anlage.installation_jahr}</span>
+            </div>
+          )}
         </div>
       </div>
       </Parkbar>

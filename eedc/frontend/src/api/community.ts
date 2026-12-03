@@ -62,7 +62,8 @@ export interface CommunityDataPreview {
   ausrichtung: string
   neigung_grad: number
   speicher_kwh: number | null
-  installation_jahr: number
+  /** N-833: `null` ohne gepflegtes Installationsdatum — dann geht kein Jahr mit. */
+  installation_jahr: number | null
   hat_waermepumpe: boolean
   hat_eauto: boolean
   hat_wallbox: boolean
@@ -73,6 +74,9 @@ export interface CommunityDataPreview {
   bkw_wp: number | null
   sonstiges_bezeichnung: string | null
   monatswerte: MonatswertPreview[]
+  /** N-833: sendende eedc-Fassung (App-Version) und Herkunft. */
+  eedc_version?: string
+  herkunft?: 'addon' | 'standalone'
 }
 
 export interface PreviewResponse {
@@ -80,6 +84,8 @@ export interface PreviewResponse {
   anzahl_monate: number
   community_url: string
   bereits_geteilt: boolean
+  /** N-833: gesetzt, wenn die Anlage nie gesendet wird (Demo-Anlage) — ein Satz für die Oberfläche. */
+  nicht_teilbar_grund?: string | null
 }
 
 /**
@@ -251,7 +257,8 @@ export interface AnlageOutput {
   ausrichtung: string
   neigung_grad: number
   speicher_kwh?: number | null
-  installation_jahr: number
+  /** N-833: `null`, wenn ohne Installationsjahr geteilt — «seit Installation» antwortet dann mit den letzten 12 Monaten. */
+  installation_jahr: number | null
   hat_waermepumpe: boolean
   hat_eauto: boolean
   hat_wallbox: boolean

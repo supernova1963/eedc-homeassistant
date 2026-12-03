@@ -74,8 +74,9 @@ def test_w7a_jede_tabelle_und_spalte_hat_eine_klasse():
     gesamt = sum(len(c) for c in _tabellen_der_metadata().values()) + 2
     # 28 Modell-Tabellen, 373 Spalten + migrations (Bauplan §3.2); + `zuordnung_wechsel` (12 Spalten, Sensorwechsel B-1;
     # + 3 Rand-Werte ansatz, stand_alt_ende, stand_neu_null, Sensorwechsel U2 a1 F1; + eingetragen_ts, U3-K B5;
-    # − falsch_seit_ts, lauf mit dem Korrektur-Kern, Weg B B3a; + kanal_quelle.teilung, Ein Sensor je Feld 2t-N)
-    assert gesamt == 390, gesamt
+    # − falsch_seit_ts, lauf mit dem Korrektur-Kern, Weg B B3a; + kanal_quelle.teilung, Ein Sensor je Feld 2t-N;
+    # + anlagen.community_hash_ausstehend, N-833)
+    assert gesamt == 391, gesamt
 
 
 def test_w7a_sprengsatz_neue_spalte():

@@ -139,3 +139,32 @@ async def test_ohne_aktive_prognose_kein_soll(db):
 
     assert data["soll_jahr_kwh"] is None
     assert "soll_ertrag_kwh" not in data["monatswerte"][0]
+
+
+@pytest.mark.asyncio
+async def test_n833_version_herkunft_und_kein_erfundenes_installationsjahr(db):
+    """N-833: ohne Installationsdatum kein Jahr (bis 4.3.4: das laufende); Version und Herkunft fahren mit.
+
+    Gegenprobe im selben Test: mit Datum steht das Jahr da. Die Vorschau zeigt denselben Datensatz.
+    """
+    from backend.core.config import APP_VERSION
+    from backend.services.community_client import community_herkunft
+    from backend.services.community_service import get_community_preview
+
+    anlage_id = await _anlage_mit_juli_und_august(db)
+    mit_datum = Anlage(anlagenname="Mit-Datum", leistung_kwp=5.0, installationsdatum=date(2021, 4, 1))
+    db.add(mit_datum)
+    await db.commit()
+
+    with patch("backend.services.community_service.date", _FixesHeute):
+        ohne = await prepare_community_data(db, anlage_id)
+        mit = await prepare_community_data(db, mit_datum.id, include_monatswerte=False)
+        vorschau = await get_community_preview(db, anlage_id)
+
+    assert ohne["installation_jahr"] is None
+    assert mit["installation_jahr"] == 2021
+    assert (ohne["eedc_version"], ohne["herkunft"]) == (APP_VERSION, community_herkunft())
+    assert ohne["herkunft"] in ("addon", "standalone")
+    assert (community_herkunft(addon=True), community_herkunft(addon=False)) == ("addon", "standalone")
+    assert "anlage_hash" not in ohne, "die Kennung setzt erst der Sendeweg, die Vorschau zeigt sie nicht"
+    assert vorschau["vorschau"]["eedc_version"] == APP_VERSION and vorschau["vorschau"]["installation_jahr"] is None

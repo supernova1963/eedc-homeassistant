@@ -39,6 +39,20 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Community: eine Anlage bleibt ein Eintrag, auch wenn sich ihre Stammdaten ändern.** eedc schickt beim Teilen jetzt
+  eine feste, zufällig vergebene Kennung der Anlage mit. Bisher bildete der Community-Server die Kennung bei jedem
+  Senden aus Leistung, Installationsjahr und Region – änderte sich eines davon, entstand ein zweiter Eintrag, die Anlage
+  zählte im Vergleich mehrfach, und der eigene Vergleich zeigte je nach Weg den alten Eintrag. Der Knopf „Teilen“, das
+  automatische Teilen nach dem Monatsabschluss und das Nachsenden nach einem Update verhalten sich jetzt gleich. Ohne
+  eingetragenes Installationsdatum sendet eedc kein Installationsjahr mehr (bisher das laufende Jahr): die Kachel
+  „Installation“ entfällt dann, und der Zeitraum „Seit Installation“ steht nicht zur Wahl. Mit jedem Teilen gehen die
+  eedc-Version und die Angabe Add-on oder Standalone mit; die Vorschau unter *Einstellungen → Stammdaten →
+  Community-Share* zeigt beide. Die Demo-Anlage wird nicht mehr geteilt – ihre Beispielwerte würden den Vergleich mit
+  echten Anlagen verfälschen. Auf dem Community-Server sind die bisher doppelt geführten Anlagen zusammengeführt.
+- **Geteilte Community-Daten lassen sich wieder löschen.** Seit 4.0.0 fehlte der Knopf dafür. Unter *Einstellungen →
+  Stammdaten → Community-Share* steht jetzt „Geteilte Daten löschen“, sobald deine Anlage geteilt ist: eedc löscht ihre
+  Daten auf dem Community-Server und schaltet das automatische Teilen aus, damit der nächste Monatsabschluss sie nicht
+  wieder hochlädt. Deine Daten in eedc bleiben unverändert.
 - **Auswertungen → Tabelle: der Block „Energieprofil“ beginnt wieder im letzten Monat mit Tagesdaten.** Kam die Liste der
   Monate mit Abschluss vor der Liste der Monate mit Tagesdaten an, begann der Block im Monat des letzten Abschlusses.
 

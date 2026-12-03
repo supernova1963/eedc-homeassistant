@@ -811,6 +811,8 @@ def _migrate_anlagen_spalten(connection, inspector) -> None:
         ('sensor_mapping', 'JSON'),
         # v2.0.3: Community-Sharing Hash
         ('community_hash', 'VARCHAR(64)'),
+        # v4.3.5 (N-833): selbst vergebene, noch unbestätigte Community-Kennung
+        ('community_hash_ausstehend', 'VARCHAR(64)'),
         # v2.3.0: Land-Auswahl für DACH-Unterstützung
         ('standort_land', 'VARCHAR(5)'),
         # Horizont-Profil für PVGIS

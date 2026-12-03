@@ -5,7 +5,7 @@ sechs Module unter ``services/migrations/`` haben Tests. Der ``ALTER TABLE ADD
 COLUMN``-Block in ``core/database.py`` hatte keinen — damals **86 ergänzte Spalten
 über zehn Tabellen** (mechanisch gezählt 2026-08-24 über die literalen
 Anweisungen *und* die ``new_columns``-Schleifen; der Plan sagte „>30", die
-reine Textzählung liefert 46). Stand 2026-11-09: **114 Spalten in 15 Tabellen** (N-782: +1, Päckchen CC: +5)
+reine Textzählung liefert 46). Stand 2026-12-03: **116 Spalten in 15 Tabellen** (N-782: +1, Päckchen CC: +5, N-833: +1; am HEAD gezählt 115, der Text sagte 114)
 (Päckchen Y: 16 nachgetragen, die der Round-Trip bis dahin nicht prüfte).
 
 **Warum das die riskanteste ungedeckte Fläche der Suite ist.** Der Block läuft
@@ -45,13 +45,13 @@ from backend.models import (  # noqa: F401  (Seiteneffekt: Registrierung)
     settings as _settings_model, strompreis, tages_energie_profil,
 )
 
-#: Was der Migrationsblock je Tabelle ergänzt — Stand 2026-11-09: 114 Spalten in 15 Tabellen (N-782: +1, Päckchen CC: +5), mechanisch
+#: Was der Migrationsblock je Tabelle ergänzt — Stand 2026-12-03: 116 Spalten in 15 Tabellen (N-782: +1, Päckchen CC: +5, N-833: +1), mechanisch
 #: erhoben (je Modellspalte einzeln weggelassen ⇒ ergänzt ``run_migrations`` sie wieder?), nicht über den Text.
 #: ⚠ Diese Liste ist zugleich Fixture (was weggelassen wird) und Behauptung
 #: (was danach da sein muss). Wer eine Spalte ergänzt, trägt sie hier ein.
 ERGAENZTE_SPALTEN: dict[str, list[str]] = {
     "anlagen": [
-        "community_auto_share", "community_hash", "connector_config",
+        "community_auto_share", "community_hash", "community_hash_ausstehend", "connector_config",
         "guenstig_schwelle_prozent", "ha_sensor_batterie_entladung",
         "ha_sensor_batterie_ladung", "ha_sensor_einspeisung",
         "ha_sensor_netzbezug", "ha_sensor_pv_erzeugung", "horizont_daten",
@@ -221,7 +221,7 @@ class TestDieFixtureSelbst:
 
 
 class TestRoundTrip:
-    """Aus dem Alt-Schema wird das heutige — 114 Spalten über 15 Tabellen (Stand 2026-11-09)."""
+    """Aus dem Alt-Schema wird das heutige — 116 Spalten über 15 Tabellen (Stand 2026-12-03)."""
 
     @pytest.mark.asyncio
     async def test_alle_ergaenzten_spalten_kommen_an(self, tmp_path):

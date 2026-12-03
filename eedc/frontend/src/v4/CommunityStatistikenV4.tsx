@@ -17,6 +17,7 @@ import {
   Top10Bestenliste,
   STAT_PARK_IDS,
   top10ParkIds,
+  anlageParkIds,
 } from '../pages/community/CommunityStatistikenTeile'
 
 type Props = {
@@ -59,7 +60,7 @@ function CommunityStatistikenInner({ benchmark, loading, error }: Props) {
       defaultOpen: true,
       render: () => <DeinePosition position={d.position!} communityStats={communityStats} />,
     } : null,
-    !alleGeparkt(STAT_PARK_IDS.anlage) ? {
+    !alleGeparkt(anlageParkIds(benchmark)) ? {
       id: 'anlage', title: 'Deine Anlage', icon: Zap,
       defaultOpen: false,
       render: () => <DeineAnlage benchmark={benchmark} ausstattung={d.ausstattung} />,

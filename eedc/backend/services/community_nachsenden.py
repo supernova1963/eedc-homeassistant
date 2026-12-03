@@ -23,7 +23,10 @@ auf einer Datenlage gestartet, die es erst Wochen später gibt.
   Einwilligungsstufe**, und niemand wird erstmals geteilt.
 - Er verlangt einen vorhandenen ``community_hash``: nur wer schon einmal
   geteilt hat, wird nachgesendet. Eine Erstanmeldung ist eine bewusste
-  Handlung und bleibt es.
+  Handlung und bleibt es. Eine nur selbst vergebene, noch nicht bestätigte
+  Kennung (``community_hash_ausstehend``, N-833) zählt nicht als geteilt.
+- Gesendet wird über ``services/community_senden.py`` (Kennung, Übernahme der
+  Antwort-Kennung, Demo-Anlage nie) — wie Knopf und Monatsabschluss.
 - Er läuft **einmal**. Der Marker steht in ``Settings`` unter
   ``community_nachsende_lauf`` und trägt den Schema-Stand — käme später ein
   weiteres Feld dazu, genügt ein neuer Stand, um erneut nachzusenden.
@@ -41,7 +44,6 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from backend.services.community_client import community_client
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -146,10 +148,14 @@ async def nachsende_status(db: AsyncSession) -> dict:
             Anlage.community_auto_share.is_(False),
         )
     )
+    from backend.services.community_senden import ist_demo_anlage
+
+    # N-833: die Demo-Anlage wird nie gesendet — der Hinweis «einmal übertragen»
+    # liefe bei ihr ins Leere.
     offen = [
         {"anlage_id": a.id, "anlagenname": a.anlagenname}
         for a in result.scalars().all()
-        if a.id not in schon_gesendet
+        if a.id not in schon_gesendet and not await ist_demo_anlage(db, a.id)
     ]
     return {"erledigt": erledigt, "offen": offen}
 
@@ -164,10 +170,8 @@ async def fuehre_nachsende_lauf_aus(db: AsyncSession) -> dict:
     if await ist_erledigt(db):
         return {"gesendet": 0, "fehlgeschlagen": 0, "uebersprungen": True}
 
-    from backend.services.community_service import (
-        COMMUNITY_SERVER_URL,
-        prepare_community_data,
-    )
+    from backend.services.community_senden import sende_datensatz
+    from backend.services.community_service import prepare_community_data
 
     result = await db.execute(
         select(Anlage).where(
@@ -184,10 +188,11 @@ async def fuehre_nachsende_lauf_aus(db: AsyncSession) -> dict:
             daten = await prepare_community_data(db, anlage.id)
             if not daten or not daten.get("monatswerte"):
                 continue
-            async with community_client(timeout=20.0) as client:
-                antwort = await client.post(
-                    f"{COMMUNITY_SERVER_URL}/api/submit", json=daten
-                )
+            # N-833: mit Kennung; die Kennung der Antwort wird übernommen. `None` =
+            # Demo-Anlage, nie gesendet — kein Fehlschlag, der den Marker aufhielte.
+            antwort = await sende_datensatz(db, anlage.id, daten, timeout=20.0)
+            if antwort is None:
+                continue
             if antwort.status_code == 200:
                 gesendet += 1
                 await merke_gesendet(db, anlage.id)

@@ -26,6 +26,7 @@ import { REGION_NAMEN, WP_ART_LABELS, MONAT_NAMEN } from '../lib/constants'
 import { fmtZahl } from '../lib'
 import Button from '../components/ui/Button'
 import Switch from '../components/ui/Switch'
+import ConfirmDialog from '../components/ui/ConfirmDialog'
 import { mitAnzahl, plural } from '../lib/plural'
 
 // Ausstattungs-Badge-Icons aus der Typ-Identitäts-SoT (A5) statt lokaler Kopien.
@@ -105,6 +106,12 @@ const MONATSWERT_FELDER: { key: keyof MonatswertPreview; label: string; einheit:
   { key: 'sonstiges_verbrauch_kwh', label: 'Sonstiges Stromverbrauch', einheit: 'kWh' },
 ]
 
+/** N-833: Anzeige der Angabe `herkunft` im Datensatz. */
+const HERKUNFT_LABEL: Record<'addon' | 'standalone', string> = {
+  addon: 'Home-Assistant-Add-on',
+  standalone: 'Standalone',
+}
+
 /** Jüngster Monatswert je Feld: Wert + Herkunftsmonat (Payload ist chronologisch). */
 function letzterWert(monatswerte: MonatswertPreview[], key: keyof MonatswertPreview) {
   for (let i = monatswerte.length - 1; i >= 0; i--) {
@@ -134,13 +141,17 @@ export function GeteilteFelderDetail({ v }: { v: CommunityDataPreview }) {
     { label: 'Leistung', wert: `${fmtZahl(v.kwp, 1)} kWp` },
     { label: 'Ausrichtung', wert: v.ausrichtung },
     { label: 'Neigung', wert: `${v.neigung_grad}°` },
-    { label: 'Installationsjahr', wert: String(v.installation_jahr) },
   ]
+  // N-833: ohne gepflegtes Installationsdatum geht kein Jahr mit — dann auch keine Zeile.
+  if (v.installation_jahr != null) anlagenZeilen.push({ label: 'Installationsjahr', wert: String(v.installation_jahr) })
   if (v.speicher_kwh) anlagenZeilen.push({ label: 'Speicher-Kapazität', wert: `${fmtZahl(v.speicher_kwh, 1)} kWh` })
   if (v.wp_art) anlagenZeilen.push({ label: 'Wärmepumpen-Art', wert: WP_ART_LABELS[v.wp_art] || v.wp_art })
   if (v.wallbox_kw) anlagenZeilen.push({ label: 'Wallbox-Ladeleistung', wert: `${fmtZahl(v.wallbox_kw, 1)} kW` })
   if (v.bkw_wp) anlagenZeilen.push({ label: 'BKW-Leistung', wert: `${fmtZahl(v.bkw_wp, 0)} Wp` })
   if (v.sonstiges_bezeichnung) anlagenZeilen.push({ label: 'Sonstiges-Bezeichnung', wert: v.sonstiges_bezeichnung })
+  // N-833: welche eedc-Fassung sendet.
+  if (v.eedc_version) anlagenZeilen.push({ label: 'eedc-Version', wert: v.eedc_version })
+  if (v.herkunft) anlagenZeilen.push({ label: 'Herkunft', wert: HERKUNFT_LABEL[v.herkunft] })
 
   // Monats-Kennzahlen: nur Felder, die in mindestens einem Monat vorkommen.
   // R15-8 (Rainer, GPN #160): Beispiel-Monat = letzter ABGESCHLOSSENER Monat —
@@ -182,6 +193,9 @@ export function GeteilteFelderDetail({ v }: { v: CommunityDataPreview }) {
           <dl className="mt-1.5 grid grid-cols-1 gap-x-8 gap-y-1 sm:grid-cols-2">
             {anlagenZeilen.map((z) => <DetailZeile key={z.label} label={z.label} wert={z.wert} />)}
           </dl>
+          <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
+            Dazu eine zufällige Kennung, mit der eedc deinen Eintrag beim nächsten Teilen wiederfindet und löschen kann.
+          </p>
         </div>
         <div>
           <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
@@ -212,6 +226,11 @@ export function CommunityShareBlockInhalt() {
   // stehen hier — die anderen senden beim nächsten Start von selbst nach.
   const [nachsendenOffen, setNachsendenOffen] = useState(false)
   const communityHash = selectedAnlage?.community_hash ?? null
+  // N-833 Nachtrag (Gernot 3.12.2026): «Geteilte Daten löschen» — seit dem IA-V4-Flip rief keine Sicht
+  // die Lösch-Route mehr auf. Sichtbar nur mit vom Server bestätigter Kennung (`community_hash`).
+  const [loeschenFrage, setLoeschenFrage] = useState(false)
+  const [geloeschtMeldung, setGeloeschtMeldung] = useState<string | null>(null)
+  useEffect(() => { setGeloeschtMeldung(null) }, [selectedAnlageId])
 
   const ladePreview = useCallback(() => {
     if (selectedAnlageId == null) { setPreview(null); return }
@@ -252,7 +271,9 @@ export function CommunityShareBlockInhalt() {
 
   // Nachhol-Pfad: Schalter ist an, aber die Erst-Übertragung hat (noch) nicht
   // geklappt (Server offline beim Einschalten o. ä.).
-  const uebertragungAusstehend = teiltAuto && preview != null && !preview.bereits_geteilt && preview.anzahl_monate > 0
+  // N-833: die Demo-Anlage wird nie gesendet — der Satz ersetzt den Übertragungsstatus.
+  const nichtTeilbar = preview?.nicht_teilbar_grund ?? null
+  const uebertragungAusstehend = !nichtTeilbar && teiltAuto && preview != null && !preview.bereits_geteilt && preview.anzahl_monate > 0
   const jetztUebertragen = async () => {
     if (selectedAnlageId == null) return
     setUebertrage(true)
@@ -266,6 +287,17 @@ export function CommunityShareBlockInhalt() {
     } finally {
       setUebertrage(false)
     }
+  }
+
+  const geteilteDatenLoeschen = async () => {
+    if (selectedAnlageId == null) return
+    // Fehler wirft der Aufruf weiter — der Dialog zeigt die Meldung des Servers.
+    const antwort = await communityApi.delete(selectedAnlageId)
+    setLoeschenFrage(false)
+    setTeilenHinweise([])
+    setNachsendenOffen(false)
+    setGeloeschtMeldung(antwort.message)
+    await refresh() // community_hash und Auto-Share sind leer → Vorschau und Status laden neu
   }
 
   return (
@@ -312,10 +344,12 @@ export function CommunityShareBlockInhalt() {
                 <p className="text-xs text-gray-500 dark:text-gray-400">Neigung</p>
                 <p className="text-sm font-medium text-gray-900 dark:text-white">{v.neigung_grad}°</p>
               </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Installationsjahr</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white">{v.installation_jahr}</p>
-              </div>
+              {v.installation_jahr != null && (
+                <div>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Installationsjahr</p>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">{v.installation_jahr}</p>
+                </div>
+              )}
             </div>
 
             {/* Ausstattung — alle mitgesendeten Komponenten-Flags */}
@@ -361,7 +395,9 @@ export function CommunityShareBlockInhalt() {
             )}
 
             {/* Übertragungsstatus */}
-            {uebertragungAusstehend ? (
+            {nichtTeilbar ? (
+              <p className="text-sm text-gray-600 dark:text-gray-300">{nichtTeilbar}</p>
+            ) : uebertragungAusstehend ? (
               <div className="flex flex-wrap items-center gap-3">
                 <p className="text-sm text-yellow-600 dark:text-yellow-400">
                   Erste Übertragung steht noch aus ({fmtZahl(preview.anzahl_monate, 0)} {plural(preview.anzahl_monate, 'Monatswert', 'Monatswerte')} bereit).
@@ -421,11 +457,30 @@ export function CommunityShareBlockInhalt() {
         )}
       </div>
 
-      {!teiltAuto && (
+      {!teiltAuto && !nichtTeilbar && (
         <p className="text-xs text-gray-500 dark:text-gray-400">
           Teilen ist ausgeschaltet — aktiviere den Schalter „Teilen" oben in der Block-Überschrift.
         </p>
       )}
+
+      {communityHash ? (
+        <div>
+          <Button variant="secondary" size="sm" onClick={() => setLoeschenFrage(true)}>
+            Geteilte Daten löschen
+          </Button>
+        </div>
+      ) : geloeschtMeldung ? (
+        <p className="text-sm text-gray-500 dark:text-gray-400">{geloeschtMeldung}</p>
+      ) : null}
+      <ConfirmDialog
+        isOpen={loeschenFrage}
+        onClose={() => setLoeschenFrage(false)}
+        onConfirm={geteilteDatenLoeschen}
+        title="Geteilte Daten löschen"
+        message="Gelöscht werden die Daten dieser Anlage auf dem Community-Server, und das automatische Teilen wird ausgeschaltet – deine Daten in eedc bleiben unverändert."
+        confirmLabel="Löschen"
+        variant="danger"
+      />
     </div>
   )
 }

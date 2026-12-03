@@ -168,7 +168,12 @@ async def _post_save_hintergrund(
     community_auto_share: bool,
     community_hash: str | None,
 ) -> None:
-    """MQTT-Publish, Energie-Profil-Auto-Aggregation und Community Auto-Share im Hintergrund."""
+    """MQTT-Publish, Energie-Profil-Auto-Aggregation und Community Auto-Share im Hintergrund.
+
+    ``community_hash`` bleibt als Parameter der beiden Aufrufer (hier und
+    ``api/routes/monatsdaten.py``) stehen, wird seit N-833 aber nicht mehr gelesen:
+    der gemeinsame Sendeweg liest die Kennung frisch aus der Anlage.
+    """
     from backend.services.monatsabschluss_aggregator import (
         run_post_monatsabschluss_aggregation,
     )
@@ -192,35 +197,31 @@ async def _post_save_hintergrund(
 
         await run_post_monatsabschluss_aggregation(anlage, jahr, monat, db)
 
-    # 3. Community Auto-Share
+    # 3. Community Auto-Share — Kennung, Übernahme der Antwort-Kennung und Demo-Sperre
+    # an der einen Stelle `services/community_senden.py` (N-833). `community_hash` wird
+    # dafür nicht mehr gelesen (bis 4.3.4 übernahm dieser Weg nur die erste Kennung).
     if community_auto_share:
         async with async_session_maker() as db:
             try:
-                from backend.services.community_service import COMMUNITY_SERVER_URL, prepare_community_data
-                from backend.services.community_client import community_client
+                from backend.services.community_service import prepare_community_data
+                from backend.services.community_senden import sende_datensatz
                 share_data = await prepare_community_data(db, anlage_id)
                 if share_data and share_data.get("monatswerte"):
-                    async with community_client(timeout=15.0) as client:
-                        resp = await client.post(f"{COMMUNITY_SERVER_URL}/api/submit", json=share_data)
-                        if resp.status_code == 200:
-                            result_data = resp.json()
-                            if result_data.get("anlage_hash") and not community_hash:
-                                result2 = await db.execute(select(Anlage).where(Anlage.id == anlage_id))
-                                anlage_obj = result2.scalar_one_or_none()
-                                if anlage_obj:
-                                    anlage_obj.community_hash = result_data["anlage_hash"]
-                                    await db.commit()
-                            hinweise = result_data.get("hinweise") or []
-                            if hinweise:
-                                # N-523: ein übersprungener Monat ist kein Fehler des
-                                # Submits, aber eine Nachricht an den Anwender.
-                                logger.warning(
-                                    "Auto-Share für Anlage %s mit Hinweisen: %s",
-                                    anlage_id, "; ".join(str(h) for h in hinweise),
-                                )
-                            logger.info(f"Auto-Share für Anlage {anlage_id} erfolgreich")
-                        else:
-                            logger.warning(f"Auto-Share HTTP {resp.status_code}: {resp.text[:200]}")
+                    resp = await sende_datensatz(db, anlage_id, share_data, timeout=15.0)
+                    if resp is None:
+                        logger.info("Auto-Share für Anlage %s: nicht gesendet (Demo-Anlage)", anlage_id)
+                    elif resp.status_code == 200:
+                        hinweise = resp.json().get("hinweise") or []
+                        if hinweise:
+                            # N-523: ein übersprungener Monat ist kein Fehler des
+                            # Submits, aber eine Nachricht an den Anwender.
+                            logger.warning(
+                                "Auto-Share für Anlage %s mit Hinweisen: %s",
+                                anlage_id, "; ".join(str(h) for h in hinweise),
+                            )
+                        logger.info(f"Auto-Share für Anlage {anlage_id} erfolgreich")
+                    else:
+                        logger.warning(f"Auto-Share HTTP {resp.status_code}: {resp.text[:200]}")
             except Exception as e:
                 logger.warning(f"Auto-Share fehlgeschlagen: {type(e).__name__}: {e}")
 

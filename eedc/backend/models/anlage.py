@@ -102,6 +102,11 @@ class Anlage(Base):
     # Community-Sharing: Hash zur Identifikation bei Löschung
     # Wird nach erfolgreichem Teilen gesetzt und für Delete-Endpoint benötigt
     community_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # N-833: vor dem ersten Senden selbst vergebene Kennung, solange der Server sie
+    # noch nicht bestätigt hat (ein Fehlversuch wiederholt mit derselben Kennung).
+    # `community_hash` bleibt allein die Aussage «geteilt»; nach dem ersten
+    # erfolgreichen Senden steht dort die Antwort des Servers und hier nichts mehr.
+    community_hash_ausstehend: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     # Auto-Share: Monatsdaten nach Abschluss automatisch an Community senden
     community_auto_share: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
 

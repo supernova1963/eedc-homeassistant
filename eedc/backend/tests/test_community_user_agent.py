@@ -34,6 +34,8 @@ AUFRUFER = [
     BACKEND / "api" / "routes" / "community.py",
     BACKEND / "api" / "routes" / "monatsabschluss" / "wizard.py",
     BACKEND / "services" / "community_nachsenden.py",
+    # N-833: die eine Sendestelle der drei Wege oben.
+    BACKEND / "services" / "community_senden.py",
 ]
 
 
@@ -83,7 +85,7 @@ def _async_client_aufrufe(pfad: Path) -> int:
 
 
 def test_keine_aufrufstelle_baut_am_helfer_vorbei():
-    """Wächter: ein `httpx.AsyncClient(...)` darf in den drei Aufruf-Dateien nicht mehr stehen."""
+    """Wächter: ein `httpx.AsyncClient(...)` darf in den Aufruf-Dateien (drei Wege und ihre gemeinsame Sendestelle) nicht mehr stehen."""
     treffer = {pfad.name: _async_client_aufrufe(pfad) for pfad in AUFRUFER}
     assert all(n == 0 for n in treffer.values()), treffer
     # Positivkontrolle: der Helfer selbst ist die einzige Stelle — der Zähler

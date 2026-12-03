@@ -5,7 +5,7 @@ Bereitet Anlagendaten für die anonyme Übertragung an den Community-Server vor.
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,7 +15,8 @@ from backend.core.berechnungen import (
     bkw_kwp_aus_kindern,
     erzeuger_traeger,
 )
-from backend.core.config import settings
+from backend.core.config import APP_VERSION, settings
+from backend.services.community_client import community_herkunft
 from backend.core.investition_kennwerte import get_speicher_kapazitaet_kwh
 from backend.services.pv_orientation import get_pv_neigung
 from backend.core.investition_parameter import (
@@ -393,11 +394,10 @@ def _payload(
     """Basis-Daten des Datensatzes (Schlüssel-Reihenfolge des Bestands — Draht-Vertrag mit eedc-community), Installationsjahr, Wärmepumpen-Art."""
     anlage, investitionen = ctx.anlage, ctx.investitionen
 
-    # Installation Jahr
-    if anlage.installationsdatum:
-        installation_jahr = anlage.installationsdatum.year
-    else:
-        installation_jahr = datetime.now().year
+    # Installationsjahr nur aus dem gepflegten Datum (N-833): ohne Datum geht kein Jahr
+    # mit. Bis 4.3.4 stand hier das laufende Jahr — ein erfundener Wert, der zum
+    # Jahreswechsel die Stammdaten änderte.
+    installation_jahr = anlage.installationsdatum.year if anlage.installationsdatum else None
 
     # Wärmepumpenart ermitteln (für fairen Community-JAZ-Vergleich)
     wp_art = None
@@ -441,6 +441,9 @@ def _payload(
         # gelöscht bzw. vom PV-0-Filter aussortiert), rückwirkend löschen.
         # Alt-Server ignorieren das Feld folgenlos.
         "monate_vollstaendig": bool(include_monatswerte),
+        # N-833: welche eedc-Fassung sendet (Server speichert beides, rechnet nichts damit).
+        "eedc_version": APP_VERSION,
+        "herkunft": community_herkunft(),
     }
 
 

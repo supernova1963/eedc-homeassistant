@@ -274,6 +274,7 @@ Widerruf seit dem 14.08., diese Zeile und `DEVELOPMENT.md` nicht.*
 | wettermodell | VARCHAR(30) | auto, meteoswiss_icon_ch2, icon_d2, icon_eu, ecmwf_ifs04 |
 | sensor_mapping | JSON | HA-Sensor-Mapping |
 | community_hash | VARCHAR(64) | Hash für Community-Löschung |
+| community_hash_ausstehend | VARCHAR(64) | selbst vergebene, vom Community-Server noch nicht bestätigte Kennung (N-833) |
 | steuerliche_behandlung | VARCHAR(30) | `keine_ust` oder `regelbesteuerung` |
 | ust_satz_prozent | FLOAT | USt-Satz: DE=19, AT=20, CH=8.1 |
 | created_at | DATETIME | Erstellungsdatum |

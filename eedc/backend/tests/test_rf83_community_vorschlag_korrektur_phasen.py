@@ -87,16 +87,11 @@ async def test_sonstiges_hoechstens_drei_bezeichnungen_ohne_leere(db):
     assert (d["hat_sonstiges"], d["sonstiges_bezeichnung"]) == (True, "Sauna, Pool, Teich")
 
 
-async def test_ohne_installationsdatum_gilt_das_jahr_der_uhr(db, monkeypatch):
-    class _Uhr(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return datetime(2031, 3, 1, 12, 0)
-
-    monkeypatch.setattr(community_service, "datetime", _Uhr)
+async def test_ohne_installationsdatum_kein_jahr(db):
+    """N-833: ohne Installationsdatum geht kein Jahr mit (bis 4.3.4: das Jahr der Uhr — ein erfundener Wert)."""
     aid = await _anlage_mit(db, [], installationsdatum=None)
     d = await prepare_community_data(db, aid, include_monatswerte=False)
-    assert (d["installation_jahr"], d["neigung_grad"], d["ausrichtung"], d["region"]) == (2031, 30, "süd", "BE")
+    assert (d["installation_jahr"], d["neigung_grad"], d["ausrichtung"], d["region"]) == (None, 30, "süd", "BE")
 
 
 async def test_payload_schluessel_reihenfolge_bleibt(db):
@@ -106,7 +101,8 @@ async def test_payload_schluessel_reihenfolge_bleibt(db):
     assert list(d) == [
         "region", "kwp", "ausrichtung", "neigung_grad", "speicher_kwh", "installation_jahr", "hat_waermepumpe",
         "hat_eauto", "hat_wallbox", "hat_balkonkraftwerk", "hat_sonstiges", "wp_art", "kuehlung_art", "wallbox_kw",
-        "bkw_wp", "sonstiges_bezeichnung", "monatswerte", "monate_vollstaendig", "soll_jahr_kwh",
+        "bkw_wp", "sonstiges_bezeichnung", "monatswerte", "monate_vollstaendig", "eedc_version", "herkunft",
+        "soll_jahr_kwh",
     ]
     assert d["monate_vollstaendig"] is False and d["monatswerte"] == []
 
