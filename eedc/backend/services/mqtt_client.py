@@ -592,6 +592,8 @@ class MQTTClient:
         anlage_id: int,
         bekannte: set[str],
         sammelzeit_s: float = 1.5,
+        *,
+        mit_monatsdaten: bool = False,
     ) -> list[str]:
         """Retained Topics **dieser Anlage**, die der heutige Export nicht kennt.
 
@@ -637,6 +639,9 @@ class MQTTClient:
             anlage_id: nur Topics mit diesem Praefix werden betrachtet.
             bekannte: die Topics, die der heutige Export ohnehin zuruecknimmt.
             sammelzeit_s: Fenster, in dem retained Nachrichten eintreffen.
+            mit_monatsdaten: auch die finalen Monatsdaten der Anlage zurueckgeben
+                (nur «Anlage loeschen», 4.12.2026 — die Anlage gibt es danach nicht
+                mehr, ihre Monats-Nachrichten haben keinen Absender mehr).
 
         Returns:
             Topics ausserhalb ``bekannte`` — leer, wenn aiomqtt fehlt oder der
@@ -683,7 +688,7 @@ class MQTTClient:
                         if not (topic.startswith(state_praefix)
                                 or eigen_praefix in topic):
                             continue        # fremd — gesehen, nicht gemerkt
-                        if topic.startswith(monatsdaten_praefix):
+                        if topic.startswith(monatsdaten_praefix) and not mit_monatsdaten:
                             continue        # eigene Daten, kein Sensor — bleibt
                         gefunden.add(topic)
 
@@ -705,6 +710,7 @@ class MQTTClient:
         eintraege: list[tuple[SensorDefinition, int, Optional[int]]],
         *,
         anlage_id_bestand: Optional[int] = None,
+        mit_monatsdaten: bool = False,
     ) -> dict:
         """Nimmt viele Sensoren ueber **eine** Verbindung zurueck.
 
@@ -720,7 +726,8 @@ class MQTTClient:
         Haelfte dazu: vor dem Raeumen fragt ``verwaiste_topics`` den Broker, was
         unter dem Praefix dieser Anlage sonst noch liegt, und nimmt es mit
         zurueck. Die Antwort weist es getrennt aus (``altlast_topics``) — wer
-        aufraeumt, soll sehen, dass da etwas war.
+        aufraeumt, soll sehen, dass da etwas war. ``mit_monatsdaten`` reicht an
+        ``verwaiste_topics`` durch (nur «Anlage loeschen»).
 
         Returns:
             dict mit ``sensoren`` (zurueckgenommene Sensoren), ``topics`` und
@@ -735,7 +742,9 @@ class MQTTClient:
 
         altlast: list[str] = []
         if anlage_id_bestand is not None:
-            altlast = await self.verwaiste_topics(anlage_id_bestand, set(topics))
+            altlast = await self.verwaiste_topics(
+                anlage_id_bestand, set(topics), mit_monatsdaten=mit_monatsdaten,
+            )
 
         try:
             async with aiomqtt.Client(

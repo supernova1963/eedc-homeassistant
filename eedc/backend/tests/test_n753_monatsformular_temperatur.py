@@ -78,6 +78,34 @@ async def test_leeres_wetterfeld_ist_keine_eingabe_der_lueckenschluss_fuellt(db)
     assert (md.globalstrahlung_kwh_m2, md.sonnenstunden, md.durchschnittstemperatur) == (150.0, 210.0, 17.5)
 
 
+async def test_unveraenderter_wetterwert_behaelt_seine_herkunft(db):
+    """«Speichern & abschließen» ohne die Wetterwerte anzufassen: das Formular schickt die gespeicherten Werte mit
+    (``MonatsdatenForm.tsx``), die Herkunft des Wetterdienstes bleibt. Nur ein geänderter Wert wird ``manual:form``
+    (Fund-Päckchen 4.12.2026; Folge vorher: Daten-Checker «keine festgehaltene Wetterquelle»)."""
+    a = await _anlage(db)
+    r = await create_monatsdaten(MonatsdatenCreate(anlage_id=a.id, jahr=2026, monat=5, einspeisung_kwh=100.0,
+                                                   netzbezug_kwh=50.0), db=db)
+    await update_monatsdaten(r.id, MonatsdatenUpdate.model_validate(
+        {"globalstrahlung_kwh_m2": None, "sonnenstunden": None, "durchschnittstemperatur": None}), db=db)
+    await db.commit()
+    md = await _zeile(db, a.id)
+    with patch.object(luecken, "loese_monats_wetter", AsyncMock(return_value=_WETTER)):
+        await luecken.schliesse_wetter_luecken(db, a, heute=date(2026, 10, 16))
+    await db.commit()
+    vorher = [_marke(md, f) for f in luecken.WETTER_MONATSFELDER]
+    assert None not in vorher and "manual:form" not in vorher, vorher
+    formular = {"einspeisung_kwh": 100.0, "netzbezug_kwh": 50.0, "globalstrahlung_kwh_m2": 150.0,
+                "sonnenstunden": 210.0, "durchschnittstemperatur": 17.5}
+    await update_monatsdaten(r.id, MonatsdatenUpdate.model_validate(formular), db=db)
+    await db.commit()
+    assert [_marke(md, f) for f in luecken.WETTER_MONATSFELDER] == vorher
+    # Gegenprobe im selben Test: ein geänderter Wert ist eine Eingabe des Anwenders.
+    await update_monatsdaten(r.id, MonatsdatenUpdate.model_validate({**formular, "sonnenstunden": 211.0}), db=db)
+    await db.commit()
+    assert md.sonnenstunden == 211.0
+    assert [_marke(md, f) for f in luecken.WETTER_MONATSFELDER] == [vorher[0], "manual:form", vorher[2]]
+
+
 async def test_null_auf_pv_gesamt_loescht_weiter(db):
     """Gegenprobe: außerhalb der Wetterfelder bleibt ``null`` ein Löschsignal (N-622 Nacharbeit)."""
     a = await _anlage(db)

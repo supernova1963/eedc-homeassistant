@@ -7,6 +7,7 @@ Anlage-Sensoren, das zuvor in `scheduler.mqtt_auto_publish_job` und der
 manuellen `/ha/export/mqtt/publish`-Route dupliziert war (#655).
 """
 
+import asyncio
 import os
 from typing import Optional, Any
 
@@ -107,6 +108,87 @@ async def belegte_sensor_eintraege(
         eintraege.extend((d, anlage.id, inv_id) for d in definitionen)
 
     return eintraege
+
+
+async def entferne_anlage_sensoren(
+    db,
+    anlage,
+    mqtt_config: MQTTConfig,
+    *,
+    mit_monatsdaten: bool = False,
+    frist_s: Optional[float] = None,
+) -> Optional[dict]:
+    """Nimmt alle MQTT-Sensoren einer Anlage aus Home Assistant zurueck — der EINE Weg
+    fuer «MQTT-Sensoren entfernen» (``DELETE /api/ha/export/mqtt/remove/{id}``) und
+    «Anlage loeschen» (``DELETE /api/anlagen/{id}``, 4.12.2026).
+
+    Heutige Belegung (``belegte_sensor_eintraege``) plus Bestand unter dem Praefix der
+    Anlage (``verwaiste_topics``). ``mit_monatsdaten`` nimmt zusaetzlich die retained
+    finalen Monatsdaten mit — nur beim Loeschen der Anlage; der Knopf «Sensoren
+    entfernen» laesst sie liegen (Lab 21.09.2026). ``frist_s`` begrenzt die Arbeit am
+    Broker (nicht die Datenbank-Abfrage davor): ein Broker, der nicht antwortet, haelt
+    aiomqtt je Verbindung bis zu ``keepalive`` (60 s) fest — beim Loeschen einer Anlage
+    soll das den Anwender nicht warten lassen.
+
+    Returns:
+        ``None``, wenn aiomqtt fehlt; sonst das Ergebnis von ``remove_sensors``
+        (``sensoren``, ``topics``, ``altlast_topics``, ``fehler``).
+    """
+    client = MQTTClient(mqtt_config)
+    if not client.is_available:
+        return None
+    eintraege = await belegte_sensor_eintraege(db, anlage)
+    arbeit = client.remove_sensors(
+        eintraege, anlage_id_bestand=anlage.id, mit_monatsdaten=mit_monatsdaten,
+    )
+    if frist_s is None:
+        return await arbeit
+    try:
+        return await asyncio.wait_for(arbeit, timeout=frist_s)
+    except asyncio.TimeoutError:
+        return {"sensoren": 0, "topics": 0, "altlast_topics": [],
+                "fehler": f"Broker antwortet nicht binnen {frist_s:.0f} s"}
+
+
+#: Frist fuer die Ruecknahme beim Loeschen einer Anlage (s. ``entferne_anlage_sensoren``).
+LOESCHEN_FRIST_S = 20.0
+
+
+async def sensoren_der_geloeschten_anlage_zuruecknehmen(db, anlage) -> None:
+    """«Anlage loeschen» (4.12.2026): nimmt ihre MQTT-Sensoren, Zustands- und
+    Monats-Topics aus Home Assistant zurueck — sonst blieben die Entitaeten mit dem
+    letzten Zustand stehen, der Knopf «MQTT-Sensoren entfernen» ginge danach nicht
+    mehr (die Anlage fehlt), und eine neue Anlage gleichen Namens bekaeme
+    Entitaets-IDs mit ``_2``.
+
+    Laeuft **vor** dem Loeschen (die Belegung braucht die Komponenten der Anlage) und
+    nur, wenn ein Broker eingerichtet ist (``broker_konfiguriert`` oder Export an).
+    Scheitert der Broker, wird die Anlage trotzdem geloescht; das
+    Aktivitaetsprotokoll sagt dann, dass die Sensoren in Home Assistant stehen
+    geblieben sind. Der Eintrag traegt keine ``anlage_id`` — die Zeile gibt es nach
+    dem Commit nicht mehr.
+    """
+    from backend.services.activity_service import log_activity
+    from backend.services.mqtt_broker_settings import broker_konfiguriert, export_aktiviert
+
+    if not (await broker_konfiguriert(db) or await export_aktiviert(db)):
+        return
+    ergebnis = await entferne_anlage_sensoren(
+        db, anlage, await resolve_broker_config(db),
+        mit_monatsdaten=True, frist_s=LOESCHEN_FRIST_S,
+    )
+    fehler = "MQTT-Bibliothek fehlt" if ergebnis is None else ergebnis["fehler"]
+    if fehler:
+        details = (f"Die MQTT-Sensoren der Anlage {anlage.anlagenname} sind in Home Assistant stehen "
+                   f"geblieben — der Broker war nicht erreichbar ({fehler}).")
+    else:
+        details = (f"{ergebnis['sensoren']} Sensorstellen / {ergebnis['topics']} Topics der Anlage "
+                   f"{anlage.anlagenname} aus Home Assistant entfernt.")
+    aktion = "stehen geblieben" if fehler else "entfernt"
+    await log_activity(
+        kategorie="ha_export", aktion=f"MQTT-Sensoren beim Löschen der Anlage {aktion}",
+        erfolg=not fehler, details=details, anlage_id=None, db=db,
+    )
 
 
 async def publish_anlage_sensors(

@@ -19,6 +19,18 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   *MQTT-Broker-Verbindung*, den Token der *HA-Verbindung* (Standalone), die Zugangsdaten in *Cloud-Import* und
   *Geräte-Connector* sowie die Felder im Einrichtungs-Assistenten beim ersten Start. Nur der Dialog „Einstellungen
   entsperren“ bleibt für einen Passwortmanager füllbar. Steht schon ein fremder Begriff im Suchfeld, löscht ihn das ✕ am Feld.
+- **Monatsdaten: Speichern lässt die Herkunft der Wetterwerte stehen.** Wer unter *Einstellungen → Daten → Monatsdaten*
+  einen Monat öffnete und mit „Speichern & abschließen“ speicherte, ohne die Wetterwerte anzufassen, machte aus
+  Globalstrahlung, Sonnenstunden und Ø Temperatur dieses Monats eine Eingabe von Hand. Die Zahlen blieben gleich, aber der
+  Daten-Checker meldete danach „keine festgehaltene Wetterquelle“ bzw. „Werte aus mehreren Quellen“. Jetzt behält ein
+  unveränderter Wetterwert seine Herkunft; nur ein Wert, den du änderst, gilt als von Hand gesetzt. Monate, die schon
+  umgeschrieben wurden, bringt der Befund „Wetterreihe nachziehen“ im Daten-Checker wieder in Ordnung.
+- **Anlage löschen nimmt ihre MQTT-Sensoren aus Home Assistant mit.** Bisher blieben die Sensoren einer gelöschten Anlage
+  mit ihrem letzten Wert in Home Assistant stehen; der Knopf „Sensoren entfernen“ ging danach nicht mehr, und eine neue
+  Anlage gleichen Namens bekam Sensoren mit der Endung „_2“. Ist ein MQTT-Broker eingerichtet, nimmt *Anlage löschen* jetzt
+  vorher dieselben Sensoren zurück wie „Sensoren entfernen“, dazu die Monatsabschluss-Nachrichten der Anlage. Ist der Broker
+  nicht erreichbar, wird die Anlage trotzdem gelöscht, und das Aktivitätsprotokoll (Kategorie HA-Export) sagt, dass die
+  Sensoren stehen geblieben sind.
 
 ## [4.3.5] - 2026-12-04
 

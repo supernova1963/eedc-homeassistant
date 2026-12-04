@@ -15,7 +15,7 @@ from backend.api.deps import get_db
 from backend.models.anlage import Anlage
 from backend.services.activity_service import log_activity
 from backend.services.mqtt_client import MQTTClient
-from backend.services.ha_mqtt_sync import publish_anlage_sensors
+from backend.services.ha_mqtt_sync import entferne_anlage_sensoren, publish_anlage_sensors
 from backend.services.mqtt_broker_settings import resolve_broker_config
 from backend.api.routes.ha_export.schemas import MQTTConfigRequest
 
@@ -144,14 +144,6 @@ async def remove_sensors_mqtt(
         config.password if config else None,
     )
 
-    client = MQTTClient(mqtt_config)
-
-    if not client.is_available:
-        raise HTTPException(
-            status_code=503,
-            detail="MQTT nicht verfügbar"
-        )
-
     # ── Vollstaendig entfernen (#400) ────────────────────────────────────────
     #
     # ⛔ **Hier stand bis zum 28.08.2026 eine Liste aus drei Sensorgruppen**
@@ -165,8 +157,9 @@ async def remove_sensors_mqtt(
     # zwangslaeufig; sie sagt nur nie, dass sie es getan hat.* Jetzt zaehlt
     # `belegte_sensor_eintraege` dieselbe Belegung auf, die der Publisher
     # beschreibt, und `remove_sensors` nimmt je Sensor **alle drei** retained
-    # Topics zurueck (Config, Wert, Attribute).
-    from backend.services.ha_mqtt_sync import belegte_sensor_eintraege
+    # Topics zurueck (Config, Wert, Attribute). Seit 4.12.2026 liegt der Weg in
+    # `ha_mqtt_sync.entferne_anlage_sensoren` — «Anlage löschen» nimmt die
+    # Sensoren über denselben Code zurück.
 
     # ── Bestandsgetrieben statt definitionsgetrieben (S2, 21.09.2026) ───────
     #
@@ -177,8 +170,12 @@ async def remove_sensors_mqtt(
     # In-App-Hilfe beschrieb sie weiter als Weg zu den Startwerten. Mit
     # `anlage_id_bestand` fragt das Entfernen zusaetzlich den Bestand ab — nur
     # unter dem eigenen Praefix — und raeumt ihn mit.
-    eintraege = await belegte_sensor_eintraege(db, anlage)
-    ergebnis = await client.remove_sensors(eintraege, anlage_id_bestand=anlage.id)
+    ergebnis = await entferne_anlage_sensoren(db, anlage, mqtt_config)
+    if ergebnis is None:
+        raise HTTPException(
+            status_code=503,
+            detail="MQTT nicht verfügbar"
+        )
 
     if ergebnis["fehler"]:
         raise HTTPException(

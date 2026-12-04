@@ -1335,7 +1335,10 @@ async def update_monatsdaten(
         # leer MIT der höchsten Marke da, und der tägliche Wetter-Lückenschluss (`services/wetter/luecken.py`, schreibt ohne
         # Override) prallte für immer daran ab (gemessen: PUT mit `null` ⇒ 0 von 2 Feldern gefüllt). Nur die Wetterfelder:
         # ein ausdrückliches `null` löscht anderswo bewusst (`pv_erzeugung_kwh`, N-622 Nacharbeit im Formular).
-        if value is None and field in WETTER_MONATSFELDER:
+        # Ebenso ein UNVERÄNDERTER Wetterwert (4.12.2026): das Formular schickt die gespeicherten Werte bei «Speichern &
+        # abschließen» mit; gleich dem gespeicherten Wert ⇒ keine Eingabe, die Herkunft des Wetterdienstes bleibt. Sonst
+        # stünde danach «manuell» darin und der Daten-Checker meldete «keine festgehaltene Wetterquelle».
+        if field in WETTER_MONATSFELDER and (value is None or value == getattr(md, field, None)):
             continue
         await write_with_provenance(
             db, md, field, value,
