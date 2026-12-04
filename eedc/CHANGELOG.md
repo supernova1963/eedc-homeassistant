@@ -7,6 +7,60 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [4.3.6] - 2026-12-04
+
+Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard warten die Sichten nicht mehr auf eine neue Berechnung, eedc öffnet die zuletzt gezeigte Sicht, und gelöschte Anlagen hinterlassen keine Sensoren mehr in Home Assistant.
+
+### Fixed
+
+- **Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard rechnen die Sichten nicht mehr neu**
+  (gemeldet von **Knallfrosch** und **MartyBr** im simon42-Forum). Seit 4.3.5 hält eedc die Zahlen der aufwendigen Sichten
+  vorab bereit – aber die Live-Sicht, auf der eedc bisher immer öffnete, speicherte beim Öffnen und alle fünf Minuten die
+  Tagesprognose und warf damit die bereitgehaltenen Zahlen der Anlage weg; wer danach gleich *Cockpit → Tag*, *Jahr* oder
+  *Auswertungen → ROI* aufrief, wartete wieder Sekunden. Jetzt speichert eedc die Prognose nur noch, wenn sie sich geändert
+  hat, und eine solche automatische Speicherung wirft nichts mehr weg: die Sicht erscheint sofort mit ihrem bisherigen
+  Stand und der Uhrzeit dazu („Stand HH:MM“), eedc rechnet im Hintergrund nach, und der nächste Aufruf zeigt die neuen
+  Zahlen. Dasselbe gilt für alles, was eedc beim Anzeigen selbst nachträgt (etwa einen fehlenden Zählerstand aus Home
+  Assistant) und für die Läufe kurz nach dem Start. Änderst du selbst etwas, rechnet eedc wie bisher sofort neu. Auch der
+  erste Aufruf nach einem Neustart oder Update von eedc wartet nicht mehr, sobald eedc nach dem Start fertig vorgerechnet hat
+  (bei großen Anlagen etwa eine halbe Minute): eedc hält dann auch den Tag, den Monat und die Tarifpreise bereit, die
+  *Cockpit → Tag*, *Cockpit → Monat* und *Auswertungen → ROI* beim Öffnen wählen.
+- **eedc öffnet die zuletzt gezeigte Sicht.** Öffnest du eedc über die Seitenleiste von Home Assistant oder kommst aus
+  einem anderen Dashboard zurück, steht wieder die Sicht da, die du zuletzt offen hattest – bisher war es immer
+  *Cockpit → Live*. Gemerkt wird nur die Sicht, nicht der gewählte Tag oder Monat; ein Lesezeichen oder eine Dashboard-Karte
+  mit eigener Adresse öffnet weiter genau diese. Kann der Browser nichts speichern, öffnet eedc wie bisher auf Live.
+- ***Cockpit → Tag* fragt beim Öffnen gleich den richtigen Tag.** Bisher holte die Sicht zuerst die Zahlen von gestern und
+  danach dieselben für den neuesten Tag noch einmal; jetzt nur noch einmal.
+- **eedc startet auch, wenn der Browser keinen Speicher erlaubt.** In einem Rahmen ohne Browser-Speicher (manche
+  Dashboard-Karten, gesperrter Speicher) blieb die Seite weiß. Jetzt startet eedc dort mit den Vorgaben (Thema wie das
+  System, erste Anlage, Live).
+- **Einstellungen: Passwortfelder sind als neue Passwörter gekennzeichnet** (gemeldet von **JayJayX** im simon42-Forum, zuvor
+  von **Radiocarbonat**). In der Home-Assistant-App läuft eedc unter der Adresse von Home Assistant; hat der Browser dafür
+  Zugangsdaten gespeichert, konnte er beim Wechsel in die Einstellungen den Benutzernamen in das Suchfeld schreiben – die
+  Einstellungen zeigten dann „Keine Einstellung gefunden“. eedc kennzeichnet die Passwortfelder der Einstellungen jetzt so,
+  dass der Browser dort keine gespeicherten Zugangsdaten einsetzt: die PIN unter *Stammdaten → Anlage*, das Passwort der
+  *MQTT-Broker-Verbindung*, den Token der *HA-Verbindung* (Standalone), die Zugangsdaten in *Cloud-Import* und
+  *Geräte-Connector*, die Felder im Einrichtungs-Assistenten beim ersten Start und die PIN im Dialog „Einstellungen
+  entsperren“ – die PIN tippst du dort von Hand ein. Steht schon ein fremder Begriff im Suchfeld, löscht ihn das ✕ am Feld.
+- **Monatsdaten: Speichern lässt die Herkunft der Wetterwerte stehen.** Wer unter *Einstellungen → Daten → Monatsdaten*
+  einen Monat öffnete und mit „Speichern & abschließen“ speicherte, ohne die Wetterwerte anzufassen, machte aus
+  Globalstrahlung, Sonnenstunden und Ø Temperatur dieses Monats eine Eingabe von Hand. Die Zahlen blieben gleich, aber der
+  Daten-Checker meldete danach „keine festgehaltene Wetterquelle“ bzw. „Werte aus mehreren Quellen“. Jetzt behält ein
+  unveränderter Wetterwert seine Herkunft; nur ein Wert, den du änderst, gilt als von Hand gesetzt. Monate, die schon
+  umgeschrieben wurden, bringt der Befund „Wetterreihe nachziehen“ im Daten-Checker wieder in Ordnung.
+- **Anlage löschen nimmt ihre MQTT-Sensoren aus Home Assistant mit.** Bisher blieben die Sensoren einer gelöschten Anlage
+  mit ihrem letzten Wert in Home Assistant stehen; der Knopf „Sensoren entfernen“ ging danach nicht mehr, und eine neue
+  Anlage gleichen Namens bekam Sensoren mit der Endung „_2“. Ist ein MQTT-Broker eingerichtet, nimmt *Anlage löschen* jetzt
+  vorher dieselben Sensoren zurück wie „Sensoren entfernen“, dazu die Monatsabschluss-Nachrichten der Anlage. Dasselbe gilt
+  für „Demo-Anlage löschen“ und für den JSON-Import mit „Überschreiben“, wenn die ersetzte Anlage dabei eine neue Nummer
+  bekommt; behält sie ihre Nummer, bleiben ihre Sensoren in Home Assistant stehen und werden mit den neuen Werten
+  weitergeführt. Ist der Broker nicht erreichbar, wird die Anlage trotzdem gelöscht, und das Aktivitätsprotokoll (Kategorie
+  HA-Export) sagt, dass die Sensoren stehen geblieben sind. Solche Reste – auch von Anlagen, die mit einer älteren Version
+  gelöscht wurden – nennt jetzt der Daten-Checker (Kategorie „MQTT-Export – Sensoren gelöschter Anlagen“) mit den Nummern der
+  Anlagen und der Zahl ihrer Sensoren; der Knopf „MQTT-Sensoren gelöschter Anlagen entfernen“ räumt sie weg. eedc prüft das
+  einmal in der Nacht und einmal kurz nach dem Start, der Daten-Checker selbst wartet nie auf den Broker. Der Lösch-Dialog nennt die Sensoren jetzt unter
+  dem, was verloren geht.
+
 ## [4.3.5] - 2026-12-04
 
 Die aufwendigen Sichten erscheinen ohne Wartezeit, im Community-Vergleich bleibt eine Anlage ein Eintrag, und geteilte Community-Daten lassen sich wieder löschen.
