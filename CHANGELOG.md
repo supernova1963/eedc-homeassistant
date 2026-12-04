@@ -7,11 +7,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unreleased]
+## [4.3.6] - 2026-12-05
+
+Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard warten die Sichten nicht mehr auf eine neue Berechnung, eedc öffnet die zuletzt gezeigte Sicht, und gelöschte Anlagen hinterlassen keine Sensoren mehr in Home Assistant.
 
 ### Fixed
 
-- **Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard erscheinen die Sichten ohne Wartezeit**
+- **Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard rechnen die Sichten nicht mehr neu**
   (gemeldet von **Knallfrosch** und **MartyBr** im simon42-Forum). Seit 4.3.5 hält eedc die Zahlen der aufwendigen Sichten
   vorab bereit – aber die Live-Sicht, auf der eedc bisher immer öffnete, speicherte beim Öffnen und alle fünf Minuten die
   Tagesprognose und warf damit die bereitgehaltenen Zahlen der Anlage weg; wer danach gleich *Cockpit → Tag*, *Jahr* oder
@@ -29,7 +31,6 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **eedc startet auch, wenn der Browser keinen Speicher erlaubt.** In einem Rahmen ohne Browser-Speicher (manche
   Dashboard-Karten, gesperrter Speicher) blieb die Seite weiß. Jetzt startet eedc dort mit den Vorgaben (Thema wie das
   System, erste Anlage, Live).
-
 - **Einstellungen: Passwortfelder sind als neue Passwörter gekennzeichnet** (gemeldet von **JayJayX** im simon42-Forum, zuvor
   von **Radiocarbonat**). In der Home-Assistant-App läuft eedc unter der Adresse von Home Assistant; hat der Browser dafür
   Zugangsdaten gespeichert, konnte er beim Wechsel in die Einstellungen den Benutzernamen in das Suchfeld schreiben – die

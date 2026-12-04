@@ -1,6 +1,6 @@
 # Was ist neu
 
-> **Stand:** Dezember 2026 (v4.3.5)
+> **Stand:** Dezember 2026 (v4.3.6)
 > **Diese Seite** zeigt pro Version, was sich für dich als Anwender geändert hat — kürzer als der technische [CHANGELOG](https://github.com/supernova1963/eedc-homeassistant/blob/main/CHANGELOG.md), ausführlicher als die Schnellübersicht-Tabelle in der [Übersicht](BENUTZERHANDBUCH.md#was-ist-neu-seit-v316).
 >
 > **Kein Banner, kein Pop-up:** eedc zeigt diese Liste nicht ungefragt an. HA-App-Nutzer sehen den Changelog ohnehin schon im Add-on-Store, GitHub-Releases haben einen eigenen. Wer wissen will, was neu ist, schaut hier rein — Pull statt Push.
@@ -9,9 +9,9 @@
 
 ---
 
-## Unreleased
+## v4.3.6 — 5. Dezember 2026
 
-**Nach dem Öffnen und nach der Rückkehr aus einem anderen Dashboard erscheinen die Sichten ohne Wartezeit.** Seit 4.3.5 hält eedc die Zahlen der aufwendigen Sichten vorab bereit. Die Live-Sicht, auf der eedc bisher immer öffnete, speicherte aber beim Öffnen und alle fünf Minuten die Tagesprognose und warf damit die bereitgehaltenen Zahlen weg – wer gleich danach *Cockpit → Tag*, *Jahr* oder *Auswertungen → ROI* aufrief, wartete wieder Sekunden. Jetzt speichert eedc die Prognose nur, wenn sie sich geändert hat, und eine solche automatische Speicherung wirft nichts mehr weg: die Sicht erscheint sofort mit ihrem bisherigen Stand und der Uhrzeit dazu („Stand HH:MM“), eedc rechnet im Hintergrund nach, der nächste Aufruf zeigt die neuen Zahlen. Änderst du selbst etwas, rechnet eedc wie bisher sofort neu. → [Bedienung §1.4](HANDBUCH_BEDIENUNG.md#14-anlagen-auswahl-und-status-fußzeile)
+**Nach dem Öffnen und nach der Rückkehr aus einem anderen Dashboard rechnen die Sichten nicht mehr neu.** Seit 4.3.5 hält eedc die Zahlen der aufwendigen Sichten vorab bereit. Die Live-Sicht, auf der eedc bisher immer öffnete, speicherte aber beim Öffnen und alle fünf Minuten die Tagesprognose und warf damit die bereitgehaltenen Zahlen weg – wer gleich danach *Cockpit → Tag*, *Jahr* oder *Auswertungen → ROI* aufrief, wartete wieder Sekunden. Jetzt speichert eedc die Prognose nur, wenn sie sich geändert hat, und eine solche automatische Speicherung wirft nichts mehr weg: die Sicht erscheint sofort mit ihrem bisherigen Stand und der Uhrzeit dazu („Stand HH:MM“), eedc rechnet im Hintergrund nach, der nächste Aufruf zeigt die neuen Zahlen. Änderst du selbst etwas, rechnet eedc wie bisher sofort neu. → [Bedienung §1.4](HANDBUCH_BEDIENUNG.md#14-anlagen-auswahl-und-status-fußzeile)
 
 **eedc öffnet die zuletzt gezeigte Sicht.** Öffnest du eedc über die Seitenleiste von Home Assistant oder kommst aus einem anderen Dashboard zurück, steht wieder die Sicht da, die du zuletzt offen hattest – bisher immer *Cockpit → Live*. Gemerkt wird nur die Sicht, nicht der gewählte Tag oder Monat; ein Lesezeichen oder eine Dashboard-Karte mit eigener Adresse öffnet weiter genau diese. *Cockpit → Tag* fragt beim Öffnen außerdem gleich den richtigen Tag statt erst gestern und dann heute. Und eedc startet jetzt auch in einem Rahmen, in dem der Browser keinen Speicher erlaubt (bisher blieb die Seite dort weiß). → [Bedienung §1](HANDBUCH_BEDIENUNG.md#1-navigation--grundprinzip)
 
