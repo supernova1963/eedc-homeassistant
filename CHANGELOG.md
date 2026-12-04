@@ -21,7 +21,10 @@ Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard war
   hat, und eine solche automatische Speicherung wirft nichts mehr weg: die Sicht erscheint sofort mit ihrem bisherigen
   Stand und der Uhrzeit dazu („Stand HH:MM“), eedc rechnet im Hintergrund nach, und der nächste Aufruf zeigt die neuen
   Zahlen. Dasselbe gilt für alles, was eedc beim Anzeigen selbst nachträgt (etwa einen fehlenden Zählerstand aus Home
-  Assistant) und für die Läufe kurz nach dem Start. Änderst du selbst etwas, rechnet eedc wie bisher sofort neu.
+  Assistant) und für die Läufe kurz nach dem Start. Änderst du selbst etwas, rechnet eedc wie bisher sofort neu. Auch der
+  erste Aufruf nach einem Neustart oder Update von eedc wartet nicht mehr, sobald eedc nach dem Start fertig vorgerechnet hat
+  (bei großen Anlagen etwa eine halbe Minute): eedc hält dann auch den Tag, den Monat und die Tarifpreise bereit, die
+  *Cockpit → Tag*, *Cockpit → Monat* und *Auswertungen → ROI* beim Öffnen wählen.
 - **eedc öffnet die zuletzt gezeigte Sicht.** Öffnest du eedc über die Seitenleiste von Home Assistant oder kommst aus
   einem anderen Dashboard zurück, steht wieder die Sicht da, die du zuletzt offen hattest – bisher war es immer
   *Cockpit → Live*. Gemerkt wird nur die Sicht, nicht der gewählte Tag oder Monat; ein Lesezeichen oder eine Dashboard-Karte
@@ -55,7 +58,7 @@ Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard war
   HA-Export) sagt, dass die Sensoren stehen geblieben sind. Solche Reste – auch von Anlagen, die mit einer älteren Version
   gelöscht wurden – nennt jetzt der Daten-Checker (Kategorie „MQTT-Export – Sensoren gelöschter Anlagen“) mit den Nummern der
   Anlagen und der Zahl ihrer Sensoren; der Knopf „MQTT-Sensoren gelöschter Anlagen entfernen“ räumt sie weg. eedc prüft das
-  einmal in der Nacht, der Daten-Checker selbst wartet nie auf den Broker. Der Lösch-Dialog nennt die Sensoren jetzt unter
+  einmal in der Nacht und einmal kurz nach dem Start, der Daten-Checker selbst wartet nie auf den Broker. Der Lösch-Dialog nennt die Sensoren jetzt unter
   dem, was verloren geht.
 
 ## [4.3.5] - 2026-12-04

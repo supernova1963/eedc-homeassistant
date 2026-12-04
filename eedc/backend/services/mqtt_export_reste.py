@@ -10,7 +10,8 @@ Knopf «Sensoren entfernen» geht nicht mehr, weil die Anlage fehlt (Lab: 64 Ent
 warten noch melden. Deshalb erkennt ein Nacht-Job (``erkennen``) und legt das Ergebnis in ``Settings`` unter ``SETTINGS_KEY``
 ab; der Checker liest nur diese Zeile (``lesen``). Direkt nach einem Löschen, bei dem der Broker nicht erreichbar war, ist
 das Ergebnis schon bekannt — ``ablegen_nach_loeschen`` legt die Nummer ohne erneutes Lauschen ab (Zahl der Sensoren
-unbekannt, bis die nächste Nacht sie zählt).
+unbekannt, bis die nächste Nacht sie zählt). Dazu läuft die Erkennung einmal kurz nach dem Start (``mqtt_reste_nach_dem_start``,
+180 s): nach einem Update erfährt der Anwender nicht erst am nächsten Morgen von Resten.
 
 **Ablage** (``value``)::
 
@@ -24,6 +25,7 @@ höchste Nummer nach dem Löschen erneut — die neue Anlage publiziert dann üb
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import Any, Optional
@@ -145,18 +147,54 @@ async def entfernen(db: AsyncSession) -> dict[str, Any]:
             "fehler": fehler, "meldung": meldung}
 
 
+def _kern(wert: Any) -> Any:
+    """Was der Daten-Checker aus der Ablage liest — ohne die Uhrzeiten (``None``: keine Ablage)."""
+    if not isinstance(wert, dict):
+        return None
+    return (bool(wert.get("pruefbar")),
+            tuple((a.get("nummer"), a.get("sensoren"), a.get("topics")) for a in wert.get("anlagen") or []))
+
+
+def _checker_nachziehen(vorher: Any, nachher: Any) -> None:
+    """Hat sich geändert, was der Daten-Checker liest, gelten seine vorgehaltenen Antworten als «veraltet» und der Füll-Lauf
+    rechnet sie gleich nach — sonst erschiene der Befund erst mit dem nächsten Takt (bis 15 min). Die Ablage liegt in
+    ``settings``, die der Sitzungs-Haken des Vorhaltens nicht kennt."""
+    if _kern(vorher) != _kern(nachher):
+        from backend.core import vorhalten
+
+        vorhalten.pfade_veraltet("/api/system/daten-check/")
+
+
 async def mqtt_export_reste_job() -> None:
-    """Scheduler (06:33, vor dem Nacht-Lauf der vorgehaltenen Antworten um 06:37): ``erkennen`` in eigener Sitzung."""
+    """Scheduler (06:33, vor dem Nacht-Lauf der vorgehaltenen Antworten um 06:37) und Start (``nach_dem_start``):
+    ``erkennen`` in eigener Sitzung."""
     from backend.core.database import get_session
 
     try:
         async with get_session() as db:
+            zeile = await _zeile(db)
+            vorher = dict(zeile.value) if zeile is not None and isinstance(zeile.value, dict) else None
             wert = await erkennen(db)
             await db.commit()
+        _checker_nachziehen(vorher, wert)
         if wert is not None:
             logger.info("MQTT-Reste: %s Nummer(n) ohne Anlage (prüfbar: %s)", len(wert["anlagen"]), wert["pruefbar"])
     except Exception as e:      # ein Nacht-Job darf den Scheduler nicht stören
         logger.warning("MQTT-Reste: Erkennung fehlgeschlagen: %s: %s", type(e).__name__, e)
+
+
+#: Verzug des Laufs nach dem Start (Gernot/Master 4.12.2026: nach einem Update nicht erst am nächsten Morgen). 180 s: dann
+#: sind die Start-Aufgaben durch — Start-Lauf des Vorhaltens fertig nach ≈ 23–32 s (Nachbau D1/D2, 4.12.2026), Community-
+#: Nachsenden bei 60 s, Kraftstoff-Startlauf bei 90 s, Nachfüllen der vergangenen Monate D1 bis ≈ 85 s —, und der MQTT-Eingang
+#: hat seine Start-Frist von höchstens 300 s meist hinter sich (die retained Nachrichten kommen in den ersten Sekunden).
+START_VERZUG_S = 180.0
+
+
+async def mqtt_reste_nach_dem_start() -> None:
+    """Start-Aufgabe (``main.py``, im automatischen Kontext des Vorhaltens): einmal ``START_VERZUG_S`` nach dem Start
+    erkennen — dieselben Regeln wie nachts (ohne eingerichteten Export kein Broker-Ruf, nicht erreichbar ⇒ «nicht prüfbar»)."""
+    await asyncio.sleep(START_VERZUG_S)
+    await mqtt_export_reste_job()
 
 
 def beim_scheduler_anmelden(scheduler) -> None:

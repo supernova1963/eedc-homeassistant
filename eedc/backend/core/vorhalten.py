@@ -364,6 +364,26 @@ def automatischer_kontext() -> contextvars.Context:
     return kontext
 
 
+def pfade_veraltet(praefix: str) -> int:
+    """Eine automatische Schreibung, die nur die Antworten unter ``praefix`` betrifft und keine Tabelle des Sitzungs-Hakens
+    (z. B. die Ablage der MQTT-Reste in ``settings``, die nur der Daten-Checker liest): diese Antworten gelten als
+    «veraltet» und der Füll-Lauf zieht sie nach; ohne Füll-Lauf werden sie verworfen. Gibt die Zahl zurück."""
+    n = 0
+    for k in [k for k in A.d if k[0].startswith(praefix)]:
+        n += 1
+        if A.mit_fuellen:
+            A.d[k].veraltet = True
+        else:
+            A.bytes -= len(A.d.pop(k).body)
+    if n and A.mit_fuellen:
+        for h in list(_HOERER):
+            try:
+                h(None, "quelle")
+            except Exception:  # noqa: BLE001 — ein Hörer darf das Markieren nie aufhalten
+                logger.exception("Vorhalten: Hörer fehlgeschlagen")
+    return n
+
+
 def nacht() -> None:
     """Nacht-Lauf: alle Antworten der Klasse (b) verwerfen (die Nacht-Jobs haben Vergangenes geschrieben)."""
     _ereignis(None, "nacht")

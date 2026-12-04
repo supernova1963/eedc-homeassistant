@@ -38,7 +38,7 @@ import json
 import logging
 import os
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Optional
 from urllib.parse import parse_qsl, urlencode
 
@@ -107,16 +107,19 @@ def _tag(a: int, d: date) -> list[str]:
 
 
 def start_liste(anlagen: list[int], heute: date) -> list[str]:
-    """Die Schlüssel der Sichten, Reihenfolge Monat · Jahr · übrige · Daten-Checker — je Gruppe alle Anlagen."""
+    """Die festen Schlüssel der Sichten, Reihenfolge Monat · Jahr · übrige · Daten-Checker — je Gruppe alle Anlagen. Was die
+    Sichten aus ihren ersten Antworten wählen (Tag, Monat-Kandidaten, Jahr, ROI mit Tarif), leitet der Lauf danach ab
+    (``services/vorhalten_auswahl.py``, N-834 Nachtrag)."""
+    from backend.services import vorhalten_auswahl as wahl
+
     j, m = heute.year, heute.month
     vj, vm = (j, m - 1) if m > 1 else (j - 1, 12)
     monat, jahr, uebrige, checker = [], [], [], []
     for a in anlagen:
-        monat += [f"/api/monatsdaten/aggregiert/{a}",
-                  f"/api/monatsdaten/aggregiert/{a}?inkl_ohne_zaehlerzeile=true&inkl_nur_tageswerte=true"] + _monat(a, j, m)
+        monat += [wahl.liste_streng_url(a), wahl.liste_voll_url(a)] + _monat(a, j, m)
         jahr += [f"/api/cockpit/nachhaltigkeit/{a}"] + _jahr(a, j)
-        uebrige += [f"/api/energie-profil/{a}/tage-werte?von={(heute - timedelta(days=91)).isoformat()}&bis={heute.isoformat()}",
-                    *_tag(a, heute - timedelta(days=1)),
+        # `tag-detail` von heute: der Überblick der Komponenten fragt ihn immer (`useLiveUeberblick.ts`).
+        uebrige += [wahl.fenster_url(a, heute), f"/api/energie-profil/{a}/tag-detail?datum={heute.isoformat()}",
                     f"/api/aussichten/finanzen/{a}?monate=12", f"/api/investitionen/roi/{a}",
                     f"/api/aussichten/langfristig/{a}?monate=12", f"/api/aussichten/trend/{a}?jahre=5",
                     f"/api/investitionen/dashboard/waermepumpe/{a}", f"/api/investitionen/dashboard/speicher/{a}",
@@ -183,7 +186,7 @@ def _schluessel_der_url(url: str) -> tuple:
 # ── Lauf ────────────────────────────────────────────────────────────────────
 
 
-async def _rufe(app, url: str) -> int:
+async def _rufe(app, url: str, koerper: Optional[list] = None) -> int:
     pfad, _, qs = url.partition("?")
     scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http",
              "path": pfad, "raw_path": pfad.encode(), "query_string": qs.encode(), "root_path": "",
@@ -197,9 +200,38 @@ async def _rufe(app, url: str) -> int:
     async def send(msg):
         if msg["type"] == "http.response.start":
             status["s"] = msg["status"]
+        elif koerper is not None and msg["type"] == "http.response.body":
+            koerper.append(msg.get("body", b""))
 
     await app(scope, receive, send)
     return status.get("s", 0)
+
+
+async def _lies(url: str) -> Optional[bytes]:
+    """Der Körper einer Antwort, aus der eine Sicht ihren Schlüssel wählt: vorgehalten aus der Ablage (der Lauf hat sie eben
+    gerechnet), sonst über die Route."""
+    k = _schluessel_der_url(url)
+    if vh.vorhaltbar("GET", k[0]):
+        e = vh.gueltig(k)
+        return e.body if e is not None and e.status == 200 else None
+    teile: list = []
+    return b"".join(teile) if await _rufe(Z.app, url, teile) == 200 else None
+
+
+async def _abgeleitete(anlagen: list[int], bekannt: set) -> list[str]:
+    """Die Schlüssel, die die Sichten aus ihren ersten Antworten wählen (``services/vorhalten_auswahl.py``)."""
+    from backend.services import vorhalten_auswahl as wahl
+
+    heute = vh.heute()
+    out: list[str] = []
+    for a in anlagen:
+        e = await wahl.eingaben(a, heute, _lies)
+        for u in wahl.abgeleitete_urls(a, heute, tag_urls=_tag, monat_urls=_monat, jahr_urls=_jahr, **e):
+            k = _schluessel_der_url(u)
+            if k not in bekannt:
+                bekannt.add(k)
+                out.append(u)
+    return out
 
 
 async def _anlagen() -> list[int]:
@@ -235,6 +267,22 @@ async def _liste(ziel: Optional[set[int]], art: str) -> list[str]:
     return liste + checker
 
 
+async def _abarbeiten(urls: list[str], art: str, zaehler: dict) -> bool:
+    """Die Schlüssel nacheinander rechnen (Besuche haben Vorrang). True, wenn ein anderer Auftrag das Nachfüllen
+    unterbricht."""
+    for url in urls:
+        while vh.A.besuche > 0 or time.monotonic() - vh.A.letzter_besuch < BESUCH_RUHE_S:   # Vorrang der Besuche
+            await asyncio.sleep(0.02)
+        if art == "nachfuellen" and Z.offen:      # ein anderer Auftrag hat Vorrang; danach geht es weiter
+            return True
+        if not _noetig(url, art):
+            continue
+        st = await _rufe(Z.app, url)
+        zaehler["n"] += 1
+        zaehler["fehler"] += st != 200
+    return False
+
+
 async def _ein_lauf(ziel: Optional[set[int]], art: str) -> dict:
     # MQTT nach dem Start (``vorhalten._mqtt_noch_leer``): was jetzt gerechnet würde, legt die Ablage nicht ab — der Lauf
     # wartet auf die erste Nachricht bzw. das Ende der Frist, statt umsonst zu rechnen (ein Nachfüll-Lauf zählte sonst als
@@ -245,22 +293,22 @@ async def _ein_lauf(ziel: Optional[set[int]], art: str) -> dict:
     if art == "nacht":
         vh.nacht()
     vh.A.takt_laeuft = art in ("takt", "start", "nacht")
-    n = fehler = 0
+    zaehler = {"n": 0, "fehler": 0}
     unterbrochen = False
     try:
-        for url in await _liste(ziel, art):
-            while vh.A.besuche > 0 or time.monotonic() - vh.A.letzter_besuch < BESUCH_RUHE_S:   # Vorrang der Besuche
-                await asyncio.sleep(0.02)
-            if art == "nachfuellen" and Z.offen:      # ein anderer Auftrag hat Vorrang; danach geht es weiter
-                unterbrochen = True
-                break
-            if not _noetig(url, art):
-                continue
-            st = await _rufe(Z.app, url)
-            n += 1
-            fehler += st != 200
+        liste = await _liste(ziel, art)
+        checker = [u for u in liste if "/system/daten-check/" in u]
+        unterbrochen = await _abarbeiten([u for u in liste if u not in checker], art, zaehler)
+        if art != "nachfuellen" and not unterbrochen:
+            # N-834 Nachtrag: was die Sichten aus den eben gerechneten Antworten wählen — vor dem Daten-Checker.
+            anl = [a for a in await _anlagen() if ziel is None or a in ziel]
+            abgeleitet = await _abgeleitete(anl, {_schluessel_der_url(u) for u in liste})
+            unterbrochen = await _abarbeiten(abgeleitet, art, zaehler)
+        if not unterbrochen:
+            unterbrochen = await _abarbeiten(checker, art, zaehler)
     finally:
         vh.A.takt_laeuft = False
+    n, fehler = zaehler["n"], zaehler["fehler"]
     if art in ("nacht", "nachfuellen") and n and not unterbrochen:
         Z.nachgefuellt = time.monotonic()
     lauf = {"art": art, "anlagen": sorted(ziel) if ziel else "alle",

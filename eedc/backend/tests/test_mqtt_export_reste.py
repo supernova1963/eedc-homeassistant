@@ -95,9 +95,34 @@ async def test_nacht_lauf_legt_ab_und_der_checker_liest_nur_die_ablage(db, monke
     monkeypatch.setattr(modul, "MQTT_AVAILABLE", True)
     _kurzes_fenster(monkeypatch)
 
-    wert = await reste.erkennen(db)
-    await db.commit()
+    # Start-Lauf (einmal nach dem Start, `main.py` im automatischen Kontext): dieselbe Erkennung wie nachts; der vorgehaltene
+    # Daten-Checker gilt danach als «veraltet» und der Füll-Lauf zieht ihn gleich nach (sonst erst mit dem Takt, ≤ 15 min).
+    import contextlib
+    from pathlib import Path
+
+    from backend.core import vorhalten as vh
+
+    main_py = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
+    assert "asyncio.create_task(mqtt_reste_nach_dem_start(), context=automatischer_kontext())" in main_py
+
+    @contextlib.asynccontextmanager
+    async def _sitzung():
+        yield db
+
+    monkeypatch.setattr("backend.core.database.get_session", _sitzung)
+    monkeypatch.setattr(reste, "START_VERZUG_S", 0.0)
+    vh.A.mit_fuellen = True
+    checker = (f"/api/system/daten-check/{a.id}", ())
+    vh.A.d[checker] = vh._Eintrag(200, [], b"{}", "2026-12-04T10:00:00", vh.uhr() + 900, a.id, "a", None)
+    gesehen: list = []
+    vh.melde_hoerer(lambda anlage, art: gesehen.append((anlage, art)))
+    await reste.mqtt_reste_nach_dem_start()
+    wert = (await reste._zeile(db)).value
     assert wert["pruefbar"] and [(x["nummer"], x["sensoren"], x["topics"]) for x in wert["anlagen"]] == [(weg, 2, 5)]
+    assert vh.A.d[checker].veraltet and gesehen == [(None, "quelle")], "der Checker zieht den Befund gleich nach"
+    vh.A.d[checker].veraltet = False
+    await reste.mqtt_reste_nach_dem_start()
+    assert not vh.A.d[checker].veraltet and len(gesehen) == 1, "Gegenprobe: gleiches Ergebnis ⇒ nichts nachzuziehen"
 
     _ohne_broker(monkeypatch)
     t0 = time.perf_counter()
@@ -117,6 +142,17 @@ async def test_nacht_lauf_legt_ab_und_der_checker_liest_nur_die_ablage(db, monke
     await db.delete(zeile)
     await db.commit()
     assert await _befunde(db, a) == []
+    gefragt: list = []
+
+    async def _zaehlen(*_a, **_k):
+        gefragt.append(1)
+        return {}
+
+    lauschen = MQTTClient.__dict__["eedc_bestand_je_nummer"]
+    monkeypatch.setattr(MQTTClient, "eedc_bestand_je_nummer", _zaehlen)
+    await reste.mqtt_reste_nach_dem_start()
+    assert gefragt == [] and await reste._zeile(db) is None, "Start-Lauf ohne eingerichteten Export: kein Broker-Ruf"
+    monkeypatch.setattr(MQTTClient, "eedc_bestand_je_nummer", lauschen)
     assert await reste.erkennen(db) is None and await reste._zeile(db) is None
 
     # Nicht erreichbarer Broker beim Nacht-Lauf: kein altes Ergebnis bleibt stehen.

@@ -314,6 +314,13 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
             asyncio.create_task(fortsetzen_nach_dem_start())
         except Exception as e:
             logger.debug(f"Korrektur-Läufe nicht fortgesetzt: {e}")
+        # MQTT-Sensoren gelöschter Anlagen: einmal 180 s nach dem Start erkennen (sonst erst nachts um 06:33).
+        try:
+            from backend.services.mqtt_export_reste import mqtt_reste_nach_dem_start
+
+            asyncio.create_task(mqtt_reste_nach_dem_start(), context=automatischer_kontext())
+        except Exception as e:
+            logger.debug(f"MQTT-Reste-Startlauf nicht gestartet: {e}")
     return _scheduler_laeuft
 
 

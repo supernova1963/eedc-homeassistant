@@ -1614,7 +1614,11 @@ für Byte die Antwort der Route. Die Middleware `Vorhalten` ist die äußerste S
 
 **Füll-Lauf:** über ASGI durch die volle Kette, eine Anfrage nach der anderen, alle Anlagen. Nach dem Start frühestens nach
 10 s und nach der Besuchs-Ruhe (ein Besuch in den ersten Sekunden rechnet allein, wie vor dem Bau), Reihenfolge
-**Monat, Jahr, übrige Sichten, Daten-Checker zuletzt**, dazu jeder von Besuchen der letzten 24 h gelernte Schlüssel; nachts
+**Monat, Jahr, übrige Sichten, Daten-Checker zuletzt**; vor dem Daten-Checker die Schlüssel, die die Sichten aus ihren ersten
+Antworten wählen — neuester Tag mit Daten (Cockpit → Tag), die beiden Kandidaten der Monats-Vorwahl, neuestes Jahr, ROI mit den
+Preisen des aktuellen Tarifs —, abgeleitet aus denselben Antworten (`services/vorhalten_auswahl.py`; Vertrag mit dem Frontend
+`frontend/src/test/sichtAuswahlFaelle.json`, beide Seiten prüfen ihn; N-834 Nachtrag); dazu jeder von Besuchen der letzten 24 h
+gelernte Schlüssel; nachts
 alle Schlüssel der Klasse (b) ab dem ersten Monat mit Daten (Nacht-Liste). Fehlt danach (nach dem Start, nach einem
 Verwerfen durch eine Schreibung) eine Antwort der Nacht-Liste, füllt der Arbeiter sie im Leerlauf nach — höchstens einmal je
 Stunde, ein anderer Auftrag unterbricht ihn. **Ohne Scheduler** (`EEDC_DISABLE_SCHEDULER=true`, Demo)

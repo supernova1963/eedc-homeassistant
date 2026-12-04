@@ -97,8 +97,10 @@ Deine Klapp-Zustände, die Reihenfolge und die geparkten Elemente werden **pro S
     rechnen kann, hält diese Zahlen aber nicht vor: der nächste Aufruf rechnet wieder neu.
   - Kommen Werte über MQTT, hält eedc in den ersten Minuten nach einem Neustart nichts vor, bis die erste MQTT-Nachricht da
     ist (höchstens 5 Minuten).
-  - Direkt nach einem Neustart von eedc rechnet eedc zuerst Monat und Jahr, dann die übrigen Sichten, den Daten-Checker zuletzt;
-    danach, wenn nichts anderes zu tun ist, die vergangenen Monate.
+  - Direkt nach einem Neustart von eedc rechnet eedc zuerst Monat und Jahr, dann die übrigen Sichten — darunter genau den Tag,
+    den Monat und die Tarifpreise, die *Cockpit → Tag*, *Cockpit → Monat* und *Auswertungen → ROI* beim Öffnen wählen —, den
+    Daten-Checker zuletzt; danach, wenn nichts anderes zu tun ist, die vergangenen Monate. Öffnest du eine Sicht, bevor eedc
+    damit fertig ist, rechnet sie wie bisher beim Aufruf.
 
 ### 1.5 Eine eedc-Anzeige im Home-Assistant-Dashboard
 

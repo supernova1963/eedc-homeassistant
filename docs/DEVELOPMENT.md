@@ -406,7 +406,11 @@ if val is not None:
   `SCHWERE_ROUTEN` (`core/schwere_abrufe.py`, nacheinander) — und damit in `VORHALTBAR` (`core/vorhalten.py`, vorgehalten).
   Voraussetzung: sie liest keinen Anfrage-Kopf (Test `test_vorhalten.py`). Hängt ihre Antwort an einem Zeitraum, den die
   Abfrage nennt, gehört er in `periode_ende` (sonst gilt sie als laufend, 15 min). Die Start-Liste des Füll-Laufs
-  (`services/vorhalten_fuellen.py::start_liste`) trägt die Schlüssel, die das Frontend stellt.
+  (`services/vorhalten_fuellen.py::start_liste`) trägt die Schlüssel, die das Frontend stellt. **Wählt eine Sicht ihren
+  Schlüssel aus einer ersten Antwort** (Tag, Monat, Jahr, Tarifpreise), gehört die Regel nach `frontend/src/v4/sichtAuswahl.ts`
+  bzw. `CockpitMonatV4.waehleDefaultMonat`, ihr Spiegel nach `services/vorhalten_auswahl.py` und ein Fall in
+  `frontend/src/test/sichtAuswahlFaelle.json` — beide Seiten prüfen die Fälle (`test/sichtAuswahl.vertrag.test.ts`,
+  `tests/test_vorhalten.py`); sonst rechnet der erste Besuch nach jedem Neustart diese Sicht frisch (N-834 Nachtrag).
 - **Neuer Schreiber ohne HTTP ⇒ verwerfen.** Was eine Tabelle schreibt, die eine vorgehaltene Route liest, und nicht aus einer
   HTTP-Anfrage mit POST/PUT/PATCH/DELETE heraus läuft (Scheduler-Job, Start-Aufgabe, Hintergrund-Lauf, Heilung im Leser), muss
   ein Quell-Ereignis auslösen: über ein ORM-`commit` an einer Tabelle aus `_KLASSEN_NAMEN` (geschieht von selbst), über

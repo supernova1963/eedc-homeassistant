@@ -4,8 +4,8 @@
 In Home Assistant stehen noch MQTT-Sensoren von Anlagen, die es in eedc nicht mehr gibt. Das geschieht, wenn der Broker
 beim Löschen einer Anlage nicht erreichbar war, oder wenn die Anlage mit einer älteren Version von eedc gelöscht wurde,
 die ihre Sensoren noch nicht mitnahm. Die Sensoren zeigen ihren letzten Wert und gehören zu keiner Anlage mehr; der Knopf
-„Sensoren entfernen“ ist mit der Anlage verschwunden. eedc prüft das einmal in der Nacht, wenn der MQTT-Export
-eingerichtet ist, und sofort nach einem Löschen, bei dem der Broker nicht erreichbar war. Die Zeile nennt die Nummern der
+„Sensoren entfernen“ ist mit der Anlage verschwunden. eedc prüft das einmal in der Nacht und einmal kurz nach dem Start, wenn der
+MQTT-Export eingerichtet ist, und sofort nach einem Löschen, bei dem der Broker nicht erreichbar war. Die Zeile nennt die Nummern der
 gelöschten Anlagen, die Zahl ihrer Sensoren und den Stand der Prüfung. Sie steht bei jeder Anlage gleich, weil sie keiner
 gehört.
 

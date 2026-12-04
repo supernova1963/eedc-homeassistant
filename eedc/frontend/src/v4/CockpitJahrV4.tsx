@@ -54,6 +54,7 @@ import type { AktuellerMonatResponse } from '../api/aktuellerMonat'
 import { monatsdatenApi, type AggregierteMonatsdaten } from '../api/monatsdaten'
 import { cockpitApi, type JahrVergleich, type JahrVergleichMittel } from '../api/cockpit'
 import { mitAnzahl } from '../lib/plural'
+import { neuestesJahr } from './sichtAuswahl'
 
 // persistKey-SoT der Sicht — geteilt von BlockShell (Block-Ebene) und ParkProvider
 // (Element-Ebene); eigene LS-Prefixe (`eedc-bloecke:` vs. `eedc-park:`).
@@ -129,8 +130,9 @@ function CockpitJahrInner({ anlageId }: { anlageId: number | undefined }) {
   const alleMonate = useMemo<AggregierteMonatsdaten[]>(() => monateQ.data ?? [], [monateQ.data])
   useEffect(() => {
     if (!monateQ.data) return
-    const jahre = [...new Set(monateQ.data.map((m) => m.jahr))].sort((a, b) => b - a)
-    setJahr((aktuell) => aktuell ?? jahre[0] ?? null)
+    // Die Regel steht in `sichtAuswahl.ts` — das Backend hält dasselbe Jahr nach jedem Start bereit (N-834 Nachtrag).
+    const neuestes = neuestesJahr(monateQ.data)
+    setJahr((aktuell) => aktuell ?? neuestes)
   }, [monateQ.data])
 
   // Voll-Aggregat des gewählten Jahres = Σ der Monats-Antworten (nur Monate mit Daten).

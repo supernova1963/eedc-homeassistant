@@ -1,0 +1,36 @@
+{
+  "_zweck": "N-834 Nachtrag: was die Sichten beim ersten Öffnen aus ihren ersten Antworten wählen — Vertrag zwischen Frontend (v4/sichtAuswahl.ts, CockpitMonatV4.waehleDefaultMonat, api/investitionen.getROIDashboard; Test test/sichtAuswahl.vertrag.test.ts) und Füll-Lauf (backend/services/vorhalten_auswahl.py; Test tests/test_vorhalten.py). Eine geänderte Regel ändert diese Fälle; dann folgt das Backend.",
+  "faelle": [
+    {
+      "name": "Daten bis vor drei Tagen, offener Abschluss (Lage der Mess-Datensätze)",
+      "heute": "2026-12-04",
+      "fenster": [{ "datum": "2026-09-04" }, { "datum": "2026-11-30" }, { "datum": "2026-12-01" }],
+      "streng": [{ "jahr": 2026, "monat": 9 }, { "jahr": 2026, "monat": 10 }],
+      "verfuegbar": [],
+      "voll": [{ "jahr": 2026, "monat": 10 }, { "jahr": 2026, "monat": 11 }, { "jahr": 2026, "monat": 12 }],
+      "strompreis": { "netzbezug_arbeitspreis_cent_kwh": 29.49, "einspeiseverguetung_cent_kwh": 7.96 },
+      "erwartet": { "tag": "2026-12-01", "monat": { "jahr": 2026, "monat": 10 }, "jahr": 2026,
+                    "roi": "strompreis_cent=29.49&einspeiseverguetung_cent=7.96" }
+    },
+    {
+      "name": "Laufender Tag mit Daten, alle Abschlüsse gemacht, Tarif mit ganzer Zahl und ohne Einspeisevergütung",
+      "heute": "2026-12-04",
+      "fenster": [{ "datum": "2026-12-03" }, { "datum": "2026-12-04" }],
+      "streng": [{ "jahr": 2026, "monat": 10 }, { "jahr": 2026, "monat": 11 }],
+      "verfuegbar": [],
+      "voll": [{ "jahr": 2026, "monat": 10 }, { "jahr": 2026, "monat": 11 }, { "jahr": 2026, "monat": 12 }],
+      "strompreis": { "netzbezug_arbeitspreis_cent_kwh": 30, "einspeiseverguetung_cent_kwh": 0 },
+      "erwartet": { "tag": "2026-12-04", "monat": { "jahr": 2026, "monat": 12 }, "jahr": 2026, "roi": "strompreis_cent=30" }
+    },
+    {
+      "name": "Neue Anlage: nur der erste Tag des Fensters (zählt nicht) ⇒ gestern, keine Monatsdaten, kein Tarif",
+      "heute": "2027-01-02",
+      "fenster": [{ "datum": "2026-10-03" }],
+      "streng": [],
+      "verfuegbar": [{ "jahr": 2026, "monat": 12 }],
+      "voll": [],
+      "strompreis": null,
+      "erwartet": { "tag": "2027-01-01", "monat": { "jahr": 2026, "monat": 12 }, "jahr": null, "roi": null }
+    }
+  ]
+}

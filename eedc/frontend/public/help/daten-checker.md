@@ -5394,7 +5394,7 @@ Die Wallbox-Karte zeigt „Fahrzeug der Steuerung unbekannt“, statt den Ladevo
 ### 4.28 MQTT-Export – Sensoren gelöschter Anlagen <a name="428-mqtt-export--sensoren-geloeschter-anlagen"></a>
 
 **Was wird geprüft:** Stehen in Home Assistant noch MQTT-Sensoren von Anlagen, die es in eedc nicht mehr gibt? eedc fragt
-dafür einmal in der Nacht den Broker; der Daten-Checker selbst liest nur das Ergebnis und wartet nie auf den Broker. Ohne
+dafür einmal in der Nacht und einmal kurz nach dem Start den Broker; der Daten-Checker selbst liest nur das Ergebnis und wartet nie auf den Broker. Ohne
 eingerichteten MQTT-Export und bei nicht erreichbarem Broker gibt es keine Zeile.
 
 **Warum das zählt:** Solche Sensoren zeigen ihren letzten Wert, als gehörten sie noch zu einer Anlage, und lassen sich bei
@@ -5408,8 +5408,8 @@ keiner Anlage mehr mit „Sensoren entfernen“ wegräumen.
 In Home Assistant stehen noch MQTT-Sensoren von Anlagen, die es in eedc nicht mehr gibt. Das geschieht, wenn der Broker
 beim Löschen einer Anlage nicht erreichbar war, oder wenn die Anlage mit einer älteren Version von eedc gelöscht wurde,
 die ihre Sensoren noch nicht mitnahm. Die Sensoren zeigen ihren letzten Wert und gehören zu keiner Anlage mehr; der Knopf
-„Sensoren entfernen“ ist mit der Anlage verschwunden. eedc prüft das einmal in der Nacht, wenn der MQTT-Export
-eingerichtet ist, und sofort nach einem Löschen, bei dem der Broker nicht erreichbar war. Die Zeile nennt die Nummern der
+„Sensoren entfernen“ ist mit der Anlage verschwunden. eedc prüft das einmal in der Nacht und einmal kurz nach dem Start, wenn der
+MQTT-Export eingerichtet ist, und sofort nach einem Löschen, bei dem der Broker nicht erreichbar war. Die Zeile nennt die Nummern der
 gelöschten Anlagen, die Zahl ihrer Sensoren und den Stand der Prüfung. Sie steht bei jeder Anlage gleich, weil sie keiner
 gehört.
 

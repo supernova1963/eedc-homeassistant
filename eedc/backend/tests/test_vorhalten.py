@@ -21,6 +21,8 @@ from backend.core import vorhalten as vh
 from backend.services import vorhalten_fuellen as vf
 
 HEUTE = date(2026, 12, 3)
+#: Tag der Aufzeichnung `_AUFGEZEICHNET` (N-834 Nachtrag).
+ERSTER_BESUCH = date(2026, 12, 4)
 
 
 class _Uhr:
@@ -107,19 +109,111 @@ def test_jede_vorhaltbare_route_trifft_eine_get_route_und_keine_liest_einen_kopf
     assert not vh.vorhaltbar("GET", "/api/live/1") and not vh.vorhaltbar("POST", M)
 
 
+def _k(u: str) -> tuple:
+    return vh.schluessel(u.partition("?")[0], u.partition("?")[2])
+
+
 def test_start_liste_traegt_die_schluessel_des_frontends():
-    """Schlüssel-Drift Frontend ↔ Backend: aufgezeichnet 3.12.2026 im Browser (Mess-Datensatz D1, ``routen-heute-d1.txt``)."""
-    aufgezeichnet = {vh.schluessel(*(u.partition("?")[0], u.partition("?")[2])) for u in _AUFGEZEICHNET.split()}
-    start = [vh.schluessel(*(u.partition("?")[0], u.partition("?")[2])) for u in vf.start_liste([1], HEUTE)]
+    """Schlüssel-Drift Frontend ↔ Backend, beide Richtungen: aufgezeichnet 4.12.2026 im Browser am Nachbau D1 (HEAD
+    `ddec9c79f`, alle Sichten, Lage A nach dem Start; Messskript ``erster_besuch.py``, Bericht N-834 Nachtrag). Die feste
+    Liste fragt nur, was eine Sicht fragt; feste Liste und abgeleitete Schlüssel decken JEDEN vorgehaltenen Abruf der
+    Aufzeichnung — Tag 01.12. (neuester Tag mit Daten, D1 endet dort) samt eigenem Fenster und ROI mit dem Tarif."""
+    from backend.services import vorhalten_auswahl as wahl
+
+    aufgezeichnet = {_k(u) for u in _AUFGEZEICHNET.split()}
+    start = [_k(u) for u in vf.start_liste([1], ERSTER_BESUCH)]
     assert [k for k in start if k not in aufgezeichnet] == []
+    abgeleitet = {_k(u) for u in wahl.abgeleitete_urls(
+        1, ERSTER_BESUCH, tag_urls=vf._tag, monat_urls=vf._monat, jahr_urls=vf._jahr, fenster=[{"datum": "2026-12-01"}],
+        strompreis={"netzbezug_arbeitspreis_cent_kwh": 29.49, "einspeiseverguetung_cent_kwh": 7.96})}
     vorhaltbar = {k for k in aufgezeichnet if vh.vorhaltbar("GET", k[0])}
-    # Nicht in der Start-Liste, nur gelernt: der Sprung-Tag von Cockpit → Tag (Datenlücke) und die ROI-Preis-Variante.
-    rest = sorted(k[0] + "?" + "&".join(f"{a}={b}" for a, b in k[1]) for k in vorhaltbar - set(start))
-    assert all("2026-12-01" in r or "strompreis_cent" in r for r in rest), rest
+    assert sorted(vorhaltbar - set(start) - abgeleitet) == []
+    # Gegenprobe: ohne die abgeleiteten Schlüssel fehlen genau Tag und ROI-Tarif (so rechnete der erste Besuch frisch).
+    fehlt = sorted(k[0] + "?" + "&".join(f"{a}={b}" for a, b in k[1]) for k in vorhaltbar - set(start))
+    assert len(fehlt) == 7 and all("2026-12-01" in r or "strompreis_cent" in r for r in fehlt), fehlt
     # Reihenfolge nach dem Start: Monat, Jahr, übrige Sichten, Daten-Checker zuletzt.
     pfade = [k[0] for k in start]
     assert pfade.index("/api/aktueller-monat/1") < pfade.index("/api/cockpit/jahr/1") < pfade.index("/api/investitionen/roi/1")
     assert pfade[-1] == "/api/system/daten-check/1"
+
+
+def _vertrag() -> list[dict]:
+    """Die Fälle des Vertrags «Sicht-Auswahl» — dieselbe Datei prüft das Frontend (``test/sichtAuswahl.vertrag.test.ts``)."""
+    import json
+    from pathlib import Path
+
+    p = Path(__file__).resolve().parents[2] / "frontend/src/test/sichtAuswahlFaelle.json"
+    return json.loads(p.read_text(encoding="utf-8"))["faelle"]
+
+
+def _erwartete_urls(f: dict) -> list[str]:
+    """Die Abrufe, die die Sichten im Fall stellen (Tag samt Fenster, Monat, Jahr, ROI)."""
+    from datetime import timedelta
+
+    heute, tag = date.fromisoformat(f["heute"]), date.fromisoformat(f["erwartet"]["tag"])
+    e = f["erwartet"]
+    out = vf._tag(1, tag)
+    if tag < heute - timedelta(days=1):
+        out.append(f"/api/energie-profil/1/tage-werte?von={(tag - timedelta(days=90)).isoformat()}&bis={tag.isoformat()}")
+    if e["monat"]:
+        out += vf._monat(1, e["monat"]["jahr"], e["monat"]["monat"])
+    if e["jahr"] is not None:
+        out += vf._jahr(1, e["jahr"])
+    return out + [f"/api/investitionen/roi/1?{e['roi']}" if e["roi"] else "/api/investitionen/roi/1"]
+
+
+async def test_fuell_lauf_haelt_bereit_was_die_sichten_waehlen(monkeypatch):
+    """N-834 Nachtrag (Vertrag «Sicht-Auswahl»): je Fall enthalten feste Liste und abgeleitete Schlüssel jeden Abruf, den
+    Tag, Monat, Jahr und ROI beim ersten Öffnen stellen. Dazu der Start-Lauf selbst am ersten Fall: er liest die Antworten aus
+    der Ablage bzw. über die Routen, rechnet die abgeleiteten Schlüssel vor dem Daten-Checker. Gegenprobe im selben Test: die
+    feste Liste allein deckt den ersten Fall nicht."""
+    from backend.services import vorhalten_auswahl as wahl
+
+    for f in _vertrag():
+        heute = date.fromisoformat(f["heute"])
+        eingaben = {n: f[n] for n in ("fenster", "streng", "verfuegbar", "voll", "strompreis")}
+        alle = {_k(u) for u in vf.start_liste([1], heute) + wahl.abgeleitete_urls(
+            1, heute, tag_urls=vf._tag, monat_urls=vf._monat, jahr_urls=vf._jahr, **eingaben)}
+        assert [u for u in _erwartete_urls(f) if _k(u) not in alle] == [], f["name"]
+    erster = _vertrag()[0]
+    ohne = {_k(u) for u in vf.start_liste([1], date.fromisoformat(erster["heute"]))}
+    assert [u for u in _erwartete_urls(erster) if _k(u) not in ohne], "Gegenprobe: die feste Liste allein reicht nicht"
+
+    # Der Lauf: eine Attrappe beantwortet die Quellen der Auswahl mit den Antworten des ersten Falls.
+    import json as _json
+
+    monkeypatch.setattr(vh, "uhr", lambda: 1_000_000.0)
+    monkeypatch.setattr(vh, "heute", lambda: date.fromisoformat(erster["heute"]))
+    gefragt: list[tuple] = []
+
+    async def app(scope, receive, send):
+        pfad, qs = scope["path"], scope["query_string"].decode()
+        gefragt.append(vh.schluessel(pfad, qs))
+        if pfad == "/api/monatsdaten/aggregiert/1":
+            body = erster["voll"] if "inkl_nur_tageswerte" in qs else erster["streng"]
+        elif pfad == "/api/energie-profil/1/tage-werte" and _k(wahl.fenster_url(1, vh.heute()))[1] == gefragt[-1][1]:
+            body = erster["fenster"]
+        elif pfad == "/api/strompreise/aktuell/1":
+            body = erster["strompreis"]
+        elif pfad == "/api/energie-profil/1/verfuegbare-monate":
+            body = erster["verfuegbar"]
+        else:
+            body = {}
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body", "body": _json.dumps(body).encode()})
+
+    async def anlagen():
+        return [1]
+
+    vf.Z.app = vh.Vorhalten(app)
+    vh.A.mit_fuellen = True
+    monkeypatch.setattr(vf, "BESUCH_RUHE_S", 0.0)
+    monkeypatch.setattr(vf, "_anlagen", anlagen)
+    lauf = await vf._ein_lauf(None, "start")
+    assert lauf["nicht_200"] == 0
+    erwartet = [_k(u) for u in _erwartete_urls(erster)]
+    assert [k for k in erwartet if k not in vh.A.d] == [], "jeder gewählte Schlüssel liegt nach dem Start-Lauf in der Ablage"
+    assert gefragt[-1] == _k("/api/system/daten-check/1"), "der Daten-Checker bleibt der letzte Abruf"
 
 
 # ── Middleware ──────────────────────────────────────────────────────────────
@@ -758,19 +852,16 @@ async def test_gleichheit_und_gegenprobe_ueber_die_app(db, monkeypatch):
 
 
 _AUFGEZEICHNET = """
-/api/system/daten-check/1 /api/energie-profil/1/tage-werte?von=2026-09-03&bis=2026-12-03 /api/energie-profil/1/stunden?datum=2026-12-02
-/api/energie-profil/1/tag-detail?datum=2026-12-02 /api/energie-profil/1/waerme-verlauf-stunden?datum=2026-12-02
-/api/energie-profil/1/waerme-verteilung?sicht=tag&datum=2026-12-02 /api/energie-profil/1/waerme-temperaturen-stunden?datum=2026-12-02
-/api/energie-profil/1/stunden?datum=2026-12-01 /api/energie-profil/1/tage-werte?von=2026-09-02&bis=2026-12-01
-/api/energie-profil/1/tag-detail?datum=2026-12-01 /api/energie-profil/1/waerme-verlauf-stunden?datum=2026-12-01
-/api/energie-profil/1/waerme-verteilung?sicht=tag&datum=2026-12-01 /api/energie-profil/1/waerme-temperaturen-stunden?datum=2026-12-01
-/api/monatsdaten/aggregiert/1 /api/monatsdaten/aggregiert/1?inkl_ohne_zaehlerzeile=true&inkl_nur_tageswerte=true
-/api/energie-profil/1/tage-werte?von=2026-12-01&bis=2026-12-31 /api/aktueller-monat/1?jahr=2026&monat=12
-/api/energie-profil/1/monat?jahr=2026&monat=12 /api/energie-profil/1/waerme-verlauf?von=2026-12-01&bis=2026-12-31
-/api/energie-profil/1/waerme-verteilung?sicht=monat&jahr=2026&monat=12 /api/cockpit/nachhaltigkeit/1 /api/cockpit/jahr/1?jahr=2026
-/api/energie-profil/1/waerme-verteilung?sicht=jahr&jahr=2026 /api/aussichten/finanzen/1?monate=12 /api/aussichten/langfristig/1?monate=12
-/api/aussichten/trend/1?jahre=5 /api/investitionen/dashboard/waermepumpe/1 /api/cockpit/komponenten-zeitreihe/1
-/api/aktueller-monat/1?jahr=2026&monat=11 /api/cockpit/komponenten-zeitreihe/1?jahr=2026 /api/investitionen/roi/1
-/api/investitionen/roi/1?strompreis_cent=29.49&einspeiseverguetung_cent=7.96 /api/investitionen/dashboard/speicher/1
-/api/live/1 /api/zaehlerstaende/1?zeitraum=monat /api/energie-profil/1/verfuegbare-monate
+/api/system/daten-check/1 /api/energie-profil/1/tage-werte?von=2026-09-04&bis=2026-12-04 /api/energie-profil/1/stunden?datum=2026-12-01
+/api/energie-profil/1/tage-werte?von=2026-09-02&bis=2026-12-01 /api/energie-profil/1/tag-detail?datum=2026-12-01
+/api/energie-profil/1/waerme-verlauf-stunden?datum=2026-12-01 /api/energie-profil/1/waerme-verteilung?sicht=tag&datum=2026-12-01
+/api/energie-profil/1/waerme-temperaturen-stunden?datum=2026-12-01 /api/monatsdaten/aggregiert/1
+/api/monatsdaten/aggregiert/1?inkl_ohne_zaehlerzeile=true&inkl_nur_tageswerte=true /api/energie-profil/1/tage-werte?von=2026-12-01&bis=2026-12-31
+/api/aktueller-monat/1?jahr=2026&monat=12 /api/energie-profil/1/monat?jahr=2026&monat=12
+/api/energie-profil/1/waerme-verlauf?von=2026-12-01&bis=2026-12-31 /api/energie-profil/1/waerme-verteilung?sicht=monat&jahr=2026&monat=12
+/api/cockpit/nachhaltigkeit/1 /api/cockpit/jahr/1?jahr=2026 /api/energie-profil/1/waerme-verteilung?sicht=jahr&jahr=2026
+/api/aussichten/finanzen/1?monate=12 /api/aussichten/langfristig/1?monate=12 /api/aussichten/trend/1?jahre=5
+/api/investitionen/dashboard/waermepumpe/1 /api/cockpit/komponenten-zeitreihe/1 /api/aktueller-monat/1?jahr=2026&monat=11
+/api/cockpit/komponenten-zeitreihe/1?jahr=2026 /api/investitionen/roi/1 /api/investitionen/roi/1?strompreis_cent=29.49&einspeiseverguetung_cent=7.96
+/api/investitionen/dashboard/speicher/1 /api/energie-profil/1/tag-detail?datum=2026-12-04
 """

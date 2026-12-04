@@ -40,6 +40,7 @@ import TagLeerGrund from './TagLeerGrund'
 import { TagStepper } from './TagStepper'
 import { TagHeader } from './TagRahmen'
 import { datumAusQuery } from './verlaufVergleich'
+import { neuesterTagDerLeiste } from './sichtAuswahl'
 import {
   energieProfilApi, type StundenWert, type SerieInfo, type TagWerte, type TagDetail,
 } from '../api/energie_profil'
@@ -165,7 +166,8 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
       const tw = ohneTag(roh, g.von)
       const entries: TagRailEintrag[] = tw.map((r) => ({ datum: r.datum, pv_kwh: r.erzeugung ?? 0, heute: r.datum === heute }))
       if (!entries.some((e) => e.datum === heute)) entries.push({ datum: heute, pv_kwh: 0, heute: true })
-      const neuesterMitDaten = tw.reduce<string | null>((m, r) => (m && m >= r.datum ? m : r.datum), null)
+      // Die Regel steht in `sichtAuswahl.ts` — das Backend hält denselben Tag nach jedem Start bereit (N-834 Nachtrag).
+      const neuesterMitDaten = neuesterTagDerLeiste(roh, heute)
       return { entries, neuesterMitDaten, roh }
     },
     [anlageId],
