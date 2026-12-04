@@ -4,7 +4,7 @@
  * dem Tages-SoT, Stundenverlauf / Stundenwerte aus den Stunden).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import type { StundenAntwort } from '../api/energie_profil'
 
 // Default-Datum der Sicht = gestern (TZ-stabil über toISOString).
@@ -55,6 +55,7 @@ import { renderMitProvidern, stubMatchMedia } from '../test/render'
 import { tagWerte } from '../test/factories'
 import { energieProfilApi } from '../api/energie_profil'
 import { heuteIso, verschiebeIsoTage } from '../lib'
+import { _clearSwrCacheForTests } from '../hooks/useApiData'
 
 // CockpitTagV4 liest seit B3 `?datum=` via useSearchParams → Router-Context nötig.
 function renderView(initialEntry = '/v4/cockpit/tag') {
@@ -101,5 +102,29 @@ describe('CockpitTagV4 — Einzeltag', () => {
     expect(aufrufe).not.toContain(`${verschiebeIsoTage(heute, -90)}..${heute}`)
     expect(aufrufe).not.toContain(`${verschiebeIsoTage(gesternLokal, -90)}..${gesternLokal}`)
     expect(aufrufe.filter((a) => a.endsWith(`..${heute}`))).toHaveLength(1)
+  })
+
+  it('N-834: erstes Öffnen fragt gleich den neuesten Tag der Leiste — kein Satz «gestern» vorweg, ein Fenster', async () => {
+    _clearSwrCacheForTests()
+    const heute = heuteIso()
+    vi.mocked(energieProfilApi.getTageWerte).mockClear().mockImplementation(() => Promise.resolve([tag, tagWerte(heute, { erzeugung: 5 })]))
+    vi.mocked(energieProfilApi.getStunden).mockClear()
+    vi.mocked(energieProfilApi.getTagDetail).mockClear()
+    try {
+      renderView()
+      // findBy + sofortige Prüfung: ein Aufblitzen der leeren Sicht vor dem Skelett (Block neu eingehängt) fiele hier auf.
+      expect(await screen.findByText('Kennzahlen')).toBeInTheDocument()
+      expect(vi.mocked(energieProfilApi.getStunden).mock.calls.map((c) => c[1])).toEqual([heute])
+      expect(vi.mocked(energieProfilApi.getTagDetail).mock.calls.map((c) => c[1])).toEqual([heute])
+      expect(vi.mocked(energieProfilApi.getTageWerte).mock.calls).toHaveLength(1)
+    } finally {
+      vi.mocked(energieProfilApi.getTageWerte).mockImplementation(() => Promise.resolve([tag]))
+    }
+    // Gegenprobe: Drill-in mit `?datum=` wartet nicht auf die Leiste und fragt genau diesen Tag.
+    _clearSwrCacheForTests()
+    vi.mocked(energieProfilApi.getStunden).mockClear()
+    renderView(`/v4/cockpit/tag?datum=${gestern}`)
+    await waitFor(() => expect(vi.mocked(energieProfilApi.getStunden)).toHaveBeenCalled())
+    expect(vi.mocked(energieProfilApi.getStunden).mock.calls.map((c) => c[1])).toEqual([gestern])
   })
 })

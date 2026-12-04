@@ -10,6 +10,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useAnlagen } from './useAnlagen'
 import type { Anlage } from '../types'
+import { entferneSpeicher, liesSpeicher, schreibeSpeicher } from '../lib/browserSpeicher'
 
 const STORAGE_KEY = 'eedc-selected-anlage-id'
 const CHANGE_EVENT = 'eedc-anlage-changed'
@@ -45,7 +46,7 @@ interface UseSelectedAnlageReturn {
 export function useSelectedAnlage(): UseSelectedAnlageReturn {
   const { anlagen, loading, error, refresh } = useAnlagen()
   const [selectedAnlageId, setSelectedAnlageIdRaw] = useState<number | undefined>(
-    () => gespeicherteAnlageId(localStorage.getItem(STORAGE_KEY))
+    () => gespeicherteAnlageId(liesSpeicher(STORAGE_KEY))
   )
 
   // Auto-Select: Gespeicherte ID validieren oder erste Anlage wählen
@@ -68,7 +69,7 @@ export function useSelectedAnlage(): UseSelectedAnlageReturn {
       // Es gibt wirklich keine Anlage ⇒ die gespeicherte ID kann keine treffen.
       if (selectedAnlageId !== undefined) {
         setSelectedAnlageIdRaw(undefined)
-        localStorage.removeItem(STORAGE_KEY)
+        entferneSpeicher(STORAGE_KEY)
       }
       return
     }
@@ -81,7 +82,7 @@ export function useSelectedAnlage(): UseSelectedAnlageReturn {
 
     // Erste Anlage auswählen
     setSelectedAnlageIdRaw(anlagen[0].id)
-    localStorage.setItem(STORAGE_KEY, String(anlagen[0].id))
+    schreibeSpeicher(STORAGE_KEY, String(anlagen[0].id))
   }, [anlagen, loading, error, selectedAnlageId])
 
   // Auf Änderungen von anderen Hook-Instanzen reagieren
@@ -96,7 +97,7 @@ export function useSelectedAnlage(): UseSelectedAnlageReturn {
 
   const setSelectedAnlageId = useCallback((id: number) => {
     setSelectedAnlageIdRaw(id)
-    localStorage.setItem(STORAGE_KEY, String(id))
+    schreibeSpeicher(STORAGE_KEY, String(id))
     window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: id }))
   }, [])
 

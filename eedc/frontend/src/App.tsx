@@ -3,6 +3,7 @@ import { HashRouter, Routes, Route, Navigate, useParams } from 'react-router-dom
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import LoadingSpinner from './components/ui/LoadingSpinner'
 import { LEGACY_REDIRECTS } from './routes/routeManifest'
+import { StartSichtMerker, StartSichtWeiche } from './routes/startSicht'
 import { useTouchTitleTooltip } from './hooks/useTouchTitleTooltip'
 
 // IA-V4 ist die kanonische Oberfläche (Flip v4.0.0). Die Achsen-Dispatcher +
@@ -35,6 +36,7 @@ function App() {
           ChunkLoadError nach Deploy / Render-Fehler enden in einem Reload-Angebot
           statt im dauerhaft schwarzen Bildschirm. */}
       <AppErrorBoundary>
+        <StartSichtMerker />
         {/* R18-1: Fallback nicht `null` — beim Erst-Load über langsame Wege
             (Ingress, Companion-App übers Internet) laden LayoutV4→Cockpit→Live als
             Lazy-Chunks nacheinander; bis dahin rendert React sonst NICHTS (dunkler
@@ -49,8 +51,8 @@ function App() {
         >
         <Routes>
           <Route path="/" element={<LayoutV4 />}>
-            {/* Landing → Live-Cockpit. */}
-            <Route index element={<Navigate to="/cockpit/live" replace />} />
+            {/* Landing → die zuletzt gezeigte Sicht, sonst Live (N-834, `routes/startSicht.tsx`). */}
+            <Route index element={<StartSichtWeiche />} />
 
             {/* Cockpit (Zeit-Achse): Index → Live; `:zeit` rendert den Dispatcher. */}
             <Route path="cockpit" element={<Navigate to="/cockpit/live" replace />} />

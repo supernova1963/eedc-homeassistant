@@ -29,12 +29,15 @@ und keine Formel wird angefasst; der Füll-Lauf (``services/vorhalten_fuellen.py
   gemessen 3.12.: ein Verwerfen erst danach ließ die Besuche direkt nach der Antwort ungeschützt, eines nur davor die
   Hintergrund-Schreibungen). Danach füllt der Füll-Lauf die Anlage im Hintergrund neu.
 * **Quell-Ereignis** (eine Schreibung außerhalb der HTTP-Anfrage selbst: Hintergrund-Läufe, die ein POST startet,
-  Scheduler-Jobs, Start-Aufgaben, Heilung im Leser): eine Antwort der Klasse (b), deren Zeitraum den Tag erreicht, wird
-  verworfen. Eine der Klasse (a) gilt nur dann als «veraltet» und wird weiter ausgeliefert, bis der Füll-Lauf sie ersetzt,
-  wenn die Schreibung **aus einem Scheduler-Job** kommt (``aus_scheduler``, gesetzt vom Executor in
-  ``services/vorhalten_fuellen.py``); jede andere Schreibung verwirft sie (Nachmessung 3.12., A3: ein Korrektur-Lauf,
-  den ein POST startet, schreibt nach der Antwort — ein Besuch direkt danach bekam sonst die alte Zahl). Damit gilt:
-  **ein alter Stand wird nach einer Änderung von Hand nie ausgeliefert.** Zwei Quellen: die Invalidierung der
+  Scheduler-Jobs, Start-Aufgaben, Schreibungen eines Lese-Abrufs): eine Antwort der Klasse (b), deren Zeitraum den Tag
+  erreicht, wird verworfen. Eine der Klasse (a) gilt als «veraltet» und wird weiter ausgeliefert (mit ihrem alten
+  ``x-eedc-stand``), bis der Füll-Lauf sie ersetzt, wenn die Schreibung **automatisch** ist: aus einem Scheduler-Job
+  (``aus_scheduler``, gesetzt vom Executor in ``services/vorhalten_fuellen.py``) oder — solange ein Füll-Lauf läuft —
+  aus einem Lese-Abruf bzw. einer Start-Aufgabe (``automatisch``; N-834, Regel Gernot 4.12.2026: «bei automatischen
+  Speicherungen zeigt die Sicht den bisherigen Stand mit Uhrzeit»; gemessen 4.12.: die Wetter-Speicherung der Live-Sicht
+  verwarf sonst bei jedem Öffnen alles Laufende der Anlage). Jede andere Schreibung verwirft sie (Nachmessung 3.12.,
+  A3: ein Korrektur-Lauf, den ein POST startet, schreibt nach der Antwort — ein Besuch direkt danach bekam sonst die alte
+  Zahl). Damit gilt: **ein alter Stand wird nach einer Änderung von Hand nie ausgeliefert.** Zwei Quellen: die Invalidierung der
   Kanal-Merker (``services/kanal/merken.py``, Hörer ``quell_ereignis``) und ein Sitzungs-Haken beim ``commit``
   (``_nach_commit``): neue, geänderte, gelöschte Zeilen der Tabellen in ``_KLASSEN_NAMEN`` ⇒ ihre Anlage ab ihrem Tag.
   Nur der **äußerste** commit meldet; die Freigabe eines Savepoints reicht seine Marken an die umgebende Transaktion
@@ -113,8 +116,14 @@ _OHNE_WIRKUNG = frozenset({"GET", "HEAD", "OPTIONS"})
 im_fuell_lauf: contextvars.ContextVar[bool] = contextvars.ContextVar("eedc_vorhalten_fuellen", default=False)
 #: Läuft der Code in einem Scheduler-Job (oder einer Aufgabe, die er angelegt hat)? Gesetzt vom Executor des Schedulers
 #: (``services/vorhalten_fuellen.py::_JobExecutor``) — nur dort gilt eine Antwort der Klasse (a) nach einem Quell-Ereignis
-#: als «veraltet» statt verworfen. Jede andere Schreibung (HTTP, von HTTP gestartete Läufe, Start-Aufgaben) verwirft.
+#: als «veraltet» statt verworfen. Dasselbe gilt für ``automatisch`` (unten); jede andere Schreibung (Änderung von Hand,
+#: von ihr gestartete Läufe) verwirft.
 aus_scheduler: contextvars.ContextVar[bool] = contextvars.ContextVar("eedc_vorhalten_aus_scheduler", default=False)
+#: Automatische Speicherung (N-834, Regel Gernot 4.12.2026): gesetzt für jeden Lese-Abruf (GET/HEAD/OPTIONS außer denen
+#: des Füll-Laufs) und für die Start-Aufgaben (``automatisch_starten``); ``asyncio.create_task`` erbt sie, also gilt sie
+#: auch für die Hintergrund-Aufgabe eines Lese-Abrufs (Wetter-Speicherung). Wie ``aus_scheduler``: (a) nur «veraltet» —
+#: aber nur, solange ein Füll-Lauf nachzieht (``A.mit_fuellen``).
+automatisch: contextvars.ContextVar[bool] = contextvars.ContextVar("eedc_vorhalten_automatisch", default=False)
 
 #: Rückfall-Zähler (A4): jede Stelle, an der eine externe Quelle eingerichtet, aber nicht erreichbar ist oder ein Abruf
 #: fehlschlägt und der Leser deshalb mit Ersatzwerten weiterrechnet, zählt ihn hoch (``rueckfall``). Eine Rechnung, während
@@ -341,9 +350,18 @@ def verwerfen(anlage: Optional[int]) -> None:
 
 
 def quell_ereignis(anlage: Optional[int], von: Optional[date] = None) -> None:
-    """Schreibung außerhalb der HTTP-Anfrage: (b) ab ``von`` verwerfen; (a) aus einem Scheduler-Job als veraltet markieren,
+    """Schreibung außerhalb der HTTP-Anfrage: (b) ab ``von`` verwerfen; (a) aus einem Scheduler-Job oder einer
+    automatischen Speicherung (Lese-Abruf, Start-Aufgabe — ``automatisch``, nur mit Füll-Lauf) als veraltet markieren,
     sonst verwerfen (``None``: alle Anlagen bzw. ganzer Zeitraum)."""
-    _ereignis(anlage, "quelle", von, weich=aus_scheduler.get())
+    _ereignis(anlage, "quelle", von, weich=aus_scheduler.get() or (automatisch.get() and A.mit_fuellen))
+
+
+def automatischer_kontext() -> contextvars.Context:
+    """Kontext einer Start-Aufgabe (``asyncio.create_task(…, context=…)`` in ``main.py``): ihre Schreibungen sind
+    automatische Speicherungen (Marke ``automatisch``) — nicht der vom Anwender gestartete Korrektur-Lauf."""
+    kontext = contextvars.copy_context()
+    kontext.run(automatisch.set, True)
+    return kontext
 
 
 def nacht() -> None:
@@ -500,10 +518,17 @@ class Vorhalten:
         if methode not in _OHNE_WIRKUNG:
             await self._schreibung(scope, receive, send)
             return
-        if not vorhaltbar(methode, pfad) or _doppelter_parameter(scope.get("query_string", b"")):
-            await self.app(scope, receive, send)
-            return
-        await self._lesen(scope, receive, send, pfad)
+        # Ein Lese-Abruf schreibt nur automatisch (Heilung, Wetter-Speicherung, Festschreiben) — Anfragen des Füll-Laufs
+        # ausgenommen: ihre Schreibungen verwerfen, damit kein Lauf sich selbst wieder anstößt (N-834).
+        token = None if _hat_kopf(scope, KOPF_FUELLEN) else automatisch.set(True)
+        try:
+            if not vorhaltbar(methode, pfad) or _doppelter_parameter(scope.get("query_string", b"")):
+                await self.app(scope, receive, send)
+            else:
+                await self._lesen(scope, receive, send, pfad)
+        finally:
+            if token is not None:
+                automatisch.reset(token)
 
     async def _schreibung(self, scope, receive, send) -> None:
         anlage = _anlage_der_schreibung(scope)

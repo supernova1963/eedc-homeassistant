@@ -21,6 +21,7 @@ import { pvgisApi, type GespeichertePrognose } from '../api/pvgis'
 import { TYP_LABELS } from '../lib/constants'
 import { monatsersterVon } from '../lib/datum'
 import type { Anlage, Strompreis, Investition, InvestitionTyp } from '../types'
+import { entferneSpeicher, schreibeSpeicher } from '../lib/browserSpeicher'
 
 // Wizard-Schritte (v1.0: ohne HA)
 export type WizardStep =
@@ -203,7 +204,7 @@ export function useSetupWizard(): UseSetupWizardReturn {
 
   // State in LocalStorage speichern
   useEffect(() => {
-    localStorage.setItem(WIZARD_STATE_KEY, JSON.stringify({
+    schreibeSpeicher(WIZARD_STATE_KEY, JSON.stringify({
       ...wizardState,
       currentStep: step,
     }))
@@ -591,7 +592,7 @@ export function useSetupWizard(): UseSetupWizardReturn {
 
   // Wizard zurücksetzen
   const resetWizard = useCallback(() => {
-    localStorage.removeItem(WIZARD_STATE_KEY)
+    entferneSpeicher(WIZARD_STATE_KEY)
     setWizardState(INITIAL_STATE)
     setStep('welcome')
     setAnlage(null)

@@ -38,6 +38,7 @@ import {
   type MonatRef,
 } from '../lib/monatsLuecken'
 import { HA_RUECKGANG_HINWEIS, haBasisZeilen, haNegativeFelder } from '../lib/haVergleich'
+import { schreibeSpeicher } from '../lib/browserSpeicher'
 
 // ─── Spalten-SoT ──────────────────────────────────────────────────────────────
 
@@ -180,7 +181,7 @@ export function MonatsdatenVerwaltung({ anlageId, kopfZusatz }: { anlageId: numb
 
   // Spalten-Einstellungen in LocalStorage speichern
   useEffect(() => {
-    localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify([...visibleColumns]))
+    schreibeSpeicher(COLUMNS_STORAGE_KEY, JSON.stringify([...visibleColumns]))
   }, [visibleColumns])
 
   // Verfügbare Monate laden wenn Modal geöffnet wird

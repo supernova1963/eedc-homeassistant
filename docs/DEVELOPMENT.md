@@ -411,8 +411,14 @@ if val is not None:
   HTTP-Anfrage mit POST/PUT/PATCH/DELETE heraus läuft (Scheduler-Job, Start-Aufgabe, Hintergrund-Lauf, Heilung im Leser), muss
   ein Quell-Ereignis auslösen: über ein ORM-`commit` an einer Tabelle aus `_KLASSEN_NAMEN` (geschieht von selbst), über
   `merken.invalidiere` (Kanal-Schreiber) oder ausdrücklich über `vorhalten.quell_ereignis(anlage, von=Tag)` (Core-SQL an
-  anderen Tabellen). Sonst zeigt eine vergangene Sicht bis zum Nacht-Lauf die alte Zahl. Nur Schreibungen aus einem
-  Scheduler-Job lassen eine laufende Antwort «veraltet» stehen; alles andere verwirft sie.
+  anderen Tabellen). Sonst zeigt eine vergangene Sicht bis zum Nacht-Lauf die alte Zahl. **Automatische** Schreibungen
+  lassen eine laufende Antwort «veraltet» stehen (ausgeliefert mit ihrem alten «Stand», der Füll-Lauf zieht sie nach): aus
+  einem Scheduler-Job (`aus_scheduler`), aus einem Lese-Abruf samt seinen Hintergrund-Aufgaben (Wetter-Speicherung,
+  Heilung im Leser, `/datenquellen/{id}/felder` — die Middleware setzt `vorhalten.automatisch`) und aus einer Start-Aufgabe
+  (`asyncio.create_task(…, context=automatischer_kontext())` in `main.py`); ohne Füll-Lauf (Demo) verwerfen auch sie.
+  Änderungen von Hand und die von ihnen gestarteten Läufe verwerfen (N-834, Regel Gernot 4.12.2026). Ein Schreiber, der im
+  Takt denselben Wert wiederholt, schreibt nur bei Änderung (`write_with_provenance(…, nur_bei_aenderung=True)`) — sonst
+  ändert jedes neue `at` der Provenance die Zeile.
 - **Neue Lesestelle einer externen Quelle ⇒ Rückfall melden.** Rechnet eine vorgehaltene Route mit einer Quelle außerhalb der
   eedc-Datenbank (HA-Statistik, HA-Zustände) und nimmt bei «eingerichtet, aber nicht erreichbar» oder einem Fehler einen
   Rückfall (leere Werte, andere Quelle), ruft die Stelle `vorhalten.rueckfall(quelle)` — sonst hält eedc die Ersatzzahl bis

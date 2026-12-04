@@ -97,7 +97,7 @@ from backend.api.routes import (
 from backend.core.log_buffer import setup_log_buffer
 from backend.core.laufzeit import merke_start
 from backend.core.schwere_abrufe import SchwereAbrufeNacheinander
-from backend.core.vorhalten import Vorhalten, anmelden as _vorhalten_anmelden
+from backend.core.vorhalten import Vorhalten, anmelden as _vorhalten_anmelden, automatischer_kontext
 from backend.services.diagnose_paket.ablage import raeume_beim_start as raeume_diagnose_ablage
 from backend.models.anlage import Anlage
 from backend.models.monatsdaten import Monatsdaten
@@ -225,7 +225,7 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
         try:
             from backend.services.prefetch_service import prefetch_all_prognosen
 
-            asyncio.create_task(prefetch_all_prognosen(skip_jitter=True))
+            asyncio.create_task(prefetch_all_prognosen(skip_jitter=True), context=automatischer_kontext())
             print("Cache kalt — Sofort-Prefetch gestartet.")
         except Exception as e:
             logger.debug(f"Sofort-Prefetch fehlgeschlagen: {e}")
@@ -240,7 +240,7 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
         try:
             from backend.services.scheduler import sensor_snapshot_startup_recovery
 
-            asyncio.create_task(sensor_snapshot_startup_recovery())
+            asyncio.create_task(sensor_snapshot_startup_recovery(), context=automatischer_kontext())
         except Exception as e:
             logger.debug(f"Snapshot-Recovery konnte nicht gestartet werden: {e}")
     else:
@@ -278,7 +278,7 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
                         "mit dem neuen Maßstab nachgesendet."
                     )
 
-            asyncio.create_task(_nachsenden())
+            asyncio.create_task(_nachsenden(), context=automatischer_kontext())
         except Exception as e:
             logger.debug(f"Community-Nachsendung nicht gestartet: {e}")
 
@@ -291,7 +291,7 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
         try:
             from backend.services.scheduler import kraftstoffpreis_startup_recovery
 
-            asyncio.create_task(kraftstoffpreis_startup_recovery())
+            asyncio.create_task(kraftstoffpreis_startup_recovery(), context=automatischer_kontext())
         except Exception as e:
             logger.debug(f"Kraftstoffpreis-Startlauf nicht gestartet: {e}")
 
@@ -303,13 +303,14 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
         try:
             from backend.services.kanal.nachfuellen import nachfuellen_nach_dem_start
 
-            asyncio.create_task(nachfuellen_nach_dem_start())
+            asyncio.create_task(nachfuellen_nach_dem_start(), context=automatischer_kontext())
         except Exception as e:
             logger.debug(f"Kanal-Nachfüllen nicht gestartet: {e}")
         # Sensorwechsel S3: ein unterbrochener Korrektur-Lauf (Tage neu bilden) setzt beim nächsten Tag fort.
         try:
             from backend.services.zuordnung_wechsel.korrektur_lauf import fortsetzen_nach_dem_start
 
+            # Bewusst ohne `automatischer_kontext`: der Lauf hat der Anwender gestartet (Vorhalten A3 — verwirft).
             asyncio.create_task(fortsetzen_nach_dem_start())
         except Exception as e:
             logger.debug(f"Korrektur-Läufe nicht fortgesetzt: {e}")
@@ -429,7 +430,7 @@ def _start_mqtt_snapshots() -> None:
         except Exception as e:
             logger.debug(f"Initialer MQTT Energy Snapshot fehlgeschlagen: {e}")
 
-    asyncio.create_task(_initial_snapshot())
+    asyncio.create_task(_initial_snapshot(), context=automatischer_kontext())
 
 
 async def _start_mqtt():
@@ -477,7 +478,7 @@ def _start_initial_prefetch(_disable_scheduler: bool) -> None:
             logger.debug(f"Initialer Prognose-Prefetch fehlgeschlagen: {e}")
 
     if not _disable_scheduler:
-        asyncio.create_task(_initial_prefetch())
+        asyncio.create_task(_initial_prefetch(), context=automatischer_kontext())
 
 
 def _start_vorhalten(_scheduler_laeuft: bool) -> None:

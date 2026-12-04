@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import { CHART_ACHSEN, PREISSTUFEN_FARBEN } from '../lib/colors'
 import { useDeepLinkFokus } from '../hooks/useDeepLinkFokus'
+import { liesSpeicher, schreibeSpeicher } from '../lib/browserSpeicher'
 
 type Theme = 'light' | 'dark' | 'system'
 
@@ -26,7 +27,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
     if (deepLink) return 'system'
     // Aus localStorage laden oder 'system' als Default
-    const saved = localStorage.getItem('eedc-theme')
+    const saved = liesSpeicher('eedc-theme')
     return (saved as Theme) || 'system'
   })
 
@@ -38,7 +39,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // einzige Karte im Dashboard die Vorliebe des Anwenders mit „system".
     if (!deepLink) {
       // Theme in localStorage speichern
-      localStorage.setItem('eedc-theme', theme)
+      schreibeSpeicher('eedc-theme', theme)
     }
 
     // Dark Mode bestimmen

@@ -9,6 +9,7 @@
 import { useState, useEffect } from 'react'
 import { SetupWizard } from './setup-wizard'
 import { ladeAnlagen, invalidateAnlagenCache } from '../hooks/useAnlagen'
+import { entferneSpeicher, schreibeSpeicher } from '../lib/browserSpeicher'
 
 interface AppWithSetupProps {
   children: React.ReactNode
@@ -58,7 +59,7 @@ export default function AppWithSetup({ children }: AppWithSetupProps) {
     // am Shared Cache vorbei — ohne Invalidierung zeigte die App danach die
     // beim Gate-Check gecachte leere Liste.
     invalidateAnlagenCache()
-    localStorage.setItem(WIZARD_COMPLETED_KEY, 'true')
+    schreibeSpeicher(WIZARD_COMPLETED_KEY, 'true')
     setShowWizard(false)
   }
 
@@ -88,8 +89,8 @@ export default function AppWithSetup({ children }: AppWithSetupProps) {
  */
 export function useResetWizard() {
   const resetAndShowWizard = () => {
-    localStorage.removeItem(WIZARD_COMPLETED_KEY)
-    localStorage.removeItem('eedc_setup_wizard_state')
+    entferneSpeicher(WIZARD_COMPLETED_KEY)
+    entferneSpeicher('eedc_setup_wizard_state')
     // Seite neu laden um Wizard anzuzeigen
     window.location.reload()
   }

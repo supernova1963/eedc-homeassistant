@@ -58,9 +58,9 @@ export interface ZaehlerAntwort {
 export function useZaehlerstaende(
   anlageId: number | undefined,
   zeitraum: ZaehlerZeitraum,
-  opts: { datum?: string; jahr?: number; monat?: number } = {}
+  opts: { datum?: string; jahr?: number; monat?: number; enabled?: boolean } = {}
 ): ZaehlerAntwort | null {
-  const { datum, jahr, monat } = opts
+  const { datum, jahr, monat, enabled = true } = opts
   // Über `useApiData` (Ladezeiten Stufe 2, Lab rc58): so lädt «Aktualisieren» auch diesen Block neu. Die Vordaten bleiben
   // beim Fensterwechsel stehen, bis die neue Antwort da ist (die Paarung über `fenster` trennt sie); nur die jüngste
   // Anfrage schreibt.
@@ -75,7 +75,8 @@ export function useZaehlerstaende(
         .catch(() => ({ staende: [], fenster }))
     },
     [anlageId, zeitraum, datum, jahr, monat],
-    { enabled: !!anlageId },
+    // `enabled`: Cockpit → Tag fragt erst, wenn der Tag feststeht (N-834).
+    { enabled: !!anlageId && enabled },
   )
   return data
 }

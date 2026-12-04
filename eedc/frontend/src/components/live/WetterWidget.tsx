@@ -19,6 +19,7 @@ import { Sun, Cloud, CloudRain, CloudSnow, CloudDrizzle, CloudFog, CloudLightnin
 import type { LiveWetterResponse, TagesverlaufResponse } from '../../api/liveDashboard'
 import { CHART_COLORS, COLORS, KATEGORIE_FARBEN, NICHT_ENERGIE_KATEGORIEN, xAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, fmtStundenDauer, fmtZahl, slotZeitspanne, slotAusIntervallStart, slotAusZeitpunkt, verbrauchsprofilBasis, pvPrognoseKwDerQuelle } from '../../lib'
 import { useChartTheme } from '../../context/ThemeContext'
+import { liesSpeicher, schreibeSpeicher } from '../../lib/browserSpeicher'
 
 // Wetter-Symbol zu Lucide-Icon Mapping
 function WetterIcon({ symbol, className = 'h-5 w-5' }: { symbol: string; className?: string }) {
@@ -250,7 +251,7 @@ export default function WetterWidget({ wetter, tagesverlauf, loading, anlageId }
   const storageKey = anlageId != null ? `wetterChartView_${anlageId}` : 'wetterChartView'
   const [chartView, setChartView] = useState<ChartView>('beides')
   useEffect(() => {
-    const saved = localStorage.getItem(storageKey)
+    const saved = liesSpeicher(storageKey)
     if (saved === 'pv' || saved === 'verbrauch' || saved === 'beides') {
       setChartView(saved)
     } else {
@@ -259,7 +260,7 @@ export default function WetterWidget({ wetter, tagesverlauf, loading, anlageId }
   }, [storageKey])
   const updateChartView = (v: ChartView) => {
     setChartView(v)
-    localStorage.setItem(storageKey, v)
+    schreibeSpeicher(storageKey, v)
   }
   const showPv = chartView === 'pv' || chartView === 'beides'
   const showVerbrauch = chartView === 'verbrauch' || chartView === 'beides'

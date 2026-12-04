@@ -403,6 +403,7 @@ async def write_with_provenance(
     *,
     force_override: bool = False,
     benutzer_override: bool = False,
+    nur_bei_aenderung: bool = False,
 ) -> WriteResult:
     """Atomarer Top-Level-Write mit Hierarchie-Check, No-Op-Detection,
     JSON-Provenance-Update und Append-Only Audit-Log.
@@ -425,6 +426,10 @@ async def write_with_provenance(
             aus dem Import, nicht aus einer Reparatur. Stünde danach `repair` in
             der Provenance, prallte der nächste reguläre Import an Stufe 0 ab.
             Der Aufrufer muss dem Anwender VORHER sagen, was ersetzt wird.
+        nur_bei_aenderung: Steht derselbe Wert schon mit derselben Quelle da, schreibt der Helper **nichts** — keine
+            neue Provenance (kein neues ``at``), keine Audit-Zeile; Entscheid ``no_op_same_value``. Für Schreiber, die
+            im Takt denselben Wert wiederholen (Wetter-Speicherung der Live-Sicht, N-834: jede Schreibung ändert sonst
+            die Zeile und verwirft die vorgehaltenen Antworten). Standard aus — alle übrigen Schreiber unverändert.
 
     Für Schreiber auf JSON-Sub-Keys (wie InvestitionMonatsdaten.verbrauch_daten)
     siehe `write_json_subkey_with_provenance()`.
@@ -435,6 +440,10 @@ async def write_with_provenance(
     provenance: dict[str, Any] = obj.source_provenance or {}
     existing = provenance.get(field)
     old_value = getattr(obj, field, None)
+
+    if nur_bei_aenderung and existing is not None and existing.get("source") == effective_source and old_value == value:
+        return WriteResult(applied=False, decision="no_op_same_value",
+                           reason=f"unchanged value from {effective_source} — nothing written", conflicting_source=None)
 
     decision, decision_reason, conflicting_source = _decide(
         existing=existing,

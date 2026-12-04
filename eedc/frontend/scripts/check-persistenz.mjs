@@ -45,6 +45,7 @@ const SOT = new Set([
   // selbst verwaltete Frist. Alle Leser gehen über dieses Modul — `api/client.ts`
   // und `api/fetchApi.ts` importieren `sperrHeader()`, niemand liest den Key direkt.
   'src/lib/sperreSpeicher.ts',
+  'src/lib/browserSpeicher.ts', // geschützter Zugang (liesSpeicher/schreibeSpeicher/entferneSpeicher) — N-834, Start ohne Speicher
 ])
 
 /** Eingefrorener Bestand (Datei → max. erlaubte `localStorage`-Treffer, Stand 2026-07-03). */

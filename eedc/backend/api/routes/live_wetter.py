@@ -1154,6 +1154,9 @@ async def _speichere_prognose(
     Falls der Tag schon existiert (z.B. durch Scheduler), wird nur pv_prognose_kwh aktualisiert.
     Falls nicht, wird ein minimaler Eintrag angelegt.
 
+    N-834: ein unveränderter Wert derselben Quelle wird nicht neu geschrieben (``nur_bei_aenderung``) — sonst änderte
+    jeder Abruf der Live-Sicht die Zeile (neues ``at`` der Provenance) und verwarf die vorgehaltenen Antworten.
+
     Stundenprofile (`pv_stundenprofil`, `solcast_stundenprofil`): 24 Werte in
     kWh, Backward-Slot-Konvention. Pro Tag **first-write-wins** — der erste
     Snapshot bleibt als Day-Ahead-Forecast erhalten, spätere Aufrufe
@@ -1222,7 +1225,7 @@ async def _speichere_prognose(
                 if prognose_kwh is not None:
                     await write_with_provenance(
                         db, tz, "pv_prognose_kwh", prognose_kwh,
-                        source=_OPENMETEO_SOURCE, writer=_OPENMETEO_WRITER,
+                        source=_OPENMETEO_SOURCE, writer=_OPENMETEO_WRITER, nur_bei_aenderung=True,
                     )
                     # §6: Tracking-Endwert mitziehen, bis konvergiert (dann fix).
                     if tz.pv_prognose_final_at is None:
@@ -1239,7 +1242,7 @@ async def _speichere_prognose(
                 if sfml_kwh is not None:
                     await write_with_provenance(
                         db, tz, "sfml_prognose_kwh", sfml_kwh,
-                        source=_SFML_SOURCE, writer=_SFML_WRITER,
+                        source=_SFML_SOURCE, writer=_SFML_WRITER, nur_bei_aenderung=True,
                     )
                 if solcast_kwh is not None:
                     for feld, wert in (
@@ -1249,7 +1252,7 @@ async def _speichere_prognose(
                     ):
                         await write_with_provenance(
                             db, tz, feld, wert,
-                            source=_SOLCAST_SOURCE, writer=_SOLCAST_WRITER,
+                            source=_SOLCAST_SOURCE, writer=_SOLCAST_WRITER, nur_bei_aenderung=True,
                         )
                 _day_ahead_profile_einfrieren(tz, {
                     "pv_prognose_stundenprofil": pv_stundenprofil,

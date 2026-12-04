@@ -13,7 +13,9 @@ keine neue Anfrage, solange ein Besuch rechnet oder wartet (Vorrang der Besuche)
   Antworten der Klasse (a) neu.
 * ``schreibung``: ``VERZUG_SCHREIBUNG_S`` nach dem Ende einer Änderung von Hand — die Anlage wurde verworfen und wird neu
   gefüllt (Besuche haben Vorrang).
-* ``veraltet``: ``VERZUG_QUELLE_S`` nach einem Quell-Ereignis (Schreiber ohne HTTP) — füllt, was verworfen oder veraltet ist.
+* ``veraltet``: ``VERZUG_QUELLE_S`` nach einem Quell-Ereignis (Schreiber ohne HTTP) — füllt, was verworfen oder veraltet ist;
+  jede Liste trägt dazu jeden veralteten Eintrag der Anlage aus der Ablage (``_veraltete``, N-834) — keine Antwort bleibt
+  länger «alt» als bis zum nächsten Lauf.
 * ``nacht``: Scheduler-Job ``vorhalten_nacht`` (06:37, nach allen Nacht-Jobs bis 06:20 und in einer Minute ohne anderen
   Job) — verwirft alle Antworten der Klasse (b) und füllt alle vergangenen Monate und Jahre jeder Anlage neu.
 * ``nachfuellen`` (Nachmessung 3.12., B): im Leerlauf nach jedem anderen Lauf — fehlt eine Antwort der Nacht-Liste (nach
@@ -166,6 +168,13 @@ def _gelernte(anlagen: set[int], bekannt: set) -> list[str]:
     return out
 
 
+def _veraltete(anlagen: set[int]) -> list[str]:
+    """Jede als «veraltet» abgelegte Antwort der Anlagen — auch eine, deren Schlüssel weder in der Start-Liste noch unter
+    den gelernten steht (N-834: sonst bliebe sie bis zum Ablauf alt)."""
+    return [k[0] + ("?" + urlencode(list(k[1])) if k[1] else "") for k, e in list(vh.A.d.items())
+            if e.veraltet and e.anlage in anlagen]
+
+
 def _schluessel_der_url(url: str) -> tuple:
     pfad, _, qs = url.partition("?")
     return vh.schluessel(pfad, qs)
@@ -221,6 +230,8 @@ async def _liste(ziel: Optional[set[int]], art: str) -> list[str]:
     if art == "nacht":
         liste += await nacht_liste(anl, heute)
     liste += _gelernte(set(anl), {_schluessel_der_url(u) for u in liste + checker})
+    bekannt = {_schluessel_der_url(u) for u in liste + checker}
+    liste += [u for u in _veraltete(set(anl)) if _schluessel_der_url(u) not in bekannt]
     return liste + checker
 
 

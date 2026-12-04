@@ -15,7 +15,8 @@
  * Geräte-Dashboards → Komponenten-Hub); die Einstellungs-Alt-Routen werden
  * re-kategorisiert (Zuordnung = die frühere `config/v3ZuV4Route`-Tabelle).
  *
- * Der Index-Redirect (`/` → `/cockpit/live`) bleibt in `App.tsx` inline (Sonderfall
+ * Der Index-Redirect (`/` → zuletzt gezeigte Sicht, sonst `/cockpit/live`; `routes/startSicht.tsx`, N-834) bleibt in
+ * `App.tsx` inline (Sonderfall
  * der `index`-Route), ebenso die Splat-Fänger für gelöschte dynamische Alt-Sektionen
  * (`aussichten/*`, `monatsabschluss/*`) und die `/v4/*`-Stray-Bookmark-Versicherung.
  * `REAL_ROUTE_PATHS` muss mit den echten `<Route>`-Pfaden in `App.tsx` synchron

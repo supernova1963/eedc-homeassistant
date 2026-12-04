@@ -148,6 +148,26 @@ async def test_equal_priority_last_writer_wins(db):
     assert md.source_provenance["netzbezug_kwh"]["source"] == "manual:csv_import"
     assert md.source_provenance["netzbezug_kwh"]["writer"] == "bob@example.com"
 
+    # N-834 `nur_bei_aenderung`: derselbe Wert derselben Quelle schreibt nichts (kein neues `at`, keine Audit-Zeile).
+    at = md.source_provenance["netzbezug_kwh"]["at"]
+    result = await write_with_provenance(
+        db, md, "netzbezug_kwh", 105.0, source="manual:csv_import", writer="bob@example.com", nur_bei_aenderung=True,
+    )
+    assert result.decision == "no_op_same_value" and not result.applied
+    assert md.source_provenance["netzbezug_kwh"]["at"] == at
+    assert (await _audit_decisions(db)) == ["applied", "applied"]
+    # Gegenprobe: ohne Schalter bleibt «last writer wins» (Standard unverändert); mit Schalter und anderem Wert schreibt er.
+    result = await write_with_provenance(
+        db, md, "netzbezug_kwh", 105.0, source="manual:csv_import", writer="bob@example.com",
+    )
+    assert result.decision == "applied"
+    result = await write_with_provenance(
+        db, md, "netzbezug_kwh", 106.0, source="manual:csv_import", writer="bob@example.com", nur_bei_aenderung=True,
+    )
+    await db.commit()
+    assert result.decision == "applied" and md.netzbezug_kwh == 106.0
+    assert (await _audit_decisions(db)) == ["applied"] * 4
+
 
 async def test_lower_priority_rejected(db):
     """Bestehender MANUAL-Eintrag, FALLBACK versucht zu schreiben → rejected_lower_priority."""

@@ -213,7 +213,7 @@ class _AsyncioAmModul:
     def __init__(self, ereignisse: list[str], werfen: frozenset[str] = frozenset()):
         self._ereignisse, self._werfen = ereignisse, werfen
 
-    def create_task(self, coro):
+    def create_task(self, coro, **_kw):   # `context=` der Start-Aufgaben (Vorhalten, N-834)
         name = coro.__name__
         coro.close()
         if name in self._werfen:

@@ -50,6 +50,20 @@ describe('ThemeProvider — normaler Betrieb', () => {
     expect(screen.getByText('system|true')).toBeInTheDocument()
     expect(localStorage.getItem('eedc-theme')).toBe('system')
   })
+
+  it('N-834: Speicher wirft (Rahmen ohne Speicher) ⇒ kein Absturz, Thema system', () => {
+    stubSystem(false)
+    const fehler = () => { throw new DOMException('gesperrt', 'SecurityError') }
+    const lesen = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(fehler)
+    const schreiben = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(fehler)
+    try {
+      zeige()
+      expect(screen.getByText('system|false')).toBeInTheDocument()
+    } finally {
+      lesen.mockRestore()
+      schreiben.mockRestore()
+    }
+  })
 })
 
 describe('ThemeProvider — Deep-Link-Ansicht folgt dem System-Theme (FD-1/B6)', () => {

@@ -68,7 +68,8 @@ def test_startlauf_ist_in_main_verdrahtet():
 
     main_py = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
     assert "kraftstoffpreis_startup_recovery" in main_py
-    assert "asyncio.create_task(kraftstoffpreis_startup_recovery())" in main_py
+    # Seit N-834 (4.12.2026) startet der Lauf im automatischen Kontext des Vorhaltens (`context=automatischer_kontext()`).
+    assert "asyncio.create_task(kraftstoffpreis_startup_recovery()" in main_py
 
 
 class _DownloadZaehler:

@@ -214,6 +214,28 @@ async def test_eedc_abendstand_rollt_mit_und_friert_mit_dem_om_endwert_ein(db, s
     assert zeile.pv_prognose_final_kwh == 22.0
     assert sum(zeile.pv_prognose_stundenprofil) == 18.0
 
+    # N-834: derselbe Lauf noch einmal (die Live-Sicht ruft alle 5 min mit dem zwischengespeicherten Wetter) schreibt
+    # nichts — kein Vorhalten-Ereignis, keine Protokollzeile, Provenance-`at` unverändert. Bis 4.12.2026 änderte jeder
+    # Aufruf `source_provenance` und verwarf damit alle laufenden Antworten der Anlage.
+    from sqlalchemy import func
+
+    from backend.core import vorhalten as vh
+    from backend.models import DataProvenanceLog
+
+    vh.anmelden()
+    gesehen: list = []
+    vh.melde_hoerer(lambda anlage, art: gesehen.append((anlage, art)))
+    at = zeile.source_provenance["pv_prognose_kwh"]["at"]
+    protokoll = (await db.execute(select(func.count()).select_from(DataProvenanceLog))).scalar()
+    await lw._speichere_prognose(a.id, tag, 30.0, pv_stundenprofil=_profil(28.0), pv_final_sonne_unter=True)
+    zeile = await _zeile(db, a.id, tag)
+    assert gesehen == [], "unveränderte Werte: kein Ereignis"
+    assert zeile.source_provenance["pv_prognose_kwh"]["at"] == at
+    assert (await db.execute(select(func.count()).select_from(DataProvenanceLog))).scalar() == protokoll
+    # Gegenprobe: ein neuer Solcast-Stand schreibt und meldet genau ein Ereignis.
+    await lw._speichere_prognose(a.id, tag, 30.0, solcast_kwh=25.0)
+    assert gesehen == [(a.id, "quelle")] and (await _zeile(db, a.id, tag)).solcast_prognose_kwh == 25.0
+
 
 async def test_ohne_korrigierte_reihe_bleibt_der_eedc_abendstand_stehen(db, sitzung_ist_testdb):
     import backend.api.routes.live_wetter as lw

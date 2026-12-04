@@ -28,6 +28,7 @@ import { BlockShell, BlockStackSkeleton, KpiStrip, type Block } from '../compone
 import { ParkProvider, ParkFuss, Parkbar, usePark } from '../components/park'
 import ZaehlerstaendeBlock, { useZaehlerstaende, zaehlerstaendeFuer, zaehlerParkIds } from '../components/zaehler/ZaehlerstaendeBlock'
 import { useApiData, useScrollErhalt } from '../hooks'
+import { swrCachePeek } from '../hooks/useApiData'
 import { BLOCK_IDENTITAET, DEDIZIERTE_KATEGORIEN, fmtZahl, WT_LANG, heuteIso, verschiebeIsoTage } from '../lib'
 import { TagVerlaufChart, TagWerteTabelle } from '../components/tag'
 import { wpSplitSerien } from '../lib/erzeugerSpalten'
@@ -87,10 +88,13 @@ function gemeinsamesFenster(datum: string): { von: string; bis: string } | null 
   const gestern = gesternISO()
   return datum === heute || datum === gestern ? { von: vorTagen(gestern, FENSTER_TAGE), bis: heute } : null
 }
-function tagesFenster(anlageId: number, datum: string): Promise<TagWerte[]> {
+/** `vorrat`: das gemeinsame Fenster, das die Leiste eben geholt hat (N-834: der erste Tages-Abruf wartet auf die Leiste
+ *  und nimmt ihr Fenster, statt es ein zweites Mal zu fragen). */
+function tagesFenster(anlageId: number, datum: string, vorrat?: TagWerte[] | null): Promise<TagWerte[]> {
   const g = gemeinsamesFenster(datum)
   if (!g) return energieProfilApi.getTageWerte(anlageId, vorTagen(datum, FENSTER_TAGE), datum)
-  return holeFenster(anlageId, g.von, g.bis).then((tw) => ohneTag(tw, datum === g.bis ? g.von : g.bis))
+  const fenster = vorrat ? Promise.resolve(vorrat) : holeFenster(anlageId, g.von, g.bis)
+  return fenster.then((tw) => ohneTag(tw, datum === g.bis ? g.von : g.bis))
 }
 
 /** Ø über die gleichen Wochentage im Fenster — client-seitiges Mittel vorab-
@@ -135,10 +139,19 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
   // gelesen (Ref) — spätere Stepper-Wahl bleibt lokaler State, kein URL-Rückschreiben.
   const [searchParams] = useSearchParams()
   const initialDatum = useRef(datumAusQuery(searchParams)).current
-  const [datum, setDatum] = useState(initialDatum ?? gesternISO())
+  // N-834: kennt der Sicht-Cache der Leiste schon den neuesten Tag (Wechsel in laufender App), gilt er sofort.
+  const railVorrat = useRef(
+    swrCachePeek<{ neuesterMitDaten: string | null }>(`v4-tag-rail:${anlageId}`)?.neuesterMitDaten ?? null,
+  ).current
+  const [datum, setDatum] = useState(initialDatum ?? railVorrat ?? gesternISO())
   // R5-1: Default einmalig auf „neuester Tag mit Daten" — bei Drill-in-`?datum=`
   // aber schon gesetzt, dann NICHT umspringen (Ref startet true).
-  const initialisiert = useRef(initialDatum != null)
+  const initialisiert = useRef(initialDatum != null || railVorrat != null)
+  // N-834: die Tages-Abrufe warten, bis der Tag feststeht — sonst fragte die Sicht erst «gestern» (7 Abrufe) und nach
+  // der Leiste denselben Satz für den neuesten Tag noch einmal (Ingress-Messung 4.12.2026: 13 statt 7 Abrufe).
+  const [datumFest, setDatumFest] = useState(initialisiert.current)
+  // Das Fenster, das die Leiste beim Entscheiden geholt hat — einmal vom ersten Tages-Abruf verbraucht.
+  const railFenster = useRef<TagWerte[] | null>(null)
 
   // Rail-/Stepper-Liste = verfügbare Tage (letzte 90 Tage), einmal je Anlage —
   // wie Monat seine verfügbaren Monate lädt (selektion-unabhängig).
@@ -148,11 +161,12 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
     async () => {
       const heute = heuteISO()
       const g = gemeinsamesFenster(heute)!
-      const tw = ohneTag(await holeFenster(anlageId!, g.von, g.bis), g.von)
+      const roh = await holeFenster(anlageId!, g.von, g.bis)
+      const tw = ohneTag(roh, g.von)
       const entries: TagRailEintrag[] = tw.map((r) => ({ datum: r.datum, pv_kwh: r.erzeugung ?? 0, heute: r.datum === heute }))
       if (!entries.some((e) => e.datum === heute)) entries.push({ datum: heute, pv_kwh: 0, heute: true })
       const neuesterMitDaten = tw.reduce<string | null>((m, r) => (m && m >= r.datum ? m : r.datum), null)
-      return { entries, neuesterMitDaten }
+      return { entries, neuesterMitDaten, roh }
     },
     [anlageId],
     { enabled: !!anlageId, swrKey: `v4-tag-rail:${anlageId}` },
@@ -164,12 +178,15 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
     // Kalendertag, wenn die jüngsten Tagesdaten älter sind (Demo bis 23.06.;
     // bzw. verzögerte HA-Aggregation). Nur beim Erst-Load, nie über eine
     // bereits getroffene User-Wahl hinweg.
-    if (!railQ.data || initialisiert.current) return
-    if (railQ.data.neuesterMitDaten) {
+    // Liefert die Leiste keinen Tag (oder scheitert sie), gilt «gestern» wie bisher — die Sicht wartet nicht weiter.
+    if (!railQ.data && !railQ.error) return
+    if (!initialisiert.current && railQ.data?.neuesterMitDaten) {
       initialisiert.current = true
+      railFenster.current = railQ.data.roh ?? null
       setDatum(railQ.data.neuesterMitDaten)
     }
-  }, [railQ.data])
+    setDatumFest(true)
+  }, [railQ.data, railQ.error])
 
   // #448: ALLE Tage mit Tageswerten (aufsteigend, `verfuegbare-tage`) — die Stepper-
   // Pfeile blättern damit auch vor der 90-Tage-Liste, und die Datumsauswahl beginnt am
@@ -192,9 +209,11 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
     async () => {
       // tag-detail (snapshot-teuer) nur für den GEWÄHLTEN Tag; soft-fail, damit der
       // Rest auch ohne die Zusatzwerte lädt (Bauer lassen fehlende Felder weg).
+      const vorratFenster = railFenster.current
+      railFenster.current = null
       const [stundenAntwort, fenster, detail] = await Promise.all([
         energieProfilApi.getStunden(anlageId!, datum),
-        tagesFenster(anlageId!, datum),
+        tagesFenster(anlageId!, datum, vorratFenster),
         energieProfilApi.getTagDetail(anlageId!, datum).catch(() => null),
       ])
       const vortagISO = tagVerschieben(datum, -1)
@@ -214,7 +233,7 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
       }
     },
     [anlageId, datum],
-    { enabled: !!anlageId, swrKey: `v4-tag:${anlageId}:${datum}`, keepPreviousData: true }, /* de-de-allow: Cache-Key, keine Anzeige */
+    { enabled: !!anlageId && datumFest, swrKey: `v4-tag:${anlageId}:${datum}`, keepPreviousData: true }, /* de-de-allow: Cache-Key, keine Anzeige */
   )
   // Wärme/Klima-Verlauf je Stunde (Konzept §8, Bauschnitt 5) — eigene Route,
   // geladen NEBEN der Sicht wie im Monat: bleibt sie aus, fehlt nur der Verlauf,
@@ -234,7 +253,7 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
   const wpVerlaufQ = useApiData(
     async () => ({ datum, verlauf: await energieProfilApi.getWaermeVerlaufStunden(anlageId!, datum) }),
     [anlageId, datum],
-    { enabled: !!anlageId, swrKey: `v4-tag-waermeverlauf:${anlageId}:${datum}`, keepPreviousData: true }, /* de-de-allow: Cache-Key, keine Anzeige */
+    { enabled: !!anlageId && datumFest, swrKey: `v4-tag-waermeverlauf:${anlageId}:${datum}`, keepPreviousData: true }, /* de-de-allow: Cache-Key, keine Anzeige */
   )
   // WK-16c: Verteilung & Verlauf — **dieselbe Bauform wie der Verlauf darüber**,
   // inklusive Paarung: gezeigt wird die Verteilung nur zu IHREN Kacheln (A3a).
@@ -244,14 +263,14 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
       v: await energieProfilApi.getWaermeVerteilung(anlageId!, { sicht: 'tag', datum }),
     }),
     [anlageId, datum],
-    { enabled: !!anlageId, swrKey: `v4-tag-waermeverteilung:${anlageId}:${datum}`, keepPreviousData: true }, /* de-de-allow: Cache-Key, keine Anzeige */
+    { enabled: !!anlageId && datumFest, swrKey: `v4-tag-waermeverteilung:${anlageId}:${datum}`, keepPreviousData: true }, /* de-de-allow: Cache-Key, keine Anzeige */
   )
   // P-433-3 S3 (#432): Temperaturen je Wärmepumpe und Stunde — dieselbe Bauform und Paarung wie der Verlauf: eigene
   // Route, bleibt sie aus, fehlt nur das Temperatur-Diagramm.
   const wpTemperaturenQ = useApiData(
     async () => ({ datum, t: await energieProfilApi.getWaermeTemperaturenStunden(anlageId!, datum) }),
     [anlageId, datum],
-    { enabled: !!anlageId, swrKey: `v4-tag-waermetemperaturen:${anlageId}:${datum}`, keepPreviousData: true }, /* de-de-allow: Cache-Key, keine Anzeige */
+    { enabled: !!anlageId && datumFest, swrKey: `v4-tag-waermetemperaturen:${anlageId}:${datum}`, keepPreviousData: true }, /* de-de-allow: Cache-Key, keine Anzeige */
   )
   const stunden = useMemo<StundenWert[]>(() => tagQ.data?.stunden ?? [], [tagQ.data])
   const serien = useMemo<SerieInfo[]>(() => tagQ.data?.serien ?? [], [tagQ.data]) // volle Serien (Komponenten-Klassifikation)
@@ -262,7 +281,9 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
   const tagDetail: TagDetail | null = tagQ.data?.tagDetail ?? null
   const vortag: TagWerte | null = tagQ.data?.vortag ?? null
   const wtStats: GleicheWochentagStats | null = tagQ.data?.wtStats ?? null
-  const loading = tagQ.loading
+  // N-834: solange der Tag nicht feststeht, ist die Tages-Abfrage aus (`useApiData` meldet dann nicht «lädt») — ohne
+  // Daten und ohne Fehler bleibt das Skelett stehen, sonst blitzte «keine Daten für diesen Tag» auf.
+  const loading = tagQ.loading || (tagQ.data == null && tagQ.error == null)
   const reloading = tagQ.reloading
   const error = tagQ.data == null ? tagQ.error : null
   const laden = tagQ.refetch
@@ -303,7 +324,7 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
   // seine Vordaten, also stünden sonst die Stände des einen Tages unter den
   // Mengen eines anderen. Ohne Paarung ist `null` = „noch nichts geladen", und
   // der Block entfällt — die bestehende Bauform, kein neuer Ladezustand.
-  const zaehlerQ = useZaehlerstaende(anlageId, 'tag', { datum })
+  const zaehlerQ = useZaehlerstaende(anlageId, 'tag', { datum, enabled: datumFest })
   const zaehlerstaende = zaehlerstaendeFuer(zaehlerQ, { zeitraum: 'tag', datum: angezeigterTag })
 
   const bloecke = useMemo<Block[]>(() => {

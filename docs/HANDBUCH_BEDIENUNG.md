@@ -84,6 +84,12 @@ Deine Klapp-Zustände, die Reihenfolge und die geparkten Elemente werden **pro S
     vorgehaltenen Zahlen der Anlage sofort — auch alles, was ein so gestarteter Lauf danach im Hintergrund schreibt — und
     rechnet sie im Hintergrund neu; der nächste Aufruf zeigt nie den Stand von vor der Änderung. Wechselst du direkt nach dem
     Speichern in eine Sicht, dauert sie einmal so lange wie früher.
+  - **Speichert eedc selbst etwas** (die Tagesprognose, die *Cockpit → Live* alle fünf Minuten abruft, einen fehlenden
+    Zählerstand, den eedc beim Anzeigen aus Home Assistant nachträgt, die Läufe nach dem Start, die stündlichen und
+    nächtlichen Läufe), erscheint die Sicht sofort mit ihrem **bisherigen Stand** — „Stand HH:MM“ nennt seine Uhrzeit —,
+    und eedc rechnet etwa zehn Sekunden später im Hintergrund nach; der nächste Aufruf der Sicht zeigt die neuen Zahlen.
+    Die Tagesprognose speichert eedc nur, wenn sie sich geändert hat. Vergangene Monate und Tage, die eine solche Speicherung
+    berührt, rechnet eedc beim nächsten Aufruf neu.
   - **Aktualisieren** im Kopf rechnet die ganze Ansicht sofort neu — alle Blöcke, nicht nur die Kennzahlen; „Stand“ zeigt
     danach die Uhrzeit des Klicks. In *Cockpit → Monat* und *Jahr* gilt das auch für einen vergangenen Monat bzw. ein
     vergangenes Jahr, ebenso in *Cockpit → Aussicht*.
@@ -150,7 +156,12 @@ Das Cockpit zeigt die Bilanz und die Kennzahlen deiner Anlage auf **fünf Zeit-E
 
 **Live · Tag · Monat · Jahr/Gesamt · Aussicht**
 
-Nach dem Start landest du auf **Live**.
+Nach dem Start landest du auf der **Sicht, die du zuletzt offen hattest** — auch wenn du über die Seitenleiste von Home
+Assistant oder aus einem anderen Dashboard zurückkommst (Home Assistant lädt eedc dabei neu). Gemerkt wird nur die Sicht,
+nicht der gewählte Tag, Monat oder das Jahr; die Anlage merkt sich eedc getrennt. Beim allerersten Start, wenn der Browser
+nichts speichern darf, oder wenn es die gemerkte Sicht nicht mehr gibt, beginnt eedc auf **Live**. Eine Adresse mit
+eigener Sicht (Lesezeichen, Dashboard-Karte, [§1.5](#15-eine-eedc-anzeige-im-home-assistant-dashboard)) öffnet immer genau
+diese und ändert die gemerkte Sicht nicht.
 
 ### 2.1 Live
 
@@ -1649,7 +1660,7 @@ Die neue Oberfläche ordnet Vertrautes neu. Diese Tabelle zeigt, wo frühere Ber
 
 | Früher | Jetzt |
 |--------|-------|
-| **Live Dashboard** (eigener Tab) | **Cockpit → Live** (weiterhin die Startseite) |
+| **Live Dashboard** (eigener Tab) | **Cockpit → Live** (Startseite beim ersten Öffnen; danach öffnet eedc die zuletzt gezeigte Sicht) |
 | **Cockpit → Übersicht** | **Cockpit → Jahr/Gesamt** |
 | **Cockpit → Monatsberichte** | **Cockpit → Monat**; Finanz-T-Konto → **Auswertungen → Finanzen** |
 | **Komponenten-Dashboards** (im Cockpit) | eigene **Komponenten**-Achse (ein Reiter je Typ) |

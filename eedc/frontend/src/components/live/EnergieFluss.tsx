@@ -20,6 +20,7 @@ import {
   type BuehnenMass, type GezeichneterKnoten, type KachelAuto,
 } from './energieFlussLayout'
 import { verbergeTouchTooltip } from '../../hooks/useTouchTitleTooltip'
+import { liesSpeicher, schreibeSpeicher } from '../../lib/browserSpeicher'
 
 // ─── Lite-Modus (reduzierte Animationen für Mobile/WebView) ─────────
 
@@ -47,7 +48,7 @@ function detectLiteDefault(): boolean {
  * Lite-Regel, EIN Leser des Schlüssels (der Schalter bleibt hier).
  */
 export function liesLiteModus(): boolean {
-  const stored = localStorage.getItem(LITE_STORAGE_KEY)
+  const stored = liesSpeicher(LITE_STORAGE_KEY)
   if (stored !== null) return stored === '1'
   return detectLiteDefault()
 }
@@ -56,7 +57,7 @@ function useLiteMode(): [boolean, () => void] {
   const [lite, setLite] = useState(liesLiteModus)
 
   useEffect(() => {
-    localStorage.setItem(LITE_STORAGE_KEY, lite ? '1' : '0')
+    schreibeSpeicher(LITE_STORAGE_KEY, lite ? '1' : '0')
   }, [lite])
 
   const toggle = () => setLite(prev => !prev)
@@ -95,12 +96,12 @@ const BG_PHOTO_FILE: Partial<Record<BgVariant, string>> = {
 
 function useBgVariant(): [BgVariant, (v: BgVariant) => void] {
   const [bgVariant, setBgVariant] = useState<BgVariant>(() => {
-    const stored = localStorage.getItem(BG_VARIANT_KEY) as BgVariant | null
+    const stored = liesSpeicher(BG_VARIANT_KEY) as BgVariant | null
     return stored && BG_VARIANTS.includes(stored) ? stored : 'default'
   })
 
   useEffect(() => {
-    localStorage.setItem(BG_VARIANT_KEY, bgVariant)
+    schreibeSpeicher(BG_VARIANT_KEY, bgVariant)
   }, [bgVariant])
 
   return [bgVariant, setBgVariant]

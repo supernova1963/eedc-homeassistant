@@ -460,6 +460,80 @@ async def test_scheduler_job_laesst_veraltet_ein_vom_post_gestarteter_lauf_verwi
     assert app.n[M] == 2
 
 
+async def test_automatische_schreibung_laesst_alt_bis_zum_naechsten_lauf(monkeypatch):
+    """N-834 (Regel Gernot 4.12.2026): eine Schreibung aus einem Lese-Abruf — auch aus seiner Hintergrund-Aufgabe wie der
+    Wetter-Speicherung der Live-Sicht — und aus einer Start-Aufgabe ist automatisch: (a) wird «veraltet» weiter
+    ausgeliefert, (b) verworfen. Der nächste Füll-Lauf zieht JEDE veraltete Antwort der Anlage nach, auch eine außerhalb
+    von Start-Liste und Gelerntem. Gegenproben im selben Test: ohne Füll-Lauf (Demo) und aus einer Anfrage des Füll-Laufs
+    wird verworfen — der nächste Besuch rechnet frisch."""
+    from backend.services.kanal import merken
+
+    _Uhr(monkeypatch)
+    vh.anmelden()
+    app = _App()
+    hintergrund: list = []
+
+    async def lese_app(scope, receive, send):
+        if scope["path"] == "/api/live/1/wetter":        # nicht vorgehalten; speichert im Hintergrund
+            async def speichern():
+                merken.invalidiere(1)
+            hintergrund.append(asyncio.create_task(speichern()))
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"{}"})
+            return
+        await app(scope, receive, send)
+
+    async def anlagen():
+        return [1]
+
+    mw = vh.Vorhalten(lese_app)
+    vf.Z.app = mw
+    vh.A.mit_fuellen = True
+    vh.melde_hoerer(vf._hoerer)
+    monkeypatch.setattr(vf, "BESUCH_RUHE_S", 0.0)
+    monkeypatch.setattr(vf, "_anlagen", anlagen)
+    monkeypatch.setattr(vf, "start_liste", lambda _a, _h: [M])
+    vergangen = ("/api/aktueller-monat/1", "jahr=2025&monat=10")
+    for p, qs in ((M, ""), (T, "jahre=5"), vergangen):
+        await _hole(mw, p, qs)
+    vh.A.gelernt.clear()                                   # T steht nirgends mehr in einer Liste
+    await _hole(mw, "/api/live/1/wetter")
+    await asyncio.gather(*hintergrund)
+    tk = (T, (("jahre", "5"),))
+    assert vh.A.d[(M, ())].veraltet and vh.A.d[tk].veraltet, "(a) automatisch ⇒ veraltet, nicht verworfen"
+    assert vh.schluessel(*vergangen) not in vh.A.d, "(b) bleibt hart"
+    await _hole(mw, M)
+    assert app.n[M] == 1, "veraltet wird sofort ausgeliefert"
+    assert vf.Z.offen == {1: "veraltet"}, "der Füll-Lauf ist angestoßen"
+    vf.Z.wecker.cancel()
+    vf.Z.offen.clear()
+    await vf._ein_lauf({1}, "veraltet")
+    assert not any(e.veraltet for e in vh.A.d.values()), "nach dem Lauf ist keine Antwort mehr alt"
+    assert app.n[M] == 2 and app.n[T] == 2, "auch T (außerhalb der Listen) ist neu gerechnet"
+    # Start-Aufgabe (``main.py``: ``asyncio.create_task(…, context=vh.automatischer_kontext())``) ⇒ ebenso veraltet.
+    await asyncio.get_running_loop().create_task(_merke(merken), context=vh.automatischer_kontext())
+    assert vh.A.d[(M, ())].veraltet
+    # Gegenprobe 1: Anfrage des Füll-Laufs, die schreibt ⇒ verworfen (kein Lauf stößt sich selbst an).
+    await _hole(mw, "/api/live/1/wetter", koepfe=[(vh.KOPF_FUELLEN, b"1")])
+    await asyncio.gather(*hintergrund)
+    assert (M, ()) not in vh.A.d
+    # Gegenprobe 2: ohne Füll-Lauf (Demo, kein Scheduler) ⇒ verworfen; der nächste Besuch rechnet frisch.
+    vf.Z.offen.clear()
+    vh.A.mit_fuellen = False
+    await _hole(mw, M)
+    await _hole(mw, "/api/live/1/wetter")
+    await asyncio.gather(*hintergrund)
+    assert (M, ()) not in vh.A.d
+    await _hole(mw, M)
+    assert app.n[M] == 4
+    if vf.Z.wecker is not None:
+        vf.Z.wecker.cancel()
+
+
+async def _merke(merken):
+    merken.invalidiere(1)
+
+
 async def test_rueckfall_einer_quelle_wird_nicht_abgelegt(monkeypatch, tmp_path):
     """A4: eine Rechnung, in der HA eingerichtet, aber nicht erreichbar war oder ein Abruf fehlschlug, wird nicht
     abgelegt — Gegenprobe ohne Rückfall im selben Test; dazu die Meldestellen der HA-Dienste."""

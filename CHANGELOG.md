@@ -11,6 +11,25 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard erscheinen die Sichten ohne Wartezeit**
+  (gemeldet von **Knallfrosch** und **MartyBr** im simon42-Forum). Seit 4.3.5 hält eedc die Zahlen der aufwendigen Sichten
+  vorab bereit – aber die Live-Sicht, auf der eedc bisher immer öffnete, speicherte beim Öffnen und alle fünf Minuten die
+  Tagesprognose und warf damit die bereitgehaltenen Zahlen der Anlage weg; wer danach gleich *Cockpit → Tag*, *Jahr* oder
+  *Auswertungen → ROI* aufrief, wartete wieder Sekunden. Jetzt speichert eedc die Prognose nur noch, wenn sie sich geändert
+  hat, und eine solche automatische Speicherung wirft nichts mehr weg: die Sicht erscheint sofort mit ihrem bisherigen
+  Stand und der Uhrzeit dazu („Stand HH:MM“), eedc rechnet im Hintergrund nach, und der nächste Aufruf zeigt die neuen
+  Zahlen. Dasselbe gilt für alles, was eedc beim Anzeigen selbst nachträgt (etwa einen fehlenden Zählerstand aus Home
+  Assistant) und für die Läufe kurz nach dem Start. Änderst du selbst etwas, rechnet eedc wie bisher sofort neu.
+- **eedc öffnet die zuletzt gezeigte Sicht.** Öffnest du eedc über die Seitenleiste von Home Assistant oder kommst aus
+  einem anderen Dashboard zurück, steht wieder die Sicht da, die du zuletzt offen hattest – bisher war es immer
+  *Cockpit → Live*. Gemerkt wird nur die Sicht, nicht der gewählte Tag oder Monat; ein Lesezeichen oder eine Dashboard-Karte
+  mit eigener Adresse öffnet weiter genau diese. Kann der Browser nichts speichern, öffnet eedc wie bisher auf Live.
+- ***Cockpit → Tag* fragt beim Öffnen gleich den richtigen Tag.** Bisher holte die Sicht zuerst die Zahlen von gestern und
+  danach dieselben für den neuesten Tag noch einmal; jetzt nur noch einmal.
+- **eedc startet auch, wenn der Browser keinen Speicher erlaubt.** In einem Rahmen ohne Browser-Speicher (manche
+  Dashboard-Karten, gesperrter Speicher) blieb die Seite weiß. Jetzt startet eedc dort mit den Vorgaben (Thema wie das
+  System, erste Anlage, Live).
+
 - **Einstellungen: Passwortfelder sind als neue Passwörter gekennzeichnet** (gemeldet von **JayJayX** im simon42-Forum, zuvor
   von **Radiocarbonat**). In der Home-Assistant-App läuft eedc unter der Adresse von Home Assistant; hat der Browser dafür
   Zugangsdaten gespeichert, konnte er beim Wechsel in die Einstellungen den Benutzernamen in das Suchfeld schreiben – die
