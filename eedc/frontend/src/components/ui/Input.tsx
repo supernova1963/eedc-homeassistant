@@ -70,8 +70,8 @@ const FELD_KLASSEN =
  *   Token) und den Benutzernamen ins Textfeld davor, in den Einstellungen die Suche
  *   (JayJayX, simon42 T89667 #481). Die Regel gilt der Kategorie «Passwortfeld», nicht
  *   einem einzelnen Formular.
- * - ⛔ Ausnahme ist das Feld, in dem ein gespeichertes Passwort erwünscht ist — der
- *   Entsperr-Dialog (`SperreContext`) setzt ausdrücklich `current-password`.
+ * - Keine Ausnahme mehr: auch der Entsperr-Dialog (`SperreContext`) folgt dem Standard
+ *   (Gernot 4.12.2026, in Firefox gemessen). Ein Feld kann `autoComplete` weiter selbst setzen.
  */
 function standardAutoComplete(suchfeld: boolean, typ: string | undefined): string | undefined {
   if (suchfeld) return 'off'

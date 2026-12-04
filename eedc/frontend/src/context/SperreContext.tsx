@@ -127,12 +127,14 @@ export function SperreProvider({ children }: { children: ReactNode }) {
             Für diese Anlage ist eine PIN hinterlegt. Ansehen geht ohne — zum Ändern
             brauchst du sie einmal pro Browser-Sitzung.
           </p>
-          {/* ⛔ Bewusst füllbar (Entscheid Gernot 1.12.2026): hier ist ein gespeichertes
-              Passwort erwünscht. Der SoT setzt an Passwortfeldern sonst `new-password`
-              (JayJayX #481) — dieses Feld überstimmt den Standard ausdrücklich. */}
+          {/* Kein eigenes `autoComplete`: es gilt der Standard des SoT (`new-password`, JayJayX #481).
+              Gemessen 4.12.2026 in Firefox am Lab: als `current-password` schrieb der Browser den
+              HA-Benutzernamen in die Suche der Einstellungen (12 von 12) und das HA-Passwort ins
+              PIN-Feld — unter Home Assistant teilt eedc die Adresse mit HA, ein Passwortmanager kann
+              PIN und HA-Passwort nicht unterscheiden. Der Entscheid «bewusst füllbar» (1.12.2026) ist
+              damit zurückgenommen (Gernot 4.12.2026). */}
           <Input
             type="password"
-            autoComplete="current-password"
             value={pin}
             autoFocus
             onChange={(e) => setPin(e.target.value)}

@@ -7,8 +7,9 @@
  * Passwortfeld auf der Seite, füllt der Login-Manager dort das Passwort ein und den
  * Benutzernamen in das Textfeld davor (erschlossen, im Browser nicht gemessen). Der
  * Riegel sitzt deshalb am Passwortfeld: der SoT `ui/Input` setzt für `type="password"`
- * den Standard `new-password`; nur der Entsperr-Dialog ist bewusst füllbar
- * (`current-password`, Entscheid Gernot 1.12.2026).
+ * den Standard `new-password` — auch im Entsperr-Dialog (Gernot 4.12.2026: als
+ * `current-password` schrieb Firefox dort weiter den Benutzernamen in die Suche und das
+ * HA-Passwort ins PIN-Feld; gemessen am Lab, `opus-berichte/MESSUNG-FIREFOX-AUTOFILL-2026-12-04.md`).
  *
  * ⚠ Gemessen wird das gerenderte Attribut an jeder Stelle, die ein Passwortfeld zeigt —
  * nicht, ob ein bestimmter Browser sich daran hält. Die Probe in echtem Firefox macht
@@ -128,13 +129,13 @@ describe('Passwortfelder der Einstellungen — autocomplete', () => {
     expect(passwortfelder()).toHaveLength(1)
   })
 
-  it('Entsperr-Dialog «Einstellungen entsperren» bleibt füllbar: current-password', async () => {
+  it('Entsperr-Dialog «Einstellungen entsperren»: PIN-Feld trägt new-password wie jedes Passwortfeld', async () => {
     render(<SperreProvider><div /></SperreProvider>)
     // Vor dem Öffnen steht kein Passwortfeld im DOM (Modal rendert geschlossen nichts).
     expect(passwortfelder()).toHaveLength(0)
     await act(async () => { void entsperrungAnfordern() })
     const feld = await screen.findByPlaceholderText('PIN')
-    expect(feld).toHaveAttribute('autocomplete', 'current-password')
+    expect(feld).toHaveAttribute('autocomplete', 'new-password')
     expect(passwortfelder()).toHaveLength(1)
   })
 })

@@ -7,7 +7,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [4.3.6] - 2026-12-05
+## [4.3.6] - 2026-12-04
 
 Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard warten die Sichten nicht mehr auf eine neue Berechnung, eedc öffnet die zuletzt gezeigte Sicht, und gelöschte Anlagen hinterlassen keine Sensoren mehr in Home Assistant.
 
@@ -40,8 +40,8 @@ Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard war
   Einstellungen zeigten dann „Keine Einstellung gefunden“. eedc kennzeichnet die Passwortfelder der Einstellungen jetzt so,
   dass der Browser dort keine gespeicherten Zugangsdaten einsetzt: die PIN unter *Stammdaten → Anlage*, das Passwort der
   *MQTT-Broker-Verbindung*, den Token der *HA-Verbindung* (Standalone), die Zugangsdaten in *Cloud-Import* und
-  *Geräte-Connector* sowie die Felder im Einrichtungs-Assistenten beim ersten Start. Nur der Dialog „Einstellungen
-  entsperren“ bleibt für einen Passwortmanager füllbar. Steht schon ein fremder Begriff im Suchfeld, löscht ihn das ✕ am Feld.
+  *Geräte-Connector*, die Felder im Einrichtungs-Assistenten beim ersten Start und die PIN im Dialog „Einstellungen
+  entsperren“ – die PIN tippst du dort von Hand ein. Steht schon ein fremder Begriff im Suchfeld, löscht ihn das ✕ am Feld.
 - **Monatsdaten: Speichern lässt die Herkunft der Wetterwerte stehen.** Wer unter *Einstellungen → Daten → Monatsdaten*
   einen Monat öffnete und mit „Speichern & abschließen“ speicherte, ohne die Wetterwerte anzufassen, machte aus
   Globalstrahlung, Sonnenstunden und Ø Temperatur dieses Monats eine Eingabe von Hand. Die Zahlen blieben gleich, aber der
