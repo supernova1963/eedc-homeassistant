@@ -7,35 +7,32 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unreleased]
+## [4.3.5] - 2026-12-04
+
+Die aufwendigen Sichten erscheinen ohne Wartezeit, im Community-Vergleich bleibt eine Anlage ein Eintrag, und geteilte Community-Daten lassen sich wieder löschen.
 
 ### Changed
 
-- **Die Sichten laden schneller, vor allem beim Öffnen der App.** eedc rechnet die aufwendigen Abrufe einer Sicht jetzt
-  nacheinander statt gleichzeitig – gleichzeitig kosteten sie ein Mehrfaches an Rechenzeit –, der Daten-Checker der
-  Status-Fußzeile wartet, bis die geöffnete Sicht geladen ist, und läuft für eine Anlage nur noch einmal zur Zeit, auch wenn
-  die Seite *Daten-Checker* oder der Block „Daten-Qualität“ ihn zugleich brauchen. *Cockpit → Tag* fragt seine 90 Tage nur
-  noch einmal ab. Gemessen an einer nachgebauten Anlage mit dreieinhalb Jahren Daten (Entwicklungsrechner) beim Öffnen der
-  App direkt auf die Sicht: *Auswertungen → ROI* 14,1 → 4,3 s, *Aussichten → Langfristig* 7,8 → 2,9 s, *Cockpit → Jahr*
-  6,8 → 3,6 s, *Cockpit → Monat* 5,9 → 3,7 s, *Auswertungen → Finanzen* 5,2 → 2,7 s, *Cockpit → Tag* 3,2 → 1,6 s, Seite
-  *Daten-Checker* 4,0 → 2,1 s; beim Wechsel in der laufenden App *ROI* 8,9 → 4,2 s, *Cockpit → Tag* 2,2 → 1,2 s. Der
-  erste Aufruf nach einem Neustart von eedc ist am deutlichsten kürzer (*ROI* 56 → 7 s). Die angezeigten Zahlen ändern
-  sich nicht. Sichtbar anders: die Zahl der Daten-Checker-Befunde in der Status-Fußzeile erscheint erst etwa zwei Sekunden,
-  nachdem die geöffnete Sicht geladen ist.
 - **Die aufwendigen Sichten erscheinen ohne Wartezeit.** eedc rechnet die Zahlen von *Cockpit → Tag, Monat und Jahr*, den
   Auswertungen, den Aussichten, den Komponenten-Übersichten und dem Daten-Checker im Hintergrund vorab und hält sie bereit:
   den laufenden Zeitraum und die Jahressicht nach jeder neuen Stunde und alle 15 Minuten, vergangene Monate jede Nacht und
-  nach einem Neustart im Leerlauf. Gemessen an
-  derselben nachgebauten Anlage: *Cockpit → Monat* 3,7 → 0,3 s, *Cockpit → Jahr* 3,5 → 0,3 s, *Auswertungen → ROI*
-  4,3 → 0,3 s, *Auswertungen → Finanzen* 2,7 → 0,4 s, *Aussichten → Langfristig* 2,9 → 0,3 s, *Cockpit → Tag*
-  2,5 → 0,4 s, Seite *Daten-Checker* 2,1 → 0,3 s (mit Home-Assistant-Statistik 6,4 → 0,3 s). Im Kopf von *Cockpit → Tag,
-  Monat und Jahr* steht neu klein **„Stand HH:MM“** – die Uhrzeit, zu der eedc die ältesten Zahlen der Ansicht gerechnet
-  hat; **Aktualisieren** rechnet die ganze Ansicht sofort neu, alle Blöcke – in *Cockpit → Monat* und *Jahr* jetzt auch für vergangene Monate und Jahre
-  (etwa nach einer nachträglichen Korrektur in Home Assistant), ebenso in *Cockpit → Aussicht*; im Daten-Checker
+  nach einem Neustart im Leerlauf. Gemessen an einer nachgebauten Anlage mit dreieinhalb Jahren Daten (Entwicklungsrechner)
+  beim Öffnen der App direkt auf die Sicht, 4.3.4 → 4.3.5: *Auswertungen → ROI* 14,1 → 0,3 s, *Aussichten → Langfristig*
+  7,8 → 0,3 s, *Cockpit → Jahr* 6,8 → 0,3 s, *Cockpit → Monat* 5,9 → 0,3 s, *Auswertungen → Finanzen* 5,2 → 0,4 s,
+  *Cockpit → Tag* 3,2 → 0,4 s, Seite *Daten-Checker* 4,0 → 0,3 s; beim Wechsel in der laufenden App *ROI* 8,9 → 0,1 s,
+  *Cockpit → Tag* 2,2 → 0,2 s. Stehen die Zahlen einer Sicht noch nicht bereit – direkt nach einem Neustart von eedc oder
+  unmittelbar nach einer Änderung –, rechnet eedc sie beim Aufruf; auch das geht schneller als bisher: die aufwendigen
+  Abrufe einer Sicht laufen nacheinander statt gleichzeitig (gleichzeitig kosteten sie ein Mehrfaches an Rechenzeit), der
+  Daten-Checker der Status-Fußzeile wartet, bis die geöffnete Sicht geladen ist, und läuft für eine Anlage nur noch einmal
+  zur Zeit, und *Cockpit → Tag* fragt seine 90 Tage nur noch einmal ab. Im Kopf von *Cockpit → Tag, Monat und Jahr* steht
+  neu klein **„Stand HH:MM“** – die Uhrzeit, zu der eedc die ältesten Zahlen der Ansicht gerechnet hat; **Aktualisieren**
+  rechnet die ganze Ansicht sofort neu, alle Blöcke – in *Cockpit → Monat* und *Jahr* jetzt auch für vergangene Monate und
+  Jahre (etwa nach einer nachträglichen Korrektur in Home Assistant), ebenso in *Cockpit → Aussicht*; im Daten-Checker
   **Aktualisieren** und jedes **Anwenden**. Änderst du etwas – auch über einen Lauf, den du startest und der im Hintergrund
   weiterschreibt –, verwirft eedc die vorgehaltenen Zahlen der Anlage sofort und rechnet sie im Hintergrund neu; der nächste
   Aufruf zeigt nie den Stand von vor der Änderung. Zahlen, die eedc rechnet, während Home Assistant nicht erreichbar ist,
-  hält es nicht vor. Die angezeigten Zahlen ändern sich nicht.
+  hält es nicht vor. Die angezeigten Zahlen ändern sich nicht. Sichtbar anders: die Zahl der Daten-Checker-Befunde in der
+  Status-Fußzeile erscheint erst etwa zwei Sekunden, nachdem die geöffnete Sicht geladen ist.
 
 ### Fixed
 
@@ -55,17 +52,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   wieder hochlädt. Deine Daten in eedc bleiben unverändert.
 - **Auswertungen → Tabelle: der Block „Energieprofil“ beginnt wieder im letzten Monat mit Tagesdaten.** Kam die Liste der
   Monate mit Abschluss vor der Liste der Monate mit Tagesdaten an, begann der Block im Monat des letzten Abschlusses.
-- **Blöcke, die etwas später erscheinen, stehen eingeklappt und an ihrem Platz, wenn du in der Sicht nichts selbst
-  gestellt hast.** Einige Blöcke kommen mit einem eigenen Abruf erst kurz nach dem Rest der Sicht: „CO₂-Bilanz“ und
-  „Zählerstände“ in *Cockpit → Jahr*, „Kategorien“, „Typisches Tagesprofil“, „Top-Stunden“, „Börsenpreis (§51 EEG)“ und
-  „Zählerstände“ in *Cockpit → Monat*, „Zählerstände“ in *Cockpit → Tag*, „Finanzen“ in *Cockpit → Aussicht*,
-  „Berichte & Dokumente“ in *Auswertungen → Finanzen* und einige Blöcke in *Community*; dazu die Komponenten-Blöcke
-  („Speicher“, „Wärmepumpe“ …), wenn du in *Cockpit → Tag, Monat oder Jahr* zu einem Zeitraum mit Daten blätterst. Bisher
-  hing es von der Ladezeit ab, ob ein solcher Block offen oder eingeklappt stand und ob er an seinem Platz oder ganz unten
-  erschien. Jetzt folgt er seiner Voreinstellung. eedc merkt sich den Klapp-Zustand einer Sicht erst, wenn du einen Block auf- oder zuklappst, und die
-  Reihenfolge erst, wenn du einen Block verschiebst (bisher beides schon beim ersten Öffnen); was du so gestellt hast,
-  bleibt wie bisher erhalten. Hast du eine Sicht in diesem Browser schon früher geöffnet, gilt ihr gemerkter Zustand
-  weiter – **zurücksetzen** in der Sicht löscht ihn, danach gilt die neue Regel.
+- **Der Standard einer Sicht gilt vom ersten Öffnen an.** Jede Sicht hat einen Standard für Reihenfolge und Klapp-Zustand
+  ihrer Blöcke – den Zustand, den **zurücksetzen** herstellt; in *Cockpit → Tag, Monat und Jahr* ist darin „Kennzahlen“
+  offen, die übrigen Blöcke sind eingeklappt. Öffnetest du eine Sicht zum ersten Mal in einem Browser, standen bisher viele
+  Blöcke offen, und einzelne erschienen ganz unten statt an ihrem Platz – je nachdem, wie schnell ihre Daten kamen. Jetzt
+  beginnt jede Sicht in ihrem Standard. eedc merkt sich den Klapp-Zustand einer Sicht erst, wenn du einen Block auf- oder
+  zuklappst, und die Reihenfolge erst, wenn du einen Block verschiebst (bisher beides schon beim ersten Öffnen); was du so
+  gestellt hast, bleibt wie bisher erhalten. Hast du eine Sicht in diesem Browser schon früher geöffnet, gilt ihr gemerkter
+  Zustand weiter; **zurücksetzen** stellt den Standard her.
 
 ## [4.3.4] - 2026-12-02
 
