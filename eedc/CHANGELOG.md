@@ -7,6 +7,60 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [4.3.5] - 2026-12-04
+
+Die aufwendigen Sichten erscheinen ohne Wartezeit, im Community-Vergleich bleibt eine Anlage ein Eintrag, und geteilte Community-Daten lassen sich wieder löschen.
+
+### Changed
+
+- **Die aufwendigen Sichten erscheinen ohne Wartezeit.** eedc rechnet die Zahlen von *Cockpit → Tag, Monat und Jahr*, den
+  Auswertungen, den Aussichten, den Komponenten-Übersichten und dem Daten-Checker im Hintergrund vorab und hält sie bereit:
+  den laufenden Zeitraum und die Jahressicht nach jeder neuen Stunde und alle 15 Minuten, vergangene Monate jede Nacht und
+  nach einem Neustart im Leerlauf. Gemessen an einer nachgebauten Anlage mit dreieinhalb Jahren Daten (Entwicklungsrechner)
+  beim Öffnen der App direkt auf die Sicht, 4.3.4 → 4.3.5: *Auswertungen → ROI* 14,1 → 0,3 s, *Aussichten → Langfristig*
+  7,8 → 0,3 s, *Cockpit → Jahr* 6,8 → 0,3 s, *Cockpit → Monat* 5,9 → 0,3 s, *Auswertungen → Finanzen* 5,2 → 0,4 s,
+  *Cockpit → Tag* 3,2 → 0,4 s, Seite *Daten-Checker* 4,0 → 0,3 s; beim Wechsel in der laufenden App *ROI* 8,9 → 0,1 s,
+  *Cockpit → Tag* 2,2 → 0,2 s. Stehen die Zahlen einer Sicht noch nicht bereit – direkt nach einem Neustart von eedc oder
+  unmittelbar nach einer Änderung –, rechnet eedc sie beim Aufruf; auch das geht schneller als bisher: die aufwendigen
+  Abrufe einer Sicht laufen nacheinander statt gleichzeitig (gleichzeitig kosteten sie ein Mehrfaches an Rechenzeit), der
+  Daten-Checker der Status-Fußzeile wartet, bis die geöffnete Sicht geladen ist, und läuft für eine Anlage nur noch einmal
+  zur Zeit, und *Cockpit → Tag* fragt seine 90 Tage nur noch einmal ab. Im Kopf von *Cockpit → Tag, Monat und Jahr* steht
+  neu klein **„Stand HH:MM“** – die Uhrzeit, zu der eedc die ältesten Zahlen der Ansicht gerechnet hat; **Aktualisieren**
+  rechnet die ganze Ansicht sofort neu, alle Blöcke – in *Cockpit → Monat* und *Jahr* jetzt auch für vergangene Monate und
+  Jahre (etwa nach einer nachträglichen Korrektur in Home Assistant), ebenso in *Cockpit → Aussicht*; im Daten-Checker
+  **Aktualisieren** und jedes **Anwenden**. Änderst du etwas – auch über einen Lauf, den du startest und der im Hintergrund
+  weiterschreibt –, verwirft eedc die vorgehaltenen Zahlen der Anlage sofort und rechnet sie im Hintergrund neu; der nächste
+  Aufruf zeigt nie den Stand von vor der Änderung. Zahlen, die eedc rechnet, während Home Assistant nicht erreichbar ist,
+  hält es nicht vor. Die angezeigten Zahlen ändern sich nicht. Sichtbar anders: die Zahl der Daten-Checker-Befunde in der
+  Status-Fußzeile erscheint erst etwa zwei Sekunden, nachdem die geöffnete Sicht geladen ist.
+
+### Fixed
+
+- **Community: eine Anlage bleibt ein Eintrag, auch wenn sich ihre Stammdaten ändern.** eedc schickt beim Teilen jetzt
+  eine feste, zufällig vergebene Kennung der Anlage mit. Bisher bildete der Community-Server die Kennung bei jedem
+  Senden aus Leistung, Installationsjahr und Region – änderte sich eines davon, entstand ein zweiter Eintrag, die Anlage
+  zählte im Vergleich mehrfach, und der eigene Vergleich zeigte je nach Weg den alten Eintrag. Der Knopf „Teilen“, das
+  automatische Teilen nach dem Monatsabschluss und das Nachsenden nach einem Update verhalten sich jetzt gleich. Ohne
+  eingetragenes Installationsdatum sendet eedc kein Installationsjahr mehr (bisher das laufende Jahr): die Kachel
+  „Installation“ entfällt dann, und der Zeitraum „Seit Installation“ steht nicht zur Wahl. Mit jedem Teilen gehen die
+  eedc-Version und die Angabe Add-on oder Standalone mit; die Vorschau unter *Einstellungen → Stammdaten →
+  Community-Share* zeigt beide. Die Demo-Anlage wird nicht mehr geteilt – ihre Beispielwerte würden den Vergleich mit
+  echten Anlagen verfälschen. Auf dem Community-Server sind die bisher doppelt geführten Anlagen zusammengeführt.
+- **Geteilte Community-Daten lassen sich wieder löschen.** Seit 4.0.0 fehlte der Knopf dafür. Unter *Einstellungen →
+  Stammdaten → Community-Share* steht jetzt „Geteilte Daten löschen“, sobald deine Anlage geteilt ist: eedc löscht ihre
+  Daten auf dem Community-Server und schaltet das automatische Teilen aus, damit der nächste Monatsabschluss sie nicht
+  wieder hochlädt. Deine Daten in eedc bleiben unverändert.
+- **Auswertungen → Tabelle: der Block „Energieprofil“ beginnt wieder im letzten Monat mit Tagesdaten.** Kam die Liste der
+  Monate mit Abschluss vor der Liste der Monate mit Tagesdaten an, begann der Block im Monat des letzten Abschlusses.
+- **Der Standard einer Sicht gilt vom ersten Öffnen an.** Jede Sicht hat einen Standard für Reihenfolge und Klapp-Zustand
+  ihrer Blöcke – den Zustand, den **zurücksetzen** herstellt; in *Cockpit → Tag, Monat und Jahr* ist darin „Kennzahlen“
+  offen, die übrigen Blöcke sind eingeklappt. Öffnetest du eine Sicht zum ersten Mal in einem Browser, standen bisher viele
+  Blöcke offen, und einzelne erschienen ganz unten statt an ihrem Platz – je nachdem, wie schnell ihre Daten kamen. Jetzt
+  beginnt jede Sicht in ihrem Standard. eedc merkt sich den Klapp-Zustand einer Sicht erst, wenn du einen Block auf- oder
+  zuklappst, und die Reihenfolge erst, wenn du einen Block verschiebst (bisher beides schon beim ersten Öffnen); was du so
+  gestellt hast, bleibt wie bisher erhalten. Hast du eine Sicht in diesem Browser schon früher geöffnet, gilt ihr gemerkter
+  Zustand weiter; **zurücksetzen** stellt den Standard her.
+
 ## [4.3.4] - 2026-12-02
 
 Korrektur zu 4.3.3: *Cockpit → Tag*, *Cockpit → Monat* und die Tagesliste laden bei Anlagen mit Netzlade-Zähler am Speicher wieder schnell.
