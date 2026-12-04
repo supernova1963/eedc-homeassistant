@@ -572,7 +572,7 @@ async def import_json(
         _sensor_mapping_remap(ctx)
         _monatsdaten_anlegen(db, ctx)
         await _prognosen_anlegen(db, ctx)
-        return await _antwort(db, ctx)
+        ergebnis = await _antwort(db, ctx)
 
     except Exception as e:
         await db.rollback()
@@ -589,6 +589,13 @@ async def import_json(
             fehler=[f"Import-Fehler: {str(e)}"],
             warnungen=warnungen,
         )
+
+    # 4.12.2026: die ersetzte Anlage nimmt ihre MQTT-Sensoren mit, wenn sie eine neue Nummer bekommen hat (nach dem
+    # Commit — ein gescheiterter Import behält die alte Anlage samt Sensoren; Regel im Docstring des Service).
+    if ctx.ersetzte_anlage_id is not None:
+        from backend.services.ha_mqtt_sync import sensoren_der_ersetzten_anlage_zuruecknehmen
+        await sensoren_der_ersetzten_anlage_zuruecknehmen(db, ctx.ersetzte_anlage_id, ctx.anlage_id, ctx.anlage_name)
+    return ergebnis
 
 
 @dataclass
@@ -607,6 +614,8 @@ class _ImportKontext:
     new_anlage: Optional[Anlage] = None
     imported_sensor_mapping: Optional[dict] = None
     alt_id_zu_neu: dict[int, int] = field(default_factory=dict)
+    #: Nummer der beim «Überschreiben» ersetzten Anlage (4.12.2026: Rücknahme ihrer MQTT-Sensoren nach dem Import).
+    ersetzte_anlage_id: Optional[int] = None
 
 
 async def _lesen_und_pruefen(
@@ -674,6 +683,7 @@ async def _anlage_anlegen(db: AsyncSession, ctx: _ImportKontext) -> None:
     if existing_anlage:
         if ueberschreiben:
             logger.info(f"Überschreibe Anlage '{original_name}' (ID: {existing_anlage.id})")
+            ctx.ersetzte_anlage_id = existing_anlage.id
             await _delete_anlage_cascade(db, existing_anlage.id)
             anlage_name = original_name
             warnungen.append(f"Existierende Anlage '{original_name}' wurde überschrieben")

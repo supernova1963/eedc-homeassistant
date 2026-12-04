@@ -301,6 +301,11 @@ export const REPARATUR_AENDERUNG_LABELS: Record<string, string> = {
   monate_temperatur_gefuellt: 'Monate erhalten eine Ø Temperatur',
   monate_ohne_temperatur: 'Monate ohne Ø Temperatur',
   monate_wert_entfernt: 'Monate verlieren den Wert',
+  // 4.12.2026: «MQTT-Sensoren gelöschter Anlagen entfernen» (Vorschau · Ergebnis, `services/mqtt_export_reste.py`)
+  geloeschte_anlagen: 'gelöschte Anlagen',
+  sensoren_in_ha: 'Sensoren in Home Assistant',
+  anlagen_entfernt: 'gelöschte Anlagen geräumt',
+  topics_entfernt: 'Einträge am Broker entfernt',
   geraetewerte_zeilen_geloescht: 'Gerätewerte entfernt',
   spiegel_kanaele: 'Zähler aus Home Assistant',
   spiegel_abschnitte: 'Zeitabschnitte',
@@ -311,6 +316,10 @@ export const REPARATUR_AENDERUNG_LABELS: Record<string, string> = {
  *  Mehrzahl unterscheidet; ohne Eintrag gilt die Bezeichnung oben. Lab-Probe rc49 (24.11.2026): «1 Zählerstände»,
  *  «1 Quellen markiert», «1 Tage werden neu gebildet» an der Werkbank «Werte eines Felds vor einem Zeitpunkt verwerfen». */
 export const REPARATUR_AENDERUNG_LABELS_EINZAHL: Record<string, string> = {
+  geloeschte_anlagen: 'gelöschte Anlage',
+  sensoren_in_ha: 'Sensor in Home Assistant',
+  anlagen_entfernt: 'gelöschte Anlage geräumt',
+  topics_entfernt: 'Eintrag am Broker entfernt',
   kanalzeilen: 'Kanalzeile vor dem Zeitpunkt',
   tage_mit_werten: 'Tag mit Werten des Feldes',
   kanalzeilen_geloescht: 'Kanalzeile gelöscht',

@@ -26,6 +26,7 @@ export type RepairOperationType =
   | 'feldwert_entfernen'
   | 'geraetewerte_loeschen'
   | 'spiegel_abgleich_tag'
+  | 'mqtt_reste_entfernen'
 
 /** Hard-Cap im Backend (REAGGREGATE_RANGE_MAX_DAYS). UI muss vorab gaten. */
 export const REAGGREGATE_RANGE_MAX_DAYS = 31
@@ -200,6 +201,13 @@ export const OPERATION_META: OperationMeta[] = [
     type: 'feldwert_entfernen',
     label: 'Wert in nicht geführtem Feld entfernen',
     description: 'Entfernt einen gespeicherten Wert aus einem Feld, das das Gerät nicht führt — endgültig (Knopf im Daten-Checker).',
+    inWorkbench: false,
+  },
+  {
+    // 4.12.2026: Backend `services/mqtt_export_reste.py` (Knopf im Daten-Checker, nicht in der Werkbank).
+    type: 'mqtt_reste_entfernen',
+    label: 'MQTT-Sensoren gelöschter Anlagen entfernen',
+    description: 'Nimmt die MQTT-Sensoren gelöschter Anlagen aus Home Assistant heraus — endgültig (Knopf im Daten-Checker).',
     inWorkbench: false,
   },
   {

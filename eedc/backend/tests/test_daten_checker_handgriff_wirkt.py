@@ -67,6 +67,7 @@ WIRKUNG: dict[str, list[tuple[str, str]]] = {
     "feldwert_entfernen": [
         ("Monat", "test_daten_checker_handgriff_wirkt.py::test_wert_entfernen_wirkt"),
     ],
+    "mqtt_reste_entfernen": [("Ablage des Nacht-Laufs", "test_mqtt_export_reste.py::test_w11_mqtt_reste_entfernen_wirkt")],
 }
 
 
@@ -99,6 +100,8 @@ WIRKUNG_JE_CODE: dict[str, str] = {
     # «Ein Sensor je Feld», Abschnitt 4b (C1): gespeicherte Stundenwerte gegen HA; Tageswert eines Geräts ohne Betrieb.
     "stundenwerte_weichen_von_ha_ab": "test_ein_sensor_je_feld_4b.py::test_4b_w11_stundenwerte_weichen_ab_wirkt",
     "tageswert_ohne_betrieb": "test_ein_sensor_je_feld_4b.py::test_4b_w11_tageswert_ohne_betrieb_wirkt",
+    # 4.12.2026: MQTT-Sensoren gelöschter Anlagen — der Befund liest die Ablage des Nacht-Laufs, die Aktion räumt je Nummer.
+    "mqtt_export_reste": "test_mqtt_export_reste.py::test_w11_mqtt_reste_entfernen_wirkt",
 }
 
 
@@ -110,10 +113,10 @@ def _aktions_codes() -> set[str]:
 
 def test_w11_je_aktions_code_ein_wirkungs_beleg():
     """E5.4: jeder Aktions-Code des Katalogs (18 seit Sensorwechsel 4b-1: `zaehler_versatz` ist ein Sprung; 19 seit U2 Lauf c:
-    `ha_zaehlerstand_springt`; 21 seit «Ein Sensor je Feld» 4b: `stundenwerte_weichen_von_ha_ab`, `tageswert_ohne_betrieb`) hat
+    `ha_zaehlerstand_springt`; 21 seit «Ein Sensor je Feld» 4b: `stundenwerte_weichen_von_ha_ab`, `tageswert_ohne_betrieb`; 22 seit 4.12.2026: `mqtt_export_reste`) hat
     einen Wirkungs-Test; jeder Beleg existiert."""
     codes = _aktions_codes()
-    assert len(codes) == 21
+    assert len(codes) == 22
     fehlt = sorted(codes - set(WIRKUNG_JE_CODE))
     assert not fehlt, f"Aktions-Code ohne Wirkungs-Test je Code (W-11, H-E5-3): {fehlt}"
     assert not set(WIRKUNG_JE_CODE) - codes, f"verwaiste Einträge: {sorted(set(WIRKUNG_JE_CODE) - codes)}"

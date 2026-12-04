@@ -13,6 +13,7 @@ trägt nur die Enum-Werte und den Verweis auf ``plan_operation``/``execute_opera
 | ``FELDWERT_ENTFERNEN`` | ``investition_id``, ``feld`` | Monate, Werte, Summe; endgültig | ``monatsdaten_pflege.feldwert_entfernen`` |
 | ``GERAETEWERTE_LOESCHEN`` | ``jahr``, ``monat`` | Gerätewerte des Monats; endgültig — **nur Werkbank** (W6) | ``monatsdaten_pflege.geraetewerte_loeschen`` |
 | ``SPIEGEL_ABGLEICH_TAG`` | ``datum`` | **ohne HA** (W2): Spiegel ja/nein, Kanäle, Abschnitte, letzte Spiegelstunde | Lauf der Route ``spiegel-abgleich-tag`` |
+| ``MQTT_RESTE_ENTFERNEN`` | — | **ohne Broker**: Nummern und Sensoren aus der Ablage | ``mqtt_export_reste.entfernen`` (4.12.2026) |
 
 **«Nichts zu tun» statt 409** (Gegenprüfung Ü4): wo die Route mit 409 antwortet (Feld am Gerät vorgesehen, Monat hat
 noch eine Zählerzeile) bzw. wo nichts zu ändern ist, meldet der Plan ``operation_preview["nichts_zu_tun"]`` mit dem Satz;
@@ -41,7 +42,8 @@ TEMPERATUR_AUS_MESSUNG = "temperatur_aus_messung"
 FELDWERT_ENTFERNEN = "feldwert_entfernen"
 GERAETEWERTE_LOESCHEN = "geraetewerte_loeschen"
 SPIEGEL_ABGLEICH_TAG = "spiegel_abgleich_tag"
-OPERATIONEN = (TEMPERATUR_AUS_MESSUNG, FELDWERT_ENTFERNEN, GERAETEWERTE_LOESCHEN, SPIEGEL_ABGLEICH_TAG)
+MQTT_RESTE_ENTFERNEN = "mqtt_reste_entfernen"
+OPERATIONEN = (TEMPERATUR_AUS_MESSUNG, FELDWERT_ENTFERNEN, GERAETEWERTE_LOESCHEN, SPIEGEL_ABGLEICH_TAG, MQTT_RESTE_ENTFERNEN)
 
 Plan = tuple[dict[str, int], list[str], dict[str, Any]]
 
@@ -144,11 +146,30 @@ async def _plan_spiegel(req: RepairOperationRequest, db: AsyncSession) -> Plan:
              "tage_neu_aufgebaut": 1}, [], vorschau)
 
 
+# ─── MQTT_RESTE_ENTFERNEN (Plan ohne Broker) ──────────────────────────────────────────────────────────────────────
+
+async def _plan_mqtt_reste(req: RepairOperationRequest, db: AsyncSession) -> Plan:
+    """Nur die Ablage des Nacht-Laufs — der Plan lauscht nicht am Broker (das kostet 1,5 s und mehr)."""
+    from backend.services.mqtt_export_reste import lesen
+
+    _pflicht(req)
+    reste = await lesen(db)
+    if not reste:
+        return _nichts("In Home Assistant stehen keine MQTT-Sensoren gelöschter Anlagen mehr — es gibt nichts zu entfernen.")
+    gezaehlt = [a["sensoren"] for a in reste if a.get("sensoren") is not None]
+    vorschau: dict[str, Any] = {"endgueltig": True, "nummern": [a["nummer"] for a in reste]}
+    zaehler = {"geloeschte_anlagen": len(reste)}
+    if gezaehlt:
+        zaehler["sensoren_in_ha"] = sum(gezaehlt)
+    return zaehler, [], vorschau
+
+
 # ─── Verteiler ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 _PLAENE = {
     TEMPERATUR_AUS_MESSUNG: _plan_temperatur, FELDWERT_ENTFERNEN: _plan_feldwert,
     GERAETEWERTE_LOESCHEN: _plan_geraetewerte, SPIEGEL_ABGLEICH_TAG: _plan_spiegel,
+    MQTT_RESTE_ENTFERNEN: _plan_mqtt_reste,
 }
 
 
@@ -159,7 +180,7 @@ def _operation(req: RepairOperationRequest) -> str:
 
 
 async def plan_operation(req: RepairOperationRequest, db: AsyncSession) -> Plan:
-    """Plan einer der vier Operationen (``ValueError`` für jede andere). Schreibt nichts."""
+    """Plan einer der Operationen dieses Moduls (``ValueError`` für jede andere). Schreibt nichts."""
     return await _PLAENE[_operation(req)](req, db)
 
 
@@ -167,6 +188,11 @@ async def execute_operation(req: RepairOperationRequest, db: AsyncSession) -> di
     """Führt aus; das Ergebnis ist die Antwort der bisherigen Route (bitgleich). Ein Plan «nichts zu tun» wirft
     ``ValueError`` — der Konflikt der Route wird nicht ausgeführt."""
     op = _operation(req)
+    if op == MQTT_RESTE_ENTFERNEN:      # ein Fehler des Brokers kommt als Satz (`meldung`, `fehler`), nicht als 500
+        from backend.services.mqtt_export_reste import entfernen
+
+        _pflicht(req)
+        return await entfernen(db)
     if op == SPIEGEL_ABGLEICH_TAG:
         from backend.api.routes.energie_profil.repair import spiegel_abgleich_tag_lauf
 

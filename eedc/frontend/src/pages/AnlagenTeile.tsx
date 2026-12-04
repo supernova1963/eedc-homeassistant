@@ -267,7 +267,7 @@ export function AnlagenVerwaltung() {
         onConfirm={handleDelete}
         title="Anlage löschen"
         itemLabel={<>Anlage „{deleteConfirm?.anlagenname}" wird unwiderruflich gelöscht.</>}
-        warningMessage="Alle zugehörigen Monatsdaten, Investitionen, Strompreise, Datenquellen-Zuordnungen und Prognosen gehen verloren."
+        warningMessage="Alle zugehörigen Monatsdaten, Investitionen, Strompreise, Datenquellen-Zuordnungen und Prognosen gehen verloren. Ist der MQTT-Export nach Home Assistant eingerichtet, verschwinden dort auch die Sensoren dieser Anlage."
         anlageId={deleteConfirm?.id}
         anlageName={deleteConfirm?.anlagenname || ''}
       />

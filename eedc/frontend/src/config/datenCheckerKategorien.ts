@@ -103,6 +103,8 @@ export const KATEGORIE_LABELS: Record<string, string> = {
   // nicht das eine Feld — die Wetter-Route liefert drei Werte, und ein
   // „…Ø Temperatur" würde beim zweiten zur Falschaussage.
   wetterwert_fehlt: 'Wetterwerte – fehlende Monatswerte',
+  // 4.12.2026: MQTT-Sensoren gelöschter Anlagen stehen noch in Home Assistant (Befund gehört keiner Anlage).
+  mqtt_export_reste: 'MQTT-Export – Sensoren gelöschter Anlagen',
 }
 
 /** Anzeige-Reihenfolge der Kategorien (Vollständigkeit → Plausibilität → …). */
@@ -155,6 +157,7 @@ export const KATEGORIE_REIHENFOLGE: string[] = [
   'zaehlerstand_reihe',
   'vergleichspreis_fehlt',
   'wetterwert_fehlt',
+  'mqtt_export_reste',
 ]
 
 /**
@@ -210,6 +213,7 @@ export const KATEGORIE_ANKER: Record<string, string> = {
   wp_eigener_tarif: '42a-eigener-waermepumpen-tarif',
   zaehlerstand_reihe: '423-verbrauchszaehler-zaehlerstaende',
   vergleichspreis_fehlt: '424-vergleichspreise-benzinpreis',
+  mqtt_export_reste: '428-mqtt-export--sensoren-geloeschter-anlagen',
 }
 
 /** Der Anker des Lösungswegs eines Befunds (Code vor Kategorie, Rückfall Kapitel 4). */

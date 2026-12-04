@@ -27,7 +27,7 @@ from backend.tests.werkzeug_daten_checker_stellen import erzeuger_dateien, stell
 #: + `speicher_netzladung_ohne_zaehler` (Teil 2u «Netzstrom über den Speicher», Regel 3) ⇒ 189;
 #: + `quelle_gewechselt`, `quelle_gewechselt_doppelt`, `tage_mit_behaltenen_werten`, `feld_wartet_auf_statistik` (Ein Sensor je Feld,
 #: L6, Abschnitt 4a) ⇒ 193; + `keine_geraet_zaehlt_weiter` (H33) ⇒ 194.
-STELLEN = 197  # Abschnitt 4b (C1): + stundenwerte_weichen_von_ha_ab, stundenwerte_ha_fuehrt_teil_nicht, tageswert_ohne_betrieb
+STELLEN = 198  # 4.12.2026: + mqtt_export_reste (Sensoren gelöschter Anlagen); Abschnitt 4b (C1): + stundenwerte_weichen_von_ha_ab, stundenwerte_ha_fuehrt_teil_nicht, tageswert_ohne_betrieb
 #: Distinkte Codes seit E5 (Konzept §3.1 R1): 194 − 6 Zusammenlegungen − 6 Restzeilen = 182; jeder Code an genau einer Stelle.
 #: 16.11.2026: + `zaehler_versatz` ⇒ 183; + `erfassung_stillstand` (N-799 S3) ⇒ 184; + `zuordnung_grund_fehlt` ⇒ 185;
 #: + `ha_zaehlerstand_springt` ⇒ 186; + `zaehler_zeit_verworfen`, `monatswert_ueberholt` (U3 a) ⇒ 188;
@@ -35,7 +35,7 @@ STELLEN = 197  # Abschnitt 4b (C1): + stundenwerte_weichen_von_ha_ab, stundenwer
 #: − `zuordnung_grund_fehlt` (Weg B, Sitzung B2) ⇒ 189; − `zaehler_versatz`, − `zaehler_zeit_verworfen` (Weg B, Sitzung B3a) ⇒ 187;
 #: + `feld_keine_mit_werten` (Ein Sensor je Feld, 2j) ⇒ 188; + `speicher_netzladung_ohne_zaehler` (Teil 2u) ⇒ 189;
 #: + vier Codes «behaltene Werte» (Ein Sensor je Feld, L6, Abschnitt 4a) ⇒ 193; + `keine_geraet_zaehlt_weiter` (H33) ⇒ 194.
-CODES = 197  # Abschnitt 4b (C1): + stundenwerte_weichen_von_ha_ab, stundenwerte_ha_fuehrt_teil_nicht, tageswert_ohne_betrieb
+CODES = 198  # 4.12.2026: + mqtt_export_reste (Sensoren gelöschter Anlagen); Abschnitt 4b (C1): + stundenwerte_weichen_von_ha_ab, stundenwerte_ha_fuehrt_teil_nicht, tageswert_ohne_betrieb
 ALTFELDER = ("link", "action_kind", "action_params", "action_label")
 
 
@@ -65,7 +65,7 @@ def test_zusammenlegungen_sind_vollzogen():
 
 def test_katalog_klassen_sind_bekannt():
     assert {h.klasse for h in HANDGRIFFE.values()} <= set(KLASSEN)
-    assert Counter(h.klasse for h in HANDGRIFFE.values()) == {"sprung": 124, "aktion": 21, "auskunft": 22, "ok": 30}  # Abschnitt 4b (C1): + 2 Aktion, + 1 Auskunft; Abschnitt 4a (L6, H33): + 3 Sprung, + 2 Auskunft; Teil 2u: + 1 Sprung (speicher_netzladung_ohne_zaehler); 2j: + 1 Sprung (feld_keine_mit_werten); B3a: − 1 Sprung (zaehler_versatz), − 1 Auskunft (zaehler_zeit_verworfen); Weg B: + 1 Auskunft; B2: − 1 Sprung (zuordnung_grund_fehlt)
+    assert Counter(h.klasse for h in HANDGRIFFE.values()) == {"sprung": 124, "aktion": 22, "auskunft": 22, "ok": 30}  # 4.12.2026: + 1 Aktion (mqtt_export_reste); Abschnitt 4b (C1): + 2 Aktion, + 1 Auskunft; Abschnitt 4a (L6, H33): + 3 Sprung, + 2 Auskunft; Teil 2u: + 1 Sprung (speicher_netzladung_ohne_zaehler); 2j: + 1 Sprung (feld_keine_mit_werten); B3a: − 1 Sprung (zaehler_versatz), − 1 Auskunft (zaehler_zeit_verworfen); Weg B: + 1 Auskunft; B2: − 1 Sprung (zuordnung_grund_fehlt)
 
 
 def test_w3_kein_erzeuger_setzt_altfelder():

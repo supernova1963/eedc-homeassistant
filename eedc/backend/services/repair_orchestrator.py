@@ -87,6 +87,8 @@ class RepairOperationType(str, Enum):
     FELDWERT_ENTFERNEN = "feldwert_entfernen"
     GERAETEWERTE_LOESCHEN = "geraetewerte_loeschen"
     SPIEGEL_ABGLEICH_TAG = "spiegel_abgleich_tag"
+    #: 4.12.2026: MQTT-Sensoren gelöschter Anlagen entfernen (`services/mqtt_export_reste.py`, über dasselbe Modul).
+    MQTT_RESTE_ENTFERNEN = "mqtt_reste_entfernen"
 
 
 # Maximaler Zeitbereich für REAGGREGATE_RANGE pro Lauf.

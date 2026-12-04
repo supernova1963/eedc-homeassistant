@@ -45,6 +45,7 @@ from .zaehler import ZaehlerChecks
 from .datenquelle import DatenquelleChecks
 from .wp_tarif import WpTarifChecks
 from .erfassung_stillstand import ErfassungStillstandChecks
+from .mqtt_export import MqttExportChecks
 
 
 # ─── Service ─────────────────────────────────────────────────────────────────
@@ -61,6 +62,7 @@ class DatenChecker(
     DatenquelleChecks,
     WpTarifChecks,
     ErfassungStillstandChecks,
+    MqttExportChecks,
     _CheckHelpers,
 ):
     """Prüft alle Daten einer Anlage auf Vollständigkeit und Plausibilität."""
@@ -221,6 +223,8 @@ class DatenChecker(
         # Inaktiv-Falle. Eigene Fragen, kein zweiter Turm über die
         # Energieprofil-Abdeckung (Begründung in `zaehler.py`).
         ergebnisse.extend(await self._check_zaehlerstaende(anlage))
+        # 4.12.2026: MQTT-Sensoren gelöschter Anlagen — nur die Ablage des Nacht-Laufs, kein Broker im Prüflauf.
+        ergebnisse.extend(await self._check_mqtt_export_reste(anlage))
 
         # E5 V2: Gruppenzeilen (Beschriftung je Glied, Zählung unverändert).
         gruppen_bilden(ergebnisse)

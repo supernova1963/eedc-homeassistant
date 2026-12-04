@@ -45,6 +45,7 @@ OPERATION_LABELS = {
     "feldwert_entfernen": "Wert in nicht geführtem Feld entfernen",
     "geraetewerte_loeschen": "Messwerte ohne Monatszeile entfernen",
     "spiegel_abgleich_tag": "Aus Home Assistant neu übernehmen",
+    "mqtt_reste_entfernen": "MQTT-Sensoren gelöschter Anlagen entfernen",
 }
 
 

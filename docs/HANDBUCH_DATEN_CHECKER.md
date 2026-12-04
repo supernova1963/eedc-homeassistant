@@ -201,7 +201,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **45 Kategorien** mit **197 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **46 Kategorien** mit **198 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -402,6 +402,7 @@ eedc prüft **45 Kategorien** mit **197 Befunden** (gezählt an `CheckKategorie`
 | [Verbrauchszähler ohne Zählerstand](#zaehlerstand_kein_stand) `zaehlerstand_kein_stand` | §4.23 | Sprung | Zählerstand erfassen |
 | [Zählerstand eines Verbrauchszählers ist gefallen](#zaehlerstand_reihe_bruch) `zaehlerstand_reihe_bruch` | §4.23 | Auskunft | Was gilt |
 | [Verbrauchszähler auf „nicht aktiv“ gesetzt](#zaehler_nicht_aktiv) `zaehler_nicht_aktiv` | §4.23 | Sprung | Gerät bearbeiten |
+| [MQTT-Sensoren gelöschter Anlagen](#mqtt_export_reste) `mqtt_export_reste` | §4.28 | Aktion | MQTT-Sensoren gelöschter Anlagen entfernen |
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Ende — nicht von Hand ändern -->
 
 ### 3.2 Verfügbarkeit nach Installationsvariante
@@ -5389,6 +5390,41 @@ Namen.
 
 **Was ohne Handlung gilt**
 Die Wallbox-Karte zeigt „Fahrzeug der Steuerung unbekannt“, statt den Ladevorgang einem deiner E-Autos zuzuordnen.
+
+### 4.28 MQTT-Export – Sensoren gelöschter Anlagen <a name="428-mqtt-export--sensoren-geloeschter-anlagen"></a>
+
+**Was wird geprüft:** Stehen in Home Assistant noch MQTT-Sensoren von Anlagen, die es in eedc nicht mehr gibt? eedc fragt
+dafür einmal in der Nacht den Broker; der Daten-Checker selbst liest nur das Ergebnis und wartet nie auf den Broker. Ohne
+eingerichteten MQTT-Export und bei nicht erreichbarem Broker gibt es keine Zeile.
+
+**Warum das zählt:** Solche Sensoren zeigen ihren letzten Wert, als gehörten sie noch zu einer Anlage, und lassen sich bei
+keiner Anlage mehr mit „Sensoren entfernen“ wegräumen.
+
+---
+
+#### MQTT-Sensoren gelöschter Anlagen <a name="mqtt_export_reste"></a>
+
+**Was eedc sieht**
+In Home Assistant stehen noch MQTT-Sensoren von Anlagen, die es in eedc nicht mehr gibt. Das geschieht, wenn der Broker
+beim Löschen einer Anlage nicht erreichbar war, oder wenn die Anlage mit einer älteren Version von eedc gelöscht wurde,
+die ihre Sensoren noch nicht mitnahm. Die Sensoren zeigen ihren letzten Wert und gehören zu keiner Anlage mehr; der Knopf
+„Sensoren entfernen“ ist mit der Anlage verschwunden. eedc prüft das einmal in der Nacht, wenn der MQTT-Export
+eingerichtet ist, und sofort nach einem Löschen, bei dem der Broker nicht erreichbar war. Die Zeile nennt die Nummern der
+gelöschten Anlagen, die Zahl ihrer Sensoren und den Stand der Prüfung. Sie steht bei jeder Anlage gleich, weil sie keiner
+gehört.
+
+**Lösungsweg**
+1. Am Befund **«MQTT-Sensoren gelöschter Anlagen entfernen»** klicken, die Vorschau lesen (sie nennt die Nummern der
+   Anlagen und die Zahl der Sensoren) und **«Anwenden»**. eedc nimmt alle Sensoren und gespeicherten Nachrichten dieser
+   Nummern vom Broker; Home Assistant entfernt die Sensoren daraufhin. Sensoren anderer Integrationen und der bestehenden
+   Anlagen bleiben unberührt.
+2. Meldet eedc, dass der Broker nicht erreichbar war, prüfe in Home Assistant, ob der MQTT-Broker läuft, und klicke den
+   Knopf noch einmal.
+3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
+
+**Was ohne Handlung gilt**
+Die Sensoren bleiben mit ihrem letzten Wert in Home Assistant stehen. Ihr Verlauf gehört zu keiner Anlage mehr, und eine
+neue Anlage gleichen Namens bekommt Sensoren mit der Endung „_2“. An den Zahlen in eedc ändert sich nichts.
 <!-- erzeugt: scripts/daten-checker-handbuch.py §4 Ende — nicht von Hand ändern -->
 
 ## 5. Behebungs-Workflows

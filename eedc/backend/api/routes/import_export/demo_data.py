@@ -755,6 +755,11 @@ async def delete_demo_data(db: AsyncSession = Depends(get_db, scope="function"))
     if not anlage:
         raise not_found("Demo-Anlage")
 
+    # 4.12.2026: wie «Anlage löschen» — die MQTT-Sensoren der Anlage gehen mit, vor dem Löschen (die Belegung braucht
+    # ihre Komponenten); ein nicht erreichbarer Broker hält das Löschen nicht auf.
+    from backend.services.ha_mqtt_sync import sensoren_der_geloeschten_anlage_zuruecknehmen
+    await sensoren_der_geloeschten_anlage_zuruecknehmen(db, anlage)
+
     from backend.services.snapshot.gehaltene_tage import loeschen as gehaltene_tage_loeschen
     await gehaltene_tage_loeschen(db, anlage.id)   # «Ein Sensor je Feld» 4b: Vermerk der gehaltenen Tage mit
     await db.delete(anlage)

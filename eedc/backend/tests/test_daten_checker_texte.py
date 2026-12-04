@@ -40,6 +40,7 @@ VORSCHAU_SCHLUESSEL = {
     "feldwert_entfernen": ("monate_wert_entfernt",),
     "geraetewerte_loeschen": ("geraetewerte_zeilen_geloescht",),
     "spiegel_abgleich_tag": ("spiegel_kanaele", "spiegel_abschnitte", "tage_neu_aufgebaut"),
+    "mqtt_reste_entfernen": ("geloeschte_anlagen", "sensoren_in_ha"),
 }
 
 

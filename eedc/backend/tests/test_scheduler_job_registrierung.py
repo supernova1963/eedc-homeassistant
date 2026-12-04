@@ -86,6 +86,10 @@ IMMER_REGISTRIERT = {
     # «soll er das?» — ja: ohne ihn gälten vorgehaltene Antworten vergangener Monate nach den Nacht-Jobs (Archiv-Nachzug,
     # Kraftstoff, Wetter-Lücken) bis zur 26-Stunden-Sicherung alt; er hängt an keinem Schalter und kostet nur Rechenzeit.
     "vorhalten_nacht",
+    # 4.12.2026: die Erkennung «MQTT-Sensoren gelöschter Anlagen» läuft BEDINGUNGSLOS. #322 fragt «soll sie das?» — ja: ohne
+    # eingerichteten MQTT-Export nimmt sie sich selbst zurück (löscht ihre Ablage, kein Broker-Ruf); der Daten-Checker liest
+    # nur diese Ablage und hört nie selbst am Broker.
+    "mqtt_export_reste",
 }
 
 #: Erst über `add_mqtt_snapshot_jobs()` (#322).

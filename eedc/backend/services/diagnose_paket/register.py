@@ -92,6 +92,8 @@ EINSTELLUNGEN = {
     "custom_import_templates": ("anzahl",),
     "community_nachsende_lauf": ("stand", "anlagen", "lauf_erledigt"),
     "wetter_altbestand_nachzug": ("<anlage_id>",),
+    # 4.12.2026: Reste gelöschter Anlagen am Broker (``services/mqtt_export_reste.py``) — Stand, prüfbar, Nummern mit Zahl der Sensoren (keine Geheimnisse).
+    "mqtt_export_reste": ("stand", "pruefbar", "anlagen"),
 }
 
 #: ``settings`` mit Schlüssel-Präfix (``<präfix><kennung>``) → was in ``lage.einstellungen`` darf; nur Zustände der Anlage des

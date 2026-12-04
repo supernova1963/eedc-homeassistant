@@ -318,6 +318,10 @@ class CheckKategorie(str, Enum):
     # (RepairOperationType.KRAFTSTOFFPREIS_BACKFILL). Er war nur von nirgends
     # aus erreichbar außer über die Reparatur-Werkbank.
     VERGLEICHSPREIS_FEHLT = "vergleichspreis_fehlt"
+    # 4.12.2026: in Home Assistant stehen noch MQTT-Sensoren gelöschter Anlagen (Broker beim Löschen nicht erreichbar, oder
+    # gelöscht, bevor «Anlage löschen» sie mitnahm). Der Befund gehört keiner Anlage und steht bei jeder gleich; er liest nur
+    # die Ablage des Nacht-Laufs (`services/mqtt_export_reste.py`), nie den Broker. Erzeuger `mqtt_export.py`.
+    MQTT_EXPORT_RESTE = "mqtt_export_reste"
 
 
 @dataclass

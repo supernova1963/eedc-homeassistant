@@ -258,6 +258,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'zaehlerstand_kein_stand': Handgriff(SPRUNG, 'Zählerstand erfassen', '423-verbrauchszaehler-zaehlerstaende'),  # Nr 192
     'zaehlerstand_reihe_bruch': Handgriff(AUSKUNFT, 'Was gilt', '423-verbrauchszaehler-zaehlerstaende', 'Konzept #377: drei Ursachen, drei Wege (Stilllegung/neuer Zähler im Formular · Sensorwechsel · Tage neu aufbauen über die Bruchstelle) — erklären, Weg daneben (Gegenprüfung Ü9).'),  # Nr 193
     'zaehler_nicht_aktiv': Handgriff(SPRUNG, 'Gerät bearbeiten', '423-verbrauchszaehler-zaehlerstaende'),  # Nr 194
+    'mqtt_export_reste': Handgriff(AKTION, 'MQTT-Sensoren gelöschter Anlagen entfernen', '428-mqtt-export--sensoren-geloeschter-anlagen'),  # 4.12.2026: Ablage des Nacht-Laufs, kein Broker im Prüflauf
 }
 
 
@@ -278,6 +279,7 @@ KNOPF_JE_OPERATION: dict[str, str] = {
     "wetter_backfill": "Wetterreihe nachziehen",
     "temperatur_aus_messung": "Temperatur aus Messung übernehmen",
     "feldwert_entfernen": "Wert entfernen",
+    "mqtt_reste_entfernen": "MQTT-Sensoren gelöschter Anlagen entfernen",
 }
 
 

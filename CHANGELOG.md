@@ -28,9 +28,15 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **Anlage löschen nimmt ihre MQTT-Sensoren aus Home Assistant mit.** Bisher blieben die Sensoren einer gelöschten Anlage
   mit ihrem letzten Wert in Home Assistant stehen; der Knopf „Sensoren entfernen“ ging danach nicht mehr, und eine neue
   Anlage gleichen Namens bekam Sensoren mit der Endung „_2“. Ist ein MQTT-Broker eingerichtet, nimmt *Anlage löschen* jetzt
-  vorher dieselben Sensoren zurück wie „Sensoren entfernen“, dazu die Monatsabschluss-Nachrichten der Anlage. Ist der Broker
-  nicht erreichbar, wird die Anlage trotzdem gelöscht, und das Aktivitätsprotokoll (Kategorie HA-Export) sagt, dass die
-  Sensoren stehen geblieben sind.
+  vorher dieselben Sensoren zurück wie „Sensoren entfernen“, dazu die Monatsabschluss-Nachrichten der Anlage. Dasselbe gilt
+  für „Demo-Anlage löschen“ und für den JSON-Import mit „Überschreiben“, wenn die ersetzte Anlage dabei eine neue Nummer
+  bekommt; behält sie ihre Nummer, bleiben ihre Sensoren in Home Assistant stehen und werden mit den neuen Werten
+  weitergeführt. Ist der Broker nicht erreichbar, wird die Anlage trotzdem gelöscht, und das Aktivitätsprotokoll (Kategorie
+  HA-Export) sagt, dass die Sensoren stehen geblieben sind. Solche Reste – auch von Anlagen, die mit einer älteren Version
+  gelöscht wurden – nennt jetzt der Daten-Checker (Kategorie „MQTT-Export – Sensoren gelöschter Anlagen“) mit den Nummern der
+  Anlagen und der Zahl ihrer Sensoren; der Knopf „MQTT-Sensoren gelöschter Anlagen entfernen“ räumt sie weg. eedc prüft das
+  einmal in der Nacht, der Daten-Checker selbst wartet nie auf den Broker. Der Lösch-Dialog nennt die Sensoren jetzt unter
+  dem, was verloren geht.
 
 ## [4.3.5] - 2026-12-04
 

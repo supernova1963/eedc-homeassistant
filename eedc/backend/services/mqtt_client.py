@@ -651,7 +651,6 @@ class MQTTClient:
         if not MQTT_AVAILABLE:
             return []
 
-        gefunden: set[str] = set()
         alle_config = f"{self.config.discovery_prefix}/+/+/config"
         eigen_state = f"{self.config.state_prefix}/anlage/{anlage_id}/#"
         #: Das Praefix, an dem eedc seine eigenen Entitaeten erkennt — dieselbe
@@ -667,6 +666,25 @@ class MQTTClient:
         #: Nachricht nur einmal; ein Konsument in HA haette sie bis zum naechsten
         #: Abschluss verloren, ohne dass der Dialog das angekuendigt hat.
         monatsdaten_praefix = f"{state_praefix}monatsdaten/"
+
+        def _eigen(topic: str) -> bool:
+            if not (topic.startswith(state_praefix) or eigen_praefix in topic):
+                return False        # fremd — gesehen, nicht gemerkt
+            # eigene Daten, kein Sensor — bleibt (ausser beim Loeschen der Anlage)
+            return mit_monatsdaten or not topic.startswith(monatsdaten_praefix)
+
+        gefunden = await self._retained_sammeln([alle_config, eigen_state], _eigen, sammelzeit_s)
+        if gefunden is None:
+            return []
+        return sorted(gefunden - set(bekannte))
+
+    async def _retained_sammeln(
+        self, abos: list[str], behalten, sammelzeit_s: float,
+    ) -> Optional[set[str]]:
+        """Die retained Topics (mit Inhalt) unter ``abos``, die ``behalten`` annimmt — ``None``, wenn der Broker nicht
+        erreichbar ist. Ein Fenster von ``sammelzeit_s``, weil der Broker das Ende der Auslieferung nicht meldet
+        (s. ``verwaiste_topics``)."""
+        gefunden: set[str] = set()
         try:
             async with aiomqtt.Client(
                 hostname=self.config.host,
@@ -674,8 +692,8 @@ class MQTTClient:
                 username=self.config.username,
                 password=self.config.password,
             ) as client:
-                await client.subscribe(alle_config)
-                await client.subscribe(eigen_state)
+                for abo in abos:
+                    await client.subscribe(abo)
 
                 async def _sammeln():
                     async for message in client.messages:
@@ -685,25 +703,48 @@ class MQTTClient:
                         if roh is None or len(roh) == 0:
                             continue
                         topic = str(message.topic)
-                        if not (topic.startswith(state_praefix)
-                                or eigen_praefix in topic):
-                            continue        # fremd — gesehen, nicht gemerkt
-                        if topic.startswith(monatsdaten_praefix) and not mit_monatsdaten:
-                            continue        # eigene Daten, kein Sensor — bleibt
-                        gefunden.add(topic)
+                        if behalten(topic):
+                            gefunden.add(topic)
 
                 try:
                     await asyncio.wait_for(_sammeln(), timeout=sammelzeit_s)
                 except asyncio.TimeoutError:
                     pass
         except Exception as e:
-            logger.warning(
-                "[MQTT] Bestandsaufnahme fuer Anlage %s fehlgeschlagen: %s: %s",
-                anlage_id, type(e).__name__, e,
-            )
-            return []
+            logger.warning("[MQTT] Bestandsaufnahme %s fehlgeschlagen: %s: %s", abos, type(e).__name__, e)
+            return None
+        return gefunden
 
-        return sorted(gefunden - set(bekannte))
+    async def eedc_bestand_je_nummer(self, sammelzeit_s: float = 1.5) -> Optional[dict[int, dict[str, int]]]:
+        """Was eedc unter **jeder** Anlagen-Nummer retained auf dem Broker liegen hat (4.12.2026, Erkennung der Reste
+        geloeschter Anlagen): ``{nummer: {"sensoren": Discovery-Configs, "topics": alle Topics}}``. Eigen ist, was die
+        Adressbildung von ``_get_unique_id``/``_get_state_topic`` traegt: ``eedc_<nummer>_…`` als ``unique_id`` im
+        Config-Topic bzw. ``<state_prefix>/anlage/<nummer>/…``. ``None``: aiomqtt fehlt oder der Broker ist nicht
+        erreichbar — dann laesst sich nichts sagen."""
+        if not MQTT_AVAILABLE:
+            return None
+        import re
+
+        dp, sp = re.escape(self.config.discovery_prefix), re.escape(self.config.state_prefix)
+        config_muster = re.compile(rf"^{dp}/[^/]+/eedc_(\d+)_[^/]*/config$")
+        state_muster = re.compile(rf"^{sp}/anlage/(\d+)/")
+
+        def _nummer(topic: str) -> Optional[int]:
+            m = config_muster.match(topic) or state_muster.match(topic)
+            return int(m.group(1)) if m else None
+
+        gefunden = await self._retained_sammeln(
+            [f"{self.config.discovery_prefix}/+/+/config", f"{self.config.state_prefix}/anlage/#"],
+            lambda t: _nummer(t) is not None, sammelzeit_s,
+        )
+        if gefunden is None:
+            return None
+        bestand: dict[int, dict[str, int]] = {}
+        for topic in gefunden:
+            je = bestand.setdefault(_nummer(topic), {"sensoren": 0, "topics": 0})
+            je["topics"] += 1
+            je["sensoren"] += 1 if config_muster.match(topic) else 0
+        return bestand
 
     async def remove_sensors(
         self,
@@ -727,13 +768,17 @@ class MQTTClient:
         unter dem Praefix dieser Anlage sonst noch liegt, und nimmt es mit
         zurueck. Die Antwort weist es getrennt aus (``altlast_topics``) — wer
         aufraeumt, soll sehen, dass da etwas war. ``mit_monatsdaten`` reicht an
-        ``verwaiste_topics`` durch (nur «Anlage loeschen»).
+        ``verwaiste_topics`` durch (nur «Anlage loeschen»). Leere ``eintraege`` mit
+        ``anlage_id_bestand`` raeumen den Bestand allein — der Weg fuer eine Anlage,
+        die es nicht mehr gibt (4.12.2026); die Verbindung zum Raeumen wird auch
+        ohne Fund aufgebaut, damit ein nicht erreichbarer Broker als ``fehler``
+        zurueckkommt und nicht als «nichts gefunden».
 
         Returns:
             dict mit ``sensoren`` (zurueckgenommene Sensoren), ``topics`` und
             ``altlast_topics`` (die Liste der gefundenen Altlast-Topics)
         """
-        if not MQTT_AVAILABLE or not eintraege:
+        if not MQTT_AVAILABLE or (not eintraege and anlage_id_bestand is None):
             return {"sensoren": 0, "topics": 0, "altlast_topics": [], "fehler": None}
 
         topics: list[str] = []

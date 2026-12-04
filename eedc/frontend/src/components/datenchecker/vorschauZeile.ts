@@ -53,6 +53,9 @@ export function vorschauAussage(plan: RepairPlan): VorschauAussage {
     ? SPIEGEL_SATZ(Number(ec.spiegel_kanaele), Number(ec.tage_neu_aufgebaut ?? 0))
     : teile.join(' · ') || 'Keine Änderung angekündigt'
   if (monate.length > 0) satz += ` (${monate.join(', ')})`
+  // 4.12.2026: «MQTT-Sensoren gelöschter Anlagen entfernen» nennt die Anlagen-Nummern aus der Vorschau.
+  const nummern = Array.isArray(vorschau.nummern) ? (vorschau.nummern as unknown[]).map(String) : []
+  if (nummern.length > 0) satz += ` (Nummer ${nummern.join(', ')})`
   const endgueltig = vorschau.endgueltig === true
   if (vorbedingung) satz += ` — ${VORBEDINGUNG_HA}`
   if (endgueltig) satz += ` — ${ENDGUELTIG}`
@@ -79,6 +82,9 @@ export function ergebnisMeldung(result: RepairResult, knopf: string): ReparaturM
           + (offen > 0 ? ` Für ${offen} weitere reicht die Messreihe nicht zurück — dort hilft „Auto-Fill“ unter „Wetterdaten (optional)“ im Monat selbst.` : ''),
       }
     }
+    case 'mqtt_reste_entfernen':
+      // Ein nicht erreichbarer Broker kommt als Satz des Backends, nicht als Fehler der Anfrage.
+      return { art: s.fehler ? 'hinweis' : 'ok', text: String(s.meldung ?? `${knopf}: ausgeführt.`) }
     case 'kraftstoffpreis_backfill': {
       const n = Number(s.monats_aktualisiert ?? 0)
       if (n > 0) return { art: 'ok', text: `${n} Monat(e) haben jetzt einen Ø-Benzinpreis (Quelle: EU Weekly Oil Bulletin, ${String(s.land ?? '')}).` }
