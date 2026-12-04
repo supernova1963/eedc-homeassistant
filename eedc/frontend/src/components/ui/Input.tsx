@@ -36,13 +36,15 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
    * am Ende **im Browser** abschalten; sein Firefox füllte „frank" nach **jedem**
    * Löschen sofort nach, der eigene ✕-Knopf löst seinen Fall also nicht.
    *
-   * ⚠ Was hier NICHT behauptet wird: dass der Riegel in jedem Browser greift. Das
-   * Verhalten ist browserabhängig und von uns **nicht gemessen** — `autocomplete="off"`
-   * ist das standardkonforme Mittel, nicht eine Garantie. Vendor-Attribute einzelner
+   * ⚠ Der Riegel allein reicht nicht: `autocomplete="off"` gilt für Formular-
+   * Vorschläge, nicht für gespeicherte **Zugangsdaten** — die setzt Firefox trotzdem
+   * ein, sobald auf der Seite ein Passwortfeld steht, und zwar den Benutzernamen in
+   * das Textfeld davor (hier: die Suche). Zwei Melder (Radiocarbonat #316/#319,
+   * JayJayX #481). Der Riegel gegen diesen Weg sitzt deshalb am **Passwortfeld**:
+   * `type="password"` trägt im SoT den Standard `new-password` (siehe unten). Das
+   * Verhalten einzelner Browser ist von uns nicht gemessen, das Attribut ist das
+   * standardkonforme Mittel, keine Garantie. Vendor-Attribute einzelner
    * Passwortmanager stehen bewusst nicht hier: nicht geprüft, also nicht behauptet.
-   *
-   * ⛔ Nicht für Anmelde-/PIN-Felder (`SperreContext`): dort ist das Ausfüllen durch
-   * einen Passwortmanager erwünscht, und Browser ignorieren den Riegel dort ohnehin.
    *
    * Ein ausdrückliches `autoComplete` des Aufrufers gewinnt — der SoT setzt den
    * Standard, er nimmt die Entscheidung nicht weg.
@@ -58,6 +60,25 @@ const FELD_KLASSEN =
   "disabled:bg-gray-100 dark:disabled:bg-gray-700 disabled:cursor-not-allowed " +
   "[&[type='date']]:text-left [&::-webkit-datetime-edit]:text-left"
 
+/**
+ * Standard-`autocomplete` des SoT (ein ausdrückliches `autoComplete` des Aufrufers gewinnt).
+ *
+ * - Such-/Filterfeld → `off` (siehe `suchfeld`).
+ * - Passwortfeld → `new-password`: eedc läuft im HA-Ingress unter der Adresse von Home
+ *   Assistant; ohne diese Kennzeichnung setzt der Login-Manager des Browsers die dort
+ *   gespeicherten HA-Zugangsdaten ein — das Passwort ins Feld (PIN, Broker-Passwort,
+ *   Token) und den Benutzernamen ins Textfeld davor, in den Einstellungen die Suche
+ *   (JayJayX, simon42 T89667 #481). Die Regel gilt der Kategorie «Passwortfeld», nicht
+ *   einem einzelnen Formular.
+ * - ⛔ Ausnahme ist das Feld, in dem ein gespeichertes Passwort erwünscht ist — der
+ *   Entsperr-Dialog (`SperreContext`) setzt ausdrücklich `current-password`.
+ */
+function standardAutoComplete(suchfeld: boolean, typ: string | undefined): string | undefined {
+  if (suchfeld) return 'off'
+  if (typ === 'password') return 'new-password'
+  return undefined
+}
+
 const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ className = '', label, error, hint, warnung = false, labelClassName = '', denseRow = false, suchfeld = false, id, ...props }, ref) => {
     const inputId = id || props.name
@@ -69,7 +90,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
         id={inputId}
         // Vor dem Spread: der SoT setzt den Standard, ein ausdrückliches
         // `autoComplete` des Aufrufers überschreibt ihn.
-        autoComplete={suchfeld ? 'off' : undefined}
+        autoComplete={standardAutoComplete(suchfeld, props.type)}
         {...props}
         className={feldKlassen}
         title={denseRow ? (hint ?? props.title) : props.title}

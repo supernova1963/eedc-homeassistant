@@ -35,3 +35,22 @@ describe('ui/Input — Autofill-Riegel für Such- und Filterfelder', () => {
     expect(screen.getByLabelText('Suchen')).toHaveAttribute('autocomplete', 'on')
   })
 })
+
+/**
+ * Zweiter Melder (JayJayX, simon42 T89667 #481): `off` am Suchfeld hält Firefox nicht ab,
+ * gespeicherte HA-Zugangsdaten einzusetzen, sobald ein Passwortfeld auf der Seite steht —
+ * der Benutzername landet im Textfeld davor (erschlossen, nicht im Browser gemessen).
+ * Deshalb setzt der SoT für die Kategorie Passwortfeld den Standard `new-password`.
+ * Gemessen wird auch hier nur das ausgelieferte Attribut.
+ */
+describe('ui/Input — Passwortfelder', () => {
+  it('ein Passwortfeld trägt den Standard autocomplete="new-password"', () => {
+    render(<Input type="password" aria-label="PIN" value="" onChange={vi.fn()} />)
+    expect(screen.getByLabelText('PIN')).toHaveAttribute('autocomplete', 'new-password')
+  })
+
+  it('ein ausdrückliches autoComplete gewinnt — der Entsperr-Dialog bleibt füllbar', () => {
+    render(<Input type="password" autoComplete="current-password" aria-label="PIN" value="" onChange={vi.fn()} />)
+    expect(screen.getByLabelText('PIN')).toHaveAttribute('autocomplete', 'current-password')
+  })
+})

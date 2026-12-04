@@ -9,7 +9,9 @@ import { render, screen, fireEvent } from '@testing-library/react'
 let antwort: () => Promise<unknown> = () => new Promise(() => {})
 const getHAEnergySuggestions = (_id: number) => antwort()
 
-vi.mock('../../../hooks/useHAAvailable', () => ({ useHAAvailable: () => true }))
+// Add-on (true) für die bestehenden Proben; der Standalone-Zweig (Remote-Token) stellt es um.
+let haVerfuegbar = true
+vi.mock('../../../hooks/useHAAvailable', () => ({ useHAAvailable: () => haVerfuegbar }))
 vi.mock('../../../api/sensorMapping', () => ({
   sensorMappingApi: { getHAEnergySuggestions: (id: number) => getHAEnergySuggestions(id) },
 }))
@@ -57,5 +59,34 @@ describe('IntegrationStep — Energy-Dashboard-Vorschläge', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Ausgewählte übernehmen' }))
     const satz = await screen.findByText((_t, el) => el?.hasAttribute('data-uebersprungen') ?? false)
     expect(satz.textContent).toBe(`${UEBERSPRUNGEN_SATZ} Netzbezug Zählerstand`)
+  })
+})
+
+/**
+ * JayJayX (simon42 T89667 #481): Passwortfelder tragen den SoT-Standard `new-password`, damit
+ * der Browser dort keine gespeicherten HA-Zugangsdaten einsetzt (gemessen wird das Attribut,
+ * nicht der Browser). Der Schritt gehört zum Einrichtungs-Assistenten beim ersten Start (ohne Anlage).
+ */
+/** Feld unter seiner Beschriftung — `ui/Input` verbindet Label und Feld nur über `id`/`name`, die hier fehlen. */
+function feldZu(text: string): HTMLElement {
+  const feld = screen.getByText(text, { selector: 'label' }).parentElement?.querySelector('input')
+  if (!feld) throw new Error(`kein Feld unter «${text}»`)
+  return feld
+}
+
+describe('IntegrationStep — Passwortfelder', () => {
+  beforeEach(() => { antwort = () => new Promise(() => {}); haVerfuegbar = true })
+
+  it('Broker-Passwort (MQTT einrichten) trägt new-password', () => {
+    aufbau()
+    fireEvent.click(screen.getByLabelText(/MQTT-Export einrichten/))
+    expect(feldZu('Passwort (optional)')).toHaveAttribute('autocomplete', 'new-password')
+  })
+
+  it('Standalone, externe HA: «Langlebiger Zugriffstoken» trägt new-password', () => {
+    haVerfuegbar = false
+    aufbau()
+    fireEvent.click(screen.getByRole('button', { name: 'Ja, HA verbinden' }))
+    expect(feldZu('Langlebiger Zugriffstoken')).toHaveAttribute('autocomplete', 'new-password')
   })
 })

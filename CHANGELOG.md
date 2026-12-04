@@ -7,6 +7,19 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Einstellungen: Passwortfelder sind als neue Passwörter gekennzeichnet** (gemeldet von **JayJayX** im simon42-Forum, zuvor
+  von **Radiocarbonat**). In der Home-Assistant-App läuft eedc unter der Adresse von Home Assistant; hat der Browser dafür
+  Zugangsdaten gespeichert, konnte er beim Wechsel in die Einstellungen den Benutzernamen in das Suchfeld schreiben – die
+  Einstellungen zeigten dann „Keine Einstellung gefunden“. eedc kennzeichnet die Passwortfelder der Einstellungen jetzt so,
+  dass der Browser dort keine gespeicherten Zugangsdaten einsetzt: die PIN unter *Stammdaten → Anlage*, das Passwort der
+  *MQTT-Broker-Verbindung*, den Token der *HA-Verbindung* (Standalone), die Zugangsdaten in *Cloud-Import* und
+  *Geräte-Connector* sowie die Felder im Einrichtungs-Assistenten beim ersten Start. Nur der Dialog „Einstellungen
+  entsperren“ bleibt für einen Passwortmanager füllbar. Steht schon ein fremder Begriff im Suchfeld, löscht ihn das ✕ am Feld.
+
 ## [4.3.5] - 2026-12-04
 
 Die aufwendigen Sichten erscheinen ohne Wartezeit, im Community-Vergleich bleibt eine Anlage ein Eintrag, und geteilte Community-Daten lassen sich wieder löschen.

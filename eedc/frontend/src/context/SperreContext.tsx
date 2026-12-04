@@ -127,8 +127,12 @@ export function SperreProvider({ children }: { children: ReactNode }) {
             Für diese Anlage ist eine PIN hinterlegt. Ansehen geht ohne — zum Ändern
             brauchst du sie einmal pro Browser-Sitzung.
           </p>
+          {/* ⛔ Bewusst füllbar (Entscheid Gernot 1.12.2026): hier ist ein gespeichertes
+              Passwort erwünscht. Der SoT setzt an Passwortfeldern sonst `new-password`
+              (JayJayX #481) — dieses Feld überstimmt den Standard ausdrücklich. */}
           <Input
             type="password"
+            autoComplete="current-password"
             value={pin}
             autoFocus
             onChange={(e) => setPin(e.target.value)}

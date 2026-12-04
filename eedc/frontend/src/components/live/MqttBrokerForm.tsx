@@ -111,7 +111,7 @@ export default function MqttBrokerForm() {
         <Input label="Host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="localhost" required />
         <Input label="Port" type="number" value={port} onChange={(e) => setPort(Number(e.target.value))} min={1} max={65535} />
         <Input label="Benutzername" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="optional" autoComplete="off" />
-        <Input label="Passwort" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="optional" autoComplete="off" />
+        <Input label="Passwort" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="optional" />
       </div>
       {quelle === 'env' && (
         <p className="text-xs text-gray-500 dark:text-gray-400">

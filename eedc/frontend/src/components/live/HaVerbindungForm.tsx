@@ -109,7 +109,7 @@ export default function HaVerbindungForm() {
           <Input
             label="Long-Lived-Token" type="password" value={token}
             onChange={(e) => setToken(e.target.value)}
-            placeholder="Token aus dem HA-Profil" autoComplete="off" required
+            placeholder="Token aus dem HA-Profil" required
           />
         </div>
       )}
