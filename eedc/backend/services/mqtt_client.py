@@ -44,6 +44,16 @@ class MQTTConfig:
     state_prefix: str = "eedc"
 
 
+def _geraetename(inhalt: Optional[bytes]) -> Optional[str]:
+    """``device.name`` eines Discovery-Configs (N-837) — ``None``, wenn der Inhalt kein JSON mit Geraetenamen ist."""
+    try:
+        geraet = json.loads(inhalt or b"").get("device") or {}
+    except (ValueError, AttributeError):
+        return None
+    name = geraet.get("name") if isinstance(geraet, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
 class MQTTClient:
     """
     Async MQTT Client für Home Assistant Discovery.
@@ -679,11 +689,11 @@ class MQTTClient:
         return sorted(gefunden - set(bekannte))
 
     async def _retained_sammeln(
-        self, abos: list[str], behalten, sammelzeit_s: float,
+        self, abos: list[str], behalten, sammelzeit_s: float, inhalte: Optional[dict[str, bytes]] = None,
     ) -> Optional[set[str]]:
         """Die retained Topics (mit Inhalt) unter ``abos``, die ``behalten`` annimmt — ``None``, wenn der Broker nicht
         erreichbar ist. Ein Fenster von ``sammelzeit_s``, weil der Broker das Ende der Auslieferung nicht meldet
-        (s. ``verwaiste_topics``)."""
+        (s. ``verwaiste_topics``). ``inhalte`` (N-837): wird es übergeben, landet dort je behaltenem Topic sein Inhalt."""
         gefunden: set[str] = set()
         try:
             async with aiomqtt.Client(
@@ -705,6 +715,8 @@ class MQTTClient:
                         topic = str(message.topic)
                         if behalten(topic):
                             gefunden.add(topic)
+                            if inhalte is not None:
+                                inhalte[topic] = bytes(roh) if isinstance(roh, (bytes, bytearray)) else str(roh).encode()
 
                 try:
                     await asyncio.wait_for(_sammeln(), timeout=sammelzeit_s)
@@ -715,12 +727,14 @@ class MQTTClient:
             return None
         return gefunden
 
-    async def eedc_bestand_je_nummer(self, sammelzeit_s: float = 1.5) -> Optional[dict[int, dict[str, int]]]:
+    async def eedc_bestand_je_nummer(self, sammelzeit_s: float = 1.5) -> Optional[dict[int, dict[str, Any]]]:
         """Was eedc unter **jeder** Anlagen-Nummer retained auf dem Broker liegen hat (4.12.2026, Erkennung der Reste
-        geloeschter Anlagen): ``{nummer: {"sensoren": Discovery-Configs, "topics": alle Topics}}``. Eigen ist, was die
-        Adressbildung von ``_get_unique_id``/``_get_state_topic`` traegt: ``eedc_<nummer>_…`` als ``unique_id`` im
-        Config-Topic bzw. ``<state_prefix>/anlage/<nummer>/…``. ``None``: aiomqtt fehlt oder der Broker ist nicht
-        erreichbar — dann laesst sich nichts sagen."""
+        geloeschter Anlagen): ``{nummer: {"sensoren": Discovery-Configs, "topics": alle Topics, "geraete": [...]}}``.
+        Eigen ist, was die Adressbildung von ``_get_unique_id``/``_get_state_topic`` traegt: ``eedc_<nummer>_…`` als
+        ``unique_id`` im Config-Topic bzw. ``<state_prefix>/anlage/<nummer>/…``. ``geraete`` (N-837): die Geraetenamen
+        (``device.name``) der Discovery-Configs dieser Nummer, sortiert — haengen mehrere eedc-Installationen am selben
+        Broker, zeigt der Name, wem die Nummer gehoert (die Nummer allein sagt es nicht). ``None``: aiomqtt fehlt oder der
+        Broker ist nicht erreichbar — dann laesst sich nichts sagen."""
         if not MQTT_AVAILABLE:
             return None
         import re
@@ -733,17 +747,24 @@ class MQTTClient:
             m = config_muster.match(topic) or state_muster.match(topic)
             return int(m.group(1)) if m else None
 
+        inhalte: dict[str, bytes] = {}
         gefunden = await self._retained_sammeln(
             [f"{self.config.discovery_prefix}/+/+/config", f"{self.config.state_prefix}/anlage/#"],
-            lambda t: _nummer(t) is not None, sammelzeit_s,
+            lambda t: _nummer(t) is not None, sammelzeit_s, inhalte,
         )
         if gefunden is None:
             return None
-        bestand: dict[int, dict[str, int]] = {}
+        bestand: dict[int, dict[str, Any]] = {}
         for topic in gefunden:
-            je = bestand.setdefault(_nummer(topic), {"sensoren": 0, "topics": 0})
+            je = bestand.setdefault(_nummer(topic), {"sensoren": 0, "topics": 0, "geraete": set()})
             je["topics"] += 1
-            je["sensoren"] += 1 if config_muster.match(topic) else 0
+            if config_muster.match(topic):
+                je["sensoren"] += 1
+                name = _geraetename(inhalte.get(topic))
+                if name:
+                    je["geraete"].add(name)
+        for je in bestand.values():
+            je["geraete"] = sorted(je["geraete"])
         return bestand
 
     async def remove_sensors(

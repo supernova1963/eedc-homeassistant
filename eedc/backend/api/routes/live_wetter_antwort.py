@@ -79,6 +79,9 @@ class _PrognoseZahlen:
     nachfuehr_faktor: Optional[float] = None
     rest_modell: Optional[float] = None
     soll_bisher: Optional[float] = None
+    #: N-835: die Messgrenze des Kanons (``ist_bisher_bis_slot``) — ab ihr, nicht ab der Uhr, rechnet «heute
+    #: (nachgeführt)» einer fremden Quelle die Slots.
+    ist_bis_slot: Optional[int] = None
 
 
 @dataclass
@@ -286,6 +289,7 @@ async def _kanon_zahlen(db, anlage, profil: list[dict], pv_prognose: Optional[fl
         nachfuehr_faktor=getattr(kanon, "nachfuehr_faktor", None) if kanon is not None else None,
         rest_modell=getattr(kanon, "rest_modell_kwh", None) if kanon is not None else None,
         soll_bisher=getattr(kanon, "soll_bisher_kwh", None) if kanon is not None else None,
+        ist_bis_slot=getattr(kanon, "ist_bisher_bis_slot", None) if kanon is not None else None,
     )
 
 
@@ -569,9 +573,11 @@ def _rest_der_quelle(pq, stand: _QuellenStand, zahlen: _PrognoseZahlen, now) -> 
     # erzeugt bei 17,6 kWh „Heute").
     #
     # Entscheid Gernot 2026-08-30: nachgeführt UND konsequent aus der
-    # gewählten Quelle. Das IST bleibt Messung (quellenunabhängig), damit
-    # gilt wieder `ist_bisher + rest = rollend` — die Bilanz, an der ein
-    # Anwender die drei Zahlen nachrechnen kann.
+    # gewählten Quelle. Das IST bleibt Messung (quellenunabhängig).
+    # N-835 (Entscheid Gernot 5.12.2026): «rollend» beginnt an der Messgrenze,
+    # nicht an der Uhr — `ist_bisher + rest = rollend` gilt deshalb nicht mehr:
+    # die Stunde(n) zwischen letzter Messstunde und Uhr tragen die Prognose der
+    # Quelle, «Rest heute» bleibt an der Uhr.
     #
     # ⛔ Der Kanon wird dafür NICHT umgebaut: „Solcast/SFML sind eigene
     # Pfade" ist seine dokumentierte Entwurfsentscheidung. Gerechnet wird
@@ -582,10 +588,11 @@ def _rest_der_quelle(pq, stand: _QuellenStand, zahlen: _PrognoseZahlen, now) -> 
         # Päckchen CC: die Nachführung gilt dem eedc-Rest — folgt der Rest einer anderen Quelle, steht kein Faktor da.
         zahlen.nachfuehr_faktor = zahlen.rest_modell = zahlen.soll_bisher = None
     if quelle_hat_profil and not pq.ist_eedc:
+        from backend.core.berechnungen.prognose_nachfuehrung import heute_nachgefuehrt_kwh
         from backend.services.prognose_kanon import rest_aus_slots
         zahlen.rest = rest_aus_slots(quelle_tagesprofile[0], now)
         if zahlen.rest is not None and zahlen.ist_bisher is not None:
-            zahlen.rollend = round(zahlen.ist_bisher + zahlen.rest, 1)
+            zahlen.rollend = heute_nachgefuehrt_kwh(zahlen.ist_bisher, quelle_tagesprofile[0], zahlen.ist_bis_slot)
         else:
             zahlen.rollend = None
     elif not pq.ist_eedc:

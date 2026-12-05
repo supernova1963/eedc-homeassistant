@@ -1574,6 +1574,11 @@ async def _run_data_migrations() -> None:
         from backend.services.kanal.umgelegte_tage import NAME as _UN, migriere as umgelegte_tage_neu
         await _apply_once(_UN, umgelegte_tage_neu)
 
+        # N-835: die gespeicherten eedc-Mittagsstände (alte Regel «IST + Rest ab der Uhr», zu niedrig) einmalig leeren —
+        # «nicht erhoben» wie ein Tag ohne Mittagslauf; die übrigen Mittag-Spalten bleiben. Lokal, kein HTTP.
+        from backend.services.migrations.migrate_n835_eedc_mittag import NAME as _N835, migriere as eedc_mittag_leeren
+        await _apply_once(_N835, eedc_mittag_leeren)
+
         # N-545: Die Sensor-Definitionen eines NEUEN Pakets starten bei einer
         # BESTANDSinstallation abgewaehlt (Entscheid Gernot 22.09.2026). Kein
         # `_apply_once` — der Name einer Migration gilt einmal je Installation,

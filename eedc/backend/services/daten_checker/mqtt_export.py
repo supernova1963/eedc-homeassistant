@@ -9,6 +9,10 @@ Anlage und steht bei jeder gleich.
 ⛔ **Kein Broker im Prüflauf.** Der Erzeuger liest nur die Ablage des Nacht-Laufs (``services/mqtt_export_reste.py::lesen``,
 zwei Abfragen): die Erkennung lauscht 1,5 s am Broker, an einem stummen Host 5 s (gemessen 4.12.2026) — das darf den
 Checker nicht verlangsamen. Ohne eingerichteten Export oder bei zuletzt nicht erreichbarem Broker gibt es keine Zeile.
+
+N-837 (5.12.2026): hängen mehrere eedc-Installationen am selben Broker, meldet jede die Anlagen-Nummern der anderen. Der
+Befund nennt deshalb je Nummer den Gerätenamen aus der Discovery und sagt, dass die Nummer auch einer anderen Installation
+gehören kann — der Knopf nähme deren Sensoren samt gespeichertem Monatsabschluss vom Broker. Der Anwender entscheidet.
 """
 
 from __future__ import annotations
@@ -28,16 +32,18 @@ def _stand(iso: str) -> str:
 
 
 def _zeile(eintrag: dict) -> str:
-    n, z = eintrag["nummer"], eintrag.get("sensoren")
+    from backend.services.mqtt_export_reste import nummer_mit_geraet
+
+    nummer, z = nummer_mit_geraet(eintrag), eintrag.get("sensoren")
     if z is None:
-        return (f"Nummer {n}: beim Löschen war der Broker nicht erreichbar — wie viele Sensoren es sind, zählt eedc in der "
+        return (f"{nummer}: beim Löschen war der Broker nicht erreichbar — wie viele Sensoren es sind, zählt eedc in der "
                 "nächsten Nacht.")
-    return f"Nummer {n}: {z} {'Sensor' if z == 1 else 'Sensoren'}."
+    return f"{nummer}: {z} {'Sensor' if z == 1 else 'Sensoren'}."
 
 
 class MqttExportChecks:
     async def _check_mqtt_export_reste(self, anlage: Anlage) -> list[CheckErgebnis]:
-        from backend.services.mqtt_export_reste import lesen
+        from backend.services.mqtt_export_reste import lesen, nummer_mit_geraet
 
         reste = await lesen(self.db)
         if not reste:
@@ -46,10 +52,14 @@ class MqttExportChecks:
         gezaehlt = [a["sensoren"] for a in reste if a.get("sensoren") is not None]
         stand = _stand(max(a.get("stand") or "" for a in reste))
         anzahl = len(nummern)
-        meldung = (f"Home Assistant führt noch MQTT-Sensoren von {anzahl} gelöschten "
-                   f"{'Anlage' if anzahl == 1 else 'Anlagen'} (Nummer {', '.join(map(str, nummern))}) — Stand {stand}.")
-        details = ("Sie zeigen ihren letzten Wert und gehören zu keiner Anlage in eedc mehr; «Sensoren entfernen» bei der "
-                   "Anlage geht nicht mehr, weil es die Anlage nicht mehr gibt.\n\n" + "\n".join(_zeile(a) for a in reste))
+        meldung = (f"Home Assistant führt MQTT-Sensoren von eedc unter {anzahl} "
+                   f"{'Anlagen-Nummer, zu der' if anzahl == 1 else 'Anlagen-Nummern, zu denen'} es in dieser "
+                   f"eedc-Installation keine Anlage gibt: {', '.join(nummer_mit_geraet(a) for a in reste)} — Stand {stand}.")
+        details = ("Meist gehören sie zu einer gelöschten Anlage: dann zeigen sie ihren letzten Wert, und «Sensoren "
+                   "entfernen» bei der Anlage geht nicht mehr, weil es die Anlage nicht mehr gibt. Die Nummer kann aber auch "
+                   "einer anderen eedc-Installation am selben Broker gehören – dann werden ihre Sensoren laufend "
+                   "aktualisiert, und der Knopf entfernt sie samt ihrem gespeicherten Monatsabschluss. Der Gerätename in "
+                   "Klammern zeigt, zu welcher Anlage die Sensoren gehören.\n\n" + "\n".join(_zeile(a) for a in reste))
         return [CheckErgebnis(
             kategorie=CheckKategorie.MQTT_EXPORT_RESTE, schwere=CheckSeverity.INFO, code="mqtt_export_reste",
             meldung=meldung, details=details, action=Aktion("mqtt_reste_entfernen", {}),

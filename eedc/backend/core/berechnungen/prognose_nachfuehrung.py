@@ -20,12 +20,16 @@ die Schwellen ``SOLL_bisher ≥ 1 kWh`` und ``w ≥ 10 %`` (Morgen-Rauschen: zwe
 IST-Wert beigesteuert hat (N-544, ``prognose_kanon.KanonPrognose.ist_bisher_bis_slot``) — dieselbe Grenze wie das IST, nicht die
 Uhr. Die Funktion ist die eine Stelle dieser Summe; die Abweichungs-Ampel des HA-Exports (``anlage_steuerung._abweichungs_ampel``)
 liest sie ebenso.
+
+**«heute (nachgeführt)» an der Grenze** (:func:`heute_nachgefuehrt_kwh`, N-835, Entscheid Gernot 5.12.2026): IST bis zur
+Messgrenze + Prognose-Slots **nach** der Messgrenze × Faktor — nicht «+ Rest ab der Uhr». Eine Formel für den Kanon, die
+Live-Sicht mit fremder Quelle und *Auswertungen → Prognose* («Verbleibend», ``routes/prognosen._tagesprojektion``).
 """
 
 from __future__ import annotations
 
 import math
-from typing import Optional, Sequence
+from typing import Iterable, Optional, Sequence
 
 #: Annahme: so weit darf der Vormittag den Rest höchstens verschieben (Faktor 0,4 … 1,6).
 NACHFUEHR_KLEMME: tuple[float, float] = (0.4, 1.6)
@@ -73,6 +77,39 @@ def soll_bisher_kwh(slots: Optional[Sequence[Optional[float]]], bis_slot: Option
     if bis_slot is None or not slots:
         return None
     return sum(float(v or 0.0) for v in slots[: max(0, int(bis_slot) + 1)])
+
+
+def messgrenze_slot(
+    slots_kw: Sequence[Optional[float]], buendel_stunden: Iterable[int] = (),
+) -> Optional[int]:
+    """Die Messgrenze (N-544): der höchste Slot, der einen IST-Wert beigesteuert hat — ``None`` ohne Messung.
+
+    Ein Slot mit Wert (auch eine gemessene 0) zählt; ein gebündelter Slot (Zählerlücke wie HA) trägt Energie in der
+    Summe, also reicht die Summe bis zu ihm. Die Grenze ist ein Backward-Index (Slot h = [h−1, h)), nicht die Uhr.
+    """
+    return max([h for h, v in enumerate(slots_kw) if v is not None] + list(buendel_stunden), default=None)
+
+
+def heute_nachgefuehrt_kwh(
+    ist_bis_grenze_kwh: Optional[float],
+    slots: Optional[Sequence[Optional[float]]],
+    bis_slot: Optional[int],
+    faktor: float = 1.0,
+) -> Optional[float]:
+    """«heute (nachgeführt)» = IST bis zur Messgrenze + ``faktor`` × Σ Prognose-Slots **nach** der Messgrenze (N-835).
+
+    Die Grenze, nicht die Uhr: die Stunde(n) zwischen der letzten Messstunde und jetzt sind noch nicht gemessen und
+    tragen deshalb die (nachgeführte) Prognose — vorher fielen sie zwischen «IST bis Grenze» und «Rest ab Uhr» heraus,
+    und die Zahl lag tagsüber um ein bis zwei Stunden Erzeugung zu niedrig. Ohne Messgrenze (``bis_slot is None``,
+    noch keine Messung) zählen alle Slots. ``None``-Slots zählen als 0; ``None`` ohne Profil (eine Quelle ohne
+    Stundenwerte bekommt keinen Tageswert). ``faktor`` ist der Nachführ-Faktor des eedc-Rests, 1,0 für fremde Quellen
+    und die Spalten von «Verbleibend» in *Auswertungen → Prognose*. «Rest heute» bleibt an der Uhr (``prognose_kanon.rest_aus_slots``).
+    """
+    if not slots:
+        return None
+    ab = 0 if bis_slot is None else max(0, int(bis_slot) + 1)
+    nach_grenze = sum(float(v) for v in slots[ab:] if v is not None)
+    return round((ist_bis_grenze_kwh or 0.0) + nach_grenze * faktor, 1)
 
 
 def rest_nachgefuehrt_kwh(rest_modell_kwh: Optional[float], faktor: float) -> Optional[float]:

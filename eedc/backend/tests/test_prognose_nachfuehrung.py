@@ -6,8 +6,14 @@ beidseitig, die drei Schwellen (kein IST, SOLL bisher < 1 kWh, w < 10 %), ``soll
 gerundete Rest — und ein Tag aus der Mess-Referenz (31.10.2026, Nebeltag).
 
 Verdrahtung im Kanon (``prognose_kanon._prognose_mit_heute`` → ``_nachfuehrung``, Nachlauf CC nach N-784): Tag mit Profil
-und IST ⇒ Faktor, Rest = Modell × f, rollend = IST + Rest; ohne IST ⇒ f 1,0 und Rest = Modell; der Fixture-Tag 31.10.2026
+und IST ⇒ Faktor, Rest = Modell × f; ohne IST ⇒ f 1,0 und Rest = Modell; der Fixture-Tag 31.10.2026
 als Mischzeilen eines Kanal-Tags (Beginn-Raster) — nach N-784 auf dem Backward-Slot, die Grenze ist Slot 11 (11:00).
+
+N-835 (Grenze statt Uhr, Entscheid Gernot 5.12.2026): «heute (nachgeführt)» = IST bis zur Messgrenze + f × Σ Slots
+**nach** der Messgrenze — die Stunde(n) zwischen Messgrenze und Uhr tragen die nachgeführte Prognose; «Rest heute» bleibt an
+der Uhr. Geprüft an der Lage «Grenze = Uhr» (31.10., keine Lücke), «halbe Stunde» (10:30), «eine Stunde» und «zwei Stunden»
+Verzug der Langzeitstunde (12:00:05), ohne Messung (ganzer Tag), an ``_tagesprojektion`` («Verbleibend» in *Auswertungen → Prognose*) und an
+der Live-Antwort mit fremder Quelle.
 
 Schwestern: ``test_prognose_korrektur_nutzen.py`` (Wächter derselben Prognose), ``test_prognose_kanon.py`` (Rest heute,
 ``rest_aus_slots``), ``test_n544_fenster_achse_backward.py`` (IST-Grenze der Abweichungs-Ampel).
@@ -25,6 +31,8 @@ from backend.core.berechnungen.prognose_nachfuehrung import (
     NACHFUEHR_KLEMME,
     NACHFUEHR_MIN_ANTEIL,
     NACHFUEHR_MIN_SOLL_KWH,
+    heute_nachgefuehrt_kwh,
+    messgrenze_slot,
     nachfuehr_faktor,
     nachfuehr_prozent,
     rest_nachgefuehrt_kwh,
@@ -172,7 +180,11 @@ async def test_kanon_messreferenz_31_10_als_kanal_tag(monkeypatch):
 
 
 async def test_kanon_profil_und_ist_bis_slot_10(monkeypatch):
-    """Bestandstag, IST bis Slot 10 (je 1,0 kWh in Slot 6…10 = 5,0 kWh gegen SOLL 2,5): r 2, w = 2,5/20 ⇒ f > 1."""
+    """Bestandstag, IST bis Slot 10 (je 1,0 kWh in Slot 6…10 = 5,0 kWh gegen SOLL 2,5): r 2, w = 2,5/20 ⇒ f > 1.
+
+    N-835: um 10:30 reicht die Messung bis 10:00 (Slot 10); die laufende Stunde [10, 11) = Slot 11 ist ganz ungemessen.
+    «heute (nachgeführt)» = 5,0 + f × Σ Slots 11…23 (15,0) = 25,7 — bis 4.12. stand dort 5,0 + Rest ab der Uhr = 24,6
+    (die halbe Stunde 10:00–10:30 fehlte)."""
     slots = [0.0] * 6 + [0.5] * 5 + [1.5] * 10 + [0.0] * 3   # Σ 2,5 + 15 = 17,5
     zeilen = [SimpleNamespace(datum=date(2026, 6, 1), stunde=h, pv_kw=1.0 if 6 <= h <= 10 else 0.0, spannen=None)
               for h in range(11)]
@@ -182,7 +194,8 @@ async def test_kanon_profil_und_ist_bis_slot_10(monkeypatch):
     assert k.nachfuehr_faktor == round(f, 3) and f == pytest.approx(1 + 1.0 * math.sqrt(2.5 / 17.5))
     assert k.rest_modell_kwh == round(0.5 * 1.5 + 1.5 * 9, 1)
     assert k.rest_heute_kwh == round(k.rest_modell_kwh * f, 1)
-    assert k.heute_rollend_kwh == round(5.0 + k.rest_heute_kwh, 1)
+    assert k.heute_rollend_kwh == round(5.0 + f * sum(slots[11:]), 1) == 25.7
+    assert k.heute_rollend_kwh != round(5.0 + k.rest_heute_kwh, 1), "Gegenprobe: die Uhr-Regel ergäbe 24,6"
 
 
 async def test_kanon_ohne_ist_bleibt_das_modell(monkeypatch):
@@ -191,7 +204,8 @@ async def test_kanon_ohne_ist_bleibt_das_modell(monkeypatch):
     assert k.ist_bisher_bis_slot is None and k.soll_bisher_kwh is None
     assert k.nachfuehr_faktor == 1.0
     assert k.rest_heute_kwh == k.rest_modell_kwh
-    assert k.heute_rollend_kwh == k.rest_heute_kwh
+    # N-835: ohne Messgrenze ist kein Slot gemessen — «heute (nachgeführt)» ist die ganze Tagesprognose, nicht der Rest.
+    assert k.heute_rollend_kwh == sum(slots) == 17.5
 
 
 async def test_kanon_ohne_profil_kein_faktor(monkeypatch):
@@ -307,3 +321,57 @@ async def test_speicher_simulation_bekommt_die_nachgefuehrten_slots(monkeypatch)
     assert gesehen["pv_stunden"][12:18] == [pytest.approx(1.54)] * 6
     assert tag.profil.stunden_kwh == slots, "das Modellprofil bleibt unverändert"
 
+
+# ── N-835: «heute (nachgeführt)» beginnt an der Messgrenze, nicht an der Uhr ──
+
+
+def test_heute_nachgefuehrt_layer():
+    slots = [0.0] * 6 + [1.0] * 12 + [0.0] * 6               # Σ 12,0; Slots 6…17
+    assert heute_nachgefuehrt_kwh(4.0, slots, 9) == round(4.0 + 8.0, 1), "Slots 10…17 nach der Grenze 9"
+    assert heute_nachgefuehrt_kwh(4.0, slots, 9, 0.5) == 8.0
+    assert heute_nachgefuehrt_kwh(None, slots, None) == 12.0, "ohne Messung: ganzer Tag"
+    assert heute_nachgefuehrt_kwh(4.0, slots, 23) == 4.0, "Grenze am Tagesende: nur IST"
+    assert heute_nachgefuehrt_kwh(1.0, [None, 2.0, None, 3.0], 0) == 6.0, "None-Slot zählt 0"
+    assert heute_nachgefuehrt_kwh(4.0, None, 9) is None and heute_nachgefuehrt_kwh(4.0, [], 9) is None
+    assert messgrenze_slot([None, 0.0, 1.0, None]) == 2
+    assert messgrenze_slot([None, 0.0, None], (5,)) == 5, "gebündelter Slot trägt Energie"
+    assert messgrenze_slot([None] * 24) is None
+
+
+#: 25.11.2026-ähnlicher Mittag: 1,0 kWh je Stunde 8…11 gemessen (Backward-Slots 9…12), Prognose 2,0 kWh je Slot 9…16.
+SLOTS_MITTAG = [0.0] * 9 + [2.0] * 8 + [0.0] * 7
+
+
+@pytest.mark.parametrize("letzter_slot, ist, lage", [(12, 4.0, "Grenze = Uhr"), (11, 3.0, "eine Stunde"),
+                                                     (10, 2.0, "zwei Stunden")])
+async def test_kanon_luecke_zwischen_grenze_und_uhr(monkeypatch, letzter_slot, ist, lage):
+    """12:00:05 — HA hat die Langzeitstunde [11, 12) (Slot 12) geschrieben oder (noch) nicht: die ungemessenen Slots bis zur
+    Uhr tragen die nachgeführte Prognose, «Rest heute» (ab der Uhr) bleibt gleich. Gegenprobe: IST + Rest fehlt die Lücke."""
+    zeilen = [SimpleNamespace(datum=date(2026, 11, 25), stunde=h, pv_kw=1.0 if 9 <= h else 0.0, spannen=None)
+              for h in range(letzter_slot + 1)]
+    k = await _kanon_heute(monkeypatch, zeilen, SLOTS_MITTAG, datetime(2026, 11, 25, 12, 0, 5))
+    assert k.ist_bisher_bis_slot == letzter_slot and k.ist_bisher_kwh == ist
+    f = nachfuehr_faktor(ist, soll_bisher_kwh(SLOTS_MITTAG, letzter_slot), sum(SLOTS_MITTAG))
+    assert k.heute_rollend_kwh == round(ist + f * sum(SLOTS_MITTAG[letzter_slot + 1:]), 1), lage
+    luecke = sum(SLOTS_MITTAG[letzter_slot + 1:13]) * f       # Slots zwischen Grenze und Uhr (12:00 ⇒ bis Slot 12)
+    assert k.heute_rollend_kwh - (ist + k.rest_heute_kwh) == pytest.approx(luecke, abs=0.11), lage   # je Größe gerundet
+
+
+def test_tagesprojektion_des_vergleichs_ab_der_grenze():
+    """*Auswertungen → Prognose* «Verbleibend»: IST bis zur Grenze + Slots nach der Grenze (ohne Nachführ-Faktor)."""
+    from backend.api.routes.prognosen import _tagesprojektion
+
+    assert _tagesprojektion(3.0, SLOTS_MITTAG, 11) == 3.0 + 2.0 * 5      # Slots 12…16
+    assert _tagesprojektion(0.0, SLOTS_MITTAG, None) == 16.0, "ohne Messung: ganzer Tag"
+    assert _tagesprojektion(3.0, None, 11) is None
+
+
+def test_live_fremde_quelle_ab_der_grenze():
+    """Live mit Solcast: «heute (nachgeführt)» = IST + Slots der Quelle nach der Grenze; der Rest der Quelle bleibt an der Uhr."""
+    from backend.api.routes.live_wetter_antwort import _PrognoseZahlen, _QuellenStand, _rest_der_quelle
+
+    zahlen = _PrognoseZahlen(None, 24.6, 14.2, 20.4, 3.0, ist_bis_slot=11)
+    stand = _QuellenStand(quelle_tagesprofile=[list(SLOTS_MITTAG)])
+    _rest_der_quelle(SimpleNamespace(ist_eedc=False), stand, zahlen, datetime(2026, 11, 25, 12, 30))
+    assert zahlen.rest == 0.5 * 2.0 + 2.0 * 3, "Rest der Quelle ab 12:30 (Slot 13 halb, 14…16)"
+    assert zahlen.rollend == 3.0 + 2.0 * 5, "Slots 12…16 nach der Grenze 11"

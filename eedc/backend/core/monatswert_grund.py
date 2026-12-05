@@ -62,6 +62,16 @@ GRUND_KEINE_QUELLE: Final[str] = "keine_quelle_im_monat"
 #: ein Zuordnungsproblem an genau einem Zähler.
 GRUND_GROESSE_OHNE_QUELLE: Final[str] = "groesse_ohne_quelle"
 
+#: N-838 (5.12.2026): Es kamen Werte an, für **diese Größe** nicht — aber ihr Zähler **ist** zugeordnet. Dann führt «den
+#: Zähler zuordnen» ins Leere; es fehlt der Monatswert (typisch: vergangener Monat ohne Monatsabschluss, dessen Zähler im
+#: Monat keinen vollständigen Wert ergab). Die Zuordnung je Feld liest die Route (``feld_hat_zaehler``, dieselbe Regel wie
+#: der Tageswert-Grund).
+GRUND_ZUGEORDNET_OHNE_MONATSWERT: Final[str] = "zugeordnet_ohne_monatswert"
+
+#: N-838, Nachtrag (Master 5.12.2026): dieselbe Lage im **laufenden** Monat. Der Monat ist nicht zu Ende — ein Abschluss-Rat
+#: führte ebenso ins Leere wie «zuordnen». Die Aussage (zugeordnet, noch kein Wert) und der Weg zum Daten-Checker.
+GRUND_ZUGEORDNET_NOCH_KEIN_WERT: Final[str] = "zugeordnet_noch_kein_wert"
+
 #: Der Wortlaut je Zustand — beschreibend, nicht bewertend
 #: ([[feedback_eedc_ist_nicht_die_strom_polizei]]).
 MONATSWERT_GRUND_TEXT: Final[dict[str, str]] = {
@@ -72,6 +82,14 @@ MONATSWERT_GRUND_TEXT: Final[dict[str, str]] = {
     GRUND_GROESSE_OHNE_QUELLE: (
         "Für diese Größe hat in diesem Monat keine Datenquelle einen Wert "
         "geliefert."
+    ),
+    GRUND_ZUGEORDNET_OHNE_MONATSWERT: (
+        "Der Zähler dieser Größe ist zugeordnet, für diesen Monat liegt aber "
+        "kein vollständiger Wert vor."
+    ),
+    GRUND_ZUGEORDNET_NOCH_KEIN_WERT: (
+        "Der Zähler dieser Größe ist zugeordnet, hat in diesem Monat aber noch "
+        "keinen Wert geliefert."
     ),
 }
 
@@ -87,19 +105,40 @@ MONATSWERT_HANDGRIFF: Final[dict[str, str]] = {
     GRUND_GROESSE_OHNE_QUELLE: (
         "Den Zähler dieser Größe zuordnen (Einstellungen → Datenquellen)."
     ),
+    # Die Wörter der Oberfläche (Nachtrag 5.12.2026, am Frontend nachgesehen): Block «Monatsdaten» unter Einstellungen →
+    # Daten (`config/einstellungenKatalog.tsx`); ein vergangener Monat ohne Zeile trägt den Knopf «Erfassen», ein Monat mit
+    # gespeicherter Zeile nur das Stift-Symbol (`pages/MonatsdatenTeile.tsx`); im Formular heißt der Knopf «Monat erfassen &
+    # abschließen» bzw. bei gespeicherter Zeile «Speichern & abschließen» (`components/forms/MonatsdatenForm.tsx`).
+    GRUND_ZUGEORDNET_OHNE_MONATSWERT: (
+        "Den Monat abschließen (Einstellungen → Daten → Monatsdaten: beim Monat "
+        "„Erfassen“ und „Monat erfassen & abschließen“ – hat er schon Werte, das "
+        "Stift-Symbol und „Speichern & abschließen“)."
+    ),
+    # Block «Daten-Checker» unter Einstellungen → Daten (`config/einstellungenKatalog.tsx`).
+    GRUND_ZUGEORDNET_NOCH_KEIN_WERT: (
+        "Ob die Quelle Werte liefert, zeigt der Daten-Checker (Einstellungen → "
+        "Daten → Daten-Checker)."
+    ),
 }
 
 
-def monatswert_grund(hat_irgendeine_quelle: bool) -> str:
-    """Welcher der beiden Zustände vorliegt.
+def monatswert_grund(hat_irgendeine_quelle: bool, feld_zugeordnet: bool = False, laufend: bool = False) -> str:
+    """Welcher der vier Zustände vorliegt.
 
     Args:
         hat_irgendeine_quelle: Hat für diesen Monat **irgendeine** Quelle
             **irgendeinen** Wert geliefert?
+        feld_zugeordnet: Ist dem Zähler **dieser** Größe heute eine Quelle
+            zugeordnet (N-838)? Nur wo andere Größen Werte haben, unterscheidet
+            das «nicht zugeordnet» von «zugeordnet, aber kein Monatswert».
+        laufend: Ist es der laufende Monat? Dann kein Abschluss-Rat (der Monat ist
+            nicht zu Ende), sondern «noch keinen Wert geliefert».
     """
-    return (
-        GRUND_GROESSE_OHNE_QUELLE if hat_irgendeine_quelle else GRUND_KEINE_QUELLE
-    )
+    if not hat_irgendeine_quelle:
+        return GRUND_KEINE_QUELLE
+    if not feld_zugeordnet:
+        return GRUND_GROESSE_OHNE_QUELLE
+    return GRUND_ZUGEORDNET_NOCH_KEIN_WERT if laufend else GRUND_ZUGEORDNET_OHNE_MONATSWERT
 
 
 def monatswert_grund_text(grund: Optional[str]) -> Optional[str]:

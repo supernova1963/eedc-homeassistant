@@ -65,3 +65,19 @@ describe('Lab-K W8 — «Aus Home Assistant neu übernehmen» in Klartext', () =
     expect(SPIEGEL_SATZ(1, 0)).toBe('eedc übernimmt die Statistik von 1 Zähler neu aus Home Assistant')
   })
 })
+
+describe('N-837 — «MQTT-Sensoren gelöschter Anlagen entfernen» nennt den Gerätenamen', () => {
+  it('je Nummer der Gerätename aus Home Assistant; ohne Namen bleibt «Nummer 2» (Sprengsatz: Name fehlt)', () => {
+    const mit = vorschauAussage(plan({
+      operation: 'mqtt_reste_entfernen', estimated_changes: { geloeschte_anlagen: 1, sensoren_in_ha: 41 },
+      operation_preview: { endgueltig: true, nummern: [2], geraete: { 2: 'eedc - Prüfstand Wärme/Klima' } },
+    }))
+    expect(mit.satz).toContain('(Nummer 2: eedc - Prüfstand Wärme/Klima)')
+    expect(mit.satz.endsWith('— endgültig')).toBe(true)
+    const ohne = vorschauAussage(plan({
+      operation: 'mqtt_reste_entfernen', estimated_changes: { geloeschte_anlagen: 2 },
+      operation_preview: { endgueltig: true, nummern: [2, 3] },
+    }))
+    expect(ohne.satz).toContain('(Nummer 2, 3)')
+  })
+})

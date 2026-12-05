@@ -541,3 +541,25 @@ async def test_beste_quelle_folgt_dem_zeitpunkt(db, uhr):
     r = await _route(db, a.id, "abend")
     # Abend: OpenMeteo 36 (10 %), eedc 39 (2,5 %), Solcast 38 (5 %).
     assert r.beste_quelle == "eedc"
+
+
+async def test_n835_migration_leert_nur_den_eedc_mittagsstand(db):
+    """N-835: die gespeicherten eedc-Mittagsstände (alte Regel «IST + Rest ab der Uhr») werden einmalig «nicht erhoben»;
+    Open-Meteo, Solcast, SFML am Mittag, der eedc-Abendstand und die Profile bleiben. Ein zweiter Lauf ändert nichts."""
+    from backend.services.migrations.migrate_n835_eedc_mittag import NAME, migriere
+
+    a = await factories.anlage(db)
+    await _voller_tag(db, a.id, **_MITTAG)
+    await _voller_tag(db, a.id, datum=GESTERN - timedelta(days=1))          # Tag ohne Mittagsstand
+    await db.commit()
+    assert NAME == "n835_eedc_mittag_zuruecksetzen"
+
+    assert await migriere(db) == 1
+    await db.commit()
+    z = (await db.execute(select(TagesZusammenfassung).where(
+        TagesZusammenfassung.anlage_id == a.id, TagesZusammenfassung.datum == GESTERN,
+    ).execution_options(populate_existing=True))).scalar_one()      # der SQL-Weg der Migration läuft am Objekt vorbei
+    assert z.pv_prognose_eedc_mittag_kwh is None
+    assert (z.pv_prognose_om_mittag_kwh, z.solcast_mittag_kwh, z.sfml_mittag_kwh) == (45.0, 39.0, 43.0)
+    assert z.pv_prognose_eedc_final_kwh == 39.0 and sum(z.pv_prognose_stundenprofil) == pytest.approx(42.0)
+    assert await migriere(db) == 0, "zweiter Lauf: nichts mehr zu leeren"

@@ -7,6 +7,10 @@ Die Prognosen-Seite zeigte zwei unterschiedliche Verfahren:
 
 Vereinheitlicht auf EIN Verfahren (Tagesprojektion = IST + Σ Reststunden der
 jeweiligen Quelle), das auch bei IST==0 funktioniert.
+
+N-835 (5.12.2026): das dritte Argument ist die Messgrenze des IST (Backward-Slot), nicht mehr die Uhr — die Reststunden
+beginnen nach der Grenze. Die Arithmetik je Fall ist dieselbe; Lagen mit Lücke zwischen Grenze und Uhr prüft
+``test_prognose_nachfuehrung.py``.
 """
 
 from __future__ import annotations
@@ -43,7 +47,7 @@ def test_projektion_ist_plus_reststunden():
     arr = [0.0] * 24
     for h in range(9, 16):
         arr[h] = 1.0
-    # aktuelle Stunde 11 → Reststunden 12..15 = 4 kWh, IST bisher 5 kWh
+    # Messgrenze Slot 11 → Reststunden 12..15 = 4 kWh, IST bisher 5 kWh
     assert _tagesprojektion(5.0, arr, 11) == 9.0
 
 
@@ -52,7 +56,7 @@ def test_projektion_bei_ist_null_liefert_volle_restprognose():
     arr = [0.0] * 24
     for h in range(6, 20):
         arr[h] = 2.0
-    # aktuelle Stunde 3 → alle 6..19 zählen = 14*2 = 28
+    # Messgrenze Slot 3 → alle 6..19 zählen = 14*2 = 28
     assert _tagesprojektion(0.0, arr, 3) == 28.0
 
 
@@ -72,5 +76,5 @@ def test_projektion_abends_nur_ist():
 def test_projektion_kuerzeres_array_kein_indexfehler():
     # Solcast/SFML-Profil kann <24 Einträge haben
     arr = [1.0] * 18  # nur Stunden 0..17
-    # aktuelle Stunde 16 → nur Stunde 17 zählt
+    # Messgrenze Slot 16 → nur Slot 17 zählt
     assert _tagesprojektion(3.0, arr, 16) == 4.0

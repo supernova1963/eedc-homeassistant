@@ -94,6 +94,9 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
           // ⭐ Kopfzahl von „Heute" ist der NACHGEFÜHRTE Wert (IST bisher +
           // Rest), nicht mehr die Tagesprognose. Damit addieren sich die drei
           // Zahlen des Blocks wieder sichtbar: gemessen + erwartet = Kopfzahl.
+          // N-835: die Kopfzahl beginnt an der letzten gemessenen Stunde, nicht an
+          // der Uhr — bis die Messung die Uhr einholt, liegt die Prognose der noch
+          // nicht gemessenen Stunden zwischen «bisher» und «verbl.».
           // Vorher stand oben eine Zahl, die mit den beiden darunter nichts zu
           // tun hatte — Rainers Tag stand auf „17,6", während 23,5 kWh erzeugt
           // waren und 1,7 noch kommen sollten.
@@ -159,7 +162,7 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
             : null
           // Rainers zweiter Punkt: „Mit dem realen Restwert könnte auch gleich
           // eine %-tuale Abweichung des Tages angezeigt werden." Genau das —
-          // der nachgeführte Tageswert (IST bisher + Rest) gegen die
+          // der nachgeführte Tageswert (IST bis zur Messgrenze + Prognose danach) gegen die
           // Tagesprognose. Erst ab 5 % sichtbar: darunter ist es Rauschen, und
           // eine Prognose, die auf 2 % genau wäre, gibt es nicht.
           //
@@ -226,7 +229,7 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
                             ? `Noch ~${fmtZahl(verbleibenKwh, 1)} kWh erwartet (Prognose der restlichen Stunden)`
                             : null,
                           wetter?.pv_prognose_heute_rollend_kwh != null
-                            ? `Tag läuft auf ~${fmtZahl(wetter.pv_prognose_heute_rollend_kwh, 1)} kWh hinaus (bisher erzeugt + Rest)`
+                            ? `Tag läuft auf ~${fmtZahl(wetter.pv_prognose_heute_rollend_kwh, 1)} kWh hinaus (bisher gemessen + Prognose der Stunden danach)`
                             : null,
                         ].filter(Boolean).join('\n')}>
                     {verbleibenKwh != null && verbleibenKwh > 0 ? `~${fmtZahl(verbleibenKwh, 1)} verbl.` : ''}

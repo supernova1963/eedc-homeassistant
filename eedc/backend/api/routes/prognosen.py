@@ -394,22 +394,21 @@ def _eintraege_zu_array(eintraege: list[StundenProfilEintrag]) -> list[float]:
 def _tagesprojektion(
     ist_kwh: float,
     stunden_kw: Optional[list[float]],
-    aktuelle_stunde: int,
+    bis_slot: Optional[int],
 ) -> Optional[float]:
-    """Tagesprojektion = IST bisher + Σ Prognose-Slots der Stunden > aktuelle_stunde.
+    """Tagesprojektion = IST bis zur Messgrenze + Σ Prognose-Slots **nach** der Messgrenze (N-835).
 
-    Einheitliches „Verbleibend"-Verfahren für alle Quellen-Spalten (#296):
-    funktioniert auch bei ``ist_kwh == 0`` (liefert dann die volle Restprognose).
-    Gibt ``None`` zurück, wenn die Quelle kein Stundenprofil hat.
+    Einheitliches „Verbleibend"-Verfahren für alle Quellen-Spalten (#296); ``bis_slot`` ist die Messgrenze des IST
+    (Backward-Index, ``messgrenze_slot``), nicht die Uhr — die Stunde(n) zwischen letzter Messstunde und jetzt tragen die
+    Prognose der Quelle statt herauszufallen. Ohne Messung (``bis_slot is None``) zählt das ganze Profil. Formel im Layer
+    (``core/berechnungen/prognose_nachfuehrung.heute_nachgefuehrt_kwh``, ohne Nachführ-Faktor). Gibt ``None`` zurück,
+    wenn die Quelle kein Stundenprofil hat.
     """
+    from backend.core.berechnungen.prognose_nachfuehrung import heute_nachgefuehrt_kwh
+
     if not stunden_kw:
         return None
-    rest = sum(
-        stunden_kw[h]
-        for h in range(aktuelle_stunde + 1, 24)
-        if h < len(stunden_kw) and stunden_kw[h] is not None
-    )
-    return round(ist_kwh + rest, 1)
+    return heute_nachgefuehrt_kwh(ist_kwh, stunden_kw[:24], bis_slot)
 
 
 def _profil_zu_eintraegen(p: StundenProfil) -> list[StundenProfilEintrag]:
@@ -487,6 +486,8 @@ class _IstHeute:
     ist_stundenprofil: list
     ist_heute_kwh: float
     ist_unvollstaendig: bool
+    #: N-835: Messgrenze des IST (höchster Slot mit Messwert, Backward-Index) — ``None`` ohne Messung.
+    ist_bis_slot: Optional[int] = None
 
 
 @dataclass
@@ -578,7 +579,7 @@ async def get_prognosen_vergleich(
     ist = await _ist_heute(db, anlage_id, heute, now, ist_rows)
 
     aktuelle_stunde = now.hour
-    verbleibend = _verbleibend(pq, ist.ist_heute_kwh, aktuelle_stunde, kanon, solcast, sfml)
+    verbleibend = _verbleibend(pq, ist.ist_heute_kwh, ist.ist_bis_slot, kanon, solcast, sfml)
     sc = _solcast_aufbereiten(solcast, heute)
     haelften = _tageshaelften(anlage, heute, kanon, sfml, sc.solcast_stundenprofil, solcast, ist.ist_stundenprofil)
 
@@ -899,6 +900,7 @@ async def _ist_heute(db: AsyncSession, anlage_id: int, heute: date, now: datetim
     # Tageszeile; eine gebündelte Stunde fällt aus dem Stundenvergleich, ihre
     # Energie zählt im IST. Logik in prognose_adapter.
     # HA-Bauform S5: die Regelmarke wie `tage-werte` (an einem Kanal-Tag ohne die Bilanz-Achsen).
+    from backend.core.berechnungen.prognose_nachfuehrung import messgrenze_slot
     from backend.core.berechnungen.slot_konvention import ist_beginn_raster
 
     _kanal = [heute] if any(ist_beginn_raster(r) for r in ist_rows) else []
@@ -914,11 +916,12 @@ async def _ist_heute(db: AsyncSession, anlage_id: int, heute: date, now: datetim
         ist_stundenprofil=ist_stundenprofil,
         ist_heute_kwh=ist_heute_kwh,
         ist_unvollstaendig=ist_unvollstaendig,
+        ist_bis_slot=messgrenze_slot(ist_p.slots_kw, ist_p.buendel_stunden),
     )
 
 
 def _verbleibend(
-    pq, ist_heute_kwh: float, aktuelle_stunde: int, kanon: _KanonSpalten, solcast, sfml: _SfmlSpalte,
+    pq, ist_heute_kwh: float, ist_bis_slot: Optional[int], kanon: _KanonSpalten, solcast, sfml: _SfmlSpalte,
 ) -> _Verbleibend:
     """Verbleibend je Quelle und für die Gesamtspalte (gewählte Quelle mit Fallback-Kaskade)."""
     # ── Verbleibend = Tagesprojektion (IST bisher + Reststunden der Quelle) ──
@@ -929,8 +932,9 @@ def _verbleibend(
     #     (pq.quelle), nicht mehr hardcodiert Solcast→OpenMeteo.
     #   • #5: IST + Rest funktioniert auch bei ist_heute_kwh==0 (frühmorgens) —
     #     keine „—"-Lücke mehr in den Pro-Quellen-Spalten.
+    #   • N-835: die Reststunden beginnen an der Messgrenze des IST, nicht an der Uhr.
     def _projektion(arr: Optional[list[float]]) -> Optional[float]:
-        return _tagesprojektion(ist_heute_kwh, arr, aktuelle_stunde)
+        return _tagesprojektion(ist_heute_kwh, arr, ist_bis_slot)
 
     om_arr = _eintraege_zu_array(kanon.openmeteo_stundenprofil)
     eedc_arr = _eintraege_zu_array(kanon.eedc_stundenprofil)

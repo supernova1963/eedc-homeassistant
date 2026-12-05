@@ -34,6 +34,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+import pytest
 from sqlalchemy import select
 
 from backend.core.berechnungen.datenquellen import (
@@ -44,6 +45,8 @@ from backend.core.berechnungen.datenquellen import (
 from backend.core.monatswert_grund import (
     GRUND_GROESSE_OHNE_QUELLE,
     GRUND_KEINE_QUELLE,
+    GRUND_ZUGEORDNET_NOCH_KEIN_WERT,
+    GRUND_ZUGEORDNET_OHNE_MONATSWERT,
     monatswert_grund,
     monatswert_grund_text,
 )
@@ -668,6 +671,11 @@ def test_der_grund_unterscheidet_die_beiden_lagen():
     """Wer PV sieht und Netzbezug nicht, hat ein Zuordnungs-, kein Anlagenproblem."""
     assert monatswert_grund(hat_irgendeine_quelle=False) == GRUND_KEINE_QUELLE
     assert monatswert_grund(hat_irgendeine_quelle=True) == GRUND_GROESSE_OHNE_QUELLE
+    # N-838: zugeordnet, aber kein Monatswert — nicht «zuordnen»; ohne jede Quelle bleibt es beim ersten Zustand.
+    assert monatswert_grund(True, feld_zugeordnet=True) == GRUND_ZUGEORDNET_OHNE_MONATSWERT
+    assert monatswert_grund(True, feld_zugeordnet=True, laufend=True) == GRUND_ZUGEORDNET_NOCH_KEIN_WERT
+    assert monatswert_grund(True, feld_zugeordnet=False, laufend=True) == GRUND_GROESSE_OHNE_QUELLE
+    assert monatswert_grund(False, feld_zugeordnet=True) == GRUND_KEINE_QUELLE
 
 
 def test_ein_unbekannter_zustand_liefert_keinen_text():
@@ -715,3 +723,46 @@ async def test_eine_kachel_mit_zahl_traegt_keinen_grund(db, monkeypatch):
     res = await am.get_aktueller_monat(anlage_id=anlage.id, jahr=JAHR, monat=MONAT, db=db)
 
     assert res.datenlage_gruende == {}
+
+
+class _UhrImOktober(datetime):
+    """N-838: der September ist vergangen (5.10.2026, 12:00) — sonst wie ``_FesteUhr``."""
+
+    @classmethod
+    def now(cls, tz=None):  # noqa: D102
+        return datetime(JAHR, MONAT + 1, 5, 12, 0, 0)
+
+
+@pytest.mark.parametrize("uhr, tage, grund", [
+    (_UhrImOktober, 30, GRUND_ZUGEORDNET_OHNE_MONATSWERT),
+    (_FesteUhr, 13, GRUND_ZUGEORDNET_NOCH_KEIN_WERT),
+], ids=["vergangen", "laufend"])
+async def test_n838_zugeordnetes_feld_ohne_monatswert_bekommt_den_richtigen_rat(db, monkeypatch, uhr, tage, grund):
+    """N-838 (Lab-Kopie 29.11.: PV über MQTT zugeordnet, Oktober ohne Abschluss): der Grund je Feld liest die Zuordnung.
+
+    Welt der Tagesebene (PV hat Werte, eine Quelle hat geliefert); Einspeisung und Netzbezug ohne Tageswerte. Netzbezug ist
+    ein HA-Sensor zugeordnet (Weg 1 von ``feld_hat_zaehler``), Einspeisung nichts. Vergangener Monat ⇒ Abschluss-Rat;
+    laufender Monat ⇒ kein Abschluss-Rat (der Monat ist nicht zu Ende), sondern «noch keinen Wert» und der Daten-Checker.
+    Gegenprobe: Einspeisung behält den Rat «zuordnen»; ohne die Zuordnung je Feld bekäme ihn auch Netzbezug."""
+    import backend.api.routes.aktueller_monat as am
+    from sqlalchemy import update
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.api.routes.aktueller_monat.quellen_leser import zugeordnete_grundfelder
+
+    monkeypatch.setattr(am, "datetime", uhr)
+    anlage = await _anlage_mit_tagesebene(db, tage=tage)
+    await db.execute(update(TagesEnergieProfil).where(TagesEnergieProfil.anlage_id == anlage.id)
+                     .values(einspeisung_kw=None, netzbezug_kw=None))
+    anlage.sensor_mapping = {"basis": {"netzbezug": {"strategie": "sensor", "sensor_id": "sensor.netz_bezug"}}}
+    flag_modified(anlage, "sensor_mapping")
+    await db.commit()
+    assert await zugeordnete_grundfelder(db, anlage) == {"netzbezug_kwh"}
+
+    res = await am.get_aktueller_monat(anlage_id=anlage.id, jahr=JAHR, monat=MONAT, db=db)
+
+    assert res.pv_erzeugung_kwh is not None and res.einspeisung_kwh is None and res.netzbezug_kwh is None
+    gruende = res.datenlage_gruende
+    assert gruende["netzbezug_kwh"] == monatswert_grund_text(grund) and "zuordnen" not in gruende["netzbezug_kwh"]
+    assert ("abschließen" in gruende["netzbezug_kwh"]) is (grund == GRUND_ZUGEORDNET_OHNE_MONATSWERT)
+    assert gruende["einspeisung_kwh"] == monatswert_grund_text(GRUND_GROESSE_OHNE_QUELLE), "nicht zugeordnet: wie bisher"

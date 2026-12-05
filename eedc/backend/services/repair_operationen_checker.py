@@ -158,6 +158,11 @@ async def _plan_mqtt_reste(req: RepairOperationRequest, db: AsyncSession) -> Pla
         return _nichts("In Home Assistant stehen keine MQTT-Sensoren gelöschter Anlagen mehr — es gibt nichts zu entfernen.")
     gezaehlt = [a["sensoren"] for a in reste if a.get("sensoren") is not None]
     vorschau: dict[str, Any] = {"endgueltig": True, "nummern": [a["nummer"] for a in reste]}
+    # N-837: je Nummer der Gerätename aus der Discovery — die Nummer kann einer anderen eedc-Installation am selben Broker
+    # gehören; der Name zeigt es vor «Anwenden».
+    geraete = {str(a["nummer"]): ", ".join(a["geraete"]) for a in reste if a.get("geraete")}
+    if geraete:
+        vorschau["geraete"] = geraete
     zaehler = {"geloeschte_anlagen": len(reste)}
     if gezaehlt:
         zaehler["sensoren_in_ha"] = sum(gezaehlt)

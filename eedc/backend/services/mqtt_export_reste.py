@@ -16,7 +16,12 @@ unbekannt, bis die nächste Nacht sie zählt). Dazu läuft die Erkennung einmal 
 **Ablage** (``value``)::
 
     {"stand": "<iso>", "pruefbar": true|false,
-     "anlagen": [{"nummer": 2, "sensoren": 64 | null, "topics": 130 | null, "stand": "<iso>"}]}
+     "anlagen": [{"nummer": 2, "sensoren": 64 | null, "topics": 130 | null, "geraete": ["eedc - …"], "stand": "<iso>"}]}
+
+``geraete`` (N-837, 5.12.2026): die Gerätenamen aus der Discovery dieser Nummer. Hängen mehrere eedc-Installationen am
+selben Broker, meldet jede die Nummern der anderen — die Nummer allein sagt nicht, ob sie zu einer gelöschten Anlage oder zu
+einer anderen Installation gehört; der Gerätename zeigt es dem Anwender, der entscheidet (die Erkennung zeigt, sie
+entscheidet nicht). Nach einem Löschen ohne Broker (``ablegen_nach_loeschen``) und in Ablagen von vor N-837 fehlt er.
 
 Nicht eingerichteter Export ⇒ die Zeile wird gelöscht; nicht erreichbarer Broker ⇒ ``pruefbar: false`` ohne Nummern (ein
 altes Ergebnis bleibt nicht stehen). Gelesen werden nur Nummern, zu denen es heute keine Anlage gibt (SQLite vergibt die
@@ -83,7 +88,8 @@ async def erkennen(db: AsyncSession) -> Optional[dict]:
     else:
         bestehend = await _bestehende_nummern(db)
         wert = {"stand": jetzt, "pruefbar": True, "anlagen": [
-            {"nummer": n, "sensoren": z["sensoren"], "topics": z["topics"], "stand": jetzt}
+            {"nummer": n, "sensoren": z["sensoren"], "topics": z["topics"], "geraete": z.get("geraete") or [],
+             "stand": jetzt}
             for n, z in sorted(bestand.items()) if n not in bestehend
         ]}
     await _schreiben(db, wert)
@@ -124,6 +130,7 @@ async def entfernen(db: AsyncSession) -> dict[str, Any]:
     offen = await lesen(db)
     config = await resolve_broker_config(db)
     entfernt: list[int] = []
+    benannt: list[str] = []      # N-837: «Nummer 2 (eedc - …)» je geräumter Nummer — keine Behauptung «gelöschte Anlage»
     topics = 0
     fehler: Optional[str] = None
     for eintrag in offen:
@@ -132,17 +139,18 @@ async def entfernen(db: AsyncSession) -> dict[str, Any]:
         if fehler:
             break
         entfernt.append(eintrag["nummer"])
+        benannt.append(nummer_mit_geraet(eintrag))
         topics += ergebnis["topics"]
     zeile = await _zeile(db)
     if zeile is not None and isinstance(zeile.value, dict):
         rest = [a for a in zeile.value.get("anlagen") or [] if a.get("nummer") not in entfernt]
         await _schreiben(db, {**zeile.value, "anlagen": rest} if rest else None)
-    nummern = ", ".join(str(n) for n in entfernt)
+    nummern = ", ".join(benannt)
     if fehler:
         meldung = (f"Der Broker war nicht erreichbar ({fehler}) — die Sensoren stehen noch in Home Assistant."
-                   + (f" Entfernt wurden vorher die der Nummer {nummern}." if entfernt else ""))
+                   + (f" Entfernt wurden vorher die Sensoren unter {nummern}." if entfernt else ""))
     else:
-        meldung = f"Die Sensoren der gelöschten Anlagen {nummern} sind aus Home Assistant entfernt."
+        meldung = f"Die Sensoren unter {nummern} sind aus Home Assistant entfernt."
     return {"anlagen_entfernt": len(entfernt), "topics_entfernt": topics, "nummern": entfernt,
             "fehler": fehler, "meldung": meldung}
 
@@ -152,7 +160,8 @@ def _kern(wert: Any) -> Any:
     if not isinstance(wert, dict):
         return None
     return (bool(wert.get("pruefbar")),
-            tuple((a.get("nummer"), a.get("sensoren"), a.get("topics")) for a in wert.get("anlagen") or []))
+            tuple((a.get("nummer"), a.get("sensoren"), a.get("topics"), tuple(a.get("geraete") or ()))
+                  for a in wert.get("anlagen") or []))
 
 
 def _checker_nachziehen(vorher: Any, nachher: Any) -> None:
@@ -204,3 +213,10 @@ def beim_scheduler_anmelden(scheduler) -> None:
 
     scheduler.add_job(mqtt_export_reste_job, CronTrigger(hour=6, minute=33), id="mqtt_export_reste",
                       name="MQTT-Sensoren gelöschter Anlagen erkennen (06:33)", replace_existing=True)
+
+
+def nummer_mit_geraet(eintrag: dict) -> str:
+    """«Nummer 2 (eedc - Prüfstand Wärme/Klima)» — die Nummer mit den Gerätenamen der Discovery (N-837); ohne bekannten
+    Namen «Nummer 2». Der eine Wortlaut für Befund und Vorschau."""
+    geraete = [g for g in eintrag.get("geraete") or [] if g]
+    return f"Nummer {eintrag['nummer']}" + (f" ({', '.join(geraete)})" if geraete else "")

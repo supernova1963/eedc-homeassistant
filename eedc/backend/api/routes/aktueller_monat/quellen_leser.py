@@ -501,3 +501,30 @@ async def _wandlungsverluste_des_monats(
     if summe is None:
         return None, None, None
     return summe.wandlungsverluste_kwh, summe.wandlungsverluste_bezug_kwh, summe.verluste_grund
+
+
+#: N-838 — die Monatsfelder mit Grund-Satz (``core/monatswert_grund``) und ihr Basis-Zähler; PV zählt dazu jedes Gerätefeld
+#: ``pv_erzeugung_kwh``.
+_GRUND_BASIS = {"pv_erzeugung_kwh": "pv_gesamt", "einspeisung_kwh": "einspeisung", "netzbezug_kwh": "netzbezug"}
+_GRUND_FELDER = tuple(_GRUND_BASIS)
+
+
+async def zugeordnete_grundfelder(db: AsyncSession, anlage: Anlage) -> frozenset[str]:
+    """N-838: welche der Monatsfelder mit Grund-Satz (PV, Einspeisung, Netzbezug) heute einen Zähler haben — die eine Regel
+    ``snapshot.keys.feld_hat_zaehler`` (HA-Sensor oder angekommene MQTT-Zählerstände; «Keine» schlägt beides), dieselbe wie
+    der Grund des Tageswerts. Damit rät der Grund-Satz einem zugeordneten Feld nicht mehr «den Zähler zuordnen»."""
+    from backend.services.snapshot.keys import feld_hat_zaehler, quellen_aus_mapping
+    from backend.services.snapshot.reader import mqtt_zaehler_keys
+
+    mapping = anlage.sensor_mapping or {}
+    basis = mapping.get("basis") if isinstance(mapping.get("basis"), dict) else {}
+    inv = mapping.get("investitionen") if isinstance(mapping.get("investitionen"), dict) else {}
+    quellen, mqtt = quellen_aus_mapping(mapping), await mqtt_zaehler_keys(db, anlage.id)
+    out = {f for f, b in _GRUND_BASIS.items() if feld_hat_zaehler(basis.get(b), f"basis:{b}", quellen, mqtt)}
+    pv = {k for k in (*quellen, *mqtt) if k.startswith("inv:") and k.endswith(":pv_erzeugung_kwh")}
+    pv |= {f"inv:{i}:pv_erzeugung_kwh" for i, d in inv.items()
+           if isinstance(d, dict) and "pv_erzeugung_kwh" in (d.get("felder") or {})}
+    if any(feld_hat_zaehler(((inv.get(k.split(":")[1]) or {}).get("felder") or {}).get("pv_erzeugung_kwh"), k, quellen, mqtt)
+           for k in pv):
+        out.add("pv_erzeugung_kwh")
+    return frozenset(out)

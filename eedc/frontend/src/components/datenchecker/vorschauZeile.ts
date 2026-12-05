@@ -54,8 +54,11 @@ export function vorschauAussage(plan: RepairPlan): VorschauAussage {
     : teile.join(' · ') || 'Keine Änderung angekündigt'
   if (monate.length > 0) satz += ` (${monate.join(', ')})`
   // 4.12.2026: «MQTT-Sensoren gelöschter Anlagen entfernen» nennt die Anlagen-Nummern aus der Vorschau.
+  // N-837: dazu je Nummer der Gerätename aus Home Assistant — die Nummer kann einer anderen eedc-Installation gehören.
   const nummern = Array.isArray(vorschau.nummern) ? (vorschau.nummern as unknown[]).map(String) : []
-  if (nummern.length > 0) satz += ` (Nummer ${nummern.join(', ')})`
+  const geraete = (vorschau.geraete && typeof vorschau.geraete === 'object' ? vorschau.geraete : {}) as Record<string, unknown>
+  const mitGeraet = nummern.map((n) => (typeof geraete[n] === 'string' && geraete[n] ? `${n}: ${geraete[n]}` : n))
+  if (nummern.length > 0) satz += ` (Nummer ${mitGeraet.join(Object.keys(geraete).length > 0 ? '; ' : ', ')})`
   const endgueltig = vorschau.endgueltig === true
   if (vorbedingung) satz += ` — ${VORBEDINGUNG_HA}`
   if (endgueltig) satz += ` — ${ENDGUELTIG}`

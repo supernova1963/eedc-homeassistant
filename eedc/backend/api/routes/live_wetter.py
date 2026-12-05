@@ -1105,7 +1105,8 @@ def _mittag_einfrieren(tz: TagesZusammenfassung, jetzt_lokal: datetime, werte: O
     ``sfml_mittag_kwh``). Vor 12:00 und ab 14:00 schreibt nichts; der erste Lauf im Fenster (Prefetch alle 45 min ⇒ bis
     12:45, oder die Live-Sicht) friert ein, spätere Läufe überschreiben nicht. ``None`` ist «nicht erhoben» und bleibt
     leer. N-800: ein eedc-Stand ≤ 0 ist ebenfalls «nicht erhoben» (dieselbe Regel wie der Abendstand, Σ ≤ 0 = keine
-    Daten) — ``heute_rollend_kwh`` ist ohne IST-Stunden nach Sonnenuntergang 0,0, das ist kein Prognosestand.
+    Daten). Bis v4.3.6 war ``heute_rollend_kwh`` ohne IST-Stunden nach Sonnenuntergang 0,0; seit N-835 zählt es ohne
+    Messgrenze alle Prognose-Slots (die Tagesprognose) — ≤ 0 bleibt damit eine Prognose ohne Ertrag bzw. ohne Profil.
     """
     if not werte or not (MITTAG_AB_STUNDE <= jetzt_lokal.hour < MITTAG_BIS_STUNDE):
         return

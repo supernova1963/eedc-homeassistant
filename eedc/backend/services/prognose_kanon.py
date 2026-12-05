@@ -159,7 +159,7 @@ class KanonPrognose:
     #: ungedämpfte Modell-Rest.
     rest_heute_kwh: Optional[float]
     ist_bisher_kwh: Optional[float]    # IST heute bis jetzt (TagesEnergieProfil)
-    heute_rollend_kwh: Optional[float]  # ist_bisher + rest_heute (nachgeführt)
+    heute_rollend_kwh: Optional[float]  # N-835: IST bis zur Grenze + nachgeführte Slots NACH der Grenze (nicht + rest_heute)
     skalar_fallback: Optional[float]   # Legacy-Lernfaktor (Diagnose/Fallback)
     #: ⭐ **Bis zu welchem Backward-Slot `ist_bisher_kwh` reicht** (N-544,
     #: 22.09.2026) — der höchste Slot, der einen Messwert beigesteuert hat, oder
@@ -885,18 +885,17 @@ async def _prognose_mit_heute(
         # stellt (P6), braucht genau diese Grenze und nicht die Uhr.
         # N-784: `ist_profil` legt die Mischzeilen eines Kanal-Tags auf den
         # Backward-Slot — die Grenze ist damit an jedem Tag ein Backward-Index.
-        ist_bis_slot = max(
-            [h for h, v in enumerate(ist_p.slots_kw) if v is not None]
-            # Zählerlücken wie HA: ein gebündelter Slot trägt Energie in der
-            # Summe, also reicht die Summe bis zu ihm.
-            + list(ist_p.buendel_stunden),
-            default=None,
-        )
+        # Zählerlücken wie HA: ein gebündelter Slot trägt Energie in der Summe, also reicht die Summe bis zu ihm.
+        from backend.core.berechnungen.prognose_nachfuehrung import messgrenze_slot
+
+        ist_bis_slot = messgrenze_slot(ist_p.slots_kw, ist_p.buendel_stunden)
     nf = _Nachfuehrung()
     if heute_tag is not None and heute_tag.profil is not None:
         nf = _nachfuehrung(heute_tag.profil.stunden_kwh, now, ist_roh, ist_bis_slot)
         rest_heute = nf.rest_kwh
-        heute_rollend = round((ist_bisher or 0.0) + rest_heute, 1)
+        # N-835: «heute (nachgeführt)» = IST bis zur Grenze + nachgeführte Slots NACH der Grenze (nicht «+ Rest ab
+        # der Uhr»: die Stunden zwischen letzter Messstunde und Uhr fielen sonst heraus). «Rest heute» bleibt an der Uhr.
+        heute_rollend = nf.heute_kwh
 
     return KanonPrognose(
         tage=tage,
@@ -918,6 +917,8 @@ class _Nachfuehrung:
     rest_modell_kwh: Optional[float] = None
     faktor: Optional[float] = None
     soll_bisher_kwh: Optional[float] = None
+    #: N-835: «heute (nachgeführt)» — IST bis zur Grenze + nachgeführte Slots nach der Grenze.
+    heute_kwh: Optional[float] = None
 
 
 def _nachfuehrung(slots, now, ist_roh: Optional[float], ist_bis_slot: Optional[int]) -> _Nachfuehrung:
@@ -931,8 +932,12 @@ def _nachfuehrung(slots, now, ist_roh: Optional[float], ist_bis_slot: Optional[i
     die Abweichungs-Ampel), SOLL Tag = Σ Slots, `f = nachfuehr_faktor(IST, SOLL bisher, SOLL Tag)` mit dem ungerundeten
     IST (`ist_roh`); ohne IST-Messung (`ist_bis_slot is None`) ist `f = 1,0` und der Rest bleibt das Modell. Formeln im
     Layer `core/berechnungen/prognose_nachfuehrung.py`.
+
+    N-835: «heute (nachgeführt)» (`heute_kwh`) beginnt an der Grenze, nicht an der Uhr — IST bis zur Grenze + f × Σ Slots
+    nach der Grenze (`heute_nachgefuehrt_kwh`); ohne Messung zählen alle Slots.
     """
     from backend.core.berechnungen.prognose_nachfuehrung import (
+        heute_nachgefuehrt_kwh,
         nachfuehr_faktor,
         rest_nachgefuehrt_kwh,
         soll_bisher_kwh,
@@ -948,6 +953,7 @@ def _nachfuehrung(slots, now, ist_roh: Optional[float], ist_bis_slot: Optional[i
         rest_modell_kwh=rest_modell,
         faktor=round(faktor, 3),
         soll_bisher_kwh=round(soll_bisher, 2) if soll_bisher is not None else None,
+        heute_kwh=heute_nachgefuehrt_kwh(ist_roh if ist_bis_slot is not None else None, slots, ist_bis_slot, faktor),
     )
 
 
@@ -961,9 +967,9 @@ def rest_aus_slots(slots, jetzt) -> Optional[float]:
     ohne dass die Summe aufging (Burkard #401, rapahl PN 91821, 2026-08-30).
 
     ⛔ NICHT durch ``_tagesprojektion`` (``routes/prognosen.py``) ersetzen: die
-    ignoriert die laufende Stunde ganz (``range(stunde + 1, 24)``). Für eine
-    Tabellenspalte reicht das, für einen Live-Wert nicht — ohne den frac-Term
-    sinkt der Rest einmal je Stunde in EINEM Sprung statt gleichmäßig.
+    ist ein Tageswert (IST bis zur Messgrenze + ganze Slots danach, N-835), kein
+    Rest ab der Uhr — ohne den frac-Term sinkt ein Rest einmal je Stunde in
+    EINEM Sprung statt gleichmäßig.
 
     Backward-Konvention (#144): Slot N = Energie [N-1, N), also ist
     ``slots[jetzt.hour]`` bereits abgelaufen und ``slots[jetzt.hour + 1]`` die

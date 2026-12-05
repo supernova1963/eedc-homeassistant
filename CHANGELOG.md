@@ -9,6 +9,35 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **«PV-Prognose heute (nachgeführt)» lag tagsüber um ein bis zwei Stunden Erzeugung zu niedrig.** Home Assistant schreibt
+  eine Stunde erst nach ihrem Ende, eedc übernimmt sie im Stundenlauf – gemessen ist der Tag deshalb meist eine, manchmal
+  zwei Stunden hinter der Uhr. Die Zahl zählte das Gemessene bis zu dieser letzten Stunde, die Prognose aber erst ab der
+  Uhr; die Stunden dazwischen fehlten (an einer Anlage am 24.11. um 13 Uhr 27,1 kWh, jetzt 41,8 kWh – der Tag endete bei 48,5 kWh). Jetzt zählen die
+  noch nicht gemessenen Stunden mit ihrer nachgeführten Prognose. Das gilt für den HA-Sensor „PV-Prognose heute
+  (nachgeführt)“, für „Tag läuft auf ~X kWh hinaus“ in *Cockpit → Live* (auch mit Solcast oder SFML als Quelle), für
+  „Verbleibend“ in *Auswertungen → Prognose* und für den Stand „Mittag“ im Genauigkeits-Tracking. „Rest heute“ zählt
+  weiter ab der Uhr; „bisher erzeugt + Rest heute“ ergibt die Kopfzahl deshalb erst, wenn die Messung die Uhr eingeholt hat.
+  Die bisher gespeicherten Mittagsstände von eedc lagen aus demselben Grund zu niedrig; sie werden beim Update einmalig
+  geleert – im Genauigkeits-Tracking zeigt der Zeitpunkt „Mittag“ für ältere Tage in der eedc-Spalte „nicht erhoben“, die
+  Werte von Open-Meteo, Solcast und SFML bleiben stehen.
+- **Cockpit → Monat riet „Den Zähler dieser Größe zuordnen“ auch bei zugeordnetem Zähler.** Blieb eine Kachel (PV-Erzeugung,
+  Einspeisung, Netzbezug) leer, während andere Größen Werte hatten, stand darunter immer derselbe Rat – auch wenn der
+  Zähler dieser Größe längst zugeordnet war und dem Monat nur der Abschluss fehlte (etwa bei einer MQTT-Anlage in einem
+  vergangenen Monat). Jetzt sieht eedc je Größe nach: ist der Zähler zugeordnet, steht in einem vergangenen Monat „Der
+  Zähler dieser Größe ist zugeordnet, für diesen Monat liegt aber kein vollständiger Wert vor“ mit dem Weg zum
+  Monatsabschluss, im laufenden Monat „… hat in diesem Monat aber noch keinen Wert geliefert“ mit dem Verweis auf den
+  Daten-Checker.
+- **Daten-Checker: „MQTT-Sensoren gelöschter Anlagen“ bei mehreren eedc-Installationen an einem Broker.** Hängen zwei
+  eedc-Installationen am selben MQTT-Broker, meldet jede die Anlagen-Nummern der anderen. Der Hinweis und die Vorschau des
+  Knopfs nennen jetzt je Nummer den Gerätenamen, unter dem Home Assistant die Sensoren führt (z. B. „Nummer 2 (eedc -
+  Prüfstand Wärme/Klima)“), und der Hinweis sagt, dass die Nummer auch einer anderen Installation gehören kann – deren
+  Sensoren werden laufend aktualisiert, und der Knopf würde sie samt ihrem gespeicherten Monatsabschluss entfernen. Bisher
+  hieß es, die Sensoren gehörten zu keiner Anlage mehr und bestehende Anlagen blieben unberührt. Das Handbuch
+  *Einstellungen* (MQTT-Export) sagt dazu: mehrere Installationen an einem Broker überschreiben sich bei gleicher
+  Anlagen-Nummer gegenseitig die Sensoren.
+
 ### Changed
 
 - **Handbuch: die eedc-Karte unter Home Assistant 2026.12.** Home Assistant 2026.12 hat geändert, wie eine Dashboard-Karte

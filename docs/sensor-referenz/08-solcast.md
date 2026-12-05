@@ -43,7 +43,8 @@ Die Sensoren stehen mit Einheit, Formel und Hinweisen in der erzeugten Tabelle [
 > diesen Tag* — er ist die Zahl, die App, MQTT und Persistenz gemeinsam tragen, und er ändert
 > sich nur, wenn OpenMeteo einen neuen Modelllauf liefert. `…_heute_rollend_kwh` beantwortet
 > *worauf läuft der Tag tatsächlich hinaus* — er zieht die schon gemessenen Stunden heran und
-> reagiert damit auf einen Tag, der besser oder schlechter läuft als vorhergesagt.
+> reagiert damit auf einen Tag, der besser oder schlechter läuft als vorhergesagt; die Stunden nach
+> der letzten Messung (auch die bis jetzt noch nicht gemessenen) zählen mit ihrer Prognose.
 > `…_rest_today_kwh` ist der Rest, nachgeführt aus dem gemessenen Vormittag (Attribut
 > `nachfuehr_faktor`; `rest_modell_kwh` ist der Rest ohne Nachführung). **Die Differenz
 > `…_heute_kwh` − `…_heute_rollend_kwh` ist keine sinnvolle Größe:**

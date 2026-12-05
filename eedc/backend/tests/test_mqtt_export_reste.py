@@ -9,6 +9,8 @@ Daten-Checker liest nur die Ablage. Proben in einer Welt (``db``-Fixture, Broker
   eingerichteten Export kein Befund; ein nicht erreichbarer Broker beim Nacht-Lauf lässt kein altes Ergebnis stehen.
 * W-11: «MQTT-Sensoren gelöschter Anlagen entfernen» über plan → execute räumt den Broker, der Befund verschwindet, ein
   zweiter Plan ist «nichts zu tun»; ein nicht erreichbarer Broker kommt als Satz zurück, die Ablage bleibt.
+* N-837: Befund und Vorschau nennen je Nummer den Gerätenamen aus der Discovery, und der Befund sagt, dass die Nummer einer
+  anderen eedc-Installation am selben Broker gehören kann (nicht mehr «gehören zu keiner Anlage in eedc mehr»).
 
 Schwesterdateien: test_anlage_loeschen_mqtt.py (Löschwege, Ablage nach einem Löschen ohne Broker),
 test_s2_zweiter_komponententyp.py (Attrappe, Bestandsaufnahme ``verwaiste_topics``).
@@ -47,10 +49,11 @@ def _leer():
     _reset_state_for_tests()
 
 
-def _bestand(nummer: int, sensoren: int) -> dict[str, bytes]:
+def _bestand(nummer: int, sensoren: int, geraet: str | None = None) -> dict[str, bytes]:
     out = {f"eedc/anlage/{nummer}/monatsdaten/2026/07": b"{}"}
+    config = (f'{{"name": "x", "device": {{"name": "{geraet}"}}}}' if geraet else '{"name": "x"}').encode()
     for i in range(sensoren):
-        out[f"homeassistant/sensor/eedc_{nummer}_s{i}/config"] = b'{"name": "x"}'
+        out[f"homeassistant/sensor/eedc_{nummer}_s{i}/config"] = config
         out[f"eedc/anlage/{nummer}/s{i}"] = b"1"
     return out
 
@@ -89,7 +92,7 @@ async def test_nacht_lauf_legt_ab_und_der_checker_liest_nur_die_ablage(db, monke
     weg = b.id + 1
     db.add(Settings(key=MQTT_SETTINGS_KEY, value={"host": "localhost"}))
     await db.commit()
-    broker = _FakeBroker({**_bestand(a.id, 3), **_bestand(weg, 2), _FREMD: b"{}",
+    broker = _FakeBroker({**_bestand(a.id, 3), **_bestand(weg, 2, "eedc - Prüfstand Wärme/Klima"), _FREMD: b"{}",
                           "homeassistant/sensor/eedc_99_tot/config": b""})   # Tombstone: nichts zu räumen
     _broker_einhaengen(monkeypatch, broker)
     monkeypatch.setattr(modul, "MQTT_AVAILABLE", True)
@@ -119,6 +122,7 @@ async def test_nacht_lauf_legt_ab_und_der_checker_liest_nur_die_ablage(db, monke
     await reste.mqtt_reste_nach_dem_start()
     wert = (await reste._zeile(db)).value
     assert wert["pruefbar"] and [(x["nummer"], x["sensoren"], x["topics"]) for x in wert["anlagen"]] == [(weg, 2, 5)]
+    assert wert["anlagen"][0]["geraete"] == ["eedc - Prüfstand Wärme/Klima"]
     assert vh.A.d[checker].veraltet and gesehen == [(None, "quelle")], "der Checker zieht den Befund gleich nach"
     vh.A.d[checker].veraltet = False
     await reste.mqtt_reste_nach_dem_start()
@@ -131,7 +135,9 @@ async def test_nacht_lauf_legt_ab_und_der_checker_liest_nur_die_ablage(db, monke
     assert dauer < 0.05, f"Checker-Zeile kostet {dauer:.3f} s"
     assert befund.code == "mqtt_export_reste" and befund.schwere == "info"
     assert befund.action.operation == "mqtt_reste_entfernen" and befund.werte == {"nummern": [weg], "sensoren": 2}
-    assert f"(Nummer {weg})" in befund.meldung and "Stand " in befund.meldung and "2 Sensoren" in befund.details
+    assert f"keine Anlage gibt: Nummer {weg} (eedc - Prüfstand Wärme/Klima) — Stand " in befund.meldung
+    assert f"Nummer {weg} (eedc - Prüfstand Wärme/Klima): 2 Sensoren." in befund.details
+    assert "anderen eedc-Installation am selben Broker" in befund.details and "keiner Anlage in eedc mehr" not in befund.details
     (gleich,) = await _befunde(db, b)
     assert gleich.meldung == befund.meldung, "der Befund gehört keiner Anlage"
     ergebnis = await DatenChecker(db).check_anlage(a.id)
@@ -171,7 +177,7 @@ async def test_w11_mqtt_reste_entfernen_wirkt(db, monkeypatch):
     weg = a.id + 1
     db.add(Settings(key=MQTT_SETTINGS_KEY, value={"host": "localhost"}))
     await db.commit()
-    broker = _FakeBroker({**_bestand(a.id, 1), **_bestand(weg, 2), _FREMD: b"{}"})
+    broker = _FakeBroker({**_bestand(a.id, 1), **_bestand(weg, 2, "eedc - Fremd"), _FREMD: b"{}"})
     _broker_einhaengen(monkeypatch, broker)
     monkeypatch.setattr(modul, "MQTT_AVAILABLE", True)
     _kurzes_fenster(monkeypatch)
@@ -183,7 +189,7 @@ async def test_w11_mqtt_reste_entfernen_wirkt(db, monkeypatch):
                                  params=befund.action.params)
     p = await plan(req, db)
     assert p.estimated_changes == {"geloeschte_anlagen": 1, "sensoren_in_ha": 2}
-    assert p.operation_preview == {"endgueltig": True, "nummern": [weg]}
+    assert p.operation_preview == {"endgueltig": True, "nummern": [weg], "geraete": {str(weg): "eedc - Fremd"}}
 
     # Broker beim Ausführen nicht erreichbar: ein Satz, keine Ausnahme; die Ablage bleibt, der Befund auch.
     echt = modul.aiomqtt
@@ -196,6 +202,7 @@ async def test_w11_mqtt_reste_entfernen_wirkt(db, monkeypatch):
     r = await execute((await plan(req, db)).plan_id, db)
     await db.commit()
     assert r.operation_summary["fehler"] is None and r.operation_summary["nummern"] == [weg]
+    assert r.operation_summary["meldung"] == f"Die Sensoren unter Nummer {weg} (eedc - Fremd) sind aus Home Assistant entfernt."
     assert set(broker.retained) == {*_bestand(a.id, 1), _FREMD}, "nur die eigene Anlage und Fremdes bleiben"
     assert await _befunde(db, a) == []
     nochmal = await plan(req, db)

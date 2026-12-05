@@ -3979,9 +3979,19 @@ Monatsabschluss, Nachsende-Lauf).
 > `eedc_prognose_day_plus_1_kwh`. *(Ausgenommen: die Spalte „OpenMeteo" im Prognosen-Vergleich — sie ist der Rohwert.)*
 > Fehlt eine Korrektur, bleibt der Wetterdienst-Wert stehen und die Kopfzeile sagt es („Quelle: Open-Meteo (ohne Korrektur)").
 >
-> **Heute nachgeführt** (`KanonPrognose.heute_rollend_kwh`, Sensor `eedc_prognose_heute_rollend_kwh`) = **bereits erzeugt**
-> + **Rest heute**. Bereits erzeugt ist gemessen: Σ der PV-Stunden von heute über `kanal_stunden.stunden_der_tage` (an einem
-> Kanal-Tag die Mischzeilen, wie *Prognosen → Vergleich*) — es hängt an keiner Prognose und bleibt auch stehen, wenn der
+> **Heute nachgeführt** (`KanonPrognose.heute_rollend_kwh`, Sensor `eedc_prognose_heute_rollend_kwh`) = **bereits erzeugt
+> bis zur Messgrenze** + **f × Σ der Prognose-Slots nach der Messgrenze** (N-835, Entscheid Gernot 5.12.2026; Formel
+> `core/berechnungen/prognose_nachfuehrung.heute_nachgefuehrt_kwh`, Grenze `messgrenze_slot`):
+>
+>     heute (nachgeführt) = IST bis ist_bisher_bis_slot + f × Σ Slots[ist_bisher_bis_slot + 1 …]
+>
+> Die Grenze, nicht die Uhr: Home Assistant schreibt die Langzeitstunde erst nach ihrem Ende, eedc übernimmt sie im
+> Stundenlauf — die gemessene Summe reicht deshalb tagsüber eine bis zwei Stunden hinter die Uhr zurück. **Die Stunde(n)
+> zwischen Messgrenze und Uhr tragen die nachgeführte Prognose, nicht einen Messwert.** Bis v4.3.6 stand hier «bereits
+> erzeugt + Rest heute» (Rest ab der Uhr) — diese Stunden fielen heraus, und die Zahl lag tagsüber um ein bis zwei Stunden
+> Erzeugung zu niedrig (gemessen an einer Produktiv-Kopie 24.11. 13:00: 27,1 statt 43,6 kWh). Ohne Messung (noch keine
+> Stunde, `ist_bisher_bis_slot = None`) zählen alle Slots. Bereits erzeugt ist gemessen: Σ der PV-Stunden von heute über `kanal_stunden.stunden_der_tage` (an einem
+> Kanal-Tag die Mischzeilen, wie «Verbleibend» in *Auswertungen → Prognose*) — es hängt an keiner Prognose und bleibt auch stehen, wenn der
 > Wetterabruf ausfällt. **Raster (N-784):** `prognose_adapter.ist_profil` legt jede Zeile auf ihren **Backward-Slot**
 > (`slot_konvention.backward_slot_der_zeile`): eine Mischzeile (Beginn-Raster, Zeile h = [h, h+1)) auf Slot h + 1, ihre
 > Stunde 23 auf Slot 0 des Folgetags (aus dem Profil, im Tageswert); eine Bestandszeile bleibt. Damit ist die IST-Grenze
@@ -3990,7 +4000,7 @@ Monatsabschluss, Nachsende-Lauf).
 > Verbrauchsprofil-Bauer (`verbrauch_prognose_service`, `live_verbrauchsprofil_service._profil_from_db`) und das
 > Korrekturprofil (`lade_ist_wetter_stunden`).
 >
-> **Rest heute** = der **Modell-Rest** — Σ der korrigierten Slots nach der laufenden Stunde plus die laufende Stunde anteilig
+> **Rest heute** (bleibt an der Uhr) = der **Modell-Rest** — Σ der korrigierten Slots nach der laufenden Stunde plus die laufende Stunde anteilig
 > nach den verstrichenen Minuten (`prognose_kanon.rest_aus_slots`, #339, Backward-Slots; `KanonPrognose.rest_modell_kwh`) —
 > **× Nachführ-Faktor** aus dem gemessenen Vormittag (Phase `prognose_kanon._nachfuehrung`, Formeln in
 > `core/berechnungen/prognose_nachfuehrung.py`):
@@ -4013,7 +4023,11 @@ Monatsabschluss, Nachsende-Lauf).
 > (`eedc_abregelung_heute_kwh.rest_heute_kwh` — die Kappung `max(0, P − Grenze)` skaliert nicht linear mit einem Faktor), die
 > Abweichungs-Ampel (sie ist der Eingang, keine Ausgabe der Nachführung). Ohne Stundenprofil des Tages gibt es keinen Rest und keinen nachgeführten Wert
 > (`None`, auch bei teilweise ausgefallenem Fan-out). Der Tageswert `…_heute_kwh` folgt OpenMeteo, der nachgeführte dem
-> IST; *bereits erzeugt + Rest = nachgeführt* (#401).
+> IST. Seit N-835 gilt *bereits erzeugt + Rest = nachgeführt* (#401) nur, wenn die Messgrenze die Uhr erreicht hat;
+> dazwischen liegt die nachgeführte Prognose der noch nicht gemessenen Stunden. Dieselbe Grenze gilt für «heute
+> (nachgeführt)» der Live-Sicht mit Solcast/SFML als gewählter Quelle (`live_wetter_antwort._rest_der_quelle`, ohne Faktor)
+> und für «Verbleibend» in *Auswertungen → Prognose* (`routes/prognosen._tagesprojektion`: IST bis zur Grenze + Slots der
+> Quelle danach, ohne Faktor).
 >
 > **Fällt der Kanon aus** (kein OpenMeteo-Ergebnis, keine kWp, Zieltag jenseits des Abruf-Horizonts),
 > springt ein Ersatz-Weg ein — er **fächert ebenfalls je Orientierungsgruppe auf** (ADR-002/P1: kein
@@ -4187,7 +4201,7 @@ Die Tabelle „Stundenvergleich heute" annotiert jeden Prognosewert mit seiner A
 - **Die Σ-Zeile summiert über ein gemeinsames Fenster.** Obergrenze ist die letzte Stunde mit IST, höchstens `aktuelle_stunde` (Slot `aktuelle_stunde + 1` läuft noch, s. Backward-Konvention). Stunden **ohne** IST bleiben in allen vier Spalten außen vor — die vier Summen meinen damit paarweise dieselben Stunden.
 - **Ohne jedes IST** (Zukunftstag) zeigt die Σ-Zeile die volle Prognosesumme und **kein** Δ — ADR-002/P4: kein 0-%-Ergebnis auf einer nicht vorhandenen Referenz. Sind alle 24 Stunden gemessen, entfällt die `bis HH:00`-Kennzeichnung.
 
-Nicht zu verwechseln mit der **Tagesprognose** derselben Spalte (`openmeteo_heute_kwh` etc.) in der Kennzahl-Matrix — die bleibt der ganze Tag, ebenso `verbleibend_*` (= IST bisher + Σ Prognose-Slots der Reststunden).
+Nicht zu verwechseln mit der **Tagesprognose** derselben Spalte (`openmeteo_heute_kwh` etc.) in der Kennzahl-Matrix — die bleibt der ganze Tag, ebenso `verbleibend_*` (= IST bis zur Messgrenze + Σ Prognose-Slots danach, N-835).
 
 #### Lernfaktor (saisonale MOS-Kaskade, ab v3.16.15)
 
@@ -4297,7 +4311,7 @@ festen **Zeitpunkts** (Query `zeitpunkt`, Standard `day_ahead`; Auswahl in
 
 | Quelle | Day-Ahead (Σ des first-write-Stundenprofils) | Mittag (first-write 12:00–13:59) | Abend (eingefrorener Tageswert) |
 | --- | --- | --- | --- |
-| eedc | `pv_prognose_stundenprofil` — die angezeigte Kanon-Reihe | `pv_prognose_eedc_mittag_kwh` = `heute_rollend_kwh` (IST bisher + nachgeführter Rest) | `pv_prognose_eedc_final_kwh` (ab N-782, älter NULL) |
+| eedc | `pv_prognose_stundenprofil` — die angezeigte Kanon-Reihe | `pv_prognose_eedc_mittag_kwh` = `heute_rollend_kwh` (IST bis zur Messgrenze + nachgeführte Slots danach, N-835) | `pv_prognose_eedc_final_kwh` (ab N-782, älter NULL) |
 | OpenMeteo | `lern_soll_stundenprofil_kwh` — roh, **gekappt** | `pv_prognose_om_mittag_kwh` = `KanonTag.om_kwh` des Laufs — roh, **gekappt** | `pv_prognose_final_kwh`, Fallback `pv_prognose_kwh` — roh, **ungekappt** |
 | Solcast | `solcast_prognose_stundenprofil` | `solcast_mittag_kwh` (per Satellit nachgeführt) | `solcast_prognose_kwh` (letzter Schreiber, per Satellit nachgeführt) |
 | SFML (nur Wert, keine Kennzahl) | `sfml_prognose_stundenprofil` | `sfml_mittag_kwh` (nur die Live-Sicht schreibt) | `sfml_prognose_kwh` |
@@ -4306,10 +4320,13 @@ festen **Zeitpunkts** (Query `zeitpunkt`, Standard `day_ahead`; Auswahl in
 `MITTAG_AB_STUNDE`/`MITTAG_BIS_STUNDE`, je Spalte first-write): der Prefetch läuft alle 45 Minuten und schreibt also bis
 12:45, die Live-Sicht schreibt, wenn sie vorher geöffnet wird. Ein erster Lauf ab 14:00 (Ausfall über Mittag) schreibt nicht —
 der Tag bleibt «nicht erhoben» (N-800). Ein eedc-Stand ≤ 0 gilt wie beim Abendstand als nicht erhoben: er wird nicht
-geschrieben, und ein gespeicherter Wert ≤ 0 liest sich als `None` (`heute_rollend_kwh` ist ohne IST-Stunden nach
-Sonnenuntergang 0,0). Er
-vergleicht, was die Quellen um die Tagesmitte wissen — eedc das gemessene IST des Vormittags plus den nachgeführten Rest, Solcast
-seine Satelliten-Nachführung, OpenMeteo den Modelllauf. Rückwärts leer («nicht erhoben»).
+geschrieben, und ein gespeicherter Wert ≤ 0 liest sich als `None` (bis v4.3.6 war `heute_rollend_kwh` ohne IST-Stunden
+nach Sonnenuntergang 0,0; seit N-835 ist es ohne Messung die ganze Tagesprognose). Er
+vergleicht, was die Quellen um die Tagesmitte wissen — eedc das gemessene IST des Vormittags bis zur Messgrenze plus die
+nachgeführte Prognose der Stunden danach, Solcast
+seine Satelliten-Nachführung, OpenMeteo den Modelllauf. Rückwärts leer («nicht erhoben»). Die bis v4.3.6 gespeicherten
+eedc-Mittagsstände (alte Regel «IST + Rest ab der Uhr», zu niedrig) leert das Update einmalig (Daten-Migration
+`n835_eedc_mittag_zuruecksetzen`, `services/migrations/migrate_n835_eedc_mittag.py`); die übrigen Mittag-Spalten bleiben.
 
 Ohne aufgezeichneten Stand `None` („nicht erhoben"), kein Rückfall auf den anderen Zeitpunkt; ein Profil mit Σ ≤ 0 gilt
 als nicht erhoben (Nullreihe = keine Daten). Ausreißer-Markierung (#296) und MAPE/MBE/Asymmetrie rechnen mit den Werten
