@@ -2,7 +2,7 @@
  * Monatsbericht im Berichts-Hub (#395 Punkt 4) — die Client-Hälfte.
  *
  * Was hier geprüft wird, prüft keine Backend-Probe: **Bedingung 3** des
- * Konzepts (`docs/KONZEPT-MONATSBERICHT.md` §2) ist eine Entscheidung über die
+ * Konzepts (`docs/archive/KONZEPT-MONATSBERICHT.md` §2) ist eine Entscheidung über die
  * Oberfläche — ein *sichtbarer* Schalter statt einer stillen Regel,
  * voreingestellt an, und **gar nicht angezeigt, wenn nichts geparkt ist**.
  *

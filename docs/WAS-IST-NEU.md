@@ -19,6 +19,10 @@
 
 **Handbuch: die eedc-Karte unter Home Assistant 2026.12.** Seit Home Assistant 2026.12 braucht ein Benutzer ohne Administrator-Rechte, etwa ein eigener Benutzer für das Wandtablet, die eedc-Karte 0.1.1 oder neuer; die ältere Fassung meldet „Home Assistant hat die Verbindung zu eedc abgelehnt … Unauthorized“. Das Handbuch *Bedienung* nennt das jetzt im Abschnitt zur eedc-Karte. An eedc selbst ändert sich nichts.
 
+**Wärmepumpe: der Vergleich heißt „Vergleichsheizung“.** Im Formular der Wärmepumpe heißt der Abschnitt jetzt „Vergleichsheizung (ROI)“, die Felder „Energieträger der Vergleichsheizung“, „Preis der Vergleichsheizung (ct/kWh)“ und „Zusatzkosten der Vergleichsheizung (€/Jahr)“; aus der Option „Nichts ersetzt (Neubau)“ wird „Kein Vergleich“. Verglichen wird mit der Heizung, die statt der Wärmepumpe angeschafft worden wäre – bei einem Tausch mit dem neuen Kessel, nicht mit dem alten. Daten-Checker, Wirtschaftlichkeit und die Formel des HA-Sensors „WP Ersparnis“ benutzen dieselben Wörter. Deine Angaben und alle Zahlen bleiben, wie sie sind.
+
+**Handbücher: „MAPE“ und „Bias (MPE)“ wie in der Oberfläche.** Wo Glossar und Handbücher die Kennzahlen des Genauigkeits-Trackings „MAE“ und „MBE“ nannten, stehen jetzt die Namen aus *Auswertungen → Prognose*: MAPE für die mittlere Abweichung in Prozent vom IST, Bias (MPE) für die mittlere Abweichung mit Vorzeichen.
+
 ---
 
 ## v4.3.6 — 4. Dezember 2026

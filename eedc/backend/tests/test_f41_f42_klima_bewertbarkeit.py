@@ -202,7 +202,7 @@ async def test_f41_wer_nichts_ersetzt_bekommt_die_zwei_info_nicht(db, bauart):
     meldungen = await _meldungen(
         db, parameter={**bauart, **NICHTS}, alternativkosten=0
     )
-    assert not _hat(meldungen, "Alter Energiepreis nicht gesetzt")
+    assert not _hat(meldungen, "Preis der Vergleichsheizung nicht gesetzt")
     assert not _hat(meldungen, "Heizwärmebedarf nicht gesetzt")
 
 
@@ -215,7 +215,7 @@ async def test_f41_wer_eine_heizung_ersetzt_bekommt_sie_sehr_wohl(db, bauart):
     meldungen = await _meldungen(
         db, parameter={**bauart, "alter_energietraeger": "gas"}, alternativkosten=0
     )
-    assert _hat(meldungen, "Alter Energiepreis nicht gesetzt")
+    assert _hat(meldungen, "Preis der Vergleichsheizung nicht gesetzt")
     assert _hat(meldungen, "Heizwärmebedarf nicht gesetzt")
 
 
@@ -229,7 +229,7 @@ async def test_f41_altbestand_ohne_gepflegtes_feld_bleibt_unveraendert(db):
     ist die sichtbare Folge, die im WAS-IST-NEU steht.
     """
     meldungen = await _meldungen(db, parameter=dict(KLIMA), alternativkosten=0)
-    assert _hat(meldungen, "Alter Energiepreis nicht gesetzt")
+    assert _hat(meldungen, "Preis der Vergleichsheizung nicht gesetzt")
     assert _hat(meldungen, "Heizwärmebedarf nicht gesetzt")
 
 

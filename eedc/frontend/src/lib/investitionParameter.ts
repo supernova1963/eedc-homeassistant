@@ -576,7 +576,7 @@ export const WP_ENERGIETRAEGER_OPTIONEN = [
   { value: 'gas', label: 'Erdgas' },
   { value: 'oel', label: 'Heizöl' },
   { value: 'strom', label: 'Strom (Direktheizung)' },
-  { value: 'nichts', label: 'Nichts ersetzt (Neubau)' },
+  { value: 'nichts', label: 'Kein Vergleich' },
 ]
 
 export const WP_EFFIZIENZ_MODUS_OPTIONEN = [
@@ -675,9 +675,9 @@ export const PARAMETER_LABELS: Readonly<Record<string, LabelEintrag>> = {
     warmwasserbedarf_kwh: 'Warmwasserbedarf (kWh/Jahr)',
     waermebedarf_kwh: 'Wärmebedarf (kWh/Jahr)',
     pv_anteil_prozent: 'PV-Anteil (%)',
-    alter_energietraeger: 'Alter Energieträger',
-    alter_preis_cent_kwh: 'Alter Preis (ct/kWh)',
-    alternativ_zusatzkosten_jahr: 'Zusatzkosten Alt-Heizung (€/Jahr)',
+    alter_energietraeger: 'Energieträger der Vergleichsheizung',
+    alter_preis_cent_kwh: 'Preis der Vergleichsheizung (ct/kWh)',
+    alternativ_zusatzkosten_jahr: 'Zusatzkosten der Vergleichsheizung (€/Jahr)',
     alternativ_kosten_euro: 'Alternativkosten (€)',
     sg_ready: 'SG Ready (Smart Grid fähig)',
     innengeraete: 'Innengeräte',

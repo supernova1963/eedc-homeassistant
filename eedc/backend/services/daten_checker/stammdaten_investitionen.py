@@ -562,10 +562,10 @@ class StammdatenInvestitionenChecks:
         if alter_preis is None and not ersetzt_nichts:
             ergebnisse.append(CheckErgebnis(
                 kategorie=kat, schwere=CheckSeverity.INFO, code="wp_alter_energiepreis_fehlt",
-                meldung=f"{name}: Alter Energiepreis nicht gesetzt",
+                meldung=f"{name}: Preis der Vergleichsheizung nicht gesetzt",
                 details=(
                     "Wird für die Einsparungs-Berechnung gegenüber der "
-                    "ersetzten Heizung benötigt (#411: der Träger ist "
+                    "Vergleichsheizung benötigt (#411: der Energieträger ist "
                     "gepflegt — Gas, Öl oder Strom-Direktheizung)."
                 ),
                 ziel=ziel_komponente(inv.id, parameter="alter_preis_cent_kwh", typ="waermepumpe"),

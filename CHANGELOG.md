@@ -45,6 +45,18 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Wandtablet – braucht seitdem die eedc-Karte 0.1.1 oder neuer; die ältere Fassung meldet „Home Assistant hat die
   Verbindung zu eedc abgelehnt … Unauthorized“. Das Handbuch *Bedienung* nennt das jetzt im Abschnitt zur eedc-Karte.
   An eedc selbst ändert sich nichts (gemeldet von **MartyBr** im simon42-Forum).
+- **Wärmepumpe: der Vergleich heißt „Vergleichsheizung“.** Im Formular der Wärmepumpe (*Einstellungen → Komponenten*)
+  heißt der Abschnitt jetzt „Vergleichsheizung (ROI)“, die Felder „Energieträger der Vergleichsheizung“, „Preis der
+  Vergleichsheizung (ct/kWh)“ und „Zusatzkosten der Vergleichsheizung (€/Jahr)“; die Option „Nichts ersetzt (Neubau)“
+  heißt „Kein Vergleich“. Verglichen wird mit der Heizung, die statt der Wärmepumpe angeschafft worden wäre – bei einem
+  Tausch mit dem neuen Kessel, nicht mit dem alten; „alte Heizung“ sagte das nicht. Dieselben Wörter stehen im
+  Daten-Checker („Preis der Vergleichsheizung nicht gesetzt“), im Hinweis „Nicht bewertet“ der Wirtschaftlichkeit, in der
+  Formel des HA-Sensors „WP Ersparnis“ („Kosten Vergleichsheizung - WP-Kosten“) und in den Handbüchern. Gespeicherte
+  Angaben und alle Zahlen bleiben, wie sie sind.
+- **Handbücher: „MAPE“ und „Bias (MPE)“ wie in der Oberfläche.** Glossar, Handbuch *Prognosen*, Handbuch *Bedienung*,
+  Übersicht, *Berechnungen* und die Sensor-Referenz nannten die Kennzahlen des Genauigkeits-Trackings teils „MAE“ und
+  „MBE“. Gerechnet wird die mittlere Abweichung in Prozent vom IST (MAPE) und die mittlere Abweichung mit Vorzeichen in
+  Prozent (Bias, MPE) – so heißen sie jetzt auch dort. Die Namen der Attribute am HA-Sensor bleiben.
 
 ---
 

@@ -415,7 +415,7 @@ _SNAPSHOT_AUSNAHMEN: dict[tuple[str, str], str] = {
         "nicht durch den Hauszähler (so auch im Docstring von "
         "ist_zaehler_differenz_feld festgehalten)",
     # ⚑ `("e-auto", "v2h_entladung_kwh")` stand hier bis 13.10.2026 als „⚠ UNBEWERTET". Bewertet mit #110
-    # (V2H-Tageswert, `docs/KONZEPT-110-RESTPUNKTE.md` §2): der Zähler wird gesnapshottet und trägt über die
+    # (V2H-Tageswert, `docs/archive/KONZEPT-110-RESTPUNKTE.md` §2): der Zähler wird gesnapshottet und trägt über die
     # Beitragsschicht den Tagesschlüssel `v2h_<id>`. Einen Kanal bekommt er NICHT — das entscheidet der
     # Kanal-Katalog (`services/kanal/katalog.py`, Klasse „Tagesgröße ohne Kanal"), damit Kanal, E-Mob-Kanalgruppe
     # und Monat bleiben, wie sie sind (§2.6).

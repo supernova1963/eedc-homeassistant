@@ -255,7 +255,7 @@ async def _anlage_mit_wp(db, *, parameter: dict) -> tuple:
 # Messbarkeit (Wärmemengenzähler) — siehe die Tests weiter unten.
 GAS_VERGLEICHS_MELDUNGEN = (
     "Alternativkosten (Gas-/Ölheizung) fehlen",
-    "Alter Energiepreis nicht gesetzt",
+    "Preis der Vergleichsheizung nicht gesetzt",
     "Heizwärmebedarf nicht gesetzt",
 )
 

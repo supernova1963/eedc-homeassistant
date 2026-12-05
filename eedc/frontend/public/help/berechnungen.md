@@ -481,7 +481,7 @@ CO2-Einsparung (kg)      = Eigenverbrauch_ohne_Wandlungsverluste * 0.38   (berec
 > (Tag: `core/berechnungen/tagesbilanz.py`) — die Formel des HA-Energie-Dashboards (`used_solar` + `used_battery`). Mit dem
 > Tages-Eigenverbrauch rechnen EV-Quote, CO₂ (PV) und Eigenverbrauchs-Ersparnis des Tages (die Tagesfinanz bekommt Ladung und
 > Entladung mit); der Tag zieht die Abgabe an Dritte als gemessene Tagesmenge ab. **V2H am Tag** (#110, Konzept
-> `KONZEPT-110-RESTPUNKTE.md` §2): die V2H-Rückspeisung ist eine Tagesgröße aus dem Zählerpfad (Snapshot/MQTT und
+> `archive/KONZEPT-110-RESTPUNKTE.md` §2): die V2H-Rückspeisung ist eine Tagesgröße aus dem Zählerpfad (Snapshot/MQTT und
 > HA-Langzeitstatistik über die Beitragsschicht, Tagesschlüssel `komponenten_kwh["v2h_<id>"]`); Stunden tragen sie nicht, einen
 > Kanal hat sie nicht. Sie geht als eigener Summand in Eigenverbrauch und Gesamtverbrauch (`tagesbilanz.mit_v2h_entladung` →
 > `gesamtverbrauch_ha_formel_kwh`, `berechne_verbrauchs_kennzahlen(v2h_entladung_kwh=…)`), an einem Kanal-Tag nach dem Mischen —
@@ -2397,9 +2397,9 @@ CO2-Einsparung        = CO2_alt - CO2_WP
 >
 > **Strom-Direktheizung:** η = 1,0. Eine Widerstandsheizung (Nachtspeicher, Infrarot) setzt Strom verlustfrei in Wärme um; ihr einen Kesselverlust anzurechnen, würde die WP-Ersparnis überhöhen.
 
-> **Diese Rechnung braucht zwei gepflegte Angaben — sonst läuft sie nicht.** Die Bauart entscheidet das nicht: auch eine Luft-Luft-Wärmepumpe kann eine Gasheizung ersetzen; ausgeschlossen wird allein eine **erfundene Eingabe**. (1) Ist beim **ersetzten Energieträger** „Nichts ersetzt (Neubau)" gewählt, wird **weder Ersparnis noch CO₂-Ersparnis** konstruiert — für **jede** Wärmepumpenart (N-88). (2) Ist **kein Wärmebedarf gepflegt**, gibt es keinen Default; die ROI-Zeile trägt „—" und `nicht_bewertet` samt Begründung. Eine halb gepflegte Angabe zählt entsprechend halb (nur Warmwasser gepflegt ⇒ Heizwärme 0). (3) **Bestandsschutz ohne Migration:** Steht an einer Luft-Luft-WP noch **exakt** die alte Vorbelegung 12.000/3.000, zählt sie als offene Frage statt als Antwort — sie war im Formular unsichtbar und damit nicht korrigierbar. Bei klassischen Wärmepumpen bleibt sie eine Schätzung und wird gerechnet. Die **gemessenen** Pfade (`services/wp_wirtschaftlichkeit.py`, `co2_wp_ersparnis_kg`, Aussichten, JAZ/COP) haben zusätzlich ihren `wp_waerme_kwh <= 0`-Wächter. (4) **Eine Achse, die es am Gerät nicht gibt, geht mit 0 ein** (WK-15c): Eine **Brauchwasser**-Wärmepumpe gibt keine Heizwärme ab, eine **Split-Klimaanlage** hat keinen Warmwasserkreis (N-304) — der jeweils andere Bedarf wird vor der Formel auf 0 gesetzt, auch wenn eine Zahl im Feld steht. Steht auf den geltenden Achsen **nur** die Vorbelegung, greift (3); steht dort gar nichts, greift (2). SoT der Unterscheidung: `core/berechnungen/alternativkosten.py::ersetzt_keine_heizung` für (1) und `field_definitions/bedingungen.py::feld_urteil` für (3) und (4) — **die Registry entscheidet je Achse, nicht die Bauart** (ADR-002/P13). Die Layer-Formel `berechne_waermepumpe_einsparung` bleibt davon unberührt: Sie rechnet, was der Aufrufer ihr gibt.
+> **Diese Rechnung braucht zwei gepflegte Angaben — sonst läuft sie nicht.** Die Bauart entscheidet das nicht: auch eine Luft-Luft-Wärmepumpe kann eine Gasheizung ersetzen; ausgeschlossen wird allein eine **erfundene Eingabe**. (1) Ist beim **Energieträger der Vergleichsheizung** „Kein Vergleich" gewählt, wird **weder Ersparnis noch CO₂-Ersparnis** konstruiert — für **jede** Wärmepumpenart (N-88). (2) Ist **kein Wärmebedarf gepflegt**, gibt es keinen Default; die ROI-Zeile trägt „—" und `nicht_bewertet` samt Begründung. Eine halb gepflegte Angabe zählt entsprechend halb (nur Warmwasser gepflegt ⇒ Heizwärme 0). (3) **Bestandsschutz ohne Migration:** Steht an einer Luft-Luft-WP noch **exakt** die alte Vorbelegung 12.000/3.000, zählt sie als offene Frage statt als Antwort — sie war im Formular unsichtbar und damit nicht korrigierbar. Bei klassischen Wärmepumpen bleibt sie eine Schätzung und wird gerechnet. Die **gemessenen** Pfade (`services/wp_wirtschaftlichkeit.py`, `co2_wp_ersparnis_kg`, Aussichten, JAZ/COP) haben zusätzlich ihren `wp_waerme_kwh <= 0`-Wächter. (4) **Eine Achse, die es am Gerät nicht gibt, geht mit 0 ein** (WK-15c): Eine **Brauchwasser**-Wärmepumpe gibt keine Heizwärme ab, eine **Split-Klimaanlage** hat keinen Warmwasserkreis (N-304) — der jeweils andere Bedarf wird vor der Formel auf 0 gesetzt, auch wenn eine Zahl im Feld steht. Steht auf den geltenden Achsen **nur** die Vorbelegung, greift (3); steht dort gar nichts, greift (2). SoT der Unterscheidung: `core/berechnungen/alternativkosten.py::ersetzt_keine_heizung` für (1) und `field_definitions/bedingungen.py::feld_urteil` für (3) und (4) — **die Registry entscheidet je Achse, nicht die Bauart** (ADR-002/P13). Die Layer-Formel `berechne_waermepumpe_einsparung` bleibt davon unberührt: Sie rechnet, was der Aufrufer ihr gibt.
 
-> **Punkt (1) gilt auch in den anlagenweiten Sichten** — CO₂-Ersparnis im Jahresbericht und Alternativkosten-Ersparnis der Jahresprognose unter *Auswertungen → Aussichten*: Der fossile Vergleich rechnet auf beiden Seiten mit **den Geräten, die etwas ersetzt haben** — dieselbe Grundmenge im Zähler wie im Abzug. Eine Split-Klimaanlage mit „Nichts ersetzt (Neubau)" neben einer Wärmepumpe, die eine Gasheizung ersetzt hat, bekommt keine vermiedene Gas-Wärme gutgeschrieben, und ihr Strom mindert die Ersparnis der anderen nicht. Die Mengen der Anlage (Stromverbrauch, gelieferte Wärme) bleiben davon unberührt; kleiner wird allein die **Grundmenge des Vergleichs**. SoT sind die Teilmengen `WpFakten.waerme_mit_ersatz_kwh` / `strom_mit_ersatz_kwh` aus der Monats-Fakten-Schicht (ADR-002/P10).
+> **Punkt (1) gilt auch in den anlagenweiten Sichten** — CO₂-Ersparnis im Jahresbericht und Alternativkosten-Ersparnis der Jahresprognose unter *Auswertungen → Aussichten*: Der fossile Vergleich rechnet auf beiden Seiten mit **den Geräten, die etwas ersetzt haben** — dieselbe Grundmenge im Zähler wie im Abzug. Eine Split-Klimaanlage mit „Kein Vergleich" neben einer Wärmepumpe, die eine Gasheizung ersetzt hat, bekommt keine vermiedene Gas-Wärme gutgeschrieben, und ihr Strom mindert die Ersparnis der anderen nicht. Die Mengen der Anlage (Stromverbrauch, gelieferte Wärme) bleiben davon unberührt; kleiner wird allein die **Grundmenge des Vergleichs**. SoT sind die Teilmengen `WpFakten.waerme_mit_ersatz_kwh` / `strom_mit_ersatz_kwh` aus der Monats-Fakten-Schicht (ADR-002/P10).
 >
 > **Faltung der Teilmengen** (`monats_fakten/roh.py::_RohMonat._falte_wp`, N-256): je WP-Zeile gehen Strom und Wärme
 > zusätzlich in die `*_mit_ersatz`-Summen, wenn das Gerät eine Heizung ersetzt hat (`not ersetzt_keine_heizung(ersetzter
@@ -2429,8 +2429,8 @@ ihre Monatsregeln stehen oben. Diese Planungsrechnung liest die Investitions-Par
 | Heizwärmebedarf | `heizwaermebedarf_kwh` | **kein Default mehr** in der ROI-Rechnung; im Formular Vorbelegung 12000 — **nicht** vorbelegt, wo dem Gerät eine der beiden Wärme-Achsen fehlt (`luft_luft`, `brauchwasser`). Zählt nur auf einer Achse, die es am Gerät gibt, s. (4) oben |
 | Warmwasserbedarf | `warmwasserbedarf_kwh` | **kein Default mehr** in der ROI-Rechnung; im Formular Vorbelegung 3000 — **nicht** vorbelegt, wo dem Gerät eine der beiden Wärme-Achsen fehlt (`luft_luft`, `brauchwasser`). Zählt nur auf einer Achse, die es am Gerät gibt, s. (4) oben |
 | PV-Anteil | `pv_anteil_prozent` | 30, wenn nie eingetragen — im Formular **nicht vorbelegt** (N-572); ein geleertes Feld bleibt leer und nimmt das Gerät aus dem Prognose-Mittel (s. „`WP_PV_Anteil`" in §4.4) |
-| Alter Energieträger | `alter_energietraeger` | `gas` |
-| Alter Preis | `alter_preis_cent_kwh` | 12 (Fallback wenn `Monatsdaten.gaspreis_cent_kwh` leer) |
+| Energieträger der Vergleichsheizung | `alter_energietraeger` | `gas` |
+| Preis der Vergleichsheizung | `alter_preis_cent_kwh` | 12 (Fallback wenn `Monatsdaten.gaspreis_cent_kwh` leer) |
 | Alternativ-Zusatzkosten | `alternativ_zusatzkosten_jahr` | 0 (€/Jahr) |
 | WP-Strompreis | Spezialtarif `waermepumpe` | Fallback: allgemein |
 
@@ -4148,7 +4148,7 @@ PrognosenVergleichResponse — gefüllt nur, wenn SFML die gewählte Quelle ist:
 #### Abweichungsberechnung (Prognose-Vergleich)
 
 SFML wird angezeigt, aber **nicht eingewertet**: keine Δ-Spalte neben dem Wert und kein Platz im Genauigkeits-Ranking
-(MAPE/MBE kennen OM, eedc, Solcast); im 7-Tage-Vergleich stehen heute und morgen, nichts Vergangenes (Probe
+(MAPE und Bias (MPE) kennen OM, eedc, Solcast); im 7-Tage-Vergleich stehen heute und morgen, nichts Vergangenes (Probe
 `PrognoseVergleichTeile.stundenvergleich.test.tsx`). Die Δ der übrigen Quellen: Absatz *Abweichung und Σ-Zeile* unten.
 
 ### 4.1c Prognose-Vergleich (Auswertungen → Prognose)
@@ -4289,7 +4289,7 @@ OpenMeteo roh»). Sichtbar: Live-Antwort `korrektur_status`, Genauigkeits-Antwor
 *Auswertungen → Prognose*, Block ④, nur wenn ausgesetzt), HA-Attribute `korrektur_ausgesetzt`,
 `korrektur_mae_30_prozent`, `roh_mae_30_prozent` am Sensor `eedc_prognose_heute_kwh`.
 
-#### Genauigkeits-Tracking: MAPE + MBE getrennt (v3.22.0, #151)
+#### Genauigkeits-Tracking: MAPE + Bias (MPE) getrennt (v3.22.0, #151)
 
 Über alle Tage mit gleichzeitig verfügbarer Prognose und IST werden zwei Kennzahlen pro Quelle (OM, eedc, Solcast) berechnet, auf **vorzeichenbehafteten relativen Fehlern**:
 
@@ -4297,13 +4297,13 @@ OpenMeteo roh»). Sichtbar: Live-Antwort `korrektur_status`, Genauigkeits-Antwor
 err_rel(tag) = (Prognose_kWh - IST_kWh) / IST_kWh
 
 MAPE = Ø |err_rel|    # Mean Absolute Percentage Error — Streuung
-MBE = Ø  err_rel      # Mean Bias Error — systematischer Bias
+MPE = Ø  err_rel      # Mean Percentage Error — systematischer Versatz (Bias)
 ```
 
 | Kennzahl | Aussage |
 |---|---|
 | **MAPE** | Wie weit liegen Prognose und IST im Schnitt auseinander, **unabhängig von der Richtung**? Maß für Streuung/Schwankungsbreite. |
-| **MBE** | Liegt die Quelle im Mittel **über** (positiv) oder **unter** (negativ) dem IST? Bias ist neutral gefärbt — Vorzeichen ist Information, keine Wertung. |
+| **Bias (MPE)** | Liegt die Quelle im Mittel **über** (positiv) oder **unter** (negativ) dem IST? Bias ist neutral gefärbt — Vorzeichen ist Information, keine Wertung. |
 
 **Welcher Prognosewert (N-782, 9.11.2026; «Mittag» seit Päckchen CC).** `Prognose_kWh` ist je Quelle der Stand eines
 festen **Zeitpunkts** (Query `zeitpunkt`, Standard `day_ahead`; Auswahl in
@@ -4329,7 +4329,7 @@ eedc-Mittagsstände (alte Regel «IST + Rest ab der Uhr», zu niedrig) leert das
 `n835_eedc_mittag_zuruecksetzen`, `services/migrations/migrate_n835_eedc_mittag.py`); die übrigen Mittag-Spalten bleiben.
 
 Ohne aufgezeichneten Stand `None` („nicht erhoben"), kein Rückfall auf den anderen Zeitpunkt; ein Profil mit Σ ≤ 0 gilt
-als nicht erhoben (Nullreihe = keine Daten). Ausreißer-Markierung (#296) und MAPE/MBE/Asymmetrie rechnen mit den Werten
+als nicht erhoben (Nullreihe = keine Daten). Ausreißer-Markierung (#296) und MAPE/Bias/Asymmetrie rechnen mit den Werten
 des gewählten Zeitpunkts. Bis N-782 war eedc hier `OM-Endwert × heutiger Skalar-Lernfaktor`, rückwirkend für alle
 Tage. Die HA-Abweichungs-Ampel (`eedc_mae_prozent`) nimmt den eedc-Day-Ahead-Stand; ohne Day-Ahead-Profile keine Reihe
 und keine Schwelle (P4). Benannte Grenze: OpenMeteo wechselt mit dem Zeitpunkt zwischen gekappter und ungekappter
@@ -4350,7 +4350,7 @@ Prognose-Slot), und die Ampel verglich das IST mit dem SOLL bis eine Stunde vorh
 
 #### Asymmetrie-Diagnostik (v3.23.3, #151 Variante B)
 
-MAPE/MBE bleiben blind für Asymmetrie: eine Quelle, die in 50 % der Tage 30 % zu hoch und in 50 % der Tage 30 % zu niedrig liegt, hat MAPE = 30 % und MBE ≈ 0 % — sie sieht „im Mittel ausgewogen" aus, ist aber nicht mit einem einzigen Lernfaktor korrigierbar. Im Diagnostisch-Modus splittet das Backend die signed errors an 0:
+MAPE und Bias (MPE) bleiben blind für Asymmetrie: eine Quelle, die in 50 % der Tage 30 % zu hoch und in 50 % der Tage 30 % zu niedrig liegt, hat MAPE = 30 % und Bias ≈ 0 % — sie sieht „im Mittel ausgewogen" aus, ist aber nicht mit einem einzigen Lernfaktor korrigierbar. Im Diagnostisch-Modus splittet das Backend die signed errors an 0:
 
 ```
 darüber: nur Tage mit err_rel > 0
@@ -6845,7 +6845,7 @@ zwei Stellen, 0 ⇒ leer; sonst die Tageszeile).
 | Autarkie zu hoch/niedrig | Falsche Einspeisung/Netzbezug-Werte | `Monatsdaten` prüfen - sind die Zählerwerte plausibel? |
 | EV-Quote > 100% | Speicher-Entladung > PV-Erzeugung | `InvestitionMonatsdaten` für Speicher prüfen |
 | Netto-Ertrag = 0 | Kein Tarif angelegt | `Strompreis`-Tabelle prüfen |
-| WP-Ersparnis fehlt oder 0 | Monat mit Strom, aber ohne Wärme (Standby-Zeile 0 €, N-670) · alter Energieträger „keiner" (N-88) · Gaspreis | Wärme- und Stromwerte der WP prüfen; Gaspreis = Monatswert `Monatsdaten.gaspreis_cent_kwh` vor `alter_preis_cent_kwh` der WP vor Vorgabe `GASPREIS_DEFAULT_CENT` (12 ct), §4.4 |
+| WP-Ersparnis fehlt oder 0 | Monat mit Strom, aber ohne Wärme (Standby-Zeile 0 €, N-670) · Energieträger der Vergleichsheizung „Kein Vergleich" (N-88) · Gaspreis | Wärme- und Stromwerte der WP prüfen; Gaspreis = Monatswert `Monatsdaten.gaspreis_cent_kwh` vor `alter_preis_cent_kwh` der WP vor Vorgabe `GASPREIS_DEFAULT_CENT` (12 ct), §4.4 |
 | ROI weicht ab (Cockpit vs. Auswertungen → ROI) | Verschiedene Kennzahlen | Rendite (`/cockpit/uebersicht`, Jahresbericht-PDF) = kumulierte Ersparnis ÷ relevante Kosten; ROI p.a. (Auswertungen → ROI) = Jahres-Einsparung ÷ relevante Kosten (Tabelle §3.6) |
 | SOLL überhöht | Teil-Jahr ohne faire Vergleichsbasis | `months_with_data` prüfen (PV-Strings: SOLL nur über Monate mit IST) |
 | PV-Erzeugung = 0 | Legacy-Feld statt InvestitionMonatsdaten | Prüfen ob PV-Module als Investitionen angelegt sind |

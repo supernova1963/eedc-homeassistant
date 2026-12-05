@@ -72,7 +72,7 @@ Die Doku ist in vier Teile, zwei Referenzen und ein Glossar gegliedert:
 
 | Dokument | Inhalt | Link |
 |---|---|---|
-| **Berechnungen & Kennzahlen** | Datenmodell und Berechnungs-Formeln pro Thema (Energie-Bilanz, Finanzen, Speicher, E-Auto, Wärmepumpe, ROI, USt, CO₂, PV-SOLL-IST, Sonstige Positionen), Prognosen inkl. Lernfaktor / MOS-Kaskade / MAE/MBE, Tarif-System, Energieprofil-Berechnungen mit Snapshot-Architektur und Backward-Slot. | [BERECHNUNGEN.md](BERECHNUNGEN.md) |
+| **Berechnungen & Kennzahlen** | Datenmodell und Berechnungs-Formeln pro Thema (Energie-Bilanz, Finanzen, Speicher, E-Auto, Wärmepumpe, ROI, USt, CO₂, PV-SOLL-IST, Sonstige Positionen), Prognosen inkl. Lernfaktor / MOS-Kaskade / MAPE und Bias (MPE), Tarif-System, Energieprofil-Berechnungen mit Snapshot-Architektur und Backward-Slot. | [BERECHNUNGEN.md](BERECHNUNGEN.md) |
 | **Sensor-Referenz** | Feldnamen, Einheiten und Anforderungen pro Komponente. Counter- vs. kWh-Trennung, LTS-Verfügbarkeit, Solcast-Anbindung, Vorzeichen-Konvention. | [SENSOR-REFERENZ.md](SENSOR-REFERENZ.md) |
 
 ### Glossar
@@ -97,7 +97,7 @@ Eine **detaillierte, pro Version gegliederte Beschreibung** aller Änderungen �
 | **Cockpit → Monat** | Monats-Analysen des alten Energieprofils gehoben: Performance Ratio (Ø Monat), Kategorien-Anteile, typisches Tagesprofil, Top-Stunden, §51-Negativpreis | v4.0 |
 | **Datenquellen** | Feld-zentrische Zuordnung (eine Quelle je Feld) löst die alten Sensor-Mapping-/MQTT-Assistenten ab | v4.0 |
 | **Monatsabschluss** | Ein Formular unter Einstellungen → Daten → Monatsdaten statt eigenem Assistenten | v4.0 |
-| **Prognosen** | Genauigkeits-Vergleich mehrerer Quellen (OpenMeteo / eedc kalibriert / Solcast / IST), MAE + Bias getrennt | v3.16.4 → v3.23.3 |
+| **Prognosen** | Genauigkeits-Vergleich mehrerer Quellen (OpenMeteo / eedc kalibriert / Solcast / IST), MAPE + Bias getrennt | v3.16.4 → v3.23.3 |
 | **Energieprofil** | Stunden-kWh aus kumulativen Zähler-Snapshots statt Leistungs-Integration; Backward-Slot-Konvention | v3.19.0 → v3.20.0 |
 | **Wärmepumpe** | Alternativ-Zusatzkosten und Monats-Gaspreis für realistische Ersparnis; optionaler Kompressor-Starts-Counter | v3.21.0 / v3.24.0 |
 | **E-Auto** | Echte monatliche Kraftstoffpreise aus dem EU Weekly Oil Bulletin statt statischem Parameter | v3.17.0 |

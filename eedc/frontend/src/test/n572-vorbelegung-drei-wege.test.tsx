@@ -69,7 +69,7 @@ const DREI_WEGE_KEYS: DreiWegeKey[] = [
     typ: 'waermepumpe',
     key: 'pv_anteil_prozent',
     feld: 'PV-Anteil (%)',
-    sektion: /Vergleich mit alter Heizung/,
+    sektion: /Vergleichsheizung/,
     warum: 'Drei Wege `finanz_prognose.py::_gepflegter_pv_anteil` (N-277/N-354): Key fehlt = 30 %, '
       + '`\'\'` = zurückgenommen (fällt aus dem Prognose-Mittel), Zahl = Wert. Vorbelegt machte das '
       + 'nächste Speichern aus „zurückgenommen" wieder eine gepflegte 30.',
@@ -212,7 +212,7 @@ describe('N-572 — Formular-Roundtrip (Vorlage §3/4)', () => {
   it("(d) WP: '' bleibt '' — und eine WP OHNE den Key bleibt ohne Key (Zustand 1 ≠ 2)", async () => {
     const onSubmitLeer = vi.fn(() => Promise.resolve())
     oeffnen('waermepumpe', waermepumpe({ pv_anteil_prozent: '' }), onSubmitLeer)
-    expect(feldWert('PV-Anteil (%)', /Vergleich mit alter Heizung/)).toBe('')
+    expect(feldWert('PV-Anteil (%)', /Vergleichsheizung/)).toBe('')
     const leer = await speichern(onSubmitLeer)
     expect('pv_anteil_prozent' in leer).toBe(true)
     expect(leer.pv_anteil_prozent).toBe('')
@@ -221,7 +221,7 @@ describe('N-572 — Formular-Roundtrip (Vorlage §3/4)', () => {
   it('(d) WP OHNE pv_anteil_prozent öffnen und speichern ⇒ Key bleibt abwesend (nie gepflegt = 30 %)', async () => {
     const onSubmit = vi.fn(() => Promise.resolve())
     oeffnen('waermepumpe', waermepumpe({}), onSubmit)
-    expect(feldWert('PV-Anteil (%)', /Vergleich mit alter Heizung/)).toBe('')
+    expect(feldWert('PV-Anteil (%)', /Vergleichsheizung/)).toBe('')
     const parameter = await speichern(onSubmit)
     expect('pv_anteil_prozent' in parameter).toBe(false)
     expect(parameter.jaz).toBe(3.5)

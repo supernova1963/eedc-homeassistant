@@ -175,9 +175,9 @@ export function WaermepumpeFelder({ paramData, onInputChange, setParam, zeige, m
               Es genügt der Stromverbrauchs-Sensor. Heizenergie und Warmwasser sind bei Klimas meist
               nicht gemessen — die JAZ-Kachel bleibt dann leer („—"), die Stromauswertung funktioniert
               trotzdem. <strong>Heizt du mit dem Gerät</strong>, trag unten den Heizwärmebedarf ein;
-              dann rechnet eedc die Wirtschaftlichkeit gegenüber der ersetzten Heizung wie bei jeder
-              anderen Wärmepumpe. <strong>Kühlst du nur</strong>, wähle beim alten Energieträger
-              „Nichts ersetzt (Neubau)" — dann wird nichts verglichen.
+              dann rechnet eedc die Wirtschaftlichkeit gegenüber der Vergleichsheizung wie bei jeder
+              anderen Wärmepumpe. <strong>Kühlst du nur</strong>, wähle beim Energieträger der
+              Vergleichsheizung „Kein Vergleich" — dann wird nichts verglichen.
               <br /><br />
               <strong>eedc kann den Betriebsmodus mitschreiben.</strong> Ordne unter
               Einstellungen → Datenquellen das Feld „Betriebsmodus" zu, dann hält eedc
@@ -345,7 +345,7 @@ export function WaermepumpeFelder({ paramData, onInputChange, setParam, zeige, m
                 Was bleibt: die Felder werden für `luft_luft` NICHT vorbelegt
                 (`investitionFormHelpers.ts::getInitialParamData`) — genau das war
                 der N-87-Defekt, nicht das Feld selbst. Wer nur kühlt, lässt sie
-                leer und wählt oben „Nichts ersetzt (Neubau)".
+                leer und wählt oben „Kein Vergleich".
 
                 Nebenwirkung, bewusst: Damit ist auch N-91 entschärft — die aus
                 einem Typwechsel im offenen Formular übernommene Vorbelegung ist
@@ -401,17 +401,17 @@ export function WaermepumpeFelder({ paramData, onInputChange, setParam, zeige, m
         </div>
       </FormSection>
 
-      <FormSection variant="erweitert" title="Vergleich mit alter Heizung (ROI)">
+      <FormSection variant="erweitert" title="Vergleichsheizung (ROI)">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
           <Select
-            label="Alter Energieträger"
+            label="Energieträger der Vergleichsheizung"
             name="param_alter_energietraeger"
             value={paramData.alter_energietraeger as string}
             onChange={(e) => setParam('alter_energietraeger', e.target.value)}
             options={ENERGIETRAEGER_OPTIONEN}
           />
           <Input
-            label="Alter Preis (ct/kWh)"
+            label="Preis der Vergleichsheizung (ct/kWh)"
             name="param_alter_preis_cent_kwh"
             type="number" step="any" min="0"
             value={paramData.alter_preis_cent_kwh as string}
@@ -432,7 +432,7 @@ export function WaermepumpeFelder({ paramData, onInputChange, setParam, zeige, m
             hint="Anteil des WP-Stroms aus PV — dient der Zuordnung des Eigenverbrauchs, senkt die Stromkosten der Wärmepumpe nicht. Nie eingetragen: eedc rechnet mit 30 %. Leerst du einen eingetragenen Wert, zählt diese Wärmepumpe nicht mehr zum Prognose-Mittel der PV-Anteile."
           />
           <Input
-            label="Zusatzkosten Alt-Heizung (€/Jahr)"
+            label="Zusatzkosten der Vergleichsheizung (€/Jahr)"
             name="param_alternativ_zusatzkosten_jahr"
             type="number" step="1" min="0"
             value={paramData.alternativ_zusatzkosten_jahr as string}

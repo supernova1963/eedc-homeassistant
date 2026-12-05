@@ -9,7 +9,8 @@ Anfang 11 352 s doppelt gerechnet.
 Abdruck aus: beiden SQLite-Datenbanken (eedc und HA-Attrappe, alle Tabellen und Spalten außer den Schreibzeiten unten), den
 Reihen der Welt über genau die Stunden, die ``ha_bis`` schreiben wird, ``w.summe``, ``w.naechste``, ``w.mids``, den übrigen
 Attributen der Welt (auch ersetzte Methoden wie ``w.ha_bis``), der Uhr, den Argumenten, dazu einem Abdruck aller Ersetzungen in
-den Produktmodulen (``monkeypatch`` mit Test-Funktionen, geänderte Modul-Konstanten, ``time.time``) und der Umgebung. Liegt der
+den Produktmodulen (``monkeypatch`` mit Test-Funktionen, geänderte Modul-Konstanten, ``time.time``), im Modul der Welt
+(``WELT_MODUL``, etwa ein ersetztes ``lauf_05``) und der Umgebung. Liegt der
 Schlüssel in der Ablage, werden beide Datenbanken, ``w.summe``, ``w.naechste`` und die Uhr aus ihr gesetzt, statt zu rechnen.
 
 **Schreibzeiten.** ``activity_log.timestamp``, ``kanal_nachfuellung.abgeschlossen_ts``, ``settings.key`` (zufällige Lauf-Kennung)
@@ -224,6 +225,38 @@ def _produktmodule():
             yield name, mod
 
 
+#: Das Modul der Welt selbst. Tests ersetzen dort Teile des Stundenlaufs (``monkeypatch.setattr(P, "lauf_05", …)``), auch in
+#: einem ``monkeypatch.context()``, den ``monkeypatch_teile`` nicht sieht — und ``_produktmodule`` lässt Testmodule aus. Gemessen
+#: 5.12.2026 (``messung-2026-12-05/mqtt/g3-*``): ``test_mqtt_wallbox_grosser_erster_stand_zaehlt_nicht`` (MQTT-Zähler ab 5 000)
+#: teilte so den Schlüssel mit ``test_mqtt_wallbox_deckt_erst_ab_ihrem_ersten_stand`` (ab 500).
+WELT_MODUL = "backend.tests.welt_stundenlauf"
+
+
+def _eigen_im_welt_modul(v) -> bool:
+    """Steht ``v`` so im Welt-Modul, wie das Modul es selbst definiert (Funktion, Klasse, Objekt einer eigenen Klasse)?"""
+    if isinstance(v, types.MethodType):
+        v = v.__func__
+    if isinstance(v, functools.partial):
+        v = v.func
+    modul = v.__module__ if isinstance(v, (type, types.FunctionType)) else getattr(type(v), "__module__", "")
+    return modul == WELT_MODUL
+
+
+def _welt_modul_teile(welt) -> list:
+    """Ersetzungen im Welt-Modul: ein Name, dessen Wert aus einem anderen Testmodul kommt (Funktion, Klasse, Lambda, Mock),
+    und die Skalar-Konstanten des Moduls (eine ersetzte Konstante ändert so den Abdruck, eine unveränderte nie)."""
+    mod = sys.modules.get(WELT_MODUL)
+    if mod is None:
+        return []
+    teile = []
+    for k, v in sorted(vars(mod).items()):
+        if k.startswith("__") or isinstance(v, types.ModuleType):
+            continue
+        if isinstance(v, _SKALARE) or (_aus_test(v) and not _eigen_im_welt_modul(v)):
+            teile.append((WELT_MODUL, k, _fp(v, welt)))
+    return teile
+
+
 def _ziel(obj, welt) -> object:
     """Name des Ziels einer Ersetzung: Modul/Klasse über den Namen, Welt und HA-Attrappe über ihre Rolle, sonst die Identität."""
     if isinstance(obj, (types.ModuleType, type)):
@@ -268,6 +301,7 @@ def patch_teile(mp=None, welt=None) -> list:
         for k, v in list(vars(cls).items()):
             if _aus_test(v):
                 teile.append((cls.__module__, cls.__qualname__, k, _fp(v, welt)))
+    teile += _welt_modul_teile(welt)
     teile.append(("monkeypatch", monkeypatch_teile(mp, welt)))
     teile.append(("time.time", _fp(time.time)))
     teile.append(("env", tuple(sorted((k, v) for k, v in os.environ.items() if not _ohne_env(k)))))

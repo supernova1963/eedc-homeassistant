@@ -643,7 +643,7 @@ Aus dem feingranularen Stunden-Bestand des Monats zeigt die Sicht zusätzlich:
 > **Die Ergebnis-Leiter in vier Zeilen** (Netto-Ertrag und Monatsergebnis rechnet eedc für Monat, Jahr und Gesamt gleich):
 >
 > 1. **Netto-Ertrag** = Einspeise-Erlös + Eigenverbrauchs-Ersparnis (+ Balkonkraftwerk-Rest, + Erlös eines Geräts mit eigenem Vergütungssatz, + Sonstige Positionen) − bei Regelbesteuerung die USt auf den Eigenverbrauch. Das ist, was deine **Erzeugung** einbringt — dieselbe Zahl wie unter *Komponenten → PV-Anlage*, im PDF-Jahresbericht und im HA-Sensor.
-> 2. **+ Wärmepumpen- und E-Mobilitäts-Ersparnis − Stromrechnung** (Netzbezug inkl. Grundgebühr) — ein Zwischenstand, den der Tooltip zeigt. Die Wärmepumpen-Ersparnis ist die Summe deiner Geräte, jedes mit seinen eigenen Angaben (alte Heizung, Preis, Zusatzkosten) und den Preisen des Monats — in Monat, Jahr und Übersicht dieselbe Zahl, auch im laufenden Monat.
+> 2. **+ Wärmepumpen- und E-Mobilitäts-Ersparnis − Stromrechnung** (Netzbezug inkl. Grundgebühr) — ein Zwischenstand, den der Tooltip zeigt. Die Wärmepumpen-Ersparnis ist die Summe deiner Geräte, jedes mit seinen eigenen Angaben (Vergleichsheizung, Preis, Zusatzkosten) und den Preisen des Monats — in Monat, Jahr und Übersicht dieselbe Zahl, auch im laufenden Monat.
 > 3. **− Betriebskosten** der Komponenten, die in diesem Monat schon (und noch) in Betrieb waren.
 > 4. = **Monatsergebnis**. Fehlt die Stromrechnung eines Monats, steht dort „—" mit dem Grund im Tooltip — eedc rechnet sie nicht als 0.
 >
@@ -1276,7 +1276,7 @@ Die Finanz-Sicht ist der Ort für **Erlöse, Einsparungen, Kosten und die Amorti
 **Mehrkosten-Ansatz für Investitionen:**
 
 - **PV-System:** volle Kosten (keine Alternative)
-- **Wärmepumpe:** Kosten minus Gasheizung (konfigurierbar); optional plus jährliche Zusatzkosten der Alt-Heizung (Schornsteinfeger, Wartung, Gaszähler-Grundpreis) und ein monatlich gepflegter Gaspreis (verhindert, dass ein Tarifwechsel rückwirkend die ganze Historie ändert)
+- **Wärmepumpe:** Kosten minus Gasheizung (konfigurierbar); optional plus jährliche Zusatzkosten der Vergleichsheizung (Schornsteinfeger, Wartung, Gaszähler-Grundpreis) und ein monatlich gepflegter Gaspreis (verhindert, dass ein Tarifwechsel rückwirkend die ganze Historie ändert)
 - **E-Auto:** Kosten minus Verbrenner (konfigurierbar)
 
 > **Zwei Amortisations-Sichten:** Hier siehst du den **kumulierten Fortschritt** (Σ Erträge / Investition). Unter *Auswertungen → ROI* dagegen den **ROI pro Jahr** (jährliche Einsparung / Investition) — das Cockpit zeigt keine Rendite. Beide sind korrekt, aber für verschiedene Zwecke — der „Sicht"-Tooltip an jeder Anzeige erklärt die Bezugsbasis.
@@ -1421,7 +1421,7 @@ Die Vergleichs- und Bewertungsfläche für mehrere PV-Prognosequellen — vier Q
 - **Kennzahl-Matrix Heute / Morgen / Übermorgen** mit VM/NM-Split am astronomischen Solar Noon (proportional)
 - **Stundenprofil-Diagramm** (IST grün, eedc orange, Solcast blau, OpenMeteo gelb)
 - **24-Stunden- und 7-Tage-Vergleich** tabellarisch, mit Wettersymbolen und farbkodierten Δ-Spalten (grün < 15 %, gelb 15–30 %, rot > 30 %)
-- **Genauigkeits-Tracking:** **MAPE** (Streuung, in % vom IST) und **MBE** (systematischer Bias, neutral gefärbt — Vorzeichen ist Information, keine Wertung). Ein **diagnostischer Modus** trennt Über- und Unterschätzung, sodass Asymmetrien sichtbar werden. Der Umschalter **„Zeitpunkt: Day-Ahead | Mittag | Abend"** legt fest, welcher Stand je Quelle verglichen wird (Standard Day-Ahead; Mittag = der Stand um 12 Uhr); die eedc-Spalte ist die Prognose, die eedc an dem Tag angezeigt hat. Unter den Kennzahlen sagt ein Satz, welche Quelle an deiner Anlage zu diesem Zeitpunkt am besten trifft (ab 14 Tagen); eine Kopfzeile erscheint nur, wenn eedc seine Korrektur ausgesetzt hat, weil sie zuletzt schlechter war als die rohe Wetterprognose — Details im [Handbuch Prognosen §6](HANDBUCH_PROGNOSEN.md#6-genauigkeits-tracking-mape--bias).
+- **Genauigkeits-Tracking:** **MAPE** (Streuung, in % vom IST) und **Bias (MPE)** (systematischer Versatz in % vom IST, neutral gefärbt — Vorzeichen ist Information, keine Wertung). Ein **diagnostischer Modus** trennt Über- und Unterschätzung, sodass Asymmetrien sichtbar werden. Der Umschalter **„Zeitpunkt: Day-Ahead | Mittag | Abend"** legt fest, welcher Stand je Quelle verglichen wird (Standard Day-Ahead; Mittag = der Stand um 12 Uhr); die eedc-Spalte ist die Prognose, die eedc an dem Tag angezeigt hat. Unter den Kennzahlen sagt ein Satz, welche Quelle an deiner Anlage zu diesem Zeitpunkt am besten trifft (ab 14 Tagen); eine Kopfzeile erscheint nur, wenn eedc seine Korrektur ausgesetzt hat, weil sie zuletzt schlechter war als die rohe Wetterprognose — Details im [Handbuch Prognosen §6](HANDBUCH_PROGNOSEN.md#6-genauigkeits-tracking-mape--bias).
 - **Lernfaktor-Status:** Ist der eedc-Lernfaktor noch nicht aktiv, zeigt ein Banner, wie viele der nötigen Tage gesammelt sind. Sobald genug Daten vorliegen, wechselt der Lernfaktor in eine **saisonale Kaskade** (Monatsfaktor ≥ 15 Tage → Quartalsfaktor ≥ 15 Tage → 30-Tage-Fenster).
 - **Reparatur bei IST-Lücke:** Bei unvollständigen IST-Werten erscheint ein ⚠-Symbol; ein Klick listet die fehlenden Stunden und bietet „Tag neu berechnen" (holt fehlende Snapshots nach).
 

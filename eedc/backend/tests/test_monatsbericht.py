@@ -1,6 +1,6 @@
 """Monatsbericht (#395 Punkt 4, OB73-gif) — die Proben des Konzepts.
 
-Konzept: ``docs/KONZEPT-MONATSBERICHT.md``.
+Konzept: ``docs/archive/KONZEPT-MONATSBERICHT.md``.
 
 Die tragende Probe ist die erste: **das Template schreibt die Werte
 unverändert**. Sie ist der Rest der Sicherung gegen **N-7** — die

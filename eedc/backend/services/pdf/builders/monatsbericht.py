@@ -1,7 +1,7 @@
 """Monatsbericht — der Context des PDF (#395 Punkt 4, OB73-gif).
 
 **Der Melderwunsch, wörtlich:** *„die Ablage der Monatsdaten als PDF im Stile
-der Cockpit Monats Ansicht"*. Konzept ``docs/KONZEPT-MONATSBERICHT.md``
+der Cockpit Monats Ansicht"*. Konzept ``docs/archive/KONZEPT-MONATSBERICHT.md``
 (abgenommen Gernot, 2026-08-30).
 
 ## Warum dieses Modul keine Zahlen bildet

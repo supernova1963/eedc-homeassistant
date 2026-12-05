@@ -1,6 +1,6 @@
 """#110 V2H-Tageswert — Cockpit → Tag zählt die Rückspeisung des E-Autos ins Haus als Tagesgröße.
 
-Plan: ``docs/KONZEPT-110-RESTPUNKTE.md`` §2 (E1–E3, B1–B10); Bau-Bericht ``plans/opus-berichte/V2H-TAG.md``.
+Plan: ``docs/archive/KONZEPT-110-RESTPUNKTE.md`` §2 (E1–E3, B1–B10); Bau-Bericht ``plans/opus-berichte/V2H-TAG.md``.
 
 **Die Regel in einem Satz:** Der Tag kennt die V2H-Rückspeisung als Tagesgröße aus dem Zählerpfad (Snapshot/MQTT und
 HA-Langzeitstatistik über die eine Beitragsschicht, Tagesschlüssel ``v2h_<id>``); Stunden tragen sie nicht, einen Kanal

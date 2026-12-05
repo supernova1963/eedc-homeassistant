@@ -885,7 +885,7 @@ async def lade_stammdaten(
     # aus dem Zählerpfad: `komponenten_kwh["v2h_<id>"]` über die Beitragsschicht
     # (`snapshot/komponenten_beitraege.py`). Der Leistungspfad hier (Serien, Stunden)
     # bleibt ohne V2H: er zeichnet die Entladung weiter als Senke (Entscheid
-    # 28.09.2026, Konzept `KONZEPT-110-RESTPUNKTE.md` §2.6).
+    # 28.09.2026, Konzept `docs/archive/KONZEPT-110-RESTPUNKTE.md` §2.6).
     netz_keys = {s["key"] for s in serien if s["kategorie"] == "netz"}
     wp_keys = {s["key"] for s in serien if s["kategorie"] == "waermepumpe"}
     wallbox_keys = {s["key"] for s in serien

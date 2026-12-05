@@ -560,7 +560,7 @@ WAERMEPUMPE_SENSOREN = [
         unit="€",
         icon="mdi:cash-plus",
         category=SensorCategory.WAERMEPUMPE,
-        formel="Kosten alte Heizung - WP-Kosten",
+        formel="Kosten Vergleichsheizung - WP-Kosten",
         device_class="monetary",
         state_class="total",
     ),

@@ -557,8 +557,8 @@ def _wp_nicht_bewertbar(params: dict) -> Optional[str]:
     """
     if ersetzt_keine_heizung(params.get(PARAM_WAERMEPUMPE["ALTER_ENERGIETRAEGER"])):
         return (
-            'Nicht bewertet: Für dieses Gerät ist „nichts ersetzt (Neubau)" '
-            'hinterlegt — es gibt also keine frühere Heizung, gegen die sich '
+            'Nicht bewertet: Für dieses Gerät ist beim Energieträger der Vergleichsheizung '
+            '„Kein Vergleich" hinterlegt — es gibt also keine Heizung, gegen die sich '
             'eine Ersparnis rechnen ließe. Stromverbrauch, PV-Anteil und Kosten '
             'werden unverändert ausgewertet.'
         )
@@ -624,11 +624,11 @@ def _wp_nicht_bewertbar(params: dict) -> Optional[str]:
         # Hinweis, den WK-15b abgeschafft hat.
         weg = (
             'Heizt du mit dem Gerät, trag deinen tatsächlichen Bedarf ein; '
-            'kühlst du nur, wähle beim ersetzten Energieträger „nichts ersetzt".'
+            'kühlst du nur, wähle beim Energieträger der Vergleichsheizung „Kein Vergleich".'
             if heiz_gilt else
             'Trag deinen tatsächlichen Warmwasserbedarf ein; hat das Gerät keine '
-            'frühere Anlage ersetzt, wähle beim ersetzten Energieträger '
-            '„nichts ersetzt".'
+            'frühere Anlage ersetzt, wähle beim Energieträger der Vergleichsheizung '
+            '„Kein Vergleich".'
         )
         return (
             'Nicht bewertet: Bei diesem Gerät steht noch die alte Vorbelegung von '
@@ -659,8 +659,8 @@ def _wp_nicht_bewertbar(params: dict) -> Optional[str]:
         return (
             'Nicht bewertet: Für dieses Gerät ist kein Wärmebedarf gepflegt. '
             f'Trag {felder} pro Jahr ein (Energieausweis '
-            'oder Schätzung), oder wähle beim ersetzten Energieträger „nichts '
-            'ersetzt", wenn es keine Vorgängerheizung gab. Stromverbrauch, '
+            'oder Schätzung), oder wähle beim Energieträger der Vergleichsheizung '
+            '„Kein Vergleich", wenn es keine Vorgängerheizung gab. Stromverbrauch, '
             'PV-Anteil und Kosten werden unverändert ausgewertet.'
         )
     return None

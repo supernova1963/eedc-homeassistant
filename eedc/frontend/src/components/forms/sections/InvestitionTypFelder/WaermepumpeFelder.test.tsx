@@ -114,11 +114,11 @@ describe('WaermepumpeFelder — „PV-Anteil (%)" sagt, was er tut (N-459 / SOLL
         setFeldRef={() => () => {}}
       />,
     )
-    // ⚠ Das Feld steht in der Sektion „Vergleich mit alter Heizung (ROI)",
+    // ⚠ Das Feld steht in der Sektion „Vergleichsheizung (ROI)",
     // und die ist `variant="erweitert"` — eingeklappt, und ihr Inhalt ist
     // dann gar nicht im DOM. Ohne diesen Klick fände die Probe nichts und
     // wäre grün zu bekommen, indem man den Text falsch schreibt.
-    fireEvent.click(screen.getByRole('button', { name: /Vergleich mit alter Heizung/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Vergleichsheizung/ }))
     return screen.getByText(/Anteil des WP-Stroms aus PV/)
   }
 

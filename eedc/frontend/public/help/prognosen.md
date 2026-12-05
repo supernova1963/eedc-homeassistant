@@ -335,7 +335,7 @@ eedc trennt zwei Fehlerarten — das ist entscheidend für die Deutung:
 | Kennzahl | Bedeutung |
 |----------|-----------|
 | **MAPE** (Mean Absolute Percentage Error) | wie groß die **Streuung** ist — im Mittel daneben, egal in welche Richtung, in % vom IST des Tages. |
-| **Bias / MBE** (Mean Bias Error) | der **systematische** Versatz. **Positiv = Prognose war zu hoch**, negativ = zu niedrig. |
+| **Bias (MPE)** (Mean Percentage Error) | der **systematische** Versatz. **Positiv = Prognose war zu hoch**, negativ = zu niedrig. |
 
 Faustregel für die Deutung:
 

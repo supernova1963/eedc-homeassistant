@@ -383,7 +383,7 @@ eedc prüft **46 Kategorien** mit **198 Befunden** (gezählt an `CheckKategorie`
 | [Jahresarbeitszahl der Wärmepumpe fehlt](#wp_jaz_fehlt) `wp_jaz_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
 | [Jahresarbeitszahl der Wärmepumpe unplausibel](#wp_jaz_unplausibel) `wp_jaz_unplausibel` | §4.3 | Sprung | Gerät bearbeiten |
 | [SCOP- oder COP-Werte der Wärmepumpe fehlen](#wp_stammdatum_hinweis) `wp_stammdatum_hinweis` | §4.3 | Sprung | Gerät bearbeiten |
-| [Alter Energiepreis der Wärmepumpe fehlt](#wp_alter_energiepreis_fehlt) `wp_alter_energiepreis_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
+| [Preis der Vergleichsheizung fehlt](#wp_alter_energiepreis_fehlt) `wp_alter_energiepreis_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
 | [Heizwärmebedarf der Wärmepumpe fehlt](#wp_heizwaermebedarf_fehlt) `wp_heizwaermebedarf_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
 | [Warmwasserbedarf der Wärmepumpe fehlt](#wp_warmwasserbedarf_fehlt) `wp_warmwasserbedarf_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
 | [Anschaffungsdatum fehlt](#anschaffungsdatum_fehlt) `anschaffungsdatum_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
@@ -1891,22 +1891,22 @@ Split-Klimaanlage umgekehrt „… Heizung fehlt“.
 Die Prognose der Jahres-Einsparung rechnet mit den Vorgaben SCOP 4,5 (Heizung) / 3,2 (Warmwasser) bzw. COP 3,9 / 3,0.
 Fehlt der Heizungs-Wert, bleibt die Heizwärme der Wärmepumpe ohne gemessene Wärme leer.
 
-#### Alter Energiepreis der Wärmepumpe fehlt <a name="wp_alter_energiepreis_fehlt"></a>
+#### Preis der Vergleichsheizung fehlt <a name="wp_alter_energiepreis_fehlt"></a>
 
 **Was eedc sieht**
-An der Wärmepumpe ist ein ersetzter Energieträger gepflegt (Gas, Öl oder Strom-Direktheizung), aber kein Preis dafür. Den
-braucht die Einsparungs-Rechnung gegenüber der ersetzten Heizung. Der Hinweis bleibt aus, wenn bei
-«Alter Energieträger» die Option «Nichts ersetzt (Neubau)» gewählt ist — bei jeder Wärmepumpe, auch einer Klimaanlage.
+An der Wärmepumpe ist ein Energieträger der Vergleichsheizung gepflegt (Gas, Öl oder Strom-Direktheizung), aber kein Preis
+dafür. Den braucht die Einsparungs-Rechnung gegenüber der Vergleichsheizung. Der Hinweis bleibt aus, wenn bei
+«Energieträger der Vergleichsheizung» die Option «Kein Vergleich» gewählt ist — bei jeder Wärmepumpe, auch einer Klimaanlage.
 
 **Lösungsweg**
 1. Am Befund **«Gerät bearbeiten»** klicken — das Formular der Wärmepumpe öffnet sich im Abschnitt
-   «Vergleich mit alter Heizung (ROI)» beim Feld «Alter Preis (ct/kWh)».
-2. Den aktuellen Gas- oder Ölpreis in ct/kWh eintragen und speichern. Hat die Wärmepumpe nichts ersetzt, stattdessen
-   «Nichts ersetzt (Neubau)» wählen.
+   «Vergleichsheizung (ROI)» beim Feld «Preis der Vergleichsheizung (ct/kWh)».
+2. Den aktuellen Gas- oder Ölpreis in ct/kWh eintragen und speichern. Gibt es keine Heizung, mit der
+   verglichen werden soll, stattdessen «Kein Vergleich» wählen.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 **Was ohne Handlung gilt**
-Die Einsparung gegenüber der alten Heizung rechnet mit einem Standardpreis statt mit deinem.
+Die Einsparung gegenüber der Vergleichsheizung rechnet mit einem Standardpreis statt mit deinem.
 
 #### Heizwärmebedarf der Wärmepumpe fehlt <a name="wp_heizwaermebedarf_fehlt"></a>
 
@@ -1915,13 +1915,13 @@ An der Wärmepumpe ist kein Jahres-Heizwärmebedarf eingetragen. Ist auch kein �
 rechnet die Jahres-Einsparungsschätzung gar nicht; die Zeile der Wirtschaftlichkeit trägt dann „Nicht bewertet“ samt
 Begründung. Mit gepflegtem Warmwasserbedarf rechnet sie allein aus diesem und fällt zu niedrig aus. Gefragt wird nur an
 Geräten mit Heiz-Achse — eine Split-Klimaanlage behält die Frage, weil viele mit ihr heizen. Der Hinweis bleibt aus,
-wenn bei «Alter Energieträger» «Nichts ersetzt (Neubau)» gewählt ist.
+wenn bei «Energieträger der Vergleichsheizung» «Kein Vergleich» gewählt ist.
 
 **Lösungsweg**
 1. Am Befund **«Gerät bearbeiten»** klicken — das Formular der Wärmepumpe öffnet sich beim Feld
    «Heizwärmebedarf (kWh/Jahr)».
 2. Den geschätzten Jahresbedarf eintragen (etwa aus dem Energieausweis) und speichern. Heizt du mit einer Klimaanlage
-   nicht, stattdessen «Nichts ersetzt (Neubau)» wählen.
+   nicht, stattdessen «Kein Vergleich» wählen.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 **Was ohne Handlung gilt**
@@ -2026,7 +2026,7 @@ am Wechselrichter wird gemeldet, weil er nirgends mitzählt.
 #### 4.3.7 Wärmepumpe
 
 An der Wärmepumpe prüft eedc die Angaben für Effizienz und Wirtschaftlichkeit (Jahresarbeitszahl bzw. SCOP/COP,
-Alternativkosten, alter Energiepreis, Wärmebedarf), die Zuordnung der Stromzähler und je Monat Strom und Wärme samt
+Alternativkosten, Preis der Vergleichsheizung, Wärmebedarf), die Zuordnung der Stromzähler und je Monat Strom und Wärme samt
 ihren Widersprüchen.
 
 **Gefragt wird nur nach Größen, die eedc an deinem Gerät erwartet.** Die Wärmepumpenart darf dabei vorschlagen: Bei
@@ -2036,10 +2036,10 @@ zurückgestuft: gefragt wird nach Warmwasser, nicht nach Heizwärme oder Heizstr
 Pflicht; Arbeitszahl und COP zeigen ohne Wärme „—“ mit Grund statt einer Scheinzahl. Eine Wärmepumpe ohne eingetragene
 Art gilt als klassische Wärmepumpe. Wer an seiner Klimaanlage doch einen Wärmemengenzähler hat, ordnet ihn weiter zu.
 
-**Die Hinweise zum Vergleich mit Gas/Öl hängen an der Pflege, nicht an der Bauart.** „Alter Energiepreis nicht gesetzt“ und
-„Heizwärmebedarf nicht gesetzt“ versorgen die Ersparnis gegenüber einer **ersetzten Heizung**; sie bleiben aus, sobald im Abschnitt
-«Vergleich mit alter Heizung (ROI)» bei «Alter Energieträger» die Option «Nichts ersetzt (Neubau)» gewählt ist — bei
-jeder Wärmepumpe. Heizt du mit einer Klimaanlage, wähle den ersetzten Energieträger; dann wird die Wirtschaftlichkeit wie
+**Die Hinweise zum Vergleich mit Gas/Öl hängen an der Pflege, nicht an der Bauart.** „Preis der Vergleichsheizung nicht gesetzt“ und
+„Heizwärmebedarf nicht gesetzt“ versorgen die Ersparnis gegenüber der **Vergleichsheizung**; sie bleiben aus, sobald im Abschnitt
+«Vergleichsheizung (ROI)» bei «Energieträger der Vergleichsheizung» die Option «Kein Vergleich» gewählt ist — bei
+jeder Wärmepumpe. Heizt du mit einer Klimaanlage, wähle den Energieträger der Vergleichsheizung; dann wird die Wirtschaftlichkeit wie
 bei jeder anderen Wärmepumpe gerechnet. Nach dem Heizwärmebedarf fragt eedc nur an Geräten mit Heiz-Achse; an einer
 Brauchwasser-Wärmepumpe tritt der Warmwasserbedarf an seine Stelle. Dieselbe Achsen-Regel gilt für die SCOP- und
 COP-Werte. Die **Alternativkosten** sind eine dritte Frage und gelten für jede Wärmepumpe: Was hättest du stattdessen

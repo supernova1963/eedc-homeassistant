@@ -114,7 +114,7 @@ async def test_klimaanlage_sagt_warum_statt_still_null_zu_liefern(db):
     # Wort wie „Klimaanlage": das hat beim Umbau 2026-08-16 den Test rot gemacht,
     # obwohl die Aussage unverändert richtig war.
     assert "12.000" in hinweis and "3.000" in hinweis
-    assert "nichts ersetzt" in hinweis
+    assert "Kein Vergleich" in hinweis
 
 
 async def test_klimaanlage_bleibt_als_zeile_sichtbar(db):
@@ -272,7 +272,7 @@ async def test_nichts_ersetzt_wird_nicht_bewertet_egal_welche_bauart(db):
         zeile = _wp_zeile(result)
 
         assert zeile.detail_berechnung["nicht_bewertet"] is True, art
-        assert "nichts ersetzt (Neubau)" in zeile.detail_berechnung["hinweis"], art
+        assert "„Kein Vergleich\"" in zeile.detail_berechnung["hinweis"], art
         assert zeile.jahres_einsparung == 0, art
         # Und die Anlagen-Summen tragen ihn auch nicht.
         assert result.gesamt_jahres_einsparung == 0, art
