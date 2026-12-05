@@ -2271,6 +2271,10 @@ P10_SCHREIBEN_IMPORT_CHECKER: frozenset[str] = frozenset({
     # Schnitt hat den Lader in die eine Funktion gelegt, die ihn braucht —
     # die Ausnahme bezeichnet jetzt 44 Zeilen statt 415.
     "backend/api/routes/monatsabschluss/views.py::baue_investition_status",
+    # A2 Punkt 1 (Entscheid Gernot 5.12.2026): Monatsabschluss und CSV-Template fragen, ob ein E-Auto bzw. eine private
+    # Wallbox in IRGENDEINEM Monat einen Heimlade-Wert trägt (`is not None`) — eine Feld-Frage wie die des Formulars
+    # darüber, keine Monatsgröße; die Schicht trägt Mengen, nicht «welches Feld ist belegt».
+    "backend/services/emob_heim_felder_angebot.py::lade_eautos_ohne_heim_felder",
     "backend/api/routes/monatsabschluss/wizard.py::save_monatsabschluss",
     "backend/api/routes/monatsdaten.py::_save_investitionen_monatsdaten",
     # N-393 (05.09.2026): LÖSCHPFAD. Entfernt einen Sub-Key aus `verbrauch_daten`

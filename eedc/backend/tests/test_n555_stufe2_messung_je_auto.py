@@ -108,6 +108,51 @@ async def test_s2_1_csv_vorlage_traegt_heim_gesamt_neben_wallbox(db):
 
 
 @pytest.mark.asyncio
+async def test_a2_heim_felder_nur_ohne_werte_neben_privater_wallbox_mit_daten_ausgeblendet(db):
+    """A2 Punkt 1 (Entscheid Gernot 5.12.2026): Monatsabschluss-Formular und CSV-Vorlage bieten «Heim: gesamt/PV/Netz»
+    einem privaten E-Auto nicht mehr an, das in keinem Monat einen Wert und keinen Zähler daran hat, wenn eine private
+    Wallbox Lade-Daten trägt. Es behalten sie: ein Auto mit Wert (auch 0), mit Sensor, ein Dienstwagen; ein Auto neben nur
+    einer dienstlichen Wallbox; ein Auto ohne Wallbox — und solange die private Wallbox keine Daten hat."""
+    from backend.api.routes.import_export.csv_operations import get_csv_template_info
+    from backend.api.routes.monatsabschluss.views import get_monatsabschluss
+    from backend.models.investition import InvestitionMonatsdaten
+
+    heim = {"ladung_kwh", "ladung_pv_kwh", "ladung_netz_kwh"}
+
+    async def angebot(a) -> dict:
+        r = await get_monatsabschluss(a.id, 2026, 10, db)
+        form = {i.bezeichnung: heim <= {f.feld for f in i.felder} for i in r.investitionen if i.typ == "e-auto"}
+        spalten = (await get_csv_template_info(a.id, db)).spalten
+        vorlage = {b: f"{b}_Ladung_Heim_kWh" in spalten and f"{b}_Ladung_PV_kWh" in spalten for b in form}
+        assert form == vorlage, (form, vorlage)        # eine Antwort für beide Flächen
+        return form
+
+    def wert(inv, **daten):
+        db.add(InvestitionMonatsdaten(investition_id=inv.id, jahr=2026, monat=9, verbrauch_daten=daten))
+
+    a, (wb, ohne, null, sensor, dw) = await _anlage(
+        db, ("wallbox", "WB", False), ("e-auto", "Ohne", False), ("e-auto", "Null", False),
+        ("e-auto", "Sensor", False), ("e-auto", "Dienst", True),
+    )
+    a.sensor_mapping = {"investitionen": {str(sensor.id): {"felder": {
+        "ladung_pv_kwh": {"strategie": "sensor", "sensor_id": "sensor.auto_pv"}}}}}
+    wert(null, ladung_netz_kwh=0.0, km_gefahren=100)
+    await db.commit()
+    # Die private Wallbox ohne Daten: alle behalten die Felder.
+    assert await angebot(a) == {"Ohne": True, "Null": True, "Sensor": True, "Dienst": True}
+    wert(wb, ladung_kwh=120.0)
+    await db.commit()
+    assert await angebot(a) == {"Ohne": False, "Null": True, "Sensor": True, "Dienst": True}
+
+    b, (wbd, priv) = await _anlage(db, ("wallbox", "WB dienstlich", True), ("e-auto", "Privat", False))
+    wert(wbd, ladung_kwh=80.0)
+    c, (solo,) = await _anlage(db, ("e-auto", "Solo", False))
+    await db.commit()
+    assert await angebot(b) == {"Privat": True}
+    assert await angebot(c) == {"Solo": True}
+
+
+@pytest.mark.asyncio
 async def test_s2_1_mqtt_topic_fuer_heim_gesamt(db):
     """Regel 8: „Heim: gesamt" hat sein MQTT-Topic (der Inbound kannte es schon)."""
     from backend.services.mqtt_topic_registry import build_expected_topics

@@ -31,6 +31,7 @@ from backend.core.field_definitions import (
     innengeraet_id_von_feld,
 )
 from backend.services.provenance import seed_provenance, write_with_provenance
+from backend.services.emob_heim_felder_angebot import lade_eautos_ohne_heim_felder, ohne_heim_felder
 from backend.core.berechnungen.preis_reihe import ist_dynamisch
 from backend.core.berechnungen.energie import direktverbrauch_legacy_kwh, eigenverbrauch_legacy_kwh
 
@@ -61,7 +62,8 @@ async def get_csv_template_info(anlage_id: int, db: AsyncSession = Depends(get_d
     """
     # Anlage prüfen
     anlage_result = await db.execute(select(Anlage).where(Anlage.id == anlage_id))
-    if not anlage_result.scalar_one_or_none():
+    anlage = anlage_result.scalar_one_or_none()
+    if not anlage:
         raise not_found("Anlage")
 
     # Basis-Spalten (nur Zählerwerte!)
@@ -94,6 +96,7 @@ async def get_csv_template_info(anlage_id: int, db: AsyncSession = Depends(get_d
         .order_by(Investition.id)
     )
     investitionen = sort_investitionen_nach_typ(inv_result.scalars().all())
+    eautos_ohne = await lade_eautos_ohne_heim_felder(db, anlage, investitionen)
 
     # Personalisierte Spalten je nach Investition (v0.9)
     #
@@ -182,6 +185,10 @@ async def get_csv_template_info(anlage_id: int, db: AsyncSession = Depends(get_d
         felder = get_felder_fuer_investition(
             inv.typ, inv.parameter, anlage_investitionen=investitionen
         )
+        # A2 Punkt 1 (Entscheid Gernot 5.12.2026): dieselbe Antwort wie der Monatsabschluss — ein privates E-Auto ohne
+        # Heim-Werte und ohne Zähler daran bekommt neben einer privaten Wallbox mit Daten keine Heim-Spalten mehr. Der
+        # Import nimmt sie weiter an (`helpers.py`, alle Registry-Felder).
+        felder = ohne_heim_felder(felder, inv, eautos_ohne)
         for feld_def in felder:
             feld = feld_def["feld"]
             # Der Name: Registry-Suffix, sonst der rohe Key — identisch zur

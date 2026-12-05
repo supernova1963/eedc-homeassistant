@@ -57,6 +57,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Übersicht, *Berechnungen* und die Sensor-Referenz nannten die Kennzahlen des Genauigkeits-Trackings teils „MAE“ und
   „MBE“. Gerechnet wird die mittlere Abweichung in Prozent vom IST (MAPE) und die mittlere Abweichung mit Vorzeichen in
   Prozent (Bias, MPE) – so heißen sie jetzt auch dort. Die Namen der Attribute am HA-Sensor bleiben.
+- **E-Auto: „Heim: gesamt“, „Heim: PV“ und „Heim: Netz“ nur noch, wo sie gebraucht werden.** Die drei Felder stammen
+  aus der Zeit, bevor die Wallbox die Quelle der Heimladung wurde – ein Auto misst seine Heimladung nicht selbst. Ein
+  privates E-Auto, an dem in keinem Monat ein Heim-Wert steht (auch keine 0) und dem kein Zähler für diese Felder
+  zugeordnet ist, bekommt sie im Monatsabschluss und im CSV-Template („Template herunterladen“) nicht mehr angeboten,
+  sobald eine private Wallbox Lade-Daten trägt oder einen zugeordneten Zähler hat. Ein Dienstwagen, ein Auto neben nur
+  einer dienstlichen Wallbox und ein Auto ohne Wallbox behalten die Felder, ebenso jedes Auto mit Heim-Werten oder
+  Zähler. Eine CSV-Datei, die die Spalten trotzdem trägt, wird weiter übernommen; die Zuordnung unter *Einstellungen →
+  Datenquellen*, der eigene Import und der Export bleiben, wie sie sind. Gespeicherte Werte und alle Zahlen bleiben.
 
 ---
 

@@ -23,6 +23,8 @@
 
 **Handbücher: „MAPE“ und „Bias (MPE)“ wie in der Oberfläche.** Wo Glossar und Handbücher die Kennzahlen des Genauigkeits-Trackings „MAE“ und „MBE“ nannten, stehen jetzt die Namen aus *Auswertungen → Prognose*: MAPE für die mittlere Abweichung in Prozent vom IST, Bias (MPE) für die mittlere Abweichung mit Vorzeichen.
 
+**E-Auto: die Heim-Felder nur noch, wo sie gebraucht werden.** Steht an einem privaten E-Auto in keinem Monat ein Wert in „Heim: gesamt“, „Heim: PV“ oder „Heim: Netz“ und ist ihnen kein Zähler zugeordnet, bietet eedc die drei Felder im Monatsabschluss und im CSV-Template nicht mehr an, sobald eine private Wallbox Lade-Daten trägt oder einen zugeordneten Zähler hat – die Heimladung kommt dann von der Wallbox. Dienstwagen und Autos ohne private Wallbox behalten die Felder; mit dem ersten Wert oder einem zugeordneten Zähler stehen sie wieder da. Eine CSV-Datei mit diesen Spalten wird weiter übernommen. Mehr in [Einstellungen §5.1](HANDBUCH_EINSTELLUNGEN.md#51-monatsdaten--monatsabschluss).
+
 ---
 
 ## v4.3.6 — 4. Dezember 2026
