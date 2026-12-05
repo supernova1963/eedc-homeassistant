@@ -22,6 +22,8 @@ Version: [CHANGELOG.md](CHANGELOG.md) (oberster Abschnitt) bzw. `eedc/backend/co
 ## Arbeitsmodus Pflege (Entscheid Gernot 10./11.10.2026, präzisiert 15.10.2026)
 
 > **Einstieg jeder Sitzung: `~/.claude/plans/STAND.md`** (ein Blatt, wird überschrieben; Stand, laufende Stufe, nächste Etappe, Release-Entscheid).
+> **Stand-Blatt (Gernot 5.12.2026):** `~/.claude/plans/STAND.md` wird nur überschrieben, nachdem jeder Entscheid, jedes Go und jeder offene Punkt
+> der alten Fassung als gebaut (mit Beleg), ausdrücklich geschlossen oder in die neue Fassung übernommen belegt ist.
 
 > **Was der Modus bezweckt (Gernot 15.10.):** Token sparen an zwei Stellen — die Session verspricht Meldern nicht mehr schnell
 > eedc-Lösungen für externe Probleme, Sonderlocken und Erweiterungswünsche, und Gernot hält sich mit neuen Ideen zurück.
@@ -112,6 +114,11 @@ Produktiv-Box `10.100.1.13:8099` **nur lesen**; `eedc/data/eedc.db` nie anfassen
   nachvollziehbar sind. Quellwerte werden nicht überbrückt, verteilt, geschätzt oder berichtigt; ein Fehler der Quelle ist ein
   Befund im Daten-Checker mit Lösungsweg an der Quelle. Vor jedem Konzept wird zuerst gemessen, was Home Assistant bzw. die
   Quelle kann.
+- **Reichweite im Konzept (Gernot 24.11.2026):** Ein Vorhaben, das Quellen, Zuordnung oder die Bildung von Stunden-, Tages- oder
+  Monatswerten berührt, wird erst gebaut, wenn das Konzept die Reichweite nennt: jede Stelle, die die Größe liest, schreibt oder prüft
+  (Sicht, Bestandsweg, Kanal, Monats-Fakten, Daten-Checker, Export), mit Code-Ort und heutiger Regel, über alle Anlagen-Varianten —
+  und was eedc nicht löst, mit dem Ort der Abgrenzung in der Doku. Eine Lücke in dieser Liste ist ein Halt vor dem Bau. Dasselbe gilt
+  für die Antwort auf eine Halt-Frage, die eine Auswahl- oder Rechenregel ändert.
 - **Übersicht zuerst, dann Code-Ort:** eine Größe zuerst in `docs/UEBERSICHT-GROESSEN.md` nachschlagen (Bedeutung, Herkunft,
   Code-Ort, Regel-Anker, Test). Die drei erzeugten Referenzen (`UEBERSICHT-GROESSEN.md`, `SENSOR-REFERENZ.md`, `MQTT_INBOUND.md`) nie
   von Hand ändern; nach Änderungen an ihren Quellen (u. a. Feld-Registry, `feld_auswertungen.py`, Kanal-Katalog, `monats_fakten/fakten*.py`,
