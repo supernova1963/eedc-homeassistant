@@ -7,6 +7,18 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **Handbuch: die eedc-Karte unter Home Assistant 2026.12.** Home Assistant 2026.12 hat geändert, wie eine Dashboard-Karte
+  die Verbindung zu einer App aufbaut. Ein Benutzer ohne Administrator-Rechte – etwa ein eigener Benutzer für das
+  Wandtablet – braucht seitdem die eedc-Karte 0.1.1 oder neuer; die ältere Fassung meldet „Home Assistant hat die
+  Verbindung zu eedc abgelehnt … Unauthorized“. Das Handbuch *Bedienung* nennt das jetzt im Abschnitt zur eedc-Karte.
+  An eedc selbst ändert sich nichts (gemeldet von **MartyBr** im simon42-Forum).
+
+---
+
 ## [4.3.6] - 2026-12-04
 
 Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard warten die Sichten nicht mehr auf eine neue Berechnung, eedc öffnet die zuletzt gezeigte Sicht, und gelöschte Anlagen hinterlassen keine Sensoren mehr in Home Assistant.

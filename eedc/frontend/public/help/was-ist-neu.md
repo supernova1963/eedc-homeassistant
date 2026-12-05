@@ -9,6 +9,12 @@
 
 ---
 
+## Unreleased
+
+**Handbuch: die eedc-Karte unter Home Assistant 2026.12.** Seit Home Assistant 2026.12 braucht ein Benutzer ohne Administrator-Rechte, etwa ein eigener Benutzer für das Wandtablet, die eedc-Karte 0.1.1 oder neuer; die ältere Fassung meldet „Home Assistant hat die Verbindung zu eedc abgelehnt … Unauthorized“. Das Handbuch *Bedienung* nennt das jetzt im Abschnitt zur eedc-Karte. An eedc selbst ändert sich nichts.
+
+---
+
 ## v4.3.6 — 4. Dezember 2026
 
 **Nach dem Öffnen und nach der Rückkehr aus einem anderen Dashboard rechnen die Sichten nicht mehr neu.** Seit 4.3.5 hält eedc die Zahlen der aufwendigen Sichten vorab bereit. Die Live-Sicht, auf der eedc bisher immer öffnete, speicherte aber beim Öffnen und alle fünf Minuten die Tagesprognose und warf damit die bereitgehaltenen Zahlen weg – wer gleich danach *Cockpit → Tag*, *Jahr* oder *Auswertungen → ROI* aufrief, wartete wieder Sekunden. Jetzt speichert eedc die Prognose nur, wenn sie sich geändert hat, und eine solche automatische Speicherung wirft nichts mehr weg: die Sicht erscheint sofort mit ihrem bisherigen Stand und der Uhrzeit dazu („Stand HH:MM“), eedc rechnet im Hintergrund nach, der nächste Aufruf zeigt die neuen Zahlen. Änderst du selbst etwas, rechnet eedc wie bisher sofort neu. Auch der erste Aufruf nach einem Neustart oder Update wartet nicht mehr, sobald eedc nach dem Start fertig vorgerechnet hat (bei großen Anlagen etwa eine halbe Minute): eedc hält dann auch den Tag, den Monat und die Tarifpreise bereit, die *Cockpit → Tag*, *Cockpit → Monat* und *Auswertungen → ROI* beim Öffnen wählen. → [Bedienung §1.4](HANDBUCH_BEDIENUNG.md#14-anlagen-auswahl-und-status-fußzeile)
