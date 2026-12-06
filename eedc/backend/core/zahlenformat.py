@@ -34,6 +34,7 @@ deren Auslieferungs-Garantien.
 from __future__ import annotations
 
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
 #: Was ein fehlender Wert anzeigt, wenn der Aufrufer nichts anderes sagt.
@@ -49,8 +50,14 @@ def fmt_zahl(
     decimals: int = 0,
     leer: str = LEER,
     vorzeichen: bool = False,
+    halb_weg_von_null: bool = False,
 ) -> str:
     """Deutsche Schreibweise mit Tausenderpunkt: ``12.345,67``.
+
+    ``halb_weg_von_null=True`` rundet wie die Oberfläche (``toLocaleString('de-DE')``): genau an x,5 weg von null
+    (1046,5 → «1.047»), auf dem Binärwert des Floats (1,005 → «1,00» wie im Browser). Ohne das Argument rundet Python
+    halb zur geraden Zahl (1046,5 → «1.046») — Vorgabe für alle bestehenden Aufrufer (PDF, Daten-Checker) unverändert.
+    Erster Leser: Monatstext und Monatskarte (``services/monat_teilen``), deren Zahlen den Kacheln gleichen müssen.
 
     Der Dreischritt über ``X`` ist nötig, weil Python beide Trennzeichen
     vertauscht setzt; ein einfaches ``replace`` würde sich selbst überschreiben.
@@ -65,6 +72,8 @@ def fmt_zahl(
     if wert is None:
         return leer
     flagge = "+" if vorzeichen else ""
+    if halb_weg_von_null:
+        wert = Decimal(wert).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
     return (
         f"{wert:{flagge},.{decimals}f}"
         .replace(",", "X").replace(".", ",").replace("X", ".")

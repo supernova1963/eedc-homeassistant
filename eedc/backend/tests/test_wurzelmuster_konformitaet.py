@@ -1426,6 +1426,11 @@ P7_BASELINE_AUSNAHMEN: frozenset[str] = frozenset({
     # (ADR-002/P10) und hat gar keinen Zugriff auf eine `Monatsdaten`-Zeile.
     # Dieselbe Lage wie `pv_strings.py::w` — gleichnamiges Feld auf einem DTO.
     "backend/services/pdf/builders/monatsbericht.py::d",
+    # Dito — Monatstext und Monatskarte zum Teilen (Gernot 6.12.2026): der Baustein
+    # liest die fertige `AktuellerMonatResponse`, dieselbe Zahl wie die Kachel in
+    # *Cockpit → Monat*; er formatiert nur, faltet nichts selbst (ADR-002/P10) und
+    # hat keinen Zugriff auf eine `Monatsdaten`-Zeile.
+    "backend/services/monat_teilen/inhalt.py::antwort",
     # Dito — die Erzeugungs-Gewichte der Ertrags-Zerlegung (§8/5): der
     # Einspeise-Erlös wird nach GEMESSENER Erzeugung je ROI-Zeile verteilt,
     # und genau dafür ist `pv_je_modul` die vorgeschriebene Quelle.

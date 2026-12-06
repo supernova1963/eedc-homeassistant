@@ -27,6 +27,19 @@ from backend.api.routes.aktueller_monat.schemas import SollPv
 
 logger = logging.getLogger(__name__)
 
+#: Anfang des Satzes in ``hinweise``, wenn der Vorjahresvergleich ausfällt — ein Ort für Wortlaut und Erkennung. Der Satz
+#: betrifft keinen Wert des Monats; der Monatstext (`services/monat_teilen`) sperrt deshalb nicht an ihm (die übrigen
+#: Hinweise kennzeichnen Teilwerte der Grundwerte).
+VORJAHR_NICHT_BERECHENBAR = "Vorjahresvergleich für "
+
+
+def vorjahr_nicht_berechenbar_satz(monat: int, vj: int) -> str:
+    return f"{VORJAHR_NICHT_BERECHENBAR}{monat:02d}/{vj} nicht berechenbar."
+
+
+def ist_vorjahr_hinweis(satz: str) -> bool:
+    return satz.startswith(VORJAHR_NICHT_BERECHENBAR)
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # N-267: Zeittarif (HT/NT) in Cockpit → Monat
@@ -172,7 +185,7 @@ async def _load_vorjahr(
     except Exception:  # noqa: BLE001 — der Vergleich darf den Monat nicht kippen (wie der alte Finanz-Zweig)
         logger.warning("Vorjahresvergleich %02d/%s nicht berechenbar", monat, vj, exc_info=True)
         if hinweise is not None:
-            hinweise.append(f"Vorjahresvergleich für {monat:02d}/{vj} nicht berechenbar.")
+            hinweise.append(vorjahr_nicht_berechenbar_satz(monat, vj))
         return None
     return vorjahr_aus_monat(antwort.model_dump())
 

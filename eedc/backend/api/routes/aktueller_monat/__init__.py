@@ -994,6 +994,7 @@ async def _berechne_monat(
     emob_ersparnis_berechnung = _out.get("emob_ersparnis_berechnung")
     emob_ersparnis = _out["emob_ersparnis"]
     spez_ertrag = _out["spez_ertrag"]
+    spez_ertrag_nenner_kwp = _out["spez_ertrag_nenner_kwp"]
     # ── Ergebnis-Leiter (Paket „Ergebnisgrößen", 03.10.2026): Netto-Ertrag, Ergebnis, Herleitung aus dem Layer ──
     # HA-Bauform E4e (N-633): ohne Monats-Fakt die dienstlichen Ladekosten wie die Fakten — Mengen der Entscheidung oben,
     # Tarif und Bewertung der Schicht.
@@ -1041,6 +1042,7 @@ async def _berechne_monat(
         autarkie_prozent=autarkie,
         eigenverbrauch_quote_prozent=ev_quote,
         spez_ertrag=round(spez_ertrag, 1) if spez_ertrag is not None else None,
+        spez_ertrag_nenner_kwp=round(spez_ertrag_nenner_kwp, 3) if spez_ertrag_nenner_kwp > 0 else None,
         # Komponenten — Speicher
         speicher_ladung_kwh=speicher_ladung,
         speicher_entladung_kwh=speicher_entladung,

@@ -159,6 +159,37 @@ const fehler = []
   }
 }
 
+// ── Spiegel 4: die Namen der Bundesländer (Monatstext und Monatskarte, 6.12.2026) ──
+// Das Backend nennt die Region im Kopf des Monatstexts (`core/regionen.py`); der Client führt dieselben
+// Namen in `REGION_NAMEN` (Community-Sichten). Geprüft: die 16 Bundesländer und AT/CH der Länderliste —
+// IT (Client ohne Italien), DE (kein Regionsname) und XX (nur Client) werden nicht verglichen.
+// (Spiegel 3 «Farben der Monatskarte» kommt mit dem Bild-Päckchen; die Nummern folgen dem Bauplan.)
+{
+  const py = lies(join(REPO, 'eedc/backend/core/regionen.py'))
+  const ts = lies(join(ROOT, 'src/lib/constants.ts'))
+
+  const pyRoh = block(py, 'BUNDESLAND_NAMEN: dict[str, str] = {', '\n}')
+  const pyLandRoh = block(py, 'LAND_NAMEN = {', '\n}')
+  const tsRoh = block(ts, 'export const REGION_NAMEN: Record<string, string> = {', '\n}')
+  if (!pyRoh || !pyLandRoh || !tsRoh) {
+    fehler.push('Bundesländer: BUNDESLAND_NAMEN, LAND_NAMEN oder REGION_NAMEN ist nicht mehr auffindbar (umbenannt?)')
+  } else {
+    const pyMap = new Map([...pyRoh.matchAll(/"([A-Z]{2})":\s*"([^"]+)"/g)].map(m => [m[1], m[2]]))
+    const pyLand = new Map([...pyLandRoh.matchAll(/"([A-Z]{2})":\s*"([^"]+)"/g)].map(m => [m[1], m[2]]))
+    const tsMap = new Map([...tsRoh.matchAll(/^\s+([A-Z]{2}):\s*'([^']+)'/gm)].map(m => [m[1], m[2]]))
+    if (pyMap.size !== 16) {
+      fehler.push(`Bundesländer: Backend trägt ${pyMap.size} statt 16 Einträge — das Muster passt nicht mehr`)
+    }
+    if (tsMap.size === 0) fehler.push('REGION_NAMEN: Client-Liste wurde als LEER gelesen — das Muster passt nicht mehr')
+    const paare = [...pyMap, ...['AT', 'CH'].map(k => [k, pyLand.get(k)])]
+    for (const [k, v] of paare) {
+      if (!v) fehler.push(`Land '${k}': fehlt in LAND_NAMEN (Backend)`)
+      else if (!tsMap.has(k)) fehler.push(`Region '${k}': nur im Backend („${v}"), fehlt in REGION_NAMEN`)
+      else if (tsMap.get(k) !== v) fehler.push(`Region '${k}': Backend „${v}" ≠ Client „${tsMap.get(k)}"`)
+    }
+  }
+}
+
 if (fehler.length) {
   console.error(`check:spiegel-backend — ${fehler.length} Abweichung(en):\n`)
   fehler.forEach(f => console.error(`  ✗ ${f}`))
@@ -166,4 +197,4 @@ if (fehler.length) {
   console.error('  (Python rendert PDF/Markdown, TypeScript rendert den Bildschirm).')
   process.exit(1)
 }
-console.log('check:spiegel-backend — 0 Abweichungen (THEMEN · ENERGIE_KATEGORIE inkl. Farbe)')
+console.log('check:spiegel-backend — 0 Abweichungen (THEMEN · ENERGIE_KATEGORIE inkl. Farbe · Bundesländer)')

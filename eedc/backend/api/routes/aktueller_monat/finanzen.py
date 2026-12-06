@@ -654,19 +654,18 @@ def emob_aggregat_und_kennzahlen(*, anlage, einspeise_erloes, emob_ladung_extern
     # keine PV-Zahl vor" eine **gemessene Null** — der Anwender sah
     # `0,0 kWh/kWp` neben einer PV-Erzeugung „—". Der Nenner-Zweig des SoT
     # deckte nur die fehlende kWp ab; der Zähler-Zweig ist jetzt dort.
-    spez_ertrag = spezifischer_ertrag_kwh_kwp(
-        pv,
-        anlagen_kwp(
-            investitionen,
-            # Stichtag Monatsende: ein im Monat zugebauter String gehört in den
-            # Nenner dieses Monats, ein stillgelegter nicht mehr.
-            date(jahr, monat, _monthrange_spez(jahr, monat)[1]),
-            mit_bkw=True,
-            referenzwert=anlage.leistung_kwp,
-        ),
+    # Der Nenner geht als eigenes Feld mit (`spez_ertrag_nenner_kwp`, Monatstext): derselbe Aufruf, kein zweiter Weg.
+    spez_ertrag_nenner_kwp = anlagen_kwp(
+        investitionen,
+        # Stichtag Monatsende: ein im Monat zugebauter String gehört in den
+        # Nenner dieses Monats, ein stillgelegter nicht mehr.
+        date(jahr, monat, _monthrange_spez(jahr, monat)[1]),
+        mit_bkw=True,
+        referenzwert=anlage.leistung_kwp,
     )
+    spez_ertrag = spezifischer_ertrag_kwh_kwp(pv, spez_ertrag_nenner_kwp)
     _loc = locals()  # nur gebundene Namen zurueckgeben — ein bedingt gesetzter Name bleibt sonst UnboundLocal
-    return {k: _loc[k] for k in ("emob_eff", "emob_ersparnis", "emob_ersparnis_berechnung", "emob_ladung_gesamt", "spez_ertrag",) if k in _loc}
+    return {k: _loc[k] for k in ("emob_eff", "emob_ersparnis", "emob_ersparnis_berechnung", "emob_ladung_gesamt", "spez_ertrag", "spez_ertrag_nenner_kwp",) if k in _loc}
 
 
 

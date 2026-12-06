@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.exceptions import bad_request, not_found
+from backend.core.regionen import LAND_NAMEN
 from backend.api.deps import get_db
 from backend.models.anlage import Anlage
 from backend.services.wetter.monatswerte import loese_monats_wetter
@@ -269,16 +270,6 @@ async def get_wetter_monat_by_coords(
     )
 
     return WetterDatenResponse(**data)
-
-
-#: Anzeigename je Länderkennung — Spiegel von `LAND_OPTIONEN`
-#: (`frontend/src/components/forms/AnlageForm.tsx`).
-LAND_NAMEN = {
-    "DE": "Deutschland",
-    "AT": "Österreich",
-    "CH": "Schweiz",
-    "IT": "Italien",
-}
 
 
 # =============================================================================

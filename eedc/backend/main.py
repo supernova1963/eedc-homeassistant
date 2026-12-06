@@ -77,6 +77,7 @@ from backend.api.routes import (
     daten_checker,
     diagnostics,
     aktueller_monat,
+    monat_teilen,
     live_dashboard,
     live_mqtt_inbound,
     live_wetter,
@@ -720,6 +721,7 @@ app.include_router(diagnostics.router, prefix="/api/diagnostics", tags=["Diagnos
 app.include_router(
     aktueller_monat.router, prefix="/api/aktueller-monat", tags=["Aktueller Monat"]
 )
+app.include_router(monat_teilen.router, prefix="/api/monat-teilen", tags=["Monat teilen"])
 app.include_router(live_mqtt_inbound.router, prefix="/api/live", tags=["MQTT Inbound"])
 app.include_router(live_wetter.router, prefix="/api/live", tags=["Live Wetter"])
 app.include_router(live_dashboard.router, prefix="/api/live", tags=["Live Dashboard"])

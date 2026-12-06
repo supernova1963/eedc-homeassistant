@@ -204,9 +204,12 @@ class AktuellerMonatResponse(BaseModel):
     speicher_auslastung_zaehler_kwh: Optional[float] = None
     speicher_auslastung_nenner_kwh: Optional[float] = None
     speicher_auslastung_fenster: Optional[str] = None
-    # Spezifischer Ertrag kWh/kWp — gleiche Basis wie der Community-Vergleich
-    # (anlage.leistung_kwp), damit die Abweichung zum Community-Median stimmt.
+    # Spezifischer Ertrag kWh/kWp — Nenner `anlagen_kwp` (Σ der am Monatsende aktiven Erzeuger inkl. Balkonkraftwerk,
+    # Rückfall `Anlage.leistung_kwp`; F-58). Der Community-Vergleich meldet weiter den gepflegten Wert (`community_service.py`).
     spez_ertrag: Optional[float] = None
+    #: Der Nenner von `spez_ertrag` (kWp, 3 Stellen) — derselbe `anlagen_kwp`-Aufruf (`finanzen.py`); `None`, wenn keine
+    #: Leistung gepflegt ist. Monatstext und Monatskarte nennen ihn im Kopf (`services/monat_teilen`). Im Jahr `None`.
+    spez_ertrag_nenner_kwp: Optional[float] = None
 
     # Komponenten — Speicher
     speicher_ladung_kwh: Optional[float] = None

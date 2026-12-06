@@ -160,6 +160,7 @@ GET /api/live/{anlage_id}
 GET /api/live/{anlage_id}/boersenpreise
 GET /api/live/{anlage_id}/tagesverlauf
 GET /api/live/{anlage_id}/wetter
+GET /api/monat-teilen/{anlage_id}/text
 GET /api/monatsabschluss/historie/{anlage_id}
 GET /api/monatsabschluss/naechster/{anlage_id}
 GET /api/monatsabschluss/{anlage_id}/{jahr}/{monat}
