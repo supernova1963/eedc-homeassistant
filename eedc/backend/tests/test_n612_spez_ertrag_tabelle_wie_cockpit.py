@@ -1,7 +1,8 @@
 """N-612 — *Auswertungen → Tabelle*, Spalte „Spez. Ertrag": derselbe Wert wie das Cockpit.
 
-Die Tabelle rechnet den spezifischen Ertrag im Client
-(``pages/auswertung/types.ts``: ``pv_erzeugung_kwh / anlagen_kwp``). Beide Zahlen
+Die Tabelle rechnete den spezifischen Ertrag bis 6.12.2026 im Client
+(``pages/auswertung/types.ts``: ``pv_erzeugung_kwh / anlagen_kwp``); seit dem Päckchen Auswertungen liest sie
+``spezifischer_ertrag_kwh_kwp`` derselben Zeile (Layer ``kennzahlen.spezifischer_ertrag_kwh_kwp``). Beide Zahlen
 kommen aus ``/monatsdaten/aggregiert``. ``pv_erzeugung_kwh`` ist dort
 ``f.erzeugung.pv_kwh`` — Module **und** Balkonkraftwerk —, der Nenner
 ``anlagen_kwp`` stand bis 03.10.2026 auf ``mit_bkw=False``. Gemessen an
@@ -77,11 +78,15 @@ def _still(monkeypatch):
     return am
 
 
-async def _tabelle(db, anlage_id: int) -> dict[int, float]:
-    """Der Wert der Spalte, wie der Client ihn bildet (``calcSpezifischerErtrag``)."""
+async def _tabelle(db, anlage_id: int, jahr: int = J) -> dict[int, float]:
+    """Der Wert der Spalte, wie die Tabelle ihn liest (``spezifischer_ertrag_kwh_kwp``). Gegenprobe je Zeile: bei
+    gepflegten Erzeugern ist er die frühere Client-Formel ``pv_erzeugung_kwh / anlagen_kwp`` (Päckchen Auswertungen)."""
     from backend.api.routes.monatsdaten import list_monatsdaten_aggregiert
-    zeilen = await list_monatsdaten_aggregiert(anlage_id=anlage_id, jahr=J, db=db)
-    return {z.monat: z.pv_erzeugung_kwh / z.anlagen_kwp for z in zeilen}
+    zeilen = await list_monatsdaten_aggregiert(anlage_id=anlage_id, jahr=jahr, db=db)
+    for z in zeilen:
+        if z.pv_erzeugung_kwh is not None and z.anlagen_kwp is not None:
+            assert z.spezifischer_ertrag_kwh_kwp == z.pv_erzeugung_kwh / z.anlagen_kwp, z
+    return {z.monat: z.spezifischer_ertrag_kwh_kwp for z in zeilen}
 
 
 @pytest.mark.parametrize("fall", [
@@ -108,3 +113,25 @@ async def test_mit_bkw_mai_und_jahr_wie_gemessen(db, monkeypatch):
     uebersicht = (await get_cockpit_uebersicht(anlage_id=anlage_id, jahr=J, db=db)).spezifischer_ertrag_kwh_kwp
     # `registry.ts`: Jahreswert der Spalte = Σ der Monatswerte (aggregation 'sum').
     assert round(sum(tabelle.values()), 1) == uebersicht == 1111.1
+
+    # Päckchen Auswertungen (6.12.2026), dieselbe Welt ein Jahr weiter: alle Erzeuger am 15.01. stillgelegt.
+    # Januar trägt PV, am Monatsende ist kein Erzeuger aktiv ⇒ Nenner fällt auf `Anlage.leistung_kwp` (10,0) wie
+    # `GET /monatsdaten/{id}` und wie früher der Client; Februar hat eine Zählerzeile, aber keine PV ⇒ `None` («—»),
+    # nicht 0 (vorher machte der Client daraus 0 kWh/kWp).
+    from sqlalchemy import select
+    from backend.models import Investition, InvestitionMonatsdaten, Monatsdaten
+    invs = (await db.execute(select(Investition).where(Investition.anlage_id == anlage_id))).scalars().all()
+    for inv in invs:
+        inv.stilllegungsdatum = date(J + 1, 1, 15)
+        if inv.typ == "pv-module":
+            db.add(InvestitionMonatsdaten(investition_id=inv.id, jahr=J + 1, monat=1,
+                                          verbrauch_daten={"pv_erzeugung_kwh": 100.0}))
+    for monat in (1, 2):
+        db.add(Monatsdaten(anlage_id=anlage_id, jahr=J + 1, monat=monat, einspeisung_kwh=50.0, netzbezug_kwh=200.0))
+    await db.commit()
+    from backend.api.routes.monatsdaten import list_monatsdaten_aggregiert
+    zeilen = {z.monat: z for z in await list_monatsdaten_aggregiert(anlage_id=anlage_id, jahr=J + 1, db=db)}
+    assert zeilen[1].anlagen_kwp is None and zeilen[1].pv_erzeugung_kwh == 200.0
+    assert zeilen[1].spezifischer_ertrag_kwh_kwp == 20.0
+    assert zeilen[2].pv_erzeugung_kwh is None
+    assert zeilen[2].spezifischer_ertrag_kwh_kwp is None

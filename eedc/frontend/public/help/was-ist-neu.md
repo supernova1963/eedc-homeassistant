@@ -35,6 +35,8 @@
 
 **Handbuch: das Aktivitätsprotokoll räumt sich nicht von selbst auf.** Alte Einträge entfernt der Knopf „Alte Einträge bereinigen“ (älter als 90 Tage, höchstens die neuesten 1000 bleiben); von selbst löscht eedc nichts. [Handbuch Einstellungen §8.4](HANDBUCH_EINSTELLUNGEN.md#84-protokolle)
 
+**Auswertungen → Tabelle: „—“ statt 0 in einem Monat ohne PV-Wert.** Trägt ein abgeschlossener Monat keine PV-Erzeugung, stehen „PV-Erzeugung“ und „Spez. Ertrag“ jetzt als „—“ – wie Einspeisung und Eigenverbrauch daneben – statt als 0 kWh und 0 kWh/kWp. Eine gemessene 0 bleibt 0, die Summenzeile ändert sich nicht. → [Handbuch Bedienung: Tabelle](HANDBUCH_BEDIENUNG.md#45-tabelle-werte-werkbank)
+
 ---
 
 ## v4.3.6 — 4. Dezember 2026

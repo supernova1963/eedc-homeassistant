@@ -11,6 +11,7 @@ from datetime import date
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.berechnungen.anlagen_kwp import anlagen_kwp as berechne_anlagen_kwp
+from backend.core.berechnungen.kennzahlen import spezifischer_ertrag_kwh_kwp
 from backend.core.berechnungen.pv_verteilung import wandlungsverluste_prozent
 from backend.core.berechnungen.speicher_wirkungsgrad import speicher_wirkungsgrad
 from backend.core.berechnungen.waermepumpe_kennzahl import abgrenzungs_grund, arbeitszahl
@@ -28,6 +29,8 @@ class _TabellenKontext:
     tarif_cache: dict[date, dict]
     preis_messung: Any
     inv_rows: Any
+    #: `Anlage.leistung_kwp` — Rückfall des Nenners «Spez. Ertrag», wenn am Monatsende kein Erzeuger mit Leistung aktiv ist.
+    referenz_kwp: Any
     _ust_saetze: dict
     _ust_monate: set
     zaehler_stand_je_monat: dict[tuple[int, int], dict[str, float]]
@@ -157,13 +160,34 @@ def _zeile_kopf(kx: _TabellenKontext, f, md, einspeisung: float, netzbezug: floa
     )
 
 
-def _zeile_erzeugung(f, hat_pv_imd: bool, finanz) -> dict[str, Any]:
-    """Felder der Zeile, Teil 2: PV-Achse (Module, Balkonkraftwerk), Wandlungsverluste, Sonstige, Netzpunkt-Erzeugung."""
+def _spezifischer_ertrag(kx: _TabellenKontext, f, pv_erzeugung_kwh: float | None) -> float | None:
+    """Spalte «Spez. Ertrag» der Werte-Tabelle (Päckchen Auswertungen 6.12.2026) — Layer `spezifischer_ertrag_kwh_kwp`.
+
+    Zähler ist `pv_erzeugung_kwh` der Zeile, so wie die Antwort ihn trägt (0,1 kWh; Module und Balkonkraftwerk), Nenner
+    der Layer `anlagen_kwp` mit `mit_bkw=True` am Monatsende und dem Rückfall `Anlage.leistung_kwp` (`referenzwert`) —
+    derselbe Nenner wie `GET /monatsdaten/{id}`. Bis dahin bildete der Client die Quote (`calcSpezifischerErtrag`:
+    `anlagen_kwp`, sonst `anlage.leistung_kwp`) und machte aus einem Monat ohne PV 0 kWh/kWp. Ungerundet — die Tabelle
+    rundet und summiert (`aggregation: 'sum'`). `None` ohne PV im Monat oder ohne Leistung.
+    """
+    return spezifischer_ertrag_kwh_kwp(
+        pv_erzeugung_kwh,
+        berechne_anlagen_kwp(
+            kx.inv_rows, date(f.jahr, f.monat, monthrange(f.jahr, f.monat)[1]),
+            mit_bkw=True, referenzwert=kx.referenz_kwp,
+        ),
+    )
+
+
+def _zeile_erzeugung(kx: _TabellenKontext, f, hat_pv_imd: bool, finanz) -> dict[str, Any]:
+    """Felder der Zeile, Teil 2: PV-Achse (Module, Balkonkraftwerk), spezifischer Ertrag, Wandlungsverluste, Sonstige,
+    Netzpunkt-Erzeugung."""
+    # Komponenten-Aggregate: None wenn keine aktive IMD beigetragen
+    # hat, sonst tatsächlicher Wert (auch 0 ist legitim, z.B. WP im
+    # Sommer 0 kWh Heizung).
+    pv_erzeugung_kwh = round(f.erzeugung.pv_kwh, 1) if hat_pv_imd else None
     return dict(
-        # Komponenten-Aggregate: None wenn keine aktive IMD beigetragen
-        # hat, sonst tatsächlicher Wert (auch 0 ist legitim, z.B. WP im
-        # Sommer 0 kWh Heizung).
-        pv_erzeugung_kwh=round(f.erzeugung.pv_kwh, 1) if hat_pv_imd else None,
+        pv_erzeugung_kwh=pv_erzeugung_kwh,
+        spezifischer_ertrag_kwh_kwp=_spezifischer_ertrag(kx, f, pv_erzeugung_kwh),
         pv_module_kwh=(
             round(
                 f.erzeugung.pv_kwh - f.erzeugung.bkw_kwh

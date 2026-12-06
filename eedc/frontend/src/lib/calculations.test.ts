@@ -14,7 +14,6 @@ import { describe, it, expect } from 'vitest'
 import {
   calcAutarkie,
   calcEigenverbrauchsquote,
-  calcSpezifischerErtrag,
 } from './calculations'
 
 describe('calcAutarkie', () => {
@@ -52,15 +51,6 @@ describe('calcEigenverbrauchsquote', () => {
   })
 })
 
-describe('calcSpezifischerErtrag', () => {
-  it('ist kWh je kWp', () => {
-    expect(calcSpezifischerErtrag(9500, 10)).toBe(950)
-  })
-
-  it('liefert 0 ohne Nennleistung — auch bei null und undefined', () => {
-    expect(calcSpezifischerErtrag(9500, 0)).toBe(0)
-    expect(calcSpezifischerErtrag(9500, null)).toBe(0)
-    expect(calcSpezifischerErtrag(9500, undefined)).toBe(0)
-  })
-})
+// `calcSpezifischerErtrag` ist seit 6.12.2026 entfernt (Päckchen Auswertungen) — der Monatswert kommt aus dem Backend
+// (`backend/tests/test_n612_spez_ertrag_tabelle_wie_cockpit.py`).
 

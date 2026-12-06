@@ -112,6 +112,12 @@ export interface AggregierteMonatsdaten {
    * Investitionen hielt.
    */
   anlagen_kwp?: number | null
+  /**
+   * Spalte «Spez. Ertrag» (Päckchen Auswertungen 6.12.2026): `pv_erzeugung_kwh` ÷ Nenner (`anlagen_kwp`, Rückfall
+   * `Anlage.leistung_kwp`), fertig aus dem Backend (Layer `kennzahlen.spezifischer_ertrag_kwh_kwp`), ungerundet, nicht
+   * aufs Jahr normiert. null = keine PV im Monat oder keine Leistung — die Sicht zeigt „—".
+   */
+  spezifischer_ertrag_kwh_kwp?: number | null
   // Komponenten-Aggregate: null = "in dem Monat keine aktive Komponente
   // dieses Typs" (vor Anschaffung / nach Stilllegung / Anlage hat den Typ
   // nicht). 0 = "Komponente aktiv, IMD vorhanden, Wert echt 0" (z.B.

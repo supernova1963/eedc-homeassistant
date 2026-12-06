@@ -466,8 +466,8 @@ kennwert:
     test: "backend/tests/test_tage_werte_symmetrie.py"
   "spezErtrag":
     abschnitt: "BERECHNUNGEN.md#formeln"
-    test: "frontend/src/lib/calculations.test.ts"
-    hinweis: "Den Monat rechnet der Client: `pv_erzeugung_kwh` ÷ `anlagen_kwp` (Rückfall `anlage.leistung_kwp`) über `calcSpezifischerErtrag`; der Tag kommt fertig aus `tage_werte.py::_energie_spalten`."
+    test: "backend/tests/test_n612_spez_ertrag_tabelle_wie_cockpit.py"
+    hinweis: "Monat fertig aus dem Backend: `spezifischer_ertrag_kwh_kwp` der Zeile von `GET /monatsdaten/aggregiert` (Layer `kennzahlen.spezifischer_ertrag_kwh_kwp` auf `pv_erzeugung_kwh` der Zeile und dem Nenner `anlagen_kwp` mit Rückfall `Anlage.leistung_kwp`, ungerundet, nicht aufs Jahr normiert; `null` ohne PV oder Leistung; seit Päckchen Auswertungen 6.12.2026 — vorher rechnete ihn der Client). Der Tag kommt fertig aus `tage_werte.py::_energie_spalten`."
   "temperatur_max_c":
     abschnitt: "BERECHNUNGEN.md#tageszusammenfassung-tageszusammenfassung"
     test: "backend/tests/test_388_wetter_altbestand.py"

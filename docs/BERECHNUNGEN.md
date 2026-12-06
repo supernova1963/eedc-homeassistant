@@ -338,14 +338,13 @@ Die **Sicht** (Spalte „Wo in v4") folgt der Achsen-Navigation (Cockpit = Zeit-
 | [Cockpit → Aussicht](HANDBUCH_BEDIENUNG.md#25-aussicht) | `GET /api/aussichten/trend/{id}` | Degradation, Jahresvergleich |
 | [Auswertungen → Finanzen](HANDBUCH_BEDIENUNG.md#41-finanzen) | `GET /api/aussichten/finanzen/{id}` | Amortisations-Fortschritt, Prognose |
 
-**Anzeige-Ableitungen im Client (benannte Grenzen, Stand Päckchen BB 9.11.2026).** Der Client rechnet nichts (ADR-001) —
-bis auf zwei Kennwerte der Werte-Tabelle, die er im Monat aus zwei Feldern der Antwort von `GET /api/monatsdaten/aggregiert`
-bildet (`pages/auswertung/types.ts::createMonatsZeitreihe`); der Tag kommt bei beiden fertig aus `services/energie_profil/tage_werte.py`.
-Eine Backend-Größe des Monats gibt es für sie nicht, eine neue braucht Regel-Abschnitt und Entscheid:
+**Anzeige-Ableitungen im Client (benannte Grenzen, Stand Päckchen Auswertungen 6.12.2026).** Der Client rechnet nichts (ADR-001) —
+bis auf einen Kennwert der Werte-Tabelle, den er im Monat aus zwei Feldern der Antwort von `GET /api/monatsdaten/aggregiert`
+bildet (`pages/auswertung/types.ts::createMonatsZeitreihe`, eine Summe); der Tag kommt fertig aus `services/energie_profil/tage_werte.py`.
+Eine Backend-Größe des Monats gibt es für ihn nicht, eine neue braucht Regel-Abschnitt und Entscheid:
 
 | Kennwert | Client-Bildung im Monat | Warum (noch) kein Backend-Feld |
 | --- | --- | --- |
-| `spezErtrag` (M2) | `pv_erzeugung_kwh ÷ anlagen_kwp` (`lib/calculations.ts::calcSpezifischerErtrag`) | Der Sensor `spezifischer_ertrag_kwh_kwp` ist **aufs Jahr normiert** (§3.1, `core/berechnungen/spez_ertrag.py`) — eine andere Größe; der Tageswert steht in `tage_werte.py` ohne Layer-Funktion. |
 | `ev_ersparnis` (M2) | `ev_ersparnis_euro + bkw_ersparnis_euro` | Das Finanz-Aggregat weist beide Posten getrennt aus (§3.2); eine Summe beider gibt es im Backend nicht. |
 
 Seit Päckchen Y nicht mehr darunter: die **CO₂-Äquivalente** (§3.8 «Äquivalente», Layer `co2_aequivalente`) und die
@@ -356,7 +355,11 @@ ungerundet — die Tabelle rundet und mittelt, §3.4 «PV-Anteil der Heimladung�
 «Speicher-Bilanz») und die **SOLL-Erreichung des Tages** (`tag-detail.soll_erreichung_prozent`, §3.5d «Die Tageszahlen von *Cockpit → Tag*»);
 im Nachlauf von Päckchen BB der **PV-Anteil (Heim) der E-Mobilität** (`emob_pv_anteil_prozent` an Monat/Jahr und am Tagesdetail,
 Layer `pv_anteil_prozent`; am Tag samt der Ladung selbst, «Ladung des Tages» bei *Fahrt heute*) und der **spezifische Ertrag der
-PV-Strings** (Jahr: `pv-strings.spezifischer_ertrag_kwh_kwp`, «alle Jahre»: die Laufzeit-Route, §3.9 «Alle Jahre»).
+PV-Strings** (Jahr: `pv-strings.spezifischer_ertrag_kwh_kwp`, «alle Jahre»: die Laufzeit-Route, §3.9 «Alle Jahre»); seit Päckchen
+Auswertungen (6.12.2026) der **spezifische Ertrag des Monats** der Werte-Tabelle (`spezifischer_ertrag_kwh_kwp` der Zeile, Layer
+`kennzahlen.spezifischer_ertrag_kwh_kwp` auf `pv_erzeugung_kwh` und dem Nenner `anlagen_kwp` mit Rückfall `Anlage.leistung_kwp` —
+derselbe Nenner wie `GET /monatsdaten/{id}`; ungerundet, **nicht** aufs Jahr normiert, anders als der Sensor
+`spezifischer_ertrag_kwh_kwp` §3.1). Ein Monat ohne PV-Wert zeigt dort und in «PV-Erzeugung» «—» statt 0.
 
 **Die übrigen Rechenstellen der Sichten** stehen in der Baseline des Wächters (`frontend/rechenstellen-baseline.txt`, Stand
 Päckchen BB: 23) und haben einen dieser Gründe:

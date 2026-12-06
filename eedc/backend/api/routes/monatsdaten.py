@@ -289,6 +289,10 @@ class AggregierteMonatsdatenResponse(BaseModel):
     # korrekt als Kennwert-Zugriff — ein Name, der einen Wächter auslöst, ist
     # ein Hinweis auf einen unklaren Namen, keine Allowlist-Frage.
     anlagen_kwp: Optional[float]
+    # Spalte «Spez. Ertrag» der Werte-Tabelle (Päckchen Auswertungen 6.12.2026): `pv_erzeugung_kwh` dieser Zeile ÷ Nenner,
+    # ungerundet, NICHT aufs Jahr normiert (`monatsdaten_aggregiert._spezifischer_ertrag`). `None` ohne PV im Monat oder
+    # ohne Leistung — bis dahin rechnete der Client die Quote und machte aus einer fehlenden PV 0 kWh/kWp.
+    spezifischer_ertrag_kwh_kwp: Optional[float]
     # Aggregiert aus InvestitionMonatsdaten - PV
     #
     # ⚠️ ZWEI BEDEUTUNGEN, EIN NAME — bewusst so (A17, Namens-Schritt 1):
@@ -624,7 +628,7 @@ async def list_monatsdaten_aggregiert(
     # die damalige Mehrheitsform (Vollkosten). Entschieden ist seither die
     # Mehrkosten-Form — sie liest das Feld, das der Anwender pflegt, statt den
     # vollen Kaufpreis eines E-Autos in die Selbstkosten des PV-Stroms zu legen.
-    anlage_obj = (
+    anlage = (
         await db.execute(select(Anlage).where(Anlage.id == anlage_id))
     ).scalar_one_or_none()
     inv_rows = (
@@ -636,8 +640,8 @@ async def list_monatsdaten_aggregiert(
     # Zählerzeile — nur mit den inkl-Schaltern ausgeliefert — oder vor dem ersten Erzeuger) trägt keinen USt-Anteil;
     # so ist Σ der Monatsanteile eines Jahres der Jahreswert der Übersicht.
     _ust_saetze = (
-        {_j: ust_satz_des_jahres(anlage_obj, inv_rows, fakten, _j) for _j in sorted({f.jahr for f in fakten})}
-        if anlage_obj is not None else {}
+        {_j: ust_satz_des_jahres(anlage, inv_rows, fakten, _j) for _j in sorted({f.jahr for f in fakten})}
+        if anlage is not None else {}
     )
     _ust_monate = {f.schluessel for _j in _ust_saetze for f in ust_grundgesamtheit(fakten, _j)}
 
@@ -657,6 +661,7 @@ async def list_monatsdaten_aggregiert(
         tarif_cache=tarif_cache,
         preis_messung=preis_messung,
         inv_rows=inv_rows,
+        referenz_kwp=anlage.leistung_kwp if anlage is not None else None,
         _ust_saetze=_ust_saetze,
         _ust_monate=_ust_monate,
         zaehler_stand_je_monat=zaehler_stand_je_monat,
@@ -777,7 +782,7 @@ async def _monatszeile(kx: _TabellenKontext, f) -> AggregierteMonatsdatenRespons
 
     return _ohne_netz_bilanz(f, AggregierteMonatsdatenResponse(
         **_zeile_kopf(kx, f, md, einspeisung, netzbezug),
-        **_zeile_erzeugung(f, hat_pv_imd, finanz),
+        **_zeile_erzeugung(kx, f, hat_pv_imd, finanz),
         **_zeile_komponenten(f, typen, hat_speicher_imd, speicher_ladung, speicher_entladung, _wp_az),
         **_zeile_bilanz_und_geld(
             f, finanz, ust_eigenverbrauch=ust_eigenverbrauch, netzbezug_kosten=netzbezug_kosten,

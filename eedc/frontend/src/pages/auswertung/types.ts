@@ -6,7 +6,6 @@ import type { NachhaltigkeitMonat } from '../../api/cockpit'
 import {
   MONAT_KURZ, TYP_LABELS,
   COLORS, CHART_COLORS, TYP_COLORS,
-  calcSpezifischerErtrag,
 } from '../../lib'
 
 // Re-Export für Rückwärtskompatibilität (bestehende Imports brechen nicht)
@@ -35,7 +34,7 @@ export interface MonatsZeitreihe {
   zaehler_stand?: Record<string, number> | null
   // Energie. N-736: `null` = der Monat hat eine Zeile, deren Einspeisung oder Netzbezug nicht erfasst ist — Netz,
   // Bilanz, Quoten und die Geldfelder der Finanz-Zeile kommen dann als `null` vom Backend und bleiben „–".
-  erzeugung: number
+  erzeugung: number | null
   eigenverbrauch: number | null
   einspeisung: number | null
   netzbezug: number | null
@@ -44,7 +43,7 @@ export interface MonatsZeitreihe {
   // Quoten
   autarkie: number | null
   evQuote: number | null
-  spezErtrag: number
+  spezErtrag: number | null
   // Wetter (Einstrahlungs-Kontext) — null = keine Wetterdaten in dem Monat
   globalstrahlung: number | null
   sonnenstunden: number | null
@@ -170,7 +169,9 @@ export interface MonatsZeitreihe {
 // (BHKW) als Strompreis-Ersparnis mit. Die Werte kommen jetzt aus der Antwort.
 export function createMonatsZeitreihe(
   data: AggregierteMonatsdaten[],
-  anlage?: TabProps['anlage'],
+  // Seit Päckchen Auswertungen (6.12.2026) nicht mehr gelesen (Rückfall `leistung_kwp` des spez. Ertrags liegt im Backend);
+  // bleibt wegen der Aufruf-Reihenfolge `(daten, anlage, co2Monate)` stehen.
+  _anlage?: TabProps['anlage'],
   co2Monate?: NachhaltigkeitMonat[],
 ): MonatsZeitreihe[] {
   const co2ProMonat = new Map(
@@ -186,7 +187,9 @@ export function createMonatsZeitreihe(
     // PV-Erzeugung kommt jetzt korrekt aus InvestitionMonatsdaten (aggregiert).
     // `??` statt `||`: ein gemessener Monat mit 0 kWh ist eine Aussage, kein
     // fehlender Wert — mit `||` fiel er auf den Ersatzausdruck durch (N-22).
-    const erzeugung = md.pv_erzeugung_kwh ?? 0
+    // Päckchen Auswertungen (6.12.2026): `null` (Monat ohne PV-Wert) bleibt `null` und steht als „—" in der Zelle — bis
+    // dahin stand hier `?? 0`, und die Tabelle zeigte 0 kWh neben „—" bei Einspeisung und Eigenverbrauch.
+    const erzeugung = md.pv_erzeugung_kwh
     // N-736: Bilanz und Quoten kommen fertig aus der Antwort; `null` heißt „Netzfeld des Monats nicht erfasst" und
     // bleibt `null` — bis dahin stand hier ein Ersatz (`?? 0`, `calcAutarkie(…)`), der daraus wieder 0 kWh / 0 % machte.
     const eigenverbrauch = md.eigenverbrauch_kwh
@@ -194,11 +197,11 @@ export function createMonatsZeitreihe(
     const direktverbrauch = md.direktverbrauch_kwh
     const autarkie = md.autarkie_prozent
     const evQuote = md.eigenverbrauchsquote_prozent
-    // F-58: der Monats-Nenner kommt vom Backend (Σ der im Monat aktiven
-    // Erzeuger MIT Balkonkraftwerk — dieselbe Menge wie `erzeugung`, N-612).
-    // `anlage?.leistung_kwp` bleibt Fallback für Antworten ohne
-    // das Feld — Bestandsverhalten, kein zweiter Rechenweg.
-    const spezErtrag = calcSpezifischerErtrag(erzeugung, md.anlagen_kwp ?? anlage?.leistung_kwp)
+    // F-58/N-612: Zähler und Nenner dieselbe Grundgesamtheit (Module + Balkonkraftwerk). Päckchen Auswertungen
+    // (6.12.2026): der spezifische Ertrag kommt fertig aus der Antwort (Layer `kennzahlen.spezifischer_ertrag_kwh_kwp`,
+    // Nenner `anlagen_kwp` mit Rückfall `Anlage.leistung_kwp` im Backend) — bis dahin stand hier
+    // `calcSpezifischerErtrag(erzeugung, md.anlagen_kwp ?? anlage?.leistung_kwp)`, das aus einer fehlenden PV 0 kWh/kWp machte.
+    const spezErtrag = md.spezifischer_ertrag_kwh_kwp ?? null
 
     // Speicher: null = keine Speicher-Komponente aktiv (Backend liefert null).
     // Päckchen Y (Y3): der η kommt fertig aus der Antwort (Layer `speicher_wirkungsgrad`, N-252). Bis dahin stand hier

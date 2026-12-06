@@ -1466,6 +1466,11 @@ Der interaktive Überblick über alle Monatswerte in einer sortierbaren Tabelle 
 > gemessen vorlagen. Wenn deine Tagesansicht früher auf dem falschen Monat stand, ist das
 > die Korrektur.*
 
+> **Monat ohne PV-Wert.** Trägt ein abgeschlossener Monat keine PV-Erzeugung (weder Modul- noch Balkonkraftwerk-Wert noch
+> Tageswerte), stehen **„PV-Erzeugung"** und **„Spez. Ertrag"** als „—", nicht als 0 — wie Einspeisung und Eigenverbrauch
+> daneben. Eine gemessene 0 bleibt 0. Den spezifischen Ertrag liefert eedc fertig: PV-Erzeugung des Monats ÷ kWp der am
+> Monatsende aktiven PV-Module und Balkonkraftwerke (ohne gepflegte Leistung: die kWp der Anlage), **nicht** aufs Jahr hochgerechnet.
+
 > **Womit sich eine Zeile vergleicht.** Jede Monatszeile steht ihrem **eigenen** Vorjahresmonat gegenüber — Dezember 2025 dem Dezember 2024, auch wenn der Zeitraum „Alle Jahre" umfasst. Gibt es diesen Vorjahresmonat nicht (weil deine Aufzeichnung später beginnt), bleibt die Vergleichsspalte **leer („—")**; es wird kein Ersatzwert eingesetzt und kein Δ von 0,0 % angezeigt. Dasselbe gilt für Tageszeilen.
 >
 > Die **Summenzeile** hält sich an dieselbe Regel: Sie vergleicht nur, wenn **jede** angezeigte Zeile ein Gegenstück hat. Bei „Alle Jahre" ist das nicht der Fall — die ersten Monate deiner Aufzeichnung haben kein Vorjahr —, dort bleibt die Vergleichs-Spalte des Fußes leer, während die Δ-Werte der einzelnen Zeilen vollständig darüber stehen. Andernfalls stünde dort z. B. die Summe aus 37 Monaten neben der aus 25: eine Prozentzahl, die sich wie eine Aussage über deine Anlage liest und keine ist. Die „aktuell"-Zelle bleibt immer die Summe der Spalte darüber. **Warum sie schweigt, steht unter der Tabelle** — mit der Anzahl der Monate bzw. Tage, die kein Gegenstück haben; derselbe Satz erscheint als Hinweis, wenn du auf die leere Zelle zeigst.

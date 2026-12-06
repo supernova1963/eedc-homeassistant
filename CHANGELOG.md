@@ -84,6 +84,12 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   von einer „Bereinigung nach 90 Tagen / max. 1000 Einträge“. eedc löscht daraus nichts von selbst; das tut der Knopf
   „Alte Einträge bereinigen“ (Papierkorb) – er entfernt Einträge, die älter als 90 Tage sind, und behält höchstens die
   neuesten 1000.
+- **Auswertungen → Tabelle: ein Monat ohne PV-Wert zeigte 0 kWh und 0 kWh/kWp.** Trug ein abgeschlossener Monat keine
+  PV-Erzeugung (weder Modul- noch Balkonkraftwerk-Wert noch Tageswerte), standen in den Spalten „PV-Erzeugung“ und
+  „Spez. Ertrag“ 0 – neben „—“ bei Einspeisung, Eigenverbrauch und Autarkie desselben Monats. Jetzt steht dort ebenfalls
+  „—“; eine gemessene 0 bleibt 0, die Summenzeile ändert sich nicht. Den spezifischen Ertrag des Monats rechnet jetzt
+  eedc selbst (PV-Erzeugung ÷ kWp der am Monatsende aktiven Module und Balkonkraftwerke, ohne gepflegte Leistung die kWp
+  der Anlage – wie bisher), nicht mehr die Oberfläche; alle übrigen Zahlen der Tabelle bleiben gleich.
 
 ### Changed
 
@@ -112,6 +118,15 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   einer dienstlichen Wallbox und ein Auto ohne Wallbox behalten die Felder, ebenso jedes Auto mit Heim-Werten oder
   Zähler. Eine CSV-Datei, die die Spalten trotzdem trägt, wird weiter übernommen; die Zuordnung unter *Einstellungen →
   Datenquellen*, der eigene Import und der Export bleiben, wie sie sind. Gespeicherte Werte und alle Zahlen bleiben.
+
+### Intern
+
+- **Päckchen Auswertungen (6.12.2026): der spezifische Ertrag des Monats aus dem Backend.** `GET /monatsdaten/aggregiert`
+  trägt je Zeile `spezifischer_ertrag_kwh_kwp` (Layer `kennzahlen.spezifischer_ertrag_kwh_kwp` auf `pv_erzeugung_kwh` der
+  Zeile und dem Nenner `anlagen_kwp(mit_bkw=True, referenzwert=Anlage.leistung_kwp)`, ungerundet, nicht aufs Jahr
+  normiert); die Werte-Tabelle liest das Feld, `lib/calculations.ts::calcSpezifischerErtrag` ist entfernt. Probe an fünf
+  Datenbank-Kopien (240 Monatszeilen): alte Client-Formel = neues Feld in 237 Zeilen, in 3 „—“ statt 0 (Monate ohne PV),
+  übrige Felder der Antwort unverändert.
 
 ---
 

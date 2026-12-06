@@ -16,10 +16,10 @@ export function calcEigenverbrauchsquote(eigenverbrauch: number, erzeugung: numb
   return erzeugung > 0 ? (eigenverbrauch / erzeugung) * 100 : 0
 }
 
-/** Spezifischer Ertrag: kWh pro kWp installierter Leistung. */
-export function calcSpezifischerErtrag(erzeugung: number, kwp: number | null | undefined): number {
-  return kwp ? erzeugung / kwp : 0
-}
+// ENTFERNT 2026-12-06 (Päckchen Auswertungen): `calcSpezifischerErtrag` — `erzeugung / kwp`, ohne Nennleistung 0. Ihr
+// einziger Aufrufer war die Werte-Tabelle (`pages/auswertung/types.ts`), die aus einem Monat ohne PV-Wert damit
+// 0 kWh/kWp machte. Der Monatswert kommt jetzt fertig aus `/monatsdaten/aggregiert` (`spezifischer_ertrag_kwh_kwp`,
+// Layer `core/berechnungen/kennzahlen.py::spezifischer_ertrag_kwh_kwp`, `null` ohne PV oder Leistung).
 
 /* Speicher-Effizienz stand hier bis zum 17.08.2026 als `calcSpeicherEffizienz`
  * — ein roher, ungekappter Quotient, also eine zweite Definition neben dem

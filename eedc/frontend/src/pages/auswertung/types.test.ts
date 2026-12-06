@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest'
 import { createMonatsZeitreihe } from './types'
 import type { AggregierteMonatsdaten } from '../../api/monatsdaten'
 import { CO2_AEQUIVALENTE_NULL, monatsZeile } from '../../test/factories'
+import { monatsZeile as werteZeile } from '../../lib/werte/zeile'
 
 const md = (over: Partial<AggregierteMonatsdaten> = {}) =>
   monatsZeile(2026, 5, {
@@ -189,5 +190,25 @@ describe('createMonatsZeitreihe — Speicher-η kommt aus der Antwort (Päckchen
   it('ohne Wert in der Antwort bleibt die Zelle leer', () => {
     const [z] = createMonatsZeitreihe([md({ speicher_ladung_kwh: 100, speicher_entladung_kwh: 80 })])
     expect(z.speicher_effizienz).toBeNull()
+  })
+})
+
+describe('createMonatsZeitreihe — PV-Erzeugung und spez. Ertrag (Päckchen Auswertungen 6.12.2026)', () => {
+  it('liest `spezifischer_ertrag_kwh_kwp`; ein Monat ohne PV-Wert zeigt „—" statt 0 kWh und 0 kWh/kWp', () => {
+    // Bewusst NICHT 1500 ÷ 10: wer wieder rechnet statt zu lesen, fällt auf.
+    const [z] = createMonatsZeitreihe([md({ anlagen_kwp: 10, spezifischer_ertrag_kwh_kwp: 123.4 })])
+    expect(z.erzeugung).toBe(1500)
+    expect(z.spezErtrag).toBe(123.4)
+    // Gemessen an der Kopie lab-rc47 (Anlage 4, Jul–Sep 2026): Zählerzeile ohne PV — vorher Zelle „0" neben „—".
+    const [ohne] = createMonatsZeitreihe([md({
+      pv_erzeugung_kwh: null, pv_module_kwh: null, anlagen_kwp: 20.8, spezifischer_ertrag_kwh_kwp: null,
+    })])
+    const zelle = werteZeile(ohne)
+    expect(zelle.wert('erzeugung')).toBeNull()
+    expect(zelle.wert('spezErtrag')).toBeNull()
+    // Eine gemessene 0 bleibt eine 0 (N-22).
+    const [null_kwh] = createMonatsZeitreihe([md({ pv_erzeugung_kwh: 0, spezifischer_ertrag_kwh_kwp: 0 })])
+    expect(werteZeile(null_kwh).wert('erzeugung')).toBe(0)
+    expect(werteZeile(null_kwh).wert('spezErtrag')).toBe(0)
   })
 })
