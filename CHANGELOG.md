@@ -49,14 +49,32 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **Daten-Checker: „Wetterreihe nachziehen“ meldete ohne Koordinaten „ausgeführt“.** Ohne Breiten- und Längengrad kann eedc
   keinen Wetterdienst fragen; der Knopf schrieb nichts, die Rückmeldung war trotzdem grün. Jetzt sagt sie: „Wetterreihe
   nachziehen: nichts geschrieben — der Anlage fehlen die Koordinaten (Breitengrad und Längengrad), ohne sie kann eedc
-  keinen Wetterdienst fragen. Trage sie unter „Anlage bearbeiten“ ein und drücke den Knopf danach noch einmal.“
+  keinen Wetterdienst fragen. Trage sie unter „Anlage bearbeiten“ ein und drücke den Knopf danach noch einmal.“ Auch die
+  Zeile im Aktivitätsprotokoll („Reparatur: Wetterreihe nachziehen“) zählt dann nicht mehr als Erfolg und nennt den Grund.
 - **„Gespeicherte Stundenwerte jetzt abgleichen“: übersprungene Abschnitte zählten als „stimmen überein“.** Konnte eedc
   einen Abschnitt nicht mit Home Assistant vergleichen (Home Assistant kennt den Sensor nicht, der Sensor führt keine
   Energie-Summe, Home Assistant hat für den Zeitraum keine Stundenwerte), hieß es trotzdem „Alle 12 geprüften
   Abschnitt(e) … stimmen mit der HA-Statistik überein“. Jetzt nennt der Satz, wie viele übereinstimmen und wie viele
   nicht verglichen wurden, mit Grund – etwa „8 von 12 Abschnitt(en) in 8 Kanal/Kanälen stimmen mit der HA-Statistik
   überein — nichts zu übernehmen. 4 Abschnitt(e) nicht verglichen: Home Assistant kennt den Sensor nicht (3); der Sensor
-  führt in Home Assistant keine Energie-Summe (1).“
+  führt in Home Assistant keine Energie-Summe (1).“ Dasselbe gilt für die Zeile, die der nächtliche Abgleich um 02:45 ins
+  Aktivitätsprotokoll schreibt: statt „alle Abschnitte stimmen mit HA überein“ steht dort dann „8 von 12 Abschnitten stimmen
+  mit HA überein“, und die Details nennen die nicht verglichenen mit Grund.
+- **„Demo-Anlage löschen“ konnte eine echte Anlage löschen.** eedc erkannte die Demo-Anlage nur an ihrem Namen. Hieß eine
+  eigene Anlage „Demo-Anlage“ – etwa nach dem Umbenennen –, löschte „Demo-Anlage löschen“ sie samt Monatsdaten und Geräten,
+  obwohl der Dialog „Echte Anlagen bleiben unberührt.“ versprach; gab es zwei Anlagen dieses Namens, endeten Löschen und
+  „Demo-Daten erstellen“ mit einem Fehler. Jetzt gilt als Demo-Anlage nur, was „Demo-Anlage“ heißt und die Monatsdaten der
+  Demo trägt. Eine eigene Anlage dieses Namens bleibt stehen („Demo-Anlage nicht gefunden“); „Demo-Daten erstellen“ sagt
+  dann: „Eine Anlage namens „Demo-Anlage“ gibt es schon, sie enthält aber keine Demo-Daten. Benenne sie um, dann lassen sich
+  die Demo-Daten anlegen.“ Gibt es mehrere Demo-Anlagen, löscht der Knopf alle.
+- **Daten-Checker: ein fallender Kilometer- oder Zählerstand über MQTT blieb unbemerkt.** Meldete ein Auto über MQTT
+  zwischendurch einen falschen Kilometerstand – etwa weil ein anderes Gerät auf demselben Topic sendete oder ein Stand
+  einen Ziffernfehler trug –, zeigte eedc an einem Tag rund +10 000 km, Tage später rund −10 000 km, und der
+  Monatsabschluss schlug die Summe als „Gefahrene km“ vor; kein Befund nannte es. Jetzt meldet „Zählerstand springt
+  (MQTT)“ jede Stunde, in der ein Stand in km, m³ oder Liter fällt: „… Zählerstand fällt am 02.11.2026 in der Stunde ab
+  08:00 Uhr“, mit dem Stand davor und danach und dem Handgriff – im Monatsabschluss „Gefahrene km“ (bzw. beim Gas-,
+  Wasser- oder Ölzähler „Zählerstand“) von Hand eintragen. eedc berichtigt den gemeldeten Stand nicht; der Vorschlag des
+  Monatsabschlusses bleibt die Summe der gespeicherten Werte.
 - **Zeittarif ohne Stundenwerte: der Verweis auf „Ø Strompreis“ stimmte nur beim dynamischen Tarif.** Der Daten-Checker
   („Zeittarif hinterlegt, aber keine Stundenwerte vorhanden“) und der Hinweis unter den Zeitfenstern in
   *Einstellungen → Strompreise* schickten jeden Anwender zum Feld „Ø Strompreis“ im Monatsabschluss – das Feld

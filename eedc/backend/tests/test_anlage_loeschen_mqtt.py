@@ -133,6 +133,7 @@ async def test_demo_anlage_loeschen_raeumt_ihre_sensoren(db, monkeypatch):
     from backend.api.routes.import_export.demo_data import delete_demo_data
 
     demo = await factories.anlage(db, anlagenname="Demo-Anlage")
+    await factories.monatsdaten(db, demo.id, 2026, 7, datenquelle="demo")   # N-839: Merkmal des Demo-Laders
     andere = await factories.anlage(db, anlagenname="Eigene")
     await _broker_eintragen(db)
     await db.commit()

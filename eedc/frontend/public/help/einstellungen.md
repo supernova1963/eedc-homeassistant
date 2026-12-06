@@ -1248,6 +1248,8 @@ E-Auto; ein Thema gehört zu genau einem Gerät. Löschst du das Gerät, gehen s
 
 Zum Ausprobieren ohne echte Daten: generiert eine „Demo-Anlage" mit realistischen Beispieldaten über alle Komponenten-Typen und lässt sie jederzeit wieder löschen.
 
+„Demo-Anlage löschen" löscht nur die Anlage, die die Demo angelegt hat: sie heißt „Demo-Anlage" und trägt die Monatsdaten der Demo. Heißt eine eigene Anlage „Demo-Anlage", bleibt sie stehen — der Knopf meldet dann „Demo-Anlage nicht gefunden"; um Demo-Daten anzulegen, benenne sie zuerst um. Gibt es mehrere Demo-Anlagen, löscht der Knopf alle.
+
 ### 8.3 Backup
 
 Vollständiger **JSON-Export** einer Anlage und **Drag-&-Drop-Restore** — inline im Block (kein separater Assistent):

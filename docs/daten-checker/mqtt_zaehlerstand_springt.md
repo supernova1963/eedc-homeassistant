@@ -35,6 +35,21 @@ entscheidest du: der Dialog **«Zähler getauscht (gleiche Quelle)»** trägt au
 dann «Einen Sprung sieht eedc an dieser Zeit nicht.»
 Sendet der Publisher den Tageswert statt des fortlaufenden Stands, gilt [Zählerstand springt zwischendurch zurück](#zaehler_ruecksprung).
 
+**„Zählerstand fällt“** (Kilometerstand, Gas-, Wasser- oder Ölzähler in km, m³ oder Liter): ein solcher Stand steigt oder
+bleibt stehen, er fällt nie. Fällt er, ist einer der gemeldeten Stände falsch — etwa weil ein anderes Gerät auf demselben
+Topic gesendet hat oder ein Stand einen Ziffernfehler trug. eedc hat die Stände so gespeichert, wie sie gemeldet wurden, und
+berichtigt sie nicht; Tag und Monat können dort nicht stimmen. Diese Zeile hat keinen Knopf „Zähler getauscht“ — an einem
+fallenden Stand trägt der Dialog nichts ein (die Stunde zählte danach weniger als nichts).
+- Beim Kilometerstand im **Monatsabschluss** des Monats im Feld **„Gefahrene km“** den Wert vom Tacho bzw. aus dem
+  Fahrtenbuch eintragen. Der Vorschlag „Summe der von eedc gespeicherten Werte dieses Monats“ enthält den falschen Stand.
+  Bei einem Gas-, Wasser- oder Ölzähler im **Monatsabschluss** beim Zähler im Feld **„Zählerstand“** den abgelesenen Stand
+  eintragen.
+- Die Ursache beim Absender des Stands beheben (Publisher, Skript, zweites Gerät auf demselben Topic), damit es nicht wieder
+  vorkommt.
+
+Die Zeile bleibt stehen, solange die gespeicherten Stände den Fall zeigen — sie erinnert daran, dass Tag und Monat dort nicht
+stimmen.
+
 ## Was ohne Handlung gilt
 Die Stunde zählt den Unterschied der Zählerstände als Menge, und Tag, Monat und Jahr enthalten ihn. Nach dem Eintrag zählt die
 Stunde nur, was der alte Zähler bis zu seinem letzten und der neue ab seinem ersten Stand gezählt hat (aus den gespeicherten

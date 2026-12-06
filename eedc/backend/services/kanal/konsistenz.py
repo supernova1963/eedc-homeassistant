@@ -337,25 +337,48 @@ async def spiegel_quellen_anzahl(db, anlage_id: int) -> int:
     )).scalar_one())
 
 
+#: Gründe, aus denen ``pruefe_abschnitt_lesend`` einen Abschnitt nicht vergleicht (``KonsistenzErgebnis.uebersprungen``;
+#: ``ha_historie_gekuerzt`` zählt dort auch, der Abschnitt wird aber verglichen — er steht im Satz zu ``gekuerzt``). Prüfrunde
+#: K13 (6.12.2026): die eine Fassung für die Werkbank (``repair._abgleich_meldung``) und die Nachtlauf-Zeile.
+ABGLEICH_GRUENDE = {
+    "ha_kennt_sensor_nicht": "Home Assistant kennt den Sensor nicht",
+    "ohne_summe": "der Sensor führt in Home Assistant keine Energie-Summe",
+    "ha_ohne_zeilen": "Home Assistant hat für den Zeitraum keine Stundenwerte",
+}
+
+
+def satz_nicht_verglichen(erg: KonsistenzErgebnis) -> str:
+    """« {n} Abschnitt(e) nicht verglichen: {Grund} ({k}); ….» — leer, wenn jeder Abschnitt verglichen wurde."""
+    nicht = {g: n for g, n in (erg.uebersprungen or {}).items() if g in ABGLEICH_GRUENDE}
+    if not nicht:
+        return ""
+    return (f" {sum(nicht.values())} Abschnitt(e) nicht verglichen: "
+            + "; ".join(f"{ABGLEICH_GRUENDE[g]} ({n})" for g, n in nicht.items()) + ".")
+
+
 def _protokoll_aktion(erg: KonsistenzErgebnis) -> str:
-    """Aktionstext der Nachtlauf-Zeile — Fehler vor Korrektur vor Kürzung vor dem stillen Fall (N-794)."""
+    """Aktionstext der Nachtlauf-Zeile — Fehler vor Korrektur vor Kürzung vor dem stillen Fall (N-794); «alle Abschnitte»
+    nur, wenn jeder Abschnitt verglichen wurde und gleich ist (K13, 6.12.2026)."""
     if erg.fehler:
         return "Kanalstatistik: Konsistenzlauf unvollständig"
     if erg.korrigiert:
         return "Gespeicherte Stundenwerte an Home Assistant angeglichen"
     if erg.gekuerzt:
         return "Gespeicherte Stundenwerte: Home Assistant führt nicht mehr alle"
+    if erg.gleich != erg.abschnitte:
+        return f"Kanalstatistik: Konsistenzlauf — {erg.gleich} von {erg.abschnitte} Abschnitten stimmen mit HA überein"
     return "Kanalstatistik: Konsistenzlauf — alle Abschnitte stimmen mit HA überein"
 
 
 def _protokoll_details(erg: KonsistenzErgebnis) -> str:
-    """Ein Satz zur Zeile: bei Abweichung wie bisher (neu gespiegelt · gekürzt · Fehler), im stillen Fall die Zähler."""
+    """Ein Satz zur Zeile: bei Abweichung wie bisher (neu gespiegelt · gekürzt · Fehler), im stillen Fall die Zähler; dazu die
+    nicht verglichenen Abschnitte mit Grund (``satz_nicht_verglichen``)."""
     if not (erg.korrigiert or erg.fehler or erg.gekuerzt):
         return (f"{erg.abschnitte} Abschnitte in {erg.kanaele} Kanälen geprüft · gleich {erg.gleich} · korrigiert 0 · "
-                f"gekürzt 0 · Fehler 0")
+                f"gekürzt 0 · Fehler 0" + satz_nicht_verglichen(erg))
     return (f"{len(erg.korrigiert)} Abschnitt(e) ab der ersten Abweichung neu gespiegelt"
             + (f", {len(erg.gekuerzt)} Abschnitt(e) ohne den Anfang in Home Assistant (die älteren gespeicherten Stundenwerte bleiben)" if erg.gekuerzt else "")
-            + (f", {erg.fehler} Fehler" if erg.fehler else ""))
+            + (f", {erg.fehler} Fehler" if erg.fehler else "") + satz_nicht_verglichen(erg))
 
 
 async def konsistenz_alle(sitzungen: Sitzungen, *, ha_svc=None) -> list[KonsistenzErgebnis]:

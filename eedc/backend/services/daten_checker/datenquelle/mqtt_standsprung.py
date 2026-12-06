@@ -29,6 +29,12 @@ die Details, dass eedc Tausch und gezählte Menge nicht unterscheidet (``SATZ_SP
 ``SATZ_WARUM_EINZELSCHRITT``). Die Erkennung zeigt nur; ob eingetragen wird, entscheidet der Anwender im Dialog. Die übrigen
 Arme bleiben, wie sie sind.
 
+**N-840 (6.12.2026, Entscheid Gernot V1): «Zählerstand fällt» am Stand-Kanal.** Ein Stand in km, m³ oder Liter
+(``STAND_FAELLT_EINHEITEN``) fällt nie; fällt er, nennt der Arm «Rückgang» die Stunde (gezählt an fünf Kopien: Produktiv 0,
+Lab 3). Eigene Sätze (``SATZ_STAND_FAELLT``), kein Ziel: «Zähler getauscht» trägt an einer fallenden Stunde nichts ein (negative
+Menge). Der Handgriff steht im Text — im Monatsabschluss «Gefahrene km» bzw. «Zählerstand» von Hand; eedc berichtigt den
+Quellwert nicht. HA-Stand-Kanäle prüft diese Datei nicht.
+
 **Eine Zeile je Stunde** (W-1: diese Datei ist die Erzeuger-Stelle), Schwere Warnung (E6), Sprung «Zähler getauscht» in die
 Datenquellen (``ziel_datenquelle_schluessel(…, getauscht=<Zeit>)``): der Dialog «Zähler getauscht (gleiche Quelle)» öffnet mit
 «Getauscht am» auf dem ersten Rohstand nach dem Höhenwechsel bzw. am Schritt, der sich abhebt (``zeit_des_sprungs``; ohne
@@ -109,10 +115,16 @@ def _kurz_tiefer(z: list[tuple]) -> set[int]:
     return aus
 
 
+#: N-840: Einheiten der Stand-Kanäle, an denen ein fallender Stand ein Befund ist (Kilometer, Gas/Wasser, Öl). Ohne Einheit
+#: (etwa «Ladevorgänge», ein Zähler mit Neubeginn) bleibt der Arm aus — gezählt an fünf Kopien: dort 9 bzw. 16 Fälle.
+STAND_FAELLT_EINHEITEN = frozenset({"km", "m³", "l"})
+
+
 def finde(zeilen, ausgenommen: dict[str, set[int]] | None = None, schwelle_anlage: Optional[float] = None) -> list[Fund]:
     """Reine Funktion über die Zeilen der Abfrage: je Sprung ein Fund in Zeitfolge. Am Stand-Kanal zählt Δ ``state`` (die
-    Zeile trägt keine Summe; die Arme «Rückgang» und «Zwischenstand» bleiben dort aus — einen fallenden Stand nennt
-    ``zaehlerstand_reihe_bruch``). ``schwelle_anlage``: 1,5 × kWp für die Grenze B2 (b) (U3-K)."""
+    Zeile trägt keine Summe; der Arm «Zwischenstand» bleibt dort aus, «Rückgang» nur in ``STAND_FAELLT_EINHEITEN`` — N-840:
+    ``zaehlerstand_reihe_bruch`` nennt einen fallenden Stand nur an Sonstiges-Zählern, ein km-Stand fiel durch).
+    ``schwelle_anlage``: 1,5 × kWp für die Grenze B2 (b) (U3-K)."""
     abschnitte: dict[tuple, list[tuple]] = {}
     for _kid, key, art, einheit, ab, sid, ts, st, su in zeilen:
         abschnitte.setdefault((key, art, einheit or "", sid, ab), []).append((int(ts), st, st if art == "stand" else su))
@@ -120,7 +132,10 @@ def finde(zeilen, ausgenommen: dict[str, set[int]] | None = None, schwelle_anlag
     for (key, art, einheit, sid, _ab), z in abschnitte.items():
         aus = set(rueckkehr_stunden(z)) | _kurz_tiefer(z) | set((ausgenommen or {}).get(key, ()))
         stand = art == "stand"
-        for sp in finde_standspruenge(z, stand=stand, ausgenommen=aus, rueckgang=not stand, zwischenstand=not stand,
+        # N-840 (6.12.2026, Entscheid Gernot V1): an einem Stand-Kanal in km, m³ oder Liter nennt der Arm «Rückgang» einen
+        # fallenden Stand — ein solcher Zähler fällt nie (``zaehlerstand_reihe_bruch`` prüft nur Sonstiges-Zähler).
+        rueckgang = not stand or einheit in STAND_FAELLT_EINHEITEN
+        for sp in finde_standspruenge(z, stand=stand, ausgenommen=aus, rueckgang=rueckgang, zwischenstand=not stand,
                                       grenze=grenze_der_einheit(einheit, schwelle_anlage)):
             funde.append(Fund(key, stand, einheit, sid, sp))
     funde.sort(key=lambda f: (f.sprung.start_ts, f.key))
@@ -159,11 +174,30 @@ SATZ_WARUM_EINZELSCHRITT = ("So sieht es aus, wenn der Zähler oder das Gerät g
                             "den Datenquellen den Dialog „Zähler getauscht (gleiche Quelle)“ mit der Zeit des Sprungs. Danach "
                             "zählt die Stunde nur, was der alte Zähler bis zu seinem letzten und der neue ab seinem ersten Stand "
                             "gezählt hat. War es gezählte Menge, stimmt der Wert, und es ist nichts zu tun.")
+#: N-840 (6.12.2026): ein Stand-Kanal (km, m³, Liter) fällt. «Zähler getauscht» trägt dort nichts ein (gemessen an der
+#: Nachstellung K6: «… zählte die Stunde … −9.979,00 km — weniger als nichts», ``zaehler_getauscht.SATZ_NEGATIV``) — der Befund
+#: bietet den Knopf nicht an (kein Ziel ⇒ «Was gilt» mit Lösungsweg) und nennt den Handgriff im Monatsabschluss.
+SATZ_MELDUNG_FAELLT = "{feld}: Zählerstand fällt am {tag} in der Stunde ab {uhr} Uhr"
+SATZ_STAND_FAELLT = ("Der gemeldete Zählerstand fällt in dieser Stunde von {vorher} auf {nachher} {einheit}. Ein solcher Zählerstand "
+                     "steigt oder bleibt stehen, er fällt nie — einer der Stände ist falsch, etwa weil ein anderes Gerät auf "
+                     "demselben Topic gesendet hat oder ein Stand einen Ziffernfehler trug. eedc hat die Stände so gespeichert, "
+                     "wie sie gemeldet wurden, und zählt den Rückgang als Menge dieser Stunde ({menge} {einheit}); Tag und Monat "
+                     "können deshalb nicht stimmen, auch dort, wo der falsche Stand begonnen hat.")
+SATZ_WARUM_FAELLT_KM = ("Trag im Monatsabschluss im Feld „Gefahrene km“ den Wert vom Tacho bzw. aus dem Fahrtenbuch ein; der "
+                        "Vorschlag „Summe der von eedc gespeicherten Werte dieses Monats“ enthält den falschen Stand. Die Ursache "
+                        "liegt beim Absender des Stands: dort beheben, damit es nicht wieder vorkommt.")
+SATZ_WARUM_FAELLT_ZAEHLER = ("Trag im Monatsabschluss beim Zähler im Feld „Zählerstand“ den abgelesenen Stand ein. Die Ursache "
+                             "liegt beim Absender des Stands: dort beheben, damit es nicht wieder vorkommt.")
 #: Entscheid E4 (Bauplan Nr. 150): Live rechnet bei MQTT aus den Rohständen selbst und zeigt den Sprung weiter.
 SATZ_LIVE = ("Die Live-Anzeige rechnet direkt aus den Zählerständen: sie zeigt den Sprung am Tag des Sprungs unter „heute“ und "
              "am Tag danach unter „gestern“, auch nach dem Eintrag.")
 SATZ_WEITERE = ("Dazu {n} weitere Stunde(n) mit einem Sprung — sie erscheinen hier, sobald für die genannten ein Tausch "
                 "eingetragen ist.")
+
+
+def _stand_faellt(f: Fund) -> bool:
+    """N-840: der Fund ist ein fallender Stand an einem Stand-Kanal (Arm «Rückgang», ``STAND_FAELLT_EINHEITEN``)."""
+    return f.stand and f.sprung.art == RUECKGANG
 
 
 def _satz(f: Fund) -> str:
@@ -174,6 +208,9 @@ def _satz(f: Fund) -> str:
                                                 nachher=fmt_zahl(f.einzel[1][1], 2),
                                                 menge=fmt_zahl(menge_des_schritts(f.einzel), 2),
                                                 einheit=f.einheit or "kWh")
+    if _stand_faellt(f):
+        return SATZ_STAND_FAELLT.format(vorher=fmt_zahl(f.sprung.stand_vorher, 1), nachher=fmt_zahl(f.sprung.stand_nachher, 1),
+                                        menge=fmt_zahl(f.sprung.menge, 1), einheit=f.einheit)
     vorlage = {NEUBEGINN: SATZ_NEUBEGINN, RUECKGANG: SATZ_RUECKGANG,
                ZWISCHENSTAND: SATZ_ZWISCHENSTAND}.get(f.sprung.art, SATZ_SPRUNG)
     return vorlage.format(vorher=fmt_zahl(f.sprung.stand_vorher, 1), nachher=fmt_zahl(f.sprung.stand_nachher, 1),
@@ -192,9 +229,13 @@ class MqttZaehlerstandSpringtChecks:
         namen = await self._standsprung_namen(anlage.id, {f.key for f in funde})
         out = []
         for i, f in enumerate(funde[:BEISPIELE]):
-            zeit = await zeit_des_sprungs(self.db, anlage.id, f)
+            # N-840: am fallenden Stand die Stunde der Kanal-Zeile (kein Tausch-Zeitpunkt für einen Dialog).
+            zeit = datetime.fromtimestamp(f.sprung.start_ts) if _stand_faellt(f) else await zeit_des_sprungs(self.db, anlage.id, f)
             warum = SATZ_WARUM_ZWISCHENSTAND if f.sprung.art == ZWISCHENSTAND else SATZ_WARUM
-            teile = [_satz(f), SATZ_WARUM_EINZELSCHRITT if f.einzel is not None else warum, SATZ_LIVE]
+            if _stand_faellt(f):
+                teile = [_satz(f), SATZ_WARUM_FAELLT_KM if f.einheit == "km" else SATZ_WARUM_FAELLT_ZAEHLER]
+            else:
+                teile = [_satz(f), SATZ_WARUM_EINZELSCHRITT if f.einzel is not None else warum, SATZ_LIVE]
             if i == BEISPIELE - 1 and len(funde) > BEISPIELE:
                 teile.append(SATZ_WEITERE.format(n=len(funde) - BEISPIELE))
             out.append(_zeile(namen.get(f.key, f.key), f, zeit, " ".join(teile)))
@@ -205,10 +246,12 @@ def _zeile(name: str, f: Fund, zeit: datetime, details: str) -> CheckErgebnis:
     """Die eine Erzeuger-Stelle des Codes (W-1)."""
     from backend.services.daten_checker.ziele import ziel_datenquelle_schluessel
 
+    faellt = _stand_faellt(f)
     return CheckErgebnis(
         kategorie=CheckKategorie.MQTT_ZAEHLERSTAND_SPRINGT.value,
         schwere=CheckSeverity.WARNING,
-        meldung=SATZ_MELDUNG.format(feld=name, tag=zeit.strftime("%d.%m.%Y"), uhr=zeit.strftime("%H:%M")),
+        meldung=(SATZ_MELDUNG_FAELLT if faellt else SATZ_MELDUNG).format(feld=name, tag=zeit.strftime("%d.%m.%Y"),
+                                                                         uhr=zeit.strftime("%H:%M")),
         details=details,
         code="mqtt_zaehlerstand_springt",
         werte={"feld": f.key, "mqtt_key": f.mqtt_key, "art": f.sprung.art,
@@ -216,7 +259,8 @@ def _zeile(name: str, f: Fund, zeit: datetime, details: str) -> CheckErgebnis:
                "getauscht": zeit.isoformat(timespec="minutes"), "menge": round(f.sprung.menge, 3), "einheit": f.einheit,
                "stand_vorher": f.sprung.stand_vorher, "stand_nachher": f.sprung.stand_nachher,
                "mass": round(f.sprung.mass, 1)},
-        ziel=ziel_datenquelle_schluessel(f.key, getauscht=zeit.isoformat(timespec="minutes")),
+        # N-840: am fallenden Stand trägt «Zähler getauscht» nichts ein — kein Ziel, die Zeile führt zum Lösungsweg.
+        ziel=ziel_datenquelle_schluessel(f.key, getauscht=zeit.isoformat(timespec="minutes")) if not faellt else None,
     )
 
 
@@ -284,5 +328,5 @@ async def zeit_des_sprungs(db, anlage_id: int, f: Fund) -> datetime:
     return paar[1][0].replace(microsecond=0) if art == R1 and paar is not None else stunde
 
 
-__all__ = ["BEISPIELE", "SATZ_SPRUNG_EINZELSCHRITT", "SATZ_WARUM_EINZELSCHRITT", "Fund", "MqttZaehlerstandSpringtChecks", "benannte_stunden", "finde", "mqtt_spruenge",
+__all__ = ["BEISPIELE", "STAND_FAELLT_EINHEITEN", "SATZ_SPRUNG_EINZELSCHRITT", "SATZ_WARUM_EINZELSCHRITT", "Fund", "MqttZaehlerstandSpringtChecks", "benannte_stunden", "finde", "mqtt_spruenge",
            "zeit_des_sprungs"]

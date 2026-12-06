@@ -129,6 +129,50 @@ async def test_demo_zweiter_aufruf_ohne_zuwachs(db):
     assert await _zeilenzahlen(db) == vorher
 
 
+async def test_n839_demo_anlage_ist_name_und_merkmal(db):
+    """N-839 (6.12.2026, Vorschlag B): Demo-Anlage = Name «Demo-Anlage» UND Monatszeilen mit ``datenquelle = "demo"``. Eine
+    echte Anlage dieses Namens (bis dahin samt Daten gelöscht) und eine Anlage mit Merkmal unter anderem Namen (Prüfstand-Seed)
+    bleiben; zwei Demo-Anlagen: Löschen entfernt beide, Anlegen 400 — nie 500."""
+    from backend.api.routes.import_export.demo_data import SATZ_NAME_BELEGT, create_demo_data, delete_demo_data
+
+    echt = Anlage(anlagenname="Demo-Anlage", leistung_kwp=9.9)
+    pruefstand = Anlage(anlagenname="Prüfstand Wärme/Klima", leistung_kwp=5.0)
+    db.add_all([echt, pruefstand])
+    await db.flush()
+    db.add_all([Monatsdaten(anlage_id=echt.id, jahr=2026, monat=1, netzbezug_kwh=1.0, einspeisung_kwh=2.0, datenquelle="csv"),
+                Monatsdaten(anlage_id=pruefstand.id, jahr=2026, monat=1, netzbezug_kwh=1.0, einspeisung_kwh=2.0,
+                            datenquelle="demo")])
+    await db.commit()
+    echt_id, pruef_id = echt.id, pruefstand.id
+    vorher = await _zeilenzahlen(db)
+    for aufruf, code, text in ((delete_demo_data, 404, "Demo-Anlage nicht gefunden"), (create_demo_data, 400, SATZ_NAME_BELEGT)):
+        with pytest.raises(HTTPException) as fehler:
+            await aufruf(db=db)
+        await db.rollback()
+        assert (fehler.value.status_code, fehler.value.detail) == (code, text)
+    assert await _zeilenzahlen(db) == vorher                      # die echte Anlage samt Monat bleibt
+
+    # Umbenannt: die Demo wird daneben angelegt; zwei Demo-Anlagen (zweite per Umbenennen) ⇒ Anlegen 400, Löschen beide.
+    (await db.get(Anlage, echt_id)).anlagenname = "Meine Anlage"
+    await db.commit()
+    demo = await create_demo_data(db=db)
+    await db.commit()
+    zweite = Anlage(anlagenname="Demo-Anlage", leistung_kwp=1.0)
+    db.add(zweite)
+    await db.flush()
+    db.add(Monatsdaten(anlage_id=zweite.id, jahr=2025, monat=1, netzbezug_kwh=1.0, einspeisung_kwh=1.0, datenquelle="demo"))
+    await db.commit()
+    with pytest.raises(HTTPException) as fehler:
+        await create_demo_data(db=db)
+    await db.rollback()
+    assert (fehler.value.status_code, fehler.value.detail) == (400, "Demo-Anlage existiert bereits. Bitte zuerst löschen.")
+    assert await delete_demo_data(db=db) == {"message": "Demo-Anlage und alle zugehörigen Daten gelöscht"}
+    namen = (await db.execute(select(Anlage.anlagenname).order_by(Anlage.id))).scalars().all()
+    assert namen == ["Meine Anlage", "Prüfstand Wärme/Klima"]
+    assert demo.anlage_id not in (echt_id, pruef_id)
+    assert await _zeilenzahlen(db) == vorher                      # Gegenprobe: Demo und zweite weg, alles andere wie vorher
+
+
 # ── CSV-Export ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 async def _export(db, anlage_id, jahr=None, include_investitionen=True):

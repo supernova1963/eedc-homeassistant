@@ -9,7 +9,9 @@ die Wrapper-Routen `api/routes/energie_profil/repair.py` laufen.
 
 Die Zeile entsteht in der Sitzung des Aufrufers (`db=`, N-532): sie landet mit dessen Commit und verschwindet mit
 dessen Rollback — ein Lauf, der wirft, hinterlässt keine Zeile. Eine `erfolg=False`-Zeile gibt es deshalb nicht
-(benannte Grenze): in der Sitzung fiele sie mit dem Rollback weg, eine eigene Sitzung liefe in die SQLite-Sperre.
+(benannte Grenze): in der Sitzung fiele sie mit dem Rollback weg, eine eigene Sitzung liefe in die SQLite-Sperre. Ausnahme
+seit 6.12.2026 (Prüfrunde K7): ein Lauf, der ohne Fehler nichts tun konnte, weil eine Voraussetzung fehlt (``_ohne_wirkung``),
+steht mit ``erfolg=False`` und dem Grund.
 
 Eigenes Modul, weil `repair_orchestrator.py` an seiner Dateilängen-Grenze steht (`tests/test_dateilaenge.py`).
 «Werte vor dem Sensorbeginn verwerfen» schreibt zusätzlich seine Detailzeile (`verwerfen_vor_quellbeginn.py`) —
@@ -74,8 +76,22 @@ def _bereich(params: dict[str, Any]) -> str:
     return ""
 
 
+#: Prüfrunde K7 (6.12.2026): «Wetterreihe nachziehen» ohne Koordinaten fragt keinen Wetterdienst und schreibt nichts
+#: (``repair_orchestrator._execute_wetter_backfill`` → ``ohne_koordinaten``) — die Zeile sagt es und zählt nicht als Erfolg.
+SATZ_OHNE_KOORDINATEN = ("Nichts geschrieben — der Anlage fehlen die Koordinaten (Breitengrad und Längengrad), ohne sie kann "
+                         "eedc keinen Wetterdienst fragen.")
+
+
+def _ohne_wirkung(summary: dict[str, Any]) -> bool:
+    """Der Lauf konnte nichts tun, weil eine Voraussetzung fehlt (heute: Koordinaten der Wetterreihe) — kein Fehler der
+    Werkbank, aber auch kein Erfolg."""
+    return summary.get("ohne_koordinaten") is True
+
+
 def _details(summary: dict[str, Any], actual: dict[str, int]) -> str:
     """Anwender-Satz der Operation (`quelle_text`; E3: `meldung` des Spiegel-Abgleichs), sonst die Zähler."""
+    if _ohne_wirkung(summary):
+        return SATZ_OHNE_KOORDINATEN
     satz = summary.get("quelle_text") or summary.get("meldung")
     if isinstance(satz, str) and satz:
         return satz
@@ -94,7 +110,7 @@ async def protokolliere_lauf(
     await log_activity(
         kategorie="repair",
         aktion=f"Reparatur: {OPERATION_LABELS.get(op, op)}{_bereich(params)}",
-        erfolg=True,
+        erfolg=not _ohne_wirkung(summary),
         details=_details(summary, actual),
         details_json={
             "plan_id": str(plan_obj.plan_id),

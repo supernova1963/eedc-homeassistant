@@ -204,18 +204,33 @@ async def test_nachzug_laesst_den_laufenden_monat_aus(db, brightsky):
 @pytest.mark.asyncio
 async def test_k7_ohne_koordinaten_sagt_der_lauf_es_und_fragt_keinen_dienst(db, brightsky):
     """Prüfrunde K7 (6.12.2026): ohne Koordinaten bis dahin 200 mit je Monat «ValueError» und 0 geschriebenen Werten, der
-    Daten-Checker meldete «ausgeführt». Jetzt nennt das Ergebnis ``ohne_koordinaten``; mit Koordinaten (Gegenprobe) nicht."""
+    Daten-Checker meldete «ausgeführt», das Aktivitätsprotokoll einen Erfolg. Jetzt nennt das Ergebnis ``ohne_koordinaten``, die
+    Protokollzeile sagt «Nichts geschrieben …» ohne Erfolg; mit Koordinaten (Gegenprobe) wie bisher."""
+    from backend.models.activity_log import ActivityLog
+    from backend.services.repair_orchestrator import _reset_state_for_tests, execute, plan
+    from backend.services.repair_protokoll import SATZ_OHNE_KOORDINATEN
+
+    async def _lauf():
+        _reset_state_for_tests()
+        p = await plan(_req(a.id), db)
+        erg = await execute(p.plan_id, db)
+        zeile = (await db.execute(select(ActivityLog).where(ActivityLog.kategorie == "repair")
+                                  .order_by(ActivityLog.id.desc()))).scalars().first()
+        return erg.operation_summary, (zeile.aktion, zeile.erfolg, zeile.details)
+
     a = await _anlage(db, [(2026, 1), (2026, 2)])
     a.latitude = None
     await db.commit()
-    summary = await _execute_wetter_backfill(_req(a.id), db)
+    summary, zeile = await _lauf()
     assert (summary["ohne_koordinaten"], summary["monate_gesamt"], summary["monate_geschrieben"], summary["fehler"]) \
         == (True, 2, 0, [])
+    assert zeile == ("Reparatur: Wetterreihe nachziehen", False, SATZ_OHNE_KOORDINATEN)
     assert all(z.globalstrahlung_kwh_m2 is None for z in await _zeilen(db, a.id))
     a.latitude = 50.896149
     await db.commit()
-    summary = await _execute_wetter_backfill(_req(a.id), db)
+    summary, zeile = await _lauf()
     assert "ohne_koordinaten" not in summary and summary["monate_geschrieben"] == 2
+    assert zeile[:2] == ("Reparatur: Wetterreihe nachziehen", True)
 
 
 @pytest.mark.asyncio

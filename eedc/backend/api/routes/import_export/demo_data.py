@@ -64,6 +64,27 @@ DEMO_MONATSDATEN = [
 ]
 
 
+#: Name, unter dem der Demo-Lader die Anlage anlegt (`_demo_anlage`).
+DEMO_NAME = "Demo-Anlage"
+#: N-839: Anlegen neben einer echten Anlage gleichen Namens — abgelehnt statt eine zweite «Demo-Anlage» (Oberfläche und
+#: JSON-Import wählen nach dem Namen).
+SATZ_NAME_BELEGT = ("Eine Anlage namens „Demo-Anlage“ gibt es schon, sie enthält aber keine Demo-Daten. Benenne sie um, "
+                    "dann lassen sich die Demo-Daten anlegen.")
+
+
+async def _demo_anlagen(db: AsyncSession) -> list[Anlage]:
+    """N-839 (6.12.2026, Entscheid Gernot Vorschlag B): die Anlagen des Demo-Laders — Name «Demo-Anlage» UND mindestens eine
+    Monatszeile mit ``datenquelle = "demo"`` (Merkmal wie ``community_senden.ist_demo_anlage``). Der Name allein trifft eine
+    echte Anlage, die so heißt (bis dahin gelöscht samt Monatsdaten und Geräten); das Merkmal allein auch Anlagen, die nicht der
+    Lader angelegt hat (Prüfstand-Seed, re-importierte Demo). Gemessen an fünf Kopien: genau die Anlagen des Laders."""
+    from backend.services.community_senden import DEMO_DATENQUELLE
+
+    mit_merkmal = select(Monatsdaten.id).where(Monatsdaten.anlage_id == Anlage.id,
+                                               Monatsdaten.datenquelle == DEMO_DATENQUELLE).exists()
+    return list((await db.execute(select(Anlage).where(Anlage.anlagenname == DEMO_NAME, mit_merkmal)
+                                  .order_by(Anlage.id))).scalars().all())
+
+
 # Form (RF-59, 5.11.2026, Bauform RF-1) — als Kommentar, weil der Docstring der Route die OpenAPI-Beschreibung ist:
 # Orchestrator = Existenz-Prüfung und die Phasen in der Reihenfolge der Nummern-Absätze — `_demo_anlage` (1.),
 # `_demo_strompreise` (2.), `_demo_investitionen` (3., liefert `_DemoGeraete`), `_demo_monatsdaten` (4., je Gerät eine
@@ -89,15 +110,14 @@ async def create_demo_data(db: AsyncSession = Depends(get_db, scope="function"))
     - Strompreise (2023-2025)
     - 31 Monate Monatsdaten (Juni 2023 - Dezember 2025)
     """
-    # Prüfen ob Demo-Anlage bereits existiert
-    existing = await db.execute(
-        select(Anlage).where(Anlage.anlagenname == "Demo-Anlage")
-    )
-    if existing.scalar_one_or_none():
+    # Prüfen ob Demo-Anlage bereits existiert (N-839: Name UND Merkmal, `_demo_anlagen`)
+    if await _demo_anlagen(db):
         raise HTTPException(
             status_code=400,
             detail="Demo-Anlage existiert bereits. Bitte zuerst löschen."
         )
+    if (await db.execute(select(Anlage.id).where(Anlage.anlagenname == DEMO_NAME).limit(1))).first() is not None:
+        raise HTTPException(status_code=400, detail=SATZ_NAME_BELEGT)
 
     # Reihenfolge ist Vertrag (Kommentar über der Route): Anlage, Strompreise, Geräte, Monatsdaten, PVGIS.
     anlage = await _demo_anlage(db)
@@ -127,7 +147,7 @@ async def _demo_anlage(db: AsyncSession) -> Anlage:
     """Phase 1 (RF-59): die Demo-Anlage anlegen und flushen (ihre ID brauchen alle folgenden Phasen)."""
     # 1. Anlage erstellen (Standort: München - für DWD/Bright Sky Verfügbarkeit)
     anlage = Anlage(
-        anlagenname="Demo-Anlage",
+        anlagenname=DEMO_NAME,
         leistung_kwp=20.0,
         installationsdatum=date(2023, 6, 1),
         standort_plz="80331",
@@ -746,23 +766,20 @@ async def _demo_pvgis(db: AsyncSession, anlage: Anlage) -> None:
 
 @router.delete("/demo", response_model=dict)
 async def delete_demo_data(db: AsyncSession = Depends(get_db, scope="function")):
-    """Löscht die Demo-Anlage und alle zugehörigen Daten."""
-    result = await db.execute(
-        select(Anlage).where(Anlage.anlagenname == "Demo-Anlage")
-    )
-    anlage = result.scalar_one_or_none()
-
-    if not anlage:
+    """Löscht die Demo-Anlage und alle zugehörigen Daten (N-839: nur Anlagen nach `_demo_anlagen`; mehrere ⇒ alle)."""
+    anlagen = await _demo_anlagen(db)
+    if not anlagen:
         raise not_found("Demo-Anlage")
 
-    # 4.12.2026: wie «Anlage löschen» — die MQTT-Sensoren der Anlage gehen mit, vor dem Löschen (die Belegung braucht
-    # ihre Komponenten); ein nicht erreichbarer Broker hält das Löschen nicht auf.
     from backend.services.ha_mqtt_sync import sensoren_der_geloeschten_anlage_zuruecknehmen
-    await sensoren_der_geloeschten_anlage_zuruecknehmen(db, anlage)
-
     from backend.services.snapshot.gehaltene_tage import loeschen as gehaltene_tage_loeschen
-    await gehaltene_tage_loeschen(db, anlage.id)   # «Ein Sensor je Feld» 4b: Vermerk der gehaltenen Tage mit
-    await db.delete(anlage)
+
+    for anlage in anlagen:
+        # 4.12.2026: wie «Anlage löschen» — die MQTT-Sensoren der Anlage gehen mit, vor dem Löschen (die Belegung braucht
+        # ihre Komponenten); ein nicht erreichbarer Broker hält das Löschen nicht auf.
+        await sensoren_der_geloeschten_anlage_zuruecknehmen(db, anlage)
+        await gehaltene_tage_loeschen(db, anlage.id)   # «Ein Sensor je Feld» 4b: Vermerk der gehaltenen Tage mit
+        await db.delete(anlage)
     await db.commit()
 
     return {"message": "Demo-Anlage und alle zugehörigen Daten gelöscht"}

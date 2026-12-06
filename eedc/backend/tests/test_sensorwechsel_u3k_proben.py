@@ -508,32 +508,59 @@ async def test_b5_eintrag_traegt_seinen_zeitpunkt(db):
 # ═══ B6 — fehlende Proben ═════════════════════════════════════════════════════════════════════════════════════════════
 
 
-@pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_rueckgang_am_stand"])
-async def test_b6_mqtt_stand_kanal_zaehlt_den_stand_ohne_rueckgang_arm(db, monkeypatch, sprengsatz):
-    """MQTT-Stand-Kanal (Gas, m³; Mutant N23): ein Sprung des Stands nennt G4 mit Δ Stand, nur mit reifem Bezug (ein Jahr, kein
-    (b) für m³); ein fallender Stand nicht (den nennt ``zaehlerstand_reihe_bruch``). Sprengsatz: Arm «Rückgang» am Stand."""
-    from backend.core.berechnungen import zaehlerstand_sprung as kern
+async def _b6_stand_kanal(db, einheit: str):
+    """MQTT-Stand-Kanal mit reifem Bezug: Sprung +40 am 17.06.2026 10:00, Fall −5 am 18.06.2026 10:00."""
     from backend.models.kanal import Kanal, KanalQuelle, KanalStatistik
-    from backend.services.daten_checker.datenquelle import mqtt_standsprung as ms
     from backend.tests import factories
 
-    if sprengsatz:
-        echt = kern.finde_standspruenge
-        monkeypatch.setattr(ms, "finde_standspruenge", lambda z, **kw: echt(z, **{**kw, "rueckgang": True}))
     tausch, fall = datetime(2026, 6, 17, 10), datetime(2026, 6, 18, 10)
 
     def rate(t):
         return 0.1 + (40.0 if t == tausch else 0.0) - (5.0 if t == fall else 0.0)
     z = _reihe(datetime(2025, 5, 1), datetime(2026, 6, 19), rate, start=1000.0)
-    a = await factories.anlage(db, anlagenname="U3K-Gas", sensor_mapping={"basis": {}, "investitionen": {}})
-    k = Kanal(anlage_id=a.id, key="inv:9:zaehlerstand", einheit="m³", art="stand")
+    a = await factories.anlage(db, anlagenname="U3K-Stand", sensor_mapping={"basis": {}, "investitionen": {}})
+    k = Kanal(anlage_id=a.id, key="inv:9:zaehlerstand", einheit=einheit, art="stand")
     db.add(k)
     await db.flush()
-    db.add(KanalQuelle(kanal_id=k.id, gueltig_ab=z[0][0], familie="mitschrift", statistic_id="gas_m3", offset=0.0))
+    db.add(KanalQuelle(kanal_id=k.id, gueltig_ab=z[0][0], familie="mitschrift", statistic_id="stand_x", offset=0.0))
     db.add_all([KanalStatistik(kanal_id=k.id, start_ts=ts, state=st, sum=None, familie="mitschrift") for ts, st, _su in z])
     await db.commit()
-    arten = sorted(e.werte["art"] for e in await _g4(db, a))
+    return a
+
+
+@pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_rueckgang_am_stand"])
+async def test_b6_mqtt_stand_kanal_zaehlt_den_stand_ohne_rueckgang_arm(db, monkeypatch, sprengsatz):
+    """MQTT-Stand-Kanal ohne Einheit (etwa Ladevorgänge; Mutant N23): ein Sprung des Stands nennt G4 mit Δ Stand, nur mit reifem
+    Bezug (ein Jahr, kein (b) außerhalb kWh); ein fallender Stand nicht — seit N-840 (6.12.2026) gilt der Arm «Rückgang» am
+    Stand-Kanal nur in km, m³ und Liter (``test_n840_…``). Sprengsatz: Arm «Rückgang» am Stand."""
+    from backend.core.berechnungen import zaehlerstand_sprung as kern
+    from backend.services.daten_checker.datenquelle import mqtt_standsprung as ms
+
+    if sprengsatz:
+        echt = kern.finde_standspruenge
+        monkeypatch.setattr(ms, "finde_standspruenge", lambda z, **kw: echt(z, **{**kw, "rueckgang": True}))
+    arten = sorted(e.werte["art"] for e in await _g4(db, await _b6_stand_kanal(db, "")))
     assert arten == (["rueckgang", "sprung"] if sprengsatz else ["sprung"])
+
+
+@pytest.mark.parametrize("einheit,feld", [("m³", "Zählerstand"), ("km", "Gefahrene km")], ids=["gas_m3", "km"])
+@pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_ohne_arm_am_stand"])
+async def test_n840_mqtt_stand_kanal_faellt(db, monkeypatch, sprengsatz, einheit, feld):
+    """N-840 (6.12.2026): ein fallender MQTT-Stand in km, m³ oder Liter ist ein Befund «Zählerstand fällt» — eigener Satz, der
+    Handgriff im Monatsabschluss, kein Ziel («Zähler getauscht» trägt dort nichts ein). Sprengsatz: der Arm bleibt am
+    Stand-Kanal aus (Regel bis 6.12.2026) — der fallende Stand wäre still."""
+    from backend.services.daten_checker.datenquelle import mqtt_standsprung as ms
+
+    if sprengsatz:
+        monkeypatch.setattr(ms, "STAND_FAELLT_EINHEITEN", frozenset())
+    befunde = await _g4(db, await _b6_stand_kanal(db, einheit))
+    assert sorted(e.werte["art"] for e in befunde) == (["sprung"] if sprengsatz else ["rueckgang", "sprung"])
+    if not sprengsatz:
+        (e,) = [b for b in befunde if b.werte["art"] == "rueckgang"]
+        assert e.code == "mqtt_zaehlerstand_springt" and e.ziel is None
+        assert e.meldung.endswith(": Zählerstand fällt am 18.06.2026 in der Stunde ab 10:00 Uhr")
+        assert f"fällt in dieser Stunde von 2.032,2 auf 2.027,3 {einheit}." in e.details and f"Feld „{feld}“" in e.details
+        assert "Zähler getauscht" not in e.details
 
 
 # ═══ Aus der Nachmessung Lab-K (LK-B1 … LK-B7, Bauplan Nr. 160) ═══════════════════════════════════════════════════════
