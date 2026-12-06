@@ -106,8 +106,8 @@ export function WaermepumpeKostenvergleich({ zusammenfassung: z }: { zusammenfas
         </p>
         <p className="mx-auto max-w-md text-xs text-gray-500 dark:text-gray-400">
           Für dieses Gerät ist „Kein Vergleich" hinterlegt oder es liegt keine
-          gemessene Wärmemenge vor — es gibt also keine Vergleichsheizung, gegen die sich
-          eine Ersparnis rechnen ließe. Stromverbrauch, PV-Anteil und Kosten werden
+          gemessene Wärmemenge vor — ohne Vergleichsheizung oder ohne Wärmemenge lässt sich
+          keine Ersparnis rechnen. Stromverbrauch, PV-Anteil und Kosten werden
           unverändert ausgewertet.
         </p>
       </div>

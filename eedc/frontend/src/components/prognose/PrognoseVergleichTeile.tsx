@@ -805,7 +805,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
             <tr className="border-b border-gray-100 dark:border-gray-800">
               <td className={ZELLE} aria-hidden="true" />
               <td className={`${ZELLE} text-gray-500 dark:text-gray-400`}>
-                <SimpleTooltip text="Tagesprojektion: IST bisher + Prognose für die restlichen Stunden. Pro Spalte mit der jeweiligen Quelle; Gesamtspalte mit der in den Einstellungen gewählten Prognosequelle."><span>↳ Verbleibend</span></SimpleTooltip>
+                <SimpleTooltip text="Tagesprojektion: IST bis zur letzten gemessenen Stunde + Prognose aller Stunden danach (auch der bis jetzt noch nicht gemessenen). Pro Spalte mit der jeweiligen Quelle; Gesamtspalte mit der in den Einstellungen gewählten Prognosequelle."><span>↳ Verbleibend</span></SimpleTooltip>
               </td>
               <td className={`${ZELLE} text-right font-mono text-gray-500`}>{fmtKwh(data.verbleibend_om_kwh)}</td>
               <td className={ZELLE} aria-hidden="true" />

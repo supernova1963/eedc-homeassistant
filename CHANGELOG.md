@@ -7,11 +7,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unreleased]
+## [4.3.7] - 2026-12-07
+
+„PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0.
 
 ### Fixed
 
-- **«PV-Prognose heute (nachgeführt)» lag tagsüber um ein bis zwei Stunden Erzeugung zu niedrig.** Home Assistant schreibt
+- **„PV-Prognose heute (nachgeführt)“ lag tagsüber um ein bis zwei Stunden Erzeugung zu niedrig.** Home Assistant schreibt
   eine Stunde erst nach ihrem Ende, eedc übernimmt sie im Stundenlauf – gemessen ist der Tag deshalb meist eine, manchmal
   zwei Stunden hinter der Uhr. Die Zahl zählte das Gemessene bis zu dieser letzten Stunde, die Prognose aber erst ab der
   Uhr; die Stunden dazwischen fehlten (an einer Anlage am 24.11. um 13 Uhr 27,1 kWh, jetzt 41,8 kWh – der Tag endete bei 48,5 kWh). Jetzt zählen die
@@ -29,23 +31,23 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Zähler dieser Größe ist zugeordnet, für diesen Monat liegt aber kein vollständiger Wert vor“ mit dem Weg zum
   Monatsabschluss, im laufenden Monat „… hat in diesem Monat aber noch keinen Wert geliefert“ mit dem Verweis auf den
   Daten-Checker.
-- **Daten-Checker: „MQTT-Sensoren gelöschter Anlagen“ bei mehreren eedc-Installationen an einem Broker.** Hängen zwei
+- **Daten-Checker: „MQTT-Export – Sensoren gelöschter Anlagen“ bei mehreren eedc-Installationen an einem Broker.** Hängen zwei
   eedc-Installationen am selben MQTT-Broker, meldet jede die Anlagen-Nummern der anderen. Der Hinweis und die Vorschau des
-  Knopfs nennen jetzt je Nummer den Gerätenamen, unter dem Home Assistant die Sensoren führt (z. B. „Nummer 2 (eedc -
-  Prüfstand Wärme/Klima)“), und der Hinweis sagt, dass die Nummer auch einer anderen Installation gehören kann – deren
+  Knopfs nennen jetzt je Nummer den Gerätenamen, unter dem Home Assistant die Sensoren führt (im Hinweis z. B. „Nummer 2
+  (eedc - Prüfstand Wärme/Klima)“, in der Vorschau „(Nummer 2: eedc - Prüfstand Wärme/Klima)“), und der Hinweis sagt, dass die Nummer auch einer anderen Installation gehören kann – deren
   Sensoren werden laufend aktualisiert, und der Knopf würde sie samt ihrem gespeicherten Monatsabschluss entfernen. Bisher
   hieß es, die Sensoren gehörten zu keiner Anlage mehr und bestehende Anlagen blieben unberührt. Das Handbuch
   *Einstellungen* (MQTT-Export) sagt dazu: mehrere Installationen an einem Broker überschreiben sich bei gleicher
   Anlagen-Nummer gegenseitig die Sensoren.
-
 - **Börsenpreise nach einem großen Import fehlten an vielen Tagen und kamen nie zurück.** eedc holt den Börsenpreis
   (aWATTar/EPEX) für jeden Tag einzeln, wenn es den Tag bildet. Lehnt der Preisdienst Anfragen ab, weil zu viele in kurzer
   Zeit kommen (etwa beim Vollbackfill oder beim Rückspielen einer Sicherung), fragte eedc für jeden weiteren Tag sofort
   wieder – im Test 440-mal in einem Lauf – und die Tage blieben ohne Börsenpreis, ohne negative Preisstunden und ohne die
   Einspeisung bei negativem Preis (§51 EEG). Jetzt wartet eedc nach einer Ablehnung, so lange der Dienst es verlangt
   (sonst fünf Minuten), bevor es wieder fragt; und jede Nacht um 02:15 holt eedc für bis zu 30 Tage ohne Börsenpreis die
-  Preise nach, die jüngsten zuerst, bis keiner mehr fehlt. Dabei schreibt es nur in Felder, die bisher leer waren – ein
-  Tag mit Börsenpreis bleibt, wie er ist.
+  Preise nach, die jüngsten zuerst. Dabei schreibt es nur in Felder, die bisher leer waren – ein Tag mit Börsenpreis
+  bleibt, wie er ist; Tage, für die der Dienst keine Preise hat, bleiben leer, und an Tagen, deren Stundenwerte vor dem
+  4. Juni 2026 gespeichert wurden, bleibt die Einspeisung bei negativem Preis leer.
 - **Daten-Checker: „Wetterreihe nachziehen“ meldete ohne Koordinaten „ausgeführt“.** Ohne Breiten- und Längengrad kann eedc
   keinen Wetterdienst fragen; der Knopf schrieb nichts, die Rückmeldung war trotzdem grün. Jetzt sagt sie: „Wetterreihe
   nachziehen: nichts geschrieben — der Anlage fehlen die Koordinaten (Breitengrad und Längengrad), ohne sie kann eedc
@@ -62,11 +64,10 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   mit HA überein“, und die Details nennen die nicht verglichenen mit Grund.
 - **„Demo-Anlage löschen“ konnte eine echte Anlage löschen.** eedc erkannte die Demo-Anlage nur an ihrem Namen. Hieß eine
   eigene Anlage „Demo-Anlage“ – etwa nach dem Umbenennen –, löschte „Demo-Anlage löschen“ sie samt Monatsdaten und Geräten,
-  obwohl der Dialog „Echte Anlagen bleiben unberührt.“ versprach; gab es zwei Anlagen dieses Namens, endeten Löschen und
-  „Demo-Daten erstellen“ mit einem Fehler. Jetzt gilt als Demo-Anlage nur, was „Demo-Anlage“ heißt und die Monatsdaten der
-  Demo trägt. Eine eigene Anlage dieses Namens bleibt stehen („Demo-Anlage nicht gefunden“); „Demo-Daten erstellen“ sagt
-  dann: „Eine Anlage namens „Demo-Anlage“ gibt es schon, sie enthält aber keine Demo-Daten. Benenne sie um, dann lassen sich
-  die Demo-Daten anlegen.“ Gibt es mehrere Demo-Anlagen, löscht der Knopf alle.
+  obwohl der Dialog „Echte Anlagen bleiben unberührt.“ versprach; gab es zwei Anlagen dieses Namens, endete das Löschen
+  mit einem Fehler. Jetzt gilt als Demo-Anlage nur, was „Demo-Anlage“ heißt und die Monatsdaten der Demo trägt. Eine
+  eigene Anlage dieses Namens bleibt stehen („Demo-Anlage nicht gefunden“); um Demo-Daten anzulegen, benenne sie zuerst
+  um. Gibt es mehrere Demo-Anlagen, löscht der Knopf alle.
 - **Daten-Checker: ein fallender Kilometer- oder Zählerstand über MQTT blieb unbemerkt.** Meldete ein Auto über MQTT
   zwischendurch einen falschen Kilometerstand – etwa weil ein anderes Gerät auf demselben Topic sendete oder ein Stand
   einen Ziffernfehler trug –, zeigte eedc an einem Tag rund +10 000 km, Tage später rund −10 000 km, und der
@@ -106,16 +107,17 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Daten-Checker („Preis der Vergleichsheizung nicht gesetzt“), im Hinweis „Nicht bewertet“ der Wirtschaftlichkeit, in der
   Formel des HA-Sensors „WP Ersparnis“ („Kosten Vergleichsheizung - WP-Kosten“) und in den Handbüchern. Gespeicherte
   Angaben und alle Zahlen bleiben, wie sie sind.
-- **Handbücher: „MAPE“ und „Bias (MPE)“ wie in der Oberfläche.** Glossar, Handbuch *Prognosen*, Handbuch *Bedienung*,
+- **Handbücher: „MAPE“ und „Bias (MPE)“ statt „MAE“ und „MBE“.** Glossar, Handbuch *Prognosen*, Handbuch *Bedienung*,
   Übersicht, *Berechnungen* und die Sensor-Referenz nannten die Kennzahlen des Genauigkeits-Trackings teils „MAE“ und
   „MBE“. Gerechnet wird die mittlere Abweichung in Prozent vom IST (MAPE) und die mittlere Abweichung mit Vorzeichen in
-  Prozent (Bias, MPE) – so heißen sie jetzt auch dort. Die Namen der Attribute am HA-Sensor bleiben.
+  Prozent (Bias, MPE) – so heißen sie jetzt auch dort; in *Auswertungen → Prognose* heißt die Kachel „Bias“, ihr Tooltip
+  nennt „MPE“. Die Namen der Attribute am HA-Sensor bleiben.
 - **E-Auto: „Heim: gesamt“, „Heim: PV“ und „Heim: Netz“ nur noch, wo sie gebraucht werden.** Die drei Felder stammen
   aus der Zeit, bevor die Wallbox die Quelle der Heimladung wurde – ein Auto misst seine Heimladung nicht selbst. Ein
   privates E-Auto, an dem in keinem Monat ein Heim-Wert steht (auch keine 0) und dem kein Zähler für diese Felder
   zugeordnet ist, bekommt sie im Monatsabschluss und im CSV-Template („Template herunterladen“) nicht mehr angeboten,
-  sobald eine private Wallbox Lade-Daten trägt oder einen zugeordneten Zähler hat. Ein Dienstwagen, ein Auto neben nur
-  einer dienstlichen Wallbox und ein Auto ohne Wallbox behalten die Felder, ebenso jedes Auto mit Heim-Werten oder
+  sobald eine private Wallbox, die in Betrieb ist, Lade-Daten trägt oder einen zugeordneten Zähler hat. Ein Dienstwagen,
+  ein Auto neben nur einer dienstlichen Wallbox und ein Auto ohne Wallbox behalten die Felder, ebenso jedes Auto mit Heim-Werten oder
   Zähler. Eine CSV-Datei, die die Spalten trotzdem trägt, wird weiter übernommen; die Zuordnung unter *Einstellungen →
   Datenquellen*, der eigene Import und der Export bleiben, wie sie sind. Gespeicherte Werte und alle Zahlen bleiben.
 
