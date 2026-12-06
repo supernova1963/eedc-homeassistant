@@ -437,6 +437,7 @@ Felder, Einheiten und Quellen je Typ stehen in der [Übersicht der Größen §1]
 - **Leistung (kWp)** für den spezifischen Ertrag: Σ der am Monatsende aktiven Erzeuger, Module **und** Balkonkraftwerke (ein an
   Modul-Kinder abgetretenes Balkonkraftwerk zählt über seine Kinder, N-266); `Anlage.leistung_kwp` nur, wenn diese Summe 0 ist
   (`core/berechnungen/anlagen_kwp.py::anlagen_kwp`, `mit_bkw=True`). Zähler und Nenner dieselbe Grundgesamtheit (F-58, N-386).
+  Die Monats-Antwort führt diese Leistung als `spez_ertrag_nenner_kwp`; Monatstext und Monatskarte nennen sie im Kopf.
 
 #### Formeln
 

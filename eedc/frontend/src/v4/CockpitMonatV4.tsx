@@ -32,6 +32,7 @@ import { baueMonatAuswertungBloecke } from './MonatAuswertungBloecke'
 import { MonatsRail, type RailEintrag } from './MonatsRail'
 import { MonatStepper } from './MonatStepper'
 import { MonatHeader, finanzTeaserBlock } from './MonatRahmen'
+import { MonatTeilenKnopf } from './MonatTeilen'
 import { energieProfilApi, type VerfuegbarerMonat } from '../api/energie_profil'
 import { aktuellerMonatApi } from '../api/aktuellerMonat'
 import { monatsdatenApi, type AggregierteMonatsdaten } from '../api/monatsdaten'
@@ -578,6 +579,10 @@ function CockpitMonatInner({ anlageId }: { anlageId: number | undefined }) {
             reloading={reloading}
             zeigeAbschlussLink={offeneAbschluesse}
             standAuswahl={`${anlageId}:${gewaehlt?.jahr}-${gewaehlt?.monat}`}
+            // Monat teilen: nur im vergangenen Monat; der Kopf gehört zu den Zahlen darunter (angezeigter Monat).
+            teilen={!istLaufend && angezeigterMonat && anlageId != null
+              ? <MonatTeilenKnopf anlageId={anlageId} jahr={angezeigterMonat.jahr} monat={angezeigterMonat.monat} />
+              : undefined}
           />
 
           {error ? (

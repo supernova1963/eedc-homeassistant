@@ -188,10 +188,12 @@ Vollständige Inventur von `Dashboard.tsx` (alte Cockpit-Übersicht, 630 Z.), da
 | Jahres-/Zeitraum-Selektor + Zeitraum-Info | Steuerung | Zeitraum-Selektor der Zeit-Ansicht (Jahr ↔ Gesamt) |
 | **`GettingStarted`** (Empty-State, keine Anlage) | Onboarding | Cockpit-Leerzustand (Style-Guide B8) |
 | **Multi-Anlagen-Selektor** (bei >1 Anlage) | Steuerung | global/Layout — Audit unter B12 (Single-Anlage-Selektor) |
-| **Social-Media-Text-Export** (Share-Button + `ShareTextModal`) | Aktion | **entfällt ersatzlos** (Entscheid Gernot, 2026-07-31 — siehe unten) |
+| **Social-Media-Text-Export** (Share-Button + `ShareTextModal`) | Aktion | entfiel (Entscheid Gernot, 2026-07-31 — siehe unten) — **neu gebaut als Monatstext und Monatskarte** in Cockpit/Monat, Knopf „Teilen" (Entscheid Gernot 17.11./6.12.2026, ab v4.3.7) |
 | QuickLinks (Monatsdaten/Auswertungen/Investitionen) | Navigation | entfällt — durch neue Top-Nav + Einstellungs-Kachelgrid redundant |
 
 **Social-Media-Text-Export — ZURÜCKGEBAUT (Entscheid Gernot, 2026-07-31):** Die Funktion ist beim Flip faktisch entfallen — der Teilen-Button und `ShareTextModal` sind in v4 nie wieder aufgetaucht, der Endpoint `cockpit/social.py` lief seither ohne Konsumenten weiter. Sie wird **nicht wieder eingeführt**: Endpoint und api-Client sind am 2026-07-31 gelöscht (Nebenfunde-Runde, Paket B), die Beschreibung im Handbuch ist mitgezogen worden. **Nicht betroffen** ist das **Community-Teilen** (`CommunityShareBlock`) — eine andere Funktion, die bleibt.
+
+> **Nachtrag 6.12.2026:** Der Satz „wird nicht wieder eingeführt" ist überholt. Die frühere Textvorlage (#16) blieb zurückgebaut; neu gebaut ist mit Bau-Go Gernot vom 17.11.2026 (Entscheide 6.12.2026) „Monat teilen" in Cockpit/Monat: der Knopf „Teilen" öffnet Monatstext und Monatskarte (Bild) für jeden vergangenen Monat. Text und Bild entstehen im Backend aus der Monats-Antwort (`api/routes/monat_teilen.py`, Regeln `services/monat_teilen/`), die Oberfläche zeigt sie nur (`frontend/src/v4/MonatTeilen.tsx`).
 
 > *Der ursprüngliche Plan (2026-06-01) stand hier: den Button als zeitraum-gebundene Cockpit-Aktion zu platzieren (Tag/Monat/Jahr) und die zeitraum-adaptive Text-Generierung post-v4.0.0 nachzuziehen. Er ist mit dem Entscheid gegenstandslos und steht nur noch als Herkunft dieser Zeile.*
 

@@ -655,6 +655,43 @@ Die **Erfassung** eines Monats (Zählerstände, Monatsabschluss) läuft über da
 
 **Leerer Zustand:** Liegen für den Monat keine Daten vor, bietet eedc konkrete Erfassungs- und Import-Wege als Aktionskarten an.
 
+#### Monat teilen: Monatstext und Monatskarte
+
+In einem **vergangenen** Monat steht im Kopf der Sicht neben „Aktualisieren" der Knopf **„Teilen"**. Er öffnet den Dialog „Monat teilen – Oktober 2026" (mit dem Monat, den die Sicht gerade zeigt): einen fertigen **Monatstext** zum Kopieren und die **Monatskarte** als Bild zum Speichern — etwa für einen Beitrag im Forum oder unter einem Video. Im laufenden Monat gibt es den Knopf nicht; den Monatstext gibt es ab dem ersten Tag des Folgemonats.
+
+**Wann es einen Monatstext gibt:** PV-Erzeugung, Einspeisung und Netzbezug brauchen einen Wert für den ganzen Monat — ein Monatsabschluss ist dafür nicht nötig. Fehlt einer der drei oder deckt er nur einen Teil des Monats, sagt der Dialog „Für Oktober 2026 gibt es keinen Monatstext." und nennt darunter den Grund je Größe; Text, Bild und Schalter erscheinen dann nicht. Woran es liegt und was zu tun ist, zeigen die Hinweise unter den Kacheln und der Daten-Checker.
+
+**Was der Text enthält** — dieselben Zahlen wie die Kacheln, gerundet wie dort:
+
+- **Kopf:** „Monatsbilanz PV-Anlage – Oktober 2026", darunter die Leistung der Anlage in kWp und das Bundesland (in Österreich, der Schweiz und Italien das Land).
+- **Kennzahlen:** PV-Erzeugung, Direktverbrauch (nur mit Speicher), Eigenverbrauch, Autarkie, Ertrag je kWp, Einspeisung, Netzbezug. Eine Kennzahl ohne Wert fehlt im Text.
+- **Community-Vergleich:** „Ertrag je kWp in der Community: Ø … kWh/kWp aus … Anlagen" — der Durchschnitt aller Anlagen, die ihre Daten teilen.
+- **Geräte:** je eine Zeile für Speicher, Balkonkraftwerk, Wallbox (ohne Wallbox „Laden zu Hause"), E-Auto, für jede Wärmepumpe (Arbeitszahl, dahinter Heizen, Warmwasser und Kühlen, soweit getrennt gemessen) und für jedes sonstige Gerät. Ein Wert, den eedc nur schätzt — der Verbrauch je 100 km aus der Ladung, der Wirkungsgrad des Speichers ohne Ladestand —, fehlt.
+- **Monatsergebnis** in Euro und eine Schlusszeile „Erstellt mit eedc – Energie Effizienz Data Center" — beide über die Schalter.
+
+**Die vier Schalter** gelten für Text und Bild gemeinsam; dein Browser merkt sie sich zusammen mit Hell/Dunkel für das nächste Mal:
+
+| Schalter | Vorgabe | Erscheint nur, wenn … |
+|---|---|---|
+| „Bundesland nennen" | an | eedc das Bundesland bzw. Land aus Postleitzahl und Land der Anlage kennt |
+| „Community-Vergleich" | an | deine Anlage ihre Daten mit der Community teilt ([§5.1](#51-daten-teilen-voraussetzung)) |
+| „Hinweis auf eedc" | an | immer |
+| „Monatsergebnis in Euro" | aus | eedc für den Monat ein Monatsergebnis ohne fehlenden Posten hat |
+
+Der Community-Vergleich fragt beim Community-Server nur Jahr und Monat ab, keine Kennung deiner Anlage. Antwortet der Server nicht, fehlt die Zeile.
+
+**Monatstext:** Das Feld zeigt den fertigen Text; „Text kopieren" legt ihn in die Zwischenablage (der Knopf zeigt kurz „Kopiert"). Der Text enthält keinen Link, keine Hashtags und keine Emojis. Klappt das Kopieren in der App nicht, markiere den Text im Feld und kopiere ihn von Hand.
+
+**Monatskarte:** ein Bild im Hochformat 1080 × 1350 Pixel mit denselben Zahlen wie der Text, wahlweise „Hell" oder „Dunkel" (Umschalter „Bild:"). Passen nicht alle Gerätezeilen auf das Bild, schließt es mit „+ 3 weitere Geräte" (bzw. „+ 1 weiteres Gerät") — der Text nennt immer alle. Nur auf dem Bild steht unter dem Community-Vergleich „Vergleich: energy.raunet.eu". „Bild speichern" legt die Datei `eedc-monatskarte-2026-10-hell.png` (bzw. `-dunkel`) in deine Downloads; in der iPhone-App öffnet sich dafür das Teilen-Blatt. Klappt das Speichern in der App nicht, drücke lange auf das Vorschaubild.
+
+> **Was Monatstext und Monatskarte nicht zeigen:**
+>
+> - **Werte je Gerät** bei Speicher, E-Auto, Wallbox und Balkonkraftwerk — hast du mehrere davon, steht eine Zeile je Art mit der Summe und der Zahl der Geräte, z. B. „Speicher (2 Geräte)".
+> - **Den laufenden Monat** und Monate ohne vollen Wert für PV-Erzeugung, Einspeisung oder Netzbezug.
+> - **Einen regionalen Community-Vergleich** — der Vergleich ist der Durchschnitt aller teilenden Anlagen; ohne Teilen mit der Community gibt es ihn nicht.
+> - **Den Namen deiner Anlage**, einen Link, Hashtags oder Emojis.
+> - **Andere Bildformate** als das Hochformat, und kein Teilen-Menü des Telefons direkt aus dem Dialog.
+
 ### 2.4 Jahr/Gesamt
 
 Die **Jahr/Gesamt**-Sicht fasst die Anlage über ein ganzes Jahr zusammen — vom Backend über die Monate gerechnet: Mengen und Beträge als Summe, Quoten wie Autarkie aus den Monaten, die beide Größen tragen (steht ein Monat ohne Netzbezugswert im Jahr, sagt der Tooltip „aus 8 von 9 Monaten"). Über den Selektor an der Seite — mobil über die Jahres-Leiste — wählst du das Jahr; die Kennzahlen tragen einen Trend-Pfeil zum Vorjahr.
@@ -735,7 +772,7 @@ Wie bei jedem Block lässt sich der Verlauf über ⤢ auf **Vollbild** stellen u
 
 > **Nicht zu verwechseln mit der CO₂-Amortisation** unter **Auswertungen → CO₂** (§4.4). Diese Sicht hier beantwortet „**wann** habe ich wie viel gespart" — Zeitverlauf, nach Quelle getrennt. Die Amortisation beantwortet „**wann ist die Herstellungs-CO₂ meiner Komponenten wieder eingespielt**" (Lebensdauer) und rechnet deshalb immer über die gesamte Historie, nie über ein einzelnes Jahr.
 
-> **Entfallen: die Social-Media-Textvorlage.** Bis Version 3 konntest du über ein Teilen-Symbol im Kopf des Cockpits einen kopierfertigen Text für Social-Media-Posts erzeugen. Mit der neuen Oberfläche (v4) ist diese Funktion weggefallen; dieser Abschnitt hat sie bis Juli 2026 weiter beschrieben. Nicht gemeint ist das **Teilen mit der Community** — das gibt es unverändert, siehe [5. Community](#5-community).
+> **Zurück als Monatstext: die Social-Media-Textvorlage.** Bis Version 3 konntest du über ein Teilen-Symbol im Kopf des Cockpits einen kopierfertigen Text für Social-Media-Posts erzeugen; mit der neuen Oberfläche (v4) war diese Funktion weggefallen. Seit Version 4.3.7 gibt es dafür in *Cockpit → Monat* den Knopf „Teilen" — mit Monatstext und Monatskarte für jeden vergangenen Monat, siehe [Monat teilen](#monat-teilen-monatstext-und-monatskarte). Nicht gemeint ist das **Teilen mit der Community** — das gibt es unverändert, siehe [5. Community](#5-community).
 
 **Kennzahl-Tooltips** — jede Kennzahl zeigt bei Hover/Tipp Formel, eingesetzte Zahlen und Ergebnis. Bei ROI- und Amortisations-Werten kommt eine **„Sicht"-Zeile** hinzu, die die Bezugsbasis klärt (pro Investition vs. gesamt, Jahres-ROI vs. kumuliert, IST vs. Prognose) — eedc zeigt bewusst mehrere ROI-Sichten parallel.
 
@@ -1679,7 +1716,7 @@ Die neue Oberfläche ordnet Vertrautes neu. Diese Tabelle zeigt, wo frühere Ber
 | **Infothek** (eigener Tab) | **Einstellungen → Infothek** |
 | **Sensor-Zuordnung / MQTT-Inbound** (Assistenten) | **Einstellungen → Datenquellen** (eine Fläche) |
 | **Einstellungen-Dropdown** | **Einstellungen** als Kachel-Raster |
-| **Social-Media-Textvorlage** (Teilen-Symbol ↗ im Cockpit-Kopf) | **entfällt ersatzlos.** Mit v4 war sie nicht mehr erreichbar, seit Juli 2026 ist sie auch im Programm zurückgebaut. Das **Teilen mit der Community** ist eine andere Funktion und bleibt (siehe [5. Community](#5-community)). |
+| **Social-Media-Textvorlage** (Teilen-Symbol ↗ im Cockpit-Kopf) | **Cockpit → Monat → „Teilen"** (seit 4.3.7): Monatstext und Monatskarte für jeden vergangenen Monat, siehe [Monat teilen](#monat-teilen-monatstext-und-monatskarte). Mit v4 war die alte Textvorlage nicht mehr erreichbar und wurde im Juli 2026 zurückgebaut. Das **Teilen mit der Community** ist eine andere Funktion und bleibt (siehe [5. Community](#5-community)). |
 
 ---
 

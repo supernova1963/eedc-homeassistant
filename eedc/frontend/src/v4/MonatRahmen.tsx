@@ -15,6 +15,7 @@
  * gefunden hat sie `check:park-gate` bei seinem ersten Lauf (sie trug kein Park-Gate),
  * gelöscht auf Entscheid Gernot.
  */
+import type { ReactNode } from 'react'
 import { ArrowRight, CalendarClock } from 'lucide-react'
 import { ReloadButton } from './ReloadButton'
 import { StandUhrzeit } from './StandUhrzeit'
@@ -28,7 +29,7 @@ import { PROVENANZ_BADGE, provenanzQuellen, ProvenanzQuellenZeile } from './Prov
 
 const euro = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${fmtCalc(v, 2)} €`)
 
-export function MonatHeader({ titel, laedtTitel, laufend, d, onReload, reloading, zeigeAbschlussLink, standAuswahl }: {
+export function MonatHeader({ titel, laedtTitel, laufend, d, onReload, reloading, zeigeAbschlussLink, standAuswahl, teilen }: {
   /** Der Monat, zu dem die Zahlen unter dem Kopf gehören — nicht zwingend der gewählte. */
   titel: string
   /**
@@ -46,6 +47,8 @@ export function MonatHeader({ titel, laedtTitel, laufend, d, onReload, reloading
   standAuswahl?: string
   /** C2: „Abschluss starten"-Cross-Link zeigen (laufend + offene Vergangenheits-Monate). */
   zeigeAbschlussLink?: boolean
+  /** Monat teilen (6.12.2026): Knopf «Teilen» nach «Aktualisieren» — die Sicht reicht ihn nur in einem vergangenen Monat; fehlt → kein Knopf. */
+  teilen?: ReactNode
 }) {
   // #360: der Connector nennt seinen Zeitraum. Deckt sein Delta den Monat nicht
   // ab dem Ersten ab, misst der Wert nur ein Bruchstück (coolxmad #353: 51,3 statt
@@ -79,6 +82,7 @@ export function MonatHeader({ titel, laedtTitel, laufend, d, onReload, reloading
         {/* C1: Aktualisieren — in jedem Monat (Gernot 3.12.2026): eine nachträgliche Korrektur in HA an einem vergangenen
             Monat ohne Abschluss soll sofort neu gerechnet werden können; der Knopf rechnet frisch (`ReloadButton`). */}
         {onReload && <ReloadButton onClick={onReload} loading={!!reloading} />}
+        {teilen}
         {/* C2: Cross-Link zu Einstellungen/Daten (Abschluss) statt Inline-Wizard (B5/SPEC). */}
         {laufend && zeigeAbschlussLink && (
           <a

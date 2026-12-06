@@ -817,6 +817,18 @@ GET /api/cockpit/pv-strings-gesamtlaufzeit/{anlage_id}   # String-Vergleich (Ges
 
 Beides kommt **aufbereitet** aus `services/monats_fakten/` (s. §7 „Lese-Schichtung"), nicht als Roh-Faltung im Endpoint — dort greifen auch die Zeitfilter. Der Umbau läuft sichtweise (S2–S6); bis dahin faltet ein Teil der Endpoints noch selbst.
 
+#### Monat teilen (Monatstext und Monatskarte, 6.12.2026)
+
+```
+GET /api/monat-teilen/{anlage_id}/text?jahr=&monat=&bundesland=&community=&hinweis=&euro=          # Monatstext oder Grund (JSON)
+GET /api/monat-teilen/{anlage_id}/bild?jahr=&monat=&bundesland=&community=&hinweis=&euro=&thema=   # Monatskarte, PNG 1080 × 1350
+```
+
+Die Text-Antwort trägt `verfuegbar`, `grund` (Zeilen mit `\n`), `text`, drei `*_angeboten` (welche Schalter wirken) und
+`bild_dateiname`. Die Bild-Route antwortet 409 mit dem Grund, wenn es keinen Text gibt, und 503, wenn die Schrift DejaVu Sans
+fehlt; sie sendet `Content-Disposition: attachment` und `Cache-Control: no-store`. Beide stehen nicht in `SCHWERE_ROUTEN`
+(warm gemessen 0,002 s bzw. 0,075 s). Konsument: `frontend/src/v4/MonatTeilen.tsx` (Dialog im Kopf von *Cockpit → Monat*).
+
 #### Aussichten (Prognosen)
 
 ```
@@ -1343,7 +1355,7 @@ Ausgenommen von P10 sind die **Schreib-, Import- und Checker-Pfade** — sie sch
 >
 > **Umgehängt (S2, 2026-07-31):** `api/routes/aussichten/finanzen.py` (Finanz-Prognose; die Monats-Fakten lädt seit 18.09.2026 ihre Phase `finanz_eingaenge.py`), `services/pdf/builders/jahresbericht.py` und `api/routes/investitionen/crud.py` (ROI-Dashboard, seit 18.09.2026 `investitionen/roi.py`) — Befund **F-5**. Der PDF-Builder lädt `InvestitionMonatsdaten` seither gar nicht mehr selbst.
 >
-> **Umgehängt (S3, 2026-07-31):** `cockpit/nachhaltigkeit.py` (CO₂-Zeitreihe) und `cockpit/social.py` (geteilter Monatstext) — Befund **F-1**. Beide hatten **keinen einzigen** Zeilen-SoT benutzt und die Eigenverbrauchs-Formel selbst nachgebaut; CO₂ kommt jetzt zusätzlich aus `berechne_co2_bilanz` (ADR-001/DI-2) statt aus drei lokalen Formeln. Damit ist auch die P7-Ausnahme `cockpit/social.py::md` gestrichen. **Nachtrag (Paket B, 2026-07-31):** `cockpit/social.py` ist danach **ganz zurückgebaut** worden — die Oberfläche dazu ist beim IA-V4-Flip entfallen, der Endpoint hatte keinen Konsumenten mehr. Von den beiden S3-Sichten bleibt die CO₂-Zeitreihe. Nicht betroffen ist das **Community-Teilen** (`api/routes/community.py`) — eine andere Funktion. **Nachtrag (Paket B', 2026-07-31):** die CO₂-Zeitreihe hat jetzt auch einen **Konsumenten** — bis dahin war sie die tote Hälfte des Paares (`getNachhaltigkeit` stand im api-Client, aber keine Sicht rief es). Sie hängt im **Cockpit/Jahr** als Block „CO₂-Bilanz" (`v4/JahrCo2Chart.tsx`), nicht unter Auswertungen: sie ist eine **zeitbezogene** Verlaufssicht, während die CO₂-**Amortisation** (`AuswertungenCo2V4.tsx`, `getCO2Amortisation`) die **Lebensdauer**-Frage beantwortet. Der Endpoint bleibt ohne `?jahr=` — das Jahr filtert die Sicht. **Nachtrag (F-6/N-21, 2026-07-31):** die Zeitreihe hat einen **zweiten** Konsumenten bekommen — **Auswertungen → CO₂** (`v4/AuswertungenCo2V4.tsx`) rechnete bis dahin `Erzeugung × 0,38` im Client und stand damit als zweite Zahl neben dem neuen Cockpit-Block; sie liest ihn jetzt über `useAuswertungBasis().co2` (EIN Abruf, geteilt mit der Werte-Tabelle). Dasselbe Spiegelbild im Backend war `services/energie_profil/tage_werte.py` — auch dort jetzt der Kanon, allerdings bewusst nur der **PV-Anteil** (`co2_pv_kg`), weil WP-Wärme und E-Mob-Kilometer auf Tagesebene nicht gemessen werden. Client-Wächter: `npm run check:co2-roh` (Baseline 0).
+> **Umgehängt (S3, 2026-07-31):** `cockpit/nachhaltigkeit.py` (CO₂-Zeitreihe) und `cockpit/social.py` (geteilter Monatstext) — Befund **F-1**. Beide hatten **keinen einzigen** Zeilen-SoT benutzt und die Eigenverbrauchs-Formel selbst nachgebaut; CO₂ kommt jetzt zusätzlich aus `berechne_co2_bilanz` (ADR-001/DI-2) statt aus drei lokalen Formeln. Damit ist auch die P7-Ausnahme `cockpit/social.py::md` gestrichen. **Nachtrag (Paket B, 2026-07-31):** `cockpit/social.py` ist danach **ganz zurückgebaut** worden — die Oberfläche dazu ist beim IA-V4-Flip entfallen, der Endpoint hatte keinen Konsumenten mehr. (Seit 4.3.7 gibt es wieder einen geteilten Monatstext — neu gebaut als `api/routes/monat_teilen.py` mit den Regeln in `services/monat_teilen/`; er liest die fertige Monats-Antwort von *Cockpit → Monat* und faltet nichts selbst, siehe §7 „Monat teilen".) Von den beiden S3-Sichten bleibt die CO₂-Zeitreihe. Nicht betroffen ist das **Community-Teilen** (`api/routes/community.py`) — eine andere Funktion. **Nachtrag (Paket B', 2026-07-31):** die CO₂-Zeitreihe hat jetzt auch einen **Konsumenten** — bis dahin war sie die tote Hälfte des Paares (`getNachhaltigkeit` stand im api-Client, aber keine Sicht rief es). Sie hängt im **Cockpit/Jahr** als Block „CO₂-Bilanz" (`v4/JahrCo2Chart.tsx`), nicht unter Auswertungen: sie ist eine **zeitbezogene** Verlaufssicht, während die CO₂-**Amortisation** (`AuswertungenCo2V4.tsx`, `getCO2Amortisation`) die **Lebensdauer**-Frage beantwortet. Der Endpoint bleibt ohne `?jahr=` — das Jahr filtert die Sicht. **Nachtrag (F-6/N-21, 2026-07-31):** die Zeitreihe hat einen **zweiten** Konsumenten bekommen — **Auswertungen → CO₂** (`v4/AuswertungenCo2V4.tsx`) rechnete bis dahin `Erzeugung × 0,38` im Client und stand damit als zweite Zahl neben dem neuen Cockpit-Block; sie liest ihn jetzt über `useAuswertungBasis().co2` (EIN Abruf, geteilt mit der Werte-Tabelle). Dasselbe Spiegelbild im Backend war `services/energie_profil/tage_werte.py` — auch dort jetzt der Kanon, allerdings bewusst nur der **PV-Anteil** (`co2_pv_kg`), weil WP-Wärme und E-Mob-Kilometer auf Tagesebene nicht gemessen werden. Client-Wächter: `npm run check:co2-roh` (Baseline 0).
 >
 > **Umgehängt (S4, 2026-07-31):** `cockpit/uebersicht.py` und `ha_export/anlage_energie.py::monatsfakten_und_energie` (bis 18.09.2026 `ha_export.py::calculate_anlage_sensors`) — der Schritt **ohne** Inventur-Befund. Beide rechneten richtig und wurden trotzdem umgehängt, weil eine selbst faltende Sicht die nächste Drift-Quelle ist. Der Beweis ist entsprechend negativ (Vier-Wege- und CO₂-Symmetrie unverändert grün, Antworten gegen die Demo-DB wertgleich), plus eine **gemessene** Ladezeit: Cockpit/Übersicht 83 → 60 ms, HA-Export 133 → 115 ms (warm, Median über 10 Läufe) — ein Tarif-Cache statt zwei, §51 als Bulk-Query, vier IMD-Queries weniger. Drei Ränder haben sich dabei doch bewegt, alle drei waren vorher unsichtbar: der Jahres-Filter des Cockpits erfasste `lade_pv_je_monat` nicht, der HA-Export blendete stillgelegte Komponenten rückwirkend aus (`aktiv_jetzt()` als Vorfilter über der Historie) und filterte den Dienstwagen nicht aus der V2H-Bilanz.
 >
@@ -1625,6 +1637,20 @@ Stunde, ein anderer Auftrag unterbricht ihn. **Ohne Scheduler** (`EEDC_DISABLE_S
 läuft kein Füll-Lauf: Besuche legen ab, jede Antwort gilt 15 min. Abschalten: `EEDC_VORHALTEN_AUS=1`; Mess-Schalter
 `EEDC_VORHALTEN_MESSUNG=1` (Füll-Lauf ohne Scheduler, `/api/_vorhalten/status|fuellen|leeren` — nur für das Werkzeug der
 Ladezeit-Messung).
+
+### Monat teilen (Monatstext und Monatskarte, 6.12.2026)
+
+**Dateien:** `backend/services/monat_teilen/` (`inhalt.py` Regeln und Verfügbarkeit · `geraete.py` Gerätezeilen · `text.py`
+Monatstext · `karte.py` Monatskarte mit Pillow · `farben.py` Farben · `community.py` Community-Abruf) · Route
+`backend/api/routes/monat_teilen.py` · Namen der Bundesländer und Länder `backend/core/regionen.py`.
+
+**Eine Regel-Quelle:** `baue_inhalt` macht aus der Monats-Antwort (`AktuellerMonatResponse`) **ein** `MonatsInhalt`-Objekt mit
+fertig formatierten Zahlen; Text (`als_text`) und Bild (`zeichne_karte`) lesen nur dieses Objekt. Die Monats-Antwort kommt
+zuerst aus der vorgehaltenen Antwort derselben Adresse, die *Cockpit → Monat* stellt (dieselben Bytes wie die Kacheln), sonst
+frisch über `get_aktueller_monat` — keine eigene Faltung, keine Formel. Der Community-Durchschnitt kommt über
+`community_client` vom Server (`/api/benchmark/monat/{jahr}/{monat}`, nur Jahr und Monat, 15 min zwischengespeichert — Text
+und Bild sehen dieselbe Zahl). Die Farben der Karte spiegeln `lib/colors.ts`, die Bundesländer `REGION_NAMEN`; beides prüft
+`npm run check:spiegel-backend`.
 
 ### Kraftstoffpreis Service (v3.16.16)
 
