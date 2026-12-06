@@ -166,6 +166,20 @@ def test_pfad_unter_tmp_path_steht_ohne_den_ordner_im_abdruck():
     assert G._fp(PosixPath("/data/sicherung")) != G._fp(PosixPath("/data/andere"))
 
 
+def test_lauf_kennung_im_sicherungsnamen_zaehlt_im_vergleich_nicht():
+    """Nachtlauf 6.12.2026: der Name der Sicherung trägt ``uuid4().hex[:12]`` des Laufs; nur dieser Namensteil fällt aus dem
+    Vergleich — ein anderer Unterschied in derselben Zelle bleibt eine Abweichung (Gegenprobe)."""
+    def zeile(name: str, rest: str = "fertig") -> list:
+        wert = f'{{"sicherung": "//tmp/eedc-tests-x/sicherung-sensoruebernahme/{name}.zip", "status": "{rest}"}}'
+        return [("settings", ["value"], [(wert,)])]
+
+    gleich = G.ohne_lauf_kennung(zeile("1-inv_2_ladung_kwh-e131df7365ef"))
+    assert G._abweichungen(gleich, G.ohne_lauf_kennung(zeile("1-inv_2_ladung_kwh-9012c5fdf025")), "eedc") == []
+    for anders in (zeile("2-inv_2_ladung_kwh-9012c5fdf025"), zeile("1-inv_3_ladung_kwh-9012c5fdf025"),
+                   zeile("1-inv_2_ladung_kwh-9012c5fdf025", "laeuft"), zeile("1-inv_2_ladung_kwh-20261101-110500")):
+        assert G._abweichungen(gleich, G.ohne_lauf_kennung(anders), "eedc") == ["eedc.settings.value"]
+
+
 def test_inhalt_der_tmp_ordner_gehoert_in_den_schluessel(tmp_path):
     for name in ("eins", "zwei"):
         (tmp_path / name / "s").mkdir(parents=True)
