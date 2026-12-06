@@ -710,7 +710,7 @@ Verfall — ein Schreiben in einem Worker verwirft den Speicher der anderen nich
 `test_kanal_{bilanz,geraete,wp,kosten}_gleichheit.py`, die Wahl-Proben `test_kanal_quellenwahl.py`,
 `test_kanal_bilanz_leser_wahl.py`, `test_kanal_geraete_leser.py` und als Richter die Abnahme-Matrizen
 `test_pv_achse_matrix.py` und `test_achsen_matrix.py`. Laufzeit an der Zwölf-Jahres-Kopie: Werkzeug
-`plans/ha-bauform-werkzeug/laufzeit-grundlinie.py` (mit und ohne Kanäle, Bericht E4f).
+`~/claude/eedc-werkzeug/messungen/laufzeit-grundlinie.py` (mit und ohne Kanäle, Bericht E4f).
 
 ### Parent-Child Beziehungen
 
@@ -1782,7 +1782,7 @@ Keine Route ruft `stunden_leser`/`stunden_adapter` selbst (Wächter `test_kanal_
 Tag), `test_kanal_stundentage_bereich.py` (Bereich ≡ Tag, Abfrage-Budget), `test_kanal_stunden_vorlage.py` (Komposition je
 Stunde ≡ `waehle_und_komponiere`), `test_kanal_stunden_sichten.py`, `test_kanal_stunden_waerme.py`. Laufzeit an der
 Zwölf-Jahres-Kopie (Cockpit → Tag, warm): `tage-werte` über 90 Kanal-Tage ≈ 0,59 s gegen ≈ 0,38 s an einem Bestandstag
-(Stand S4, Werkzeug `plans/ha-bauform-werkzeug/laufzeit-grundlinie.py --tag`).
+(Stand S4, Werkzeug `~/claude/eedc-werkzeug/messungen/laufzeit-grundlinie.py --tag`).
 
 **Datenmodelle:**
 
