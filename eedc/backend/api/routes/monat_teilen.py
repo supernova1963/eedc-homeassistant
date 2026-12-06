@@ -1,17 +1,18 @@
-"""Monat teilen — Monatstext (P1) und Monatskarte (P2) aus *Cockpit → Monat* (Bauplan 6.12.2026, Abschnitte 1.4, 2.4, 3).
+"""Monat teilen — Monatstext (P1) und Monatskarte (P2) aus *Cockpit → Monat* (Bauplan 6.12.2026, Abschnitte 1.4, 2.4, 3, 6.6).
 
 Text und Bild entstehen aus **derselben Monats-Antwort** wie die Kacheln: zuerst die vorgehaltene Antwort der Adresse, die
 *Cockpit → Monat* stellt (``core/vorhalten.py`` — dieselben Bytes, Schalter-Klicks kosten nur den Textbau), sonst frisch
-über ``get_aktueller_monat`` (Entscheid M-a). Die Route steht nicht in ``SCHWERE_ROUTEN``, solange die warme Messung unter
-0,3 s bleibt (gemessen im Bau-Bericht P1). Regeln: ``services/monat_teilen``.
+über ``get_aktueller_monat`` (Entscheid M-a). Text- und Bild-Route stehen nicht in ``SCHWERE_ROUTEN``, solange die warme
+Messung unter 0,3 s bleibt (gemessen in den Bau-Berichten P1 und P2). Regeln: ``services/monat_teilen``.
 """
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +35,7 @@ from backend.services.monat_teilen import (
     verfuegbar_grund,
 )
 from backend.services.monat_teilen.inhalt import KEINE_ANGEBOTE
+from backend.services.monat_teilen.karte import SchriftFehlt, zeichne_karte
 
 router = APIRouter()
 
@@ -52,6 +54,12 @@ class MonatTeilenText(BaseModel):
     euro_angeboten: bool = False
     #: «eedc-monatskarte-2026-10.png»; die Endung des Themas hängt die Oberfläche bzw. die Bild-Route an.
     bild_dateiname: str
+
+
+def _dateiname(jahr: int, monat: int, thema: Optional[str] = None) -> str:
+    """«eedc-monatskarte-2026-10.png» (Text-Antwort) bzw. «eedc-monatskarte-2026-10-hell.png» (Bild)."""
+    endung = f"-{thema}" if thema else ""
+    return f"eedc-monatskarte-{jahr}-{monat:02d}{endung}.png"
 
 
 def _heute() -> date:
@@ -107,5 +115,35 @@ async def get_monatstext(
         bundesland_angeboten=wirkt.bundesland,
         community_angeboten=wirkt.community,
         euro_angeboten=wirkt.euro,
-        bild_dateiname=f"eedc-monatskarte-{jahr}-{monat:02d}.png",
+        bild_dateiname=_dateiname(jahr, monat),
     )
+
+
+@router.get("/{anlage_id}/bild", response_class=Response, responses={200: {"content": {"image/png": {}}}})
+async def get_monatskarte(
+    anlage_id: int,
+    jahr: int = Query(..., ge=2000, le=2100),
+    monat: int = Query(..., ge=1, le=12),
+    bundesland: bool = True,
+    community: bool = True,
+    hinweis: bool = True,
+    euro: bool = False,
+    thema: Literal["hell", "dunkel"] = "hell",
+    db: AsyncSession = Depends(get_db),
+):
+    """Die Monatskarte als PNG (1080 × 1350) aus demselben Inhalt wie der Text.
+
+    404 ohne Anlage · 409 mit dem Grund, wenn es keinen Monatstext gibt · 503, wenn die Schrift DejaVu Sans fehlt
+    (der Text hängt nicht an ihr). Gezeichnet wird neben der Ereignisschleife (``asyncio.to_thread``)."""
+    schalter = Schalter(bundesland=bundesland, community=community, hinweis=hinweis, euro=euro)
+    inhalt, grund, _ = await _inhalt_und_grund(db, anlage_id, jahr, monat, schalter)
+    if inhalt is None:
+        raise HTTPException(status_code=409, detail=grund)
+    try:
+        png = await asyncio.to_thread(zeichne_karte, inhalt, thema)
+    except SchriftFehlt as fehler:
+        raise HTTPException(status_code=503, detail=str(fehler)) from fehler
+    return Response(content=png, media_type="image/png", headers={
+        "Content-Disposition": f'attachment; filename="{_dateiname(jahr, monat, thema)}"',
+        "Cache-Control": "no-store",
+    })

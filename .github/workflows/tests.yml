@@ -96,8 +96,10 @@ jobs:
       # Dockerfile eedc/Dockerfile. Pango/Cairo bringt das Runner-Image mit (der PDF-Test
       # lief ohne apt-Schritt, die Warnung kommt erst nach dem Laden von Pango).
       # Summenzeile = `N passed` und sonst nichts, auch hier (CLAUDE.md, Gates).
-      - name: System-Bibliothek fuer WeasyPrint (libharfbuzz-subset0)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libharfbuzz-subset0
+      # Die Monatskarte (services/monat_teilen/karte.py) zeichnet mit DejaVu Sans an festem Pfad — dasselbe Paket
+      # fonts-dejavu-core wie in beiden Dockerfiles; ohne es antwortet die Bild-Route 503 und ihr Test wird rot.
+      - name: System-Bibliotheken fuer WeasyPrint und die Monatskarte
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libharfbuzz-subset0 fonts-dejavu-core
 
       # Das Lock als Constraints: CI testet dieselben Versionen, die beide Dockerfiles
       # installieren (requirements.lock, erzeugt aus requirements.txt — Anleitung dort).
