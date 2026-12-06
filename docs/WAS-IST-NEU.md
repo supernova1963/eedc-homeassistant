@@ -25,6 +25,12 @@
 
 **E-Auto: die Heim-Felder nur noch, wo sie gebraucht werden.** Steht an einem privaten E-Auto in keinem Monat ein Wert in „Heim: gesamt“, „Heim: PV“ oder „Heim: Netz“ und ist ihnen kein Zähler zugeordnet, bietet eedc die drei Felder im Monatsabschluss und im CSV-Template nicht mehr an, sobald eine private Wallbox Lade-Daten trägt oder einen zugeordneten Zähler hat – die Heimladung kommt dann von der Wallbox. Dienstwagen und Autos ohne private Wallbox behalten die Felder; mit dem ersten Wert oder einem zugeordneten Zähler stehen sie wieder da. Eine CSV-Datei mit diesen Spalten wird weiter übernommen. Mehr in [Einstellungen §5.1](HANDBUCH_EINSTELLUNGEN.md#51-monatsdaten--monatsabschluss).
 
+**Börsenpreise werden nachgeholt.** Lehnt der Preisdienst bei vielen Anfragen ab – etwa beim Vollbackfill oder beim Rückspielen einer Sicherung –, wartet eedc jetzt die verlangte Zeit ab, statt für jeden weiteren Tag sofort wieder zu fragen. Tage, die dabei ohne Börsenpreis geblieben sind, holt eedc nachts um 02:15 nach, bis zu 30 Tage je Nacht, bis keiner mehr fehlt; geschrieben wird nur, was bisher leer war. Damit kommen auch die negativen Preisstunden und die Einspeisung bei negativem Preis (§51 EEG) für diese Tage zurück. [Handbuch Energieprofil §4](HANDBUCH_ENERGIEPROFIL.md#4-reparatur--pflege)
+
+**Daten-Checker: ehrliche Rückmeldungen.** „Wetterreihe nachziehen“ meldet ohne Koordinaten nicht mehr grün „ausgeführt“, sondern dass nichts geschrieben wurde, weil Breiten- und Längengrad fehlen, und wo du sie einträgst. „Gespeicherte Stundenwerte jetzt abgleichen“ zählt Abschnitte, die eedc nicht mit Home Assistant vergleichen konnte, nicht mehr als „stimmen überein“, sondern nennt sie mit Grund. Der Hinweis zum Zeittarif ohne Stundenwerte sagt jetzt, dass das Feld „Ø Strompreis (dynamisch)“ im Monatsabschluss nur bei der Vertragsart „Dynamischer Tarif“ erscheint. [Handbuch Daten-Checker](HANDBUCH_DATEN_CHECKER.md#wetterreihe_nachziehen)
+
+**Handbuch: das Aktivitätsprotokoll räumt sich nicht von selbst auf.** Alte Einträge entfernt der Knopf „Alte Einträge bereinigen“ (älter als 90 Tage, höchstens die neuesten 1000 bleiben); von selbst löscht eedc nichts. [Handbuch Einstellungen §8.4](HANDBUCH_EINSTELLUNGEN.md#84-protokolle)
+
 ---
 
 ## v4.3.6 — 4. Dezember 2026

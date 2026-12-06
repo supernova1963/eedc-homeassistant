@@ -158,9 +158,10 @@ Verwalte deine Stromtarife als Tabelle mit Gültigkeitszeiträumen — die Basis
 > ⚠ **Dafür braucht eedc Stundenwerte** — die entstehen, wenn der Netzbezug über einen
 > zugeordneten Sensor läuft. Trägst du Monatswerte von Hand ein, gibt es die Stundenaufteilung
 > nicht: dann rechnet eedc mit dem Arbeitspreis oben, also mit dem **Hochtarif**. Das ist zu
-> hoch, aber nachvollziehbar — geschätzt wird nichts. Der Daten-Check sagt dir das, und der Weg
-> daraus ist derselbe wie beim dynamischen Tarif: im Monatsabschluss unter **„Ø Strompreis"** den
-> Wert aus deiner Abrechnung eintragen; er schlägt beides.
+> hoch, aber nachvollziehbar — geschätzt wird nichts. Der Daten-Check sagt dir das. Der Weg daraus:
+> den Netzbezug als Sensor zuordnen. Steht der Tarif auf der Vertragsart **„Dynamischer Tarif"**,
+> zeigt der Monatsabschluss zusätzlich das Feld **„Ø Strompreis (dynamisch)"** — dort gilt der
+> Durchschnittspreis aus deiner Abrechnung vor dem Tarif.
 >
 > **Feiertage kennt eedc nicht.** Wochentage ja, Feiertage nein — ein Feiertagskalender gilt je
 > Bundesland bzw. Kanton, und ein falscher würde still einen falschen Preis erzeugen. Behandelt
@@ -1262,7 +1263,7 @@ Vollständiger **JSON-Export** einer Anlage und **Drag-&-Drop-Restore** — inli
 Das zentrale Werkzeug zur Fehlersuche — zwei Tabs, Debug-Umschalter und Neustart im Kopf.
 
 - **System-Logs:** Echtzeit-Logviewer (Ring-Puffer, max. 500 Einträge, gehen beim Neustart verloren). Filter nach Level (DEBUG/INFO/WARNING/ERROR), Modul und Freitext; Copy (als Markdown-Tabelle für GitHub-Issues) und Download (.txt).
-- **Aktivitäten:** persistentes Protokoll in der DB (überlebt Neustarts, Bereinigung nach 90 Tagen / max. 1000 Einträge). Filter nach Kategorie (Connector, Cloud-/Portal-Import, Backup, Monatsabschluss, HA-Statistiken, Scheduler-Jobs, MQTT, Community, Datenquellen-Zuordnung — jedes Zuordnen, Entfernen, Vorzeichen-Umkehren und jede Energie-Dashboard-Übernahme mit alter → neuer Quelle —, Komponenten — Anlegen, Löschen und Änderungen an Typ, Aktiv, Anschaffung oder Stilllegung —, HA-Export, Reparatur — jeder Lauf der Reparatur-Werkbank und der Reparatur-Knöpfe im Daten-Checker …), Status und Freitext. Unter **Scheduler-Jobs** steht jede Nacht je Anlage mit gespeicherten Stundenwerten aus Home Assistant eine Zeile des Abgleichs um 02:45, auch wenn nichts abweicht.
+- **Aktivitäten:** persistentes Protokoll in der DB (überlebt Neustarts). eedc löscht daraus nichts von selbst; der Knopf **„Alte Einträge bereinigen"** (Papierkorb) entfernt Einträge, die älter als 90 Tage sind, und behält höchstens die neuesten 1000. Filter nach Kategorie (Connector, Cloud-/Portal-Import, Backup, Monatsabschluss, HA-Statistiken, Scheduler-Jobs, MQTT, Community, Datenquellen-Zuordnung — jedes Zuordnen, Entfernen, Vorzeichen-Umkehren und jede Energie-Dashboard-Übernahme mit alter → neuer Quelle —, Komponenten — Anlegen, Löschen und Änderungen an Typ, Aktiv, Anschaffung oder Stilllegung —, HA-Export, Reparatur — jeder Lauf der Reparatur-Werkbank und der Reparatur-Knöpfe im Daten-Checker …), Status und Freitext. Unter **Scheduler-Jobs** steht jede Nacht je Anlage mit gespeicherten Stundenwerten aus Home Assistant eine Zeile des Abgleichs um 02:45, auch wenn nichts abweicht.
 - **Debug** (Käfer): schaltet den Log-Level auf DEBUG (danach wieder aus — erhöhter Speicherverbrauch), kein Neustart nötig. **Neustart** (Pfeil): über Supervisor-API (Add-on) bzw. Container-Restart (Standalone), mit Bestätigung. Ab dem Klick steht „Startet neu...“ am Knopf und darunter „eedc startet neu — die Seite lädt gleich von selbst.“; die Seite wartet, bis eedc wieder antwortet, und lädt sich neu; nach anderthalb Minuten ohne Antwort steht „Der Neustart dauert länger als erwartet — Seite neu laden.“ und der Knopf ist wieder frei.
 
 **Support-Workflow:** Debug an → Problem reproduzieren → System-Logs (Level WARNING, Modul-Filter) → Aktivitäten prüfen → Logs kopieren → in Issue einfügen → Debug wieder aus.

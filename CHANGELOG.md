@@ -38,6 +38,35 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   *Einstellungen* (MQTT-Export) sagt dazu: mehrere Installationen an einem Broker überschreiben sich bei gleicher
   Anlagen-Nummer gegenseitig die Sensoren.
 
+- **Börsenpreise nach einem großen Import fehlten an vielen Tagen und kamen nie zurück.** eedc holt den Börsenpreis
+  (aWATTar/EPEX) für jeden Tag einzeln, wenn es den Tag bildet. Lehnt der Preisdienst Anfragen ab, weil zu viele in kurzer
+  Zeit kommen (etwa beim Vollbackfill oder beim Rückspielen einer Sicherung), fragte eedc für jeden weiteren Tag sofort
+  wieder – im Test 440-mal in einem Lauf – und die Tage blieben ohne Börsenpreis, ohne negative Preisstunden und ohne die
+  Einspeisung bei negativem Preis (§51 EEG). Jetzt wartet eedc nach einer Ablehnung, so lange der Dienst es verlangt
+  (sonst fünf Minuten), bevor es wieder fragt; und jede Nacht um 02:15 holt eedc für bis zu 30 Tage ohne Börsenpreis die
+  Preise nach, die jüngsten zuerst, bis keiner mehr fehlt. Dabei schreibt es nur in Felder, die bisher leer waren – ein
+  Tag mit Börsenpreis bleibt, wie er ist.
+- **Daten-Checker: „Wetterreihe nachziehen“ meldete ohne Koordinaten „ausgeführt“.** Ohne Breiten- und Längengrad kann eedc
+  keinen Wetterdienst fragen; der Knopf schrieb nichts, die Rückmeldung war trotzdem grün. Jetzt sagt sie: „Wetterreihe
+  nachziehen: nichts geschrieben — der Anlage fehlen die Koordinaten (Breitengrad und Längengrad), ohne sie kann eedc
+  keinen Wetterdienst fragen. Trage sie unter „Anlage bearbeiten“ ein und drücke den Knopf danach noch einmal.“
+- **„Gespeicherte Stundenwerte jetzt abgleichen“: übersprungene Abschnitte zählten als „stimmen überein“.** Konnte eedc
+  einen Abschnitt nicht mit Home Assistant vergleichen (Home Assistant kennt den Sensor nicht, der Sensor führt keine
+  Energie-Summe, Home Assistant hat für den Zeitraum keine Stundenwerte), hieß es trotzdem „Alle 12 geprüften
+  Abschnitt(e) … stimmen mit der HA-Statistik überein“. Jetzt nennt der Satz, wie viele übereinstimmen und wie viele
+  nicht verglichen wurden, mit Grund – etwa „8 von 12 Abschnitt(en) in 8 Kanal/Kanälen stimmen mit der HA-Statistik
+  überein — nichts zu übernehmen. 4 Abschnitt(e) nicht verglichen: Home Assistant kennt den Sensor nicht (3); der Sensor
+  führt in Home Assistant keine Energie-Summe (1).“
+- **Zeittarif ohne Stundenwerte: der Verweis auf „Ø Strompreis“ stimmte nur beim dynamischen Tarif.** Der Daten-Checker
+  („Zeittarif hinterlegt, aber keine Stundenwerte vorhanden“) und der Hinweis unter den Zeitfenstern in
+  *Einstellungen → Strompreise* schickten jeden Anwender zum Feld „Ø Strompreis“ im Monatsabschluss – das Feld
+  „Ø Strompreis (dynamisch)“ erscheint aber nur bei der Vertragsart „Dynamischer Tarif“. Beide Texte sagen das jetzt; der
+  Weg für alle ist, den Netzbezug als Sensor zuzuordnen.
+- **Handbuch: das Aktivitätsprotokoll räumt sich nicht von selbst auf.** Das Handbuch *Einstellungen* (Protokolle) sprach
+  von einer „Bereinigung nach 90 Tagen / max. 1000 Einträge“. eedc löscht daraus nichts von selbst; das tut der Knopf
+  „Alte Einträge bereinigen“ (Papierkorb) – er entfernt Einträge, die älter als 90 Tage sind, und behält höchstens die
+  neuesten 1000.
+
 ### Changed
 
 - **Handbuch: die eedc-Karte unter Home Assistant 2026.12.** Home Assistant 2026.12 hat geändert, wie eine Dashboard-Karte

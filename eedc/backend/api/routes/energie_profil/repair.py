@@ -589,6 +589,15 @@ async def kraftstoffpreis_backfill(
     }
 
 
+#: Gründe, aus denen ``kanal/konsistenz.pruefe_abschnitt_lesend`` einen Abschnitt nicht vergleicht (``KonsistenzErgebnis.uebersprungen``;
+#: ``ha_historie_gekuerzt`` zählt dort auch, der Abschnitt wird aber verglichen — er steht im Satz zu ``gekuerzt``).
+_ABGLEICH_GRUENDE = {
+    "ha_kennt_sensor_nicht": "Home Assistant kennt den Sensor nicht",
+    "ohne_summe": "der Sensor führt in Home Assistant keine Energie-Summe",
+    "ha_ohne_zeilen": "Home Assistant hat für den Zeitraum keine Stundenwerte",
+}
+
+
 def _abgleich_meldung(erg) -> str:
     """Ein Satz für die Ergebniszeile der Werkbank — nur aus dem, was der Lauf zurückgibt."""
     from datetime import datetime as _dt
@@ -601,9 +610,17 @@ def _abgleich_meldung(erg) -> str:
         )
         satz = (f"{len(erg.korrigiert)} von {erg.abschnitte} Abschnitt(en) wichen von der HA-Statistik ab und "
                 f"wurden ab der ersten Abweichung neu gespiegelt: {teile}.")
-    else:
+    elif erg.gleich == erg.abschnitte:
         satz = (f"Alle {erg.abschnitte} geprüften Abschnitt(e) in {erg.kanaele} Kanal/Kanälen stimmen mit der "
                 "HA-Statistik überein — nichts zu übernehmen.")
+    else:
+        # Prüfrunde K13 (6.12.2026): übersprungene Abschnitte zählten bis hierher als «stimmen überein».
+        satz = (f"{erg.gleich} von {erg.abschnitte} Abschnitt(en) in {erg.kanaele} Kanal/Kanälen stimmen mit der "
+                "HA-Statistik überein — nichts zu übernehmen.")
+    uebersprungen = {g: n for g, n in (erg.uebersprungen or {}).items() if g in _ABGLEICH_GRUENDE}
+    if uebersprungen:
+        satz += (f" {sum(uebersprungen.values())} Abschnitt(e) nicht verglichen: "
+                 + "; ".join(f"{_ABGLEICH_GRUENDE[g]} ({n})" for g, n in uebersprungen.items()) + ".")
     if erg.gekuerzt:
         satz += (f" {len(erg.gekuerzt)} Abschnitt(e): Home Assistant führt den Anfang nicht mehr, die älteren "
                  "gespeicherten Stundenwerte bleiben stehen.")

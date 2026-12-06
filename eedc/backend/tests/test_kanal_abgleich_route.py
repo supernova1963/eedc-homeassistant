@@ -124,3 +124,19 @@ async def test_unbekannte_anlage_ist_404(db):
     with pytest.raises(HTTPException) as e:
         await kanal_abgleich(987654, db=db)
     assert e.value.status_code == 404
+
+
+def test_k13_uebersprungene_abschnitte_zaehlen_nicht_als_gleich():
+    """Prüfrunde K13 (6.12.2026): 12 Abschnitte, 8 gleich, 4 nicht verglichen — bis dahin «Alle 12 geprüften … stimmen überein»."""
+    from backend.api.routes.energie_profil.repair import _abgleich_meldung
+
+    erg = KonsistenzErgebnis(1, kanaele=8, abschnitte=12, gleich=8,
+                             uebersprungen={"ha_kennt_sensor_nicht": 3, "ohne_summe": 1})
+    assert _abgleich_meldung(erg) == (
+        "8 von 12 Abschnitt(en) in 8 Kanal/Kanälen stimmen mit der HA-Statistik überein — nichts zu übernehmen. "
+        "4 Abschnitt(e) nicht verglichen: Home Assistant kennt den Sensor nicht (3); der Sensor führt in Home Assistant "
+        "keine Energie-Summe (1).")
+    # Gegenprobe: alle gleich — der Satz wie bisher; eine Kürzung zählt nicht als «nicht verglichen».
+    erg = KonsistenzErgebnis(1, kanaele=2, abschnitte=3, gleich=3, uebersprungen={"ha_historie_gekuerzt": 1})
+    assert _abgleich_meldung(erg) == ("Alle 3 geprüften Abschnitt(e) in 2 Kanal/Kanälen stimmen mit der HA-Statistik "
+                                      "überein — nichts zu übernehmen.")

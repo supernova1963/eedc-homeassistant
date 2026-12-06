@@ -202,6 +202,23 @@ async def test_nachzug_laesst_den_laufenden_monat_aus(db, brightsky):
 
 
 @pytest.mark.asyncio
+async def test_k7_ohne_koordinaten_sagt_der_lauf_es_und_fragt_keinen_dienst(db, brightsky):
+    """Prüfrunde K7 (6.12.2026): ohne Koordinaten bis dahin 200 mit je Monat «ValueError» und 0 geschriebenen Werten, der
+    Daten-Checker meldete «ausgeführt». Jetzt nennt das Ergebnis ``ohne_koordinaten``; mit Koordinaten (Gegenprobe) nicht."""
+    a = await _anlage(db, [(2026, 1), (2026, 2)])
+    a.latitude = None
+    await db.commit()
+    summary = await _execute_wetter_backfill(_req(a.id), db)
+    assert (summary["ohne_koordinaten"], summary["monate_gesamt"], summary["monate_geschrieben"], summary["fehler"]) \
+        == (True, 2, 0, [])
+    assert all(z.globalstrahlung_kwh_m2 is None for z in await _zeilen(db, a.id))
+    a.latitude = 50.896149
+    await db.commit()
+    summary = await _execute_wetter_backfill(_req(a.id), db)
+    assert "ohne_koordinaten" not in summary and summary["monate_geschrieben"] == 2
+
+
+@pytest.mark.asyncio
 async def test_die_vorschau_zaehlt_dieselbe_menge(db, brightsky):
     """Eine Vorschau, die mehr verspricht als der Lauf tut, ist ein Versprechen."""
     heute = HEUTE

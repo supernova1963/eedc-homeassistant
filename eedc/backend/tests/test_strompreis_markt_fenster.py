@@ -62,11 +62,13 @@ def erwartet_ct(tag: int, stunde: int) -> float:
 @pytest.fixture(autouse=True)
 def _cache_leeren():
     """Der Modul-Cache ist global — sonst verkleben die Proben einander."""
-    smp._cache.clear()
-    smp._error_cache.clear()
+    from backend.services.energie_profil import boerse_nachholen
+
+    for ablage in (smp._cache, smp._error_cache, smp._pause_bis, boerse_nachholen._ohne_preise):
+        ablage.clear()
     yield
-    smp._cache.clear()
-    smp._error_cache.clear()
+    for ablage in (smp._cache, smp._error_cache, smp._pause_bis, boerse_nachholen._ohne_preise):
+        ablage.clear()
 
 
 @pytest.fixture
@@ -245,3 +247,108 @@ async def test_export_fragt_den_tag_der_marktzone_ab(monkeypatch):
     # Und die bewertete Stunde ist die Berliner Stunde 0 desselben Tages.
     assert ergebnis is not None
     assert ergebnis["preis_aktuell_cent"] == 10.0
+
+
+# ── N-841 (6.12.2026): eine Ablehnung (HTTP 429) hält den Dienst an; Tage ohne Börsenpreis holt der Lauf um 02:15 nach ──
+
+@pytest.mark.parametrize("kopf, sekunden", [({"Retry-After": "120"}, 120), ({"X-Retry-In": "2m"}, 120), ({}, smp.ERROR_TTL_RATE_LIMIT)])
+async def test_n841_ablehnung_haelt_den_dienst_an_bis_die_wartezeit_vorbei_ist(monkeypatch, kopf, sekunden):
+    """Lab 4.12.2026: 440 Ablehnungen in einem Lauf — jeder weitere Tag fragte sofort wieder. Jetzt geht nach der ersten
+    Ablehnung keine Anfrage mehr hinaus, bis die Wartezeit des Dienstes (sonst ``ERROR_TTL_RATE_LIMIT``) vorbei ist."""
+    anfragen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        anfragen.append(request.url.params["start"])
+        if len(anfragen) == 1:
+            return httpx.Response(429, headers=kopf, json={})
+        return httpx.Response(200, json={"object": "list", "data": [
+            {"start_timestamp": int(request.url.params["start"]), "end_timestamp": 0, "marketprice": 50.0, "unit": "Eur/MWh"}]})
+
+    class _Client(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            kwargs.pop("timeout", None)
+            super().__init__(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(smp.httpx, "AsyncClient", _Client)
+    t0 = _time.monotonic()
+    ergebnisse = [await smp.fetch_marktpreise(date(2026, 1, 1) + timedelta(days=i), markt="DE") for i in range(10)]
+    assert ergebnisse == [None] * 10 and len(anfragen) == 1
+    assert smp.pause_aktiv("DE") and not smp.pause_aktiv("AT")
+    assert sekunden - 1 <= smp._pause_bis["DE"] - t0 <= sekunden + 1
+    # Gegenprobe: nach der Wartezeit fragt der Dienst wieder.
+    smp._pause_bis["DE"] = _time.monotonic() - 1
+    assert await smp.fetch_marktpreise(date(2026, 1, 11), markt="DE") == {0: 5.0}
+    assert len(anfragen) == 2
+
+
+def test_n841_wartezeit_des_dienstes():
+    assert smp._wartezeit_aus({"Retry-After": "30"}) == 30
+    assert smp._wartezeit_aus({"X-Retry-In": "1h"}) == 3600
+    assert smp._wartezeit_aus({"X-Retry-In": "unklar"}) is None
+    assert smp._wartezeit_aus({"Retry-After": "Sun, 06 Dec 2026 02:16:00 GMT"},
+                              jetzt=datetime(2026, 12, 6, 2, 15, tzinfo=timezone.utc)) == 60
+
+
+async def test_n841_tage_ohne_boersenpreis_werden_nachgeholt_nur_leere_felder(db, monkeypatch):
+    """Der Lauf um 02:15 füllt Tage ohne Börsenpreis — je Lauf höchstens ``grenze`` Tage, die jüngsten zuerst; ein Tag mit
+    Preis und ein Tag mit teilweisem Preis bleiben unberührt; bei einer Ablehnung endet der Lauf ohne Anfrage."""
+    from contextlib import asynccontextmanager
+
+    from sqlalchemy import select
+
+    from backend.models.anlage import Anlage
+    from backend.models.tages_energie_profil import TagesEnergieProfil as TEP, TagesZusammenfassung as TZ
+    from backend.services.energie_profil import boerse_nachholen as bn
+
+    anlage = Anlage(anlagenname="Börse", leistung_kwp=10.0, standort_land="DE")
+    db.add(anlage)
+    await db.flush()
+    mit, teil, ohne_alt, ohne_neu = date(2026, 11, 1), date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4)
+    for tag in (mit, teil, ohne_alt, ohne_neu, date(2026, 11, 5)):
+        db.add(TZ(anlage_id=anlage.id, datum=tag, boersenpreis_avg_cent=7.0 if tag == mit else None,
+                  boersenpreis_min_cent=7.0 if tag == mit else None, negative_preis_stunden=0 if tag == mit else None))
+        for h in range(24):
+            db.add(TEP(anlage_id=anlage.id, datum=tag, stunde=h, einspeisung_kw=1.0 if 12 <= h <= 15 else 0.0,
+                       boersenpreis_cent=7.0 if tag == mit or (tag == teil and h == 0) else None))
+    await db.commit()
+    preise = {h: (-1.5 if 12 <= h <= 14 else 8.0 + h / 10) for h in range(24)}
+    gefragt: list[date] = []
+
+    async def _fetch(datum, markt="DE", timeout=15.0):
+        gefragt.append(datum)
+        return dict(preise)
+
+    monkeypatch.setattr(smp, "fetch_marktpreise", _fetch)
+
+    @asynccontextmanager
+    async def _sitzung():
+        yield db
+
+    async def _tag(tag):
+        tz = (await db.execute(select(TZ).where(TZ.datum == tag))).scalar_one()
+        stunden = (await db.execute(select(TEP.boersenpreis_cent).where(TEP.datum == tag).order_by(TEP.stunde))).scalars().all()
+        return (tz.boersenpreis_avg_cent, tz.boersenpreis_min_cent, tz.negative_preis_stunden, tz.einspeisung_neg_preis_kwh), stunden
+
+    heute = date(2026, 11, 5)            # der 5.11. ist «heute» — er bleibt draußen
+    erg = await bn.nachholen_alle(heute=heute, grenze=1, sitzung=_sitzung)
+    assert (erg["tage"], erg["gefragt"], gefragt) == (1, 1, [ohne_neu])
+    tag_werte, stunden = await _tag(ohne_neu)
+    # Ø/Min/negative Stunden über die 24 Preise; §51: Slots 13–15 tragen die Preise 12–14 (< 0), je 1 kWh.
+    assert tag_werte == (round(sum(preise.values()) / 24, 2), -1.5, 3, 3.0)
+    assert stunden == [preise[h] for h in range(24)]
+    assert (await _tag(ohne_alt))[0] == (None, None, None, None)          # Grenze je Lauf
+
+    erg = await bn.nachholen_alle(heute=heute, grenze=5, sitzung=_sitzung)
+    assert (erg["tage"], gefragt) == (1, [ohne_neu, ohne_alt])
+    # Gegenprobe: Tag mit Preis und Tag mit teilweisem Preis bleiben, wie sie waren.
+    assert await _tag(mit) == ((7.0, 7.0, 0, None), [7.0] * 24)
+    assert await _tag(teil) == ((None, None, None, None), [7.0] + [None] * 23)
+    assert await bn.tage_ohne_boerse(db, anlage.id, heute) == []
+
+    # Ablehnung: der Lauf endet, ohne zu fragen.
+    db.add(TZ(anlage_id=anlage.id, datum=date(2026, 10, 30)))
+    db.add(TEP(anlage_id=anlage.id, datum=date(2026, 10, 30), stunde=0))
+    await db.commit()
+    smp._pause_bis["DE"] = _time.monotonic() + 60
+    erg = await bn.nachholen_alle(heute=heute, sitzung=_sitzung)
+    assert (erg["tage"], erg["gefragt"], erg["abbruch"], len(gefragt)) == (0, 0, "Dienst lehnt ab (HTTP 429)", 2)

@@ -68,6 +68,46 @@ ERROR_TTL_RATE_LIMIT = 300
 ERROR_TTL_SERVER_ERROR = 120
 ERROR_TTL_NETWORK = 60
 
+# ── Pause nach einer Ablehnung (HTTP 429, N-841) ─────────────────────────
+#
+# Bis 6.12.2026 merkte sich der Dienst eine Ablehnung nur für den abgelehnten **Tag**; ein Lauf über viele Tage
+# (Vollbackfill, «Zeitraum neu aggregieren», Import) fragte für jeden weiteren Tag sofort wieder und bekam wieder 429
+# (Lab 4.12.2026: 440 Ablehnungen in einem Lauf). Seitdem gilt eine Ablehnung für den **Dienst**: bis zum Ende der
+# Wartezeit fragt eedc gar nicht mehr, jeder Tag bleibt ohne Börsenpreis (``None``) und wird später nachgeholt
+# (``energie_profil/boerse_nachholen.py``). Die Wartezeit nennt der Dienst in ``Retry-After`` bzw. ``X-Retry-In``
+# (beide in ``access-control-expose-headers`` seiner Antwort, Beleg 5.12.2026); ohne lesbare Angabe gilt
+# ``ERROR_TTL_RATE_LIMIT``. Eine Angabe über ``PAUSE_HOECHSTENS`` wird gekappt.
+PAUSE_HOECHSTENS = 3600
+_pause_bis: dict[str, float] = {}
+
+
+def _wartezeit_aus(headers, jetzt: Optional[datetime] = None) -> Optional[float]:
+    """Sekunden aus ``Retry-After`` (Sekunden oder HTTP-Datum) bzw. ``X-Retry-In`` (Sekunden, auch ``30s``/``2m``/``1h``).
+    ``jetzt``: Bezug für ein HTTP-Datum (Vorgabe: die Uhr)."""
+    import re
+    from email.utils import parsedate_to_datetime
+
+    for name in ("Retry-After", "X-Retry-In"):
+        roh = (headers.get(name) or "").strip()
+        if not roh:
+            continue
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h)?", roh.lower())
+        if m:
+            faktor = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}.get(m.group(2) or "s")
+            return float(m.group(1)) * faktor
+        try:
+            zeitpunkt = parsedate_to_datetime(roh)
+        except (TypeError, ValueError):
+            continue
+        if zeitpunkt is not None:
+            return (zeitpunkt - (jetzt or datetime.now(zeitpunkt.tzinfo))).total_seconds()
+    return None
+
+
+def pause_aktiv(markt: str = "DE") -> bool:
+    """Lehnt der Dienst für diesen Markt gerade ab (Wartezeit nach HTTP 429 noch nicht vorbei)?"""
+    return _pause_bis.get(markt, 0.0) > time.monotonic()
+
 
 def _cache_key(markt: str, datum: date) -> str:
     return f"awattar:{markt}:{datum.isoformat()}"
@@ -101,6 +141,8 @@ async def fetch_marktpreise(
     err_expires = _error_cache.get(key)
     if err_expires and err_expires > time.monotonic():
         return None
+    if pause_aktiv(markt):          # N-841: nach einer Ablehnung keine Abfrage bis zum Ende der Wartezeit
+        return None
 
     url = AWATTAR_URLS.get(markt)
     if not url:
@@ -132,9 +174,15 @@ async def fetch_marktpreise(
         return None
     except httpx.HTTPStatusError as e:
         status = e.response.status_code
-        ttl = ERROR_TTL_RATE_LIMIT if status == 429 else ERROR_TTL_SERVER_ERROR
+        if status == 429:
+            genannt = _wartezeit_aus(e.response.headers)
+            warten = min(PAUSE_HOECHSTENS, max(1.0, genannt)) if genannt is not None else ERROR_TTL_RATE_LIMIT
+            _pause_bis[markt] = time.monotonic() + warten
+            logger.warning("Strompreis-Markt: HTTP 429 für %s %s — keine weiteren Abfragen für %d s%s", markt, datum,
+                           round(warten), "" if genannt is not None else " (Dienst nennt keine Wartezeit)")
+            return None
         logger.warning("Strompreis-Markt: HTTP %d für %s %s", status, markt, datum)
-        _error_cache[key] = time.monotonic() + ttl
+        _error_cache[key] = time.monotonic() + ERROR_TTL_SERVER_ERROR
         return None
     except Exception as e:
         logger.warning("Strompreis-Markt: Fehler für %s %s: %s", markt, datum, e)
@@ -197,6 +245,16 @@ async def get_strompreis_stunden(
     gespeichert = gespeicherte_boerse()
     if gespeichert is not None:     # Korrektur eines Sensorwechsels (Bauplan §10 Nr. 32): der gespeicherte Preis, kein Abruf
         return dict(gespeichert.get(datum) or {})
-    markt = "AT" if anlage_land and anlage_land.upper() in ("AT", "AUT") else "DE"
-    result = await fetch_marktpreise(datum, markt=markt)
+    result = await fetch_marktpreise(datum, markt=markt_des_landes(anlage_land))
     return result or {}
+
+
+def markt_des_landes(anlage_land: Optional[str]) -> str:
+    """Der Markt, den ``get_strompreis_stunden`` für ein Anlagen-Land fragt: AT/AUT ⇒ ``AT``, sonst ``DE``."""
+    return "AT" if anlage_land and anlage_land.upper() in ("AT", "AUT") else "DE"
+
+
+def abruf_gescheitert(datum: date, markt: str = "DE") -> bool:
+    """Scheiterte der letzte Abruf dieses Tages (Netz, Zeitüberschreitung, Fehler des Dienstes) — im Unterschied zu
+    «der Dienst hat für den Tag keine Preise»?"""
+    return _error_cache.get(_cache_key(markt, datum), 0.0) > time.monotonic()

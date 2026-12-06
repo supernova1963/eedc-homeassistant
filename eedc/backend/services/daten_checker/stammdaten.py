@@ -699,9 +699,11 @@ class StammdatenChecks(StammdatenInvestitionenChecks):
                     "zugeordneten Sensor läuft. Ohne sie rechnet eedc mit dem "
                     "Arbeitspreis aus den Stammdaten, also mit dem Hochtarif: deine "
                     "Stromkosten stehen damit zu hoch, und Ersparnis und "
-                    "Amortisation entsprechend zu niedrig. Zwei Wege: den Netzbezug "
-                    "als Sensor zuordnen, oder im Monatsabschluss unter „Ø Strompreis\" "
-                    "den Wert aus deiner Abrechnung eintragen — der schlägt beides."
+                    "Amortisation entsprechend zu niedrig. Abhilfe: den Netzbezug "
+                    "als Sensor zuordnen. Steht der Tarif auf der Vertragsart "
+                    "„Dynamischer Tarif\", zeigt der Monatsabschluss zusätzlich das Feld "
+                    "„Ø Strompreis (dynamisch)\" — dort gilt der Durchschnittspreis aus "
+                    "deiner Abrechnung vor dem Tarif."
                 ),
                 ziel=ziel_datenquelle(feld="netzbezug_kwh"),
             ))

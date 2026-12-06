@@ -1046,6 +1046,12 @@ async def _execute_wetter_backfill(
 
     anlage = await _load_anlage(db, req.anlage_id)
     monate = await _wetter_monate(db, req.anlage_id)
+    if not anlage.latitude or not anlage.longitude:
+        # 6.12.2026 (Prüfrunde K7): ohne Koordinaten fragt kein Monat — das Ergebnis sagt es, statt je Monat einen Fehler
+        # zu sammeln, und der Daten-Checker meldet den Knopf nicht als Erfolg (``vorschauZeile.ts::ergebnisMeldung``).
+        return {"monate_gesamt": len(monate), "monate_geschrieben": 0, "felder_geschrieben": 0,
+                "monate_ohne_messende_quelle": 0, "ohne_messende_quelle": [], "je_quelle": {}, "fehler": [],
+                "ohne_koordinaten": True}
 
     geschrieben = 0
     monate_geschrieben = 0

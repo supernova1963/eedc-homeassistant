@@ -947,8 +947,13 @@ async def energie_profil_aggregation_recovery_job() -> None:
 
     Holt Tage nach, bei denen HA-LTS für 00:00 erst nach dem 00:15-Lauf
     nachgepflegt wurde. aggregate_day ist idempotent.
+
+    Danach (N-841, 6.12.2026): Tage ohne Börsenpreis bekommen ihn nachgeholt, höchstens
+    ``boerse_nachholen.NACHHOL_TAGE_JE_LAUF`` je Lauf (Regel im Modul-Docstring).
     """
     await _run_yesterday_aggregation(label="Self-Healing")
+    from backend.services.energie_profil.boerse_nachholen import scheduler_lauf
+    await scheduler_lauf()
 
 
 async def _run_yesterday_aggregation(label: str) -> None:

@@ -29,6 +29,7 @@ vi.mock('../../hooks/useHelpKatalog', async (orig) => ({
 }))
 
 import BefundHandgriff from './BefundHandgriff'
+import { ergebnisMeldung } from './vorschauZeile'
 import LoesungswegPanel from './LoesungswegPanel'
 import { DatenCheckerBlock } from '../../v4/KomponentenTypV4'
 import type { CheckErgebnis } from '../../api/datenChecker'
@@ -89,6 +90,16 @@ describe('BefundHandgriff', () => {
     await waitFor(() => expect(execute).toHaveBeenCalledWith('p-1'))
     await waitFor(() => expect(onErgebnis).toHaveBeenCalledWith(expect.objectContaining({ art: 'ok' })))
     expect(screen.queryByTestId('vorschau-kasten')).toBeNull()
+  })
+
+  it('Wetterreihe ohne Koordinaten: kein grünes «ausgeführt», sondern der Grund und der Weg (Prüfrunde K7)', () => {
+    const ohne = ergebnisMeldung({ plan_id: 'p', anlage_id: 7, executed_at: '', operation: 'wetter_backfill', actual_changes: {}, audit_log_ids: [],
+      operation_summary: { monate_geschrieben: 0, ohne_koordinaten: true } }, 'Wetterreihe nachziehen')
+    expect(ohne.art).toBe('hinweis')
+    expect(ohne.text).toMatch(/^Wetterreihe nachziehen: nichts geschrieben — der Anlage fehlen die Koordinaten .*„Anlage bearbeiten“/)
+    const mit = ergebnisMeldung({ plan_id: 'p', anlage_id: 7, executed_at: '', operation: 'wetter_backfill', actual_changes: {}, audit_log_ids: [],
+      operation_summary: { monate_geschrieben: 3 } }, 'Wetterreihe nachziehen')
+    expect(mit).toEqual({ art: 'ok', text: 'Wetterreihe nachziehen: ausgeführt.' })
   })
 
   it('«Abbrechen» verwirft den Plan, nichts wird ausgeführt', async () => {

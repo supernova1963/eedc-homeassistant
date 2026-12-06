@@ -88,6 +88,12 @@ export function ergebnisMeldung(result: RepairResult, knopf: string): ReparaturM
     case 'mqtt_reste_entfernen':
       // Ein nicht erreichbarer Broker kommt als Satz des Backends, nicht als Fehler der Anfrage.
       return { art: s.fehler ? 'hinweis' : 'ok', text: String(s.meldung ?? `${knopf}: ausgeführt.`) }
+    case 'wetter_backfill':
+      // Prüfrunde K7 (6.12.2026): ohne Koordinaten fragt der Knopf keinen Wetterdienst — kein grünes «ausgeführt».
+      if (s.ohne_koordinaten === true) {
+        return { art: 'hinweis', text: `${knopf}: nichts geschrieben — der Anlage fehlen die Koordinaten (Breitengrad und Längengrad), ohne sie kann eedc keinen Wetterdienst fragen. Trage sie unter „Anlage bearbeiten“ ein und drücke den Knopf danach noch einmal.` }
+      }
+      return { art: 'ok', text: `${knopf}: ausgeführt.` }
     case 'kraftstoffpreis_backfill': {
       const n = Number(s.monats_aktualisiert ?? 0)
       if (n > 0) return { art: 'ok', text: `${n} Monat(e) haben jetzt einen Ø-Benzinpreis (Quelle: EU Weekly Oil Bulletin, ${String(s.land ?? '')}).` }
