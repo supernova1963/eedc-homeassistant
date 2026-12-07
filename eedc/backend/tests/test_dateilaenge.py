@@ -7,7 +7,7 @@ Frontend-Hälfte `frontend/scripts/check-dateilaenge.mjs` (`npm run check:dateil
 **Anlass (Frage Gernot 9.11.2026: «wie kann es sein, dass es wächst — haben wir keine Regel/Wächter?»).** Das
 Refactoring-Kriterium (Entscheid 19.09.2026, «Funktion vor Datei») kennt zwei Schwellen: Funktion > 50 kognitiv —
 seit 14.10. gewächtert — und Datei > 900 netto. Die zweite stand nur im Werkzeug
-`~/.claude/plans/refactoring-werkzeug/komplexitaet.py`; keine Regel hielt eine Datei auf, die darüber wuchs.
+`~/claude/eedc-werkzeug/refactoring/komplexitaet.py`; keine Regel hielt eine Datei auf, die darüber wuchs.
 
 **Was gilt (Entscheid Gernot 9.11.2026 spät: «Ich folge deiner Empfehlung»):**
 

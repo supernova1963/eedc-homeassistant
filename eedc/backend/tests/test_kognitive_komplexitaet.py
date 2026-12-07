@@ -23,7 +23,7 @@ Bau-Sitzung samt Kontext sicher in einem Zug ändert. Gemessen 14.10.2026: die D
 Fund-Vermerke je 1 000 Zeilen steigt von 12,7 (≤ 15) über 16,9 (16–50) auf 18,8 (51–100).
 
 Metrik: `cognitive_complexity` (SonarSource-Definition, Paket `cognitive-complexity` in
-`requirements-dev.txt`) — dieselbe wie `~/.claude/plans/refactoring-werkzeug/komplexitaet.py`,
+`requirements-dev.txt`) — dieselbe wie `~/claude/eedc-werkzeug/refactoring/komplexitaet.py`,
 damit Vorlage, Nachmessung und Gate eine Zahl nennen. Verschachtelte Funktionen zählen in der
 äußeren mit (so rechnet die Bibliothek; so stand es in jeder RF-Vorlage).
 
