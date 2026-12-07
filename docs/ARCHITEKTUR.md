@@ -1654,8 +1654,14 @@ und Bild sehen dieselbe Zahl). Die Farben der Karte spiegeln `lib/colors.ts`, di
 
 ### Vollbackup (im Bau, nicht ausgeliefert)
 
-Module `backend/services/vollbackup/` (`sichern.py`, `ablage.py`, `pruefen.py`, `buehne.py`, `vorschau.py`) und `backend/api/routes/vollbackup.py`; Profil «Backup» im Spalten-Register
-`backend/services/diagnose_paket/register.py`. Für Anwender noch nicht erreichbar; beschrieben wird es mit der Oberflächen-Stufe.
+Module `backend/services/vollbackup/` (`sichern.py`, `ablage.py`, `pruefen.py`, `buehne.py`, `vorschau.py`, `auftrag.py`, `rueckspiel.py`,
+`sicherheit.py`) und `backend/api/routes/vollbackup.py`; Profil «Backup» im Spalten-Register `backend/services/diagnose_paket/register.py`.
+Zurückgespielt wird beim Start: der erste Schritt von `core/database.py::init_db` übernimmt eine bestätigte, geprüfte Zwischen-Datenbank in
+einer Transaktion (ohne Auftrag tut er nichts an der Datenbank), danach laufen Schema-Schritte und Daten-Migrationen über den
+zurückgespielten Bestand. Das Vollbackup enthält die Zugangsdaten; die Datei herausgeben (`bereitstellen`) steht bei gesetzter
+PIN unter der Einstellungs-Sperre (`core/sperre.py::LESEND_GESPERRT`). Tests: `test_vollbackup_sichern.py`,
+`test_vollbackup_pruefen.py`, `test_vollbackup_rueckspiel.py`. Für Anwender noch nicht erreichbar; beschrieben wird es mit der
+Oberflächen-Stufe.
 
 ### Kraftstoffpreis Service (v3.16.16)
 

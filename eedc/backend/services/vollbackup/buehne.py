@@ -11,9 +11,11 @@
   über ``zeroblob`` + ``blobopen`` stückweise aus ihrem Mitglied; ``einstellungen.json`` nach ``settings`` (ohne Klasse ``nie`` —
   ``vollbackup_*`` kommt nie aus einer Datei); dazu die Tabelle ``_vollbackup_buehne`` mit Kopf, den **vom Backup getragenen
   Spalten** je Tabelle (E-2: Grundlage des Einfügens in S3) und den Altbackup-Regeln.
-* **Was eine Datei nie in die Bühne bringt** (Nacharbeit Nr. 5): dieselben Zugangs-Orte des Registers wie beim Sichern (V-3) —
-  Passwörter, Cloud-Zugänge, Solcast-Schlüssel, Adresse der Hersteller-Oberfläche, Verbindung zu Home Assistant, PIN, Sperr-Geheimnis,
-  dazu jeder Schlüssel der Backup-Schlüsselwort-Liste; die Orte stehen in ``zugang_aus_datei``, die Vorschau nennt sie.
+* **Zugangsdaten** lädt die Bühne wie jeden anderen Wert (Entscheid Gernot 7.12.2026: das Vollbackup trägt sie); ausgegeben werden
+  sie nie (die Vorschau fragt nur «gesetzt?» per SQL).
+* **Offene Fremdschlüssel der Datei** (Entscheid Master 7.12.2026): nach dem Laden löscht der Aufbau jede Zeile, deren Verweis im
+  Backup kein Ziel hat (``PRAGMA foreign_key_check``, wiederholt, bis nichts mehr offen ist) — sie wird nicht zurückgespielt; die Zahl
+  je Tabelle steht in ``fremdschluessel_offen``, die Vorschau und das Ergebnis nennen sie.
 * **Form und Größe** (Nacharbeit Nr. 2, Nr. 4): jede Zeile höchstens ``pruefen.DECKEL_ZEILE``, eine Liste mit so vielen Zellen wie
   Spalten, jede Zelle Zahl, Text oder leer; Lesefehler und Formfehler ⇒ «beschädigt»; Zeilenzahl = Kopf.
 * **Altbackup-Regel** (B-2, GE-2 Regel 2, Auftrag 7.12.2026, vom Master bestätigt): für eine Spalte, die das Backup nicht trägt, gilt in dieser Reihenfolge
@@ -34,6 +36,7 @@ import importlib
 import inspect
 import io
 import json
+import os
 import re
 import secrets
 import shutil
@@ -45,7 +48,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Awaitable, Callable, Optional
 
 from backend.services.diagnose_paket import register as reg
@@ -141,7 +143,7 @@ async def nimm_auf(lesen: Callable[[int], Awaitable[bytes]], daten_verz: Path, g
     p.verz.mkdir(mode=0o700)
     try:
         n = 0
-        with p.datei.open("wb") as f:
+        with os.fdopen(os.open(p.datei, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600), "wb") as f:
             while stueck := await lesen(STUECK):
                 f.write(stueck)
                 n += len(stueck)
@@ -270,16 +272,11 @@ class _Lauf:
     getragen: dict = field(default_factory=dict)
     altbackup: list = field(default_factory=list)
     unbekannte_spalten: dict = field(default_factory=dict)
-    #: Zugangs-Orte, die die Datei trug (ein Vollbackup trägt sie nie, V-3) — beim Laden weggelassen (Nacharbeit Nr. 5).
-    zugang: set = field(default_factory=set)
     zeilen: int = 0
 
 
 #: Zellen, die ein Vollbackup trägt (``sichern._zeilen``: Werte, wie ``sqlite3`` sie liefert; BLOBs als Verweis auf ein Mitglied).
 _ZELLE = frozenset({type(None), int, float, str, bool})
-#: Vorfilter der Schlüsselwort-Regel (Teilwörter von ``reg.BACKUP_SCHLUESSELWOERTER`` in Kleinschreibung, eine Obermenge ihrer
-#: Treffer): nur eine Zelle mit einem davon wird als JSON gelesen — der Ausdruck mit ``re.I`` kostete an prod 2,3 s je Bühne.
-_VORFILTER = ("token", "passw", "secret", "authori", "apikey", "api_key", "credential", "bearer", '"pw"')
 
 
 def _oeffne_mitglied(zf: zipfile.ZipFile, name: str):
@@ -342,17 +339,11 @@ def _pk_spalte(t: str, spalten: list[str]) -> Optional[str]:
     return "id" if "id" in spalten else ("anlage_id" if "anlage_id" in spalten else None)
 
 
-def _ganz_zugang(t: str, s: str) -> bool:
-    sp = reg.backup_register()[t].spalten.get(s)
-    return sp is not None and sp.backup == "zugang" and not sp.zugang_pfade
-
-
 def _spaltenplan(lauf: _Lauf, t: str, getragen: list[str]) -> tuple[list[int], list[str], list, list]:
     """(Index der übernommenen Spalten, Spaltenliste des Einfügens, Werte der fehlenden Spalten nach der Altbackup-Regel, Regeln
-    «ablehnung»). Eine Spalte der Klasse ``zugang`` (ganz) wird nie geladen."""
+    «ablehnung»)."""
     buehne = [r[1] for r in lauf.con.execute(f'PRAGMA table_info("{t}")')]
-    lauf.zugang.update(f"{t}.{s}" for s in getragen if _ganz_zugang(t, s))
-    idx = [i for i, s in enumerate(getragen) if s in buehne and not _ganz_zugang(t, s)]
+    idx = [i for i, s in enumerate(getragen) if s in buehne]
     fremd = [s for s in getragen if s not in buehne]
     if fremd:
         lauf.unbekannte_spalten[t] = fremd
@@ -363,29 +354,6 @@ def _spaltenplan(lauf: _Lauf, t: str, getragen: list[str]) -> tuple[list[int], l
     return idx, geladen + [r["spalte"] for r in regeln], [r["wert"] for r in regeln], [r for r in regeln if r["regel"] == "ablehnung"]
 
 
-def _zugang_wandler(lauf: _Lauf, t: str, spalten: list[str]) -> list[tuple[int, str, frozenset]]:
-    """(Index, Ort, Zugangs-Pfade) je JSON-Spalte des Registers: dieselben Orte wie beim Sichern (V-3, Nacharbeit Nr. 5)."""
-    tab = reg.backup_register()[t]
-    return [(j, f"{t}.{s}", tab.spalten[s].zugang_pfade) for j, s in enumerate(spalten)
-            if s in tab.spalten and tab.spalten[s].json]
-
-
-def _schluesselwort_moeglich(wert: str) -> bool:
-    """Vorfilter; eine Zelle mit ``\\u``-Maskierung (ein Schlüssel könnte so verborgen sein) wird immer ganz gelesen."""
-    klein = wert.lower()
-    return "\\u" in klein or any(w in klein for w in _VORFILTER)
-
-
-def _ohne_zugang(lauf: _Lauf, ort: str, pfade: frozenset, wert: Any) -> Any:
-    """Zugangs-Pfade des Registers und Schlüssel der Backup-Schlüsselwort-Liste aus einer JSON-Zelle nehmen (wie ``sichern``)."""
-    if not isinstance(wert, str) or not (pfade or _schluesselwort_moeglich(wert)):
-        return wert
-    sammler = SimpleNamespace(zugang=set())
-    neu = sichern._json_zelle(sammler, ort, pfade, wert, None)
-    lauf.zugang.update(o for o, _a, _art in sammler.zugang)
-    return neu
-
-
 def _lade_tabelle(lauf: _Lauf, t: str, name: str) -> None:
     blobs = _blob_spalten(t)
     with _oeffne_mitglied(lauf.zf, name) as roh, io.TextIOWrapper(roh, encoding="utf-8") as f:
@@ -394,15 +362,12 @@ def _lade_tabelle(lauf: _Lauf, t: str, name: str) -> None:
         pk = _pk_spalte(t, getragen)
         pk_i = getragen.index(pk) if pk is not None else None
         blob_i = [(j, getragen[i]) for j, i in enumerate(idx) if getragen[i] in blobs and pk_i is not None]
-        zugang_i = _zugang_wandler(lauf, t, spalten[:len(idx)])
         sql = f'INSERT INTO "{t}" ({", ".join(chr(34) + s + chr(34) for s in spalten)}) VALUES ({", ".join("?" * len(spalten))})'
         offen, block, n = [], [], 0
         for z in zeilen:
             if ablehnung:
                 raise _zu_alt(ablehnung)
             werte = [z[i] for i in idx] + fehlend
-            for j, ort, pfade in zugang_i:
-                werte[j] = _ohne_zugang(lauf, ort, pfade, werte[j])
             for j, s in blob_i:
                 if werte[j] == f"dateien/{t}/{z[pk_i]}/{s}" and werte[j] in lauf.pruefung.mitglieder.dateien:
                     offen.append((z[pk_i], s, werte[j]))
@@ -454,12 +419,14 @@ def _einstellung_ok(e: Any) -> bool:
 
 
 def _einstellungen(lauf: _Lauf) -> list[dict]:
-    """``einstellungen.json`` → ``settings`` der Bühne. Übergangen (und genannt): ein Schlüssel ohne Klasse, einer der Klasse
-    ``nie`` und einer der Klasse ``zugang`` ohne Pfade; aus den übrigen fallen die Zugangs-Pfade (wie beim Sichern)."""
+    """``einstellungen.json`` → ``settings`` der Bühne. Übergangen (und genannt): ein Schlüssel ohne Klasse und einer der Klasse
+    ``nie``."""
     daten = pruefen.lies_json(lauf.zf, "einstellungen.json", pruefen.DECKEL_EINSTELLUNGEN)
     liste = daten.get("einstellungen") if isinstance(daten, dict) else None
     if not (isinstance(liste, list) and all(_einstellung_ok(e) for e in liste)):
         raise pruefen.beschaedigt("einstellungen.json", "form")
+    if len({e["key"] for e in liste}) != len(liste):
+        raise pruefen.beschaedigt("einstellungen.json", "schluessel_doppelt")
     uebergangen = []
     for e in liste:
         klasse = reg.einstellung(e["key"])
@@ -467,18 +434,27 @@ def _einstellungen(lauf: _Lauf) -> list[dict]:
             uebergangen.append({"name": f"einstellungen.json:{e['key']}",
                                 "grund": "einstellung_unbekannt" if klasse is None else "einstellung_nie"})
             continue
-        if klasse.backup == "zugang" and not klasse.zugang_pfade:
-            if sichern._wert_nicht_leer(e["value"]):
-                lauf.zugang.add(f"settings.{e['key']}")
-            continue
-        wert = _ohne_zugang(lauf, f"settings.{e['key']}", klasse.zugang_pfade, e["value"])
-        lauf.con.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)", (e["key"], wert, e["updated_at"]))
+        lauf.con.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)", (e["key"], e["value"], e["updated_at"]))
     return uebergangen
 
 
 def _meta(lauf: _Lauf, werte: dict) -> None:
     lauf.con.executemany(f'INSERT INTO "{META}" (schluessel, wert) VALUES (?, ?)',
                          [(k, json.dumps(v, ensure_ascii=False, default=str)) for k, v in werte.items()])
+
+
+def fremdschluessel_raeumen(con: sqlite3.Connection) -> dict[str, int]:
+    """Zeilen mit offenem Fremdschlüssel aus der Bühne löschen, bis ``foreign_key_check`` leer ist (eine gelöschte Zeile kann ihre
+    Kinder offen lassen). Antwort: gelöschte Zeilen je Tabelle."""
+    weg: dict[str, int] = {}
+    for _ in range(64):
+        offen = {(t, rowid) for t, rowid, *_ in con.execute("PRAGMA foreign_key_check")}
+        if not offen:
+            return dict(sorted(weg.items()))
+        for t, rowid in sorted(offen):
+            con.execute(f'DELETE FROM "{t}" WHERE rowid = ?', (rowid,))
+            weg[t] = weg.get(t, 0) + 1
+    raise pruefen.beschaedigt("tabellen", "fremdschluessel")
 
 
 def schaetzung(kopf: dict) -> int:
@@ -495,6 +471,7 @@ def baue(p: Pfade, pruefung: pruefen.Pruefung, *, ziel_db_pfad: str, jetzt: date
     if frei_bytes(wurzel) < bedarf:
         raise _platz_fehlt(bedarf, frei_bytes(wurzel))
     t0 = time.monotonic()
+    os.close(os.open(p.db, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600))   # SQLite übernimmt die Rechte
     erzeuge_schema(p.db)
     con = sqlite3.connect(p.db, isolation_level=None)
     try:
@@ -505,12 +482,9 @@ def baue(p: Pfade, pruefung: pruefen.Pruefung, *, ziel_db_pfad: str, jetzt: date
             for t, name in sorted(pruefung.mitglieder.tabellen.items()):
                 _lade_tabelle(lauf, t, name)
             uebergangen = _einstellungen(lauf)
-        fk: dict[str, int] = {}
-        for t, *_ in con.execute("PRAGMA foreign_key_check"):
-            fk[t] = fk.get(t, 0) + 1
+        fk = fremdschluessel_raeumen(con)
         zusammen = {"zeilen": lauf.zeilen, "tabellen": len(lauf.getragen), "altbackup": lauf.altbackup,
-                    "unbekannte_spalten": lauf.unbekannte_spalten, "fremdschluessel_offen": dict(sorted(fk.items())),
-                    "zugang_aus_datei": sorted(lauf.zugang),
+                    "unbekannte_spalten": lauf.unbekannte_spalten, "fremdschluessel_offen": fk,
                     "uebersprungen": pruefung.mitglieder.uebersprungen + uebergangen,
                     "sicherungen": pruefung.mitglieder.sicherungen, "zeitzone": pruefung.zeitzone,
                     "geschaetzt_bytes": schaetzung(pruefung.kopf), "aufgebaut": jetzt.isoformat(timespec="seconds")}

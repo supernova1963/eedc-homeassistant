@@ -1628,6 +1628,10 @@ async def init_db():
     # Sensorwechsel mit Grund (B-1): `zuordnung_wechsel` — neue Tabelle, gleiche Mechanik.
     from backend.models import zuordnung_wechsel  # noqa: F401
 
+    # Vollbackup (B-1): ein bestätigtes Zurückspielen vor dem Schema-Lauf übernehmen; ohne Auftrag ohne Wirkung.
+    from backend.services.vollbackup.auftrag import beim_start as _vollbackup_beim_start
+    await _vollbackup_beim_start()
+
     async with engine.begin() as conn:
         # Migrationen ausführen
         await run_migrations(conn)

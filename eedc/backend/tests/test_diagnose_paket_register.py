@@ -446,16 +446,18 @@ def test_w7d_filterart_je_tabelle(t):
 
 # ─── W-7 Profil Backup (Vollbackup S1) ───────────────────────────────────────────────────────────────────────────
 
-#: Die Zugangs-Orte des Backups (V-3; Bauplan Fassung 1 §3.1/§3.2) — wörtlich, eine Änderung ist eine Entscheidung.
+#: Die Zugangs-Orte des Backups (Bauplan Fassung 1 §3.1/§3.2) — wörtlich, eine Änderung ist eine Entscheidung. Seit dem Entscheid
+#: Gernot 7.12.2026 gehen sie mit ins Vollbackup; die Einteilung bleibt ausdrücklich (Verzeichnis der Zugangs-Orte, Vorschau-Texte).
 BACKUP_ZUGANG_SOLL = {
     ("anlagen", "connector_config"): {"password", "cloud_import[].credentials", "cloud_import.credentials"},
     ("anlagen", "sensor_mapping"): {"solcast_config.api_key"},
     ("investitionen", "parameter"): {"oberflaeche_url"},
 }
-BACKUP_EINSTELLUNGEN_ZUGANG_SOLL = {"mqtt_inbound": {"password"}, "ha_remote": set(), "einstellungen_pin": set(),
-                                    "sperre_secret": set()}
-#: Von S3 (Auftrag) und S6 (Marke des Befunds) geschrieben — bis dahin ohne Schreiber im Code, Klasse ``nie``.
-BACKUP_EINSTELLUNGEN_VORAUS = {"vollbackup_auftrag", "vollbackup_zugang:"}
+#: Das Sperr-Geheimnis (``sperre_secret``) ist seit dem Entscheid Master 7.12.2026 Klasse ``nie`` — der Schlüssel der Entsperr-Nachweise.
+BACKUP_EINSTELLUNGEN_ZUGANG_SOLL = {"mqtt_inbound": {"password"}, "ha_remote": set(), "einstellungen_pin": set()}
+#: Vom Zurückspielen (S3) per SQL geschrieben — ohne Schreiber, den dieser Wächter im Code sieht; Klasse ``nie``. Die Marke
+#: ``vollbackup_zugang:`` ist mit dem Entscheid Gernot 7.12.2026 (Zugangsdaten gehen ins Backup) entfallen.
+BACKUP_EINSTELLUNGEN_VORAUS = {"vollbackup_auftrag"}
 
 
 def _backup_abweichungen(schema: dict[str, dict[str, bool]], register: dict) -> list[str]:
@@ -552,6 +554,7 @@ def test_w7_backup_einstellungen_und_teile():
     assert im_code - set(reg.BACKUP_EINSTELLUNGEN) == set()
     assert set(reg.BACKUP_EINSTELLUNGEN) - im_code == BACKUP_EINSTELLUNGEN_VORAUS
     assert all(reg.BACKUP_EINSTELLUNGEN[k].backup == "nie" for k in BACKUP_EINSTELLUNGEN_VORAUS)
+    assert reg.BACKUP_EINSTELLUNGEN["sperre_secret"].backup == "nie"
     for k, e in reg.BACKUP_EINSTELLUNGEN.items():
         assert e.backup in ("rein", "zugang", "nie") and e.bezug in ("installation", "je_anlage", "anlage"), k
         assert not e.zugang_pfade or e.backup == "zugang", k

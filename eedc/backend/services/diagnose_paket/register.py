@@ -18,7 +18,8 @@ ein Blatt in einer Liste gehört zum Schlüssel der Liste) oder unter einem Elte
 eedc dynamisch bildet); sonst Marke. Leer = kein Text-Blatt erlaubt.
 
 **Profil Backup** (Vollbackup, Bauplan 7.12.2026 B-2/V-8/GE-8): je Spalte eine zweite Klasse ``Spalte.backup`` — ``rein`` oder
-``zugang`` (mit ``zugang_pfade`` fehlen nur diese JSON-Pfade, ohne die ganze Spalte); ``Spalte.blob`` für BLOB-Spalten (eigenes
+``zugang`` (die Zugangs-Orte: mit ``zugang_pfade`` diese JSON-Pfade, ohne die ganze Spalte — seit dem Entscheid Gernot 7.12.2026
+gehen beide Klassen ins Vollbackup, die Einteilung bleibt als Verzeichnis der Zugangs-Orte); ``Spalte.blob`` für BLOB-Spalten (eigenes
 ZIP-Mitglied). Die Tabellen aus ``NIE`` stehen für das Backup in ``BACKUP_ZUSATZ`` (``api_cache`` und ``settings`` in
 ``BACKUP_NIE``), ``settings`` in ``BACKUP_EINSTELLUNGEN``, die Teile in ``BACKUP_TEILE``; eigene Schlüsselwort-Liste
 ``BACKUP_SCHLUESSELWOERTER`` (ohne ``hash`` und ``kundennummer``). Das Profil Diagnose liest keines dieser Felder.
@@ -130,7 +131,7 @@ class Spalte:
     #: Seriennummer oder Kennung bliebe sonst stehen (Einwertung Master S1). ``null`` und Wahrheitswerte bleiben immer.
     fremde_zahlen_bleiben: bool = False
     freitext: bool = False
-    #: Profil Backup: ``rein`` oder ``zugang`` (V-3: nie im Backup); ``zugang_pfade`` = JSON-Pfade (Liste als ``[]``).
+    #: Profil Backup: ``rein`` oder ``zugang`` (Zugangs-Ort; geht seit 7.12.2026 mit ins Backup); ``zugang_pfade`` = JSON-Pfade (Liste als ``[]``).
     backup: str = "rein"
     zugang_pfade: frozenset = frozenset()
     #: BLOB-Spalte — im Backup ein eigenes Mitglied ``dateien/<tabelle>/<schlüssel>/<spalte>``, die Zelle nennt es.
@@ -216,7 +217,7 @@ REGISTER: dict[str, Tabelle] = {
                            ts=("sensor_id", "strategie", "quelle", "entity_id", "id", "label", "name", "seit",
                                "updated_at"),
                            tu=("live", "live_sensors"), zugang=("solcast_config.api_key",)),
-        # Profil Backup (V-3): Geräte-Passwort und je Cloud-Quelle die `credentials` (Liste bzw. Alt-Form als ein Objekt) — wie
+        # Profil Backup (Zugangs-Orte): Geräte-Passwort und je Cloud-Quelle die `credentials` (Liste bzw. Alt-Form als ein Objekt) — wie
         # `api/routes/import_export/json_operations.py::_sanitize_connector_config`.
         connector_config=_js("allowlist", ober=("connector_id", "field_inv_map", "last_fetch", "meter_snapshots"),
                              ts=("connector_id", "last_fetch", "timestamp"),
@@ -327,8 +328,8 @@ BACKUP_KLASSEN = frozenset({"rein", "zugang"})
 
 #: Schlüsselwort-Liste des Backups (GE-8): Zugangsdaten-Wörter, ohne ``hash`` und ``kundennummer`` — Kennungen und Kunden-
 #: nummern sind keine Zugänge (``anlagen.community_hash``, ``community_hash_ausstehend``, ``versorger_daten``, Infothek-
-#: ``parameter`` gehen mit; Entscheid Gernot 7.12.2026, GF-10). Ein JSON-Schlüssel darauf ohne Register-Ort fällt zur Laufzeit weg
-#: und steht in ``zugang_entfernt``; kein Spaltenname mit Klasse ``rein`` darf darauf passen (W-7).
+#: ``parameter`` gehen mit; Entscheid Gernot 7.12.2026, GF-10). Seit dem Entscheid Gernot 7.12.2026 (Zugangsdaten gehen mit) nur noch
+#: Einteilungs-Prüfung: kein Spaltenname mit Klasse ``rein`` und kein Register-JSON-Schlüssel ohne Zugangs-Pfad darf darauf passen (W-7).
 BACKUP_SCHLUESSELWOERTER = re.compile(r"token|passw|secret|authori[sz]ation|api_?key|apikey|credential|bearer|^pw$", re.I)
 
 
@@ -360,8 +361,8 @@ BACKUP_NIE = frozenset({"api_cache", "settings"})
 class Einstellung:
     """Ein ``settings``-Schlüssel (oder Präfix, endet auf «:») im Backup.
 
-    ``backup``: ``rein`` · ``zugang`` (mit ``zugang_pfade`` fehlen nur diese Pfade, ohne der ganze Wert) · ``nie`` (Zustand des
-    Vollbackups selbst). ``bezug``: ``installation`` · ``je_anlage`` (der Wert trägt Einträge mehrerer Anlagen) · ``anlage`` (der
+    ``backup``: ``rein`` · ``zugang`` (Zugangs-Ort: mit ``zugang_pfade`` diese Pfade, ohne der ganze Wert; geht seit 7.12.2026 mit
+    ins Backup) · ``nie`` (Zustand des Vollbackups selbst). ``bezug``: ``installation`` · ``je_anlage`` (der Wert trägt Einträge mehrerer Anlagen) · ``anlage`` (der
     Eintrag gehört einer Anlage: Nummer hinter dem Präfix bzw. ``anlage_id`` im Wert)."""
     backup: str
     bezug: str
@@ -369,14 +370,16 @@ class Einstellung:
     teile: tuple = ()
 
 
-#: ``settings`` → Klasse im Backup (Bauplan Fassung 1 §3.2, Fassung 2 §3.2). ``vollbackup_*`` schreiben erst S3 (Auftrag) und S6
-#: (Marke des Befunds ``zugang_neu_eintragen``, MA-7) — Klasse ``nie`` schon jetzt, damit kein Backup sie je trägt.
+#: ``settings`` → Klasse im Backup (Bauplan Fassung 1 §3.2, Fassung 2 §3.2). ``vollbackup_auftrag`` schreibt das Zurückspielen (S3,
+#: Kennung des übernommenen Auftrags) — Klasse ``nie``, damit kein Backup ihn je trägt.
 BACKUP_EINSTELLUNGEN: dict[str, Einstellung] = {
     "mqtt_inbound": Einstellung("zugang", "installation", frozenset({"password"}), ("E",)),
     "mqtt_export": Einstellung("rein", "je_anlage", teile=("E", "G")),
     "ha_remote": Einstellung("zugang", "installation"),
     "einstellungen_pin": Einstellung("zugang", "installation"),
-    "sperre_secret": Einstellung("zugang", "installation"),
+    # Schlüssel der Entsperr-Nachweise, kein Zugang des Anwenders — nie im Backup (Entscheid Master 7.12.2026, Nachmessung S3 Nr. 12);
+    # bringt das Backup eine PIN in eine leere Installation, erzeugt das Zurückspielen ihn neu.
+    "sperre_secret": Einstellung("nie", "installation"),
     "custom_import_templates": Einstellung("rein", "installation", teile=("E",)),
     "community_nachsende_lauf": Einstellung("rein", "je_anlage", teile=("G",)),
     "wetter_altbestand_nachzug": Einstellung("rein", "je_anlage", teile=("M",)),
@@ -384,7 +387,6 @@ BACKUP_EINSTELLUNGEN: dict[str, Einstellung] = {
     "korrektur_lauf:": Einstellung("rein", "anlage", teile=("M",)),
     "gehaltene_tage:": Einstellung("rein", "anlage", teile=("M",)),
     "vollbackup_auftrag": Einstellung("nie", "installation"),
-    "vollbackup_zugang:": Einstellung("nie", "anlage"),
 }
 
 #: Teile je Tabelle (Bauplan Fassung 1 §3.1 Spalte «Teil»: G Grundlage · MW Monatswerte · I Infothek mit Foto · E Einstellungen ·

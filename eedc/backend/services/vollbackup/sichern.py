@@ -1,4 +1,4 @@
-"""Vollbackup S1 — Sichern: alle Daten einer oder aller Anlagen als ZIP, ohne Zugangsdaten (Bauplan 7.12.2026 §2, §4, §5 S1).
+"""Vollbackup S1 — Sichern: alle Daten einer oder aller Anlagen als ZIP, mit den Zugangsdaten (Entscheid Gernot 7.12.2026; Bauplan 7.12.2026 §2, §4, §5 S1).
 
 * **Vollständig oder gar nicht** (V-5): scheitert eine Tabelle, ein Wert oder eine Datei, wirft der Bau
   ``SicherungFehlgeschlagen`` und es entsteht keine Datei (``bereitstellen`` löscht die Teil-Datei).
@@ -6,10 +6,12 @@
 * **Spalten nur aus dem Register** (``register.backup_register()``) ∩ ``PRAGMA``; was die Datenbank darüber hinaus hat, steht
   als Name im Kopf (``schema``). Filter je Tabelle wie das Diagnose-Paket (``auszug._Filter``, hier nur abgeleitet, nicht
   geändert); «alle Anlagen» liest jede Tabelle ganz.
-* **Zugang nie im Backup** (V-3): Spalten der Klasse ``zugang`` ohne Pfade werden nicht gelesen; die ``zugang_pfade`` einer
-  JSON-Zelle fallen vor dem Schreiben weg. **Laufzeit-Regel** (GE-8): jeder JSON-Schlüssel auf
-  ``register.BACKUP_SCHLUESSELWOERTER`` fällt ebenso weg. Beide stehen in ``zugang_entfernt`` (Ort und Anlage, nie der Wert),
-  wenn der Wert nicht leer war. Eine Zelle ohne Treffer bleibt Zeichen für Zeichen, wie sie gespeichert ist.
+* **Mit Zugangsdaten** (Entscheid Gernot 7.12.2026, hebt V-3 auf): jede Spalte des Registers geht mit, auch die der Klasse
+  ``zugang`` (Connector-Passwort, Cloud-Zugänge, Solcast-Schlüssel, Adresse der Hersteller-Oberfläche) und die ``settings`` der
+  Installation mit Broker-Passwort, Verbindung zu Home Assistant, PIN und Sperr-Geheimnis — jede Zelle Zeichen für Zeichen, wie sie
+  gespeichert ist. ``zugang_entfernt`` im Kopf bleibt leer (Feld des Formats 1). Die Antwort von ``bereitstellen`` trägt den Hinweis
+  ``HINWEIS_ZUGANG``; die Datei verlässt eedc nur über ``bereitstellen`` (bei gesetzter PIN gesperrt, ``core/sperre.py``) und die
+  Marke. Werte stehen nie in einer Antwort und nie in einem Protokoll. Das Diagnose-Paket bleibt ohne jeden Zugangswert.
 * **BLOB-Spalten** (``Spalte.blob``): die Zelle nennt das Mitglied ``dateien/<tabelle>/<schlüssel>/<spalte>``, das die Bytes
   trägt; die Zeilenabfrage liest sie nicht mit, ``blobopen`` schreibt sie stückweise (40 Anhänge × 5 MB: Spitze 66 statt 235 MB);
   ein Binärwert in einer anderen Spalte ist ein Fehler.
@@ -47,6 +49,9 @@ from backend.services.vollbackup import ablage
 
 FORMAT = "eedc-backup"
 FORMAT_VERSION = 1
+#: Hinweis für die Oberfläche beim Herunterladen (fertig aus dem Backend, Entscheid Gernot 7.12.2026).
+HINWEIS_ZUGANG = ("Die Datei enthält Kennwörter und Zugangsschlüssel deiner Anlage und deine Kundennummern. Bewahre sie geschützt "
+                  "auf und gib sie nicht weiter.")
 #: Dateiname einer Sicherung der Sensor-Übernahme (``zuordnung_wechsel/einzug.py``: ``<anlage>-<feld>-<lauf>.zip``,
 #: ``<anlage>-tage-<kennung>.zip``) — nur so wird er Mitglied.
 SICHERUNG_MUSTER = re.compile(r"^(\d+)-[A-Za-z0-9_-]+\.zip$")
@@ -91,7 +96,6 @@ class _Lauf:
     anlage_ids: list = field(default_factory=list)
     tabellen: dict = field(default_factory=dict)
     dateien: dict = field(default_factory=dict)
-    zugang: set = field(default_factory=set)
     ohne_anlagenbezug: dict = field(default_factory=dict)
     tabellen_ohne_quelle: list = field(default_factory=list)
     spalten_ohne_register: dict = field(default_factory=dict)
@@ -127,66 +131,6 @@ def _json_bytes(obj: Any) -> bytes:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-# ─── Zugang ──────────────────────────────────────────────────────────────────────────────────────────────────────
-
-def _nicht_leer(v: Any) -> bool:
-    return not (v is None or v == "" or v == {} or v == [])
-
-
-def _entferne_pfad(obj: Any, teile: list[str], pfad: str = "") -> list[tuple[str, bool]]:
-    """Den Register-Pfad (``a.b``, Liste als ``a[].b``) aus ``obj`` nehmen; ``[(ort, nicht_leer)]``."""
-    if not teile or not isinstance(obj, dict):
-        return []
-    kopf, rest = teile[0], teile[1:]
-    liste = kopf.endswith("[]")
-    key = kopf[:-2] if liste else kopf
-    if key not in obj:
-        return []
-    ort = f"{pfad}.{key}" if pfad else key
-    if not rest and not liste:
-        return [(ort, _nicht_leer(obj.pop(key)))]
-    kind = obj[key]
-    if liste:
-        return [x for e in kind for x in _entferne_pfad(e, rest, ort + "[]")] if isinstance(kind, list) else []
-    return _entferne_pfad(kind, rest, ort)
-
-
-def _entferne_schluesselwoerter(obj: Any, pfad: str = "") -> list[tuple[str, bool]]:
-    """Laufzeit-Regel (GE-8): jeden Schlüssel auf der Backup-Liste nehmen, in jeder Tiefe."""
-    out: list[tuple[str, bool]] = []
-    if isinstance(obj, dict):
-        for k in list(obj):
-            ort = f"{pfad}.{k}" if pfad else str(k)
-            if reg.ist_backup_schluesselwort(str(k)):
-                out.append((ort, _nicht_leer(obj.pop(k))))
-            else:
-                out += _entferne_schluesselwoerter(obj[k], ort)
-    elif isinstance(obj, list):
-        for e in obj:
-            out += _entferne_schluesselwoerter(e, f"{pfad}[]")
-    return out
-
-
-def _json_zelle(lauf: _Lauf, ort: str, pfade: frozenset, v: Any, anlage: Optional[int]) -> Any:
-    """JSON-Zelle ohne Zugang; ohne Treffer der gespeicherte Text unverändert."""
-    if not isinstance(v, str):
-        return v
-    try:
-        obj = json.loads(v)
-    except ValueError:
-        return v
-    if not isinstance(obj, (dict, list)):
-        return v
-    treffer = [(o, n, "register") for p in sorted(pfade) for o, n in _entferne_pfad(obj, p.split("."))]
-    treffer += [(o, n, "schluesselwort") for o, n in _entferne_schluesselwoerter(obj)]
-    if not treffer:
-        return v
-    for o, nicht_leer, art in treffer:
-        if nicht_leer:
-            lauf.zugang.add((f"{ort}.{o}", anlage, art))
-    return json.dumps(obj)
-
-
 # ─── Tabellen ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _anlage_index(t: str, spalten: list[str]) -> Optional[int]:
@@ -200,9 +144,7 @@ def _zeilen(lauf: _Lauf, t: str, tab: reg.Tabelle, spalten: list[str], blobs: li
     pk_row = spalten.index("row_pk_json") if natural else None
     geraete = set(lauf.filter.ids("investitionen")) if natural else set()
     pk_i = spalten.index("id") if "id" in spalten else _anlage_index(t, spalten)
-    anlage_i = _anlage_index(t, spalten)
     blob_i = {i for i, s in enumerate(spalten) if tab.spalten[s].blob}
-    json_i = [(i, s, tab.spalten[s].zugang_pfade) for i, s in enumerate(spalten) if tab.spalten[s].json]
     # BLOB-Spalten nicht im Zeilenblock lesen (Nachmessung S1 Nr. 3): die Abfrage liefert für eine BLOB-Zelle nur ``X''`` als
     # Zeichen, dazu die ``rowid``; die Bytes schreibt ``_blob_mitglieder`` stückweise in ihr Mitglied.
     sql = [_blob_ausdruck(s) if i in blob_i else auszug._q(s) for i, s in enumerate(spalten)] + (["rowid"] if blob_i else [])
@@ -215,15 +157,12 @@ def _zeilen(lauf: _Lauf, t: str, tab: reg.Tabelle, spalten: list[str], blobs: li
                 if not bezug:
                     continue
             zeile = list(roh[:len(spalten)])
-            anlage = zeile[anlage_i] if anlage_i is not None else lauf.umfang
             for i, v in enumerate(zeile):
                 if isinstance(v, bytes):
                     if i not in blob_i or pk_i is None:
                         raise SicherungFehlgeschlagen(f"{t}.{spalten[i]}: Binärwert in einer Spalte ohne Datei-Klasse")
                     zeile[i] = f"dateien/{t}/{zeile[pk_i]}/{spalten[i]}"
                     blobs.append((roh[-1], spalten[i], zeile[i]))
-            for i, s, pfade in json_i:
-                zeile[i] = _json_zelle(lauf, f"{t}.{s}", pfade, zeile[i], anlage)
             yield zeile
 
 
@@ -246,8 +185,7 @@ def _blob_mitglieder(lauf: _Lauf, t: str, blobs: list) -> None:
 
 def _tabelle(lauf: _Lauf, t: str, tab: reg.Tabelle) -> None:
     db_spalten = lauf.db[t]
-    spalten = [s for s, sp in tab.spalten.items()
-               if s in db_spalten and not (sp.backup == "zugang" and not sp.zugang_pfade)]
+    spalten = [s for s in tab.spalten if s in db_spalten]
     mehr = [s for s in db_spalten if s not in tab.spalten]
     if mehr:
         lauf.spalten_ohne_register[t] = mehr
@@ -297,13 +235,6 @@ def _einstellung_anlage(key: str, e: reg.Einstellung, wert: Any) -> Optional[int
     return a if isinstance(a, int) else None
 
 
-def _wert_nicht_leer(wert: Any) -> bool:
-    try:
-        return _nicht_leer(json.loads(wert)) if isinstance(wert, str) else _nicht_leer(wert)
-    except ValueError:
-        return True
-
-
 def _einstellungen(lauf: _Lauf) -> list[dict]:
     if "settings" not in lauf.db:
         return []
@@ -323,11 +254,6 @@ def _einstellungen(lauf: _Lauf) -> list[dict]:
             if anlage is None:                         # keine lesbare Anlage: nicht still weglassen (Nachmessung S1 Nr. 12)
                 lauf.einstellungen_ohne_anlage.append(key)
             continue
-        if e.backup == "zugang" and not e.zugang_pfade:
-            if _wert_nicht_leer(z.get("value")):
-                lauf.zugang.add((f"settings.{key}", None, "register"))
-            continue
-        z["value"] = _json_zelle(lauf, f"settings.{key}", e.zugang_pfade, z.get("value"), anlage)
         out.append({**z, "bezug": e.bezug, "anlage_id": anlage})
     return out
 
@@ -483,8 +409,7 @@ def schreibe_backup(zf: zipfile.ZipFile, db_pfad: str, umfang: Optional[int], *,
         "einstellungen_ohne_anlage": {"zahl": len(lauf.einstellungen_ohne_anlage), "schluessel": lauf.einstellungen_ohne_anlage},
         "dateien": dict(sorted(lauf.dateien.items())), "sicherungen_ausgelassen": lauf.sicherungen_ausgelassen,
         "ohne_anlagenbezug": lauf.ohne_anlagenbezug,
-        "zugang_entfernt": [{"ort": o, "anlage_id": a, "art": art}
-                            for o, a, art in sorted(lauf.zugang, key=lambda x: (x[0], x[1] or 0, x[2]))],
+        "zugang_entfernt": [],
         "teile": _teile(), "vollstaendig": True,
     }
     info = zipfile.ZipInfo("inhalt.json", date_time=lauf.datum)
@@ -535,6 +460,6 @@ async def bereitstellen(umfang, *, db_pfad: Optional[str] = None, daten_verz: Op
         felder = {"dateiname": _dateiname(inhalt, jetzt), "bytes": groesse, "megabyte": groesse / 1_000_000,
                   "gueltig_s": ablage.GUELTIG_S, "umfang": inhalt["umfang"], "anlagen": [a["id"] for a in inhalt["anlagen"]],
                   "zeilen": sum(t["zeilen"] for t in inhalt["tabellen"].values()), "dateien": len(inhalt["dateien"]),
-                  "zugang_entfernt": inhalt["zugang_entfernt"], "sicherungen_ausgelassen": inhalt["sicherungen_ausgelassen"]}
+                  "sicherungen_ausgelassen": inhalt["sicherungen_ausgelassen"], "hinweis": HINWEIS_ZUGANG}
         e = ablage.ersetze(schluessel, ziel, felder["dateiname"], felder)
     return {"marke": e.marke, **felder}

@@ -2,10 +2,11 @@
 
 Ein Test, eine Welt (Testkosten-Regel 2 und 3): **Rundreise** «alle Anlagen» und «eine Anlage» — Backup → frisches Schema
 (``create_all`` + ``MIGRATIONS_DDL``) → je Tabelle Zeilen nach **Wert und Typ** gleich der Quelle, die Zugangs-Orte von Hand (nicht
-aus dem Register) herausgerechnet; ``settings``; Foto, Infothek-Anhänge und Sicherungen als Bytes; Kopf (Format, Anlagen mit
-``created_at``, Zeitzone, Migrationsnamen des Codes, Prüfsummen, ``zugang_entfernt``, ``teile``), ``inhalt.json`` zuletzt; die
-Route mit Marke; ohne Schalter keine Route in der App. Danach die **Sprengsätze** auf derselben Welt: neuer JSON-Schlüssel
-``secret_x`` ⇒ weggelassen und in ``zugang_entfernt``; Binärwert in einer Spalte ohne Datei-Klasse ⇒ keine Datei; eine
+aus dem Register) **mitgenommen** (Entscheid Gernot 7.12.2026: das Vollbackup enthält die Zugangsdaten); ``settings``; Foto, Infothek-Anhänge und Sicherungen als Bytes; Kopf (Format, Anlagen mit
+``created_at``, Zeitzone, Migrationsnamen des Codes, Prüfsummen, ``zugang_entfernt`` leer, ``teile``), ``inhalt.json`` zuletzt; die
+Route mit Marke und dem Hinweis, keine Antwort und keine Log-Zeile mit einem Zugangswert; bei gesetzter PIN ist «bereitstellen» gesperrt
+(``core/sperre.py::LESEND_GESPERRT``); ohne Schalter keine Route in der App. Danach die **Sprengsätze** auf derselben Welt: neuer
+JSON-Schlüssel ``secret_x`` ⇒ bleibt (keine Laufzeit-Regel mehr); Binärwert in einer Spalte ohne Datei-Klasse ⇒ keine Datei; eine
 Tabelle ohne Filterspalte ⇒ keine Datei; ein geänderter Wert im Nachbau ⇒ der Vergleich wird rot. Nacharbeit nach der Nachmessung
 (7.12.2026): Alt-Form ``cloud_import`` als ein Objekt (Nr. 9), ``korrektur_lauf:`` ohne lesbare Anlage im Kopf statt still weg
 (Nr. 12), «²» ⇒ 422 (Nr. 10), Aufräumen beim Start auch im Namensraum «vollbackup» (Nr. 4), BLOBs nicht in der Zeilenabfrage und
@@ -38,7 +39,7 @@ from backend.tests.welt_voll_datei import (  # noqa: F401 — Fixture voll_backu
 )
 
 JETZT = datetime(2026, 12, 7, 9, 30)
-#: Geheimnisse der Welt an den Zugangs-Orten — in keinem Mitglied.
+#: Geheimnisse der Welt an den Zugangs-Orten — in der Datei, in keiner Antwort und keiner Log-Zeile.
 GEHEIMNISSE = (GEHEIM, f"{SPRENG}-pw", f"{SPRENG}-ci", f"{SPRENG}-key", f"u:{SPRENG}@wallbox")
 #: Ketten der Welt je Anlage a (``welt_voll_datei.EIGENE_ID``) — der Filter «eine Anlage» von Hand.
 ELTERN = {"investitionen", "kanal", "strompreise", "pvgis_prognosen", "infothek_eintraege"}
@@ -57,24 +58,6 @@ def _typ(v) -> str:
 
 def _schl(z) -> tuple:
     return tuple((_typ(v), repr(v)) for v in z)
-
-
-def _ohne_zugang(t: str, s: str, v):
-    """Die Zugangs-Orte von Hand (Bauplan Fassung 1 §3.1) — unabhängig vom Register."""
-    weg = {("anlagen", "connector_config"): ("password",), ("anlagen", "sensor_mapping"): ("solcast_config",),
-           ("investitionen", "parameter"): ("oberflaeche_url",)}.get((t, s))
-    if weg is None or not isinstance(v, str):
-        return v
-    obj = json.loads(v)
-    if s == "connector_config":
-        obj.pop("password")
-        for e in obj["cloud_import"]:
-            e.pop("credentials")
-    elif s == "sensor_mapping":
-        obj["solcast_config"].pop("api_key")
-    else:
-        obj.pop("oberflaeche_url")
-    return json.dumps(obj)
 
 
 def _quelle(q: sqlite3.Connection, t: str, spalten: list[str], umfang) -> list:
@@ -122,12 +105,12 @@ def _nachbau(daten: bytes, ziel: Path) -> sqlite3.Connection:
 
 
 def _vergleich(welt: BackupWelt, nb: sqlite3.Connection, umfang) -> list[str]:
-    """Je Tabelle: Quelle (gefiltert, ohne Zugang) = Nachbau nach Wert und Typ."""
+    """Je Tabelle: Quelle (gefiltert, mit Zugang) = Nachbau nach Wert und Typ."""
     q = sqlite3.connect(welt.pfad)
     fehler = []
     for t, tab in sorted(reg.backup_register().items()):
         spalten = list(tab.spalten)
-        erwartet = [[_ohne_zugang(t, s, v) for s, v in zip(spalten, r)] for r in _quelle(q, t, spalten, umfang)]
+        erwartet = _quelle(q, t, spalten, umfang)
         ist = nb.execute(f'SELECT {", ".join(chr(34) + s + chr(34) for s in spalten)} FROM "{t}"').fetchall()
         if sorted(map(_schl, erwartet)) != sorted(map(_schl, ist)):
             fehler.append(f"{t}: {len(erwartet)} Quelle ≠ {len(ist)} Nachbau")
@@ -164,7 +147,7 @@ def _pruefe_kopf(daten: bytes, inhalt: dict) -> None:
     assert all(a["created_at"] for a in inhalt["anlagen"])
 
 
-async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, monkeypatch):
+async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, monkeypatch, caplog):
     welt = voll_backup_welt
     # ── «alle Anlagen»: jede Tabelle ganz ──
     daten, inhalt = _backup(welt, None)
@@ -172,21 +155,15 @@ async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, 
     nb = _nachbau(daten, tmp_path / "alle.db")
     assert _vergleich(welt, nb, None) == []
     roh = _alle_bytes(daten)
-    assert not [g for g in GEHEIMNISSE if g.encode() in roh]
+    assert [g for g in GEHEIMNISSE if g.encode() not in roh] == [] and f"{GEHEIM}-sperre".encode() not in roh
     for bleibt in (b"ausstehend-1", b"K-2-4711", f"{SPRENG}-kd".encode(), f"{SPRENG}-hash".encode(), b"ticketsystem_url"):
         assert bleibt in roh, bleibt                   # GE-8/GF-10: Kennungen, Kundennummern, Infothek vollständig
     s = _settings(nb)
     assert set(s) == {"mqtt_inbound", "mqtt_export", "custom_import_templates", "community_nachsende_lauf",
                       "wetter_altbestand_nachzug", "mqtt_export_reste", "korrektur_lauf:lauf-a1", "korrektur_lauf:lauf-a2",
-                      "gehaltene_tage:1", "gehaltene_tage:2"}
-    assert "password" not in s["mqtt_inbound"] and s["mqtt_inbound"]["username"] == "eedc"
-    assert {(z["ort"], z["anlage_id"], z["art"]) for z in inhalt["zugang_entfernt"]} == {
-        *{(o, a, "register") for a in (1, 2) for o in ("anlagen.connector_config.password",
-                                                        "anlagen.connector_config.cloud_import[].credentials",
-                                                        "anlagen.sensor_mapping.solcast_config.api_key")},
-        ("investitionen.parameter.oberflaeche_url", 1, "register"), ("investitionen.parameter.oberflaeche_url", 2, "register"),
-        ("settings.mqtt_inbound.password", None, "register"), ("settings.ha_remote", None, "register"),
-        ("settings.einstellungen_pin", None, "register"), ("settings.sperre_secret", None, "register")}
+                      "gehaltene_tage:1", "gehaltene_tage:2", "ha_remote", "einstellungen_pin"}   # nie: sperre_secret
+    assert s["mqtt_inbound"]["password"] == f"{GEHEIM}-mqtt" and s["ha_remote"]["token"] == f"{GEHEIM}-ha"
+    assert inhalt["zugang_entfernt"] == []
     assert nb.execute("SELECT daten, thumbnail FROM anlage_foto WHERE anlage_id = 1").fetchone() == (FOTO, VORSCHAU)
     assert nb.execute("SELECT daten, thumbnail FROM infothek_dateien WHERE id = 101").fetchone() == (PDF, None)
     assert nb.execute("SELECT typeof(daten) FROM infothek_dateien WHERE id = 100").fetchone() == ("text",)
@@ -207,16 +184,17 @@ async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, 
     nb = _nachbau(daten, tmp_path / "eine.db")
     assert _vergleich(welt, nb, 1) == []
     roh = _alle_bytes(daten)
-    assert not [g for g in GEHEIMNISSE if g.encode() in roh]
+    assert [g for g in GEHEIMNISSE if g.encode() not in roh] == []
     assert b"Haus 2" not in roh and b"K-2-4711" not in roh and b"K-1-4711" in roh
     assert set(_settings(nb)) == {"mqtt_inbound", "mqtt_export", "custom_import_templates", "community_nachsende_lauf",
-                                  "wetter_altbestand_nachzug", "mqtt_export_reste", "korrektur_lauf:lauf-a1", "gehaltene_tage:1"}
+                                  "wetter_altbestand_nachzug", "mqtt_export_reste", "korrektur_lauf:lauf-a1", "gehaltene_tage:1",
+                                  "ha_remote", "einstellungen_pin"}
     assert inhalt["ohne_anlagenbezug"] == {"data_provenance_log": 1}
     assert [n for n in inhalt["dateien"] if "sicherung" in n] == [
         "dateien/sicherung-sensoruebernahme/1-basis_netzbezug-lauf-a1.zip"]
     assert inhalt["sicherungen_ausgelassen"] == [{"name": "1-fremd-x.zip", "grund": "info_passt_nicht"},
                                                  {"name": "kaputt.zip", "grund": "name"}]
-    assert {z["anlage_id"] for z in inhalt["zugang_entfernt"]} == {1, None}
+    assert inhalt["zugang_entfernt"] == []
     assert inhalt["einstellungen_ohne_anlage"] == {"zahl": 0, "schluessel": []}
     nb.close()
 
@@ -229,9 +207,11 @@ async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, 
     monkeypatch.setattr(diagnose_ablage, "_RAEUME", {})
     monkeypatch.setattr(sichern, "bereitstellen", functools.partial(sichern.bereitstellen, db_pfad=str(welt.pfad),
                                                                      daten_verz=welt.daten_verz, jetzt=JETZT))
+    caplog.set_level("DEBUG")
     felder = await route.vollbackup_bereitstellen("1")
     assert felder["dateiname"] == "eedc_backup_Haus-1-S-d_2026-12-07.zip" and felder["anlagen"] == [1]
-    assert felder["zugang_entfernt"] == inhalt["zugang_entfernt"]
+    assert felder["hinweis"] == sichern.HINWEIS_ZUGANG and "Kennwörter" in felder["hinweis"]
+    assert not [g for g in GEHEIMNISSE if g in json.dumps(felder) or g in caplog.text]      # keine Antwort, keine Log-Zeile
     assert await route.vollbackup_herunterladen("1", marke=felder["marke"], pruefen=True) == {"ausgeliefert": 0}
     antwort = await route.vollbackup_herunterladen("1", marke=felder["marke"], pruefen=False)
     assert Path(antwort.path).read_bytes()[:2] == b"PK" and Path(antwort.path).parent == tmp_path / "ablage" / "vollbackup"
@@ -244,6 +224,9 @@ async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, 
         with pytest.raises(HTTPException) as fehler:
             await aufruf
         assert fehler.value.status_code == code
+
+    # ── Einstellungs-Sperre: mit gesetzter PIN ist «bereitstellen» gesperrt, ohne PIN nicht; «herunterladen» braucht die Marke ──
+    await _sperre_probe(monkeypatch)
 
     # ── Sprengsätze auf derselben Welt ──
     q = sqlite3.connect(welt.pfad)
@@ -268,11 +251,9 @@ async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, 
     daten, inhalt = _backup(welt, 1)
     monkeypatch.setattr(sichern.auszug, "verbinde", echt)
     roh = _alle_bytes(daten)
-    assert b"GEHEIM-X" not in roh and b"api_token" not in roh and b"M1" in roh and b"GEHEIM-ALT" not in roh
-    entfernt = {(z["ort"], z["anlage_id"], z["art"]) for z in inhalt["zugang_entfernt"]}
-    assert ("anlagen.connector_config.geraet.secret_x", 1, "schluesselwort") in entfernt
-    assert ("anlagen.connector_config.cloud_import.credentials", 1, "register") in entfernt
-    assert not [o for o, _a, _art in entfernt if "api_token" in o]          # leerer Wert: weggelassen, nicht genannt
+    # Keine Laufzeit-Regel mehr (Entscheid Gernot 7.12.2026): unbekannte Schlüssel und die Alt-Form gehen mit, wie gespeichert.
+    assert b"GEHEIM-X" in roh and b"api_token" in roh and b"M1" in roh and b"GEHEIM-ALT" in roh
+    assert inhalt["zugang_entfernt"] == []
     assert inhalt["einstellungen_ohne_anlage"] == {"zahl": 1, "schluessel": ["korrektur_lauf:ohne-anlage"]}
     with zipfile.ZipFile(io.BytesIO(_backup(welt, None)[0])) as zf:             # «alle» trägt ihn
         assert "korrektur_lauf:ohne-anlage" in {z["key"] for z in json.loads(zf.read("einstellungen.json"))["einstellungen"]}
@@ -306,3 +287,42 @@ async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, 
     ablage.raeume_beim_start(str(welt.pfad))
     assert list((tmp_path / "ablage" / "vollbackup").iterdir()) == [] and ablage.eintrag(1) is None
     assert ablage.gueltig(1, felder["marke"]) is None and (tmp_path / "ablage" / "diagnose-rest.zip").exists()
+
+
+async def _sperre_probe(monkeypatch) -> None:
+    """``core/sperre.py::LESEND_GESPERRT`` über die echte Middleware (ohne Datenbank, Router nicht eingehängt — die Sperre greift
+    vor dem Routing): PIN gesetzt und nicht entsperrt ⇒ 423 für ``bereitstellen``; ohne PIN fragt niemand; andere GET frei."""
+    import contextlib
+
+    import httpx
+
+    import backend.core.database as db_modul
+    from backend.core import sperre as sperre_core
+    from backend.main import app
+
+    @contextlib.asynccontextmanager
+    async def _keine_sitzung():
+        yield None
+
+    gesetzt = {"pin": True}
+
+    async def _ist_gesetzt(_db):
+        return gesetzt["pin"]
+
+    async def _ungueltig(_db, _nachweis):
+        return False
+
+    async def _ruf(pfad: str) -> int:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+            return (await c.get(pfad)).status_code
+
+    with monkeypatch.context() as m:
+        m.setattr(db_modul, "async_session_maker", _keine_sitzung)
+        m.setattr(sperre_core, "ist_gesetzt", _ist_gesetzt)
+        m.setattr(sperre_core, "nachweis_gueltig", _ungueltig)
+        assert sperre_core.LESEND_GESPERRT == {"/api/vollbackup/bereitstellen"}
+        assert await _ruf("/api/vollbackup/bereitstellen?anlage=1") == 423
+        assert await _ruf("/api/vollbackup/herunterladen?anlage=1&marke=x") != 423
+        assert await _ruf("/api/health") == 200
+        gesetzt["pin"] = False
+        assert await _ruf("/api/vollbackup/bereitstellen?anlage=1") != 423

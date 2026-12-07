@@ -2,10 +2,11 @@
 B-7, V-11, G-1, G-6, GF-5; Nachtrag 6.12.2026 §5, §11, §12). **Schreibt nichts** — weder in ``eedc.db`` (nur ``mode=ro``) noch
 in die Bühne (nur lesende Sitzungen) noch in Home Assistant (nur Leser).
 
-**Zugangswerte kommen nie nach Python** (Nacharbeit Nr. 1): ``investitionen.parameter`` und ``anlagen.sensor_mapping`` liest die
-Vorschau als ``json_remove(…)`` ohne die Zugangs-Pfade des Registers; ``connector_config`` nur in seinen nicht geheimen Teilen
-(``connector_id``, ``host``, ``username``, ``field_inv_map``, je Cloud-Quelle Anbieter und Ziel); ob ein Passwort, ein Cloud-Zugang,
-ein Solcast-Schlüssel, eine Adresse der Hersteller-Oberfläche, die Verbindung zu Home Assistant oder eine PIN gesetzt ist, rechnet SQL
+**Zugangswerte kommen nie in eine Antwort, und die des Ziels nie nach Python** (Nacharbeit Nr. 1; seit 7.12.2026 trägt das Backup
+sie): ``investitionen.parameter`` und ``anlagen.sensor_mapping`` liest die Vorschau als ``json_remove(…)`` ohne die Zugangs-Pfade
+des Registers; ``connector_config`` nur in seinen nicht geheimen Teilen (``connector_id``, ``host``, ``username``, ``field_inv_map``,
+je Cloud-Quelle Anbieter und Ziel); ``settings``-Werte nur der Einträge je Anlage; ob ein Passwort, ein Cloud-Zugang, ein
+Solcast-Schlüssel, eine Adresse der Hersteller-Oberfläche, die Verbindung zu Home Assistant oder eine PIN gesetzt ist, rechnet SQL
 aus (``…_gesetzt``) — nach Python kommt nur ja/nein.
 
 Jeder Text, den der Anwender sieht, steht als Feld ``text`` der Antwort (der Client formuliert nichts), technische Angaben (Tabellen,
@@ -21,8 +22,8 @@ Schlüssel, Sensoren) im Feld ``technisch``:
   wenn mindestens ein Feld MQTT oder den Geräte-Connector als Quelle hat und das Backup älter als 24 Stunden ist.
 * **Monate seit dem Backup ohne Monatszeile**; bei «ersetzen» die **drei Listen** (Geräte nur im Ziel mit Zeilenzahl, Felder mit
   anderer Zuordnung, Monate und Tage nach dem Backup), dazu ein Satz, was sonst auf den Stand des Backups zurückgeht, mit zwei Zahlen
-  (Monate mit anderen Werten, Infothek-Einträge nur hier; Nacharbeit Nr. 9), und der **Zugang des Ziels**, der bliebe (B-4); Zugänge,
-  die neu einzutragen sind, und solche, die die Datei unzulässig trug (Nacharbeit Nr. 5); **Zwilling** (V-11); **offene
+  (Monate mit anderen Werten, Infothek-Einträge nur hier; Nacharbeit Nr. 9); **Zugänge**: welche aus dem Vollbackup kommen und welche
+  dieser Installation bleiben (Entscheid Gernot 7.12.2026); Einträge mit **Verweis ohne Ziel**, die nicht zurückkommen; **Zwilling** (V-11); **offene
   Korrektur-Läufe**; Einträge und Sicherungen **gelöschter Anlagen**.
 
 Schwesterdateien: ``pruefen.py``, ``buehne.py``.
@@ -30,10 +31,14 @@ Schwesterdateien: ``pruefen.py``, ``buehne.py``.
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import inspect
 import json
 import sqlite3
+import textwrap
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Optional
@@ -50,7 +55,7 @@ _LUECKE_S = 2 * 3600
 WEG_DATENQUELLEN = "Einstellungen → Datenquellen"
 WEG_MONAT = "Einstellungen → Daten → Monatsdaten, «Monat einfügen»"
 WEG_VERBINDUNG = "Einstellungen → Integration → HA-Verbindung"
-#: Zugangs-Ort (``zugang_entfernt.ort``) → Bezeichnung (wie in der Oberfläche); ``None`` = kein Wert des Anwenders (eedc erzeugt ihn).
+#: Zugangs-Ort (wie in der Oberfläche); ``None`` = kein Wert des Anwenders (eedc erzeugt ihn).
 ZUGANG_NAMEN = {
     "anlagen.connector_config.password": "Passwort des Geräte-Connectors",
     "anlagen.connector_config.cloud_import[].credentials": "Zugangsdaten des Cloud-Imports",
@@ -89,6 +94,18 @@ def _tag(iso: Any) -> str:
 
 def _monat(j: int, m: int) -> str:
     return f"{MONATE[m]} {j}"
+
+
+def alter_text(alter_s: float, erstellt: datetime) -> str:
+    """Das Alter des Backups (Nacharbeit S3 Nr. 9a): liegt ``erstellt`` nach der Uhr dieser Installation, sagt der Text das und rechnet
+    nicht; unter einer Stunde «weniger als eine Stunde alt»."""
+    wann = erstellt.strftime('%d.%m.%Y um %H:%M')
+    if alter_s < 0:
+        return (f"Das Vollbackup trägt eine spätere Zeit als die Uhr dieser Installation (erstellt am {wann}) — die Uhr der "
+                f"gesicherten Installation ging vor, oder die Uhr dieser Installation geht nach.")
+    if alter_s < 3600:
+        return f"Das Vollbackup ist weniger als eine Stunde alt (erstellt am {wann})."
+    return f"Das Vollbackup ist {_dauer(alter_s)} alt (erstellt am {wann})."
 
 
 def _dauer(sekunden: float) -> str:
@@ -239,16 +256,61 @@ def _geraete_nur_im_ziel(z: sqlite3.Connection, b: sqlite3.Connection, n: int) -
     return out
 
 
-def _monate_anders(z: sqlite3.Connection, b: sqlite3.Connection, n: int) -> int:
-    """Monate, die Ziel und Backup tragen und deren Monatszeile sich unterscheidet (ohne Nummer und Zeitstempel der Zeile)."""
+#: Spalten ohne gespeicherten Monatswert: Nummer, Zeitstempel und Herkunftsangaben der Zeile.
+_OHNE_WERT = frozenset({"id", "created_at", "updated_at", "source_provenance", "source_hash"})
+
+
+@lru_cache(maxsize=1)
+def abgeleitete_monatsfelder() -> frozenset:
+    """Die Felder der Monatszeile, die eedc aus den Tagen bildet — die Schlüssel von ``rollup_values`` in
+    ``energie_profil/rollup.py::rollup_month`` (aus dem Quelltext gelesen, eine Stelle)."""
+    from backend.services.energie_profil import rollup
+
+    baum = ast.parse(textwrap.dedent(inspect.getsource(rollup.rollup_month)))
+    for n in ast.walk(baum):
+        ziel = n.target if isinstance(n, ast.AnnAssign) else (n.targets[0] if isinstance(n, ast.Assign) else None)
+        if getattr(ziel, "id", None) == "rollup_values" and isinstance(n.value, ast.Dict):
+            return frozenset(k.value for k in n.value.keys)
+    raise RuntimeError("rollup_month: rollup_values nicht gefunden")
+
+
+def _zeilen_je_monat(con: sqlite3.Connection, t: str, spalten: list[str], wo: str, n: int, schluessel: tuple) -> dict:
+    sql = f'SELECT {", ".join(chr(34) + s + chr(34) for s in spalten)} FROM "{t}" WHERE {wo}'
+    idx = [spalten.index(k) for k in schluessel]
+    return {tuple(r[i] for i in idx): r for r in con.execute(sql, (n,))}
+
+
+def _ohne_split(zeile: tuple, i_vd: Optional[int]) -> tuple:
+    """``verbrauch_daten`` ohne den Strom je Betriebsart (``core/betriebsmodus.MODUS_SPLIT_FELDER``, aus den Tagen gebildet)."""
+    from backend.core.betriebsmodus import MODUS_SPLIT_FELDER
+
+    if i_vd is None or not isinstance(zeile[i_vd], str):
+        return zeile
+    vd = _json(zeile[i_vd])
+    if not isinstance(vd, dict):
+        return zeile
+    return (*zeile[:i_vd], json.dumps({k: v for k, v in vd.items() if k not in MODUS_SPLIT_FELDER}, sort_keys=True), *zeile[i_vd + 1:])
+
+
+def _monate_anders(z: sqlite3.Connection, b: sqlite3.Connection, n: int) -> dict:
+    """Monate, die Ziel und Backup tragen und deren **gespeicherte** Monatswerte sich unterscheiden (Nacharbeit S3 Nr. 9b): ohne
+    Nummer, Zeitstempel, Herkunftsangaben und ohne die Felder, die eedc aus den Tagen bildet; Geräte-Monatswerte mit ihren Werten
+    (ohne Strom je Betriebsart). Antwort: ``{monate, monatszeile, geraete}``."""
     from backend.services.diagnose_paket import auszug
 
-    spalten = [s for s in auszug._pragma(z).get("monatsdaten", []) if s in auszug._pragma(b).get("monatsdaten", [])
-               and s not in ("id", "created_at", "updated_at")]
-    sql = f'SELECT {", ".join(chr(34) + s + chr(34) for s in spalten)} FROM monatsdaten WHERE anlage_id = ?'
-    i_j, i_m = spalten.index("jahr"), spalten.index("monat")
-    ziel = {(r[i_j], r[i_m]): r for r in z.execute(sql, (n,))}
-    return sum(1 for r in b.execute(sql, (n,)) if (r[i_j], r[i_m]) in ziel and ziel[(r[i_j], r[i_m])] != r)
+    pz, pb = auszug._pragma(z), auszug._pragma(b)
+    ohne = _OHNE_WERT | abgeleitete_monatsfelder()
+    sp = [s for s in pz.get("monatsdaten", []) if s in pb.get("monatsdaten", []) and s not in ohne]
+    mz = _zeilen_je_monat(z, "monatsdaten", sp, "anlage_id = ?", n, ("jahr", "monat"))
+    mb = _zeilen_je_monat(b, "monatsdaten", sp, "anlage_id = ?", n, ("jahr", "monat"))
+    monatszeile = {k for k in mz.keys() & mb.keys() if mz[k] != mb[k]}
+    si = [s for s in pz.get("investition_monatsdaten", []) if s in pb.get("investition_monatsdaten", []) and s not in _OHNE_WERT]
+    wo = "investition_id IN (SELECT id FROM investitionen WHERE anlage_id = ?)"
+    i_vd = si.index("verbrauch_daten") if "verbrauch_daten" in si else None
+    gz = _zeilen_je_monat(z, "investition_monatsdaten", si, wo, n, ("investition_id", "jahr", "monat"))
+    gb = _zeilen_je_monat(b, "investition_monatsdaten", si, wo, n, ("investition_id", "jahr", "monat"))
+    geraete = {k[1:] for k in gz.keys() & gb.keys() if _ohne_split(gz[k], i_vd) != _ohne_split(gb[k], i_vd)}
+    return {"monate": len(monatszeile | geraete), "monatszeile": len(monatszeile), "geraete": len(geraete)}
 
 
 def _nach_dem_backup(z: sqlite3.Connection, b: sqlite3.Connection, n: int) -> dict:
@@ -265,13 +327,15 @@ def _nach_dem_backup(z: sqlite3.Connection, b: sqlite3.Connection, n: int) -> di
         tage["text"] = (f"Die Tageswerte dieser Installation vom {_tag(von)} bis {_tag(bis)} ({anzahl(zahl, 'Tag', 'Tage')}) stehen "
                         f"nicht im Vollbackup und gehen mit dem Zurückspielen verloren; was die Quellen für diese Zeit nachliefern, "
                         f"nennt die Vorschau je Feld.")
-    anders = _monate_anders(z, b, n)
+    vergleich = _monate_anders(z, b, n)
+    anders = vergleich["monate"]
     infothek = len({r[0] for r in z.execute("SELECT id FROM infothek_eintraege WHERE anlage_id = ?", (n,))}
                    - {r[0] for r in b.execute("SELECT id FROM infothek_eintraege WHERE anlage_id = ?", (n,))})
-    zahlen = [f"In {anzahl(anders, 'Monat', 'Monaten')}, die beide tragen, unterscheiden sich die Monatswerte."] if anders else []
+    zahlen = [f"In {anzahl(anders, 'Monat', 'Monaten')}, die beide tragen, unterscheiden sich gespeicherte Monatswerte."] if anders else []
     if infothek:
         zahlen.append(f"{anzahl(infothek, 'Infothek-Eintrag', 'Infothek-Einträge')} gibt es nur in dieser Installation.")
-    sonst = {"monate_anders": anders, "infothek_nur_hier": infothek, "text": " ".join([SATZ_ERSETZEN, *zahlen])}
+    sonst = {"monate_anders": anders, "infothek_nur_hier": infothek, "technisch": {"monate_anders": vergleich},
+             "text": " ".join([SATZ_ERSETZEN, *zahlen])}
     return {"monate": monate, "tage": tage, "sonst": sonst}
 
 
@@ -284,64 +348,79 @@ def _gesetzt(z: sqlite3.Connection, key: str, pfad: Optional[str] = None) -> boo
                         (key,)))
 
 
+def _zugang_orte(con: sqlite3.Connection, n: int) -> list[dict]:
+    """Die Zugangs-Orte der Anlage ``n``, die in ``con`` gesetzt sind — nur Namen und ja/nein, gerechnet in SQL."""
+    cc = _connector(con, n)
+    out = []
+    if cc.get("password_gesetzt"):
+        out.append({"ort": "anlagen.connector_config.password", "anlage_id": n})
+    out += [{"ort": "anlagen.connector_config.cloud_import[].credentials", "anlage_id": n, "quelle": q["schluessel"]}
+            for q in cc.get("cloud_quellen", []) if q["credentials"]]
+    if _spalte(con, "SELECT COALESCE(json_extract(sensor_mapping, '$.solcast_config.api_key'), '') NOT IN ('', 'null') FROM anlagen "
+                    "WHERE id = ? AND json_valid(sensor_mapping)", (n,)):
+        out.append({"ort": "anlagen.sensor_mapping.solcast_config.api_key", "anlage_id": n})
+    out += [{"ort": "investitionen.parameter.oberflaeche_url", "anlage_id": n, "geraet": i} for (i,) in con.execute(
+        "SELECT id FROM investitionen WHERE anlage_id = ? AND json_valid(parameter) AND "
+        "COALESCE(json_extract(parameter, '$.oberflaeche_url'), '') != ''", (n,))]
+    if cc.get("connector_id") and cc.get("host") and not cc.get("password_gesetzt"):
+        out.append({"ort": "anlagen.connector_config.password", "anlage_id": n, "fehlt": True})
+    return out
+
+
+_INSTALLATION_ZUGANG = (("mqtt_inbound", "$.password", "settings.mqtt_inbound.password"), ("ha_remote", None, "settings.ha_remote"),
+                        ("einstellungen_pin", None, "settings.einstellungen_pin"))
+
+
 def _zugang_text(e: dict) -> str:
     name = ZUGANG_NAMEN.get(e["ort"]) or ZUGANG_SONST
-    if e.get("installation"):
-        return f"{name}: bleibt — die Einstellungen der Installation werden nicht ersetzt."
-    return f"{name}: bleibt." if e["bleibt"] else (f"{name}: im Vollbackup gehört dazu ein anderes Gerät oder ein anderer Zugang — "
-                                                   f"nach dem Zurückspielen neu eintragen.")
+    if e.get("fehlt"):
+        return (f"{name}: das Vollbackup trägt keins (wie in der gesicherten Installation) — verlangt das Gerät eines, trage es nach "
+                f"dem Zurückspielen im Assistenten «Geräte-Connector» ein.")
+    if e["herkunft"] == "installation":
+        return f"{name}: bleibt — die Einstellungen dieser Installation werden nicht ersetzt."
+    zusatz = (" Nach dem Zurückspielen gilt die PIN der gesicherten Installation; jede Entsperrung dieser Installation wird ungültig."
+              if e["ort"] == "settings.einstellungen_pin" else "")
+    return f"{name}: kommt aus dem Vollbackup.{zusatz}"
 
 
-def _zugang_anlage(z: sqlite3.Connection, b: sqlite3.Connection, n: int) -> list[dict]:
-    cz, cb = _connector(z, n), _connector(b, n)
+#: Einstellungen der Installation (Register, Bezug «installation», nicht «nie») — Bezeichnung für die Vorschau.
+EINSTELLUNG_NAMEN = {"mqtt_inbound": "MQTT-Broker (Empfang)", "ha_remote": "Verbindung zu Home Assistant",
+                     "einstellungen_pin": "PIN der Einstellungs-Sperre", "custom_import_templates": "Vorlagen des eigenen Imports",
+                     "mqtt_export_reste": "erkannte MQTT-Reste"}
+
+
+def _einstellungen_installation(z: sqlite3.Connection, b: sqlite3.Connection, lage_code: str) -> list[dict]:
+    """Entscheid Master 7.12.2026 (Z-1): in eine leere Installation gilt je Einstellung der Installation, was das Backup trägt;
+    was nur diese Installation hat, bleibt. Nur Namen (``key IN`` per SQL), nie Werte."""
+    if lage_code != "leer":
+        return []
+    keys = sorted(k for k, e in reg.BACKUP_EINSTELLUNGEN.items() if e.bezug == "installation" and e.backup != "nie"
+                  and not k.endswith(":"))
+    marken = ", ".join("?" * len(keys))
+    im_backup = {r[0] for r in b.execute(f"SELECT key FROM settings WHERE key IN ({marken})", keys)}
+    im_ziel = {r[0] for r in z.execute(f"SELECT key FROM settings WHERE key IN ({marken})", keys)}
     out = []
-    if cz.get("password_gesetzt"):
-        gleich = all(cz.get(k) == cb.get(k) for k in ("connector_id", "host", "username"))
-        out.append({"ort": "anlagen.connector_config.password", "bleibt": gleich})
-    im_backup = {q["schluessel"] for q in cb.get("cloud_quellen", [])}
-    for q in cz.get("cloud_quellen", []):
-        if q["credentials"]:
-            out.append({"ort": "anlagen.connector_config.cloud_import[].credentials", "quelle": q["schluessel"],
-                        "bleibt": q["schluessel"] in im_backup})
-    solcast_z = _spalte(z, "SELECT COALESCE(json_extract(sensor_mapping, '$.solcast_config.api_key'), '') NOT IN ('', 'null') "
-                           "FROM anlagen WHERE id = ? AND json_valid(sensor_mapping)", (n,))
-    if solcast_z:
-        solcast_b = _spalte(b, "SELECT json_type(sensor_mapping, '$.solcast_config') = 'object' FROM anlagen WHERE id = ? AND "
-                               "json_valid(sensor_mapping)", (n,))
-        out.append({"ort": "anlagen.sensor_mapping.solcast_config.api_key", "bleibt": bool(solcast_b)})
-    geraete_b = {(i, t) for i, t in b.execute("SELECT id, typ FROM investitionen WHERE anlage_id = ?", (n,))}
-    for i, t in z.execute("SELECT id, typ FROM investitionen WHERE anlage_id = ? AND json_valid(parameter) AND "
-                          "COALESCE(json_extract(parameter, '$.oberflaeche_url'), '') != ''", (n,)):
-        out.append({"ort": "investitionen.parameter.oberflaeche_url", "geraet": i, "bleibt": (i, t) in geraete_b})
+    for k in keys:
+        name = EINSTELLUNG_NAMEN.get(k, k)
+        if k in im_backup:
+            out.append({"key": k, "herkunft": "backup", "text": f"{name}: aus dem Vollbackup."})
+        elif k in im_ziel:
+            out.append({"key": k, "herkunft": "installation", "text": f"{name}: bleibt von dieser Installation."})
     return out
 
 
-def _zugang_ziel(z: sqlite3.Connection, b: sqlite3.Connection, n: int) -> list[dict]:
-    """B-4/GE-3 Regel 1: welche Zugänge der Anlage im Ziel das Ersetzen überstehen (nur Namen und ja/nein, nie Werte)."""
-    out = _zugang_anlage(z, b, n)
-    for key, pfad, ort in (("mqtt_inbound", "$.password", "settings.mqtt_inbound.password"), ("ha_remote", None, "settings.ha_remote"),
-                           ("einstellungen_pin", None, "settings.einstellungen_pin")):
-        if _gesetzt(z, key, pfad):
-            out.append({"ort": ort, "bleibt": True, "installation": True})
+def _zugang(z: sqlite3.Connection, b: sqlite3.Connection, kopf: dict, lage_code: str) -> list[dict]:
+    """Entscheid Gernot 7.12.2026: die Zugänge der Anlagen kommen aus dem Vollbackup; die der Installation (Broker, Verbindung zu
+    Home Assistant, PIN) kommen nur in eine leere Installation daraus, sonst bleiben die dieser Installation. Nur Namen, nie Werte."""
+    out = [{**e, "herkunft": "backup"} for a in kopf["anlagen"] for e in _zugang_orte(b, a["id"])]
+    leer = lage_code == "leer"
+    for key, pfad, ort in _INSTALLATION_ZUGANG:
+        if leer and _gesetzt(b, key, pfad):
+            out.append({"ort": ort, "anlage_id": None, "herkunft": "backup"})
+        elif _gesetzt(z, key, pfad):
+            out.append({"ort": ort, "anlage_id": None, "herkunft": "installation"})
     for e in out:
         e["text"] = _zugang_text(e)
-    return out
-
-
-def _zugang_neu(kopf: dict, lage_code: str, bleibt: list[dict]) -> list[dict]:
-    """Zugänge, die nach dem Zurückspielen fehlen (aus ``zugang_entfernt``, ohne die, die im Ziel bleiben)."""
-    ersetzen = lage_code in pruefen.ERSETZEN
-    im_ziel = {e["ort"] for e in bleibt}         # Orte des Ziels: bleiben oder stehen unten als «neu eintragen» (einmal)
-    out, gesehen = [], set()
-    for e in kopf.get("zugang_entfernt") or []:
-        ort = e["ort"]
-        if ZUGANG_NAMEN.get(ort, ZUGANG_SONST) is None or (ersetzen and (ort.startswith("settings.") or ort in im_ziel)) \
-                or (ort, e.get("anlage_id")) in gesehen:
-            continue
-        gesehen.add((ort, e.get("anlage_id")))
-        out.append({"ort": ort, "anlage_id": e.get("anlage_id"),
-                    "text": f"{ZUGANG_NAMEN.get(ort, ZUGANG_SONST)}: steht nicht im Vollbackup — nach dem Zurückspielen neu eintragen."})
-    out += [{"ort": e["ort"], "anlage_id": None, "text": e["text"]} for e in bleibt if not e["bleibt"]]
     return out
 
 
@@ -368,7 +447,10 @@ def _korrektur_text(name: str, label: str, z: dict) -> str:
 def _korrektur_und_verwaist(b: sqlite3.Connection, kopf: dict) -> tuple[list[dict], dict]:
     namen = {a["id"]: a["name"] for a in kopf["anlagen"]}
     offen, verwaist = [], []
-    for key, wert in b.execute("SELECT key, value FROM settings ORDER BY key").fetchall():
+    praefixe = [p for p, e in reg.BACKUP_EINSTELLUNGEN.items() if e.bezug == "anlage"]
+    bedingung = " OR ".join("key LIKE ?" for _ in praefixe)            # nur Einträge je Anlage — nie ein Zugangswert nach Python
+    for key, wert in b.execute(f"SELECT key, value FROM settings WHERE {bedingung} ORDER BY key",
+                               [p + "%" for p in praefixe]).fetchall():
         e = reg.einstellung(key)
         if e is None or e.bezug != "anlage":
             continue
@@ -423,7 +505,8 @@ def _ziel_und_lage(z: sqlite3.Connection, b: sqlite3.Connection, kopf: dict) -> 
     from backend.services.diagnose_paket import auszug
 
     lage = pruefen.lage(kopf, _ziel_anlagen(z))
-    out = {"lage": lage, "ersetzen": None, "zugang_ziel": [], "kollisionen": [], "migrationen": None}
+    out = {"lage": lage, "ersetzen": None, "zugang": _zugang(z, b, kopf, lage["code"]), "kollisionen": [], "migrationen": None,
+           "einstellungen_installation": _einstellungen_installation(z, b, lage["code"])}
     if lage["code"] != "alle_in_belegte":
         out["kollisionen"] = pruefen.kollisionen(b, z, lage["ersetzt"]["id"] if lage["ersetzt"] else None)
         namen = {r[0] for r in z.execute("SELECT name FROM migrations")} if "migrations" in auszug._pragma(z) else set()
@@ -432,7 +515,6 @@ def _ziel_und_lage(z: sqlite3.Connection, b: sqlite3.Connection, kopf: dict) -> 
         n = lage["anlage_id"]
         out["ersetzen"] = {"geraete_nur_im_ziel": _geraete_nur_im_ziel(z, b, n),
                            "felder_andere_zuordnung": _zuordnung_anders(z, b, n), **_nach_dem_backup(z, b, n)}
-        out["zugang_ziel"] = _zugang_ziel(z, b, n)
     return out
 
 
@@ -565,13 +647,12 @@ def _connector_felder(anlage_id: int, cc: dict) -> list[dict]:
         out.append({"anlage_id": anlage_id, "key": f"connector:{cc['connector_id']}", "label": f"Geräte-Connector «{cc['connector_id']}»",
                     "quelle": "geraete_connector", "liefert_nach": False, "felder": sorted(cc.get("field_inv_map") or []),
                     "text": "Geräte-Connector: Werte und Tageszählerstände der Zeit seit dem Vollbackup fehlen; Monate, die in "
-                            "diese Zeit fallen, kann eedc nicht selbst bilden. Trage das Passwort wieder ein (bis dahin fragt eedc "
-                            "das Gerät nicht ab) und prüfe die Monate im Monatsabschluss."})
+                            "diese Zeit fallen, kann eedc nicht selbst bilden — prüfe sie im Monatsabschluss."})
     for q in cc.get("cloud_quellen", []):
         out.append({"anlage_id": anlage_id, "key": f"cloud:{q['schluessel']}", "label": f"Cloud-Import «{q['provider_id']}»",
                     "quelle": "cloud", "liefert_nach": None,
-                    "text": "Cloud-Import: viele Cloud-Importe können Monatswerte vergangener Monate abrufen. Trage die "
-                            "Zugangsdaten wieder ein und prüfe im Monatsabschluss, ob die Monate dieser Zeit vollständig sind."})
+                    "text": "Cloud-Import: viele Cloud-Importe können Monatswerte vergangener Monate abrufen; prüfe im "
+                            "Monatsabschluss, ob die Monate dieser Zeit vollständig sind."})
     return out
 
 
@@ -619,17 +700,19 @@ def _ablehnungen(gelesen: dict, zeitzone: dict) -> list[dict]:
         out.append(gelesen["migrationen"]["ablehnung"])
     if not zeitzone["gleich"]:
         out.append(pruefen.zeitzone_ablehnung(zeitzone).gruende[0])
-    return out
+    from backend.services.vollbackup.rueckspiel import pruefe_neuer      # S3 (Nachmessung S2): Neueres nicht still verwerfen
+
+    return out + pruefe_neuer(gelesen["meta"])
 
 
-def _zugang_aus_datei(orte: list[str]) -> Optional[dict]:
-    if not orte:
+def _fremdschluessel(offen: dict) -> Optional[dict]:
+    """Zeilen der Datei, deren Verweis im Backup kein Ziel hat — sie werden nicht zurückgespielt (Entscheid Master 7.12.2026)."""
+    if not offen:
         return None
-    namen = sorted({ZUGANG_NAMEN.get(o) or ZUGANG_SONST for o in orte if ZUGANG_NAMEN.get(o, ZUGANG_SONST) is not None})
-    namen = namen or [ZUGANG_SONST]
-    return pruefen.grund("zugang_aus_datei", f"Die Datei trug Zugangsdaten ({', '.join(namen)}), die ein eedc-Vollbackup nie enthält; "
-                                             f"eedc übernimmt sie nicht. Trage sie nach dem Zurückspielen selbst ein.",
-                         technisch={"orte": orte})
+    n = sum(offen.values())
+    return pruefen.grund("verweis_ohne_ziel", f"{anzahl(n, 'Eintrag', 'Einträge')} des Vollbackups {'verweist' if n == 1 else 'verweisen'} "
+                                              f"auf etwas, das es im Vollbackup nicht gibt (etwa ein Anhang ohne seinen Infothek-Eintrag); "
+                                              f"eedc spielt {'ihn' if n == 1 else 'sie'} nicht zurück.", technisch={"tabellen": offen})
 
 
 def _hinweise(gelesen: dict, g1: list[dict]) -> list[dict]:
@@ -637,8 +720,8 @@ def _hinweise(gelesen: dict, g1: list[dict]) -> list[dict]:
     out = [pruefen.grund("migrationen", gelesen["migrationen"]["text"])] if (gelesen["migrationen"] or {}).get("text") else []
     out += [pruefen.grund("ha_abgleich", t["text"], anlage_id=g["anlage_id"]) for g in g1 for t in g["teile"] if t["lage"] != "gleich"]
     out += [pruefen.grund("ha_abgleich", g["text"], anlage_id=g["anlage_id"]) for g in g1 if g["lage"] == "nicht_pruefbar"]
-    zugang = _zugang_aus_datei(zus.get("zugang_aus_datei") or [])
-    out += [zugang] if zugang else []
+    fk = _fremdschluessel(zus.get("fremdschluessel_offen") or {})
+    out += [fk] if fk else []
     if zus["uebersprungen"]:
         n = len(zus["uebersprungen"])
         out.append(pruefen.grund("uebersprungen", f"Die Datei enthält {anzahl(n, 'Teil', 'Teile')}, die ein eedc-Vollbackup nicht hat; "
@@ -692,16 +775,16 @@ async def vorschau(kennung: str, *, daten_verz: Optional[Path] = None, ziel_db_p
         "hinweise": _hinweise(gelesen, g1),
         "backup": {"umfang": kopf.get("umfang"), "erstellt": kopf.get("erstellt"), "eedc_version": kopf.get("eedc_version"),
                    "installation": kopf.get("installation"), "alter_s": int(alter_s),
-                   "alter_text": f"Das Vollbackup ist {_dauer(alter_s)} alt (erstellt am {erstellt.strftime('%d.%m.%Y um %H:%M')}).",
+                   "alter_text": alter_text(alter_s, erstellt),
                    "anlagen": [{k: a.get(k) for k in ("id", "name", "created_at", "erster_tag", "letzter_tag")}
                                for a in kopf["anlagen"]]},
         "lage": {k: v for k, v in gelesen["lage"].items() if k != "ablehnung"}, "zeitzone": zz,
         "migrationen": gelesen["migrationen"], "kollisionen": gelesen["kollisionen"], "ha_abgleich": g1,
         "seit_dem_backup": {"felder": felder, "nachfrage": nachfrage},
         "monate_ohne_monatszeile": gelesen["monate_ohne_monatszeile"], "ersetzen": gelesen["ersetzen"],
-        "zugang_ziel": gelesen["zugang_ziel"], "zugang_neu": _zugang_neu(kopf, gelesen["lage"]["code"], gelesen["zugang_ziel"]),
+        "zugang": gelesen["zugang"], "einstellungen_installation": gelesen["einstellungen_installation"],
         "zwilling": gelesen["zwilling"], "korrektur_laeufe_offen": gelesen["korrektur_laeufe_offen"],
         "verwaist": {k: v for k, v in gelesen["verwaist"].items() if k != "texte"},
         "buehne": {k: gelesen["meta"]["zusammenfassung"].get(k) for k in ("zeilen", "tabellen", "fremdschluessel_offen",
-                                                                          "unbekannte_spalten", "sicherungen", "zugang_aus_datei")},
+                                                                          "unbekannte_spalten", "sicherungen")},
     }

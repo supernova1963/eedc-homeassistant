@@ -11,7 +11,8 @@ Test eine Welt, die Gegenproben laufen im selben Test:
   Prüfung aus ⇒ die Londoner Datei käme durch), Platz (zu wenig ⇒ Ablehnung, kein Ordner).
 * ``test_vorschau_lagen_und_listen`` — Lagen (leer, ersetzen bei weiteren, einzige ersetzen, andere Anlage mit derselben Nummer —
   Gegenprobe «nur die Nummer» ⇒ wäre «ersetzen» —, neue Anlage bei weiteren mit Kollision je Tabellenart, «alle» in belegte
-  ⇒ Ablehnung), die drei Listen «ersetzen», Zugang des Ziels (Gegenprobe anderer Host ⇒ neu einzutragen), G-1 in drei Lagen und
+  ⇒ Ablehnung), die drei Listen «ersetzen», Zugänge (aus dem Vollbackup bzw. der Installation, nie ein Wert; Connector ohne Passwort genannt;
+  Entscheid Gernot 7.12.2026), Verweise ohne Ziel aus der Bühne genommen, G-1 in drei Lagen und
   ohne Verbindung, G-6 je Feld mit Nachfrage-Pflicht (HA allein: nein; MQTT daneben: ja; Connector: ja; jünger als 24 h: nein),
   Monate ohne Monatszeile, offene Korrektur-Läufe und verwaiste Einträge; **Abdruck der Ziel-Datenbank und der Bühne vorher =
   nachher**; Route mit Upload in Stücken.
@@ -47,6 +48,8 @@ from backend.services.vollbackup import buehne, pruefen, sichern, vorschau
 from backend.tests import ha_lts_helfer as lts
 from backend.tests.welt_voll_datei import GEHEIM, SPRENG, BackupWelt, voll_backup_welt  # noqa: F401 — Fixture
 
+#: Zeilen der Datei «eine 1» der Welt mit Verweis ohne Ziel (gemessen 7.12.2026; Grenzfall-Zeilen der Diagnose-Welt).
+FK_WELT_EINE1 = {"infothek_eintraege": 1}
 BERLIN = {"iana": "Europe/Berlin", "quelle": "TZ", "kuerzel": "CET", "utc_offset": "+01:00"}
 #: Erste gesicherte Stunde (lokal, Winterzeit — kein Zeitumstellungs-Tag); gesichert wird drei Stunden später.
 T0 = datetime(2026, 11, 10, 0, 0)
@@ -151,6 +154,17 @@ def _einstellungen_dazu(*eintraege: dict):
     def umbau(roh: bytes) -> bytes:
         e = json.loads(roh)
         e["einstellungen"] += [{"updated_at": "2026-11-10 02:00:00", "bezug": "installation", "anlage_id": None, **x} for x in eintraege]
+        return json.dumps(e).encode()
+    return umbau
+
+
+def _einstellungen_setzen(werte: dict):
+    """Einträge von ``einstellungen.json`` ersetzen bzw. ergänzen (Schlüssel → Wert)."""
+    def umbau(roh: bytes) -> bytes:
+        e = json.loads(roh)
+        e["einstellungen"] = [x for x in e["einstellungen"] if x["key"] not in werte] + [
+            {"key": k, "value": json.dumps(v), "updated_at": "2026-11-10 02:00:00", "bezug": "installation", "anlage_id": None}
+            for k, v in werte.items()]
         return json.dumps(e).encode()
     return umbau
 
@@ -288,12 +302,14 @@ async def test_datei_pruefung(voll_backup_welt, tmp_path, monkeypatch):
         "anlage_ohne_id": _umbau(daten, kopf=lambda k: k.update(anlagen=[{"name": "x"}])),
         "dateien_text": _umbau(daten, kopf=lambda k: k.update(dateien="x")),
         "migrationen_objekte": _umbau(daten, kopf=lambda k: k.update(migrationen=[{}])),
+        "einstellung_doppelt": _umbau(daten, ersetze={"einstellungen.json": _einstellungen_dazu({"key": "mqtt_inbound", "value": "{}"})}),
     }
     erwartet = {"kopf_nicht_zuletzt": "unvollstaendig", "pruefsumme": "beschaedigt", "zlib": "beschaedigt", "zeilenzahl": "beschaedigt",
                 "tabelle_ohne_kopf": "kein_backup", "einstellung_ohne_zeit": "beschaedigt", "zeile_zu_kurz": "beschaedigt",
                 "objekt_in_zelle": "beschaedigt", "muell_zeile": "beschaedigt", "einstellungen_kein_json": "beschaedigt",
                 "einstellungen_liste": "beschaedigt", "zeitzone_text": "kein_backup", "anlagen_zahlen": "kein_backup",
-                "anlage_ohne_id": "kein_backup", "dateien_text": "kein_backup", "migrationen_objekte": "kein_backup"}
+                "anlage_ohne_id": "kein_backup", "dateien_text": "kein_backup", "migrationen_objekte": "kein_backup",
+                "einstellung_doppelt": "beschaedigt"}
     texte = []
     for fall, datei in faelle.items():
         antwort = await _hochladen(datei, welt.pfad, verz)
@@ -327,15 +343,19 @@ async def test_datei_pruefung(voll_backup_welt, tmp_path, monkeypatch):
     b.close()
     assert antwort["sicherungen"] == ["dateien/sicherung-sensoruebernahme/1-basis_netzbezug-lauf-a1.zip"]
     assert not (tmp_path / "boese.zip").exists() and not (verz / "boese.zip").exists()
-    # Die Welt trägt einen Platzhalter-Verweis (Infothek-Eintrag 100: ``ansprechpartner_id`` 7 ohne Zeile) — genannt, nicht still.
-    assert antwort["fremdschluessel_offen"] == {"infothek_eintraege": 1} and antwort["altbackup"] == [] and antwort["zeilen"] > 0
-    assert antwort["zugang_aus_datei"] == []
+    # Die Welt trägt einen Platzhalter-Verweis (Infothek-Eintrag 100: ``ansprechpartner_id`` 7 ohne Zeile) — die Bühne nimmt die
+    # Zeile heraus (samt Zeilen, die nur an ihr hängen) und nennt sie (Entscheid Master 7.12.2026); danach ist sie verweis-sauber.
+    assert antwort["fremdschluessel_offen"] == FK_WELT_EINE1, antwort["fremdschluessel_offen"]
+    assert antwort["altbackup"] == [] and antwort["zeilen"] > 0
+    b = sqlite3.connect(buehne.pfade(verz, antwort["kennung"]).db)
+    assert b.execute("PRAGMA foreign_key_check").fetchall() == [] and b.execute("SELECT COUNT(*) FROM infothek_eintraege "
+                                                                                 "WHERE id = 100").fetchone() == (0,)
+    b.close()
 
-    # ── Zugangswerte aus einer Datei kommen nie in die Bühne (Nacharbeit Nr. 5) ──
+    # ── Zugangsdaten der Datei lädt die Bühne (Entscheid Gernot 7.12.2026); keine Antwort trägt einen Wert ──
     geheim = _umbau(daten, ersetze={
-        "einstellungen.json": _einstellungen_dazu({"key": "ha_remote", "value": json.dumps({"token": "GEHEIM-HA"})},
-                                                  {"key": "einstellungen_pin", "value": json.dumps({"pin_hash": "GEHEIM-PIN"})},
-                                                  {"key": "sperre_secret", "value": json.dumps("GEHEIM-SPERRE")}),
+        "einstellungen.json": _einstellungen_setzen({"ha_remote": {"token": "GEHEIM-HA"}, "einstellungen_pin": {"pin_hash": "GEHEIM-PIN"},
+                                                     "sperre_secret": "GEHEIM-SPERRE"}),
         "tabellen/anlagen.json": _zelle_json("connector_config", {"password": "GEHEIM-CONN", "cloud_import": [
             {"provider_id": "x", "credentials": {"user": "GEHEIM-CLOUD"}}]}),
         "tabellen/investitionen.json": _zelle_json("parameter", {"oberflaeche_url": "http://GEHEIM-URL/"}),
@@ -346,16 +366,17 @@ async def test_datei_pruefung(voll_backup_welt, tmp_path, monkeypatch):
                                                                          *z[sp.index("sonstige_positionen") + 1:]] for z in ze]))})
     antwort = await _hochladen(geheim, welt.pfad, verz)
     assert antwort["status"] == "bereit", antwort
-    assert b"GEHEIM-" not in buehne.pfade(verz, antwort["kennung"]).db.read_bytes()
-    assert set(antwort["zugang_aus_datei"]) == {"settings.ha_remote", "settings.einstellungen_pin", "settings.sperre_secret",
-                                               "anlagen.connector_config.password", "anlagen.connector_config.cloud_import[].credentials",
-                                               "investitionen.parameter.oberflaeche_url", "infothek_eintraege.parameter.api_token",
-                                               "monatsdaten.sonstige_positionen.api_token"}
+    roh = buehne.pfade(verz, antwort["kennung"]).db.read_bytes()
+    for wert in ("GEHEIM-HA", "GEHEIM-PIN", "GEHEIM-CONN", "GEHEIM-CLOUD", "GEHEIM-URL", "GEHEIM-TOKEN", "GEHEIM-ESC"):
+        assert wert.encode() in roh, wert
+    assert b"GEHEIM-SPERRE" not in roh                     # das Sperr-Geheimnis lädt eine Bühne nie (Klasse «nie», Entscheid Master)
+    assert "GEHEIM" not in json.dumps(antwort)
     leer = _leeres_ziel(tmp_path / "leer.db")
     v = await vorschau.vorschau(antwort["kennung"], daten_verz=verz, ziel_db_pfad=str(leer), ha_svc=_HaWeg(), jetzt=JETZT,
                                 ziel_zeitzone=BERLIN)
-    hinweis = next(h for h in v["hinweise"] if h["code"] == "zugang_aus_datei")
-    assert "Passwort des Geräte-Connectors" in hinweis["text"] and "GEHEIM" not in json.dumps(v)
+    assert "GEHEIM" not in json.dumps(v)
+    assert {(z["ort"], z["herkunft"]) for z in v["zugang"]} >= {
+        ("anlagen.connector_config.password", "backup"), ("settings.ha_remote", "backup"), ("settings.einstellungen_pin", "backup")}
 
     # ── Zeitzone (B-6, GF-11 ablehnen): am 1.1. **und** 1.7.; ohne bestimmbare Zone ein eigener Text ──
     def zone(iana):
@@ -495,8 +516,12 @@ async def test_vorschau_lagen_und_listen(voll_backup_welt, tmp_path):
     assert v["seit_dem_backup"]["nachfrage"]["pflicht"] and v["seit_dem_backup"]["nachfrage"]["felder"] == 2
     assert [c["code"] for c in v["bestaetigungen"]] == ["nachfrage_pflicht"]
     assert [(m["anlage_id"], m["jahr"], m["monat"]) for m in v["monate_ohne_monatszeile"]] == [(1, 2026, 11)]
-    assert {z["ort"] for z in v["zugang_neu"]} >= {"anlagen.connector_config.password", "settings.ha_remote"}
-    assert "settings.sperre_secret" not in {z["ort"] for z in v["zugang_neu"]} and v["zwilling"]["text"]
+    # Zugänge (Entscheid Gernot 7.12.2026): in die leere Installation kommen die der Anlage und der Installation aus dem Vollbackup.
+    assert {(z["ort"], z["herkunft"]) for z in v["zugang"]} == {
+        ("anlagen.connector_config.password", "backup"), ("anlagen.sensor_mapping.solcast_config.api_key", "backup"),
+        ("investitionen.parameter.oberflaeche_url", "backup"), ("settings.mqtt_inbound.password", "backup"),
+        ("settings.ha_remote", "backup"), ("settings.einstellungen_pin", "backup")}
+    assert all("kommt aus dem Vollbackup" in z["text"] for z in v["zugang"]) and v["zwilling"]["text"]
     assert [k["lauf"] for k in v["korrektur_laeufe_offen"]] == ["korrektur_lauf:offen-1"]
     assert v["migrationen"]["ok"] and v["migrationen"]["text"]
     # Jünger als 24 h: keine Nachfrage, auch mit MQTT und Connector.
@@ -531,7 +556,7 @@ async def test_vorschau_lagen_und_listen(voll_backup_welt, tmp_path):
     vb = await _vorschau(ka, welt.pfad, verz)
     assert not vb["moeglich"] and [a["code"] for a in vb["ablehnungen"]] == ["alle_in_belegte"]
 
-    # ── dieselbe Installation, weitere Anlage: «ersetzen» mit den drei Listen und dem Zugang des Ziels ──
+    # ── dieselbe Installation, weitere Anlage: «ersetzen» mit den drei Listen und den Zugängen ──
     ziel = _ziel_kopie(
         welt, tmp_path / "heute.db",
         ("investitionen", 11, {"id": 15, "typ": "sonstiges", "bezeichnung": "Gaszähler", "parameter": "{}"}),
@@ -554,22 +579,45 @@ async def test_vorschau_lagen_und_listen(voll_backup_welt, tmp_path):
     e = v["ersetzen"]
     assert [(g["id"], g["technisch"]["zeilen"]) for g in e["geraete_nur_im_ziel"]] == [(15, {"investition_monatsdaten": 1})]
     assert "1 gespeicherter Wert" in e["geraete_nur_im_ziel"][0]["text"]
-    assert (e["sonst"]["monate_anders"], e["sonst"]["infothek_nur_hier"]) == (1, 1)
+    # Infothek nur hier: Eintrag 150 (nach dem Backup) und 100 (Verweis ohne Ziel — die Bühne trägt ihn nicht).
+    assert (e["sonst"]["monate_anders"], e["sonst"]["infothek_nur_hier"]) == (1, 2)
+    # «Monate mit anderen Werten» zählt nur gespeicherte Werte (Nacharbeit S3 Nr. 9b): was eedc aus den Tagen bildet (rollup_month),
+    # die Herkunftsangabe und der Strom je Betriebsart zählen nicht.
+    assert vorschau.abgeleitete_monatsfelder() == {"ueberschuss_kwh", "defizit_kwh", "batterie_vollzyklen", "performance_ratio",
+                                                   "peak_netzbezug_kw"}
+    nur_abgeleitet = _ziel_kopie(welt, tmp_path / "abgeleitet.db",
+                                 "UPDATE monatsdaten SET ueberschuss_kwh = 1, defizit_kwh = 2, performance_ratio = 0.5, "
+                                 "source_provenance = '{}' WHERE id = 100",
+                                 "UPDATE investition_monatsdaten SET source_provenance = '{}', verbrauch_daten = json_set("
+                                 "verbrauch_daten, '$.modus_strom_heizen_kwh', 7) WHERE investition_id = 11")
+    zc, bc = sqlite3.connect(nur_abgeleitet), sqlite3.connect(buehne.pfade(verz, k1).db)
+    assert vorschau._monate_anders(zc, bc, 1) == {"monate": 0, "monatszeile": 0, "geraete": 0}
+    zc.execute("UPDATE investition_monatsdaten SET verbrauch_daten = json_set(verbrauch_daten, '$.ladung_kwh', 99) "
+               "WHERE investition_id = 11")
+    assert vorschau._monate_anders(zc, bc, 1) == {"monate": 1, "monatszeile": 0, "geraete": 1}
+    zc.close()
+    bc.close()
+    # Alter (Nr. 9a): eine Zeit nach der Uhr dieser Installation wird gesagt, nicht gerechnet; unter einer Stunde ohne Zahl.
+    assert "Uhr der gesicherten Installation ging vor" in vorschau.alter_text(-29 * 3600, GESICHERT)
+    assert "-" not in vorschau.alter_text(-29 * 3600, GESICHERT).split("(")[0]
+    assert "weniger als eine Stunde alt" in vorschau.alter_text(120, GESICHERT)
     assert e["sonst"]["text"].startswith(vorschau.SATZ_ERSETZEN) and "In 1 Monat, die beide tragen" in e["sonst"]["text"]
-    assert "1 Infothek-Eintrag gibt es nur in dieser Installation" in e["sonst"]["text"]
+    assert "2 Infothek-Einträge gibt es nur in dieser Installation" in e["sonst"]["text"]
     assert [(f["key"], f["backup"], f["ziel"]) for f in e["felder_andere_zuordnung"]] == [("basis:pv", "sensor.pv", "sensor.pv_neu")]
     assert [(m["jahr"], m["monat"]) for m in e["monate"]] == [(2026, 11)] and e["tage"]["zahl"] == 1
-    assert {(z["ort"], z["bleibt"]) for z in v["zugang_ziel"]} == {
-        ("anlagen.connector_config.password", True), ("anlagen.sensor_mapping.solcast_config.api_key", True),
-        ("investitionen.parameter.oberflaeche_url", True), ("settings.mqtt_inbound.password", True), ("settings.ha_remote", True),
-        ("settings.einstellungen_pin", True)}
-    assert not [z for z in v["zugang_neu"] if z["ort"].startswith("settings.") or "password" in z["ort"]]
-    # Gegenprobe Zugang: anderer Host am Ziel ⇒ das Passwort bliebe nicht und steht unter «neu eintragen».
-    host = _ziel_kopie(welt, tmp_path / "host.db",
-                       "UPDATE anlagen SET connector_config = json_set(connector_config, '$.host', 'anderes-geraet') WHERE id = 1")
-    vh = await _vorschau(k1, host, verz)
-    assert ("anlagen.connector_config.password", False) in {(z["ort"], z["bleibt"]) for z in vh["zugang_ziel"]}
-    assert [z["ort"] for z in vh["zugang_neu"]].count("anlagen.connector_config.password") == 1
+    # Beim Ersetzen kommen die Zugänge der Anlage aus dem Vollbackup, die der Installation bleiben.
+    assert {(z["ort"], z["herkunft"]) for z in v["zugang"]} == {
+        ("anlagen.connector_config.password", "backup"), ("anlagen.sensor_mapping.solcast_config.api_key", "backup"),
+        ("investitionen.parameter.oberflaeche_url", "backup"), ("settings.mqtt_inbound.password", "installation"),
+        ("settings.ha_remote", "installation"), ("settings.einstellungen_pin", "installation")}
+    assert "GEHEIM" not in json.dumps(v) and f"{SPRENG}-pw" not in json.dumps(v)
+    # Ein eingerichteter Connector ohne Passwort im Vollbackup: genannt (die Lage von heute, nichts Besonderes).
+    ohne = await _bereit(_umbau(eine1, ersetze={"tabellen/anlagen.json": _tabelle_umbau(lambda sp, ze: (sp, [
+        [json.dumps({k: w for k, w in json.loads(c).items() if k != "password"}) if sp[i] == "connector_config" and c else c
+         for i, c in enumerate(z)] for z in ze]))}), ziel, verz)
+    vo = await _vorschau(ohne, ziel, verz)
+    fehlt = [z for z in vo["zugang"] if z.get("fehlt")]
+    assert [z["ort"] for z in fehlt] == ["anlagen.connector_config.password"] and "trägt keins" in fehlt[0]["text"]
 
     # ── einzige Anlage ersetzen; andere Anlage mit derselben Nummer (Gegenprobe «nur die Nummer») ──
     einzig = _ziel_kopie(welt, tmp_path / "einzig.db", "DELETE FROM anlagen WHERE id = 2")
@@ -597,7 +645,7 @@ async def test_vorschau_lagen_und_listen(voll_backup_welt, tmp_path):
                                  {"tabelle": "strompreis_zeitfenster", "zahl": 1}]
     assert "3 Einträge" in vk["ablehnungen"][0]["text"] and "monatsdaten" not in vk["ablehnungen"][0]["text"]
     assert vk["ablehnungen"][0]["technisch"]["kollisionen"] == vk["kollisionen"]
-    texte += _texte(vk) + _texte(v) + _texte(vh) + _texte(vf) + _texte(va) + _texte(vb) + _texte(v2)
+    texte += _texte(vk) + _texte(v) + _texte(vo) + _texte(vf) + _texte(va) + _texte(vb) + _texte(v2)
     assert not _sauber(texte), _sauber(texte)
     # M-1 bei weiteren Anlagen: ein älterer Stand als das Ziel ⇒ Ablehnung; leer nimmt ihn.
     kopf = {"migrationen": [], "eedc_version": "4.0.0"}

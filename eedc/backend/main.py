@@ -622,13 +622,15 @@ app.add_middleware(CORSMiddleware, **CORS_EINSTELLUNG)
 # Port 8099 ist lesend und damit ohnehin unberührt.
 SPERRE_METHODEN = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 SPERRE_AUSNAHMEN = frozenset({"/api/sperre/entsperren", "/api/sperre/sperren"})
+# Lesend gesperrt nur, was eine Datei mit Zugangsdaten herausgibt (Vollbackup) — die Liste steht in ``core/sperre.py``.
+from backend.core.sperre import LESEND_GESPERRT as SPERRE_LESEND  # noqa: E402
 
 
 @app.middleware("http")
 async def einstellungs_sperre(request: Request, call_next):
     """Weist schreibende Aufrufe ab, solange die Sitzung nicht entsperrt ist."""
     if (
-        request.method not in SPERRE_METHODEN
+        (request.method not in SPERRE_METHODEN and request.url.path not in SPERRE_LESEND)
         or not request.url.path.startswith("/api/")
         or request.url.path in SPERRE_AUSNAHMEN
     ):
