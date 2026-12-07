@@ -21,11 +21,12 @@ from backend.core.berechnungen import (
     funktionsfremd_abzug_kwh,
     hat_gemessene_betriebsart,
 )
+from backend.core.berechnungen.betriebsart_gemessen import aufteilung_gespeichert
 from backend.core.betriebsmodus import MODUS_ABDECKUNG_FELD
 from backend.core.field_definitions import get_wp_strom_kwh, nenner_ist_feine_summe
 from backend.models.investition import Investition
 from backend.services.einspeise_erloes_service import get_neg_preis_einspeisung_je_monat
-from backend.services.energie_profil.modus_split_monat import lade_modus_split_mit_kanaelen
+from backend.services.energie_profil.modus_split_monat import lade_modus_split_mit_kanaelen, nachtrag_neben_zaehlern
 from backend.services.energie_profil.monats_aus_tagen import TagesMonatsSumme
 from backend.services.pv_monatswerte import (
     BkwAnteile,
@@ -163,6 +164,9 @@ class _LadeKontext:
     #: (jahr, monat) → {investition_id_als_string: „der Nenner dieser Zeile ist
     #: die feine Summe"} — dieselbe Buchführung, andere Frage (N-462).
     wp_nenner_fein: dict[MonatsSchluessel, dict[str, bool]] = field(default_factory=dict)
+    #: G1 (N-845): (jahr, monat) → {investition_id_als_string: Zeile} der Monatszeilen mit Betriebsart-Zählern und ohne
+    #: gespeicherte Aufteilung — ihr Nachtrag zeigt nur die abgeleiteten Betriebsarten neben den Zählern.
+    wp_zaehler_zeilen: dict[MonatsSchluessel, dict[str, dict]] = field(default_factory=dict)
     nur_fuer_ladeanteil: bool = False
     wp_kanal: dict = field(default_factory=dict)
     wp_gruppen: dict[MonatsSchluessel, set[str]] = field(default_factory=dict)
@@ -298,16 +302,19 @@ def _roh_je_monat(ctx: _LadeKontext) -> None:
             source_provenance=imd.source_provenance,
         )
         if inv.typ == "waermepumpe":
-            # #263 — eine **gemessene** Betriebsart-Aufteilung wirkt hier wie
-            # ein gelaufener Monatsabschluss: der aus dem Betriebsmodus
-            # gerechnete Split wird für dieses Gerät NICHT zusätzlich
-            # angewandt, sonst stünde dieselbe Menge zweimal in der Zeile.
-            # Dieselbe Weiche, kein zweiter Mechanismus (ADR-002/P8).
+            # «Gespeichert schlägt gerechnet» (ADR-002/P8): eine Zeile mit
+            # gespeicherter Aufteilung bekommt keinen Nachtrag. ⭐ G1 (N-845):
+            # eine Zeile nur mit Betriebsart-Zählern trägt keine gespeicherte
+            # Aufteilung (bis dahin galt sie als gespeichert, K2) — eedc trägt
+            # ihr die Ableitung der übrigen Betriebsarten beim Lesen nach
+            # (`nachtrag_neben_zaehlern`); kein gespeicherter Wert ändert sich.
+            gespeichert = aufteilung_gespeichert(daten)
             ctx.wp_je_monat.setdefault((imd.jahr, imd.monat), {})[str(inv.id)] = (
-                float(daten.get(MODUS_ABDECKUNG_FELD) or 0) > 0
-                or hat_gemessene_betriebsart(daten),
+                gespeichert,
                 get_wp_strom_kwh(daten, inv.parameter),
             )
+            if not gespeichert and hat_gemessene_betriebsart(daten):
+                ctx.wp_zaehler_zeilen.setdefault((imd.jahr, imd.monat), {})[str(inv.id)] = dict(daten)
             # N-462: Welche **Stufe** trägt der Strom dieser Zeile (K3)? Der
             # Nachtrag-Block unten sieht die Zeile nicht mehr, braucht die
             # Antwort aber für SOLL-§9-E7/Option A.
@@ -368,6 +375,7 @@ async def _modus_split_ohne_abschluss(ctx: _LadeKontext) -> None:
     await _ergaenze_modus_split_ohne_abschluss(
         ctx.db, ctx.anlage_id, ctx.roh, ctx.wp_je_monat, ctx.inv_by_id,
         wp_nenner_fein=ctx.wp_nenner_fein, von=ctx.von, bis=ctx.bis, wp_kanal=ctx.wp_kanal,
+        wp_zaehler_zeilen=ctx.wp_zaehler_zeilen,
     )
 
 
@@ -811,8 +819,10 @@ async def _ergaenze_modus_split_ohne_abschluss(
     von: Optional[MonatsSchluessel],
     bis: Optional[MonatsSchluessel],
     wp_kanal: Optional[dict] = None,
+    wp_zaehler_zeilen: Optional[dict[MonatsSchluessel, dict[str, dict]]] = None,
 ) -> None:
-    """Trägt den Modus-Split der Tagesebene nach, wo kein Abschluss ihn hält (F-52).
+    """Trägt den Modus-Split der Tagesebene nach, wo kein Abschluss ihn hält (F-52) — bei einer Zeile mit
+    Betriebsart-Zählern nur die abgeleiteten Betriebsarten daneben (G1, N-845, ``nachtrag_neben_zaehlern``).
 
     Ändert ``roh`` an Ort und Stelle. **Die Regeln stehen nicht hier** — sie
     liegen in ``lade_modus_split_ohne_abschluss``, weil der HA-Export dieselben
@@ -830,6 +840,8 @@ async def _ergaenze_modus_split_ohne_abschluss(
     angewandt = await lade_modus_split_mit_kanaelen(
         db, anlage_id, wp_kanal=wp_kanal, inv_by_id=inv_by_id, gespeichert=wp_je_monat, von=von, bis=bis,
     )
+    if wp_zaehler_zeilen:
+        angewandt = nachtrag_neben_zaehlern(angewandt, wp_zaehler_zeilen, inv_by_id)
     for schluessel, je_inv in sorted(angewandt.items()):
         for inv_id, split in je_inv.items():
             r = roh.setdefault(schluessel, _RohMonat())

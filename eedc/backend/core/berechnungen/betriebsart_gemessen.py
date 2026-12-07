@@ -8,7 +8,10 @@ Assistant nicht direkt bekommt, baut sie sich mit einem **Utility Meter** und
 einem Tarif je Betriebsart.
 
 **Die eine Regel, und sie steht nur hier** (ADR-001 — eine Auflösung ist eine
-Formel, kein Routen-Detail):
+Formel, kein Routen-Detail). Seit N-845 (7.12.2026) steht hier auch die
+Zusammenführung mit der Ableitung aus dem Betriebsmodus: **der Zähler ersetzt
+seine Betriebsart, die Ableitung bleibt** ({@link modus_strom_zeile}). Die
+Auflösung je Feld:
 
 1. **Das Gerätefeld gewinnt.** Wer den ganzen Verbrauch einer Betriebsart an
    einem Zähler hat, hat die vollständigere Zahl — die Innengeräte sind dann
@@ -50,13 +53,18 @@ __all__ = [
     "betriebsart_strom_felder_belegt",
     "betriebsart_nutzenergie_kwh",
     "funktionsfremd_abzug_kwh",
+    "gemessene_teile",
     "geraetefeld_oder_innengeraete",
     "hat_gemessene_betriebsart",
     "ModusStromZeile",
+    "abgeleiteter_heizstrom_kwh",
+    "ableitung_neben_zaehlern",
+    "aufteilung_gespeichert",
     "modus_strom_zeile",
     "NutzenergieOhneKennzahl",
     "summanden_gelten",
     "nutzenergie_ohne_kennzahl_kwh",
+    "ZAEHLER_UEBER_STROM_TOLERANZ_KWH",
 ]
 
 
@@ -71,6 +79,15 @@ __all__ = [
 #: Tages nach **genau diesen drei**, und eine zweite Aufzählung daneben wäre die
 #: Bauform, an der W-14 entstanden ist.
 MODI_OHNE_BEWERTETE_NUTZENERGIE: tuple[str, ...] = (KUEHLEN, LUEFTEN, ENTFEUCHTEN)
+
+#: N-845 (Gegenentwurf Punkt 1 e): übersteigen die Betriebsart-Zähler einer Zeile **allein** ihren Strom um mehr als
+#: diese Toleranz, gilt für die Zeile das bisherige Verhalten — nur die Zähler, keine Ableitung daneben (der Widerspruch
+#: bleibt sichtbar, Teilmengen-Invariante wie ``tages_stapel.TEILMENGEN_TOLERANZ_KWH``).
+ZAEHLER_UEBER_STROM_TOLERANZ_KWH = 0.5
+
+#: Die Betriebsarten, die der aus dem Betriebsmodus **abgeleitete** Split trägt (N-336) — Lüften und Entfeuchten gibt er
+#: nicht her (F7: sie erscheinen nur mit Zähler).
+_ABGELEITETE_MODI: tuple[str, ...] = (HEIZEN, WARMWASSER, KUEHLEN)
 
 
 def _aufgeloest(daten: Optional[dict], basis_feld: str) -> Optional[float]:
@@ -173,10 +190,8 @@ def betriebsart_strom_felder_belegt(
 def hat_gemessene_betriebsart(daten: Optional[dict]) -> bool:
     """Bringt diese Zeile **irgendeinen** gemessenen Betriebsart-Strom mit?
 
-    Das ist die Weiche für ADR-002/P8 an dieser Stelle: **gemessen schlägt
-    abgeleitet**. Wo sie ``True`` sagt, darf die aus dem Betriebsmodus
-    gerechnete Aufteilung nicht zusätzlich angewandt werden — sonst stünde
-    dieselbe Menge zweimal in derselben Zeile.
+    Seit N-845 heißt ``True`` nur noch «mindestens ein Zähler» (``ModusStromZeile.gemessen``): welche Betriebsart er
+    ersetzt, entscheidet {@link modus_strom_zeile} je Betriebsart; die übrigen bleiben aus dem Betriebsmodus.
 
     ⚠ Bewusst nur der **Strom**: die Nutzenergie ist eine andere Größe und
     verdrängt keine Stromaufteilung.
@@ -190,11 +205,10 @@ def hat_gemessene_betriebsart(daten: Optional[dict]) -> bool:
 class ModusStromZeile:
     """Die Betriebsart-Aufteilung **einer** IMD-Zeile — mit ihrer Herkunft.
 
-    ``gemessen`` sagt, welcher der beiden Wege gegriffen hat. Er ist nicht
-    Kosmetik: Wo er ``True`` ist, darf der aus dem Betriebsmodus *gerechnete*
-    Split (``lade_modus_split_ohne_abschluss``) für dieses Gerät **nicht**
-    zusätzlich angewandt werden — sonst stünde dieselbe Menge zweimal in
-    derselben Zeile.
+    ``gemessen`` sagt «mindestens ein Betriebsart-Zähler»; ``gemessene_modi``
+    nennt, welche Betriebsart gemessen ist — die übrigen kommen seit N-845 aus
+    dem Betriebsmodus (der Zähler ersetzt seine Betriebsart, die Ableitung
+    bleibt; {@link modus_strom_zeile}).
 
     ⭐ **Die zwei Wege können verschieden viel — und zwar in BEIDE Richtungen.**
     Die Zeile bildet ab, was ein **Zähler** hergibt: vier Betriebsarten
@@ -222,7 +236,34 @@ class ModusStromZeile:
 
     heizen_kwh: float
     kuehlen_kwh: float
+    #: **Mindestens ein Betriebsart-Zähler** trägt einen Wert in der Zeile (N-845, F6: die Bedeutung bleibt — Tore und
+    #: K3-Stufe lesen sie unverändert). Seit N-845 heißt das nicht mehr «alles gemessen»: welche Betriebsart gemessen
+    #: ist, sagt {@link ist_gemessen}.
     gemessen: bool
+
+    def ist_gemessen(self, modus: str) -> bool:
+        """Kommt der Wert dieser Betriebsart aus einem **Zähler** (sonst aus dem Betriebsmodus abgeleitet)? — N-845.
+
+        ``gemessene_modi`` nennt die Betriebsarten mit Zählerwert; fehlt die Angabe (eine Übergabeform, die nur
+        ``gemessen`` kennt), gilt wie bis N-845 «alles oder nichts» nach ``gemessen``.
+        """
+        if self.gemessene_modi is None:
+            return self.gemessen
+        return modus in self.gemessene_modi
+
+    def _gemessen_kwh(self, modus: str, wert: float) -> float:
+        return wert if self.ist_gemessen(modus) else 0.0
+
+    @property
+    def funktionsfremd_gemessen_kwh(self) -> float:
+        """Der **gemessene** Teil von Kühlen · Lüften · Entfeuchten (N-845, F9) — was in der Stufe «fein» im Nenner steht
+        (W-16: ein Zähler steht *neben* den Summanden; ein abgeleiteter Teil verteilt sie nur)."""
+        je_modus = {
+            KUEHLEN: self._gemessen_kwh(KUEHLEN, self.kuehlen_kwh),
+            LUEFTEN: self._gemessen_kwh(LUEFTEN, self.lueften_kwh),
+            ENTFEUCHTEN: self._gemessen_kwh(ENTFEUCHTEN, self.entfeuchten_kwh),
+        }
+        return sum(je_modus[m] for m in MODI_OHNE_BEWERTETE_NUTZENERGIE)
 
     @property
     def hat_aufteilung(self) -> bool:
@@ -244,8 +285,16 @@ class ModusStromZeile:
         Nutzenergie?"* (E4, der Nenner-Abzug); diese beantwortet *„wie viel hat
         das Gerät insgesamt verbraucht?"* (K1/R-1). Zwei Fragen, zwei Namen —
         sie zu einer zu falten wäre die F-56-Form.
+
+        ⭐ **N-845 (W7): nur die gemessenen Teile.** Steht neben einem Zähler eine abgeleitete Betriebsart in der Zeile,
+        ist sie eine Verteilung des Stroms und keine Menge daneben — sie mitzuzählen ließe Menge, Kosten und CO₂ um den
+        abgeleiteten Teil wachsen.
         """
-        return self.heizen_kwh + self.warmwasser_kwh + self.funktionsfremd_kwh
+        return (
+            self._gemessen_kwh(HEIZEN, self.heizen_kwh)
+            + self._gemessen_kwh(WARMWASSER, self.warmwasser_kwh)
+            + self.funktionsfremd_gemessen_kwh
+        )
 
     @property
     def funktionsfremd_kwh(self) -> float:
@@ -303,6 +352,11 @@ class ModusStromZeile:
     #: aus ``strom_warmwasser_kwh`` — eine andere Frage.
     warmwasser_kwh: float = 0.0
 
+    #: N-845 (F6): die Betriebsarten mit **Zählerwert** in der Zeile. ``None`` = Übergabeform ohne Angabe (dann «alles
+    #: oder nichts» nach ``gemessen``, {@link ist_gemessen}). Intern für Menge (W7) und Nenner-Abzug (F9); das Etikett je
+    #: Betriebsart reicht erst Schnitt 2 bis in die Flächen.
+    gemessene_modi: Optional[frozenset] = None
+
 
 def summanden_gelten(params: Optional[dict]) -> bool:
     """Sind ``strom_heizen_kwh``/``strom_warmwasser_kwh`` dieses Geräts **Summanden** (N-766)?
@@ -326,76 +380,186 @@ def _summand(daten: dict, feld: str) -> Optional[float]:
         return None
 
 
+def _zaehler_je_betriebsart(
+    daten: dict, betriebsart: dict[str, Optional[float]], summanden_zaehlen: bool,
+) -> dict[str, float]:
+    """Je Betriebsart der **Zählerwert** der Zeile (``is not None``; 0,0 ist eine Messung) — leer ohne jeden
+    Betriebsart-Zähler.
+
+    ``betriebsart``: die vier Betriebsart-Zähler, vom Aufrufer über ``betriebsart_strom_kwh`` gelesen (Gerätefeld, sonst
+    Σ Innengeräte; Reihenfolge ``MESSBARE_MODI``). ⭐ **N-766 (Summanden-Tor, unverändert, F4):** mit
+    getrennter Strommessung (``summanden_zaehlen``) und **mindestens einem** Betriebsart-Zählerwert in der Zeile zählen
+    ``strom_heizen_kwh`` (falls kein Heizen-Zähler) und ``strom_warmwasser_kwh`` als Zähler mit. Ohne Betriebsart-Zähler
+    bleiben die Summanden draußen — die Lage «getrennte Strommessung + Modus, kein Kühl-Zähler» rechnet wie bisher.
+    """
+    zaehler: dict[str, float] = {m: w for m, w in betriebsart.items() if w is not None}
+    if not zaehler:
+        return {}
+    if summanden_zaehlen:
+        if HEIZEN not in zaehler and (heizen := _summand(daten, "strom_heizen_kwh")) is not None:
+            zaehler[HEIZEN] = heizen
+        if (warmwasser := _summand(daten, "strom_warmwasser_kwh")) is not None:
+            zaehler[WARMWASSER] = warmwasser
+    return zaehler
+
+
+def _zeile_aus(werte: dict[str, float], *, zaehler: dict[str, float], abdeckung: float) -> ModusStromZeile:
+    return ModusStromZeile(
+        heizen_kwh=werte.get(HEIZEN, 0.0),
+        kuehlen_kwh=werte.get(KUEHLEN, 0.0),
+        lueften_kwh=werte.get(LUEFTEN, 0.0),
+        entfeuchten_kwh=werte.get(ENTFEUCHTEN, 0.0),
+        warmwasser_kwh=werte.get(WARMWASSER, 0.0),
+        gemessen=bool(zaehler),
+        abdeckung_h=abdeckung,
+        gemessene_modi=frozenset(zaehler),
+    )
+
+
+def gemessene_teile(daten: Optional[dict], *, summanden_zaehlen: bool = False) -> ModusStromZeile:
+    """Nur die **Zähler** einer Zeile, ohne jede Ableitung — der Zweig, den es bis N-845 «gemessen» hieß.
+
+    Gebraucht von ``field_definitions.wp_strom_aufteilung`` (Menge, K3-Stufe, feine Summe): sie fragen nach Messungen,
+    nie nach der Ableitung (W7), und dürfen {@link modus_strom_zeile} nicht rufen — die braucht für den Deckel die Menge
+    der Zeile von ihnen.
+    """
+    daten = daten if isinstance(daten, dict) else {}
+    betriebsart = {modus: betriebsart_strom_kwh(daten, modus) for modus in MESSBARE_MODI}
+    zaehler = _zaehler_je_betriebsart(daten, betriebsart, summanden_zaehlen)
+    return _zeile_aus(dict(zaehler), zaehler=zaehler, abdeckung=_zahl(daten.get(MODUS_ABDECKUNG_FELD)))
+
+
+def _strom_der_zeile(daten: dict, summanden_zaehlen: bool) -> float:
+    """Die Menge der Zeile, wenn der Aufrufer sie nicht nennt — dieselbe Vorrangkette wie überall (K1/K3,
+    ``wp_strom_aufteilung``), mit dem Kennzeichen, das ``summanden_zaehlen`` trägt."""
+    from backend.core.field_definitions.wp_strom import wp_strom_aufteilung
+
+    return wp_strom_aufteilung(daten, {"getrennte_strommessung": summanden_zaehlen}).menge_kwh
+
+
+def _abgeleitet_gedeckelt(abgeleitet: dict[str, float], frei_kwh: float) -> dict[str, float]:
+    """Deckel (F3): Σ abgeleitet ≤ ``frei_kwh`` — darüber anteilig gekürzt, nie verworfen."""
+    summe = sum(abgeleitet.values())
+    if summe <= frei_kwh or summe <= 0:
+        return abgeleitet
+    faktor = frei_kwh / summe
+    return {m: v * faktor for m, v in abgeleitet.items()}
+
+
 def modus_strom_zeile(
-    daten: Optional[dict], *, summanden_zaehlen: bool = False,
+    daten: Optional[dict], *, summanden_zaehlen: bool = False, strom_kwh: Optional[float] = None,
 ) -> ModusStromZeile:
-    """**Gemessen schlägt abgeleitet** — ganz oder gar nicht je Zeile (F-56).
+    """**Der Zähler ersetzt seine Betriebsart, die Ableitung bleibt** (N-845, Gegenentwurf Punkt 1; bis dahin «gemessen
+    schlägt abgeleitet, ganz oder gar nicht je Zeile», F-56).
 
-    ⭐ **N-766 (simon42 MartyBr, 23.10.2026): im gemessenen Zweig zählen die
-    Summanden mit, wenn sie Summanden sind** (``summanden_zaehlen``, das
-    Kennzeichen ``getrennte_strommessung`` des Geräts — {@link
-    summanden_gelten}). Heizen = ``betriebsart_strom_heizen_kwh`` (Gerätefeld,
-    sonst Σ Innengeräte), sonst ``strom_heizen_kwh``; Warmwasser =
-    ``strom_warmwasser_kwh``; jeweils nur ``is not None`` (0,0 ist eine Messung).
-    Alle drei sind Zähler — die Regel «ganz oder gar nicht» (eine Hälfte Zähler,
-    die andere Rechnung) bleibt gewahrt. Bis dahin zeigte eine Wärmepumpe mit
-    Strom Heizen · Strom Warmwasser und einem Kühlzähler Heizen 0 und den ganzen
-    Strom «nicht aufgeteilt». Ohne Kennzeichen wie bisher.
+    Je Gerät und Zeile (ein Tag, ein Monat ohne Abschluss, eine gespeicherte Monatszeile):
 
-    Die Regel steht **nur hier**, obwohl sie an mehreren Flächen gebraucht wird:
-    Monats-Fakten (Cockpit, Komponenten-Hub) und HA-/MQTT-Export, der seine
-    IMD-Zeilen je Investition faltet und deshalb nicht über die Monats-Fakten
-    geht (bekannte P10-Restschuld von ``ha_export/investition_sensoren.py``).
+    * **(a)** Eine Betriebsart mit Zählerwert (``is not None``; Gerätefeld, sonst Σ Innengeräte) zeigt den Zählerwert —
+      ihre Ableitung wird nicht gelesen. Summanden zählen als Zähler nur über das Tor von N-766
+      ({@link _zaehler_je_betriebsart}).
+    * **(b)** Heizen, Warmwasser und Kühlen ohne Zählerwert zeigen den abgeleiteten Wert der Zeile (``modus_strom_*``),
+      unverändert wie ohne Zähler. Lüften und Entfeuchten erscheinen nur mit Zähler (F7).
+    * **(c)** Deckel: Σ abgeleitet ≤ max(0, Strom der Zeile − Σ Zähler); darüber anteilig gekürzt. Zählerwerte werden nie
+      verändert.
+    * **(d)** Nicht aufgeteilt = Strom − Σ Zähler − Σ abgeleitet (bilden die Leser aus den Teilmengen).
+    * **(e)** Übersteigen die Zähler **allein** den Strom um mehr als ``ZAEHLER_UEBER_STROM_TOLERANZ_KWH``, gilt das
+      bisherige Verhalten: nur die Zähler (der Widerspruch bleibt dem Leser sichtbar).
 
-    ⛔ **Warum sie eine Funktion ist und keine zwei Codestellen — F-56 ist genau
-    daran entstanden.** Die Weiche stand bis dahin inline in
-    ``imd_monatsaggregat``, und der Export baute sie daneben nach: **ohne** den
-    ``hat_gemessene_betriebsart``-Zweig. Folge: Wer die mit v4.0.24 neu
-    eingeführten Zähler zuordnete, sah die Aufteilung in eedc — und bekam in
-    Home Assistant **keinen Wert**. Genau davor warnt der Modul-Kopf von
-    ``modus_split_monat.py`` seit F-52 wörtlich: *„eine Regel, die an zwei
-    Stellen nachgebaut wird, driftet."* Sie ist im selben Paket noch einmal
-    gedriftet.
+    ``strom_kwh``: der Strom der Zeile, wie der Aufrufer ihn als Bezug liest (Tag: der Tagesstrom des Geräts; Monat: die
+    K3-Menge). Ohne Angabe die Menge der Zeile selbst ({@link _strom_der_zeile}). Gebraucht nur, wenn neben einem
+    Zähler eine Ableitung steht.
 
-    ⚠ **Ganz oder gar nicht je Zeile** (Begründung ausführlich in
-    ``imd_monatsaggregat``): Ein Balken, dessen eine Hälfte aus einem Zähler und
-    dessen andere aus einer Rechnung stammt, trägt ein halbwahres Etikett — und
-    das ist schlechter als eine fehlende Zahl (ADR-002/P4).
+    Ohne jeden Betriebsart-Zähler unverändert der abgeleitete Zweig (``gemessen=False``). ``gemessen`` heißt weiter
+    «mindestens ein Betriebsart-Zähler» (F6); welche Betriebsart gemessen ist, nennt ``gemessene_modi``.
+
+    HA-Kompatibilität: der gemessene Teil ist der Zuwachs des Sensors, wie Home Assistant ihn zeigt — kein Quellwert
+    wird verteilt, ersetzt oder gekürzt. Nachvollziehbarkeit: «Kühlen = mein Zähler. Heizen und Warmwasser = dieselben
+    Zahlen wie ohne Zähler, zusammen höchstens Strom minus Zähler.»
+
+    Die Regel steht **nur hier** (F-56: eine Weiche, die an zwei Stellen nachgebaut wird, driftet) — Monats-Fakten,
+    Tagesstapel, Stunden, HA-/MQTT-Export und Daten-Checker rufen sie.
     """
     daten = daten if isinstance(daten, dict) else {}
     abdeckung = _zahl(daten.get(MODUS_ABDECKUNG_FELD))
-    if hat_gemessene_betriebsart(daten):
-        # E4 (Konzept §2.3): **alle vier** messbaren Betriebsarten, nicht nur
-        # die zwei, die der abgeleitete Split hergibt. Ein zugeordneter
-        # Lüftungs-Zähler ist eine Messung wie jede andere — sie hier zu
-        # übergehen hieße, ein Feld anzubieten und seinen Wert wegzuwerfen.
-        heizen = betriebsart_strom_kwh(daten, HEIZEN)
-        warmwasser = None
-        if summanden_zaehlen:
-            if heizen is None:
-                heizen = _summand(daten, "strom_heizen_kwh")
-            warmwasser = _summand(daten, "strom_warmwasser_kwh")
+    # Die vier Betriebsart-Zähler liest die Weiche selbst (`feld_auswertungen`: Leser je Feld), in der Reihenfolge von
+    # `MESSBARE_MODI`; der Helfer wendet nur noch das Summanden-Tor an.
+    betriebsart = {
+        HEIZEN: betriebsart_strom_kwh(daten, HEIZEN),
+        KUEHLEN: betriebsart_strom_kwh(daten, KUEHLEN),
+        LUEFTEN: betriebsart_strom_kwh(daten, LUEFTEN),
+        ENTFEUCHTEN: betriebsart_strom_kwh(daten, ENTFEUCHTEN),
+    }
+    zaehler = _zaehler_je_betriebsart(daten, betriebsart, summanden_zaehlen)
+    if not zaehler:
         return ModusStromZeile(
-            heizen_kwh=heizen or 0.0,
-            kuehlen_kwh=betriebsart_strom_kwh(daten, KUEHLEN) or 0.0,
-            lueften_kwh=betriebsart_strom_kwh(daten, LUEFTEN) or 0.0,
-            entfeuchten_kwh=betriebsart_strom_kwh(daten, ENTFEUCHTEN) or 0.0,
-            warmwasser_kwh=warmwasser or 0.0,
-            gemessen=True,
+            heizen_kwh=_zahl(daten.get(MODUS_STROM_FELD[HEIZEN])),
+            kuehlen_kwh=_zahl(daten.get(MODUS_STROM_FELD[KUEHLEN])),
+            # N-336: Warmwasser abgeleitet aus dem Modus. Altmonate tragen das Feld nicht — dort bleibt der Anteil in
+            # der Restmenge, und das ist die Wahrheit: eedc hat ihn damals nicht mitgeschrieben. **Kein Nachrechnen
+            # der Historie.**
+            warmwasser_kwh=_zahl(daten.get(MODUS_STROM_FELD[WARMWASSER])),
+            gemessen=False,
             abdeckung_h=abdeckung,
+            gemessene_modi=frozenset(),
         )
-    return ModusStromZeile(
-        heizen_kwh=_zahl(daten.get(MODUS_STROM_FELD[HEIZEN])),
-        kuehlen_kwh=_zahl(daten.get(MODUS_STROM_FELD[KUEHLEN])),
-        # N-336: Warmwasser hier abgeleitet aus dem Modus; im gemessenen Zweig
-        # gemessen aus dem Summanden (N-766, nur mit Kennzeichen).
-        # Altmonate tragen das Feld nicht — dort bleibt der Anteil in der
-        # Restmenge, und das ist die Wahrheit: eedc hat ihn damals nicht
-        # mitgeschrieben. **Kein Nachrechnen der Historie.**
-        warmwasser_kwh=_zahl(daten.get(MODUS_STROM_FELD[WARMWASSER])),
-        gemessen=False,
-        abdeckung_h=abdeckung,
+    abgeleitet = {m: _zahl(daten.get(MODUS_STROM_FELD[m])) for m in _ABGELEITETE_MODI if m not in zaehler}
+    if sum(abgeleitet.values()) > 0:
+        strom = _strom_der_zeile(daten, summanden_zaehlen) if strom_kwh is None else float(strom_kwh)
+        summe_zaehler = sum(zaehler.values())
+        if summe_zaehler > strom + ZAEHLER_UEBER_STROM_TOLERANZ_KWH:
+            abgeleitet = {}                                  # (e) bisheriges Verhalten
+        else:
+            abgeleitet = _abgeleitet_gedeckelt(abgeleitet, max(0.0, strom - summe_zaehler))
+    return _zeile_aus({**abgeleitet, **zaehler}, zaehler=zaehler, abdeckung=abdeckung)
+
+
+def aufteilung_gespeichert(daten: Optional[dict]) -> bool:
+    """Trägt diese Monatszeile eine Aufteilung, die eedc beim Lesen **nicht** nachträgt? (G1, N-845)
+
+    Eine gespeicherte Ableitung (Abdeckungs-Stunden des Abschlusses oder ``modus_strom_*``-Felder neben einem Zähler).
+    Eine Zeile **nur** mit Zählern trägt keine — bis N-845 galt sie als gespeichert (K2: «gemessen schlägt abgeleitet»);
+    seither trägt eedc ihr die Ableitung der übrigen Betriebsarten beim Lesen nach wie jeder Zeile ohne Zähler
+    ({@link ableitung_neben_zaehlern}). Kein gespeicherter Wert ändert sich.
+    """
+    daten = daten if isinstance(daten, dict) else {}
+    if _zahl(daten.get(MODUS_ABDECKUNG_FELD)) > 0:
+        return True
+    return hat_gemessene_betriebsart(daten) and any(daten.get(f) is not None for f in MODUS_STROM_FELD.values())
+
+
+def ableitung_neben_zaehlern(
+    daten: Optional[dict], *, heizen_kwh: float, warmwasser_kwh: float, kuehlen_kwh: float, abdeckung_h: float,
+    summanden_zaehlen: bool = False, strom_kwh: Optional[float] = None,
+) -> ModusStromZeile:
+    """Der **nachgetragene** Teil einer Zeile mit Zählern und ohne gespeicherte Aufteilung (G1, N-845): was
+    {@link modus_strom_zeile} mit dem Split des Monats mehr zeigt als die Zähler allein — die abgeleiteten Betriebsarten
+    (nach Deckel), die gemessenen mit 0. ``gemessen=False``: die Leser addieren ihn wie einen Nachtrag ohne Zähler
+    (Nenner-Abzug, Abdeckung); die Zähler selbst stehen schon in der Faltung der Zeile."""
+    daten = daten if isinstance(daten, dict) else {}
+    gemessen = gemessene_teile(daten, summanden_zaehlen=summanden_zaehlen)
+    zeile = modus_strom_zeile(
+        {**daten, MODUS_STROM_FELD[HEIZEN]: heizen_kwh, MODUS_STROM_FELD[WARMWASSER]: warmwasser_kwh,
+         MODUS_STROM_FELD[KUEHLEN]: kuehlen_kwh, MODUS_ABDECKUNG_FELD: abdeckung_h},
+        summanden_zaehlen=summanden_zaehlen, strom_kwh=strom_kwh,
     )
+    return ModusStromZeile(
+        heizen_kwh=zeile.heizen_kwh - gemessen.heizen_kwh,
+        kuehlen_kwh=zeile.kuehlen_kwh - gemessen.kuehlen_kwh,
+        warmwasser_kwh=zeile.warmwasser_kwh - gemessen.warmwasser_kwh,
+        gemessen=False,
+        abdeckung_h=abdeckung_h,
+        gemessene_modi=frozenset(),
+    )
+
+
+def abgeleiteter_heizstrom_kwh(
+    daten: Optional[dict], *, summanden_zaehlen: bool = False, strom_kwh: Optional[float] = None,
+) -> float:
+    """Der Heizstrom einer Zeile, aus dem eedc eine Heizwärme ableiten darf (Abschluss und Kanal-Monat) — der
+    abgeleitete Heizen-Wert nach {@link modus_strom_zeile}, **0,0, wenn Heizen einen Zähler hat** (N-845, Gegenentwurf
+    Punkt 5: die abgeleitete Heizwärme entsteht nur aus abgeleitetem Heizstrom)."""
+    zeile = modus_strom_zeile(daten, summanden_zaehlen=summanden_zaehlen, strom_kwh=strom_kwh)
+    return 0.0 if zeile.ist_gemessen(HEIZEN) else zeile.heizen_kwh
 
 
 def _zahl(wert) -> float:
@@ -497,8 +661,11 @@ def funktionsfremd_abzug_kwh(zeile: ModusStromZeile, *, hat_split: bool) -> floa
     Returns:
         Die kWh, die vom Nenner abgezogen werden dürfen.
     """
-    if hat_split and not zeile.gemessen:
-        return 0.0
+    if hat_split:
+        # N-845 (F9, Gegenentwurf Punkt 10): in der Stufe «fein» steht nur der **gemessene** Teil im Nenner (W-16) —
+        # ein abgeleiteter Teil verteilt die Summanden. Ohne Zähler ist er 0 (wie bisher), mit lauter Zählern die ganze
+        # funktionsfremde Menge (W-16b, wie bisher).
+        return zeile.funktionsfremd_gemessen_kwh
     return zeile.funktionsfremd_kwh
 
 

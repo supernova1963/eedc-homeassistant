@@ -493,7 +493,8 @@ def kanal_split_ohne_abschluss(
     {@link lade_modus_split_ohne_abschluss}, nur aus dem abgeleiteten Kanal „Strom je Betriebsart"
     (``kanal/modus_strom.py``) statt aus den Stundenzeilen:
 
-    * **gespeichert schlägt gerechnet** (P8) — ein Gerät mit gespeicherter oder gemessener Aufteilung bekommt keinen;
+    * **gespeichert schlägt gerechnet** (P8) — ein Gerät mit gespeicherter Aufteilung bekommt keinen (eine Zeile nur mit
+      Zählern hat keine gespeicherte, G1/N-845 — ihr Split geht über ``nachtrag_neben_zaehlern``);
     * **die Teilmengen-Invariante** — Bezug ist der gepflegte Strom der Zeile, sonst die K3-Menge der Kanal-Zeile.
 
     Ein Gerät ohne eine einzige Stunde mit Signal bekommt keinen Split (P4, wie ``ModusSplit.ist_leer``).
@@ -620,6 +621,41 @@ async def lade_modus_split_mit_kanaelen(
                                                       gespeichert=gespeichert, von=von, bis=bis)).items():
         angewandt.setdefault(m, {}).update(je)
     return angewandt
+
+
+def nachtrag_neben_zaehlern(
+    angewandt: dict[MonatsSchluessel, dict[str, AngewandterSplit]],
+    zaehler_zeilen: dict[MonatsSchluessel, dict[str, dict]],
+    inv_by_id: dict,
+) -> dict[MonatsSchluessel, dict[str, AngewandterSplit]]:
+    """G1 (N-845, Entscheid Gernot 7.12.2026): der Nachtrag einer Monatszeile **mit** Betriebsart-Zählern und ohne
+    gespeicherte Aufteilung — nur der Teil, den die Regel «der Zähler ersetzt seine Betriebsart, die Ableitung bleibt»
+    neben den Zählern zeigt (``betriebsart_gemessen.ableitung_neben_zaehlern``: abgeleitete Betriebsarten nach Deckel,
+    gemessene 0). Der Bezug ist 0: die Zeile steht mit ihrer Menge schon in der Faltung. Geräte ohne Zähler-Zeile
+    bleiben, wie sie sind (dieselben zwei Aufrufer wie {@link lade_modus_split_mit_kanaelen}).
+
+    Args:
+        zaehler_zeilen: ``(jahr, monat) → {inv_id_str: verbrauch_daten}`` der Zeilen mit Zähler ohne gespeicherte
+            Aufteilung (``betriebsart_gemessen.aufteilung_gespeichert``), vom Aufrufer beim Falten gesammelt.
+    """
+    import dataclasses
+
+    from backend.core.berechnungen.betriebsart_gemessen import ableitung_neben_zaehlern, summanden_gelten
+
+    out: dict[MonatsSchluessel, dict[str, AngewandterSplit]] = {}
+    for m, je_inv in angewandt.items():
+        for inv_id, sp in je_inv.items():
+            daten = zaehler_zeilen.get(m, {}).get(inv_id)
+            if daten is not None:
+                teil = ableitung_neben_zaehlern(
+                    daten, heizen_kwh=sp.heizen_kwh, warmwasser_kwh=sp.warmwasser_kwh, kuehlen_kwh=sp.kuehlen_kwh,
+                    abdeckung_h=sp.abdeckung_h,
+                    summanden_zaehlen=summanden_gelten(getattr(inv_by_id.get(int(inv_id)), "parameter", None)),
+                )
+                sp = dataclasses.replace(sp, heizen_kwh=teil.heizen_kwh, kuehlen_kwh=teil.kuehlen_kwh,
+                                         warmwasser_kwh=teil.warmwasser_kwh, bezug_kwh=0.0)
+            out.setdefault(m, {})[inv_id] = sp
+    return out
 
 
 async def zeilen_mit_split_der_stundenzeilen(

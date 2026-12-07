@@ -30,6 +30,8 @@ from backend.core.betriebsmodus import BETRIEBSMODUS_LABEL
 from backend.core.berechnungen.betriebsart_gemessen import (
     ModusStromZeile,
     funktionsfremd_abzug_kwh,
+    aufteilung_gespeichert,
+    hat_gemessene_betriebsart,
     modus_strom_zeile,
     summanden_gelten,
 )
@@ -46,7 +48,7 @@ from backend.services.eauto_wirtschaftlichkeit import (
     monate_des_autos,
 )
 from backend.models.monatsdaten import Monatsdaten
-from backend.services.energie_profil.modus_split_monat import lade_modus_split_mit_kanaelen
+from backend.services.energie_profil.modus_split_monat import lade_modus_split_mit_kanaelen, nachtrag_neben_zaehlern
 from backend.models.investition import Investition, InvestitionMonatsdaten
 from backend.models.strompreis import Strompreis
 from backend.core.wirtschaftlichkeit_defaults import NETZBEZUG_DEFAULT_CENT
@@ -528,6 +530,9 @@ class _WpSummen:
     gespeichert_je_monat: dict
     kuehl_je_monat: dict
     nenner_fein_je_monat: dict
+    #: G1 (N-845): je Monat die Zeile mit Betriebsart-Zählern ohne gespeicherte Aufteilung — ihr Nachtrag zeigt nur die
+    #: abgeleiteten Betriebsarten neben den Zählern (`nachtrag_neben_zaehlern`).
+    zaehler_zeilen_je_monat: dict = field(default_factory=dict)
     wp_starts_total: int = 0
     wp_stunden_total: float = 0.0
     hat_starts: bool = False
@@ -612,6 +617,7 @@ def _wp_monatsfaltung(investition: Investition, monatsdaten: list) -> _WpSummen:
     #: anwenden zu können. Entsteht in DIESEM Durchlauf, damit keine dritte
     #: Quelle für dieselben Werte aufgemacht wird.
     gespeichert_je_monat: dict[tuple[int, int], dict[str, tuple[bool, float]]] = {}
+    zaehler_zeilen_je_monat: dict[tuple[int, int], dict[str, dict]] = {}
     # B5/X-1: der Kühlstrom je Monat — für E-B in der Ersparnis unten.
     kuehl_je_monat: dict[tuple[int, int], float] = {}
     # B5/X-1: der Kühlstrom je Monat — für E-B in der Ersparnis unten.
@@ -646,14 +652,16 @@ def _wp_monatsfaltung(investition: Investition, monatsdaten: list) -> _WpSummen:
         gesamt_strom += get_wp_strom_kwh(d, investition.parameter)
         gespeichert_je_monat[(md.jahr, md.monat)] = {
             str(investition.id): (
-                # ⚠ `hat_aufteilung`, nicht nur die Abdeckung: eine
-                # gemessene Zeile braucht den gerechneten Split nicht und
-                # darf ihn nicht zusätzlich bekommen (Doppelzählung).
-                # `monats_fakten/` wendet dieselbe Weiche an.
-                _zeile.hat_aufteilung,
+                # «Gespeichert schlägt gerechnet»; ⭐ G1 (N-845): eine Zeile nur
+                # mit Betriebsart-Zählern trägt keine gespeicherte Aufteilung —
+                # ihr Nachtrag zeigt die abgeleiteten Betriebsarten neben den
+                # Zählern. `monats_fakten/` wendet dieselbe Weiche an.
+                aufteilung_gespeichert(d),
                 get_wp_strom_kwh(d, investition.parameter),
             )
         }
+        if not aufteilung_gespeichert(d) and hat_gemessene_betriebsart(d):
+            zaehler_zeilen_je_monat[(md.jahr, md.monat)] = {str(investition.id): dict(d)}
         gesamt_waerme_kanonisch += waerme_gesamt_kwh(
             d.get("waerme_kwh"),
             heizwaerme_kwh(d),   # N-398
@@ -677,6 +685,7 @@ def _wp_monatsfaltung(investition: Investition, monatsdaten: list) -> _WpSummen:
         gespeichert_je_monat=gespeichert_je_monat,
         kuehl_je_monat=kuehl_je_monat,
         nenner_fein_je_monat=_nenner_fein_je_monat,
+        zaehler_zeilen_je_monat=zaehler_zeilen_je_monat,
     )
 
 
@@ -708,6 +717,8 @@ async def _wp_nachtrag(db: AsyncSession, investition: Investition, s: _WpSummen)
         inv_by_id={investition.id: investition},
         gespeichert=s.gespeichert_je_monat,
     )
+    if s.zaehler_zeilen_je_monat:
+        nachgetragen = nachtrag_neben_zaehlern(nachgetragen, s.zaehler_zeilen_je_monat, {investition.id: investition})
     for _schluessel, _je_inv in nachgetragen.items():
         for _split in _je_inv.values():
             s.kuehl_je_monat[_schluessel] = (

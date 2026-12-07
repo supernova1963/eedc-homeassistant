@@ -415,8 +415,14 @@ def imd_typ_beitrag(
             wp_hat_split=hat_split,
             # N-391: die Herkunft der Wärme, nicht ihre Menge — s. Feld-Docstring.
             wp_waerme_ist_gesamt=bool(_waerme_gesamt),
-            # #263 — **gemessen schlägt abgeleitet** (ADR-002/P8), und zwar
-            # **ganz oder gar nicht je Zeile**.
+            # ⭐ **N-845 (7.12.2026): der Zähler ersetzt seine Betriebsart,
+            # die Ableitung bleibt** (`modus_strom_zeile`; Deckel auf
+            # Strom − Zähler). Der Absatz darunter beschreibt die bis dahin
+            # geltende Regel und ihren Grund; das «halbwahre Etikett» löst die
+            # Herkunft je Betriebsart (`ModusStromZeile.gemessene_modi`).
+            #
+            # #263 — bis N-845: **gemessen schlägt abgeleitet** (ADR-002/P8),
+            # und zwar **ganz oder gar nicht je Zeile**.
             #
             # ⚠ Der naheliegende Weg wäre je Betriebsart: Kühlen gemessen,
             # Heizen aus dem Modus nachgereicht. Er ist beim Durchspielen der

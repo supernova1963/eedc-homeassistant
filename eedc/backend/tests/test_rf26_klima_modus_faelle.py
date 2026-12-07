@@ -11,7 +11,8 @@ lädt nur die Zeilen der heizend-kühlenden Geräte).
 
 Abgedeckte Regeln: #263 K-2 und B2 (Bauart ``luft_luft`` schlägt vor, ODER Kühl-Beleglage über Daten, ``felder``, ``live``
 Kühlleistung, ``quellen`` ≠ „keine"; ADR-002 P13 Gruppe 2b) · F-60 (gemessen schlägt abgeleitet, Zuordnung UND gepflegte
-Daten) · N-340 (Aufteilung braucht EINE Modus-Quelle; mehrdeutig ≠ nicht zugeordnet) · WK-06/E7 (geschätzter Kühlanteil;
+Daten; seit N-845 F10 nur, wenn JEDE Betriebsart des Geräts einen Zähler hat — Erwartungen der betroffenen Fälle am 7.12.2026 aus
+der Regel umgestellt, je mit Vermerk) · N-340 (Aufteilung braucht EINE Modus-Quelle; mehrdeutig ≠ nicht zugeordnet) · WK-06/E7 (geschätzter Kühlanteil;
 ein Kühl-Zähler — auch in einem anderen Monat — hebt den Hinweis auf) · N-313-Klasse (aktiv an heute).
 
 Schwesterdateien: test_daten_checker_klima_betriebsart.py (F-60), test_daten_checker_modus_quelle_mehrdeutig.py (N-340),
@@ -204,26 +205,26 @@ ERWARTET = {
     'mehrdeutig': ([('B', 'Multi', 1)], [(1,), (1,)]),
     'mapping_eintrag_kein_dict': ([('C', 'Split', 1)], [(1,), (1,)]),
     'mapping_none': ([('C', 'Split', 1)], [(1,), (1,)]),
-    'gemessen_felder': ([('OK_GEMESSEN', 'Betriebsart wird gemessen bei 1 heizend-kühlenden Gerät(en)', None)], [(1,), (1,)]),
-    'gemessen_felder_innengeraet': ([('OK_GEMESSEN', 'Betriebsart wird gemessen bei 1 heizend-kühlenden Gerät(en)', None)], [(1,), (1,)]),
+    'gemessen_felder': ([('C', 'Split', 1)], [(1,), (1,)]),   # N-845 F10: nur Heizen hat einen Zähler
+    'gemessen_felder_innengeraet': ([('C', 'Split', 1)], [(1,), (1,)]),   # N-845 F10: Lüften deckt weder Heizen noch Kühlen
     'gemessen_felder_ohne_sensor_id': ([('C', 'Split', 1)], [(1,), (1,)]),
     'gemessen_felder_strategie_manuell': ([('C', 'Split', 1)], [(1,), (1,)]),
-    'gemessen_quellen': ([('OK_GEMESSEN', 'Betriebsart wird gemessen bei 1 heizend-kühlenden Gerät(en)', None)], [(1,), (1,)]),
+    'gemessen_quellen': ([('C', 'Split', 1)], [(1,), (1,)]),   # N-845 F10
     'gemessen_quellen_keine': ([('C', 'Split', 1)], [(1,), (1,)]),
     'gemessen_quellen_fremdes_geraet': ([('C', 'Split', 1)], [(1,), (1,)]),
-    'gemessen_daten': ([('OK_GEMESSEN', 'Betriebsart wird gemessen bei 1 heizend-kühlenden Gerät(en)', None)], [(1,), (1,)]),
-    'gemischt_zwei': ([('OK_GEMISCHT', 'Heiz- und Kühlstrom werden getrennt bei allen 2 heizend-kühlenden Gerät(en)', None)], [(1, 2), (1, 2)]),
+    'gemessen_daten': ([('C', 'Split', 1)], [(1,), (1,)]),   # N-845 F10
+    'gemischt_zwei': ([('C', 'Split A', 1)], [(1, 2), (1, 2)]),   # N-845 F10: Split A misst nur Heizen
     'abgeleitet_zwei': ([('OK_ABGELEITET', 'Betriebsmodus ist zugeordnet bei allen 2 heizend-kühlenden Gerät(en)', None)], [(1, 2), (1, 2)]),
-    'gemessen_zwei': ([('OK_GEMESSEN', 'Betriebsart wird gemessen bei allen 2 heizend-kühlenden Gerät(en)', None)], [(1, 2), (1, 2)]),
+    'gemessen_zwei': ([('C', 'Split A', 1), ('C', 'Split B', 2)], [(1, 2), (1, 2)]),   # N-845 F10: je nur eine Betriebsart
     'einer_ok_einer_ohne': ([('C', 'Split B', 2)], [(1, 2), (1, 2)]),
-    'spur_kuehlstrom_daten': ([('OK_GEMESSEN', 'Betriebsart wird gemessen bei 1 heizend-kühlenden Gerät(en)', None)], [(1,), (1,)]),
-    'spur_kuehlstrom_daten_innengeraet': ([('OK_GEMESSEN', 'Betriebsart wird gemessen bei 1 heizend-kühlenden Gerät(en)', None)], [(1,), (1,)]),
+    'spur_kuehlstrom_daten': ([('C', 'LW', 1)], [(1,), (1,)]),   # N-845 F10: Kühl-Zähler allein (die Lage des Melders)
+    'spur_kuehlstrom_daten_innengeraet': ([('C', 'LW', 1)], [(1,), (1,)]),   # N-845 F10
     'spur_kaeltemenge_daten': ([('C', 'LW', 1)], [(1,), (1,)]),
     'spur_kaeltemenge_null': ([('C', 'LW', 1)], [(1,), (1,)]),
     'spur_zeile_ohne_daten': ([], [(1,)]),
     'spur_felder_kaeltemenge': ([('C', 'LW', 1)], [(1,), (1,)]),
     'spur_felder_kaeltemenge_ohne_sensor': ([], [(1,)]),
-    'spur_felder_kuehlstrom_innengeraet': ([('OK_GEMESSEN', 'Betriebsart wird gemessen bei 1 heizend-kühlenden Gerät(en)', None)], [(1,), (1,)]),
+    'spur_felder_kuehlstrom_innengeraet': ([('C', 'LW', 1)], [(1,), (1,)]),   # N-845 F10
     'spur_live_kuehlleistung': ([('C', 'LW', 1)], [(1,), (1,)]),
     'spur_live_kuehlleistung_leer': ([], [(1,)]),
     'spur_quellen': ([('C', 'LW', 1)], [(1,), (1,)]),
@@ -249,7 +250,7 @@ ERWARTET = {
     'noch_nicht_angeschafft': ([], [(-1,)]),
     'stillgelegt_mit_f5': ([], [(-1,)]),
     'alle_drei_listen': ([('A', 'Split F5', 1), ('B', 'Multi', 2), ('B', 'Multi zwei', 5), ('C', 'Split F5', 1), ('C', 'Ohne', 3), ('C', 'Ohne zwei', 4)], [(1, 2, 3, 4, 5), (1, 2, 3, 4, 5)]),
-    'a_plus_ok_gemischt': ([('A', 'Split F5', 1), ('OK_GEMISCHT', 'Heiz- und Kühlstrom werden getrennt bei allen 2 heizend-kühlenden Gerät(en)', None)], [(1, 2), (1, 2)]),
+    'a_plus_ok_gemischt': ([('A', 'Split F5', 1), ('C', 'Gemessen', 2)], [(1, 2), (1, 2)]),   # N-845 F10: «Gemessen» misst nur Heizen
     'klima_und_nicht_klima': ([('OK_ABGELEITET', 'Betriebsmodus ist zugeordnet bei 1 heizend-kühlenden Gerät(en)', None)], [(1, 2), (1,)]),
 }
 

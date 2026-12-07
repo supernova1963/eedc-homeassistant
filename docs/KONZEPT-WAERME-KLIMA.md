@@ -240,13 +240,17 @@ der Stromseite): Ein Gesamtzähler misst, was die Achsen nicht kennen — Standb
 Umwälzpumpen. *Eine vollständige Aufteilung ist die Aufteilung von etwas, nicht der Beweis, dass
 es nichts weiter gibt.*
 
-**K2 · Gemessen schlägt abgeleitet — je Gerät, ganz oder gar nicht.** Liegt für ein Gerät eine
-gemessene Aufteilung vor, gilt für dieses Gerät nur noch Gemessenes; eine Betriebsart ohne Zähler
-erscheint dann unter *nicht aufgeteilt*. Zwei Geräte derselben Anlage dürfen verschiedene Wege
-gehen. ⚠ **Der naheliegende Weg — je Betriebsart einzeln zurückfallen — ist durchgefallen:** dann
-stünde in *einem* Balken die eine Hälfte aus einem Zähler und die andere aus einer Rechnung,
-während die Herkunfts-Marke für beide „gemessen" sagt. *Ein halbwahres Etikett ist schlechter als
-eine fehlende Zahl.*
+**K2 · Der Zähler ersetzt seine Betriebsart, die Ableitung bleibt (seit N-845, 7.12.2026).** Hat
+eine Betriebsart eines Geräts einen Zähler, zeigt sie den Zähler; die übrigen Betriebsarten zeigen
+die Ableitung aus dem Betriebsmodus, unverändert wie ohne Zähler, zusammen höchstens Strom minus
+Zähler (anteilig gekürzt, nie die Zähler). Lüften und Entfeuchten nur mit Zähler. Zwei Geräte
+derselben Anlage dürfen verschiedene Wege gehen. Regel-Ort `betriebsart_gemessen.modus_strom_zeile`,
+Rechenweg in BERECHNUNGEN. ⚠ **Bis 4.3.6 galt «je Gerät, ganz oder gar nicht»** (eine Betriebsart
+ohne Zähler unter *nicht aufgeteilt*), weil eine gemischte Aufteilung sonst ein halbwahres Etikett
+trüge. Gemessen am Fall des Melders (Luft-Wasser-WP mit einem Kühl-Zähler, im Winter 0 kWh) ließ
+das Heizen und Warmwasser auf 0 fallen; das Etikett je Betriebsart (Herkunft «gemessen» /
+«abgeleitet») löst den Einwand statt der Sperre (Entscheide `ENTSCHEIDE-FACHVERANTWORTUNG`
+N-845, F1–F10; Herkunft je Betriebsart in den Flächen folgt im selben Release).
 
 **K3 · Ein Erfassungsweg, den es nicht gibt, entwertet keinen, den es gibt.** Ein Kennzeichen, ein
 Schalter oder eine Absichtserklärung darf **niemals** dazu führen, dass ein vorhandener Zähler
@@ -1645,7 +1649,7 @@ oder im Bericht, nicht hier.
 | **K1 · K3** — die Vorrangkette | `core/field_definitions/wp_strom.py::wp_strom_stufe` · `::wp_strom_aufteilung` | `test_soll_waerme_klima_achse1_erfassung.py::test_i1…test_i3c` (sieben Lagen: Kennzeichen an/aus × Zählerbestand); `test_n451_monatspfad_k3.py` (Tag **und** Monat **und** Stundenpfad, Lagen i–ix); `test_n451b_k3_laufender_monat.py` (8 Proben: der **laufende Monat aus Nicht-DB-Quellen** — `aktueller_monat.py::_wp_strom_k3`, je Gerät; bis zum 14.09.2026 addierte dieser Pfad Gesamtzähler und Aufteilung: 2000 statt 1000, Arbeitszahl 1,5 statt 3,0) | Regression |
 | **K1 · K5** — der Gesamtzähler ist die Menge, der Rest heißt *nicht aufgeteilt* | `field_definitions/wp_strom.py::wp_strom_aufteilung` (Menge · Rest · Toleranz an **einer** Stelle), `daten_checker/monatsdaten.py` (Widerspruch + Plausibilitätsfrage), `datenquellen_validierung.py::stufe_bedarf_ein` (eine Summanden-Gruppe deckt nichts ab) | `test_k3_gesamtzaehler_ist_die_menge.py` (17 Proben: Gesamt > Σ · Gleichstand · Toleranzkante · Widerspruch · Rest > 25 % · die zwei Ebenen · Handbuch B/B2 · Mischfall · Nicht-getrennt-Zweig) | Regression |
 | **K3 Regel 4** — Betriebsart-Zähler sind feine Zähler (R-1) | `field_definitions/wp_strom.py::wp_strom_stufe` (die Stufe) · `betriebsart_gemessen.py::ModusStromZeile.gemessene_summe_kwh` (die Menge) · `::betriebsart_strom_felder_belegt` (K2 an der Zuordnung) · `komponenten_beitraege.py` (Tag/Stunde/Vorschau) · `aktueller_monat.py::_wp_strom_k3` (laufender Monat) | `test_wk16g_tag_liest_wie_der_monat.py::TestR1Menge` (8 Lagen: alle vier Betriebsarten · Innengeräte · Legacy-Gesamtfeld · abgeleiteter Split · **zwei Gegenproben**, Gesamtzähler und feine Achse schlagen die Teilmenge) · `::TestR1Zuordnung` (6 Lagen inkl. **W-16 am Tag** und seiner Gegenprobe) · `::TestR1AmTag` (Ende zu Ende) | Regression |
-| **K2** — gemessen schlägt abgeleitet, je Gerät ganz oder gar nicht | `core/berechnungen/betriebsart_gemessen.py`, `core/berechnungen/tages_stapel.py` | `test_tages_stapel_gemessen_verdraengt_abgeleitet.py`; `test_263_innengeraete_varianten.py` (acht benannte Datenlagen V1–V8 über sechs Flächen, dazu die Mischanlage aus zwei Geräten) | Regression |
+| **K2** — der Zähler ersetzt seine Betriebsart, die Ableitung bleibt (N-845; bis 4.3.6: je Gerät ganz oder gar nicht) | `core/berechnungen/betriebsart_gemessen.py`, `core/berechnungen/tages_stapel.py` | `test_tages_stapel_gemessen_verdraengt_abgeleitet.py`; `test_263_innengeraete_varianten.py` (zehn benannte Datenlagen V1–V8, V7b und V10 über sechs Flächen, dazu die Mischanlage aus zwei Geräten V9; V7 umgestellt, V7b und V10 neu seit N-845) | Regression |
 | **K4** — Summanden und Teilmengen nebeneinander | Registry + `funktionsfremd_abzug_kwh` | `test_n445_kuehlstrom_im_f5_heizstrom.py` (14 Proben, F5 mit und ohne Kühlzähler) | Regression |
 | **K5** — der Rest heißt *nicht aufgeteilt* | `core/betriebsmodus.py`, Modus-Split | `test_263_k2_modus_split.py`; `test_soll_waerme_klima_e4_lueften_entfeuchten.py::test_e4_restmenge_zieht_die_neuen_segmente_ab` | Regression |
 | **Gesamtwert vor Summanden (Wärme) — je Gerät** | `core/berechnungen/waermepumpe_kennzahl.py::waerme_gesamt_kwh` (Monat · Hub · HA-Export · Checker · Community) und die Geräte-Auflösung im Tag | `test_n391_gesamtwaerme.py` (15 Proben: Hub · Monat · Jahr · Tag · HA-Sensoren · Community · Checker · Invariante · CSV-Rundlauf · Client-Spiegel · Gruppen-Deckung; Lage D behält ihre Zahl); Mischfall zwei Geräte: `test_n391b_tag_je_geraet.py` (Kachel · Stundenlinie · Tagesliste · **Tag = Monat**); Geldpfade und Nicht-DB-Pfad: `test_n391c_geldpfade_d1.py` (Cockpit → Monat · Jahresformel · Aussichten · `typ_aggregation` mit Lage BEIDES, je Lage B = Lage D) | Regression |

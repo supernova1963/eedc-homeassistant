@@ -310,7 +310,7 @@ def wp_strom_aufteilung(
     # Lokaler Import: `betriebsart_gemessen` liest `basis_feld_key` aus diesem
     # Modul — ein Import auf Modulebene wäre zirkulär.
     from backend.core.berechnungen.betriebsart_gemessen import (
-        modus_strom_zeile,
+        gemessene_teile,
         summanden_gelten,
     )
 
@@ -318,7 +318,11 @@ def wp_strom_aufteilung(
     # Summanden?"). Die Menge der Stufe «betriebsart» bleibt Σ der
     # Betriebsart-Zähler: mit Kennzeichen erreicht man sie nur ohne Achsen,
     # ohne Kennzeichen zählen die Achsen nicht.
-    zeile = modus_strom_zeile(d, summanden_zaehlen=summanden_gelten(params))
+    # N-845 (W7): Menge, Stufe und feine Summe lesen nur die **Zähler** der
+    # Zeile — eine abgeleitete Betriebsart daneben ist eine Verteilung des
+    # Stroms, keine Menge (`gemessene_teile`, nicht `modus_strom_zeile`; die
+    # braucht für ihren Deckel die Menge von hier).
+    zeile = gemessene_teile(d, summanden_zaehlen=summanden_gelten(params))
 
     if not (params or {}).get("getrennte_strommessung"):
         # ⚠ **Im Nicht-getrennt-Zweig wird NICHTS addiert und nichts

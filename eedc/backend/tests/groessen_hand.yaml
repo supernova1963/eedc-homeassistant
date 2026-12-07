@@ -268,11 +268,11 @@ monatsgroesse:
   "WpFakten.modus_strom_heizen_kwh":
     abschnitt: "BERECHNUNGEN.md#35b-modus-split-heizen-und-kühlen-trennen-263-k-2"
     test: "backend/tests/test_263_k2_modus_split.py"
-    hinweis: "Gemessene Betriebsart-Zähler schlagen den abgeleiteten Split je Zeile (`betriebsart_gemessen.modus_strom_zeile`)."
+    hinweis: "Ein Betriebsart-Zähler ersetzt seine Betriebsart, die Ableitung aus dem Betriebsmodus bleibt für die übrigen (N-845, `betriebsart_gemessen.modus_strom_zeile`)."
   "WpFakten.modus_strom_kuehlen_kwh":
     abschnitt: "BERECHNUNGEN.md#35b-modus-split-heizen-und-kühlen-trennen-263-k-2"
     test: "backend/tests/test_263_k2_modus_split.py"
-    hinweis: "Gemessene Betriebsart-Zähler schlagen den abgeleiteten Split je Zeile (`betriebsart_gemessen.modus_strom_zeile`)."
+    hinweis: "Ein Betriebsart-Zähler ersetzt seine Betriebsart, die Ableitung aus dem Betriebsmodus bleibt für die übrigen (N-845, `betriebsart_gemessen.modus_strom_zeile`)."
   "WpFakten.modus_strom_lueften_kwh":
     abschnitt: "BERECHNUNGEN.md#35b-modus-split-heizen-und-kühlen-trennen-263-k-2"
   "WpFakten.modus_strom_warmwasser_kwh":

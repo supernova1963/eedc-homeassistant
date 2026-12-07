@@ -89,11 +89,12 @@ zusätzlich je Innengerät — der Feld-Key trägt dessen Nummer
 (`betriebsart_strom_kuehlen_kwh-3`), das Label den Raumnamen
 („Büro: Strom Kühlbetrieb").
 
-**Vorrang:** Liegt ein Betriebsart-Zähler vor, gilt er — und zwar für **alle**
-Betriebsarten dieses Geräts. Die Aufteilung, die eedc sonst aus dem
-`betriebsmodus` ableitet, tritt dann zurück; eine Betriebsart ohne Zähler
-erscheint unter „nicht aufgeteilt". Steht ein Wert **am Gerät**, schlägt er die
-Summe der Innengeräte — beide beschreiben dieselbe Menge, sie werden nie addiert.
+**Vorrang:** Liegt ein Betriebsart-Zähler vor, ersetzt er **seine** Betriebsart.
+Die übrigen Betriebsarten kommen weiter aus dem `betriebsmodus` — dieselben
+Zahlen wie ohne den Zähler, zusammen höchstens der Strom des Geräts minus die
+Zähler (bis 4.3.6 trat die Ableitung für das ganze Gerät zurück). Steht ein Wert
+**am Gerät**, schlägt er die Summe der Innengeräte — beide beschreiben dieselbe
+Menge, sie werden nie addiert.
 
 > ⚠️ **Was ein Innengerät NICHT misst.** An einem Multisplit hängt **ein**
 > Außengerät an mehreren Innengeräten. Was eine Hersteller-App dort als

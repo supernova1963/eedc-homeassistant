@@ -20,9 +20,11 @@ von vier Stellen richtig (F-52: „drei von vier Sichten richtig, eine falsch";
 | V4 | Luft-Luft, Betriebsart-Zähler am Gerät ⇒ gemessen |
 | V5 | Luft-Luft + Liste, Zähler je Innengerät ⇒ Σ |
 | V6 | Luft-Luft + Liste, Gerätefeld UND Innengeräte ⇒ Gerätefeld |
-| V7 | Luft-Luft + Liste, Modus UND Zähler ⇒ gemessen, nie addiert |
+| V7 | Luft-Luft + Liste, Modus UND Kühl-Zähler je Innengerät ⇒ Kühlen gemessen, Heizen abgeleitet (N-845), nie addiert |
+| V7b | wie V7, die Ableitung über Strom − Zähler ⇒ anteilig gekürzt (Deckel, N-845 F3) |
 | V8 | Luft-Luft, nur Lüften/Entfeuchten gemessen |
 | V9 | zwei Geräte gemischt (eines gemessen, eines abgeleitet) |
+| V10 | Luft-Wasser mit Modus (Heizen/Warmwasser) UND «Strom Kühlbetrieb» — die Lage des Melders von N-845 |
 
 Flächen: Komponenten-Hub · Cockpit Monat · Cockpit Jahr · Monatsabschluss ·
 Datenquellen-Fläche · Live-Bild.
@@ -130,12 +132,26 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
          MODUS_ABDECKUNG_FELD: 500.0,
          feld_je_innengeraet(BETRIEBSART_STROM_FELD[KUEHLEN], 1): 30.0,
          feld_je_innengeraet(BETRIEBSART_STROM_FELD[KUEHLEN], 3): 12.0},
-        # **Ganz oder gar nicht:** Sobald ein Betriebsart-Zähler da ist, gilt
-        # die Messung für die ganze Zeile. Heizen steht auf 0, weil dafür kein
-        # Zähler existiert — nicht auf 20 aus der Rechnung. Sonst trüge ein
-        # Balken zwei Herkünfte unter einem Etikett.
-        {"split": True, "gemessen": True, "heizen": 0.0, "kuehlen": 42.0,
-         "rest": 58.0, "abdeckung": 500.0},
+        # ⭐ **N-845: der Zähler ersetzt seine Betriebsart, die Ableitung
+        # bleibt.** Kühlen = Σ der Innengerät-Zähler 30 + 12 = 42 (nie dazu die
+        # abgeleiteten 60); Heizen = 20 aus dem Modus wie ohne Zähler (frei
+        # 100 − 42 = 58 ≥ 20, kein Deckel); Rest = 100 − 42 − 20 = 38. Bis
+        # 4.3.6 «ganz oder gar nicht»: Heizen 0, Rest 58.
+        {"split": True, "gemessen": True, "heizen": 20.0, "kuehlen": 42.0,
+         "rest": 38.0, "abdeckung": 500.0},
+    ),
+    "V7b_deckel_neben_zaehlern": (
+        _p(liste=LISTE),
+        {"stromverbrauch_kwh": GESAMT,
+         MODUS_STROM_FELD[HEIZEN]: 70.0,
+         MODUS_STROM_FELD[KUEHLEN]: 25.0,
+         MODUS_ABDECKUNG_FELD: 500.0,
+         feld_je_innengeraet(BETRIEBSART_STROM_FELD[KUEHLEN], 1): 30.0,
+         feld_je_innengeraet(BETRIEBSART_STROM_FELD[KUEHLEN], 3): 12.0},
+        # F3 (Deckel): frei = 100 − 42 = 58 < 70 ⇒ Heizen 70 · 58/70 = 58,
+        # Kühlen 42 (Zähler, nie gekürzt), Rest 0.
+        {"split": True, "gemessen": True, "heizen": 58.0, "kuehlen": 42.0,
+         "rest": 0.0, "abdeckung": 500.0},
     ),
     "V8_nur_lueften_entfeuchten": (
         _p(),
@@ -158,6 +174,20 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
         # dieselbe Menge zweimal.
         {"split": True, "gemessen": True, "heizen": 0.0, "kuehlen": 0.0,
          "lueften": 5.0, "entfeuchten": 7.0, "rest": 88.0, "abdeckung": 0.0},
+    ),
+    "V10_luft_wasser_modus_und_kuehl_zaehler": (
+        _p("luft_wasser"),
+        {"stromverbrauch_kwh": GESAMT,
+         MODUS_STROM_FELD[HEIZEN]: 60.0,
+         MODUS_STROM_FELD["warmwasser"]: 15.0,
+         MODUS_STROM_FELD[KUEHLEN]: 1.0,
+         MODUS_ABDECKUNG_FELD: 700.0,
+         BETRIEBSART_STROM_FELD[KUEHLEN]: 3.0},
+        # N-845, die Lage des Melders: Kühlen = Zähler 3, Heizen 60 und
+        # Warmwasser 15 aus dem Modus, Rest = 100 − 3 − 60 − 15 = 22 (bis 4.3.6:
+        # Heizen 0, Rest 97).
+        {"split": True, "gemessen": True, "heizen": 60.0, "kuehlen": 3.0,
+         "rest": 22.0, "abdeckung": 700.0},
     ),
 }
 
@@ -266,7 +296,10 @@ async def test_teilmengen_ueberschreiten_nie_den_gesamtwert(db, name):
     lueften = z["modus_strom_lueften_kwh"]
     entfeuchten = z["modus_strom_entfeuchten_kwh"]
     rest = z["modus_nicht_aufgeteilt_kwh"]
-    teilmengen = heizen + kuehlen + lueften + entfeuchten
+    # N-845 (V10): an einer Luft-Wasser-WP steht Warmwasser aus dem Modus neben dem Kühl-Zähler — eine Teilmenge wie die
+    # anderen (an den Luft-Luft-Varianten 0).
+    warmwasser = z.get("modus_strom_warmwasser_kwh") or 0.0
+    teilmengen = heizen + kuehlen + lueften + entfeuchten + warmwasser
     assert teilmengen <= GESAMT + 1e-6, f"{name}: Teilmengen > Gesamt"
     assert rest >= 0, f"{name}: negativer Rest ⇒ irgendwo wurde addiert"
     assert teilmengen + rest == pytest.approx(GESAMT), name

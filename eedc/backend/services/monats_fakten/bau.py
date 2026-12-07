@@ -812,13 +812,17 @@ def wp_kanal_zeile(inv: Investition, zeile: dict) -> tuple[dict, dict]:
     (``modus_split.abgeleitete_heizwaerme_kwh``), sonst nennte derselbe Monat vor und nach dem Abschluss eine andere
     Wärme. Ohne gepflegte Effizienz entsteht keine (nie aus einem Default).
     """
+    from backend.core.berechnungen.betriebsart_gemessen import abgeleiteter_heizstrom_kwh, summanden_gelten
     from backend.core.berechnungen.modus_split import REGEL_JAZ_MODUS_SPLIT, abgeleitete_heizwaerme_kwh
     from backend.core.betriebsmodus import HEIZEN, MODUS_STROM_FELD
     from backend.services.kanal.geraete_leser import herkunft_der_zeile
 
     daten = dict(zeile)
     herkunft = herkunft_der_zeile(daten)
-    heiz_strom = daten.get(MODUS_STROM_FELD[HEIZEN])
+    # N-845 (Gegenentwurf Punkt 5): die Heizwärme entsteht nur aus ABGELEITETEM Heizstrom — hat Heizen einen Zähler,
+    # keine; neben einem anderen Zähler aus dem Heizen-Wert nach Deckel (dieselbe Regel wie der Abschluss).
+    heiz_strom = (abgeleiteter_heizstrom_kwh(daten, summanden_zaehlen=summanden_gelten(inv.parameter))
+                  if daten.get(MODUS_STROM_FELD[HEIZEN]) is not None else None)
     if "heizenergie_kwh" not in daten and heiz_strom is not None and heiz_strom > 0:
         waerme = abgeleitete_heizwaerme_kwh(heiz_strom, inv.parameter)
         if waerme is not None:

@@ -2476,12 +2476,43 @@ anlagenweit (mehrere Geräte, gleicher Zeitraum):
 SoT: `core/berechnungen/modus_split.py` (rein) · `services/energie_profil/modus_split_monat.py`
 (Lader) · `…/modus_split_schreiben.py` (Schreiber, Schritt 4 des Monatsabschlusses).
 
-**Die Teilmengen der Monatszeile** liest `core/berechnungen/betriebsart_gemessen.py::modus_strom_zeile` — *gemessen schlägt
-abgeleitet*, ganz oder gar nicht je Zeile (F-56). **Abgeleitet** (der Modus-Split oben bzw. der Kanal E4d unten) trägt die
-Zeile Heizen, Warmwasser (N-336) und Kühlen (`MODUS_STROM_FELD`). **Gemessen** — sobald ein Betriebsart-Strom-Zähler einen Wert
-trägt — gelten die Betriebsart-Zähler Heizen, Kühlen, Lüften und Entfeuchten (Gerätefeld vor Σ Innengeräte); Warmwasser kommt
-dort aus dem Summanden `strom_warmwasser_kwh` und Heizen ohne eigenen Zähler aus `strom_heizen_kwh`, beides nur mit dem
-Kennzeichen *Getrennte Strommessung* (N-766). Lüften und Entfeuchten gibt es deshalb nur im gemessenen Zweig.
+**Die Teilmengen der Monatszeile** liest `core/berechnungen/betriebsart_gemessen.py::modus_strom_zeile` — **der Zähler ersetzt
+seine Betriebsart, die Ableitung bleibt** (N-845, 7.12.2026; bis 4.3.6 «gemessen schlägt abgeleitet, ganz oder gar nicht je
+Zeile», F-56). Je Gerät und Zeile (Tag, Monat ohne Abschluss, gespeicherte Monatszeile):
+
+```text
+Zähler Z_m   = Betriebsart-Zähler je Betriebsart m (Heizen · Kühlen · Lüften · Entfeuchten; Gerätefeld vor Σ Innengeräte;
+               is not None — 0,0 ist eine Messung); mit Kennzeichen «Getrennte Strommessung» UND mindestens einem
+               Betriebsart-Zählerwert zusätzlich Heizen = strom_heizen_kwh (ohne Heizen-Zähler), Warmwasser = strom_warmwasser_kwh (N-766)
+abgeleitet A_m = modus_strom_<m>_kwh der Zeile für m ∈ {Heizen, Warmwasser, Kühlen} ohne Z_m (Lüften/Entfeuchten nie abgeleitet)
+S            = Strom der Zeile (Tag: Tagesstrom des Geräts; Monat: K3-Menge, wp_strom_aufteilung)
+frei         = max(0; S − Σ Z)
+A'_m         = A_m · min(1; frei / Σ A)                                 # Deckel: anteilig kürzen, nie die Zähler
+Teilmenge_m  = Z_m, sonst A'_m
+nicht aufgeteilt = S − Σ Z − Σ A'
+Sonderfall:  Σ Z > S ⇒ frei = 0 ⇒ A' = 0, die Zeile trägt nur die Zähler (der Zweig «Σ Z > S + 0,5 kWh» in
+             modus_strom_zeile ändert daran nichts); am Tag fällt der Beitrag mit Zähler bei Σ > Tagesstrom + 0,5 kWh
+             ganz weg (tages_stapel._beitrag_mit_zaehler) und der Tag zeigt den abgeleiteten Split — wie bis 4.3.6
+ohne jeden Z: unverändert der abgeleitete Zweig (A_m, gemessen = False)
+```
+
+`ModusStromZeile.gemessen` heißt weiter «mindestens ein Betriebsart-Zähler» (Tore, K3-Stufe unverändert); welche Betriebsart
+gemessen ist, nennt `gemessene_modi`. **Menge und feine Summe** (`wp_strom_aufteilung`) lesen nur die Zähler
+(`gemessene_teile`, W7) — eine abgeleitete Betriebsart daneben ist eine Verteilung, keine Menge. Rechenbeispiel (Fall des
+Melders, Luft-Wasser, ein Stromzähler): S 1000, Modus Heizen 700 / Warmwasser 200 / Kühlen 5, Kühl-Zähler 4 ⇒ Heizen 700,
+Warmwasser 200, Kühlen 4, nicht aufgeteilt 96 (bis 4.3.6: 0 / 0 / 4 / 996). Deckel: S 1000, Heizen 800 / Warmwasser 150,
+Kühl-Zähler 100 ⇒ Heizen 757,9, Warmwasser 142,1. **Benannte Grenzen:** in einer Stunde, in der Modus und Zähler verschiedene
+Betriebsarten melden (Abtauung als Kühlen gebucht), steht die Energie in beiden, solange der Tag Rest hat (der Tag übersteigt S
+nie); greift der Deckel nur an einzelnen Tagen, kann der Monat um die gekürzte Menge über Σ Tage liegen; im Monat des
+Zähler-Beginns (oder -Endes mit «Bisherige Werte bleiben») zeigt der Monat für diese Betriebsart nur den Zähler; fehlt einem Innengerät der Zähler einer Betriebsart, fehlt
+sein Anteil dort. **Ab wann ein Zähler zählt:** ab dem ersten Tag, den er ganz deckt (N10 Regel 4 als Tagesregel des Lesers);
+ein Zähler, der den ganzen Zeitraum nach seiner Grenze «Keine» mit «Bisherige Werte bleiben» steht, gehört dort nicht in die
+Zeile (`kanal/wp_leser._betriebsart_in_regel_null`) — seine gedachte 0 der Regel-Null verdrängt nichts. **Abgeschlossene Monate**
+(G1): eine Zeile nur mit Zählern trägt keine gespeicherte Aufteilung (`aufteilung_gespeichert`); eedc trägt ihr den Split beim
+Lesen nach wie jeder Zeile ohne Zähler, nach derselben Regel (`ableitung_neben_zaehlern` → `modus_split_monat.
+nachtrag_neben_zaehlern`, Monats-Fakten und HA-Export); gespeicherte Werte ändern sich nicht. Der Abschluss schreibt den Split
+auch neben Zählern (auf dem ganzen Strom); die abgeleitete Heizwärme entsteht nur ohne Heizen-Zähler
+(`abgeleiteter_heizstrom_kwh`). Lüften und Entfeuchten gibt es nur mit Zähler.
 `WpFakten.modus_strom_warmwasser_kwh`, `.modus_strom_lueften_kwh` und `.modus_strom_entfeuchten_kwh` sind wie Heizen und Kühlen
 die Summe je Zeile über die Geräte (`imd_typ_beitrag` → `roh.py::_RohMonat._falte_wp`). Altmonate ohne das Warmwasser-Feld
 behalten den Anteil im Rest — eedc rechnet die Historie nicht nach.
@@ -2737,7 +2768,7 @@ Summanden-Familie (getrennte Strommessung, mindestens eine gepflegte Achse):
   ⇒ Σ Segmente = Menge des Geräts
 
 Teilmengen-Familie (sonst, wenn eine Betriebsart-Aufteilung vorliegt):
-    heizen … entfeuchten = modus_strom_zeile(...)      (gemessen ODER abgeleitet)
+    heizen … entfeuchten = modus_strom_zeile(...)      (je Betriebsart Zähler, sonst abgeleitet — N-845)
     ohne_modus  = max(0; modus_bezug − Σ Teilmengen)                          (K5)
   ⇒ Σ Segmente = Bezugsmenge der Aufteilung
 
@@ -2835,8 +2866,12 @@ sieben Formeln).
 > | --- | --- | --- |
 > | **ohne** getrennte Strommessung | ja — `stromverbrauch_kwh` ist der Zählerstand des ganzen Geräts | ganz (**W-14**) |
 > | F5, ein **Gesamtzähler** ist zugeordnet bzw. gepflegt | ja — der Nenner **ist** der Gesamtzähler (K1), und der trägt den Kühlstrom wie in Zeile 1 | **ganz** |
-> | F5 ohne Gesamtzähler, **mit gemessenem** Betriebsart-Zähler | ja — die Menge addiert ihn zu den Achsen (**W-16**) | ganz (**W-16b**) |
+> | F5 ohne Gesamtzähler, **mit gemessenem** Betriebsart-Zähler | ja — die Menge addiert ihn zu den Achsen (**W-16**) | der **gemessene** Teil (**W-16b**) |
 > | F5 ohne Gesamtzähler, **abgeleiteter** Modus-Split | **nein** — der Split *verteilt* `strom_heizen_kwh + strom_warmwasser_kwh` | **0** |
+>
+> ⭐ **N-845 (F9):** in der Stufe «fein» wird nur der **gemessene** Teil von Kühlen · Lüften · Entfeuchten abgezogen
+> (`ModusStromZeile.funktionsfremd_gemessen_kwh`), sonst die ganze funktionsfremde Menge. Ohne Zähler ist das 0, mit lauter
+> Zählern die ganze Menge — für Geräte, die nur eins von beiden tragen, ändern sich Arbeitszahl und Community-Werte nicht.
 >
 > ⭐ **Es entscheidet, ob es einen Gesamtzähler gibt, nicht die Vollständigkeit der Achse** (WK-16d) — er ist dann die Menge
 > (K1), auch neben zwei gepflegten Achsen.
@@ -4456,7 +4491,7 @@ Bisherige_Erträge = Σ(Einspeisung * Vergütung / 100)         (PV)
 ```
 Je Wärmepumpe, die eine Heizung ersetzt (N-88: Energieträger „keiner" bringt nichts ein), je Monat:
     Wärme         = waerme_gesamt_kwh(waerme_kwh, Heizwärme, Warmwasser)      # D1, §3.5 (N-391/N-398/N-379)
-    Strom         = WP-Strom − Kühlstrom (modus_strom_zeile, gemessen vor abgeleitet)   # Kühlen ersetzt keine Heizung
+    Strom         = WP-Strom − Kühlstrom (modus_strom_zeile: Kühl-Zähler, sonst abgeleitet)   # Kühlen ersetzt keine Heizung
     Wärme ≤ 0             ⇒  der Monat zählt nicht — weder Stromkosten noch Zwölftel (N-670: Standby;
                              N-806: Strom und Wärme 0 bzw. nicht erfasst, wie die Gerätezeile 0 €)
     Strom ≤ 0 (vor dem Kühl-Abzug) ⇒  der Monat zählt nicht — Wärme ohne gemessenen Strom: keine Gerätezeile (H-2),
@@ -4484,7 +4519,7 @@ Je Wärmepumpe, die eine Heizung ersetzt (N-88: Energieträger „keiner" bringt
 >
 > **Rechenweg neben der Zahl:** Der Tooltip im Cockpit-Detailblock und im T-Konto zeigt den Rechenweg aus demselben Layer-Ergebnis — mit den anteiligen Zusatzkosten und dem herausgehaltenen Kühlstrom, wenn es sie gibt.
 >
-> **Kühlstrom (Entscheid E-B; B5/X-5):** Der Strom des Kühlbetriebs (`modus_strom_zeile`, gemessen vor abgeleitet) bleibt aus dem Vergleich — Kühlen ersetzt keine Heizung. Dieselbe Regel gilt in der Monatsformel (`berechne_wp_ersparnis`) und in dieser Jahresformel (Aussichten, ROI, HA-Jahresersparnis, Vorjahresvergleich im Cockpit).
+> **Kühlstrom (Entscheid E-B; B5/X-5):** Der Strom des Kühlbetriebs (`modus_strom_zeile`: Kühl-Zähler, sonst abgeleitet) bleibt aus dem Vergleich — Kühlen ersetzt keine Heizung. Dieselbe Regel gilt in der Monatsformel (`berechne_wp_ersparnis`) und in dieser Jahresformel (Aussichten, ROI, HA-Jahresersparnis, Vorjahresvergleich im Cockpit).
 
 #### E-Auto-Ersparnis (historisch, in Finanzen)
 
@@ -5791,10 +5826,12 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
   (`snapshot/aggregator.get_wp_strom_stufe_je_investition(…, tag=…)`, `get_wp_strom_stufe_je_tag`; Klasse N-462). Prüfwelt
   Gesamtzähler (1,0 kWh/h) ab 31.10. 04:00 neben Heizen 0,5 + Warmwasser 0,3: 30.10. 19,2 · 31.10. 19,2 · 01.11. 24,0 (bis 4.3.2:
   «—» · 20,0 · 24,0); *Cockpit → Tag* und die Tagesliste der API (`/energie-profil/{id}/tage`) zeigen vor dem Beginn dieselbe Zahl.
-- **Betriebsart-Zähler** (`kanal/modus_strom.betriebsart_leer_bis`): der abgeleitete Strom je Betriebsart wird geschrieben und
-  gelesen bis zum Ende des letzten Tags, an dem die gemessenen Betriebsart-Zähler leer sind; an einem solchen Tag misst der
-  Zähler nicht (`snapshot/aggregator.get_betriebsart_strom_tageswerte`). Prüfwelt (Mitschrift «Heizen», Strom 0,8 kWh/h, Zähler
-  ab 01.11. 04:00): 29.–31.10. und 01.11. je 19,2 (bis 4.3.2: «—» und 16,0).
+- **Betriebsart-Zähler:** seit N-845 (7.12.2026) schreibt eedc den abgeleiteten Strom je Betriebsart für jedes Gerät mit
+  Mitschrift und Stromzähler, auch neben Betriebsart-Zählern (`kanal/modus_strom.abzuleitende_geraete`; bis 4.3.6 nur bis zum
+  Ende des letzten Tags, an dem die gemessenen Zähler leer waren, `betriebsart_leer_bis`, entfallen). Die Tagesregel bleibt beim
+  Leser: am Tag des Beginns misst der Zähler nicht (`snapshot/aggregator.get_betriebsart_strom_tageswerte`), dort zeigt die
+  Betriebsart die Ableitung. Prüfwelt (Mitschrift «Heizen», Strom 0,8 kWh/h, Zähler ab 01.11. 04:00): 29.–31.10. und 01.11. je
+  19,2 (bis 4.3.2: «—» und 16,0).
 - **Leistungspfad** (Regel 6, Nachtrag N11/N12; `live_sensor_config.emob_auto_verdraengt` über `verdraengte_autos`, dieselbe
   Stelle für *Live → Tagesverlauf*, die Langzeitstatistik (`lts_tagesverlauf._emob_quelle_mit_werten`) und die Tag-Ansicht
   (`energie_profil/tag._emob_ladung_leistung`)): entschieden wird an den Werten der Leistungsreihen des Tags, nicht am Beginn eines

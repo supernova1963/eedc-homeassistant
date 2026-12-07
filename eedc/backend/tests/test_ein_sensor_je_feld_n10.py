@@ -319,10 +319,12 @@ async def test_regel2_heimladung_nach_quelle_erst_ab_dem_ersten_wert(dbs, monkey
 # ── Vergleichswelten: Soll aus O (A nie), M (A neu von Anfang an), MA (A alt, nie gewechselt) ─────────────────────────────
 
 
-def _soll_aus_vergleich(zeit: Zeit, lage: str, wert, o: dict, mm: dict, ma: dict) -> dict:
+def _soll_aus_vergleich(zeit: Zeit, lage: str, wert, o: dict, mm: dict, ma: dict, *, l_wie_o: bool = False) -> dict:
     """Soll je Tag: V/S/L bis einschließlich Tag von T1 wie O, danach wie M; B vor dem Tag von T1 wie MA, danach wie M (der
     Tag von T1 ist dort gemischt und zählt nicht). L in einem abgeschlossenen Monat vor T1: kein Wert (die früheren Werte sind
-    gelöscht, ein abgeleiteter entsteht dort nicht — H-2)."""
+    gelöscht, ein abgeleiteter entsteht dort nicht — H-2). ``l_wie_o`` (Regel 4, N-845): der abgeleitete Strom je Betriebsart
+    ist dort mitgeschrieben worden, während der frühere Zähler noch zählte (seit N-845 auch neben einem Zähler) — nach dem
+    Löschen der früheren Werte zeigt der Tag ihn wie ohne A."""
     out = {}
     for d in zeit.tage:
         k, dd = str(d), d
@@ -330,7 +332,7 @@ def _soll_aus_vergleich(zeit: Zeit, lage: str, wert, o: dict, mm: dict, ma: dict
             if dd == zeit.t1_tag:
                 continue
             out[k] = wert(ma, k) if dd < zeit.t1_tag else wert(mm, k)
-        elif lage == "L" and (dd.year, dd.month) < (zeit.t1.year, zeit.t1.month):
+        elif lage == "L" and not l_wie_o and (dd.year, dd.month) < (zeit.t1.year, zeit.t1.month):
             # L: die früheren Werte sind gelöscht; im abgeschlossenen Monat davor entsteht kein abgeleiteter Wert (H-2).
             out[k] = None
         else:
@@ -338,7 +340,8 @@ def _soll_aus_vergleich(zeit: Zeit, lage: str, wert, o: dict, mm: dict, ma: dict
     return out
 
 
-async def _vergleichsprobe(dbs, monkeypatch, name: str, zeit: Zeit, grund: dict, a: FeldA, wert, **kw) -> dict:
+async def _vergleichsprobe(dbs, monkeypatch, name: str, zeit: Zeit, grund: dict, a: FeldA, wert, *, l_wie_o: bool = False,
+                           **kw) -> dict:
     s = {}
     for lage in ("O", "M", "MA", "V", "S", "B", "L"):
         with monkeypatch.context() as m:
@@ -346,7 +349,7 @@ async def _vergleichsprobe(dbs, monkeypatch, name: str, zeit: Zeit, grund: dict,
             s[lage] = await sicht(w, zeit, tag_detail=True)
     rot, ist = {}, {}
     for lage in ("V", "S", "B", "L"):
-        soll = _soll_aus_vergleich(zeit, lage, wert, s["O"], s["M"], s["MA"])
+        soll = _soll_aus_vergleich(zeit, lage, wert, s["O"], s["M"], s["MA"], l_wie_o=l_wie_o)
         ist[lage] = {str(d): wert(s[lage], str(d)) for d in zeit.tage}
         r = {d: (ist[lage][d], x) for d, x in soll.items() if ist[lage][d] != x}
         if r:
@@ -450,19 +453,25 @@ BA_HEIZEN = FeldA("inv:4:betriebsart_strom_heizen_kwh", 0.8, 0.7)
 
 async def test_regel4_strom_je_betriebsart_vor_dem_ersten_wert_des_zaehlers(dbs, monkeypatch, stehende_uhr):  # noqa: F811
     """Cockpit → Tag «Strom Heizen» (``wp_modus_strom_heizen_kwh``): bis zum Tag von T1 wie ohne den Betriebsart-Zähler
-    (abgeleitet aus der Mitschrift), danach der gemessene Zähler."""
+    (abgeleitet aus der Mitschrift), danach der gemessene Zähler. Seit N-845 schreibt eedc den abgeleiteten Kanal auch neben
+    dem Zähler weiter (K2 im Schreiber gefallen; die Tagesregel «ab dem ersten ganz gedeckten Tag» bleibt beim Leser) —
+    Sprengsatz: K2 im Schreiber zurück (ein Gerät mit Betriebsart-Zähler bekommt keinen Kanal) ⇒ vor T1 kein Wert."""
     wert = lambda s, d: (s["tag"].get(d) or {}).get("wp_modus_strom_heizen_kwh")      # noqa: E731
     rot = await _vergleichsprobe(dbs, monkeypatch, "regel4", NOV2, {"inv:4:stromverbrauch_kwh": 0.8}, BA_HEIZEN, wert,
-                                 mitschrift=(4, "heizen"))
+                                 mitschrift=(4, "heizen"), l_wie_o=True)
     import backend.services.kanal.modus_strom as MS
 
-    async def _nie(*_a, **_k):
-        return {}
-    with monkeypatch.context() as m:         # Sprengsatz: ohne die leere Zeit des Zählers (wie vor N10) ⇒ vor T1 kein Wert
-        m.setattr(MS, "betriebsart_leer_bis", _nie)
+    echt = MS.abzuleitende_geraete
+
+    async def _mit_k2(db, anlage, invs, hat_feld):
+        inv_map = ((anlage.sensor_mapping or {}).get("investitionen") or {})
+        mit_zaehler = {i.id for i in invs if MS.hat_gemessene_betriebsart_zaehler(i, inv_map, hat_feld)}
+        return {i: f for i, f in (await echt(db, anlage, invs, hat_feld)).items() if i not in mit_zaehler}
+    with monkeypatch.context() as m:
+        m.setattr(MS, "abzuleitende_geraete", _mit_k2)
         w = await welt(await dbs.neu(), m, NOV2, {"inv:4:stromverbrauch_kwh": 0.8}, BA_HEIZEN, "V", mitschrift=(4, "heizen"))
         spreng = wert(await sicht(w, NOV2, tag_detail=True), "2026-10-30")
-    print(f"N10 regel4 Sprengsatz: 30.10. {spreng}")
+    print(f"N10 regel4 Sprengsatz (K2 im Schreiber): 30.10. {spreng}")
     assert rot == {}
     assert spreng is None, spreng
 

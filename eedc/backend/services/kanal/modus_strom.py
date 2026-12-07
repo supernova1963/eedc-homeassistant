@@ -1,8 +1,10 @@
 """Abgeleiteter Kanal „Strom je Betriebsart" der Wärmepumpe (HA-Bauform E4d, Bauplan §8a, Auftrag Punkt 1).
 
 **Was er ist.** Je Wärmepumpe mit Betriebsart-Mitschrift (``modus:inv:<id>:<betriebsart>``, HA-Bauform E1: Anteil der
-Stunde je Kanon-Modus) und OHNE gemessene Betriebsart-Zähler führt eedc kumulative Kanäle (Art ``sum``, Familie
-``abgeleitet``):
+Stunde je Kanon-Modus) und Stromzähler führt eedc kumulative Kanäle (Art ``sum``, Familie ``abgeleitet``) — **seit N-845
+auch neben gemessenen Betriebsart-Zählern** (der Zähler ersetzt beim Lesen nur seine Betriebsart,
+``core/berechnungen/betriebsart_gemessen.modus_strom_zeile``; die Ableitung bleibt nach Formel und Bedeutung, wie sie
+ist):
 
 * ``abgeleitet:inv:<id>:modus_strom_<betriebsart>_kwh`` für Heizen · Warmwasser · Kühlen (die Teilmengen, die der
   Monatsabschluss speichert, ``MODUS_STROM_FELD``) und Lüften · Entfeuchten (erfasst, nicht bewertet — Konzept
@@ -17,9 +19,11 @@ Stunde je Kanon-Modus) und OHNE gemessene Betriebsart-Zähler führt eedc kumula
 **Die Regel der Stunde steht im Layer** (``core/berechnungen/modus_split.modus_strom_der_stunde``), gerufen, nicht
 nachgebaut. Die Menge der Stunde ist die K3-Menge aus den Δ der Strom-Kanäle des Geräts (Gesamtzähler · getrennte
 Strommessung) — EINE Vorrangkette, ``core/field_definitions/wp_strom.py::wp_strom_aufteilung`` auf die Stunde
-angewandt. **Gemessene Betriebsart-Zähler haben Vorrang (K2, ganz oder gar nicht):** ein Gerät mit zugeordnetem
-``betriebsart_strom_*`` (Gerätefeld oder Innengerät, ``snapshot/keys.feld_hat_zaehler``) bekommt keinen abgeleiteten
-Kanal — seine Aufteilung sind die Spiegel dieser Zähler.
+angewandt. ⭐ **N-845 (Entscheid Fachverantwortung 7.12.2026, F1/F8):** bis dahin bekam ein Gerät mit zugeordnetem
+``betriebsart_strom_*`` keinen abgeleiteten Kanal (K2, «ganz oder gar nicht»; vor dem Beginn seines Zählers nur bis zum
+Ende der leeren Zeit, N10 Regel 4) — ein einzelner Kühl-Zähler ließ Heizen und Warmwasser auf 0 fallen. Seit N-845 schreibt
+der Kanal für jedes Gerät mit Mitschrift und Stromzähler; welche Betriebsart ein Zähler ersetzt, entscheidet der Leser
+(Tagesregel N10 Regel 4 bleibt dort: ein Zähler zählt ab dem ersten Tag, den er ganz deckt).
 
 **Wann geschrieben wird.** Eine Stunde ``h`` erst, wenn jeder Strom-Kanal des Geräts eine Zeile bei ``h`` oder später
 hat UND die Mitschrift des Geräts ``h`` erreicht hat (eine Zeile bei ``h`` oder später) — eine fehlende Mitschrift-Zeile
@@ -67,7 +71,7 @@ _STUNDE = 3600
 #: ``kanal_quelle.statistic_id`` der Familie ``abgeleitet`` — die Regel, nach der er gerechnet ist.
 REGEL_MODUS_ANTEIL = "modus_anteil_je_stunde"
 #: Die Strom-Felder, aus denen K3 die Menge der Stunde wählt (Gesamt · Summanden). Betriebsart-Zähler gehören nicht
-#: dazu — mit ihnen gibt es keinen abgeleiteten Kanal (K2).
+#: dazu — sie sind Teilmengen, keine Menge (der Kanal verteilt den ganzen Strom, N-845).
 STROM_FELDER: tuple[str, ...] = tuple(WP_GESAMT_STROM_FELDER) + tuple(FEINE_STROM_FELDER)
 
 
@@ -93,52 +97,12 @@ def _unix(dt: datetime) -> int:
 
 
 def hat_gemessene_betriebsart_zaehler(inv, inv_map: dict, hat_feld) -> bool:
-    """Trägt das Gerät einen gemessenen Betriebsart-Stromzähler (Gerätefeld oder Innengerät)? — dann K2: kein
-    abgeleiteter Kanal."""
+    """Trägt das Gerät einen gemessenen Betriebsart-Stromzähler (Gerätefeld oder Innengerät)? — seit N-845 kein Grund
+    mehr gegen den abgeleiteten Kanal; der WP-Leser fragt es für die Bedarf-Regel (F8, ``wp_leser._bedarf``)."""
     felder = ((inv_map.get(str(inv.id)) or {}).get("felder") or {})
     basis = set(BETRIEBSART_STROM_FELD.values())
     kandidaten = {f for f in felder if basis_feld_key(f) in basis} | basis
     return any(hat_feld(inv, f) for f in kandidaten)
-
-
-async def betriebsart_leer_bis(db: AsyncSession, anlage, invs: list, hat_feld) -> dict[int, Optional[int]]:
-    """**Nachtrag N10, Regel 4 (Entscheid Master 28.11.2026):** je Wärmepumpe, deren gemessene Betriebsart-Zähler noch leer
-    sind, das Ende der Ableitung (Unix-Zeit, ausschließlich; ``None`` = offen): vor dem bestätigten Beginn eines gemessenen
-    Zählers zählt der abgeleitete Strom je Betriebsart weiter, am Tag des Beginns den ganzen Tag, wenn ein Stromzähler den Tag
-    deckt (dieselbe Regel wie die Menge der leeren Felder, ``bilanz_adapter._vor_beginn_felder``) — ab dem ersten Tag, den der
-    gemessene Zähler ganz deckt, nicht mehr. Ein Zähler mit Zeilen ohne bestätigten Beginn ist nicht leer (im Zweifel bleibt
-    K2: gemessen schlägt abgeleitet)."""
-    from backend.services.kanal.bilanz_adapter import _regel_schluessel, leer_fuer_regeln
-    from backend.services.kanal.fenster import tagesfenster
-
-    inv_map = ((anlage.sensor_mapping or {}).get("investitionen") or {})
-    regel = await _regel_schluessel(db, anlage.id)
-    leer = None
-    out: dict[int, Optional[int]] = {}
-    for i in invs:
-        if getattr(i, "typ", None) != "waermepumpe" or not hat_gemessene_betriebsart_zaehler(i, inv_map, hat_feld):
-            continue
-        keys = [f"inv:{i.id}:{f}" for f in BETRIEBSART_STROM_FELD.values()
-                if hat_feld(i, f) and f"inv:{i.id}:{f}" in regel]
-        if not keys:
-            continue
-        leer = leer if leer is not None else await leer_fuer_regeln(db, anlage.id)
-        enden: list[Optional[int]] = []
-        for k in keys:
-            b = leer.beginn.get(k)
-            if b is None:
-                if leer.kanal_aera and k not in leer.mit_zeile:
-                    enden.append(None)            # noch kein Kanal mit Zeile: leer, offen
-                    continue
-                break                             # Zeilen ohne bestätigten Beginn: nicht leer
-            tag = datetime.fromtimestamp(b).date()
-            von = tagesfenster(tag)[0]
-            ganz = b > von and any(leer.deckt_ab(g, von) for g in regel[k][1])
-            enden.append(tagesfenster(tag)[1] if ganz else von)
-        else:
-            fest = [e for e in enden if e is not None]
-            out[i.id] = min(fest) if fest else None
-    return out
 
 
 def strom_felder_des_geraets(inv, hat_feld) -> list[str]:
@@ -161,19 +125,17 @@ async def mitschrift_kanaele(db: AsyncSession, anlage_id: int, inv_ids) -> dict[
     return out
 
 
-async def abzuleitende_geraete(db: AsyncSession, anlage, invs: list, hat_feld,
-                               leer_bis: Optional[dict] = None) -> dict[int, list[str]]:
-    """``{inv_id: [Strom-Felder]}`` der Wärmepumpen, die einen abgeleiteten Kanal bekommen: Mitschrift vorhanden, kein
-    gemessener Betriebsart-Zähler — oder seine Zähler sind noch leer (``leer_bis``, Nachtrag N10 Regel 4) —, mindestens ein
-    Strom-Zähler."""
+async def abzuleitende_geraete(db: AsyncSession, anlage, invs: list, hat_feld) -> dict[int, list[str]]:
+    """``{inv_id: [Strom-Felder]}`` der Wärmepumpen, die einen abgeleiteten Kanal bekommen: Mitschrift vorhanden und
+    mindestens ein Strom-Zähler — **mit oder ohne** gemessene Betriebsart-Zähler (N-845: K2 und das Ende der Ableitung
+    vor dem Beginn eines Zählers, N10 Regel 4, gelten im Schreiber nicht mehr)."""
     wps = [i for i in invs if getattr(i, "typ", None) == "waermepumpe"]
     if not wps:
         return {}
     mit = await mitschrift_kanaele(db, anlage.id, [i.id for i in wps])
-    inv_map = ((anlage.sensor_mapping or {}).get("investitionen") or {})
     out: dict[int, list[str]] = {}
     for i in wps:
-        if i.id not in mit or (hat_gemessene_betriebsart_zaehler(i, inv_map, hat_feld) and i.id not in (leer_bis or {})):
+        if i.id not in mit:
             continue
         felder = strom_felder_des_geraets(i, hat_feld)
         if felder:
@@ -239,8 +201,6 @@ class _ModusStromKontext:
     geraete: dict[int, list[str]]
     inv_by_id: dict
     ts_bis: int
-    #: Nachtrag N10 (Regel 4): je Gerät mit noch leerem gemessenen Betriebsart-Zähler das Ende der Ableitung (``None`` offen).
-    ende_je: dict = field(default_factory=dict)
     # ── Stand je Gerät (`_modus_strom_stand`) ──
     vorhanden: dict[str, Kanal] = field(default_factory=dict)
     letzte: dict = field(default_factory=dict)
@@ -285,8 +245,8 @@ async def _modus_strom_kontext(
     db: AsyncSession, anlage, zeitpunkt: datetime, invs: Optional[list], ab_ts: Optional[int],
 ) -> Optional[_ModusStromKontext]:
     """Phase 1 (RF-56): die Geräte, die einen abgeleiteten Kanal bekommen, und das Fenster bis ``ts_bis`` (die Stunde vor
-    ``zeitpunkt``) — ``None``, wenn es nichts abzuleiten gibt (keine Wärmepumpe, kein Gerät mit Mitschrift ohne
-    gemessenen Betriebsart-Zähler, K2)."""
+    ``zeitpunkt``) — ``None``, wenn es nichts abzuleiten gibt (keine Wärmepumpe, kein Gerät mit Mitschrift und
+    Stromzähler)."""
     from backend.models.investition import Investition
     from backend.services.kanal.abgeleitet import verfuegbarkeit
 
@@ -295,14 +255,13 @@ async def _modus_strom_kontext(
     if not any(getattr(i, "typ", None) == "waermepumpe" for i in invs):
         return None
     hat_feld = await verfuegbarkeit(db, anlage)
-    leer_bis = await betriebsart_leer_bis(db, anlage, invs, hat_feld)            # N10 (Regel 4)
-    geraete = await abzuleitende_geraete(db, anlage, invs, hat_feld, leer_bis)
+    geraete = await abzuleitende_geraete(db, anlage, invs, hat_feld)
     if not geraete:
         return None
     inv_by_id = {i.id: i for i in invs}
     ts_bis = (_unix(zeitpunkt) // _STUNDE) * _STUNDE - _STUNDE
     return _ModusStromKontext(db=db, anlage=anlage, zeitpunkt=zeitpunkt, invs=invs, ab_ts=ab_ts, geraete=geraete,
-                              inv_by_id=inv_by_id, ts_bis=ts_bis, ende_je=leer_bis)
+                              inv_by_id=inv_by_id, ts_bis=ts_bis)
 
 
 async def _modus_strom_eingaenge(ctx: _ModusStromKontext) -> bool:
@@ -416,9 +375,8 @@ async def _modus_strom_stunden(ctx: _ModusStromKontext) -> dict[int, list[tuple[
         anteile = await _mitschrift_anteile(ctx.db, ctx.mit.get(inv_id, []), ab, ts_bis)
         stand = dict(ctx.staende.get(inv_id) or {k: 0.0 for k in alle_keys(inv_id)})
         begonnen = inv_id in ctx.weiter_ab
-        ende = ctx.ende_je.get(inv_id)              # N10 (Regel 4): nur bis zum Ende der leeren Zeit des Zählers
         h = ab
-        while h <= ts_bis and (ende is None or h < ende):
+        while h <= ts_bis:
             if any(erreicht[k] is None or erreicht[k] < h for k in keys):
                 break                                   # ein Strom-Kanal ist noch nicht so weit — später weiter
             if mitschrift_bis[inv_id] is None or mitschrift_bis[inv_id] < h:

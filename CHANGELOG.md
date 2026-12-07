@@ -9,7 +9,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [4.3.7] - 2026-12-07
 
-„PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0. Neu ist „Teilen“ in *Cockpit → Monat*: ein fertiger Monatstext zum Kopieren und die Monatskarte als Bild für jeden abgeschlossenen Monat.
+Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn daneben ein einzelner Betriebsart-Zähler zugeordnet ist – der Zähler ersetzt nur noch seine Betriebsart. „PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0. Neu ist „Teilen“ in *Cockpit → Monat*: ein fertiger Monatstext zum Kopieren und die Monatskarte als Bild für jeden abgeschlossenen Monat.
 
 ### Added
 
@@ -30,6 +30,35 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Wärmepumpe und Klimagerät mit Betriebsmodus: ein einzelner Betriebsart-Zähler ließ Heizen und Warmwasser auf 0 fallen.**
+  Wer neben dem Betriebsmodus einen einzelnen Zähler je Betriebsart zuordnete – etwa „Strom Kühlbetrieb“ an einer
+  Luft-Wasser-Wärmepumpe, der im Winter 0,0 kWh zeigt –, sah danach Heizen 0 und Warmwasser 0, und der ganze Strom stand
+  unter „nicht aufgeteilt“: in *Cockpit → Tag*, *Monat* und *Jahr*, im Komponenten-Hub, in den HA-Sensoren „Strom
+  Heizbetrieb“, „Strom Warmwasserbetrieb“ und „Strom Kühlbetrieb“ und im Community-Vergleich. Bisher galt: ein Zähler
+  schaltet das ganze Gerät auf „nur gemessen“. Jetzt gilt: **der Zähler ersetzt seine Betriebsart, die übrigen bleiben aus
+  dem Betriebsmodus.** Kühlen ist dein Zähler, wie Home Assistant ihn zeigt; Heizen und Warmwasser sind dieselben Zahlen wie
+  ohne den Zähler, zusammen höchstens der Strom des Geräts minus deine Zähler; der Rest steht unter „nicht aufgeteilt“.
+  Liegt die Ableitung darüber, kürzt eedc die abgeleiteten Betriebsarten anteilig, nie deine Zähler. Übersteigen deine
+  Zähler allein den Strom des Geräts, zeigt ein Monat nur die Zähler; ein Tag, an dem sie ihn um mehr als 0,5 kWh
+  übersteigen, zeigt sie nicht und stattdessen – wie bisher – die Aufteilung aus dem Betriebsmodus. Lüften und Entfeuchten erscheinen
+  weiter nur mit eigenem Zähler. Gespeicherte Werte ändern sich nicht. eedc schreibt den Strom je Betriebsart aus dem
+  Betriebsmodus jetzt auch für Geräte mit Betriebsart-Zählern mit; nach dem Update holt der erste Stundenlauf die Stunden
+  seit dem letzten Mitschreiben nach, ohne Home Assistant – Tage im laufenden Monat zeigen die Aufteilung dann von selbst.
+  Stellst du einen Betriebsart-Zähler mit „Bisherige Werte bleiben“ auf „Keine“, zählt er ab dann nicht mehr, und die
+  Betriebsart kommt wieder aus dem Betriebsmodus. Ein abgeschlossener Monat zeigt die Aufteilung, die sein Abschluss
+  gespeichert hat; hat er neben deinem Zähler keine gespeichert, trägt eedc sie beim Lesen nach. Der Daten-Checker fragt
+  nach dem Betriebsmodus („Klimaanlage – Betriebsmodus“), bis jede Betriebsart des Geräts einen Zähler hat – ein einzelner
+  Zähler genügt dafür nicht mehr. **Grenzen:** Ein Tag, für den eedc den Strom je Betriebsart nicht mitgeschrieben hat
+  (der Zähler stand schon, bevor eedc für das Gerät damit begann), zeigt neben dem Zähler die Aufteilung aus den
+  gespeicherten Stundenwerten – wie bei einem Gerät ohne Zähler. Ein solcher Monat vor dem laufenden Monat zeigt bis zum
+  Monatsabschluss nicht beides nebeneinander. Willst du dort beides sehen, schließe den Monat unter *Einstellungen → Daten →
+  Monatsdaten* mit „Speichern & abschließen“ ab: eedc speichert dann neben deinem Zähler die Aufteilung aus den gespeicherten
+  Stundenwerten des Monats; Werte gehen dabei keine verloren, und die Aufteilung bleibt so gespeichert, bis du den Monat
+  erneut abschließt. Melden Modus und Zähler in derselben Stunde verschiedene Betriebsarten (etwa eine Abtauung, die
+  das Gerät als Kühlen bucht), steht die Energie dieser Stunde in beiden Betriebsarten, solange der Tag noch Rest hat – der
+  Tag übersteigt den Strom nie. Greift die Kürzung nur an einzelnen Tagen, kann der Monat um die gekürzte Menge über der
+  Summe seiner Tage liegen. Im Monat, in dem ein Zähler beginnt oder mit „Bisherige Werte bleiben“ endet, zeigt der Monat für diese Betriebsart nur den Zähler. Fehlt
+  einem Innengerät der Zähler einer Betriebsart, fehlt sein Anteil dort.
 - **Geräte-Connector erneut einrichten: Zählerstände, Zuordnung und Cloud-Quellen bleiben.** Wer einen Geräte-Connector
   ein zweites Mal einrichtete – etwa nach einem neuen Passwort am Wechselrichter –, verlor die gespeicherten Tageszählerstände
   des Connectors, aus denen eedc den Monatswert vorschlägt, die Zuordnung der Mess-Kategorien zu den Komponenten und die

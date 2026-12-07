@@ -491,7 +491,7 @@ Ohne Wärmemengenzähler rechnet eedc die Heizwärme aus *Strom × gepflegter Ar
 
 ### Schritt 4 — Betriebsart erfassen (optional, aber lohnend)
 
-Es gibt **zwei Wege**, und **gemessen schlägt abgeleitet**:
+Es gibt **zwei Wege**, und **ein Zähler ersetzt seine Betriebsart** — die übrigen bleiben aus dem Betriebsmodus:
 
 **Weg A — Betriebsart-Zähler (genauer).** Du ordnest *Strom Heizbetrieb*, *Strom Kühlbetrieb*, *Strom Lüftbetrieb*, *Strom Entfeuchtungsbetrieb* zu, soweit vorhanden. eedc rechnet nichts, es liest ab.
 
@@ -677,22 +677,56 @@ Es gibt **zwei Wege**, und **gemessen schlägt abgeleitet**:
 > Aktuelle Aktion, bleibt eine Wärmepumpe mit 8 W im Modus „Heizen" — eine Schwelle würde Ruhe aus
 > dem Messrauschen erfinden.
 
-> ### Zähler schlagen den Betriebsmodus
+> ### Zähler schlagen den Betriebsmodus — je Betriebsart
 >
-> Hast du **Zähler je Betriebsart** (Schritt 4, Weg A), brauchst du den Betriebsmodus für die
-> Aufteilung **nicht** — er wird dann gar nicht dafür herangezogen. Der Modus ist der Weg für
-> alle, die **nur einen** Zähler haben. Beides zuzuordnen schadet nicht (der Modus trägt weiter
-> Icon und Klartext in der Live-Sicht), bringt für die Aufteilung aber nichts dazu.
+> Hast du für eine Betriebsart einen **Zähler** (Schritt 4, Weg A), zeigt eedc für **diese**
+> Betriebsart den Zähler, so wie Home Assistant ihn führt. Die Betriebsarten **ohne** Zähler
+> kommen weiter aus dem Betriebsmodus — **dieselben Zahlen wie ohne den Zähler**, zusammen
+> höchstens der Strom des Geräts minus deine Zähler. Ein Beispiel: Luft-Wasser-Wärmepumpe mit
+> Betriebsmodus und einem Zähler *Strom Kühlbetrieb*. Kühlen ist dein Zähler, Heizen und
+> Warmwasser rechnet eedc aus dem Modus, der Rest des Stroms steht unter *nicht aufgeteilt*.
+> Nachrechnen lässt sich das je Tag: Heizen + Warmwasser aus dem Modus ≤ Strom − Zähler.
 >
-> ⛔ **Und das gilt schon ab dem ersten Zähler.** Ordnest du auch nur **einen** Betriebsart-Zähler
-> zu, gilt für dieses Gerät **nur noch** der gemessene Weg — die übrigen Betriebsarten erscheinen
-> dann unter *nicht aufgeteilt*, statt aus dem Modus abgeleitet zu werden. Ordne deshalb entweder
-> alle zu, die du hast, oder verlass dich auf den Modus.
+> Hast du für **jede** Betriebsart deines Geräts einen Zähler (Heizen, Kühlen und — wenn das Gerät
+> Warmwasser bereitet, also ein Warmwasser-Wert zugeordnet oder eingetragen ist — Warmwasser),
+> brauchst du den Betriebsmodus für die Aufteilung nicht; der Daten-Checker fragt dann auch
+> nicht mehr danach. Beides zuzuordnen schadet nie (der
+> Modus trägt weiter Icon und Klartext in der Live-Sicht). **Lüften** und **Entfeuchten**
+> erscheinen weiter nur mit eigenem Zähler.
 >
 > ⚑ **Getrennte Zähler für Heizen und Warmwasser zählen dabei mit.** Misst du *Strom Heizen* und
 > *Strom Warmwasser* getrennt (Schritt 2) und ordnest daneben einen Betriebsart-Zähler zu (etwa
 > *Strom Kühlbetrieb*), stehen diese beiden Zähler im Balken *Strom-Aufteilung nach Betriebsart*
-> als **Heizen** und **Warmwasser** — gemessen, in Tag und Monat.
+> als **Heizen** und **Warmwasser** — gemessen, in Tag und Monat. Ohne einen Betriebsart-Zähler
+> bleibt es dort bei der Aufteilung aus dem Betriebsmodus.
+>
+> ⚠ **Grenzen, die du kennen solltest:**
+> - Liegt die Ableitung über dem, was die Zähler übrig lassen, kürzt eedc die abgeleiteten
+>   Betriebsarten anteilig — deine Zähler nie. Übersteigen deine Zähler **allein** den Strom des
+>   Geräts, gilt der Absatz «Übersteigen deine Betriebsart-Zähler den Anlagenzähler» unten.
+> - Melden Modus und Zähler in derselben Stunde verschiedene Betriebsarten (etwa eine Abtauung,
+>   die das Gerät als Kühlen bucht), steht die Energie dieser Stunde in beiden Betriebsarten,
+>   solange der Tag noch Rest hat. Einzelne Stunden können dann über ihrem Strom liegen; der Tag
+>   übersteigt den Strom nie.
+> - Greift die Kürzung nur an einzelnen Tagen, kann der Monat um die gekürzte Menge über der
+>   Summe seiner Tage liegen.
+> - Im Monat, in dem ein Zähler beginnt oder (mit «Bisherige Werte bleiben» auf «Keine») endet, zeigt
+>   der Monat für diese Betriebsart nur den Zähler; die Tage davor bzw. danach zeigen sie aus dem
+>   Modus.
+> - Fehlt einem Innengerät der Zähler einer Betriebsart, fehlt sein Anteil dort.
+> - Ein **Tag**, für den eedc den Strom je Betriebsart aus dem Modus nicht mitgeschrieben hat (der
+>   Zähler stand schon, bevor eedc für das Gerät damit begann), zeigt neben dem Zähler die
+>   Aufteilung aus den gespeicherten Stundenwerten — wie bei einem Gerät ohne Zähler. Ein solcher
+>   **Monat vor dem laufenden Monat** zeigt bis zum Monatsabschluss nicht beides nebeneinander.
+>   Willst du dort beides sehen, schließe den Monat unter *Einstellungen → Daten → Monatsdaten*
+>   mit **«Speichern & abschließen»** ab: eedc speichert dann neben deinem Zähler die Aufteilung
+>   aus den gespeicherten Stundenwerten des Monats. Werte gehen dabei keine verloren; die
+>   Aufteilung bleibt so gespeichert, bis du den Monat erneut abschließt.
+> - Ein abgeschlossener Monat zeigt die Aufteilung, die der Abschluss gespeichert hat. Hat er
+>   neben deinem Zähler keine gespeichert, trägt eedc sie beim Lesen nach — gespeicherte Werte
+>   ändern sich nicht. Mit **«Speichern & abschließen»** schreibt der Abschluss sie neu.
+> - Stellst du einen Zähler mit «Bisherige Werte bleiben» auf «Keine», zählt er ab dann nicht
+>   mehr: die Betriebsart kommt wieder aus dem Modus.
 
 > ### Was dein Anlagenzähler erfassen muss
 >
@@ -705,13 +739,15 @@ Es gibt **zwei Wege**, und **gemessen schlägt abgeleitet**:
 > das heute nicht abbilden. Melde dich, wenn deine Anlage so gebaut ist; die Frage ist
 > beschrieben und wartet auf einen echten Fall.
 >
-> ⚑ **Übersteigen deine Betriebsart-Zähler den Anlagenzähler**, sagt eedc es und weist **keine**
-> Aufteilung aus. Zwei Ursachen sind möglich und von außen nicht unterscheidbar: der
+> ⚑ **Übersteigen deine Betriebsart-Zähler den Anlagenzähler**, weist eedc neben ihnen **keine**
+> Aufteilung aus dem Betriebsmodus aus: ein Monat zeigt nur die Zähler; ein Tag, an dem sie den
+> Strom des Geräts um mehr als 0,5 kWh übersteigen, zeigt sie nicht und stattdessen — wie bisher —
+> die Aufteilung aus dem Betriebsmodus. Zwei Ursachen sind möglich und von außen nicht unterscheidbar: der
 > Anlagenzähler erfasst nicht alles (siehe oben) — oder die Zähler sind herstellerseitig
 > **gerechnete Anteile** statt Messungen. **Falsche Eingangswerte erzeugen falsche Ergebnisse;
 > eedc korrigiert sie nicht, es nennt sie.**
 
-**Beide Wege ganz oder gar nicht je Gerät.** Wer Betriebsart-Zähler hat, für den gelten sie; der abgeleitete Weg wird dort nicht zusätzlich angewendet. Eine Aufteilung, deren eine Hälfte aus einem Zähler und deren andere aus einer Rechnung stammt, trüge ein halbwahres Etikett.
+**Je Betriebsart ein Weg.** Eine Betriebsart mit Zähler zeigt den Zähler, eine ohne den Wert aus dem Betriebsmodus — beide nie addiert. Bis Version 4.3.6 galt «ganz oder gar nicht je Gerät»: schon ein einziger Zähler ließ die übrigen Betriebsarten unter *nicht aufgeteilt* fallen.
 
 ### Schritt 5 — Die Kältemenge (nur mit Kältemengenzähler)
 

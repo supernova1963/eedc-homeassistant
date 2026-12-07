@@ -1324,16 +1324,16 @@ class MonatsdatenChecks(MonatsdatenPlausibilitaetChecks):
         (``teilmengen_passen``, Toleranz 0,5 kWh, ohne Monatsstrom ⇒ passt nicht).
         Der Checker kappt nichts und normiert nichts (Konzept 263 §9).
 
-        Nicht gemeldet: Monate mit gespeichertem Split oder gemessener Betriebsart
-        (zuständig ist der Widerspruchs-Zwilling, dieselbe Unterscheidung wie
-        ``monats_fakten/laden.py``), Monate ohne Monatszeile (dort läuft kein
+        Nicht gemeldet: Monate mit gespeichertem Split (zuständig ist der
+        Widerspruchs-Zwilling, dieselbe Unterscheidung wie
+        ``monats_fakten/laden.py``, ``aufteilung_gespeichert`` — seit N-845 trägt
+        eine Zeile nur mit Betriebsart-Zählern keinen), Monate ohne Monatszeile (dort läuft kein
         Abschluss), der laufende Monat (er ist nicht abgeschlossen) und Faltungen
         ohne aufgeteilte Menge (eine Teilmenge 0 geht nicht verloren — dieselbe
         Schwelle wie der Zwilling).
         """
-        from backend.core.berechnungen import hat_gemessene_betriebsart
+        from backend.core.berechnungen.betriebsart_gemessen import aufteilung_gespeichert
         from backend.core.berechnungen.modus_split import teilmengen_passen
-        from backend.core.betriebsmodus import MODUS_ABDECKUNG_FELD
         from backend.services.energie_profil.modus_split_monat import (
             lade_modus_split_je_monat,
         )
@@ -1359,7 +1359,9 @@ class MonatsdatenChecks(MonatsdatenPlausibilitaetChecks):
                 if split is None or split.aufgeteilt_kwh <= 0:
                     continue
                 daten = imd.verbrauch_daten or {}
-                if float(daten.get(MODUS_ABDECKUNG_FELD) or 0) > 0 or hat_gemessene_betriebsart(daten):
+                # G1 (N-845): dieselbe Unterscheidung wie die Monats-Fakten — eine Zeile nur mit Zählern hat keine
+                # gespeicherte Aufteilung, ihr Nachtrag folgt denselben Regeln.
+                if aufteilung_gespeichert(daten):
                     continue
                 gesamt = get_wp_strom_kwh(daten, param)
                 if teilmengen_passen(split, gesamt if gesamt > 0 else None):

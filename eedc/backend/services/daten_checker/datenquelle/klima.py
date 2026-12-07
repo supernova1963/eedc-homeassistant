@@ -29,11 +29,15 @@ from backend.core.berechnungen.betriebsart_gemessen import (
     betriebsart_nutzenergie_kwh,
     betriebsart_strom_kwh,
     modus_strom_zeile,
+    summanden_gelten,
 )
 from backend.core.betriebsmodus import (
     BETRIEBSART_NUTZENERGIE_FELD,
     BETRIEBSART_STROM_FELD,
+    HEIZEN,
     KUEHLEN,
+    MODUS_STROM_FELD,
+    WARMWASSER,
 )
 from backend.core.investition_parameter import ist_luft_luft_waermepumpe
 from backend.models.investition import Investition as _Inv
@@ -132,7 +136,7 @@ class KlimaChecks:
         if not klimas:
             return geschaetzter_kuehlanteil
 
-        # F-60: der ZWEITE Weg zu derselben Aufteilung — s. `_hat_gemessene_zuordnung`.
+        # F-60: der ZWEITE Weg zu derselben Aufteilung — s. `_ganz_mit_zaehlern` (N-845, F10).
         quellen = sensor_mapping.get("quellen") or {}
 
         # Und die Gegenrichtung: eingerichtet ist nicht dasselbe wie angekommen.
@@ -145,10 +149,11 @@ class KlimaChecks:
                 InvestitionMonatsdaten.investition_id.in_(klima_ids)
             )
         )
+        zeilen_je_id: dict[int, list] = {}
+        for imd in imd_result.scalars().all():
+            zeilen_je_id.setdefault(imd.investition_id, []).append(imd.verbrauch_daten or {})
         mit_gemessenen_daten = {
-            imd.investition_id
-            for imd in imd_result.scalars().all()
-            if hat_gemessene_betriebsart(imd.verbrauch_daten or {})
+            i.id for i in klimas if _ganz_mit_zaehlern(i, mapping, quellen, zeilen_je_id.get(i.id, ()))
         }
 
         zustand = {
@@ -388,41 +393,102 @@ def _hat_modus(inv_id: int, mapping: dict) -> bool:
 # ── F-60: der ZWEITE Weg zu derselben Aufteilung ─────────────────────
 #
 # Seit v4.0.24 kann der Verbrauch je Betriebsart **gemessen** ankommen
-# (vier Zähler, am Gerät oder je Innengerät). Wo er das tut, gilt
-# `betriebsart_gemessen.modus_strom_zeile`: **gemessen schlägt
-# abgeleitet, ganz oder gar nicht je Zeile** — der aus dem Betriebsmodus
-# gerechnete Split wird dann gar nicht erst angewandt.
+# (vier Zähler, am Gerät oder je Innengerät). ⭐ **N-845 (F10):** seit
+# «der Zähler ersetzt seine Betriebsart, die Ableitung bleibt»
+# (`betriebsart_gemessen.modus_strom_zeile`) macht ein Zähler den
+# Betriebsmodus nur für **seine** Betriebsart überflüssig. Der Hinweis
+# «Betriebsmodus nicht zugeordnet» entfällt deshalb nur noch, wenn
+# **jede** Betriebsart des Geräts einen Zähler hat — Heizen, Kühlen und,
+# wo das Gerät es belegt, Warmwasser. Bis dahin entfiel er
+# schon beim ersten Zähler («eine Zuordnung des Betriebsmodus wäre dann
+# wirkungslos») — seit N-845 stimmte das nicht mehr.
 #
 # ⛔ Ohne diese Weiche log der Hinweis doppelt: „Heiz- und Kühlstrom
 # bleiben zusammen" war falsch, UND er riet zu einer Zuordnung, deren
-# Ergebnis eedc anschließend verwirft — ein Weg ohne Wirkung. Betroffen
-# war genau die Zielgruppe, für die v4.0.24 gebaut wurde.
-def _hat_gemessene_zuordnung(inv_id: int, mapping: dict, quellen: dict) -> bool:
-    """Ist für dieses Gerät ein Betriebsart-Zähler EINGERICHTET?
+# Ergebnis eedc anschließend verwirft — ein Weg ohne Wirkung.
 
-    Zwei Ablagen, beide zählen: `felder` trägt die HA-Sensor-Zuordnung,
-    `quellen` die feld-zentrische Zuordnung der Datenquellen-Fläche
-    (MQTT, Connector). Nur `felder` zu prüfen hieße, die Falschmeldung
-    für jeden MQTT-Nutzer stehen zu lassen.
-    """
+#: Die Felder, deren Wert oder Zuordnung belegt, dass ein Gerät Warmwasser bereitet (Beleglage statt Bauart, SOLL §3.2a R1).
+_WARMWASSER_BELEG_FELDER = ("strom_warmwasser_kwh", "warmwasser_kwh")
+
+
+def _betriebsarten_des_geraets(inv, mapping: dict, quellen: dict, zeilen) -> frozenset[str]:
+    """Die Betriebsarten, deren Strom ein Gerät der Klima-Prüfung aufteilt: Heizen und Kühlen, dazu Warmwasser, wenn das
+    Gerät es belegt — Warmwasser-Strom oder -Wärme zugeordnet oder in einer Monatszeile, oder abgeleiteter
+    Warmwasser-Strom über 0 (Beleglage, nicht Bauart: SOLL §3.2a R1, Wächter P13)."""
+    ww = (any(_feld_zugeordnet(inv.id, f, mapping, quellen) for f in _WARMWASSER_BELEG_FELDER)
+          or any((d or {}).get(f) is not None for d in zeilen for f in _WARMWASSER_BELEG_FELDER)
+          # Der Abschluss schreibt `modus_strom_warmwasser_kwh` für jedes Gerät mit Split, auch 0,0 — Beleg ist es nur mit
+          # einem Wert über 0 (Nachmessung N-845, B2).
+          or any(_zahl_oder_0((d or {}).get(MODUS_STROM_FELD[WARMWASSER])) > 0 for d in zeilen))
+    return frozenset({HEIZEN, KUEHLEN, WARMWASSER}) if ww else frozenset({HEIZEN, KUEHLEN})
+
+
+def _zahl_oder_0(wert) -> float:
+    try:
+        return float(wert or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _feld_zugeordnet(inv_id: int, feld: str, mapping: dict, quellen: dict) -> bool:
+    """Ist dieses Feld (oder eine Innengerät-Kopie davon) als Zähler eingerichtet? Zwei Ablagen, beide zählen:
+    `felder` (HA-Sensor) und `quellen` (MQTT, Connector); „keine" ist eine Absage."""
     eintrag = mapping.get(str(inv_id))
     if isinstance(eintrag, dict):
-        for feld, m in (eintrag.get("felder") or {}).items():
-            if not ist_betriebsart_strom_feld(feld):
-                continue
-            if isinstance(m, dict) and m.get("strategie") == "sensor" and m.get("sensor_id"):
+        for f, m in (eintrag.get("felder") or {}).items():
+            if basis_feld_key(f) == feld and isinstance(m, dict) and m.get("strategie") == "sensor" \
+                    and m.get("sensor_id"):
                 return True
     praefix = f"inv_energy_{inv_id}_"
     for feld_id, eintrag_q in quellen.items():
         if not isinstance(feld_id, str) or not feld_id.startswith(praefix):
             continue
-        if not ist_betriebsart_strom_feld(feld_id[len(praefix):]):
+        if basis_feld_key(feld_id[len(praefix):]) != feld:
             continue
-        # „keine" ist eine ausdrückliche Absage, keine Zuordnung.
         quelle = (eintrag_q or {}).get("quelle") if isinstance(eintrag_q, dict) else None
         if quelle and quelle != "keine":
             return True
     return False
+
+
+def _modi_der_zuordnung(inv, mapping: dict, quellen: dict) -> tuple[frozenset[str], frozenset[str]]:
+    """(Betriebsart-Zähler, Summanden) — welche Betriebsarten tragen eine EINGERICHTETE Zuordnung? Lüften/Entfeuchten
+    zählen als Betriebsart-Zähler für das Summanden-Tor, decken aber keine der drei Betriebsarten."""
+    ba = {m for m, f in ((HEIZEN, "betriebsart_strom_heizen_kwh"), (KUEHLEN, "betriebsart_strom_kuehlen_kwh"),
+                         ("lueften", "betriebsart_strom_lueften_kwh"), ("entfeuchten", "betriebsart_strom_entfeuchten_kwh"))
+          if _feld_zugeordnet(inv.id, f, mapping, quellen)}
+    summanden = {m for m, f in ((HEIZEN, "strom_heizen_kwh"), (WARMWASSER, "strom_warmwasser_kwh"))
+                 if _feld_zugeordnet(inv.id, f, mapping, quellen)}
+    return frozenset(ba), frozenset(summanden)
+
+
+def _modi_der_zeilen(zeilen) -> tuple[frozenset[str], frozenset[str]]:
+    """(Betriebsart-Zähler, Summanden) — welche Betriebsarten tragen in irgendeiner Monatszeile einen Wert
+    (``is not None``; Gerätefeld oder Innengerät, ``betriebsart_strom_kwh``)?"""
+    ba: set[str] = set()
+    summanden: set[str] = set()
+    for daten in zeilen:
+        daten = daten or {}
+        ba |= {m for m in (HEIZEN, KUEHLEN, "lueften", "entfeuchten") if betriebsart_strom_kwh(daten, m) is not None}
+        summanden |= {m for m, f in ((HEIZEN, "strom_heizen_kwh"), (WARMWASSER, "strom_warmwasser_kwh"))
+                      if daten.get(f) is not None}
+    return frozenset(ba), frozenset(summanden)
+
+
+def _ganz_mit_zaehlern(inv, mapping: dict, quellen: dict, zeilen) -> bool:
+    """Hat JEDE Betriebsart dieses Geräts einen Zähler — eingerichtet oder mit angekommenen Werten? (F10, N-845)
+
+    Summanden (``strom_heizen_kwh``/``strom_warmwasser_kwh``) zählen wie in ``betriebsart_gemessen.modus_strom_zeile``
+    nur mit getrennter Strommessung und neben mindestens einem Betriebsart-Zähler (Tor N-766)."""
+    ba_z, sum_z = _modi_der_zuordnung(inv, mapping, quellen)
+    ba_d, sum_d = _modi_der_zeilen(zeilen)
+    ba = ba_z | ba_d
+    if not ba:
+        return False
+    gedeckt = set(ba)
+    if summanden_gelten(getattr(inv, "parameter", None)):
+        gedeckt |= sum_z | sum_d
+    return _betriebsarten_des_geraets(inv, mapping, quellen, zeilen) <= gedeckt
 
 
 def _quelle(inv_id: int, mapping: dict) -> Optional[str]:
@@ -435,7 +501,7 @@ def _hat_aufteilung(
     inv, *, mapping: dict, quellen: dict, mit_gemessenen_daten: set[int],
 ) -> tuple[bool, bool]:
     """(hat Aufteilung, ist sie gemessen?) — die Herkunft gehört dazu."""
-    if _hat_gemessene_zuordnung(inv.id, mapping, quellen) or inv.id in mit_gemessenen_daten:
+    if inv.id in mit_gemessenen_daten:
         return True, True
     # ⚠ **`_hat_modus` reicht hier NICHT** (N-340): Es sagt „irgendeine
     # Zuordnung", die Aufteilung braucht aber **eine eindeutige Quelle**.

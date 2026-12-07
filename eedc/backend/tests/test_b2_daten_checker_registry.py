@@ -233,9 +233,14 @@ async def test_modus_hinweis_kuehl_spur_aus_der_monatszeile(db):
 
 
 @pytest.mark.asyncio
-async def test_modus_hinweis_gemessener_kuehlstrom_ist_schon_eine_aufteilung(db):
-    """Kühl-Betriebsart-Zähler gepflegt ⇒ F-60: gemessen, kein Hinweis, eine OK-Zeile."""
+async def test_modus_hinweis_ein_kuehl_zaehler_allein_ist_noch_keine_aufteilung(db):
+    """Nur ein Kühl-Betriebsart-Zähler gepflegt (die Lage des Melders von N-845): der Hinweis bleibt — Heizen hätte ohne
+    Betriebsmodus keine Aufteilung (F10; bis 4.3.6: F-60 «gemessen», OK-Zeile). Mit Heizen-Zähler dazu: OK, gemessen."""
     anlage, _ = await _anlage(db, LUFT_WASSER, imd={"betriebsart_strom_kuehlen_kwh": 80.0})
+    erg = await DatenChecker(db)._check_klima_modus_sensor(anlage)
+    assert len(erg) == 1 and erg[0].schwere == "info" and "nicht zugeordnet" in erg[0].meldung
+    anlage, _ = await _anlage(db, LUFT_WASSER, imd={"betriebsart_strom_kuehlen_kwh": 80.0,
+                                                    "betriebsart_strom_heizen_kwh": 300.0})
     erg = await DatenChecker(db)._check_klima_modus_sensor(anlage)
     assert len(erg) == 1 and erg[0].schwere == "ok" and "gemessen" in erg[0].meldung.lower()
 

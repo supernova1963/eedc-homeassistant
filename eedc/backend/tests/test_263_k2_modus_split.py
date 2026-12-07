@@ -1230,3 +1230,91 @@ async def test_f52_ha_sensoren_bleiben_ohne_modus_stumm(db):
 
     assert werte.get("wp_strom_heizen_modus_kwh") is None
     assert werte.get("wp_strom_kuehlen_modus_kwh") is None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# N-845 — «Der Zähler ersetzt seine Betriebsart, die Ableitung bleibt» an der
+# Monatszeile: G1 (Nachtrag beim Lesen neben einem Zähler) und der Abschluss
+# (Split auch neben Zählern, Heizwärme nur ohne Heizen-Zähler). Dieselbe Welt
+# (`_anlage_mit_klima`, Luft-Wasser per `parameter`), eine Welt je Test.
+# ═══════════════════════════════════════════════════════════════════════════
+
+_LW_JAZ = {"wp_art": "luft_wasser", "jaz": 3.0}
+
+
+async def test_n845_g1_zeile_nur_mit_zaehler_bekommt_die_ableitung_beim_lesen(db):
+    """G1: eine Monatszeile nur mit «Strom Kühlbetrieb» 2,0 (Strom 30) trägt keine gespeicherte Aufteilung — Monats-Fakten
+    und HA-Sensoren tragen den Split der Stundenzeilen nach, nach der Regel: Heizen 10 und Warmwasser 5 aus dem Modus,
+    Kühlen = Zähler 2 (nie dazu die abgeleiteten 3), Rest 30 − 17 = 13. Die gespeicherte Zeile bleibt Wort für Wort.
+    Gegenprobe im selben Test: eine gespeicherte Aufteilung daneben (Heizen 4, Abdeckung 1 h) gilt — kein Nachtrag."""
+    anlage, inv = await _anlage_mit_klima(db, parameter=_LW_JAZ)
+    await _stunden_schreiben(db, anlage.id, inv.id, date(2025, 6, 10), [
+        (HEIZEN, 10.0), (WARMWASSER, 5.0), (KUEHLEN, 3.0), (None, 2.0),
+    ])
+    gespeichert = {"stromverbrauch_kwh": 30.0, BETRIEBSART_STROM_FELD[KUEHLEN]: 2.0}
+    imd = await _imd(db, inv.id, 2025, 6, gespeichert)
+    wp = await _fakt_wp(db, anlage.id, 2025, 6)
+    assert (wp.modus_strom_heizen_kwh, wp.modus_strom_warmwasser_kwh, wp.modus_strom_kuehlen_kwh) == (
+        pytest.approx(10.0), pytest.approx(5.0), pytest.approx(2.0))
+    assert wp.modus_nicht_aufgeteilt_kwh == pytest.approx(13.0)
+    assert wp.modus_gemessen is True and wp.modus_abdeckung_h == pytest.approx(3.0)
+    werte = await _modus_sensoren(db, inv)
+    assert werte.get("wp_strom_heizen_modus_kwh") == pytest.approx(10.0)
+    assert werte.get("wp_strom_kuehlen_modus_kwh") == pytest.approx(2.0)
+    await db.refresh(imd)
+    assert imd.verbrauch_daten == gespeichert, "kein gespeicherter Wert ändert sich"
+    # Gegenprobe: gespeichert schlägt gerechnet, auch neben einem Zähler.
+    from backend.services.provenance import write_json_subkey_with_provenance
+    for feld, wert in ((MODUS_STROM_FELD[HEIZEN], 4.0), (MODUS_ABDECKUNG_FELD, 1.0)):
+        await write_json_subkey_with_provenance(db, imd, "verbrauch_daten", feld, wert, source="manual:form", writer="test")
+    await db.commit()
+    wp = await _fakt_wp(db, anlage.id, 2025, 6)
+    assert (wp.modus_strom_heizen_kwh, wp.modus_strom_warmwasser_kwh, wp.modus_strom_kuehlen_kwh) == (
+        pytest.approx(4.0), 0.0, pytest.approx(2.0))
+
+
+async def test_n845_abschluss_schreibt_den_split_neben_zaehlern_und_die_waerme_nur_ohne_heizen_zaehler(db):
+    """Punkt 5: der Abschluss schreibt den Split auch neben einem Kühl-Zähler (auf dem ganzen Strom, Heizen 10) und leitet
+    die Heizwärme daraus ab (10 × JAZ 3 = 30). Mit Heizen-Zähler (8 kWh) schreibt er den Split weiter, leitet aber keine
+    Heizwärme ab — der abgeleitete Heizstrom wird dort nicht gezeigt. Der gelesene Monat: Heizen = Zähler 8."""
+    from backend.services.energie_profil.modus_split_schreiben import schreibe_modus_split_monat
+
+    anlage, inv = await _anlage_mit_klima(db, parameter=_LW_JAZ)
+    await _stunden_schreiben(db, anlage.id, inv.id, date(2025, 6, 10), [(HEIZEN, 10.0), (None, 5.0)])
+    imd = await _imd(db, inv.id, 2025, 6, {"stromverbrauch_kwh": 15.0, BETRIEBSART_STROM_FELD[KUEHLEN]: 0.0})
+    erg = await schreibe_modus_split_monat(db, anlage.id, 2025, 6)
+    await db.commit()
+    await db.refresh(imd)
+    assert erg.geschrieben == 1 and erg.waerme_abgeleitet == 1
+    assert imd.verbrauch_daten[MODUS_STROM_FELD[HEIZEN]] == pytest.approx(10.0)
+    assert imd.verbrauch_daten["heizenergie_kwh"] == pytest.approx(30.0)
+    assert imd.verbrauch_daten[BETRIEBSART_STROM_FELD[KUEHLEN]] == 0.0
+
+    anlage2, inv2 = await _anlage_mit_klima(db, parameter=_LW_JAZ)
+    await _stunden_schreiben(db, anlage2.id, inv2.id, date(2025, 6, 10), [(HEIZEN, 10.0), (None, 5.0)])
+    imd2 = await _imd(db, inv2.id, 2025, 6, {"stromverbrauch_kwh": 15.0, BETRIEBSART_STROM_FELD[HEIZEN]: 8.0})
+    erg2 = await schreibe_modus_split_monat(db, anlage2.id, 2025, 6)
+    await db.commit()
+    await db.refresh(imd2)
+    assert erg2.geschrieben == 1 and erg2.waerme_abgeleitet == 0
+    assert "heizenergie_kwh" not in imd2.verbrauch_daten
+    wp = await _fakt_wp(db, anlage2.id, 2025, 6)
+    assert wp.modus_strom_heizen_kwh == pytest.approx(8.0)
+
+
+def test_n845_kanal_monat_heizwaerme_nur_aus_abgeleitetem_heizstrom():
+    """Zwilling des Abschlusses im Kanal-Monat (`monats_fakten/bau.wp_kanal_zeile`, Nachmessung B3 xv): Kanal-Zeile mit
+    Heizen-Zähler 30, deckendem abgeleitetem Kanal (Heizen 50), gepflegter JAZ 3, kein Wärmezähler ⇒ keine abgeleitete
+    Heizwärme (der abgeleitete Heizstrom wird neben dem Zähler nicht gezeigt). Gegenprobe: statt des Heizen- ein
+    Kühl-Zähler 5 ⇒ Heizen bleibt abgeleitet, Heizwärme 50 × 3 = 150 (wie der Abschluss)."""
+    from types import SimpleNamespace
+
+    from backend.services.monats_fakten.bau import wp_kanal_zeile
+
+    inv = SimpleNamespace(parameter={"wp_art": "luft_wasser", "jaz": 3.0})
+    basis = {"stromverbrauch_kwh": 100.0, MODUS_STROM_FELD[HEIZEN]: 50.0, MODUS_ABDECKUNG_FELD: 10.0}
+    mit_heizen, _ = wp_kanal_zeile(inv, {**basis, BETRIEBSART_STROM_FELD[HEIZEN]: 30.0})
+    assert "heizenergie_kwh" not in mit_heizen
+    mit_kuehlen, herkunft = wp_kanal_zeile(inv, {**basis, BETRIEBSART_STROM_FELD[KUEHLEN]: 5.0})
+    assert mit_kuehlen["heizenergie_kwh"] == pytest.approx(150.0)
+    assert herkunft["verbrauch_daten.heizenergie_kwh"]["abgeleitet"]

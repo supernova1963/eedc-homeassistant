@@ -50,6 +50,7 @@ from backend.core.berechnungen import (
     abgeleitete_heizwaerme_kwh,
     teilmengen_passen,
 )
+from backend.core.berechnungen.betriebsart_gemessen import abgeleiteter_heizstrom_kwh, summanden_gelten
 from backend.core.betriebsmodus import (
     MODUS_ABDECKUNG_FELD,
     MODUS_SPLIT_FELDER,
@@ -138,7 +139,14 @@ async def schreibe_modus_split_monat(
         await _schreibe_split(db, imd, split)
         ergebnis.geschrieben += 1
 
-        if await _schreibe_abgeleitete_waerme(db, imd, split, inv.parameter):
+        # N-845 (Gegenentwurf Punkt 5): der Split wird auch neben Betriebsart-Zählern geschrieben (auf dem ganzen Strom,
+        # unverändert); die Heizwärme entsteht nur aus abgeleitetem Heizstrom — hat Heizen einen Zähler, keine.
+        heiz_strom = abgeleiteter_heizstrom_kwh(
+            {**daten, **{feld: split.teilmenge_kwh(modus) for modus, feld in MODUS_STROM_FELD.items()},
+             MODUS_ABDECKUNG_FELD: split.abdeckung_h},
+            summanden_zaehlen=summanden_gelten(inv.parameter), strom_kwh=gesamt,
+        )
+        if await _schreibe_abgeleitete_waerme(db, imd, heiz_strom, inv.parameter):
             ergebnis.waerme_abgeleitet += 1
 
     return ergebnis
@@ -152,8 +160,8 @@ async def kanal_split_des_monats(
 
     Je Gerät mit abgeleitetem Kanal die Teilmengen Heizen · Warmwasser · Kühlen (Δ über das Monatsfenster, die Grenze
     der Monats-Fakten), die Abdeckung und als Bezug die K3-Menge der Kanal-Zeile; ein Gerät ohne Stunde mit Signal fehlt
-    (P4, wie ``lade_modus_split_monat``). ⚠ Ein Gerät mit gemessenen Betriebsart-Zählern hat keinen abgeleiteten Kanal und
-    bekommt im gedeckten Monat keinen Split — seine gemessene Aufteilung gewinnt beim Lesen ohnehin (K2).
+    (P4, wie ``lade_modus_split_monat``). ⭐ N-845: auch ein Gerät mit gemessenen Betriebsart-Zählern, dessen abgeleiteter
+    Kanal den Monat deckt (Bedarf-Regel F8, ``wp_leser``) — beim Lesen ersetzt der Zähler nur seine Betriebsart.
     """
     from backend.core.betriebsmodus import HEIZEN, KUEHLEN, WARMWASSER
     from backend.services.kanal.wp_leser import wp_monate
@@ -209,10 +217,11 @@ async def _schreibe_split(
 async def _schreibe_abgeleitete_waerme(
     db: AsyncSession,
     imd: InvestitionMonatsdaten,
-    split: ModusSplit,
+    strom_heizen: float,
     parameter: Optional[dict],
 ) -> bool:
-    """``heizenergie_kwh`` aus Heizstrom × gepflegter Effizienz (Konzept §3.4).
+    """``heizenergie_kwh`` aus Heizstrom × gepflegter Effizienz (Konzept §3.4) — ``strom_heizen`` ist der abgeleitete
+    Heizstrom der Zeile (``betriebsart_gemessen.abgeleiteter_heizstrom_kwh``; 0 mit Heizen-Zähler, N-845).
 
     ``False``, wenn nichts abgeleitet wurde — keine gepflegte Effizienz, kein
     Heizbetrieb, oder ein höherwertiger Wert steht schon da (Messung). Der
@@ -220,9 +229,6 @@ async def _schreibe_abgeleitete_waerme(
     entscheidet ihn (s. Modul-Kopf), und ``WriteResult.applied`` sagt danach,
     was passiert ist.
     """
-    from backend.core.betriebsmodus import HEIZEN
-
-    strom_heizen = split.teilmenge_kwh(HEIZEN)
     if strom_heizen <= 0:
         return False
     waerme = abgeleitete_heizwaerme_kwh(strom_heizen, parameter)

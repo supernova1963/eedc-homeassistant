@@ -9,11 +9,12 @@ Bauschnitt 4). Ein Tag kann seine Stromaufteilung aus **zwei** Quellen haben:
   Modus, die Menge kommt aus dem Leistungspfad und wird auf die Tages-Zählersumme
   normiert (``falte_modus_split_tag``).
 
-Die Weiche zwischen ihnen ist **SOLL §6.1/F4**, Invariante K2: *„Ein einziger
-zugeordneter Zähler schaltet das Gerät ganz auf den gemessenen Weg und
-**verdrängt** die abgeleitete Aufteilung."* Sie gilt **je Gerät**, nicht je
-Anlage — eine Klimaanlage mit Betriebsart-Zählern und eine Wärmepumpe ohne
-dürfen nebeneinander stehen.
+Die Weiche zwischen ihnen war bis N-845 **SOLL §6.1/F4**, Invariante K2 (*„ein
+einziger zugeordneter Zähler verdrängt die abgeleitete Aufteilung"*). ⭐ **Seit
+N-845 (7.12.2026): der Zähler ersetzt seine Betriebsart, die Ableitung bleibt**
+— ein Gerät mit Zählern bekommt EINEN Beitrag aus Zählern und dem Split des
+Tages (``betriebsart_gemessen.modus_strom_zeile``, Deckel und Toleranz dort).
+Sie gilt **je Gerät**, nicht je Anlage.
 
 ⛔ **Bis hierher stand diese Zusammenführung ausgeschrieben in
 ``api/routes/energie_profil/tag.py::get_tag_detail``** — also in einer Route,
@@ -81,7 +82,7 @@ from backend.core.berechnungen.betriebsart_gemessen import (
     modus_strom_zeile,
     summanden_gelten,
 )
-from backend.core.betriebsmodus import HEIZEN, KUEHLEN, WARMWASSER
+from backend.core.betriebsmodus import HEIZEN, KUEHLEN, MODUS_ABDECKUNG_FELD, MODUS_STROM_FELD, WARMWASSER
 
 #: Toleranz der Teilmengen-Invariante (kWh) — ``Σ Teilmengen ≤ Gesamt + x``.
 #: ⚠ Passt ein Gerät nicht, wird es **ganz** ausgelassen statt gekappt: eine
@@ -217,6 +218,10 @@ class GeraeteBeitrag:
     #: ``getrennte_strommessung``. Die Stunde verteilt sie nach der Form ihres
     #: eigenen Zählers, nicht als Teilmenge eines anderen.
     summanden: dict[str, float] = field(default_factory=dict)
+    #: N-845: die Betriebsarten mit **Zählerwert** (``ModusStromZeile.gemessene_modi``); die übrigen Teilmengen eines
+    #: Beitrags mit ``gemessen`` kommen aus dem Betriebsmodus (der Zähler ersetzt seine Betriebsart, die Ableitung
+    #: bleibt). ``None`` = «alles oder nichts» nach ``gemessen`` (Zweig 2, Übergabeformen).
+    gemessene_modi: Optional[frozenset] = None
 
 
 def _nenner_ist_feine_summe(
@@ -304,53 +309,25 @@ def beitraege_des_tages(
     beitraege: list[GeraeteBeitrag] = []
     gemessene_geraete: set[str] = set()
 
-    # ── Zweig 1: gemessene Betriebsart-Zähler (Vorrang, SOLL §6.1/F4) ──────
+    # ── Zweig 1: Geräte mit gemessenen Betriebsart-Zählern ──────────────────
+    # N-845: der Zähler ersetzt seine Betriebsart, die Ableitung des Tages (Zweig 2 desselben Geräts) bleibt für die
+    # übrigen — EINE Zeile je Gerät durch ``modus_strom_zeile`` (Deckel, Toleranz), nicht zwei Beiträge.
     for inv_id_str, felder in gemessen_je_inv.items():
         inv = investitionen_by_id.get(inv_id_str)
         if inv is None or not inv.ist_aktiv_an(datum):
             continue
-        summanden = _summanden_des_geraets(inv, inv_id_str, summanden_je_inv)
-        zeile = modus_strom_zeile(
-            {**felder, **summanden}, summanden_zaehlen=bool(summanden),
+        b = _beitrag_mit_zaehler(
+            inv, inv_id_str, felder, zaehler_strom_je_inv.get(inv_id_str), splits_je_inv.get(inv_id_str),
+            stufe_je_inv=stufe_je_inv, summanden=_summanden_des_geraets(inv, inv_id_str, summanden_je_inv),
         )
-        if not zeile.gemessen:
-            continue
-        # Ohne Tages-Bezug gibt es nichts, wovon die Teilmenge eine wäre.
-        geraet_bezug = zaehler_strom_je_inv.get(inv_id_str)
-        if geraet_bezug is None:
-            continue
-        if (
-            zeile.heizen_kwh + zeile.warmwasser_kwh + zeile.kuehlen_kwh
-            > float(geraet_bezug) + TEILMENGEN_TOLERANZ_KWH
-        ):
-            continue
-        gemessene_geraete.add(inv_id_str)
-        beitraege.append(GeraeteBeitrag(
-            inv_id=inv_id_str,
-            gemessen=True,
-            bezug_kwh=float(geraet_bezug),
-            hat_split=_nenner_ist_feine_summe(inv, inv_id_str, stufe_je_inv),
-            heizen_kwh=zeile.heizen_kwh,
-            # N-766: Warmwasser gemessen aus dem Summanden (nur mit Kennzeichen).
-            warmwasser_kwh=zeile.warmwasser_kwh,
-            kuehlen_kwh=zeile.kuehlen_kwh,
-            # E4 (Konzept §2.3): Lüften und Entfeuchten sind erfassbar und
-            # erscheinen in der Aufteilung — sie bekommen nur keine Kennzahl.
-            lueften_kwh=zeile.lueften_kwh,
-            entfeuchten_kwh=zeile.entfeuchten_kwh,
-            nicht_aufgeteilt_kwh=max(
-                0.0,
-                float(geraet_bezug) - zeile.heizen_kwh - zeile.warmwasser_kwh
-                - zeile.kuehlen_kwh - zeile.lueften_kwh - zeile.entfeuchten_kwh,
-            ),
-            felder=dict(felder),
-            summanden=dict(summanden),
-        ))
+        if b is not None:
+            gemessene_geraete.add(inv_id_str)
+            beitraege.append(b)
 
     # ── Zweig 2: aus dem Betriebsmodus abgeleitet ──────────────────────────
     for inv_id_str, split in splits_je_inv.items():
-        # K2: ein Gerät, das oben schon gezählt hat, trägt hier nicht noch
-        # einmal bei — der gemessene Weg verdrängt den abgeleiteten **ganz**.
+        # Ein Gerät, das oben schon beigetragen hat, trägt hier nicht noch einmal bei — seine Ableitung steht dort in
+        # derselben Zeile (N-845).
         if inv_id_str in gemessene_geraete:
             continue
         inv = investitionen_by_id.get(inv_id_str)
@@ -379,6 +356,62 @@ def beitraege_des_tages(
     return beitraege
 
 
+def _split_als_felder(split: Optional[ModusSplit], bezug_kwh: float) -> dict[str, float]:
+    """Der Split des Tages in den Feldern der Monatszeile (``MODUS_STROM_FELD``, ``MODUS_ABDECKUNG_FELD``) — leer ohne
+    Split oder wenn er die Teilmengen-Invariante gegen den Tagesstrom nicht hält (dieselbe Prüfung wie Zweig 2)."""
+    if split is None or split.ist_leer or not teilmengen_passen(split, bezug_kwh):
+        return {}
+    return {
+        MODUS_STROM_FELD[HEIZEN]: split.teilmenge_kwh(HEIZEN),
+        MODUS_STROM_FELD[KUEHLEN]: split.teilmenge_kwh(KUEHLEN),
+        MODUS_STROM_FELD[WARMWASSER]: split.teilmenge_kwh(WARMWASSER),
+        MODUS_ABDECKUNG_FELD: split.abdeckung_h,
+    }
+
+
+def _beitrag_mit_zaehler(
+    inv, inv_id_str: str, felder: Mapping[str, float], geraet_bezug: Optional[float], split: Optional[ModusSplit], *,
+    stufe_je_inv: Optional[dict[str, str]], summanden: dict[str, float],
+) -> Optional[GeraeteBeitrag]:
+    """Der Beitrag eines Geräts mit Betriebsart-Zählern (Zweig 1) — ``None``, wenn er nicht zählt: kein Zählerwert, kein
+    Tages-Bezug oder die Teilmengen übersteigen den Bezug (dann ganz ausgelassen statt gekappt, Modul-Kopf)."""
+    if geraet_bezug is None:
+        # Ohne Tages-Bezug gibt es nichts, wovon die Teilmenge eine wäre.
+        return None
+    bezug = float(geraet_bezug)
+    zeile = modus_strom_zeile(
+        {**_split_als_felder(split, bezug), **felder, **summanden},
+        summanden_zaehlen=bool(summanden), strom_kwh=bezug,
+    )
+    if not zeile.gemessen:
+        return None
+    if zeile.heizen_kwh + zeile.warmwasser_kwh + zeile.kuehlen_kwh > bezug + TEILMENGEN_TOLERANZ_KWH:
+        return None
+    return GeraeteBeitrag(
+        inv_id=inv_id_str,
+        gemessen=True,
+        bezug_kwh=bezug,
+        hat_split=_nenner_ist_feine_summe(inv, inv_id_str, stufe_je_inv),
+        heizen_kwh=zeile.heizen_kwh,
+        # N-766: Warmwasser gemessen aus dem Summanden (nur mit Kennzeichen), sonst N-845 aus dem Modus.
+        warmwasser_kwh=zeile.warmwasser_kwh,
+        kuehlen_kwh=zeile.kuehlen_kwh,
+        # E4 (Konzept §2.3): Lüften und Entfeuchten sind erfassbar und
+        # erscheinen in der Aufteilung — sie bekommen nur keine Kennzahl.
+        lueften_kwh=zeile.lueften_kwh,
+        entfeuchten_kwh=zeile.entfeuchten_kwh,
+        nicht_aufgeteilt_kwh=max(
+            0.0,
+            bezug - zeile.heizen_kwh - zeile.warmwasser_kwh
+            - zeile.kuehlen_kwh - zeile.lueften_kwh - zeile.entfeuchten_kwh,
+        ),
+        abdeckung_h=zeile.abdeckung_h,
+        felder=dict(felder),
+        summanden=dict(summanden),
+        gemessene_modi=zeile.gemessene_modi,
+    )
+
+
 def _falte(beitraege: Sequence[GeraeteBeitrag]) -> TagesStapel:
     """Summiert die Beiträge — in ihrer Reihenfolge, damit die Zahlen bitgleich bleiben."""
     heizen = warmwasser = kuehlen = lueften = entfeuchten = 0.0
@@ -397,7 +430,8 @@ def _falte(beitraege: Sequence[GeraeteBeitrag]) -> TagesStapel:
         # ``ModusStromZeile`` ist hier bloß die Übergabeform; ihre Zahlen sind
         # die des Beitrags, ihr ``gemessen`` seine Herkunft.
         abzug += beitrag_abzug_kwh(b)
-        if not b.gemessen:
+        # N-845: auch ein Beitrag mit Zähler trägt Modus-Stunden, wenn neben dem Zähler abgeleitet wird.
+        if not b.gemessen or b.abdeckung_h > 0:
             # W-17: Die Schleife läuft über die GERÄTE des Tages. Zwei Wärmepumpen
             # mit je 18 erfassten Stunden ergeben nicht 36 Stunden Erkenntnis,
             # sondern höchstens 18 — ein Tag hat 24. Genau diese Zahl hat
@@ -439,6 +473,7 @@ def beitrag_abzug_kwh(b: GeraeteBeitrag) -> float:
             entfeuchten_kwh=b.entfeuchten_kwh,
             gemessen=b.gemessen,
             abdeckung_h=b.abdeckung_h,
+            gemessene_modi=b.gemessene_modi,
         ),
         hat_split=b.hat_split,
     )
@@ -604,6 +639,62 @@ def gesamt_form(inv_id: str, formen: StundenFormen) -> list[Optional[float]]:
     return _modus_form(formen.modus_stunden_je_inv.get(inv_id, ()), lambda _m: True)
 
 
+#: Segment der Stundenverteilung je abgeleiteter Betriebsart (Zweig 2 und, seit N-845, der abgeleitete Teil von Zweig 1).
+_SEGMENT_JE_MODUS: dict[str, str] = {HEIZEN: "heizen", KUEHLEN: "kuehlen", WARMWASSER: "warmwasser"}
+
+
+def _stunden_mit_zaehler(b: GeraeteBeitrag, formen: StundenFormen, geraet: dict[str, list[float]]) -> None:
+    """Die Stunden eines Beitrags mit Betriebsart-Zählern (Zweig 1), in ``geraet`` geschrieben.
+
+    Je Feld verteilen, dann je Stunde auflösen — auf DIESELBE Schlüsselmenge, damit „Gerätefeld gewinnt" in jeder
+    Stunde gilt. ⭐ N-845: eine Betriebsart **ohne** Zähler, die der Tag aus dem Betriebsmodus trägt, bekommt die Form
+    der Modus-Stunden (wie Zweig 2); die gemessenen bleiben in der Form ihres Zählers.
+    """
+    formen_felder = formen.felder_je_inv.get(b.inv_id, {})
+    verteilt: dict[str, list[float]] = {}
+    roh: dict[str, list[float]] = {}
+    # N-766: die Summanden gehören zur Schlüsselmenge — je mit der Form
+    # ihres eigenen Zählers (der Aufrufer legt sie in `felder_je_inv`).
+    for feld, tageswert in {**b.felder, **b.summanden}.items():
+        form = formen_felder.get(feld, [None] * STUNDEN)
+        verteilt[feld], _ = verteile_menge(float(tageswert or 0.0), form)
+        roh[feld] = [float(v) if v is not None else 0.0 for v in
+                     (list(form) + [None] * STUNDEN)[:STUNDEN]]
+    rest_form: list[float] = []
+    gesamt = gesamt_form(b.inv_id, formen)
+    mit_summanden = bool(b.summanden)
+    for h in range(STUNDEN):
+        z = modus_strom_zeile(
+            {f: w[h] for f, w in verteilt.items()}, summanden_zaehlen=mit_summanden,
+        )
+        geraet["heizen"][h] = z.heizen_kwh
+        geraet["warmwasser"][h] = z.warmwasser_kwh
+        geraet["kuehlen"][h] = z.kuehlen_kwh
+        geraet["lueften"][h] = z.lueften_kwh
+        geraet["entfeuchten"][h] = z.entfeuchten_kwh
+        z_roh = modus_strom_zeile(
+            {f: w[h] for f, w in roh.items()}, summanden_zaehlen=mit_summanden,
+        )
+        g = gesamt[h] if h < len(gesamt) and gesamt[h] is not None else 0.0
+        rest_form.append(max(
+            0.0,
+            g - z_roh.heizen_kwh - z_roh.warmwasser_kwh - z_roh.kuehlen_kwh
+            - z_roh.lueften_kwh - z_roh.entfeuchten_kwh,
+        ))
+    abgeleitet = {
+        modus: menge for modus, menge in (
+            (HEIZEN, b.heizen_kwh), (KUEHLEN, b.kuehlen_kwh), (WARMWASSER, b.warmwasser_kwh))
+        if b.gemessene_modi is not None and modus not in b.gemessene_modi and menge > 0
+    }
+    if abgeleitet:
+        stunden = formen.modus_stunden_je_inv.get(b.inv_id, ())
+        for modus, menge in abgeleitet.items():
+            form = _modus_form(stunden, lambda m, _mo=modus: m == _mo)
+            geraet[_SEGMENT_JE_MODUS[modus]], _ = verteile_menge(menge, form)
+            rest_form = [max(0.0, r - f) for r, f in zip(rest_form, form)]
+    geraet["rest"], _ = verteile_menge(b.nicht_aufgeteilt_kwh, rest_form)
+
+
 def verteile_tages_stapel_auf_stunden(
     beitraege: Sequence[GeraeteBeitrag],
     formen: StundenFormen,
@@ -619,40 +710,7 @@ def verteile_tages_stapel_auf_stunden(
     for b in beitraege:
         geraet = {k: [0.0] * STUNDEN for k in seg}
         if b.gemessen:
-            # Je Feld verteilen, dann je Stunde auflösen — auf DIESELBE
-            # Schlüsselmenge, damit „Gerätefeld gewinnt" in jeder Stunde gilt.
-            formen_felder = formen.felder_je_inv.get(b.inv_id, {})
-            verteilt: dict[str, list[float]] = {}
-            roh: dict[str, list[float]] = {}
-            # N-766: die Summanden gehören zur Schlüsselmenge — je mit der Form
-            # ihres eigenen Zählers (der Aufrufer legt sie in `felder_je_inv`).
-            for feld, tageswert in {**b.felder, **b.summanden}.items():
-                form = formen_felder.get(feld, [None] * STUNDEN)
-                verteilt[feld], _ = verteile_menge(float(tageswert or 0.0), form)
-                roh[feld] = [float(v) if v is not None else 0.0 for v in
-                             (list(form) + [None] * STUNDEN)[:STUNDEN]]
-            rest_form: list[float] = []
-            gesamt = gesamt_form(b.inv_id, formen)
-            mit_summanden = bool(b.summanden)
-            for h in range(STUNDEN):
-                z = modus_strom_zeile(
-                    {f: w[h] for f, w in verteilt.items()}, summanden_zaehlen=mit_summanden,
-                )
-                geraet["heizen"][h] = z.heizen_kwh
-                geraet["warmwasser"][h] = z.warmwasser_kwh
-                geraet["kuehlen"][h] = z.kuehlen_kwh
-                geraet["lueften"][h] = z.lueften_kwh
-                geraet["entfeuchten"][h] = z.entfeuchten_kwh
-                z_roh = modus_strom_zeile(
-                    {f: w[h] for f, w in roh.items()}, summanden_zaehlen=mit_summanden,
-                )
-                g = gesamt[h] if h < len(gesamt) and gesamt[h] is not None else 0.0
-                rest_form.append(max(
-                    0.0,
-                    g - z_roh.heizen_kwh - z_roh.warmwasser_kwh - z_roh.kuehlen_kwh
-                    - z_roh.lueften_kwh - z_roh.entfeuchten_kwh,
-                ))
-            geraet["rest"], _ = verteile_menge(b.nicht_aufgeteilt_kwh, rest_form)
+            _stunden_mit_zaehler(b, formen, geraet)
         else:
             stunden = formen.modus_stunden_je_inv.get(b.inv_id, ())
             for key, modus, menge in (

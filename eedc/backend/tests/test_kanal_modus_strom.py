@@ -10,8 +10,11 @@
   Betriebsart-Aussage (Rest), und ohne die Zeile eines Gesamtzählers trägt die Stunde nichts (seine nächste Zeile).
 * **Der Schreiber** am Datenstand der Achsen-Matrix (M05: Gesamtstrom + Wärmezähler + Etikett; M06: Klima mit
   gemessenen Betriebsart-Zählern; HA-Langzeitstatistik im Recorder-Schema, Spiegel, Mitschrift aus ``aggregate_day``):
-  Σ der Kanäle = Strom, die Ankerstunde, der Mitschrift-Verzug, K2 (gemessene Betriebsart ⇒ kein Kanal), die zwei
-  Einstiege, Neuaufbau bitgleich, Beginn mit dem laufenden Monat.
+  Σ der Kanäle = Strom, die Ankerstunde, der Mitschrift-Verzug, die zwei Einstiege, Neuaufbau bitgleich, Beginn mit dem
+  laufenden Monat; seit N-845 (7.12.2026) bekommt auch ein Gerät mit gemessenen Betriebsart-Zählern den Kanal (K2 im
+  Schreiber gefallen) — welche Betriebsart ein Zähler ersetzt, entscheidet der Leser.
+* **Der WP-Leser, N-845** (rein, ohne Welt): Bedarf-Regel F8 (der abgeleitete Kanal eines Geräts mit Zähler ist nie
+  Bedingung der Wahl) und F5 (ein Betriebsart-Zähler ganz nach seiner Grenze «Keine» mit «bleiben» gehört nicht in die Zeile).
 
 Schwesterdateien: test_kanal_abgeleitet.py (Vorbild E4c), test_kanal_wp_leser.py, test_kanal_wp_gleichheit.py,
 test_achsen_matrix.py (die Zellen als Richter).
@@ -188,10 +191,11 @@ async def test_mitschrift_verzug_der_kanal_wartet_auf_die_mitschrift():
         assert (await _reihe(ds.db, abdeckung_key(wp)))[-1][0] == letzte_mitschrift
 
 
-async def test_gemessene_betriebsart_hat_vorrang_kein_abgeleiteter_kanal():
-    """K2: das Klimagerät der Form M06 misst seine Betriebsart-Ströme — auch MIT Betriebsart-Mitschrift bekommt es
-    keinen abgeleiteten Kanal; die WP mit getrennter Strommessung daneben (gleiche Mitschrift, keine Betriebsart-Zähler)
-    bekommt ihn, mit der Menge der Summanden (K3)."""
+async def test_betriebsart_zaehler_verhindert_den_abgeleiteten_kanal_nicht():
+    """N-845 (bis 4.3.6: K2 «gemessene Betriebsart ⇒ kein abgeleiteter Kanal»): das Klimagerät der Form M06 misst seine
+    Betriebsart-Ströme und hat keinen Stromzähler — ohne Strom kein Kanal; trägt es zusätzlich einen Gesamtzähler, bekommt
+    es den Kanal trotz seiner Betriebsart-Zähler (der Leser ersetzt mit ihnen nur ihre Betriebsart). Die WP mit getrennter
+    Strommessung daneben (gleiche Mitschrift, keine Betriebsart-Zähler) bekommt ihn, mit der Menge der Summanden (K3)."""
     from backend.models import Anlage
     from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key, schreibe_modus_strom
 
@@ -216,9 +220,9 @@ async def test_gemessene_betriebsart_hat_vorrang_kein_abgeleiteter_kanal():
         anlage = (await ds.db.execute(select(Anlage).where(Anlage.id == ds.aid))).scalar_one()
         await schreibe_modus_strom(ds.db, anlage, mx.JETZT, ab_ts=int(mx.REIHE_VON.timestamp()))
         await ds.db.commit()
-        assert await _kanal(ds.db, abdeckung_key(ds.ids["Klima"])) is None
-        # … und zwar wegen K2, nicht nur mangels Strom-Zähler: trüge das Klimagerät zusätzlich einen Gesamtzähler, bliebe
-        # es ohne abgeleiteten Kanal (seine gemessenen Betriebsart-Ströme sind die Aufteilung).
+        assert await _kanal(ds.db, abdeckung_key(ds.ids["Klima"])) is None      # ohne Strom-Zähler kein Kanal
+        # N-845: trüge das Klimagerät zusätzlich einen Gesamtzähler, bekäme es den Kanal — seine Betriebsart-Zähler sind
+        # kein Grund mehr dagegen (bis 4.3.6: K2, kein Kanal).
         from backend.models.investition import Investition
         from backend.services.kanal.abgeleitet import verfuegbarkeit
         from backend.services.kanal.modus_strom import abzuleitende_geraete
@@ -227,7 +231,8 @@ async def test_gemessene_betriebsart_hat_vorrang_kein_abgeleiteter_kanal():
         invs = list((await ds.db.execute(select(Investition).where(Investition.anlage_id == ds.aid))).scalars())
         mit_gesamt = lambda inv, f: echt(inv, f) or (inv.id == ds.ids["Klima"] and f == "stromverbrauch_kwh")  # noqa: E731
         geraete = await abzuleitende_geraete(ds.db, anlage, invs, mit_gesamt)
-        assert ds.ids["Klima"] not in geraete and ds.ids["WP HW"] in geraete
+        assert ds.ids["Klima"] in geraete and ds.ids["WP HW"] in geraete
+        assert geraete[ds.ids["Klima"]] == ["stromverbrauch_kwh"]
         hw = await _reihe(ds.db, modus_strom_key(ds.ids["WP HW"], "heizen"))
         # Σ Summanden 0,25 + 0,05 je Stunde, jede geschriebene Stunde mit Mitschrift „heizen" (keine Ankerstunde: die
         # Mitschrift beginnt mit der Reihe)
@@ -315,3 +320,118 @@ async def test_neuer_kanal_beginnt_mit_dem_laufenden_monat():
         # S4 E-S4-1: das Monatsfenster ist der Kalendermonat ⇒ 30.06. 23:00 (vorher 22:00); die Zeile trägt den Stand
         # um 01.07. 00:00 — Regel (a) «Stand vor dem Zeitraum» gedeckt.
         assert datetime.fromtimestamp(reihe[0][0]) == datetime(2026, 6, 30, 23) + timedelta(0)
+
+
+# ── Der WP-Leser, N-845: Bedarf-Regel (F8) und Regel-Null (F5) — rein, ohne Welt ─────────────────────────────────────
+
+
+def _zr(delta):
+    """Ein voll gedeckter Zeitraum mit Δ (``lesen.Zeitraum`` — nur die Felder, die ``gedeckt_delta`` liest)."""
+    from backend.services.kanal.lesen import Zeitraum
+
+    return Zeitraum(key="", art="sum", einheit="kWh", von=0, bis=3600, delta=delta, teil_delta=None, gedeckt_von=0,
+                    gedeckt_bis=3600, rand_spanne=3600, voll=True, grund=None, laufend=False)
+
+
+def test_n845_bedarf_regel_der_abgeleitete_kanal_eines_geraets_mit_zaehler_ist_keine_bedingung():
+    """F8: Gerät 4 mit Kühl-Zähler. Deckt sein abgeleiteter Kanal den Zeitraum, steht er in der Zeile (Heizen 26,72 aus
+    dem Kanal neben dem Zähler); deckt er ihn nicht, bleibt die Gruppe trotzdem ``kanal`` und die Zeile nur gemessen.
+    Gegenprobe: derselbe Kanal als Bedingung (ein Gerät ohne Zähler) ⇒ die Gruppe fällt auf den Bestand (W5)."""
+    from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
+    from backend.services.kanal.wp_leser import _Bedarf, waehle_wp
+
+    direkt = {"inv:4:stromverbrauch_kwh": _zr(31.40), "inv:4:betriebsart_strom_kuehlen_kwh": _zr(0.15)}
+    abgeleitet = {modus_strom_key(4, "heizen"): _zr(26.72), modus_strom_key(4, "warmwasser"): _zr(3.39),
+                  modus_strom_key(4, "kuehlen"): _zr(0.03), abdeckung_key(4): _zr(24.0)}
+    b = _Bedarf(direkt={4: ["stromverbrauch_kwh", "betriebsart_strom_kuehlen_kwh"]}, abgeleitet_wahlweise={4})
+    mit = waehle_wp(b, {**direkt, **abgeleitet})
+    assert mit.kanal and mit.abgeleitet == frozenset({4})
+    assert mit.zeilen[4] == {"stromverbrauch_kwh": 31.40, "betriebsart_strom_kuehlen_kwh": 0.15,
+                             "modus_strom_heizen_kwh": 26.72, "modus_strom_warmwasser_kwh": 3.39,
+                             "modus_strom_kuehlen_kwh": 0.03, "modus_abdeckung_h": 24.0}
+    ohne = waehle_wp(b, direkt)
+    assert ohne.kanal and ohne.abgeleitet == frozenset() and set(ohne.zeilen[4]) == {
+        "stromverbrauch_kwh", "betriebsart_strom_kuehlen_kwh"}
+    pflicht = waehle_wp(_Bedarf(direkt=b.direkt, abgeleitet={4}), direkt)
+    assert not pflicht.kanal
+
+
+async def test_n845_regel_null_ein_zaehler_ganz_nach_keine_bleiben_gehoert_nicht_in_die_zeile(monkeypatch):
+    """F5: «Strom Kühlbetrieb» ab 06.12. 00:00 auf «Keine» mit «Bisherige Werte bleiben». Der 06.12. liegt ganz nach der
+    Grenze ⇒ das Feld gehört dort nicht in die Zeile (die gedachte 0 der Regel-Null verdrängt nichts); der 05.12. und ein
+    Monat, der die Grenze schneidet, behalten es (echte Werte davor). Andere Felder bleiben unberührt."""
+    from backend.services.kanal import wp_leser
+    from backend.services.kanal.fenster import tagesfenster
+    from backend.services.zuordnung_wechsel import zeitpunkt
+    from backend.services.zuordnung_wechsel.zeitpunkt import Wechsel
+
+    key = "inv:4:betriebsart_strom_kuehlen_kwh"
+    w = Wechsel(sensor_key=key, ab_ts=datetime(2026, 12, 6), vorher={"art": "eingefroren"}, nachher={"art": "keine"},
+                grund="fortsetzung", id=3)
+
+    async def _wechsel(_db, _anlage_id):
+        return {key: [w]}
+    monkeypatch.setattr(zeitpunkt, "lade_wechsel", _wechsel)
+    from datetime import date
+    tag6 = await wp_leser._betriebsart_in_regel_null(None, 1, tagesfenster(date(2026, 12, 6)))
+    tag5 = await wp_leser._betriebsart_in_regel_null(None, 1, tagesfenster(date(2026, 12, 5)))
+    monat = await wp_leser._betriebsart_in_regel_null(
+        None, 1, (int(datetime(2026, 12, 1).timestamp()), int(datetime(2027, 1, 1).timestamp())))
+    assert tag6(key) is True
+    assert tag5(key) is False and monat(key) is False
+    assert tag6("inv:4:stromverbrauch_kwh") is False
+    assert (await wp_leser._betriebsart_in_regel_null(None, 1, None))(key) is False
+
+
+async def test_n845_einstufung_im_bedarf_zaehlt_der_zaehler_im_zeitraum(monkeypatch):
+    """F8 und F5 an der Einstufung selbst (`wp_leser._bedarf`, Nachmessung B3 iii/iii b/iv b), rein: Gerät 4 mit Stromzähler,
+    «Strom Kühlbetrieb» ab 05.12. (davor bewusst leer) und ab 08.12. auf «Keine» mit «bleiben», abgeleiteter Kanal vorhanden.
+    - 04.12. (vor dem Beginn): der Zähler zählt nicht ⇒ das Gerät ist eines ohne Zähler, sein Kanal ist Bedingung — ohne
+      Kanal fällt die Gruppe auf den Bestand (wie am HEAD, N10 Regel 4).
+    - 06.12. (Zähler zählt): Kanal wahlweise — ohne Kanal bleibt die Gruppe `kanal`, die Zeile nur gemessen.
+    - 09.12. (ganz nach der Grenze): der Zähler gehört nicht in die Zeile (F5), das Gerät ist wieder eines ohne Zähler."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from backend.services.kanal import bilanz_adapter, wp_leser
+    from backend.services.kanal.fenster import tagesfenster
+    from backend.services.zuordnung_wechsel import zeitpunkt
+    from backend.services.zuordnung_wechsel.zeitpunkt import Wechsel
+
+    kuehl = "inv:4:betriebsart_strom_kuehlen_kwh"
+    beginn = int(datetime(2026, 12, 5).timestamp())
+
+    class _Leer:
+        def leer(self, key, von, bis):
+            return key == kuehl and bis <= beginn
+
+    async def _bewusst_leer(_db, _aid):
+        return _Leer()
+
+    async def _keine_eauto(_db, _aid, _tag):
+        return frozenset()
+
+    async def _wechsel(_db, _aid):
+        return {kuehl: [Wechsel(sensor_key=kuehl, ab_ts=datetime(2026, 12, 8), vorher={"art": "eingefroren"},
+                                nachher={"art": "keine"}, grund="fortsetzung", id=3)]}
+    monkeypatch.setattr(bilanz_adapter, "bewusst_leer", _bewusst_leer)
+    monkeypatch.setattr(bilanz_adapter, "geloeschte_eauto_felder", _keine_eauto)
+    monkeypatch.setattr(zeitpunkt, "lade_wechsel", _wechsel)
+    inv = SimpleNamespace(id=4, typ="waermepumpe")
+    stamm = wp_leser._WpStamm(
+        anlage=SimpleNamespace(id=1, sensor_mapping={}), invs=[inv],
+        hat_feld=lambda _i, f: f in ("stromverbrauch_kwh", "betriebsart_strom_kuehlen_kwh"), abzuleiten={4})
+
+    async def _bedarf(tag):
+        return await wp_leser._bedarf(None, stamm, lambda _i: True, tagesfenster(tag))
+    vor, nach, keine = await _bedarf(date(2026, 12, 4)), await _bedarf(date(2026, 12, 6)), await _bedarf(date(2026, 12, 9))
+    assert (vor.direkt[4], vor.abgeleitet, vor.abgeleitet_wahlweise) == (["stromverbrauch_kwh"], {4}, set())
+    assert (nach.direkt[4], nach.abgeleitet, nach.abgeleitet_wahlweise) == (
+        ["stromverbrauch_kwh", "betriebsart_strom_kuehlen_kwh"], set(), {4})
+    assert (keine.direkt[4], keine.abgeleitet, keine.abgeleitet_wahlweise) == (["stromverbrauch_kwh"], {4}, set())
+    # Die Wahl ohne abgeleiteten Kanal: vor dem Beginn Bestand, mit zählendem Zähler kanal (nur gemessen).
+    ohne_kanal = {"inv:4:stromverbrauch_kwh": _zr(31.40), kuehl: _zr(0.15)}
+    assert not wp_leser.waehle_wp(vor, ohne_kanal).kanal
+    w = wp_leser.waehle_wp(nach, ohne_kanal)
+    assert w.kanal and w.abgeleitet == frozenset() and w.zeilen[4] == {"stromverbrauch_kwh": 31.40,
+                                                                          "betriebsart_strom_kuehlen_kwh": 0.15}

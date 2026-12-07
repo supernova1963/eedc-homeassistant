@@ -12,10 +12,14 @@ Regel wie ``geraete_leser.waehle_gruppe``): ``kanal`` nur, wenn JEDER benötigte
   Heizwärme · Warmwasser-Wärme), Betriebsart-Strom und -Nutzenergie (Kälte). Die Felder, die ein Abschluss in die
   Monatszeile schriebe. ⚠ **Die Wärme wird nicht nach dem Etikett geteilt** (Bauplan §8a, W1): ein Wärmezähler ohne
   Funktionstrennung bleibt ``waerme_kwh``;
-* für ein Gerät mit Betriebsart-Mitschrift und ohne gemessene Betriebsart-Zähler der abgeleitete Strom je Betriebsart
-  (``modus_strom.py``): ``modus_strom_heizen_kwh`` · ``modus_strom_warmwasser_kwh`` · ``modus_strom_kuehlen_kwh`` und
-  ``modus_abdeckung_h`` — genau die Felder, die der Monatsabschluss für die Aufteilung speichert (``MODUS_SPLIT_FELDER``).
-  Lüften/Entfeuchten führt der Kanal, gelesen werden sie nicht (§5.4, D11).
+* für ein Gerät mit Betriebsart-Mitschrift der abgeleitete Strom je Betriebsart (``modus_strom.py``):
+  ``modus_strom_heizen_kwh`` · ``modus_strom_warmwasser_kwh`` · ``modus_strom_kuehlen_kwh`` und ``modus_abdeckung_h`` —
+  genau die Felder, die der Monatsabschluss für die Aufteilung speichert (``MODUS_SPLIT_FELDER``). Lüften/Entfeuchten
+  führt der Kanal, gelesen werden sie nicht (§5.4, D11). ⭐ **N-845, Bedarf-Regel (F8):** der abgeleitete Kanal eines
+  Geräts, dessen Betriebsart-Zähler im Zeitraum zählt, ist nie Bedingung der Gruppenwahl — deckt er den Zeitraum, steht er in der Zeile
+  (der Zähler ersetzt dort nur seine Betriebsart, ``betriebsart_gemessen.modus_strom_zeile``); sonst zeigt das Gerät nur
+  Gemessenes. Ein Betriebsart-Zähler, der den ganzen Zeitraum nach seiner Grenze «Keine» mit «Bisherige Werte bleiben»
+  steht (Regel-Null, ``kanal/regel_null.py``), gehört dort nicht in die Zeile (F5): seine gedachte 0 verdrängt nichts.
 
 Ergebnis je Gerät eine Zeile ``{feld: Δ}`` in der Form einer Monatszeile — **keine Regel im Leser**: K3, D1, die
 Betriebsart-Weiche, die Teilmengen-Invariante und die abgeleitete Heizwärme entscheiden die Monats-Fakten bzw. die
@@ -71,18 +75,25 @@ class _Bedarf:
     direkt: dict[int, list[str]] = field(default_factory=dict)
     #: Geräte mit abgeleitetem Strom je Betriebsart.
     abgeleitet: set[int] = field(default_factory=set)
+    #: N-845 (F8): Geräte mit abgeleitetem Strom je Betriebsart **und** Betriebsart-Zähler — ihr abgeleiteter Kanal ist
+    #: keine Bedingung der Wahl (er steht in der Zeile, wenn er deckt).
+    abgeleitet_wahlweise: set[int] = field(default_factory=set)
 
     def keys(self) -> set[str]:
-        from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
-
         out = {f"inv:{i}:{f}" for i, fs in self.direkt.items() for f in fs}
-        for i in self.abgeleitet:
-            out |= {modus_strom_key(i, m) for m in ABGELEITETE_FELDER.values()} | {abdeckung_key(i)}
+        for i in self.abgeleitet | self.abgeleitet_wahlweise:
+            out |= _abgeleitete_keys(i)
         return out
 
     @property
     def leer(self) -> bool:
-        return not (self.direkt or self.abgeleitet)
+        return not (self.direkt or self.abgeleitet or self.abgeleitet_wahlweise)
+
+
+def _abgeleitete_keys(inv_id: int) -> set[str]:
+    from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
+
+    return {modus_strom_key(inv_id, m) for m in ABGELEITETE_FELDER.values()} | {abdeckung_key(inv_id)}
 
 
 def wp_felder(inv, inv_map: dict, hat_feld) -> list[str]:
@@ -99,8 +110,9 @@ def wp_felder(inv, inv_map: dict, hat_feld) -> list[str]:
 async def _bedarf(db: AsyncSession, stamm, aktiv, fenster: Optional[tuple[int, int]] = None) -> _Bedarf:
     """Der Bedarf der WP-Gruppe. ``fenster`` (``[von, bis)``): ein dort bewusst leeres Feld (vor dem Zeitraum verworfen,
     ``bilanz_adapter.BewusstLeer``, HA-Bauform S4 E-S4-3, S4-R-V4) ist nicht benötigt."""
+    from backend.core.betriebsmodus import ist_betriebsart_strom_feld
     from backend.services.kanal.bilanz_adapter import bewusst_leer
-    from backend.services.kanal.modus_strom import abzuleitende_geraete
+    from backend.services.kanal.modus_strom import abzuleitende_geraete, hat_gemessene_betriebsart_zaehler
 
     leer = await bewusst_leer(db, stamm.anlage.id)
     b = _Bedarf()
@@ -109,20 +121,41 @@ async def _bedarf(db: AsyncSession, stamm, aktiv, fenster: Optional[tuple[int, i
     if not wps:
         return b
     tag_leer = await _am_tag_leer(db, stamm.anlage.id, fenster)
+    in_regel_null = await _betriebsart_in_regel_null(db, stamm.anlage.id, fenster)
     for inv in wps:
         felder = [f for f in wp_felder(inv, inv_map, stamm.hat_feld)
                   if fenster is None or (not leer.leer(f"inv:{inv.id}:{f}", *fenster)
-                                         and f"inv:{inv.id}:{f}" not in tag_leer)]
+                                         and f"inv:{inv.id}:{f}" not in tag_leer
+                                         and not in_regel_null(f"inv:{inv.id}:{f}"))]
         if felder:
             b.direkt[inv.id] = felder
     if stamm.abzuleiten is None:
-        from backend.services.kanal.modus_strom import betriebsart_leer_bis
-
-        stamm.ende_je = await betriebsart_leer_bis(db, stamm.anlage, stamm.invs, stamm.hat_feld)   # N10 (Regel 4)
-        stamm.abzuleiten = set(await abzuleitende_geraete(db, stamm.anlage, stamm.invs, stamm.hat_feld, stamm.ende_je))
-    b.abgeleitet = {i.id for i in wps if i.id in stamm.abzuleiten
-                    and (fenster is None or (stamm.ende_je or {}).get(i.id) is None or fenster[0] < stamm.ende_je[i.id])}
+        stamm.abzuleiten = set(await abzuleitende_geraete(db, stamm.anlage, stamm.invs, stamm.hat_feld))
+    for i in wps:
+        if i.id not in stamm.abzuleiten:
+            continue
+        # N-845, F8: ein Gerät, dessen Betriebsart-Zähler im Zeitraum zählt (in ``direkt``: nicht vor seinem Beginn, nicht
+        # ganz in der Regel-Null), macht seinen abgeleiteten Kanal nie zur Bedingung der Wahl. Zählt der Zähler im
+        # Zeitraum nicht (vor dem Beginn, nach «Keine» mit «bleiben»), ist das Gerät dort eines ohne Zähler — wie bisher.
+        zaehlt = (any(ist_betriebsart_strom_feld(f) for f in b.direkt.get(i.id, ())) if fenster is not None
+                  else hat_gemessene_betriebsart_zaehler(i, inv_map, stamm.hat_feld))
+        (b.abgeleitet_wahlweise if zaehlt else b.abgeleitet).add(i.id)
     return b
+
+
+async def _betriebsart_in_regel_null(db: AsyncSession, anlage_id: int, fenster: Optional[tuple[int, int]]):
+    """N-845 (F5): ``key -> bool`` — steht dieses Betriebsart-Strom-Feld den ganzen ``fenster`` nach seiner Grenze «Keine»
+    mit «Bisherige Werte bleiben» (``feld_bis_grenze.ganz_in_regel_null``, wie die Wallbox in ``geraete_leser``)? Dann
+    gehört es dort nicht in die Zeile: die gedachte 0 der Regel-Null ist keine Messung, die eine Betriebsart verdrängt."""
+    from backend.core.betriebsmodus import ist_betriebsart_strom_feld
+    from backend.services.snapshot.feld_bis_grenze import ganz_in_regel_null
+    from backend.services.zuordnung_wechsel.zeitpunkt import lade_wechsel
+
+    if fenster is None:
+        return lambda _key: False
+    wechsel = await lade_wechsel(db, anlage_id)
+    return lambda key: (ist_betriebsart_strom_feld(key.split(":", 2)[2])
+                        and ganz_in_regel_null(wechsel.get(key), *fenster))
 
 
 async def _am_tag_leer(db: AsyncSession, anlage_id: int, fenster: Optional[tuple[int, int]]) -> frozenset:
@@ -165,7 +198,26 @@ def waehle_wp(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckentag: b
     vorhanden = {k: ergebnisse[k] for k in bedarf.keys() if k in ergebnisse}
     if gruende:
         return WpZeitraum(Quellenwahl(QUELLE_BESTAND, gruende, vorhanden))
-    return WpZeitraum(Quellenwahl(QUELLE_KANAL, {}, vorhanden), zeilen, frozenset(bedarf.abgeleitet))
+    return WpZeitraum(Quellenwahl(QUELLE_KANAL, {}, vorhanden), zeilen,
+                      frozenset(bedarf.abgeleitet) | _wahlweise_gedeckt(bedarf, ergebnisse, zeilen, lueckentag))
+
+
+def _wahlweise_gedeckt(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], zeilen: dict[int, dict[str, float]],
+                       lueckentag: bool) -> frozenset[int]:
+    """N-845 (F8): die Geräte mit Betriebsart-Zähler, deren abgeleiteter Kanal den Zeitraum ganz deckt — ihre Felder
+    kommen in die Zeile (``zeilen``, an Ort und Stelle); ein nicht deckender bleibt draußen und ist kein Grund."""
+    from backend.services.kanal.geraete_leser import gedeckt_delta
+    from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
+
+    gedeckt: set[int] = set()
+    for inv_id in sorted(bedarf.abgeleitet_wahlweise):
+        felder = {**{feld: modus_strom_key(inv_id, modus) for feld, modus in ABGELEITETE_FELDER.items()},
+                  MODUS_ABDECKUNG_FELD: abdeckung_key(inv_id)}
+        deltas = {feld: gedeckt_delta(ergebnisse.get(key), lueckentag) for feld, key in felder.items()}
+        if all(d is not None for d in deltas.values()):
+            zeilen.setdefault(inv_id, {}).update(deltas)
+            gedeckt.add(inv_id)
+    return frozenset(gedeckt)
 
 
 @dataclass
@@ -174,8 +226,6 @@ class _WpStamm:
     invs: list
     hat_feld: object
     abzuleiten: Optional[set] = None
-    #: N10 (Regel 4): je Gerät das Ende der Ableitung vor dem Beginn eines gemessenen Betriebsart-Zählers (``None`` offen).
-    ende_je: Optional[dict] = None
 
 
 async def _stamm(db: AsyncSession, anlage_id: int) -> _WpStamm:
