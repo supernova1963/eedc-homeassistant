@@ -12,8 +12,9 @@ nicht — ``berechnung`` trägt Messungs-Rechnungen und Schätzungen; deshalb ne
 Rechnung (``Vorschlag.rechnung``, Konstanten ``RECHNUNG_*``). Ein Schlüssel, der hier fehlt, gilt als nicht gemessen
 (nur zur Auswahl) — eine neue Quelle wird erst Vorgabe, wenn sie hier steht.
 
-Drei Grenzfälle liegen bei Gernot (Stand 7.12.2026): der zerlegte Connector-Gesamtwert (``local_connector:zerlegt``),
-der Kraftstoffpreis aus der Monatsreihe (``berechnung:kraftstoff_reihe``) und der Momentanpreis (``ha_sensor``).
+Drei Grenzfälle hat Gernot am 7.12.2026 entschieden: der zerlegte Connector-Gesamtwert (``local_connector:zerlegt``) und
+der Kraftstoffpreis aus der Monatsreihe (``berechnung:kraftstoff_reihe``) bleiben Vorgabewert; der Momentanpreis
+(``ha_sensor``) steht nur zur Auswahl.
 """
 
 from __future__ import annotations
@@ -40,12 +41,12 @@ VORGABE_IM_FELD: dict[str, bool] = {
     "ha_statistics": True,           # auch die gemessene 0 («0 — kein Zuwachs»)
     "mqtt_inbound": True,            # auch die gemessene 0
     "local_connector": True,
-    "local_connector:zerlegt": True,   # Grenzfall (Gernot): nach kWp/Kapazität zerlegt, Marke kwp_anteil/kapazitaet_anteil
+    "local_connector:zerlegt": True,   # nach kWp/Kapazität zerlegt, Marke kwp_anteil/kapazitaet_anteil (Gernot 7.12.: Vorgabe)
     "gespeichert": True,
     f"berechnung:{RECHNUNG_KM_TACHOSTAND}": True,
     f"berechnung:{RECHNUNG_WP_STROM_SUMME}": True,
     f"berechnung:{RECHNUNG_STROMPREIS_STUNDEN}": True,
-    f"berechnung:{RECHNUNG_KRAFTSTOFF_REIHE}": True,   # Grenzfall (Gernot)
+    f"berechnung:{RECHNUNG_KRAFTSTOFF_REIHE}": True,   # Gernot 7.12.: Vorgabe
     f"berechnung:{RECHNUNG_LADEPREIS_BELASTBAR}": True,
     "vormonat": False,
     "vorjahr": False,
@@ -53,7 +54,7 @@ VORGABE_IM_FELD: dict[str, bool] = {
     "parameter": False,              # Jahresfahrleistung ÷ 12
     f"berechnung:{RECHNUNG_WAERME_JAZ}": False,
     f"berechnung:{RECHNUNG_LADEPREIS_DUENN}": False,
-    "ha_sensor": False,              # Grenzfall (Gernot): Momentanpreis, kein Monatsmittel
+    "ha_sensor": False,              # Momentanpreis, kein Monatsmittel (Gernot 7.12.: nur zur Auswahl)
     "gespeichert_teil": False,       # gespeicherte Werte erst ab einem Tag im Monat
 }
 

@@ -1652,6 +1652,11 @@ frisch über `get_aktueller_monat` — keine eigene Faltung, keine Formel. Der C
 und Bild sehen dieselbe Zahl). Die Farben der Karte spiegeln `lib/colors.ts`, die Bundesländer `REGION_NAMEN`; beides prüft
 `npm run check:spiegel-backend`.
 
+### Vollbackup (im Bau, nicht ausgeliefert)
+
+Module `backend/services/vollbackup/` (`sichern.py`, `ablage.py`) und `backend/api/routes/vollbackup.py`; Profil «Backup» im Spalten-Register
+`backend/services/diagnose_paket/register.py`. Für Anwender noch nicht erreichbar; beschrieben wird es mit der Oberflächen-Stufe.
+
 ### Kraftstoffpreis Service (v3.16.16)
 
 **Datei:** `backend/services/kraftstoff_preis_service.py`

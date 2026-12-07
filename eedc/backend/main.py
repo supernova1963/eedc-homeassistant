@@ -100,6 +100,7 @@ from backend.core.laufzeit import merke_start
 from backend.core.schwere_abrufe import SchwereAbrufeNacheinander
 from backend.core.vorhalten import Vorhalten, anmelden as _vorhalten_anmelden, automatischer_kontext
 from backend.services.diagnose_paket.ablage import raeume_beim_start as raeume_diagnose_ablage
+from backend.services.vollbackup.ablage import raeume_beim_start as raeume_vollbackup_ablage
 from backend.models.anlage import Anlage
 from backend.models.monatsdaten import Monatsdaten
 from backend.core.berechnungen import PV_ERZEUGER_TYPEN
@@ -549,6 +550,7 @@ async def lifespan(app: FastAPI):
     setup_log_buffer()
     merke_start()
     raeume_diagnose_ablage()
+    raeume_vollbackup_ablage()     # auch ohne Schalter: Reste eines Laufs mit Schalter (Vollbackup, Nachmessung S1 Nr. 4)
     await init_db()
     print("Datenbank initialisiert.")
 
@@ -754,6 +756,10 @@ app.include_router(repair.router, prefix="/api/repair", tags=["Reparatur-Werkban
 app.include_router(
     zaehlerstaende.router, prefix="/api/zaehlerstaende", tags=["Zählerstände"]
 )
+# Vollbackup (Bauplan 7.12.2026, B-8): bis zur Oberfläche (S6) nur mit EEDC_VOLLBACKUP_BAU=1 — im Add-on nicht setzbar.
+if os.environ.get("EEDC_VOLLBACKUP_BAU") == "1":
+    from backend.api.routes import vollbackup as _vollbackup
+    app.include_router(_vollbackup.router, prefix="/api/vollbackup", tags=["Vollbackup"])
 
 # =============================================================================
 # API Routes - MQTT-Export (IMMER — auch Standalone)

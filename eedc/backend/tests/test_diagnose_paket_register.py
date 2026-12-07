@@ -6,7 +6,15 @@
 Einstellungen kennen jeden ``settings``-Schlüssel des Codes; die Lese-Schlüssel des Codes stehen in der Parameter-Allowlist
 (N-797). Sprengsätze je Regel prüfen die Prüffunktion an einer veränderten Kopie, nie am globalen Schema.
 
-Schwesterdateien: test_diagnose_paket.py, test_diagnose_paket_auszug.py, test_diagnose_paket_ha_abgleich.py.
+**Profil Backup** (Vollbackup S1, Bauplan 7.12.2026 V-8/GE-8, §7 Nr. 1; Wort Gernot 7.12.2026 — nur erweitert, keine Zusicherung
+oben gelockert): jede Tabelle der MetaData ∪ ``migrations`` steht im Backup-Register oder unter ``BACKUP_NIE``, jede Spalte trägt
+eine Backup-Klasse, ``zugang_pfade`` nur an JSON-Spalten, ``blob`` genau an den BLOB-Spalten des Modells (Datei-Teil); jeder
+``settings``-Schlüssel und -Präfix des Codes hat eine Klasse (dazu nur die zwei ``vollbackup_*`` von S3/S6, Klasse ``nie``); ``teile``
+total; eigene Schlüsselwort-Liste ohne ``hash``/``kundennummer`` mit der ausdrücklichen Einteilung; kein Spaltenname und kein
+Register-JSON-Schlüssel der Klasse ``rein`` auf der Liste außerhalb eines Zugangs-Pfads.
+
+Schwesterdateien: test_diagnose_paket.py, test_diagnose_paket_auszug.py, test_diagnose_paket_ha_abgleich.py,
+test_vollbackup_sichern.py.
 """
 from __future__ import annotations
 
@@ -20,7 +28,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from sqlalchemy import JSON, Column, MetaData, String
+from sqlalchemy import JSON, Column, LargeBinary, MetaData, String
 
 import backend.models as _models
 from backend.core.database import Base
@@ -434,3 +442,124 @@ def test_w7d_filterart_je_tabelle(t):
         assert tab.filterspalte in tab.spalten
     if tab.eltern is not None:
         assert tab.eltern in reg.REGISTER and "id" in reg.REGISTER[tab.eltern].spalten
+
+
+# ─── W-7 Profil Backup (Vollbackup S1) ───────────────────────────────────────────────────────────────────────────
+
+#: Die Zugangs-Orte des Backups (V-3; Bauplan Fassung 1 §3.1/§3.2) — wörtlich, eine Änderung ist eine Entscheidung.
+BACKUP_ZUGANG_SOLL = {
+    ("anlagen", "connector_config"): {"password", "cloud_import[].credentials", "cloud_import.credentials"},
+    ("anlagen", "sensor_mapping"): {"solcast_config.api_key"},
+    ("investitionen", "parameter"): {"oberflaeche_url"},
+}
+BACKUP_EINSTELLUNGEN_ZUGANG_SOLL = {"mqtt_inbound": {"password"}, "ha_remote": set(), "einstellungen_pin": set(),
+                                    "sperre_secret": set()}
+#: Von S3 (Auftrag) und S6 (Marke des Befunds) geschrieben — bis dahin ohne Schreiber im Code, Klasse ``nie``.
+BACKUP_EINSTELLUNGEN_VORAUS = {"vollbackup_auftrag", "vollbackup_zugang:"}
+
+
+def _backup_abweichungen(schema: dict[str, dict[str, bool]], register: dict) -> list[str]:
+    out = []
+    model = set(schema) | {"migrations"}
+    if model != set(register) | reg.BACKUP_NIE:
+        out.append(f"Tabellen: ohne Backup-Klasse {sorted(model - set(register) - reg.BACKUP_NIE)}, verwaist "
+                   f"{sorted((set(register) | reg.BACKUP_NIE) - model)}")
+    for t, tab in register.items():
+        spalten = schema.get(t, {}) if t != "migrations" else {"name": False, "applied_at": False}
+        if set(spalten) != set(tab.spalten):
+            out.append(f"{t}: ohne Klasse {sorted(set(spalten) - set(tab.spalten))}, verwaist "
+                       f"{sorted(set(tab.spalten) - set(spalten))}")
+        for s, sp in tab.spalten.items():
+            if sp.backup not in reg.BACKUP_KLASSEN:
+                out.append(f"{t}.{s}: Backup-Klasse {sp.backup}")
+            if sp.zugang_pfade and not (sp.json and sp.backup == "zugang"):
+                out.append(f"{t}.{s}: Zugangs-Pfad an einer Spalte ohne JSON bzw. ohne Klasse zugang")
+    return out
+
+
+def _backup_schluesselwort_verstoesse(register: dict) -> list[str]:
+    """Kein Spaltenname der Klasse ``rein`` und kein Register-JSON-Schlüssel (Oberschlüssel, Text-Schlüssel, Eltern) auf der
+    Backup-Liste, außer er ist das Blatt eines Zugangs-Pfads derselben Spalte."""
+    out = []
+    for t, tab in register.items():
+        for s, sp in tab.spalten.items():
+            if sp.backup == "rein" and reg.ist_backup_schluesselwort(s):
+                out.append(f"{t}.{s}")
+            gedeckt = {p.split(".")[-1].removesuffix("[]") for p in sp.zugang_pfade}
+            namen = set(sp.oberschluessel or ()) | sp.text_schluessel | sp.text_unter
+            out += [f"{t}.{s}[{k}]" for k in sorted(namen) if k != "*" and k not in gedeckt and reg.ist_backup_schluesselwort(k)]
+    return out
+
+
+def test_w7_backup_jede_tabelle_und_spalte_hat_eine_backup_klasse():
+    register = reg.backup_register()
+    assert _backup_abweichungen(_tabellen_der_metadata(), register) == []
+    assert set(reg.BACKUP_ZUSATZ) | reg.BACKUP_NIE == reg.NIE and not set(reg.BACKUP_ZUSATZ) & set(reg.REGISTER)
+    # Zugangs-Orte wörtlich; alles andere `rein`.
+    zugang = {(t, s): set(sp.zugang_pfade) for t, tab in register.items() for s, sp in tab.spalten.items()
+              if sp.backup == "zugang"}
+    assert zugang == BACKUP_ZUGANG_SOLL
+    # Datei-Teil: `blob` genau an den BLOB-Spalten des Modells.
+    blobs = {(t.name, c.name) for t in Base.metadata.tables.values() for c in t.columns if isinstance(c.type, LargeBinary)}
+    assert {(t, s) for t, tab in register.items() for s, sp in tab.spalten.items() if sp.blob} == blobs
+    assert blobs == {("anlage_foto", "daten"), ("anlage_foto", "thumbnail"), ("infothek_dateien", "daten"),
+                     ("infothek_dateien", "thumbnail")}
+    # Filterart je Zusatz-Tabelle wie W-7 (d): Filterspalte in der Tabelle, Elterntabelle im Backup-Register.
+    for t, tab in reg.BACKUP_ZUSATZ.items():
+        assert tab.filterart in ("anlage",) or tab.filterart.startswith("ueber:"), t
+        assert tab.filterspalte in tab.spalten and (tab.eltern is None or tab.eltern in register), t
+    # Sprengsätze: neue Spalte, Klasse unbekannt, Zugangs-Pfad an einer Spalte ohne JSON.
+    md = MetaData()
+    kopie = {n: t.to_metadata(md) for n, t in Base.metadata.tables.items()}
+    kopie["infothek_eintraege"].append_column(Column("sprengsatz", String))
+    assert any("sprengsatz" in z for z in _backup_abweichungen(_tabellen_der_metadata(kopie), register))
+    kaputt = dict(register)
+    kaputt["kanal"] = replace(register["kanal"], spalten={**register["kanal"].spalten, "key": reg.Spalte(backup="vielleicht")})
+    assert _backup_abweichungen(_tabellen_der_metadata(), kaputt) == ["kanal.key: Backup-Klasse vielleicht"]
+    kaputt["kanal"] = replace(register["kanal"], spalten={
+        **register["kanal"].spalten, "key": reg.Spalte(backup="zugang", zugang_pfade=frozenset({"x"}))})
+    assert _backup_abweichungen(_tabellen_der_metadata(), kaputt) == [
+        "kanal.key: Zugangs-Pfad an einer Spalte ohne JSON bzw. ohne Klasse zugang"]
+
+
+def test_w7_backup_schluesselwort_liste_und_einteilung():
+    """GE-8: eigene Liste ohne ``hash``/``kundennummer``; ``community_hash``, ``community_hash_ausstehend``, ``versorger_daten``,
+    Infothek-``parameter`` ausdrücklich ``rein`` (GF-10); das Diagnose-Profil behält seine Liste."""
+    for name in ("token", "password", "api_key", "apikey", "client_secret", "credentials", "authorization", "bearer", "pw"):
+        assert reg.ist_backup_schluesselwort(name), name
+    for name in ("hash", "community_hash", "community_hash_ausstehend", "kundennummer", "versorger_daten", "source_hash",
+                 "ticketsystem_url", "pwm", "passiv"):
+        assert not reg.ist_backup_schluesselwort(name), name
+    assert reg.SCHLUESSELWOERTER.search("kundennummer") and reg.SCHLUESSELWOERTER.search("community_hash")
+    register = reg.backup_register()
+    for t, s in (("anlagen", "community_hash"), ("anlagen", "community_hash_ausstehend"), ("anlagen", "versorger_daten"),
+                 ("infothek_eintraege", "parameter"), ("infothek_eintraege", "notizen")):
+        assert register[t].spalten[s].backup == "rein", (t, s)
+    assert _backup_schluesselwort_verstoesse(register) == []
+    # Sprengsatz: eine Spalte `secret_x` als `rein`; ein Register-JSON-Schlüssel `secret_x` ohne Zugangs-Pfad.
+    kaputt = dict(register)
+    kaputt["anlagen"] = replace(register["anlagen"], spalten={**register["anlagen"].spalten, "secret_x": reg.Spalte()})
+    assert _backup_schluesselwort_verstoesse(kaputt) == ["anlagen.secret_x"]
+    cc = register["anlagen"].spalten["connector_config"]
+    kaputt["anlagen"] = replace(register["anlagen"], spalten={
+        **register["anlagen"].spalten, "connector_config": replace(cc, oberschluessel=cc.oberschluessel | {"secret_x", "password"})})
+    assert _backup_schluesselwort_verstoesse(kaputt) == ["anlagen.connector_config[secret_x]"]
+
+
+def test_w7_backup_einstellungen_und_teile():
+    """Jeder ``settings``-Schlüssel und -Präfix des Codes hat eine Backup-Klasse; Zugangs-Orte wörtlich; ``teile`` total."""
+    im_code = _settings_schluessel_im_code() | _settings_praefixe_im_code()
+    assert im_code - set(reg.BACKUP_EINSTELLUNGEN) == set()
+    assert set(reg.BACKUP_EINSTELLUNGEN) - im_code == BACKUP_EINSTELLUNGEN_VORAUS
+    assert all(reg.BACKUP_EINSTELLUNGEN[k].backup == "nie" for k in BACKUP_EINSTELLUNGEN_VORAUS)
+    for k, e in reg.BACKUP_EINSTELLUNGEN.items():
+        assert e.backup in ("rein", "zugang", "nie") and e.bezug in ("installation", "je_anlage", "anlage"), k
+        assert not e.zugang_pfade or e.backup == "zugang", k
+        assert set(e.teile) <= reg.TEILE, k
+    assert {k: set(e.zugang_pfade) for k, e in reg.BACKUP_EINSTELLUNGEN.items() if e.backup == "zugang"} == \
+        BACKUP_EINSTELLUNGEN_ZUGANG_SOLL
+    assert reg.einstellung("korrektur_lauf:abc") is reg.BACKUP_EINSTELLUNGEN["korrektur_lauf:"]
+    assert reg.einstellung("gibt_es_nicht") is None
+    assert set(reg.BACKUP_TEILE) == set(reg.backup_register())
+    assert all(set(v) <= reg.TEILE for v in reg.BACKUP_TEILE.values())
+    assert {t for t, v in reg.BACKUP_TEILE.items() if not v} == {"migrations"}
