@@ -47,6 +47,7 @@ from backend.services.provenance import (
     ABGELEITET_KWP_ANTEIL,
 )
 from backend.services.vorschlag_service import Vorschlag, VorschlagQuelle, VorschlagService
+from backend.services.vorschlag_vorgabe import RECHNUNG_KRAFTSTOFF_REIHE, RECHNUNG_STROMPREIS_STUNDEN
 from backend.services.zaehlerstaende import lade_zaehlerstaende
 from backend.core.berechnungen.preis_reihe import ist_dynamisch
 
@@ -800,6 +801,7 @@ async def _bedingte_basis_vorschlaege(
                     f"Verbrauchsgewichteter Ø aus {aggr.abgedeckte_stunden} "
                     f"Stundenpreisen ({abdeckung_pct} % Abdeckung)"
                 ),
+                rechnung=RECHNUNG_STROMPREIS_STUNDEN,
             ))
         # 2. HA-Sensor-Vorschlag als Fallback (Momentanwert, weniger genau)
         if strategie == "sensor" and sensor_id:
@@ -824,6 +826,7 @@ async def _bedingte_basis_vorschlaege(
                 quelle=VorschlagQuelle.BERECHNUNG,
                 konfidenz=85,
                 beschreibung="Monatsdurchschnitt aus EU Weekly Oil Bulletin",
+                rechnung=RECHNUNG_KRAFTSTOFF_REIHE,
             ))
 
 

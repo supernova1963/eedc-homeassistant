@@ -30,6 +30,15 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **„Aus Home Assistant neu übernehmen“ und „Tag neu aufbauen“ löschten Zählerstände, die Home Assistant nicht mehr
+  führt.** Führte Home Assistant die Stunden eines Tages nicht mehr – Sensor dort gelöscht oder umbenannt, Statistik für
+  eine Zeit gelöscht, neues Home Assistant nach einem Umzug –, löschten „Aus Home Assistant neu übernehmen“, „Tag neu
+  aufbauen“ / „Tage neu aufbauen“, „Tag nachrechnen“ und „Tag neu aggregieren“ mit frischem Laden die gespeicherten
+  Zählerstände dieses Tages. Bei einem Verbrauchszähler unter *Sonstiges* (Gas, Wasser, Öl) verschob sich danach der
+  „Verbrauch am Tag“ im Block „Zählerstände“ (an einer Anlage am 30.11. von 8,61 auf 8,93 m³), der Tagesverlauf verlor
+  seine Punkte, und aus Home Assistant ließen sich die Stände nicht zurückholen. Jetzt bleibt ein gespeicherter Stand,
+  wenn Home Assistant die Stunde nicht führt; gelöscht wird er nur noch, wenn Home Assistant die Stunde führt, aber keinen
+  Zählerstand für sie hat. Monat und Energie-Zahlen waren nicht betroffen.
 - **„PV-Prognose heute (nachgeführt)“ lag tagsüber um ein bis zwei Stunden Erzeugung zu niedrig.** Home Assistant schreibt
   eine Stunde erst nach ihrem Ende, eedc übernimmt sie im Stundenlauf – gemessen ist der Tag deshalb meist eine, manchmal
   zwei Stunden hinter der Uhr. Die Zahl zählte das Gemessene bis zu dieser letzten Stunde, die Prognose aber erst ab der
@@ -111,6 +120,19 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Changed
 
+- **Monatsabschluss: ein nicht gemessener Vorschlag steht nicht mehr als Wert im Feld.** Bisher trug das Formular in
+  „Monat einfügen“, „Erfassen“ und „Bearbeiten“ in jedes leere Feld den Vorschlag mit dem höchsten Rang ein – fehlte eine
+  Messung, auch den Wert des Vormonats, des Vorjahres, den Durchschnitt oder eine Schätzung; ohne Eingriff wurde er wie
+  ein eingetragener Wert gespeichert. Jetzt kommt in ein leeres Feld nur noch, was gemessen ist oder sich allein aus
+  Messungen dieses Monats ergibt: Zähler- und Statistikwerte aus Home Assistant, MQTT und Connector, die gespeicherten
+  Werte des Monats, die Kilometer aus dem Tachostand, der Gesamtstrom der Wärmepumpe als Summe, der Ø-Strompreis aus den
+  Stundenpreisen, der Benzinpreis aus der Monatsreihe und der Ladepreis des Speichers aus Netzladung und
+  Strompreis-Mitschrift. Jeder andere Vorschlag steht grau im leeren Feld („Vorschlag: 180,7“, darunter „Quelle: Vormonat“) und wird erst
+  übernommen, wenn du ihn unter „andere Quelle“ auswählst; das Feld trägt dann das Etikett seiner Quelle (etwa
+  „geschätzt (Vorjahr)“); ein vorbelegter gerechneter Wert heißt „berechnet“ statt „geschätzt (Berechnet)“. Das gilt für
+  alle Felder, auch die Preise. Einspeisung und Netzbezug bleiben Pflichtfelder: ohne
+  Messung musst du dort einen Wert eintragen oder einen Vorschlag auswählen; leere Felder mit Zähler oder zugeordnetem
+  Sensor zählt die Kopf-Ampel als „offen“ statt als „prüfen“. Gespeicherte Werte bleiben, wie sie sind.
 - **Handbuch: die eedc-Karte unter Home Assistant 2026.12.** Home Assistant 2026.12 hat geändert, wie eine Dashboard-Karte
   die Verbindung zu einer App aufbaut. Ein Benutzer ohne Administrator-Rechte – etwa ein eigener Benutzer für das
   Wandtablet – braucht seitdem die eedc-Karte 0.1.1 oder neuer; die ältere Fassung meldet „Home Assistant hat die
@@ -140,6 +162,11 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Intern
 
+- **Monatsabschluss: Kennzeichen `vorgabe` am Vorschlag (N-843).** Welcher Vorschlag ins leere Feld kommt, steht an einem
+  Ort (`services/vorschlag_vorgabe.py::VORGABE_IM_FELD`, Schlüssel Quelle bzw. `berechnung:<rechnung>` und
+  `local_connector:zerlegt`); `VorschlagResponse.vorgabe` trägt es, der Client liest es (`erfassungZustand.ts::istVorgabe`).
+  Jeder `berechnung`-Vorschlag nennt seine Rechnung (`Vorschlag.rechnung`). Backend-Kommentare nennen die Werkzeug-Orte
+  unter `~/claude/eedc-werkzeug/` bzw. `~/claude/eedc-werkzeug-daten/` statt der alten Pfade.
 - **Päckchen Auswertungen (6.12.2026): der spezifische Ertrag des Monats aus dem Backend.** `GET /monatsdaten/aggregiert`
   trägt je Zeile `spezifischer_ertrag_kwh_kwp` (Layer `kennzahlen.spezifischer_ertrag_kwh_kwp` auf `pv_erzeugung_kwh` der
   Zeile und dem Nenner `anlagen_kwp(mit_bkw=True, referenzwert=Anlage.leistung_kwp)`, ungerundet, nicht aufs Jahr

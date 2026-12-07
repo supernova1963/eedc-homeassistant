@@ -42,7 +42,7 @@ const nichtErfasst = {
 const feldStatus = (name: string, label: string, vorschlag?: number) => ({
   feld: name, label, einheit: 'kWh', aktueller_wert: null, quelle: null,
   vorschlaege: vorschlag === undefined ? [] : [
-    { wert: vorschlag, quelle: 'ha_statistics', konfidenz: 92, beschreibung: 'Aus HA-Statistik (Recorder-DB)' },
+    { wert: vorschlag, quelle: 'ha_statistics', konfidenz: 92, beschreibung: 'Aus HA-Statistik (Recorder-DB)', vorgabe: true },
   ],
   warnungen: [], strategie: 'sensor', sensor_id: `sensor.${name}`, typ: 'number', gruppe: 'zaehler',
 })

@@ -25,6 +25,13 @@ from backend.core.berechnungen.waerme_vorschlag import (
     WAERME_FELDER,
     strom_basis_fuer_waerme_vorschlag,
 )
+from backend.services.vorschlag_vorgabe import (
+    RECHNUNG_KM_TACHOSTAND,
+    RECHNUNG_LADEPREIS_BELASTBAR,
+    RECHNUNG_LADEPREIS_DUENN,
+    RECHNUNG_WAERME_JAZ,
+    RECHNUNG_WP_STROM_SUMME,
+)
 
 
 class VorschlagQuelle(str, Enum):
@@ -72,6 +79,9 @@ class Vorschlag:
     beschreibung: str
     details: Optional[dict] = None
     abgeleitet: Optional[str] = None
+    #: N-843: die Rechnung eines ``berechnung``-Vorschlags (``vorschlag_vorgabe.RECHNUNG_*``) — mit der Quelle entscheidet
+    #: sie, ob der Vorschlag als Vorgabewert ins leere Feld kommt (``vorschlag_vorgabe.VORGABE_IM_FELD``).
+    rechnung: Optional[str] = None
 
 
 @dataclass
@@ -432,6 +442,7 @@ class VorschlagService:
                             "basis": basis.label, "sprosse": basis.sprosse,
                         },
                         abgeleitet=REGEL_JAZ_VORSCHLAG,
+                        rechnung=RECHNUNG_WAERME_JAZ,
                     ))
 
         # Wärmepumpe: Gesamtstrom als Summe der getrennten Werte
@@ -444,7 +455,8 @@ class VorschlagService:
                     quelle=VorschlagQuelle.BERECHNUNG,
                     konfidenz=95,
                     beschreibung=f"Summe: {strom_h:.0f} (Heizen) + {strom_w:.0f} (WW)",
-                    details={"strom_heizen": strom_h, "strom_warmwasser": strom_w}
+                    details={"strom_heizen": strom_h, "strom_warmwasser": strom_w},
+                    rechnung=RECHNUNG_WP_STROM_SUMME,
                 ))
 
         return vorschlaege
@@ -488,6 +500,7 @@ class VorschlagService:
                             + (f" ({abdeckung} % Abdeckung)" if abdeckung is not None and not belastbar else "")
                         ),
                         details={"quelle": eff.quelle},
+                        rechnung=RECHNUNG_LADEPREIS_BELASTBAR if belastbar else RECHNUNG_LADEPREIS_DUENN,
                     ))
             except Exception:  # noqa: BLE001 — Vorschlag ist optional, Wizard darf nie daran sterben
                 pass
@@ -526,6 +539,7 @@ class VorschlagService:
                     konfidenz=95,
                     beschreibung=f"Aus Tachostand: {stand:.0f} − {anfang:.0f} km (Vormonat)",
                     details={"km_stand": stand, "km_stand_vormonat": anfang},
+                    rechnung=RECHNUNG_KM_TACHOSTAND,
                 ))
 
         # E-Auto: km aus Jahresfahrleistung

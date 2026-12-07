@@ -333,7 +333,7 @@ async def wp_funktionen_des_monats(kx: _TabellenKontext, f, typen) -> tuple:
 
     Dieselbe Faltung wie Cockpit → Jahr und der PDF-Jahresbericht (``waermepumpe_jahreskennzahlen``), über EINEN Monat,
     mit den Wärme-Achsen der im Monat aktiven Geräte (``achsen_der_anlage``, R-2) — gemessen gleich *Cockpit → Monat*
-    für jeden Monat der Demo-Kopien (``~/.claude/plans/ha-bauform-werkzeug/tabellen-spalten/mess_quellen.py``, 73 Monate,
+    für jeden Monat der Demo-Kopien (``~/claude/eedc-werkzeug-daten/ha-bauform-werkzeug/tabellen-spalten/mess_quellen.py``, 73 Monate,
     0 Diff). Eine Abfrage je Monat mit Wärmepumpe (``lade_kennzahlen_je_geraet``)."""
     if "waermepumpe" not in typen:
         return None, None, None

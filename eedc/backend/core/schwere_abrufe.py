@@ -14,7 +14,7 @@ sie stehen nicht in der Liste und warten nie auf einen schweren. Keine Antwort �
 **Die Liste** nennt die Lese-Routen, die am Mess-Datensatz (Abruf 2/3, warmer Server) mehr als 0,3 s rechnen
 (Mess-Bericht §2). `energie-profil/…/tage-werte` steht bewusst nicht darin: über 90 Tage 0,3–0,5 s, über einen Monat
 0,1–0,2 s (Cockpit → Monat, Tagesliste) — als schwer eingestuft, würde der Monatsabruf hinter den schweren warten.
-Eine neue schwere Route wird hier eingetragen, nachdem sie gemessen ist (`~/.claude/plans/ladezeiten-werkzeug/`).
+Eine neue schwere Route wird hier eingetragen, nachdem sie gemessen ist (`~/claude/eedc-werkzeug/ladezeiten/`).
 
 **Obergrenze (Nachtrag 2.12.2026, Einwertung Master).** Ohne Schranke machte die Reihe aus einem einzelnen hängenden schweren
 Abruf einen Stillstand aller schweren Sichten bis zum Neustart (vor dem Bau hing nur der eine Abruf). Deshalb hält ein Abruf

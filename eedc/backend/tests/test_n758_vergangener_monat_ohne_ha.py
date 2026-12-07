@@ -10,7 +10,7 @@ Geräte-/WP-Gruppen folgen wie N-750. Der Kanal-Ersatz je HA-Sensor wäre ohne H
 Gruppe, die String-/BKW-Sensoren fehlen — gemessen F13a 594 statt 630 (Bericht ``opus-berichte/FUND-N758.md``).
 
 Uhr der Matrix (04.07.2026 00:30): Juni vorbei ohne Abschluss, Juli läuft, Mai ohne Kanal-Deckung (Reihe ab 31.05. 18:00).
-Werkzeug der Messung: ``~/.claude/plans/ha-bauform-werkzeug/fund-n758/``.
+Werkzeug der Messung: ``~/claude/eedc-werkzeug-daten/ha-bauform-werkzeug/fund-n758/``.
 """
 
 from __future__ import annotations

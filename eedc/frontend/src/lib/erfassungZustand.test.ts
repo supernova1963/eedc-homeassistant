@@ -15,8 +15,10 @@ function feld(partial: Partial<FeldStatus>): FeldStatus {
     typ: 'number', gruppe: 'zaehler', ...partial,
   }
 }
+/** N-843: das Backend kennzeichnet Messungen als Vorgabewert (`vorschlag_vorgabe.py`) — die Proben spiegeln das. */
+const VORGABE_QUELLEN: ReadonlySet<string> = new Set(['ha_statistics', 'mqtt_inbound', 'local_connector', 'zaehlerstand', 'gespeichert'])
 function vorschlag(wert: number, quelle: Vorschlag['quelle'], konfidenz: number): Vorschlag {
-  return { wert, quelle, konfidenz, beschreibung: '' }
+  return { wert, quelle, konfidenz, beschreibung: '', vorgabe: VORGABE_QUELLEN.has(quelle) }
 }
 
 describe('istGemesseneQuelle', () => {
@@ -39,6 +41,29 @@ describe('besterVorschlag = höchste Konfidenz', () => {
   it('leere Liste → null', () => {
     expect(besterVorschlag([])).toBeNull()
     expect(prefillWert(feld({}))).toBeNull()
+  })
+})
+
+describe('N-843 — ein nicht gemessener Vorschlag kommt nicht ins Feld', () => {
+  const nurGeschaetzt = feld({ vorschlaege: [vorschlag(180.7, 'vormonat', 80), vorschlag(170, 'vorjahr', 70)] })
+  it('nur geschätzte Vorschläge: kein Prefill, das leere Pflichtfeld bleibt offen', () => {
+    expect(prefillWert(nurGeschaetzt)).toBeNull()
+    expect(ermittleZustand('', nurGeschaetzt).zustand).toBe('fehlt')
+    // optional: ein leeres Feld ohne Erwartung zählt weiter nicht (Ampel unverändert)
+    expect(ermittleZustand('', { ...nurGeschaetzt, gruppe: null }).zustand).toBe('optional')
+  })
+  it('ein Vorgabewert füllt das Feld, auch hinter einem höher eingestuften Schätzwert', () => {
+    const f = feld({ vorschlaege: [vorschlag(180.7, 'vormonat', 80), { ...vorschlag(30, 'berechnung', 60), vorgabe: true }] })
+    expect(prefillWert(f)).toBe(30)
+    expect(ermittleZustand('30', f)).toEqual({ zustand: 'gemessen', quelle: 'berechnung' })
+  })
+  it('ausgewählt: der Wert trägt das Etikett SEINER Quelle (auch hinter dem besten)', () => {
+    expect(ermittleZustand('170', nurGeschaetzt)).toEqual({ zustand: 'geschaetzt', quelle: 'vorjahr' })
+    expect(ermittleZustand('180.7', nurGeschaetzt, true)).toEqual({ zustand: 'geprueft', quelle: 'vormonat' })
+  })
+  it('Gegenprobe: ohne das Kennzeichen wäre der Messwert kein Prefill (das Backend entscheidet, nicht die Quelle)', () => {
+    const ohne = feld({ vorschlaege: [{ ...vorschlag(120, 'ha_statistics', 92), vorgabe: false }] })
+    expect(prefillWert(ohne)).toBeNull()
   })
 })
 

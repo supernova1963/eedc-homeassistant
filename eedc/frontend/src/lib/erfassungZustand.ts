@@ -10,7 +10,12 @@
  *   ebenfalls als „gemessen" (Gernot 2026-07-12) — ein selbst eingetragener Wert
  *   ist die vertrauenswürdigste Quelle und wird nie automatisch überschrieben (P3b).
  * - GESCHÄTZT: Historie/Berechnung (vormonat/vorjahr/durchschnitt/berechnung/parameter).
- *   Erscheint NUR als Prefill — gespeicherte Werte sind nie „geschätzt".
+ *   Gespeicherte Werte sind nie „geschätzt".
+ *
+ * N-843 (Entscheid Gernot 7.12.2026, „Weg 1"): ins leere Feld kommt nur ein Vorschlag, den das Backend als
+ * Vorgabewert kennzeichnet (`vorgabe` — Messung dieses Monats oder Rechnung aus Messungen; die Einteilung steht an
+ * einem Ort, `backend/services/vorschlag_vorgabe.py`). Jeder andere steht als Platzhalter im Feld und wird erst durch
+ * Auswählen unter „andere Quelle" übernommen — der Anwender muss ihn bewusst akzeptieren.
  */
 
 import type { BehalteneAbweichung, FeldStatus, Vorschlag } from '../api/monatsabschluss'
@@ -45,6 +50,21 @@ export function istGemesseneQuelle(quelle: string | null | undefined): boolean {
 export function besterVorschlag(vorschlaege: Vorschlag[] | undefined): Vorschlag | null {
   if (!vorschlaege || vorschlaege.length === 0) return null
   return vorschlaege.reduce((best, v) => (v.konfidenz > best.konfidenz ? v : best), vorschlaege[0])
+}
+
+/** N-843: Vorgabewert im leeren Feld? Das Backend entscheidet (`vorgabe`), der Client liest nur. */
+export const istVorgabe = (v: Vorschlag): boolean => v.vorgabe === true
+
+/** N-843: der Vorschlag, den das Formular in ein leeres Feld einträgt — der beste unter den Vorgabewerten. */
+export function vorgabeVorschlag(vorschlaege: Vorschlag[] | undefined): Vorschlag | null {
+  return besterVorschlag((vorschlaege ?? []).filter(istVorgabe))
+}
+
+/** Der Vorschlag, dem ein Eingabewert entspricht (in dessen Genauigkeit, PN 90128) — ein Vorgabewert zuerst, sonst
+ *  der mit der höchsten Konfidenz. `null`, wenn der Wert keinem Vorschlag entspricht. */
+export function passenderVorschlag(wert: number, vorschlaege: Vorschlag[] | undefined): Vorschlag | null {
+  const passend = (vorschlaege ?? []).filter((v) => gleichWieVorschlag(wert, v.wert))
+  return vorgabeVorschlag(passend) ?? besterVorschlag(passend)
 }
 
 // ─── Toleranz (PN 90128) ────────────────────────────────────────────────────
@@ -221,29 +241,31 @@ export function ermittleZustand(
     return { zustand: 'gemessen', quelle: q ?? 'gemessen' }
   }
 
-  // Entspricht dem besten Vorschlag → Prefill. Gemessene Quelle = gemessen; eine
-  // Schätzung ist „prüfen", nach Bestätigen (✓ passt) „geprüft".
-  if (best && gleichWieVorschlag(formNum, best.wert)) {
-    if (istGemesseneQuelle(best.quelle)) return { zustand: 'gemessen', quelle: best.quelle }
-    return { zustand: bestaetigt ? 'geprueft' : 'geschaetzt', quelle: best.quelle }
+  // Entspricht einem Vorschlag → Vorgabewert (N-843: Messung oder Rechnung aus Messungen) = gemessen; ein
+  // ausgewählter anderer Vorschlag ist eine Schätzung mit ihrer Quelle — „prüfen", nach Bestätigen (✓ passt) „geprüft".
+  const passend = passenderVorschlag(formNum, feld?.vorschlaege)
+  if (passend) {
+    if (istVorgabe(passend)) return { zustand: 'gemessen', quelle: passend.quelle }
+    return { zustand: bestaetigt ? 'geprueft' : 'geschaetzt', quelle: passend.quelle }
   }
 
   // Sonst: vom Nutzer eingetippt (≠ gespeichert, ≠ Vorschlag) → geprüft.
   return { zustand: 'geprueft', quelle: 'manuell' }
 }
 
-/** Prefill-Wert für ein leeres Feld (R1/R2 „Lücken füllen"): bester Vorschlag. */
+/** Prefill-Wert für ein leeres Feld (R1/R2 „Lücken füllen"): der beste Vorgabewert (N-843) — ein nicht gemessener
+ *  Vorschlag füllt kein Feld. */
 export function prefillWert(feld: FeldStatus | undefined): number | null {
-  const best = besterVorschlag(feld?.vorschlaege)
-  return best ? best.wert : null
+  const v = vorgabeVorschlag(feld?.vorschlaege)
+  return v ? v.wert : null
 }
 
 /**
  * Vorbelegung eines Netzfelds (Einspeisung/Netzbezug) aus der gespeicherten Zeile (N-739 b).
  *
  * Die Spalten sind NOT NULL — eine 0 ohne Herkunft ist nicht erfasst (N-734, `*_erfasst === false`). Sie wird nicht
- * als 0 vorbelegt, sondern leer: das Pflichtfeld verlangt eine bewusste Eingabe, der beste Vorschlag füllt es wie
- * jedes leere Feld ({@link prefillWert}). Ohne Marke (ältere Antwort) gilt der gespeicherte Wert wie bisher.
+ * als 0 vorbelegt, sondern leer: das Pflichtfeld verlangt eine bewusste Eingabe, ein Vorgabewert füllt es wie
+ * jedes leere Feld ({@link prefillWert}), ein nicht gemessener Vorschlag nicht (N-843). Ohne Marke (ältere Antwort) gilt der gespeicherte Wert wie bisher.
  */
 export function gespeicherterNetzwert(
   monatsdaten: Pick<Monatsdaten, 'einspeisung_kwh' | 'netzbezug_kwh' | 'einspeisung_erfasst' | 'netzbezug_erfasst'> | null | undefined,

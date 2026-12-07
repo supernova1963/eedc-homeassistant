@@ -54,7 +54,8 @@ function feld(
   return {
     feld: name, label: name, einheit: 'kWh', aktueller_wert: opt.wert ?? null, aktueller_text: null,
     quelle: opt.wert != null ? 'manuell' : null,
-    vorschlaege: (opt.vorschlaege ?? []).map(v => ({ beschreibung: 'Probe', konfidenz: 50, quelle: 'vormonat', wert: 0, ...v }) as Vorschlag),
+    // N-843: Messungen kennzeichnet das Backend als Vorgabewert (`vorschlag_vorgabe.py`).
+    vorschlaege: (opt.vorschlaege ?? []).map(v => ({ beschreibung: 'Probe', konfidenz: 50, quelle: 'vormonat', wert: 0, vorgabe: new Set(['ha_statistics', 'mqtt_inbound', 'local_connector', 'zaehlerstand', 'gespeichert']).has(v.quelle ?? 'vormonat'), ...v }) as Vorschlag),
     warnungen: [],
     strategie: opt.sensor ? 'sensor' : null,
     sensor_id: opt.sensor ?? null,
@@ -67,10 +68,11 @@ function statusMit(typ: string, felder: FeldStatus[]): MonatsabschlussResponse {
     anlage_id: 1, anlage_name: 'Probe', jahr: 2026, monat: 9, ist_abgeschlossen: false,
     ha_mapping_konfiguriert: false, connector_konfiguriert: false, cloud_import_konfiguriert: false,
     mqtt_inbound_konfiguriert: false, portal_import_vorhanden: false, datenquelle: null,
-    // Beim Neuanlegen belegt der Status die Pflichtzähler vor (sonst sperrt V2 das Speichern).
+    // Beim Neuanlegen belegt der Status die Pflichtzähler vor (sonst sperrt V2 das Speichern) — seit N-843 nur mit
+    // einem Messwert; ein Vormonat bliebe Platzhalter.
     basis_felder: [
-      feld('einspeisung_kwh', { wert: 300, vorschlaege: [{ quelle: 'vormonat', wert: 300, konfidenz: 80 }] }),
-      feld('netzbezug_kwh', { wert: 200, vorschlaege: [{ quelle: 'vormonat', wert: 200, konfidenz: 80 }] }),
+      feld('einspeisung_kwh', { wert: 300, vorschlaege: [{ quelle: 'ha_statistics', wert: 300, konfidenz: 92 }] }),
+      feld('netzbezug_kwh', { wert: 200, vorschlaege: [{ quelle: 'ha_statistics', wert: 200, konfidenz: 92 }] }),
     ],
     optionale_felder: [],
     investitionen: [{ id: WP_ID, typ, bezeichnung: 'Geraet', felder, sonstige_positionen: [] }],

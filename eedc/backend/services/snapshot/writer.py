@@ -183,6 +183,7 @@ async def _delete_snapshot_if_exists(
     alte Eintrag in der DB sonst als korrupte Lifetime-Differenz weiter-
     propagieren würde. Ohne dieses Löschen bleibt der prä-#184-Spike
     persistent — `reaggregate-tag` heilt ihn nicht (Befund Rainer 2026-05-03).
+    Gerufen nur, wo HA die Stunde bzw. Kurzzeit-Stunde führt (N-842).
 
     Returns:
         True wenn ein Eintrag gelöscht wurde, False wenn keiner existierte.
@@ -276,7 +277,8 @@ async def snapshot_anlage(
         zeitpunkt: Zielzeitpunkt. Default: aktuelle Stunde (round down).
         force_resnap: Wenn True und HA-Statistics für einen Slot `None`
             liefert (z.B. `sum=NULL` aus prä-#184-Phase), wird der vor-
-            handene Snapshot **gelöscht** statt belassen. Nur im Recovery-
+            handene Snapshot **gelöscht** statt belassen — nur, wenn HA die
+            Stunde führt (N-842, ``_ha_fuehrt_stunde``). Nur im Recovery-
             Pfad (`resnap_anlage_range`) aktiv — der reguläre :05-hourly-
             Job behält das alte Verhalten (skip), damit ein temporäres
             HA-Hänger keinen frisch geschriebenen Slot wegnimmt.
@@ -338,9 +340,11 @@ async def snapshot_anlage(
             if wert is None:
                 # Recovery-Pfad: existierenden Eintrag löschen, damit ein
                 # prä-#184-Spike (sum=NULL→state-Fallback) nicht persistent
-                # bleibt. aggregate_day sieht dann eine Lücke statt eines
-                # falschen Wertes (Befund Rainer 2026-05-03).
-                if force_resnap and heute:
+                # bleibt (Befund Rainer 2026-05-03) — N-842: nur, wo HA die
+                # Stunde führt. Führt HA sie nicht (Sensor gelöscht oder
+                # umbenannt, Statistik bereinigt, neues HA), bleibt der Stand:
+                # eedc löscht keine Werte, die die Quelle nicht mehr führt.
+                if force_resnap and heute and await _ha_fuehrt_stunde(ha_svc, entity_id, zeitpunkt):
                     await _delete_snapshot_if_exists(
                         db, anlage.id, sensor_key, zeitpunkt
                     )
@@ -493,6 +497,12 @@ async def snapshot_anlage_5min(
         count += 1
 
     return count
+
+
+async def _ha_fuehrt_stunde(ha_svc, entity_id: str, zeitpunkt: datetime) -> bool:
+    """Führt HA für ``entity_id`` die Stunde ``zeitpunkt`` (eine Zeile in ``statistics``)? Probe über ``state`` wie
+    ``_kurzzeit_reicht``: eine Zeile mit ``sum = NULL`` (der #184-Fall) zählt; ohne Zeile oder ohne Sensor in HA nicht (N-842)."""
+    return await asyncio.to_thread(ha_svc.get_value_at, entity_id, zeitpunkt, 10, False, True) is not None
 
 
 async def _kurzzeit_reicht(ha_svc, entity_id: str, zeitpunkt: datetime, merk: Optional[dict]) -> bool:

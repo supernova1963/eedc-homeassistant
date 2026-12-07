@@ -11,6 +11,7 @@ from typing import Optional
 from pydantic import BaseModel
 
 from backend.services.vorschlag_service import PlausibilitaetsWarnung, Vorschlag
+from backend.services.vorschlag_vorgabe import ist_vorgabe
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,9 @@ class VorschlagResponse(BaseModel):
     details: Optional[dict] = None
     # #352: gesetzt, wenn der Wert ein zerlegter Anlagen-Gesamtwert ist.
     abgeleitet: Optional[str] = None
+    # N-843: Vorgabewert im leeren Feld (Messung oder Rechnung aus Messungen) — sonst nur zur Auswahl. Der eine Ort der
+    # Einteilung ist `services/vorschlag_vorgabe.py::VORGABE_IM_FELD`; der Client liest das Kennzeichen nur.
+    vorgabe: bool = False
 
 
 class WarnungResponse(BaseModel):
@@ -54,6 +58,7 @@ def _vorschlag_to_response(v: Vorschlag) -> VorschlagResponse:
         beschreibung=v.beschreibung,
         details=v.details,
         abgeleitet=v.abgeleitet,
+        vorgabe=ist_vorgabe(v),
     )
 
 

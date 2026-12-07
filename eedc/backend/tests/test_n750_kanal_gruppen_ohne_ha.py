@@ -11,7 +11,7 @@ Eigenverbrauch 43,2 statt 61,4; M09 dienstliche Ladekosten 0,0 statt 1,8). Seit 
 einmal mit HA-Dienst, einmal mit ``_ha_aus()`` (HA nicht erreichbar); Soll ist der Jahr-Verlauf desselben Monats bzw. die
 Monats-Fakten mit Tageswerten (beide lesen dieselben Kanäle ohne die Bedingung) und — für die Gruppen — Cockpit → Monat mit
 HA. Keine neue Matrix-Form; Uhr der Matrix (04.07.2026 00:30, laufender Monat Juli). Werkzeug der Messung:
-``~/.claude/plans/ha-bauform-werkzeug/fund-n750-n751/n750_ha_aus.py``.
+``~/claude/eedc-werkzeug-daten/ha-bauform-werkzeug/fund-n750-n751/werkzeug/n750_ha_aus.py``.
 """
 
 from __future__ import annotations

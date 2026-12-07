@@ -305,7 +305,7 @@ REGISTER: dict[str, Tabelle] = {
 
 
 def als_json() -> str:
-    """Das Register als JSON (für das Werkzeug unter ``~/.claude/plans/diagnose-werkzeug/``: Namen nur aus dem Register)."""
+    """Das Register als JSON (für das Werkzeug unter ``~/claude/eedc-werkzeug/diagnose/``: Namen nur aus dem Register)."""
     def _spalte(s: Spalte) -> dict:
         return {"klasse": s.klasse, "json": s.json, "text_schluessel": sorted(s.text_schluessel),
                 "text_unter": sorted(s.text_unter),

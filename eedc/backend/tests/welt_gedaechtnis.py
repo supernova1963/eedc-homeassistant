@@ -2,7 +2,7 @@
 
 **Anlass.** ``betrieb_bis`` der Welt in ``welt_stundenlauf.py`` spielt den Betrieb Stunde für Stunde nach
 (Stundenlauf, Tagesabschluss, Self-Healing). 538 Tests rufen ihn, 340 davon beginnen mit demselben Abschnitt 27.10. 00:00 → 1.11.
-10:00 (≈ 34 s); gemessen am 30.11./1.12.2026 (Sonde ``~/.claude/plans/test-index/welt_vorgeschichte_sonde.py``) wurde der gemeinsame
+10:00 (≈ 34 s); gemessen am 30.11./1.12.2026 (Sonde ``~/claude/eedc-werkzeug-daten/test-index/welt_vorgeschichte_sonde.py``) wurde der gemeinsame
 Anfang 11 352 s doppelt gerechnet.
 
 **Regel.** Gleicher Ausgangszustand + gleiche Argumente ⇒ gleicher Endzustand. Vor jedem ``betrieb_bis`` bildet ``schluessel`` einen

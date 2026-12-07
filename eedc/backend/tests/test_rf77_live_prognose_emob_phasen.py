@@ -15,7 +15,7 @@ Schwesterdateien (die direkten Tests der vier Funktionen):
     ``test_f70_sonstiger_speicher_live_bilanz.py``, ``test_n565_tagesverlauf_investitionen_je_tag.py``,
     ``test_zaehlerluecken_s2_8b_wallbox_je_tag.py``
 
-Fixture-GMs (außerhalb des Repos, ``~/.claude/plans/skript-golden-master-<name>.py``): ``ladebloecke``,
+Fixture-GMs (außerhalb des Repos, ``~/claude/eedc-werkzeug/golden-master/skript-golden-master-<name>.py``): ``ladebloecke``,
 ``solcast-ha-auto``, ``integration-aufloeser``, ``investitions-serien``.
 """
 

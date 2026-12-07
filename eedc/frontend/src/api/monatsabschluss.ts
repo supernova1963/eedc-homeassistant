@@ -26,6 +26,9 @@ export interface Vorschlag {
    *  String-Sichten ranken ihn gegen echte Messungen, und die Arbeitszahl gäbe
    *  die eingetragene JAZ zurück. */
   abgeleitet?: string | null
+  /** N-843: Vorgabewert im leeren Feld (Messung dieses Monats oder Rechnung aus Messungen) — sonst nur zur Auswahl
+   *  unter „andere Quelle". Die Einteilung trifft das Backend an einem Ort (`services/vorschlag_vorgabe.py`). */
+  vorgabe?: boolean
 }
 
 export interface Warnung {

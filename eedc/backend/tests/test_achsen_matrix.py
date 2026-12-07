@@ -1411,7 +1411,7 @@ SOLL_UNKLAR: dict[tuple[str, str, str, str, str], str] = {}
 #: Die S3-Vor-Regel ``_U_SA_VOR`` (N-472/N-677: ohne HA hatte ein vergangener Monat vor dem Abschluss in Cockpit →
 #: Monat keine Werte) ist mit N-758 entfallen (17.10.2026, Konzept R-11/E6, Freigabe Master): ein voll gedeckter
 #: Kanal-Monat trägt die Sicht wie die Monats-Fakten — sie hat das Soll der normalen Regel, ihre Haltewerte sind entfallen
-#: (Tabelle alt/neu: ``~/.claude/plans/ha-bauform-werkzeug/fund-n758/haltewerte_alt_neu.md``).
+#: (Tabelle alt/neu: ``~/claude/eedc-werkzeug-daten/ha-bauform-werkzeug/fund-n758/haltewerte_alt_neu.md``).
 
 
 def _zerlege(sicht: str) -> tuple[str, str, str]:

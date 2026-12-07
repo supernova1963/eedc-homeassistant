@@ -21,7 +21,7 @@ liefert, und bleibt für Leistung und Kurvenform (Tagesverlauf, LTS-Stundenkurve
 zuständig — die liefern keine Mengen und werden hier nur festgehalten.
 
 Fakes an denselben Nähten wie der Golden Master RF-6
-(`~/.claude/plans/skript-golden-master-live-tages-kwh.py`): `get_history_normalized`,
+(`~/claude/eedc-werkzeug/golden-master/skript-golden-master-live-tages-kwh.py`): `get_history_normalized`,
 `get_ha_statistics_service`, `live_history_service.datetime`.
 """
 

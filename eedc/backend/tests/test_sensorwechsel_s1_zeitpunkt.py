@@ -180,7 +180,15 @@ async def test_b0_neue_entitaet_ohne_geschichte_loescht_keinen_stand(db):
 
 
 async def test_b0_sprengsatz_ohne_geschichte_loescht_26_stunden(db, monkeypatch):
+    """Seit N-842 deckt auch die Lösch-Probe den Fall (HA führt die Stunden der neuen Entität nicht ⇒ die Stände bleiben,
+    ``test_stunden_zeile_nur_geloescht_wo_ha_die_stunde_fuehrt``); erst ohne beide — B-0 und die Probe — löscht der Lauf
+    die 26 Stunden wie in Sitzung 0."""
+    from backend.services.snapshot import writer
+
+    async def immer(*_a, **_k):
+        return True
     _sprengsatz(monkeypatch)
+    monkeypatch.setattr(writer, "_ha_fuehrt_stunde", immer)
     reihe = await _resnap_lage(db, b_geschichte=False)
     assert [t for t in reihe if t.minute == 0] == []                                # Sitzung 0, Fall (3): 26 gelöscht
 
@@ -286,6 +294,40 @@ async def test_fuenf_minuten_zeile_nur_geloescht_wo_ha_kurzzeit_reicht(db, monke
     with _ha(_recorder({})):
         await resnap_anlage_range(db, a, von=TAG0 + timedelta(hours=10), bis=TAG0 + timedelta(hours=11))
     assert len([t for t in await _reihe(db, a.id) if t.minute]) == len(FUENF) - 1
+
+
+async def test_stunden_zeile_nur_geloescht_wo_ha_die_stunde_fuehrt(db, monkeypatch):
+    """N-842 (heutige Quelle, «Tag neu aufbauen»/«Aus Home Assistant neu übernehmen»): führt HA die Stunde mit leerer Summe
+    (#184), wird die Zeile gelöscht; führt HA die Stunde nicht (Statistik bereinigt) oder den Sensor nicht (gelöscht,
+    umbenannt), bleibt der gespeicherte Stand. Gegenprobe im selben Test: ohne die Probe (Bau vor N-842) wären sie weg."""
+    from backend.services.snapshot import writer
+    from backend.services.snapshot.reaggregator import resnap_anlage_range
+
+    _sprengsatz(monkeypatch)
+    a = await _anlage(db)
+    h = [TAG0 + timedelta(hours=10 + i) for i in range(4)]
+    for t in h:
+        db.add(SensorSnapshot(anlage_id=a.id, sensor_key=KEY, zeitpunkt=t, wert_kwh=_stand_a(t), quelle="ha_statistics"))
+    await db.flush()
+    svc = ha_lts_helfer.mach_service(thread_sicher=True)
+    mid = ha_lts_helfer.sensor(svc, "sensor.b", "kWh", has_sum=True)
+    ha_lts_helfer.zeile(svc, mid, h[0] - timedelta(hours=1), state=12.5, sum_wert=None)          # HA führt sie, Summe leer
+    ha_lts_helfer.zeile(svc, mid, h[2] - timedelta(hours=1), state=1.0, sum_wert=_stand_b(h[2]))
+    lauf = dict(von=h[0], bis=h[-1] + timedelta(hours=1), include_5min=False)
+    with _ha(svc):
+        await resnap_anlage_range(db, a, **lauf)
+    erwartet = {h[1]: _stand_a(h[1]), h[2]: _stand_b(h[2]), h[3]: _stand_a(h[3])}
+    assert await _reihe(db, a.id) == erwartet
+    with _ha(_recorder({})):                                                                        # HA kennt den Sensor nicht
+        await resnap_anlage_range(db, a, **lauf)
+    assert await _reihe(db, a.id) == erwartet
+
+    async def immer(*_a, **_k):
+        return True
+    monkeypatch.setattr(writer, "_ha_fuehrt_stunde", immer)
+    with _ha(svc):
+        await resnap_anlage_range(db, a, **lauf)
+    assert await _reihe(db, a.id) == {h[2]: _stand_b(h[2])}                                        # Gegenprobe: 2 gelöscht
 
 
 # ═══ Heilen eines fehlenden Randes (Self-Healing, Weg von `tag-detail`) an `ladung_pv_kwh` ═══════════════════════════════

@@ -690,7 +690,9 @@ CO2-Einsparung (kg)      = Eigenverbrauch_ohne_Wandlungsverluste * 0.38   (berec
 > der Monatswert eine Teilmenge ⇒ der Monat gilt als **nicht gemessen** (Monat und Tage ohne Anteil;
 > `monats_fakten/laden.py::_zuordnungsmonate_nicht_gemessen`). ⚑ Benannte Grenze: ein **von Hand** eingetragener
 > Monatswert im Zuordnungsmonat gilt nicht — der Monatsabschluss stempelt jedes gesendete Feld `manual:form`, den
-> getippten Wert und den übernommenen HA-Vorschlag gleich; die Herkunft unterscheidet sie nicht.
+> getippten Wert und den übernommenen HA-Vorschlag gleich; die Herkunft unterscheidet sie nicht. Ein nicht gemessener
+> Vorschlag (Vormonat, Vorjahr, Durchschnitt, Schätzung) kommt seit 4.3.7 nicht mehr von selbst ins leere Feld, nur durch
+> Auswählen (N-843, `services/vorschlag_vorgabe.py::VORGABE_IM_FELD`).
 > **Benannte Grenze (F9):** ein Netzbezug zum WP-/Wallbox-Tarif, der nur als **Monatswert** vorliegt (Hand, CSV, Monate
 > ohne Kanal), teilt den Tag nicht — der Monat rechnet mit ihm (E2), die Tage tragen den ganzen Netzbezug zum
 > Haushaltspreis, Σ Tage ≠ Monat.

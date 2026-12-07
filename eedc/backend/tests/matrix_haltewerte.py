@@ -23,7 +23,7 @@ from typing import Optional
 #: ``(Form, Weg, Invariante, Sicht) → gemessener Wert`` — PV-Matrix. Seit N-758 (17.10.2026, Konzept R-11/E6, Freigabe
 #: Master) leer: die 116 Sichten der S3-Vor-Regel ``_U_SA_VOR`` (29 Formen × I2/I3/I5/I6, alle ``None``) haben das Soll
 #: der normalen Regel — vor dem Streichen je Sicht alt/neu/Fakten geprüft, 0 rot
-#: (``~/.claude/plans/ha-bauform-werkzeug/fund-n758/haltewerte_alt_neu.md``). Früher entfallen: ``bkw_hub:*`` (K4,
+#: (``~/claude/eedc-werkzeug-daten/ha-bauform-werkzeug/fund-n758/haltewerte_alt_neu.md``). Früher entfallen: ``bkw_hub:*`` (K4,
 #: N-664/N-671), das CO₂ der ROI-Zeile (B7, N-647).
 PV_HALTEWERTE: dict[tuple[str, str, str, str], Optional[float]] = {}
 
@@ -31,7 +31,7 @@ PV_HALTEWERTE: dict[tuple[str, str, str, str], Optional[float]] = {}
 #: Hub-Verlauf (letzter Block) sind mit N-645 entfallen. Mit N-673 (K5, 11.10.2026) sind 204 Heizung-/Warmwasser-
 #: Sichten von M05 (W1, 114) und M07 (W5, 90) entfallen. Mit N-758 (17.10.2026, Freigabe Master) sind die 124 S3-Sichten
 #: ``…:cockpit_monat:vor=nach`` der Regel ``_U_SA_VOR`` entfallen (Soll der normalen Regel, alt/neu/Fakten geprüft, 0 rot,
-#: ``~/.claude/plans/ha-bauform-werkzeug/fund-n758/haltewerte_alt_neu.md``); die zwei von M05 ``modus_heizen``/
+#: ``~/claude/eedc-werkzeug-daten/ha-bauform-werkzeug/fund-n758/haltewerte_alt_neu.md``); die zwei von M05 ``modus_heizen``/
 #: ``modus_warmwasser`` bleiben — sie sind über ``SOLL_UNKLAR_MENGE`` (W1) „Soll unklar", nicht über die S3-Regel.
 ACHSEN_HALTEWERTE: dict[tuple[str, str, str, str, str], Optional[float]] = {
     ('M05', 'wp', 'HA', 'I1', 'modus_heizen:cockpit_jahr'): 19.5,  # E4d: war None (Kanal-Leser, Bericht HA-BAUFORM-E4D)

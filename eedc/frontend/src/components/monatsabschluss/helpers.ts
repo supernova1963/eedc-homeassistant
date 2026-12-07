@@ -43,6 +43,7 @@ export function getQuelleLabel(quelle: string): string {
     cloud_import: 'Cloud-Import',
     gespeichert: 'Gespeicherte Werte des Monats',
     gespeichert_teil: 'Gespeicherte Werte (Teil des Monats)',
+    zaehlerstand: 'Zählerstand',
     vormonat: 'Vormonat',
     vorjahr: 'Vorjahr',
     berechnung: 'Berechnet',

@@ -2302,7 +2302,8 @@ das Feld gemessen — typisch bei einem Balkonkraftwerk ohne Einspeisungs- oder 
    „Überschreiben“ genügt, solange der Monat so gemeldet ist.
 2. Sonst am Befund **«Monat öffnen»** klicken — der Monat öffnet sich zum Bearbeiten («Monatsdaten bearbeiten», für einen
    Monat ohne Monatsabschluss «Monatsdaten erfassen»). Den gemessenen Wert eintragen und speichern. Das Feld steht leer,
-   nicht mit 0 — ein leeres Feld ist keine 0; steht schon ein Vorschlag darin, ihn prüfen und speichern.
+   nicht mit 0 — ein leeres Feld ist keine 0; steht ein Messwert darin, ihn prüfen und speichern. Ein Vorschlag wie der
+   Vormonat steht nur grau im Feld; übernehmen lässt er sich unter „andere Quelle“.
 3. Für einen Monat ohne Monatsabschluss gibt es auch den Weg über die
    [Datenquellen-Zuordnung](eedc:/einstellungen/datenquellen): den Zähler zuordnen. Er zählt ab dann; frühere Tage bleiben
    ohne Wert.

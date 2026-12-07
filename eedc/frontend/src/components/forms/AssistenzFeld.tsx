@@ -10,6 +10,10 @@
  * Prefill selbst macht die Form (Lücken füllen, R1/R2) — dieses Feld VISUALISIERT
  * nur den Zustand des aktuellen Werts und bietet Alternativen an.
  *
+ * N-843 (Gernot 7.12.2026, „Weg 1"): ein nicht gemessener Vorschlag kommt nicht ins Feld. Das leere Feld zeigt den
+ * besten Vorschlag als Platzhalter („Vorschlag: 180,7"), seine Quelle in der Zeile darunter („Quelle: Vormonat") und
+ * bietet „andere Quelle" an — auch an einem ruhigen (optionalen) Feld; erst das Auswählen übernimmt den Wert.
+ *
  * Design-Hinweis: die Klick-Affordanzen (▾ „andere Quelle", „Sensorwert übernehmen",
  * „✓ passt", Alternativ-Chips) sind schlanke 11-px-Inline-Disclosures (Konzept §4.1:
  * „aufklappbares ▾", NICHT die entfernte Chip-Button-Reihe von P5). Der volle SoT-
@@ -21,7 +25,8 @@ import { useState } from 'react'
 import { ChevronDown, Check } from 'lucide-react'
 import type { FeldStatus } from '../../api/monatsabschluss'
 import { getQuelleLabel } from '../monatsabschluss/helpers'
-import { ermittleZustand, besterVorschlag, gleichWieVorschlag } from '../../lib/erfassungZustand'
+import { ermittleZustand, besterVorschlag, gleichWieVorschlag, passenderVorschlag } from '../../lib/erfassungZustand'
+import { fmtZahl } from '../../lib/einheiten'
 import { STATUS_TEXT_CLASS } from '../../lib/colors'
 import { Input, ErfassungZustandBadge, InlineAktion } from '../ui'
 
@@ -49,6 +54,10 @@ interface AssistenzFeldProps {
   nurBeiAufmerksamkeit?: boolean
 }
 
+/** Ein Vorschlagswert in deutscher Schreibweise mit seinen eigenen Nachkommastellen (höchstens drei) — Platzhalter und
+ *  Auswahl zeigen dieselbe Zahl. */
+const vorschlagZahl = (w: number): string => fmtZahl(w, Math.min((String(w).split('.')[1] ?? '').length, 3))
+
 const WARN_KLASSE: Record<string, string> = {
   error: STATUS_TEXT_CLASS.kritisch,
   warning: STATUS_TEXT_CLASS.warnung,
@@ -75,6 +84,9 @@ export default function AssistenzFeld({
   const istRuhig = !behalten
     && (erg.zustand === 'gemessen' || erg.zustand === 'geprueft' || erg.zustand === 'optional')
   const zeigeZustand = !!feldStatus && !error && (!nurBeiAufmerksamkeit || !istRuhig)
+  // N-843: ein leeres Feld mit Vorschlägen bietet sie immer an — auch an einem ruhigen Feld und neben der Meldung
+  // «Pflichtfeld» —, sonst wäre ein nicht gemessener Vorschlag dort nicht erreichbar.
+  const angebot = !hatWert && (feldStatus?.vorschlaege?.length ?? 0) > 0
 
   // Quell-Zusatz am Badge: geschätzt → Quelle nennen; behaltene Abweichung sagt
   // das am Badge; geprüft sonst nur „(manuell)" wenn von Hand.
@@ -94,8 +106,15 @@ export default function AssistenzFeld({
     (v) => !(hatWert && gleichWieVorschlag(parseFloat(value), v.wert)),
   )
 
-  // Placeholder: liegt ein bester Vorschlag vor, ihn zeigen (falls Feld leer).
-  const platzhalter = best ? `Vorschlag: ${best.wert}` : placeholder
+  // Placeholder: liegt ein bester Vorschlag vor, seine Zahl zeigen (falls Feld leer, N-843); seine Quelle steht in der
+  // Zeile darunter („Quelle: Vormonat"), damit auch ein schmales Feld im Geräte-Raster nichts abschneidet.
+  const platzhalter = best ? `Vorschlag: ${vorschlagZahl(best.wert)}` : placeholder
+  const zeigeQuelle = !hatWert && !!best
+
+  // Ein vorbelegter gerechneter Vorschlag (Quelle `berechnung` mit Kennzeichen `vorgabe`, N-843) heißt „berechnet" —
+  // Zustand und Farbe bleiben „gemessen" (zählt fertig), der Tooltip sagt, woraus gerechnet ist.
+  const berechnet = erg.zustand === 'gemessen' && erg.quelle === 'berechnung'
+  const berechnetAus = berechnet && hatWert ? passenderVorschlag(parseFloat(value), feldStatus?.vorschlaege)?.beschreibung : undefined
 
   return (
     <div
@@ -120,9 +139,18 @@ export default function AssistenzFeld({
       />
 
       {/* Zustands-Zeile (bei Aufmerksamkeit bzw. immer, je nach Modus) */}
-      {zeigeZustand && (
+      {(zeigeZustand || angebot) && (
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <ErfassungZustandBadge zustand={erg.zustand} quelleLabel={quelleLabel} />
+          {zeigeZustand && (
+            <span title={berechnetAus}>
+              <ErfassungZustandBadge zustand={erg.zustand} quelleLabel={quelleLabel} label={berechnet ? 'berechnet' : undefined} />
+            </span>
+          )}
+          {zeigeQuelle && (
+            <span className="text-[11px] text-gray-500 dark:text-gray-400" title={best!.beschreibung}>
+              Quelle: {getQuelleLabel(best!.quelle)}
+            </span>
+          )}
           {/* „✓ passt": eine Schätzung bewusst als geprüft bestätigen (ohne Wertänderung). */}
           {erg.zustand === 'geschaetzt' && onBestaetigen && (
             <InlineAktion ton="bestaetigen" onClick={onBestaetigen}>
@@ -184,7 +212,7 @@ export default function AssistenzFeld({
               title={v.beschreibung}
               onClick={() => { onChange(String(v.wert)); setZeigeAlternativen(false) }}
             >
-              {v.wert} <span className="text-gray-400 dark:text-gray-500">({getQuelleLabel(v.quelle)})</span>
+              {vorschlagZahl(v.wert)} <span className="text-gray-400 dark:text-gray-500">({getQuelleLabel(v.quelle)})</span>
             </InlineAktion>
           ))}
         </div>

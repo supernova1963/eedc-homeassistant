@@ -737,7 +737,7 @@ SOLL_UNKLAR: dict[tuple[str, str, str, str], str] = {}
 # N-758 (17.10.2026, Konzept R-11/E6, Freigabe Master): die S3-Vor-Regel `_U_SA_VOR` (N-472/N-677 — ohne HA hatte ein
 # vergangener Monat vor dem Abschluss in Cockpit → Monat keine PV, 29 Formen × I2/I3/I5/I6 als „Soll unklar" mit Haltewert)
 # ist entfallen: ein voll gedeckter Kanal-Monat trägt die Sicht wie die Monats-Fakten, sie hat das Soll der normalen Regel
-# (vorher gemessen alt/neu/Fakten: `~/.claude/plans/ha-bauform-werkzeug/fund-n758/haltewerte_alt_neu.md`, 0 rot).
+# (vorher gemessen alt/neu/Fakten: `~/claude/eedc-werkzeug-daten/ha-bauform-werkzeug/fund-n758/haltewerte_alt_neu.md`, 0 rot).
 # N-640 Variante 1 (Frank85): Soll seit dem Entscheid Master 08.10.2026 wie Variante 2 — 540 in allen Sichten, der
 # kWp-Anteil des BKW an den Tagen ist keine zweite Quelle (Bauplan §6b W2-R2, `monats_fakten/bau.py`). Keine Markierung.
 # N-588 (10.10.2026): die 24 Geld-Sichten von F13a haben ein Soll (`_geld_sichten`) — `_U_N588` ist entfallen; mit

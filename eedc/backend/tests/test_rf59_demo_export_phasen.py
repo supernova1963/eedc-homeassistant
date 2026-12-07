@@ -2,8 +2,8 @@
 
 Schwesterdateien: test_demo_bestand_sonstiges_verbraucher.py (Demo-Bestand beider Sonstiges-Richtungen),
 test_341_live_merkmale.py (Demo-Knoten nehmen die IDs der Anlage, WP = ID 4 wie `create_demo_data`).
-Golden Master: `~/.claude/plans/skript-golden-master-demo-daten.py` (Dump aller Tabellen) und
-`~/.claude/plans/skript-golden-master-csv-export.py` (drei DB-Kopien + Fixture-Fälle) — diese Proben halten die Zweige,
+Golden Master: `~/claude/eedc-werkzeug/golden-master/skript-golden-master-demo-daten.py` (Dump aller Tabellen) und
+`~/claude/eedc-werkzeug/golden-master/skript-golden-master-csv-export.py` (drei DB-Kopien + Fixture-Fälle) — diese Proben halten die Zweige,
 die bis RF-60 kein Test berührte (`export_csv` hatte keinen direkten Test), auch ohne die Ablagen fest.
 
 Die Proben prüfen Verhalten, nicht die Phasenform; sie sind am HEAD vor dem Schnitt grün gefahren.
