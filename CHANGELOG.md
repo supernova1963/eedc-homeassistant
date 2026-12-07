@@ -9,7 +9,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [4.3.7] - 2026-12-07
 
-„PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0. Neu ist „Teilen“ in *Cockpit → Monat*: ein fertiger Monatstext zum Kopieren und die Monatskarte als Bild für jeden vergangenen Monat.
+„PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0. Neu ist „Teilen“ in *Cockpit → Monat*: ein fertiger Monatstext zum Kopieren und die Monatskarte als Bild für jeden abgeschlossenen Monat.
 
 ### Added
 
@@ -22,9 +22,10 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   gelten für Text und Bild gemeinsam und bleiben im Browser gespeichert: „Bundesland nennen“, „Community-Vergleich“ (nur
   wenn die Anlage ihre Daten mit der Community teilt – der Durchschnitt aller teilenden Anlagen), „Hinweis auf eedc“ und
   „Monatsergebnis in Euro“ (Vorgabe aus). Passen auf dem Bild nicht alle Gerätezeilen, schließt es mit „+ n weitere
-  Geräte“; der Text nennt immer alle und enthält keinen Link, keine Hashtags, keine Emojis. Einen Monatsabschluss braucht
-  es nicht, aber PV-Erzeugung, Einspeisung und Netzbezug brauchen einen Wert für den ganzen Monat – sonst nennt der Dialog
-  den Grund. Im laufenden Monat gibt es den Knopf nicht. Die frühere Social-Media-Textvorlage (bis Version 3) kommt damit
+  Geräte“; der Text nennt immer alle und enthält keinen Link, keine Hashtags, keine Emojis. Text und Bild gibt es nur
+  für einen Monat mit Monatsabschluss (auch eine importierte Monatszeile zählt); fehlt er, nennt der Dialog den Weg unter
+  *Einstellungen → Daten → Monatsdaten*. Außerdem brauchen PV-Erzeugung, Einspeisung und Netzbezug einen Wert für den
+  ganzen Monat – sonst nennt der Dialog den Grund. Im laufenden Monat gibt es den Knopf nicht. Die frühere Social-Media-Textvorlage (bis Version 3) kommt damit
   in neuer Form zurück.
 
 ### Fixed

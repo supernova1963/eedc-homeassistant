@@ -20,6 +20,11 @@ from backend.services.waerme_klima_block import WpGeraetZeile
 NACH_OKTOBER = date(2026, 12, 6)
 
 
+def _grund(antwort, heute, *, abgeschlossen: bool = True):
+    """``verfuegbar_grund`` mit gespeichertem Monatsabschluss — die Regel-Proben unten betreffen abgeschlossene Monate."""
+    return verfuegbar_grund(antwort, heute, abgeschlossen=abgeschlossen)
+
+
 def _antwort(jahr: int = 2026, monat: int = 10, monat_name: str = "Oktober", **felder) -> AktuellerMonatResponse:
     return AktuellerMonatResponse(anlage_id=1, anlage_name="Probe", jahr=jahr, monat=monat, monat_name=monat_name,
                                   aktualisiert_um="", quellen={}, **felder)
@@ -64,7 +69,7 @@ def _text(antwort, *, region="Nordrhein-Westfalen", wert=CommunityWert(72.4, 312
 
 def test_oktober_wortlaut_und_schalter():
     a = _oktober()
-    assert verfuegbar_grund(a, NACH_OKTOBER) is None
+    assert _grund(a, NACH_OKTOBER) is None
     assert _text(a) == OKTOBER_TEXT
     # Bundesland aus: Kopfzeile 2 nur die kWp
     assert _text(a, bundesland=False).split("\n")[1] == "12,3 kWp"
@@ -187,27 +192,37 @@ def test_sonstiges_drei_kategorien():
 
 
 def test_verfuegbarkeit():
-    """Abschnitt 3: Zukunft · laufend (auch am letzten Tag) · Grundwerte · Teilwert (G-1)."""
+    """Abschnitt 3: Zukunft · laufend (auch am letzten Tag) · nicht abgeschlossen (Entscheid 7.12.) · Grundwerte · Teilwert (G-1)."""
     a = _oktober()
-    assert verfuegbar_grund(a, date(2026, 9, 30)) == "Dieser Monat hat noch nicht begonnen."
+    assert _grund(a, date(2026, 9, 30)) == "Dieser Monat hat noch nicht begonnen."
     laufend = "Der Monat läuft noch. Den Monatstext gibt es ab dem ersten Tag des Folgemonats."
-    assert verfuegbar_grund(a, date(2026, 10, 1)) == laufend
+    assert _grund(a, date(2026, 10, 1)) == laufend
+    # Ohne Monatsabschluss kein Text, auch wenn alle Werte da sind; der Grund nennt den Weg mit den Knopf-Texten.
+    # Reihenfolge: Zukunft und «läuft noch» gehen vor, «nicht abgeschlossen» geht dem fehlenden Grundwert vor.
+    offen = ("Für diesen Monat gibt es keinen Monatsabschluss. Hast du gemessene Werte dieses Monats, kannst du ihn "
+             "unter Einstellungen → Daten → Monatsdaten nachholen: „Monat einfügen“ wählen, Jahr und Monat einstellen und mit "
+             "„Monat erfassen & abschließen“ speichern. Steht der Monat dort als „offen“, geht es auch über „Erfassen“ in "
+             "seiner Zeile.")
+    assert _grund(a, NACH_OKTOBER, abgeschlossen=False) == offen
+    assert _grund(a, date(2026, 10, 31), abgeschlossen=False) == laufend
+    assert _grund(a, date(2026, 9, 1), abgeschlossen=False) == "Dieser Monat hat noch nicht begonnen."
+    assert _grund(_oktober(pv_erzeugung_kwh=None), NACH_OKTOBER, abgeschlossen=False) == offen
     # letzter Tag des Monats: läuft noch (`monatsfenster` meldete dort «nicht angefangen»)
-    assert verfuegbar_grund(a, date(2026, 10, 31)) == laufend
-    assert verfuegbar_grund(a, date(2026, 11, 1)) is None
-    assert verfuegbar_grund(_oktober(jahr=2025), date(2026, 1, 1)) is None
+    assert _grund(a, date(2026, 10, 31)) == laufend
+    assert _grund(a, date(2026, 11, 1)) is None
+    assert _grund(_oktober(jahr=2025), date(2026, 1, 1)) is None
     # PV ohne Wert, mit und ohne Satz der Antwort
     ohne = _oktober(pv_erzeugung_kwh=None, netzbezug_kwh=None,
                     datenlage_gruende={"pv_erzeugung_kwh": "Der Zähler dieser Größe ist zugeordnet …"})
-    assert verfuegbar_grund(ohne, NACH_OKTOBER) == (
+    assert _grund(ohne, NACH_OKTOBER) == (
         "Für den Monatstext brauchen PV-Erzeugung, Einspeisung und Netzbezug einen Wert.\n"
         "PV-Erzeugung: Der Zähler dieser Größe ist zugeordnet …\n"
         "Netzbezug: für diesen Monat liegt kein Wert vor.")
     # Gegenprobe: eine gemessene 0 ist ein Wert
-    assert verfuegbar_grund(_oktober(pv_erzeugung_kwh=0.0, einspeisung_kwh=0.0), NACH_OKTOBER) is None
+    assert _grund(_oktober(pv_erzeugung_kwh=0.0, einspeisung_kwh=0.0), NACH_OKTOBER) is None
     # Teilwert: ein Hinweis der Antwort sperrt und geht in den Grund
     satz = "Der Netzbezug ist eine Teilsumme: Tageswerte gibt es dafür nur vom 26.10. bis 31.10. …"
-    assert verfuegbar_grund(_oktober(hinweise=[satz]), NACH_OKTOBER) == (
+    assert _grund(_oktober(hinweise=[satz]), NACH_OKTOBER) == (
         "Für den Monatstext müssen PV-Erzeugung, Einspeisung und Netzbezug den ganzen Monat decken.\n" + satz)
     # Gegenprobe: der Satz zum ausgefallenen Vorjahresvergleich betrifft keinen Grundwert — sperrt nicht, und neben einem
     # Teilwert-Satz steht er nicht im Grund (Wortlaut aus dem einen Ort in `vergleich.py`)
@@ -215,36 +230,36 @@ def test_verfuegbarkeit():
 
     vorjahr = vorjahr_nicht_berechenbar_satz(10, 2025)
     assert vorjahr == "Vorjahresvergleich für 10/2025 nicht berechenbar."
-    assert verfuegbar_grund(_oktober(hinweise=[vorjahr]), NACH_OKTOBER) is None
-    assert verfuegbar_grund(_oktober(hinweise=[vorjahr, satz]), NACH_OKTOBER) == (
+    assert _grund(_oktober(hinweise=[vorjahr]), NACH_OKTOBER) is None
+    assert _grund(_oktober(hinweise=[vorjahr, satz]), NACH_OKTOBER) == (
         "Für den Monatstext müssen PV-Erzeugung, Einspeisung und Netzbezug den ganzen Monat decken.\n" + satz)
     # Teilwert: die Abdeckung eines Grundwerts deckt den Monat nicht
     def quelle(von, bis):
         return DatenquelleInfo(quelle="mqtt", konfidenz=91, abdeckung_von=von, abdeckung_bis=bis)
     teil = _oktober(feld_quellen={"netzbezug_kwh": quelle(datetime(2026, 10, 26), datetime(2026, 11, 1))})
-    assert verfuegbar_grund(teil, NACH_OKTOBER) == (
+    assert _grund(teil, NACH_OKTOBER) == (
         "Für den Monatstext müssen PV-Erzeugung, Einspeisung und Netzbezug den ganzen Monat decken.\n"
         "Netzbezug: Werte gibt es nur vom 26.10. bis 31.10.")
     # Gegenprobe: ganze Abdeckung [Monatsanfang, Folgemonatsanfang) bzw. eine nicht-Grundgröße sperren nicht
     ganz = quelle(datetime(2026, 10, 1), datetime(2026, 11, 1))
-    assert verfuegbar_grund(_oktober(feld_quellen={g: ganz for g in ("pv_erzeugung_kwh", "einspeisung_kwh",
+    assert _grund(_oktober(feld_quellen={g: ganz for g in ("pv_erzeugung_kwh", "einspeisung_kwh",
                                                                        "netzbezug_kwh")}), NACH_OKTOBER) is None
     # Connector-Form: Ende = letzter Zählerstand am Monatsletzten (Tagesabruf früh) ⇒ gedeckt; Tagesebene ohne den
     # Monatsletzten (Ende 31.10. 00:00) ⇒ Teilwert bis zum 30.10.
     connector = quelle(datetime(2026, 9, 30, 1, 30), datetime(2026, 10, 31, 1, 30))
-    assert verfuegbar_grund(_oktober(feld_quellen={"netzbezug_kwh": connector}), NACH_OKTOBER) is None
+    assert _grund(_oktober(feld_quellen={"netzbezug_kwh": connector}), NACH_OKTOBER) is None
     spaet = quelle(datetime(2026, 10, 26, 1, 30), datetime(2026, 10, 31, 1, 30))
-    assert verfuegbar_grund(_oktober(feld_quellen={"netzbezug_kwh": spaet}), NACH_OKTOBER).endswith(
+    assert _grund(_oktober(feld_quellen={"netzbezug_kwh": spaet}), NACH_OKTOBER).endswith(
         "\nNetzbezug: Werte gibt es nur vom 26.10. bis 31.10.")
     ohne_letzten = quelle(datetime(2026, 10, 1), datetime(2026, 10, 31))
-    assert verfuegbar_grund(_oktober(feld_quellen={"netzbezug_kwh": ohne_letzten}), NACH_OKTOBER).endswith(
+    assert _grund(_oktober(feld_quellen={"netzbezug_kwh": ohne_letzten}), NACH_OKTOBER).endswith(
         "\nNetzbezug: Werte gibt es nur vom 01.10. bis 30.10.")
     nebenbei = _oktober(feld_quellen={"emob_km": quelle(datetime(2026, 10, 26), datetime(2026, 11, 1))})
-    assert verfuegbar_grund(nebenbei, NACH_OKTOBER) is None
+    assert _grund(nebenbei, NACH_OKTOBER) is None
     dezember = _antwort(jahr=2025, monat=12, monat_name="Dezember", pv_erzeugung_kwh=1.0, einspeisung_kwh=1.0,
                         netzbezug_kwh=1.0, feld_quellen={"pv_erzeugung_kwh": quelle(datetime(2025, 12, 1),
                                                                                     datetime(2026, 1, 1))})
-    assert verfuegbar_grund(dezember, NACH_OKTOBER) is None
+    assert _grund(dezember, NACH_OKTOBER) is None
 
 
 def test_zahlformat_und_regionen():

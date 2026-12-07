@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.api.deps import get_db
 from backend.api.routes.aktueller_monat import get_aktueller_monat
 from backend.api.routes.aktueller_monat.schemas import AktuellerMonatResponse
+from backend.api.routes.monatsabschluss.views import lade_monatsdaten
 from backend.core import vorhalten
 from backend.core.exceptions import not_found
 from backend.core.regionen import region_name
@@ -76,6 +77,14 @@ async def _monats_antwort(db: AsyncSession, anlage_id: int, jahr: int, monat: in
     return await get_aktueller_monat(anlage_id, jahr, monat, db)
 
 
+async def _abgeschlossen(db: AsyncSession, anlage_id: int, jahr: int, monat: int) -> bool:
+    """Hat der Monat einen Monatsabschluss? Dieselbe Bestimmung wie ``GET /api/monatsabschluss/{id}/{jahr}/{monat}``
+    (``ist_abgeschlossen`` = die gespeicherte Monatszeile aus ``lade_monatsdaten``), die Status-Fußzeile
+    («Monatsabschluss offen», ``core/monats_luecken``) und die Monatsdaten-Tabelle — eine Zeile aus einem Import zählt dort
+    wie hier (Entscheid Gernot 7.12.2026: Monatstext und Monatskarte nur mit Monatsabschluss)."""
+    return await lade_monatsdaten(db, anlage_id, jahr, monat) is not None
+
+
 async def _inhalt_und_grund(
     db: AsyncSession, anlage_id: int, jahr: int, monat: int, schalter: Schalter,
 ) -> tuple[Optional[MonatsInhalt], Optional[str], Angebote]:
@@ -84,7 +93,7 @@ async def _inhalt_und_grund(
     if anlage is None:
         raise not_found("Anlage")
     antwort = await _monats_antwort(db, anlage_id, jahr, monat)
-    grund = verfuegbar_grund(antwort, _heute())
+    grund = verfuegbar_grund(antwort, _heute(), abgeschlossen=await _abgeschlossen(db, anlage_id, jahr, monat))
     if grund is not None:
         return None, grund, KEINE_ANGEBOTE
     region = region_name(get_region_from_plz(anlage.standort_plz, anlage.standort_land))
@@ -105,7 +114,7 @@ async def get_monatstext(
     euro: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
-    """Der Monatstext eines vergangenen Monats — oder der Grund, warum es keinen gibt."""
+    """Der Monatstext eines abgeschlossenen Monats — oder der Grund, warum es keinen gibt."""
     schalter = Schalter(bundesland=bundesland, community=community, hinweis=hinweis, euro=euro)
     inhalt, grund, wirkt = await _inhalt_und_grund(db, anlage_id, jahr, monat, schalter)
     return MonatTeilenText(

@@ -87,6 +87,16 @@ GRUNDWERTE: tuple[tuple[str, str], ...] = (
 
 GRUND_ZUKUNFT = "Dieser Monat hat noch nicht begonnen."
 GRUND_LAUFEND = "Der Monat läuft noch. Den Monatstext gibt es ab dem ersten Tag des Folgemonats."
+#: Entscheid Gernot 7.12.2026: Text und Karte nur mit Monatsabschluss. Die Knöpfe heißen wie in ``pages/MonatsdatenTeile.tsx``
+#: («Monat einfügen» immer; «Erfassen» nur in einer Zeile «offen» — die gibt es erst ab der ersten Monatszeile und nur im
+#: Bereich Anlagen-Anker … Vormonat) und ``components/forms/MonatsdatenForm.tsx`` (Felder «Jahr», «Monat»; Knopf «Monat erfassen &
+#: abschließen»). Ein Wortlaut für beide Lagen, weil der Grund nicht weiß, ob die Tabelle den Monat als «offen» führt.
+#: Gernot 7.12.2026 «keine Werte erfinden»: der Grund nennt die Tatsache und den Weg nur für gemessene Werte dieses Monats.
+GRUND_NICHT_ABGESCHLOSSEN = (
+    "Für diesen Monat gibt es keinen Monatsabschluss. Hast du gemessene Werte dieses Monats, kannst du ihn unter "
+    "Einstellungen → Daten → Monatsdaten nachholen: „Monat einfügen“ wählen, Jahr und Monat einstellen und mit "
+    "„Monat erfassen & abschließen“ speichern. Steht der Monat dort als „offen“, geht es auch über „Erfassen“ in seiner Zeile."
+)
 GRUND_GRUNDWERTE = "Für den Monatstext brauchen PV-Erzeugung, Einspeisung und Netzbezug einen Wert."
 GRUND_KEIN_SATZ = "für diesen Monat liegt kein Wert vor."
 GRUND_TEILWERT = "Für den Monatstext müssen PV-Erzeugung, Einspeisung und Netzbezug den ganzen Monat decken."
@@ -100,16 +110,20 @@ def zahl(wert: float, stellen: int) -> str:
 # ── Verfügbarkeit (Abschnitt 3) ─────────────────────────────────────────────────────────────────────────────────────
 
 
-def verfuegbar_grund(antwort: "AktuellerMonatResponse", heute: date) -> Optional[str]:
+def verfuegbar_grund(antwort: "AktuellerMonatResponse", heute: date, *, abgeschlossen: bool) -> Optional[str]:
     """``None`` = es gibt einen Monatstext; sonst der Grund (Zeilen mit ``\\n``), den der Dialog zeigt.
 
-    «Vergangen» per Tupel-Vergleich wie ``_kopf_des_monats`` (Entscheid M-c) — nicht über ``monatsfenster``, das am letzten
-    Tag des laufenden Monats «nicht angefangen» meldet. ``heute`` kommt vom Aufrufer (testbar ohne Uhr)."""
+    Reihenfolge: Zukunft · läuft noch · nicht abgeschlossen · Grundwert fehlt · Teilwert. «Vergangen» per Tupel-Vergleich wie
+    ``_kopf_des_monats`` (Entscheid M-c) — nicht über ``monatsfenster``, das am letzten Tag des laufenden Monats «nicht
+    angefangen» meldet. ``heute`` und ``abgeschlossen`` kommen vom Aufrufer (testbar ohne Uhr und ohne Datenbank);
+    ``abgeschlossen`` ist die Bestimmung des Monatsabschlusses (``api/routes/monat_teilen.py::_abgeschlossen``)."""
     monat, jetzt = (antwort.jahr, antwort.monat), (heute.year, heute.month)
     if monat > jetzt:
         return GRUND_ZUKUNFT
     if monat == jetzt:
         return GRUND_LAUFEND
+    if not abgeschlossen:
+        return GRUND_NICHT_ABGESCHLOSSEN
     fehlend = [(feld, name) for feld, name in GRUNDWERTE if getattr(antwort, feld) is None]
     if fehlend:
         zeilen = [f"{name}: {antwort.datenlage_gruende.get(feld) or GRUND_KEIN_SATZ}" for feld, name in fehlend]
@@ -121,7 +135,9 @@ def verfuegbar_grund(antwort: "AktuellerMonatResponse", heute: date) -> Optional
 
 
 def _teilwert_zeilen(antwort: "AktuellerMonatResponse") -> list[str]:
-    """Entscheid G-1: kennzeichnet die Antwort einen Grundwert als Teilwert, gibt es keinen Text.
+    """Entscheid G-1: kennzeichnet die Antwort einen Grundwert als Teilwert, gibt es keinen Text — auch im abgeschlossenen
+    Monat erreichbar (7.12.2026): die Monatszeile trägt nicht jeden Grundwert (ein Import nur mit PV- oder Wallbox-Werten,
+    ``netzfeld_ist_erfasst``; ein Modul ohne Wert ⇒ PV-Teilsumme), und die fehlende Größe füllt eine andere Quelle.
 
     Zwei Zeichen (Bauplan Abschnitt 3): die ``hinweise`` der Antwort (ihre Sätze gehen in den Grund) **bzw.** — ohne
     Hinweis — eine Abdeckung eines Grundwerts (``feld_quellen[f].abdeckung_von/_bis``), die den Monat nicht deckt.
@@ -153,8 +169,8 @@ def _tagesende(bis: datetime) -> datetime:
     """Das (exklusive) Ende einer Abdeckung auf das Ende ihres letzten Tages gerundet — die zwei Formen, die die Monats-Route
     liefert (gemessen bzw. gelesen 6.12.2026): die **Tagesebene** endet auf Mitternacht nach dem letzten Tag (voller Oktober:
     ``2026-11-01T00:00``, bleibt), der **Connector** auf dem Zeitpunkt seines letzten Zählerstands im Monat (Tagesabruf 03:30,
-    voller Oktober: ``2026-10-31T0x:30`` → ``2026-11-01T00:00``). Ohne Rundung sperrte jeder Connector-Monat ohne
-    Monatsabschluss (Entscheid 1), und `_tage_text` nennte den Vortag als letzten Tag."""
+    voller Oktober: ``2026-10-31T0x:30`` → ``2026-11-01T00:00``). Ohne Rundung sperrte jeder abgeschlossene Monat, dessen
+    Monatszeile einen Grundwert nicht trägt und den der Connector füllt, und `_tage_text` nennte den Vortag als letzten Tag."""
     if bis.time() == time.min:
         return bis
     return datetime.combine(bis.date(), time.min) + timedelta(days=1)

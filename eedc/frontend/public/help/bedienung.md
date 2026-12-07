@@ -657,9 +657,9 @@ Die **Erfassung** eines Monats (Zählerstände, Monatsabschluss) läuft über da
 
 #### Monat teilen: Monatstext und Monatskarte
 
-In einem **vergangenen** Monat steht im Kopf der Sicht neben „Aktualisieren" der Knopf **„Teilen"**. Er öffnet den Dialog „Monat teilen – Oktober 2026" (mit dem Monat, den die Sicht gerade zeigt): einen fertigen **Monatstext** zum Kopieren und die **Monatskarte** als Bild zum Speichern — etwa für einen Beitrag im Forum oder unter einem Video. Im laufenden Monat gibt es den Knopf nicht; den Monatstext gibt es ab dem ersten Tag des Folgemonats.
+In einem **vergangenen** Monat steht im Kopf der Sicht neben „Aktualisieren" der Knopf **„Teilen"**. Er öffnet den Dialog „Monat teilen – Oktober 2026" (mit dem Monat, den die Sicht gerade zeigt): einen fertigen **Monatstext** zum Kopieren und die **Monatskarte** als Bild zum Speichern — etwa für einen Beitrag im Forum oder unter einem Video. Im laufenden Monat gibt es den Knopf nicht; den Monatstext gibt es, sobald der Monat abgeschlossen ist.
 
-**Wann es einen Monatstext gibt:** PV-Erzeugung, Einspeisung und Netzbezug brauchen einen Wert für den ganzen Monat — ein Monatsabschluss ist dafür nicht nötig. Fehlt einer der drei oder deckt er nur einen Teil des Monats, sagt der Dialog „Für Oktober 2026 gibt es keinen Monatstext." und nennt darunter den Grund je Größe; Text, Bild und Schalter erscheinen dann nicht. Woran es liegt und was zu tun ist, zeigen die Hinweise unter den Kacheln und der Daten-Checker.
+**Wann es einen Monatstext gibt:** nur für einen Monat mit **Monatsabschluss** — mit ihm hast du die Werte des Monats bestätigt. Abgeschlossen ist ein Monat, sobald er unter *Einstellungen → Daten → Monatsdaten* eine gespeicherte Zeile hat, aus dem Monatsabschluss oder aus einem Import. Fehlt der Abschluss, sagt der Dialog „Für Oktober 2026 gibt es keinen Monatstext." und darunter „Für diesen Monat gibt es keinen Monatsabschluss." Hast du gemessene Werte dieses Monats, holst du ihn unter *Einstellungen → Daten → Monatsdaten* nach: „Monat einfügen" wählen, Jahr und Monat einstellen und mit „Monat erfassen & abschließen" speichern; steht der Monat dort als „offen", geht es auch über „Erfassen" in seiner Zeile. Außerdem brauchen PV-Erzeugung, Einspeisung und Netzbezug einen Wert für den ganzen Monat; fehlt einer der drei oder deckt er nur einen Teil des Monats, nennt der Dialog den Grund je Größe. Text, Bild und Schalter erscheinen in beiden Fällen nicht. Woran es liegt und was zu tun ist, zeigen die Hinweise unter den Kacheln und der Daten-Checker.
 
 **Was der Text enthält** — dieselben Zahlen wie die Kacheln, gerundet wie dort:
 
@@ -772,7 +772,7 @@ Wie bei jedem Block lässt sich der Verlauf über ⤢ auf **Vollbild** stellen u
 
 > **Nicht zu verwechseln mit der CO₂-Amortisation** unter **Auswertungen → CO₂** (§4.4). Diese Sicht hier beantwortet „**wann** habe ich wie viel gespart" — Zeitverlauf, nach Quelle getrennt. Die Amortisation beantwortet „**wann ist die Herstellungs-CO₂ meiner Komponenten wieder eingespielt**" (Lebensdauer) und rechnet deshalb immer über die gesamte Historie, nie über ein einzelnes Jahr.
 
-> **Zurück als Monatstext: die Social-Media-Textvorlage.** Bis Version 3 konntest du über ein Teilen-Symbol im Kopf des Cockpits einen kopierfertigen Text für Social-Media-Posts erzeugen; mit der neuen Oberfläche (v4) war diese Funktion weggefallen. Seit Version 4.3.7 gibt es dafür in *Cockpit → Monat* den Knopf „Teilen" — mit Monatstext und Monatskarte für jeden vergangenen Monat, siehe [Monat teilen](#monat-teilen-monatstext-und-monatskarte). Nicht gemeint ist das **Teilen mit der Community** — das gibt es unverändert, siehe [5. Community](#5-community).
+> **Zurück als Monatstext: die Social-Media-Textvorlage.** Bis Version 3 konntest du über ein Teilen-Symbol im Kopf des Cockpits einen kopierfertigen Text für Social-Media-Posts erzeugen; mit der neuen Oberfläche (v4) war diese Funktion weggefallen. Seit Version 4.3.7 gibt es dafür in *Cockpit → Monat* den Knopf „Teilen" — mit Monatstext und Monatskarte für jeden abgeschlossenen Monat, siehe [Monat teilen](#monat-teilen-monatstext-und-monatskarte). Nicht gemeint ist das **Teilen mit der Community** — das gibt es unverändert, siehe [5. Community](#5-community).
 
 **Kennzahl-Tooltips** — jede Kennzahl zeigt bei Hover/Tipp Formel, eingesetzte Zahlen und Ergebnis. Bei ROI- und Amortisations-Werten kommt eine **„Sicht"-Zeile** hinzu, die die Bezugsbasis klärt (pro Investition vs. gesamt, Jahres-ROI vs. kumuliert, IST vs. Prognose) — eedc zeigt bewusst mehrere ROI-Sichten parallel.
 
@@ -1716,7 +1716,7 @@ Die neue Oberfläche ordnet Vertrautes neu. Diese Tabelle zeigt, wo frühere Ber
 | **Infothek** (eigener Tab) | **Einstellungen → Infothek** |
 | **Sensor-Zuordnung / MQTT-Inbound** (Assistenten) | **Einstellungen → Datenquellen** (eine Fläche) |
 | **Einstellungen-Dropdown** | **Einstellungen** als Kachel-Raster |
-| **Social-Media-Textvorlage** (Teilen-Symbol ↗ im Cockpit-Kopf) | **Cockpit → Monat → „Teilen"** (seit 4.3.7): Monatstext und Monatskarte für jeden vergangenen Monat, siehe [Monat teilen](#monat-teilen-monatstext-und-monatskarte). Mit v4 war die alte Textvorlage nicht mehr erreichbar und wurde im Juli 2026 zurückgebaut. Das **Teilen mit der Community** ist eine andere Funktion und bleibt (siehe [5. Community](#5-community)). |
+| **Social-Media-Textvorlage** (Teilen-Symbol ↗ im Cockpit-Kopf) | **Cockpit → Monat → „Teilen"** (seit 4.3.7): Monatstext und Monatskarte für jeden abgeschlossenen Monat, siehe [Monat teilen](#monat-teilen-monatstext-und-monatskarte). Mit v4 war die alte Textvorlage nicht mehr erreichbar und wurde im Juli 2026 zurückgebaut. Das **Teilen mit der Community** ist eine andere Funktion und bleibt (siehe [5. Community](#5-community)). |
 
 ---
 

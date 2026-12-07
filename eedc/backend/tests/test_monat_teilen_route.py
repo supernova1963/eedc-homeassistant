@@ -25,8 +25,9 @@ from backend.services.monat_teilen import community as cm
 JAHR, MONAT = 2026, 4
 
 
-async def _seed(db, *, community_hash=None, connector=None) -> int:
-    """Ohne ``connector`` mit Zählerzeile und PV-Monatswert; mit ``connector`` nur die Zählerstände (kein Monatsabschluss)."""
+async def _seed(db, *, community_hash=None, connector=None, abschluss_netz=None) -> int:
+    """Ohne ``connector`` mit Zählerzeile und PV-Monatswert; mit ``connector`` die Zählerstände und — nur mit
+    ``abschluss_netz`` (Einspeisung, Netzbezug) — ein Monatsabschluss ohne PV-Wert (die PV füllt der Connector)."""
     anlage = Anlage(anlagenname="Teilen", leistung_kwp=9.0, standort_plz="10115", community_hash=community_hash,
                     connector_config=connector)
     db.add(anlage)
@@ -38,6 +39,9 @@ async def _seed(db, *, community_hash=None, connector=None) -> int:
     db.add(pv)
     await db.flush()
     if connector is not None:
+        if abschluss_netz is not None:
+            db.add(Monatsdaten(anlage_id=anlage.id, jahr=JAHR, monat=MONAT, einspeisung_kwh=abschluss_netz[0],
+                               netzbezug_kwh=abschluss_netz[1]))
         await db.commit()
         return anlage.id
     db.add(Monatsdaten(anlage_id=anlage.id, jahr=JAHR, monat=MONAT, netzbezug_kwh=180.0, einspeisung_kwh=520.0))
@@ -93,22 +97,32 @@ async def test_text_route_ende_zu_ende(db, monkeypatch):
     assert "Community" not in t.text and len(rufe) == 1
     assert t.text.split("\n")[1] == "10,0 kWp"
 
-    # Connector ohne Monatsabschluss (Entscheid 1): der Tagesabruf (03:30) liefert den letzten Zählerstand des Monats am
-    # Monatsletzten früh — der Monat gilt als gedeckt (`_tagesende`); Gegenprobe: Zählerstände erst ab dem 26.
+    # Ohne Monatsabschluss kein Text (Entscheid Gernot 7.12.2026), auch wenn der Connector alle drei Grundwerte für den
+    # ganzen Monat liefert (Zählerstände 31.03. 01:30 → 30.04. 01:30) — der Grund nennt den Weg zum Abschluss.
     def _connector(von: str) -> dict:
         stand = {"pv_erzeugung_kwh": 5000.0, "einspeisung_kwh": 2000.0, "netzbezug_kwh": 900.0}
         ende = {"pv_erzeugung_kwh": 5800.0, "einspeisung_kwh": 2450.0, "netzbezug_kwh": 1050.0}
         return {"meter_snapshots": {von: stand, "2026-04-30T01:30:00": ende}, "last_fetch": "2026-04-30T01:30:00"}
 
-    voll = await _seed(db, connector=_connector("2026-03-31T01:30:00"))
+    offen = await _seed(db, connector=_connector("2026-03-31T01:30:00"))
+    t = await _text(db, offen)
+    assert (t.verfuegbar, t.text, t.community_angeboten) == (False, None, False)
+    assert t.grund.startswith("Für diesen Monat gibt es keinen Monatsabschluss.") and "„Erfassen“" in t.grund
+    # Diese Anlage hat keine einzige Monatszeile: *Einstellungen → Daten → Monatsdaten* zeigt dann nur «Monat einfügen»,
+    # keine Zeile «offen» mit «Erfassen» (`MonatsdatenTeile.tsx`, Lücken erst ab der ersten Zeile) — der Grund nennt beide Wege.
+    assert "„Monat einfügen“ wählen, Jahr und Monat einstellen" in t.grund
+    # Monatsabschluss ohne PV-Wert (etwa ein Import nur mit Netzwerten): die PV füllt der Connector. Die Teilwert-Sperre
+    # bleibt im abgeschlossenen Monat erreichbar — der letzte Zählerstand am Monatsletzten früh deckt den Monat
+    # (`_tagesende`); Gegenprobe: Zählerstände erst ab dem 26. ⇒ gesperrt, nur die PV-Zeile.
+    voll = await _seed(db, connector=_connector("2026-03-31T01:30:00"), abschluss_netz=(450.0, 150.0))
     t = await _text(db, voll)
     assert t.verfuegbar is True, t.grund
     assert "PV-Erzeugung: 800 kWh\n" in t.text and "Netzbezug: 150 kWh" in t.text
-    teil = await _seed(db, connector=_connector("2026-04-26T01:30:00"))
+    teil = await _seed(db, connector=_connector("2026-04-26T01:30:00"), abschluss_netz=(450.0, 150.0))
     t = await _text(db, teil)
     assert t.verfuegbar is False
-    assert t.grund.split("\n")[1:] == [f"{g}: Werte gibt es nur vom 26.04. bis 30.04."
-                                       for g in ("PV-Erzeugung", "Einspeisung", "Netzbezug")]
+    assert t.grund.split("\n") == ["Für den Monatstext müssen PV-Erzeugung, Einspeisung und Netzbezug den ganzen Monat "
+                                   "decken.", "PV-Erzeugung: Werte gibt es nur vom 26.04. bis 30.04."]
 
     # Gegenprobe Uhr: im laufenden Monat kein Text, keine Angebote
     monkeypatch.setattr(route, "_heute", lambda: date(JAHR, MONAT, 30))

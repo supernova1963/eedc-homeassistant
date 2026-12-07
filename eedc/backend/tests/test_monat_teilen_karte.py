@@ -17,8 +17,10 @@ from datetime import date
 import pytest
 from fastapi import HTTPException
 from PIL import Image
+from sqlalchemy import delete
 
 from backend.api.routes import monat_teilen as route
+from backend.models import Monatsdaten
 from backend.services.monat_teilen import karte
 from backend.services.monat_teilen.farben import ROLLEN_FARBEN, THEMEN
 from backend.services.monat_teilen.inhalt import GeraeteZeile, Kennzahl, MonatsInhalt
@@ -182,3 +184,11 @@ async def test_schrift_fehlt_und_bild_route(db, monkeypatch):
     with pytest.raises(HTTPException) as fehler:
         await route.get_monatskarte(9999, jahr=JAHR, monat=MONAT, db=db)
     assert fehler.value.status_code == 404
+    # Gegenprobe Monatsabschluss (Entscheid 7.12.2026): ohne gespeicherte Monatszeile 409 mit demselben Grund wie der Text
+    monkeypatch.setattr(route, "_heute", lambda: date(2026, 12, 6))
+    await db.execute(delete(Monatsdaten).where(Monatsdaten.anlage_id == anlage_id))
+    await db.commit()
+    with pytest.raises(HTTPException) as fehler:
+        await _bild()
+    assert fehler.value.status_code == 409
+    assert fehler.value.detail.startswith("Für diesen Monat gibt es keinen Monatsabschluss.")
