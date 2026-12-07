@@ -280,7 +280,7 @@ async def _tag_neu(db: AsyncSession, anlage_id: int, key: str, ziele: vq.Bestand
 
 #: Teil 3 (Entscheid Gernot 24.11.2026, Option A): die übrigen Felder bleiben nur, soweit der Neu-Aufbau sie nicht ändert —
 #: gemessen an der Produktiv-Kopie (01.11.2024 Wallbox 0,0 → «—», Speicher-Wirkungsgrad 02.–09.11.2024, Performance Ratio).
-SATZ_BLEIBT = ("Gespeichert bleiben: Wetter, Börsen- und Kraftstoffpreise, Prognosen und die gespeicherten Monatswerte. An den "
+SATZ_BLEIBT = ("Gespeichert bleiben: Wetter, Börsen- und Kraftstoffpreise, Prognosen und die eingetragenen Monatswerte. An den "
                "übrigen neu gebildeten Tagen ändert der Neu-Aufbau an den anderen Feldern nur, was dort auch «Tag neu "
                "aggregieren» ändern würde.")
 SATZ_BILANZ = ("Das Feld gehört zur Energiebilanz: vor dem Zeitpunkt zeigt es «—» wie ein nicht zugeordnetes Feld. Was eedc aus "
@@ -304,8 +304,10 @@ SATZ_IN_DER_STATISTIK = ("Home Assistant führt für {eid} Statistik seit {t1}. 
                          "Entwicklerwerkzeuge → Statistik) oder einen Template-Helfer anlegen, der erst ab dem "
                          "gewünschten Zeitpunkt zählt, und ihn diesem Feld zuordnen. Verwerfen lassen sich hier nur Werte vor "
                          "{t1}.")
-SATZ_MONAT = "Für {monate} ist ein Monatswert gespeichert. Er bleibt, wie er ist."
-SATZ_MONATE = "Für {monate} sind Monatswerte gespeichert. Sie bleiben, wie sie sind."
+#: Entscheid Gernot 7.12.2026 (V-e): die eingetragenen Monatswerte bleiben; die aus den Tagen gebildeten Monatsfelder
+#: (``energie_profil/rollup.py::rollup_month``) bildet der Lauf nach (Regel 28.11.2026, Nachtrag N9).
+SATZ_MONAT = ("Für {monate} ist ein Monatswert gespeichert. Was dort eingetragen ist, bleibt, wie es ist; was eedc aus den Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug), bildet es neu.")
+SATZ_MONATE = ("Für {monate} sind Monatswerte gespeichert. Was dort eingetragen ist, bleibt, wie es ist; was eedc aus den Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug), bildet es neu.")
 SATZ_MONATE_WEG = ("Soll ein Monat zu den verbliebenen Werten passen, ändere ihn unter Einstellungen → «Daten» → «Monatsdaten» von "
                    "Hand; ein geleertes Feld löscht den gespeicherten Wert.")
 SATZ_NICHT_FREI = ("Für dieses Feld ist das Verwerfen hier nicht möglich: an {n} ({spanne}) schriebe jeder Neu-Aufbau des "

@@ -385,8 +385,10 @@ SATZ_DANACH_ANDERE = ("Danach verhält sich das Feld, als wäre die neue Quelle 
                       "ersten Wert, für die Zeit davor zeigt das Feld «—».")
 #: K1 (Abschnitt 2h): «löschen» beim Wechsel auf «Keine» — danach hat das Feld keine Werte (Wortlaut-Feinschliff Abschnitt 3).
 SATZ_DANACH_KEINE = "Danach hat das Feld keine Werte mehr, auch nicht für die Zeit davor: dort zeigt es «—»."
-SATZ_MONAT = "Für {monate} ist ein Monatswert gespeichert. Er bleibt, wie er ist."
-SATZ_MONATE = "Für {monate} sind Monatswerte gespeichert. Sie bleiben, wie sie sind."
+#: Entscheid Gernot 7.12.2026 (V-e): die eingetragenen Monatswerte bleiben; die aus den Tagen gebildeten Monatsfelder
+#: (``energie_profil/rollup.py::rollup_month``) bildet der Lauf nach (Regel 28.11.2026, Nachtrag N9).
+SATZ_MONAT = ("Für {monate} ist ein Monatswert gespeichert. Was dort eingetragen ist, bleibt, wie es ist; was eedc aus den Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug), bildet es neu.")
+SATZ_MONATE = ("Für {monate} sind Monatswerte gespeichert. Was dort eingetragen ist, bleibt, wie es ist; was eedc aus den Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug), bildet es neu.")
 #: Nachtrag N9 (P7): der geprüfte Weg — ein geleertes Feld löscht dort den gespeicherten Wert (Formular, Route, Cockpit).
 SATZ_MONATE_WEG_HA = ("Soll ein Monat zum neuen Sensor passen, ändere den Wert unter Einstellungen → «Daten» → «Monatsdaten» von "
                       "Hand oder hole ihn dort mit «Aus HA laden»; ein geleertes Feld löscht den gespeicherten Wert. Führt Home "

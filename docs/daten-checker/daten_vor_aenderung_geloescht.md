@@ -23,4 +23,5 @@ sie sind.
 
 ## Was ohne Handlung gilt
 Die gelöschten Daten kommen nicht zurück. Was Home Assistant für den neuen Sensor führt, zeigt eedc wie Home Assistant; davor
-zeigt das Feld «—». eedc schätzt, verteilt und überbrückt nichts. Gespeicherte Monatswerte bleiben, wie sie sind.
+zeigt das Feld «—». eedc schätzt, verteilt und überbrückt nichts. Eingetragene Monatswerte bleiben, wie sie sind; was eedc aus den
+Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug), bildet es aus den neuen Tagen neu.

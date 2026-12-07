@@ -43,8 +43,10 @@ SATZ_TAG_TEIL = ("Der {tag} ist für dieses Feld deshalb nicht vollständig: eed
 #: gezählt wird ab ihr (WEGB-K, Nachmessung B3 — vorher die volle Stunde davor).
 SATZ_QUELLE_SEIT = "eedc zählt die neue Quelle ab ihrem ersten gespeicherten Zählerstand am {zeit} Uhr; davor zeigt das Feld «—»."
 SATZ_NOCH_KEIN_WERT = "Die neue Quelle hat noch keinen Wert geliefert; bis dahin zeigt das Feld «—»."
-SATZ_MONAT = "Für {monate} ist ein Monatswert gespeichert. Er bleibt, wie er ist."
-SATZ_MONATE = "Für {monate} sind Monatswerte gespeichert. Sie bleiben, wie sie sind."
+#: Entscheid Gernot 7.12.2026 (V-e): die eingetragenen Monatswerte bleiben; die aus den Tagen gebildeten Monatsfelder
+#: (``energie_profil/rollup.py::rollup_month``) bildet der Lauf nach (Regel 28.11.2026, Nachtrag N9).
+SATZ_MONAT = ("Für {monate} ist ein Monatswert gespeichert. Was dort eingetragen ist, bleibt, wie es ist; was eedc aus den Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug), bildet es neu.")
+SATZ_MONATE = ("Für {monate} sind Monatswerte gespeichert. Was dort eingetragen ist, bleibt, wie es ist; was eedc aus den Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug), bildet es neu.")
 
 
 @dataclass

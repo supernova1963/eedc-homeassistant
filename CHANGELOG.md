@@ -30,6 +30,12 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Geräte-Connector erneut einrichten: Zählerstände, Zuordnung und Cloud-Quellen bleiben.** Wer einen Geräte-Connector
+  ein zweites Mal einrichtete – etwa nach einem neuen Passwort am Wechselrichter –, verlor die gespeicherten Tageszählerstände
+  des Connectors, aus denen eedc den Monatswert vorschlägt, die Zuordnung der Mess-Kategorien zu den Komponenten und die
+  Quellen des Cloud-Imports samt Zugangsdaten. Jetzt bleibt beim selben Gerät (gleicher Connector, gleiche Adresse, gleiche
+  Seriennummer) alles erhalten, neu sind nur Gerätedaten und Passwort; bei einem anderen Gerät – auch einem getauschten unter
+  derselben Adresse – beginnen Zählerstände und Zuordnung neu, die Quellen des Cloud-Imports bleiben auch dann.
 - **„Aus Home Assistant neu übernehmen“ und „Tag neu aufbauen“ löschten Zählerstände, die Home Assistant nicht mehr
   führt.** Führte Home Assistant die Stunden eines Tages nicht mehr – Sensor dort gelöscht oder umbenannt, Statistik für
   eine Zeit gelöscht, neues Home Assistant nach einem Umzug –, löschten „Aus Home Assistant neu übernehmen“, „Tag neu

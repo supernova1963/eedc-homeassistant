@@ -230,9 +230,18 @@ async def setup_connector(
             detail=f"Verbindung fehlgeschlagen: {test_result.fehler}",
         )
 
-    # Connector-Config erstellen
+    # Connector-Config einmischen (N-844): dasselbe Gerät (`connector_id` und `host` gleich und — wenn beide bekannt — dieselbe
+    # Seriennummer) behält alles, was schon da ist — Tageszählerstände, Zuordnung der Mess-Kategorien, Cloud-Quellen —, nur
+    # Gerätedaten und Passwort sind neu. Ein anderes Gerät (auch ein getauschtes unter derselben Adresse: seine Zähler beginnen
+    # woanders) beginnt ohne die Geräte-Schlüssel (`ohne_geraete_connector`, wie beim Entfernen); die Cloud-Quellen gehören nicht
+    # zum Gerät und bleiben auch dann.
     now = datetime.now(timezone.utc).isoformat()
+    alt = dict(anlage.connector_config or {})
+    sn_alt, sn_neu = alt.get("seriennummer"), test_result.seriennummer
+    gleiches_geraet = (alt.get("connector_id") == req.connector_id and alt.get("host") == req.host
+                       and not (sn_alt and sn_neu and sn_alt != sn_neu))
     config: dict = {
+        **(alt if gleiches_geraet else ohne_geraete_connector(alt)),
         "connector_id": req.connector_id,
         "host": req.host,
         "username": req.username,
@@ -241,7 +250,7 @@ async def setup_connector(
         "geraet_typ": test_result.geraet_typ,
         "seriennummer": test_result.seriennummer,
         "firmware": test_result.firmware,
-        "meter_snapshots": {},
+        "meter_snapshots": dict(alt.get("meter_snapshots") or {}) if gleiches_geraet else {},
         "last_fetch": now,
     }
 
