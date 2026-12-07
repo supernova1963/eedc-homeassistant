@@ -1,14 +1,16 @@
-"""Vollbackup — bereitstellen und herunterladen (Bauplan «Vollbackup» 7.12.2026, Stufe S1).
+"""Vollbackup — bereitstellen und herunterladen (Bauplan «Vollbackup» 7.12.2026, Stufe S1), prüfen und Vorschau (Stufe S2).
 
 **Bis S6 hinter dem Schalter (B-8):** ``main.py`` hängt diesen Router nur ein, wenn ``EEDC_VOLLBACKUP_BAU=1`` gesetzt ist (im
-Add-on nicht setzbar); die Routen-Tafel ``tests/routen_baseline.txt`` kennt ihn deshalb nicht. Beide Routen sind GET wie beim
-Diagnose-Paket (die Einstellungs-Sperre greift nach Methode); die Datei enthält nie Zugangsdaten (V-3).
+Add-on nicht setzbar); die Routen-Tafel ``tests/routen_baseline.txt`` kennt ihn deshalb nicht. Bereitstellen, Herunterladen und
+die Vorschau sind GET wie beim Diagnose-Paket; ``POST /pruefen`` schreibt eine Bühne und verlangt deshalb die PIN, wenn der
+Anwender eine gesetzt hat (die Einstellungs-Sperre greift nach Methode, Entscheid Gernot 7.12.2026). Die Datei enthält nie
+Zugangsdaten (V-3).
 """
 
 import logging
 from typing import Union
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
 logger = logging.getLogger(__name__)
 
@@ -70,3 +72,36 @@ async def vollbackup_herunterladen(
         eintrag.pfad, media_type="application/zip", filename=eintrag.dateiname,
         bei_abschluss=lambda: ablage.zaehle_auslieferung(schluessel, eintrag.marke),
     )
+
+
+# ─── S2 · Prüfen und Vorschau (schreibt nichts in die Datenbank der Installation) ───────────────────────────────────
+
+@router.post("/pruefen")
+async def vollbackup_pruefen(datei: UploadFile = File(..., description="Vollbackup-Datei (.zip)")):
+    """
+    Eine Vollbackup-Datei hochladen und prüfen: die Datei wird in Stücken auf eine eigene Bühne geschrieben (nie ganz in den
+    Speicher), Kopf, Prüfsummen, Format, Migrationsstand und Zeitzone werden geprüft und die Daten in eine eigene SQLite-Datei
+    geladen. Die Datenbank dieser Installation bleibt unverändert. Antwort `{status: "bereit", kennung, …}` oder
+    `{status: "abgelehnt", gruende: [{code, text}]}`; die Vorschau liefert danach `GET /vorschau/{kennung}`.
+    """
+    from backend.services.vollbackup import buehne
+
+    try:
+        return await buehne.hochladen_und_pruefen(datei.read, groesse=datei.size)
+    finally:
+        await datei.close()
+
+
+@router.get("/vorschau/{kennung}")
+async def vollbackup_vorschau(kennung: str):
+    """
+    Vorschau einer geprüften Bühne gegen diese Installation — nur lesend: Lage (leer, ersetzen, weitere Anlagen), Ablehnungen
+    (Nummern, Zeitzone, Migrationsstand), Abgleich mit Home Assistant, die Zeit seit dem Backup je Feld mit Nachfrage-Pflicht,
+    Monate ohne Monatsabschluss, die Listen beim Ersetzen, Zugänge und Zwilling. Alle Texte in `text`.
+    """
+    from backend.services.vollbackup import buehne, vorschau
+
+    try:
+        return await vorschau.vorschau(kennung)
+    except buehne.BuehneNichtGefunden:
+        raise HTTPException(status_code=404, detail="Vorschau nicht (mehr) vorhanden — lade die Datei erneut hoch.")

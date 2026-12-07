@@ -1654,7 +1654,7 @@ und Bild sehen dieselbe Zahl). Die Farben der Karte spiegeln `lib/colors.ts`, di
 
 ### Vollbackup (im Bau, nicht ausgeliefert)
 
-Module `backend/services/vollbackup/` (`sichern.py`, `ablage.py`) und `backend/api/routes/vollbackup.py`; Profil «Backup» im Spalten-Register
+Module `backend/services/vollbackup/` (`sichern.py`, `ablage.py`, `pruefen.py`, `buehne.py`, `vorschau.py`) und `backend/api/routes/vollbackup.py`; Profil «Backup» im Spalten-Register
 `backend/services/diagnose_paket/register.py`. Für Anwender noch nicht erreichbar; beschrieben wird es mit der Oberflächen-Stufe.
 
 ### Kraftstoffpreis Service (v3.16.16)
