@@ -32,9 +32,11 @@ from backend.core.berechnungen.betriebsart_gemessen import (
     funktionsfremd_abzug_kwh,
     aufteilung_gespeichert,
     hat_gemessene_betriebsart,
+    herkunft_je_betriebsart,
     modus_strom_zeile,
     summanden_gelten,
 )
+from backend.core.berechnungen.waerme_verteilung import falte_herkunft, herkunft_klartext
 from backend.core.field_definitions import (
     get_emob_pv_netz_kwh,
     get_wp_strom_kwh,
@@ -533,6 +535,9 @@ class _WpSummen:
     #: G1 (N-845): je Monat die Zeile mit Betriebsart-Zählern ohne gespeicherte Aufteilung — ihr Nachtrag zeigt nur die
     #: abgeleiteten Betriebsarten neben den Zählern (`nachtrag_neben_zaehlern`).
     zaehler_zeilen_je_monat: dict = field(default_factory=dict)
+    #: N-845 (Schnitt 2): die Herkunft **je Betriebsart** über alle Monatszeilen und den Nachtrag gefaltet (gleich
+    #: bleibt gleich, verschieden wird «beides») — Attribut «herkunft» der drei Betriebsart-Sensoren.
+    gesamt_modus_herkunft: dict = field(default_factory=dict)
     wp_starts_total: int = 0
     wp_stunden_total: float = 0.0
     hat_starts: bool = False
@@ -611,6 +616,7 @@ def _wp_monatsfaltung(investition: Investition, monatsdaten: list) -> _WpSummen:
     #: die Abdeckung ist die Zeitbasis des *abgeleiteten* Wegs und bleibt
     #: bei gemessenen Zählern zu Recht 0.
     gesamt_modus_gemessen = False
+    gesamt_modus_herkunft: dict = {}
     #: F-52: Was der Abschluss schon festgeschrieben hat — und der gepflegte
     #: Gesamtwert je Monat. Beides braucht der Nachtrag unten, um
     #: „gespeichert schlägt gerechnet" und die Teilmengen-Invariante
@@ -630,7 +636,7 @@ def _wp_monatsfaltung(investition: Investition, monatsdaten: list) -> _WpSummen:
     _nenner_fein_je_monat: dict[tuple[int, int], bool] = {}
     for md in monatsdaten:
         d = md.verbrauch_daten or {}
-        # F-56: **gemessen schlägt abgeleitet**, über den Layer-SoT —
+        # F-56/N-845: **der Zähler ersetzt seine Betriebsart**, über den Layer-SoT —
         # nicht daneben nachgebaut. Genau dieser Nachbau (`d.get(
         # MODUS_STROM_FELD[…])` plus eine Abdeckungs-Prüfung ohne den
         # Gemessen-Zweig) ließ die beiden Sensoren stumm, während Cockpit
@@ -649,6 +655,7 @@ def _wp_monatsfaltung(investition: Investition, monatsdaten: list) -> _WpSummen:
         )
         gesamt_modus_abdeckung_h += _zeile.abdeckung_h
         gesamt_modus_gemessen = gesamt_modus_gemessen or _zeile.gemessen
+        gesamt_modus_herkunft = falte_herkunft(gesamt_modus_herkunft, herkunft_je_betriebsart(_zeile))
         gesamt_strom += get_wp_strom_kwh(d, investition.parameter)
         gespeichert_je_monat[(md.jahr, md.monat)] = {
             str(investition.id): (
@@ -686,6 +693,7 @@ def _wp_monatsfaltung(investition: Investition, monatsdaten: list) -> _WpSummen:
         kuehl_je_monat=kuehl_je_monat,
         nenner_fein_je_monat=_nenner_fein_je_monat,
         zaehler_zeilen_je_monat=zaehler_zeilen_je_monat,
+        gesamt_modus_herkunft=gesamt_modus_herkunft,
     )
 
 
@@ -737,14 +745,12 @@ async def _wp_nachtrag(db: AsyncSession, investition: Investition, s: _WpSummen)
             # die Monate ohne gemessene Betriebsart-Zeile nach. Die Regel
             # wird gerufen, nicht nachgebaut (F-56); `ModusStromZeile` ist
             # bloß die Übergabeform.
+            _zeile_nach = ModusStromZeile(heizen_kwh=_split.heizen_kwh, kuehlen_kwh=_split.kuehlen_kwh,
+                                          warmwasser_kwh=_split.warmwasser_kwh, gemessen=False, abdeckung_h=_split.abdeckung_h)
+            # N-845 (Schnitt 2): der Nachtrag ist immer aus dem Betriebsmodus.
+            s.gesamt_modus_herkunft = falte_herkunft(s.gesamt_modus_herkunft, herkunft_je_betriebsart(_zeile_nach))
             s.gesamt_modus_funktionsfremd_abzug += funktionsfremd_abzug_kwh(
-                ModusStromZeile(
-                    heizen_kwh=_split.heizen_kwh,
-                    kuehlen_kwh=_split.kuehlen_kwh,
-                    warmwasser_kwh=_split.warmwasser_kwh,
-                    gemessen=False,
-                    abdeckung_h=_split.abdeckung_h,
-                ),
+                _zeile_nach,
                 # N-462: die Stufe DIESES Monats. Trägt er gar keine
                 # Zeile, gibt es auch keinen Gesamtzähler, auf den er
                 # zurückfallen könnte — dann bleibt es bei der Lage des
@@ -799,6 +805,9 @@ async def _wp_sensorwert(
         )
     elif key in ("wp_strom_heizen_modus_kwh", "wp_strom_kuehlen_modus_kwh", "wp_strom_warmwasser_modus_kwh"):
         value, berechnung = _wp_modus_sensor(key, s)
+        # N-845 (Schnitt 2): Attribut «herkunft» je Betriebsart, über alle Monate gefaltet.
+        _herkunft = herkunft_klartext(s.gesamt_modus_herkunft, key.split("_")[2], modus_erfasst=s.gesamt_modus_abdeckung_h > 0)
+        zusatz_attribute = {"herkunft": _herkunft} if (value is not None and _herkunft) else {}
     elif key == "wp_betriebsmodus":
         # #398: der EINZIGE Sensor dieser Liste, der KEINE Monatsgröße
         # ist, sondern ein Zustand. Er kommt deshalb auch nicht aus den
@@ -1094,7 +1103,7 @@ def _warmwasser_betrieb(k: _WpSteuerKontext, modus_map) -> None:
 
 def _warmwasser_fenster(k: _WpSteuerKontext, heute: date) -> None:
     """P4-Phase (RF-76): Warmwasser-Fenster — Ø-Warmwasserstrom je Tag der letzten drei abgeschlossenen Monate
-    (gemessen schlägt abgeleitet, F-56), 2-Stunden-Fenster mit Frist ≤ Slot 24 (N-544).
+    (der gemessene Warmwasser-Strom vor dem abgeleiteten, F-56), 2-Stunden-Fenster mit Frist ≤ Slot 24 (N-544).
 
     ⚠ Faltet die übergebenen Monatszeilen (`verbrauch_daten`, `imd_typ_beitrag`, `modus_strom_zeile`) — Eintrag in
     `P10_PER_INVESTITION_PHASE` mit dem Lader `calculate_investition_sensors` (Begründung im Docstring von
@@ -1108,7 +1117,8 @@ def _warmwasser_fenster(k: _WpSteuerKontext, heute: date) -> None:
     # **Menge:** der Ø-Warmwasserstrom je Tag der letzten drei abgeschlossenen
     # Monate.
     #
-    # ⭐ **F-56 „gemessen schlägt abgeleitet", und zwar über den Layer-SoT.**
+    # ⭐ **F-56: der gemessene Warmwasser-Strom vor dem abgeleiteten, über den Layer-SoT** (eine Frage der Menge
+    # dieses Fensters; die Betriebsart-Regel selbst ist seit N-845 «der Zähler ersetzt seine Betriebsart»).
     # Es gibt zwei Wege zu dieser Größe, und sie sind nicht dasselbe:
     #   * **gemessen** — `strom_warmwasser_kwh` der getrennten Strommessung
     #     (ein eigener Zähler am Warmwasserbetrieb);
@@ -1125,13 +1135,14 @@ def _warmwasser_fenster(k: _WpSteuerKontext, heute: date) -> None:
     menge_abgeleitet = 0.0
     tage = 0
     ist_gemessen = False
+    _kz = summanden_gelten(investition.parameter)   # N-845 (B5): mit dem Kennzeichen, wie die Monats-Fakten
     for md in monatsdaten:
         if (md.jahr, md.monat) not in letzte:
             continue
         beitrag = imd_typ_beitrag(investition, md.verbrauch_daten or {})
         menge_gemessen += beitrag.wp_strom_warmwasser
         ist_gemessen = ist_gemessen or beitrag.wp_strom_warmwasser_gemessen
-        menge_abgeleitet += modus_strom_zeile(md.verbrauch_daten or {}).warmwasser_kwh
+        menge_abgeleitet += modus_strom_zeile(md.verbrauch_daten or {}, summanden_zaehlen=_kz).warmwasser_kwh
         tage += _tage_im_monat(md.jahr, md.monat)
 
     menge = menge_gemessen if (ist_gemessen and menge_gemessen > 0) else menge_abgeleitet

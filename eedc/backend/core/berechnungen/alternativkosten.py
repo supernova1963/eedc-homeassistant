@@ -27,7 +27,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Iterable, Optional
 
-from backend.core.berechnungen.betriebsart_gemessen import modus_strom_zeile
+from backend.core.berechnungen.betriebsart_gemessen import modus_strom_zeile, summanden_gelten
 from backend.core.berechnungen.waermepumpe_kennzahl import (
     heizwaerme_kwh,
     waerme_gesamt_kwh,
@@ -260,7 +260,9 @@ def berechne_wp_alternativkosten_ersparnis(
             # Layer (`berechne_wp_ersparnis`) zog ihn seit dem 19.08. ab, diese
             # Jahresformel (Aussichten, Export-Jahresersparnis, ROI) nicht:
             # eine Klimaanlage senkte hier weiter ihre eigene Heiz-Ersparnis.
-            strom -= min(max(modus_strom_zeile(daten).kuehlen_kwh, 0.0), max(strom, 0.0))
+            # N-845 (B5): mit dem Kennzeichen getrennte Strommessung (Summanden-Tor N-766), wie die Monats-Fakten.
+            _kuehlen = modus_strom_zeile(daten, summanden_zaehlen=summanden_gelten(wp.parameter)).kuehlen_kwh
+            strom -= min(max(_kuehlen, 0.0), max(strom, 0.0))
             g = gaspreis_by_periode.get((jahr, monat))
             monats_gaspreis = g if g is not None else wp_agg["alter_preis_cent"]
             gas_kosten = gas_kosten_altanlage(

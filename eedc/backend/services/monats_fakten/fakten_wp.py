@@ -172,6 +172,10 @@ class WpFakten:
     #: dem Betriebsmodus abgeleitet. Ein Zähler hat keine „Stunden mit Signal",
     #: deshalb kann ``modus_abdeckung_h`` dabei 0 sein, ohne dass etwas fehlt.
     modus_gemessen: bool = False
+    #: N-845 (Schnitt 2): die Herkunft **je Betriebsart** — ``{Betriebsart: gemessen | abgeleitet | beides}`` über die
+    #: Geräte des Monats und den Nachtrag gefaltet. ``modus_gemessen`` sagt nur «mindestens ein Zähler»; das Etikett
+    #: einer Fläche liest diese Angabe.
+    modus_herkunft: dict = field(default_factory=dict)
     #: Gesamtstrom **nur der Geräte mit Modus-Split** — die Bezugsgröße für
     #: {@link modus_nicht_aufgeteilt_kwh}. Auf Anlagenebene ist `strom_kwh` der
     #: falsche Bezug: er trägt auch Wärmepumpen ohne Modus-Sensor.

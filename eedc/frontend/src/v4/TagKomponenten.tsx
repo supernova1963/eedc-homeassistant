@@ -205,6 +205,8 @@ export function baueTagAlsMonat(
     // wp_modus_abdeckung_h > 0`, und ein Betriebsart-Zähler hat keine
     // Abdeckungs-Stunden. Monat und Jahr zeigten den Block, der Tag nie.
     wp_modus_gemessen: tagDetail?.wp_modus_gemessen ?? null,
+    // N-845 (Schnitt 2): die Herkunft je Betriebsart — das Etikett der Blockfabrik.
+    wp_modus_herkunft: tagDetail?.wp_modus_herkunft ?? null,
     // WP-Zähler des Tages (Issue #136/#238, Nachtrag F N1 23.11.2026): der Tageswert aus der Antwort — Kalendertag wie
     // Home Assistant, Cockpit → Monat und die Sensoren (`komponenten_starts`, `tage_werte_zusatz.py`), nicht die Summe
     // der Stunden: die Stunden zählen von 23 Uhr des Vortags bis 23 Uhr (F6) und wichen an Tagen mit Starts zwischen 23

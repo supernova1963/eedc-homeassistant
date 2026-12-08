@@ -399,7 +399,8 @@ class WaermeVerlaufTagResponse(BaseModel):
     #: mit derselben Zeile wie der Balken darunter (W-17b).
     wp_modus_strom_bezug_kwh: Optional[float] = None
     wp_modus_abdeckung_h: Optional[float] = None
-    #: Kam die Aufteilung aus **gemessenen** Betriebsart-Zählern?
+    #: Kam die Aufteilung aus **gemessenen** Betriebsart-Zählern? Seit N-845: «mindestens ein Zähler» (das Tor des
+    #: Verlaufs; ein Etikett zeigt der Verlauf nicht).
     wp_modus_gemessen: Optional[bool] = None
 
 
@@ -1071,7 +1072,12 @@ class TagDetailResponse(BaseModel):
     #: Geräte im Tag **unsichtbar**, während Monat und Jahr ihn zeigten.
     #: Bei einem Betriebsart-Zähler gibt es keine „Stunden mit Signal";
     #: `wp_modus_abdeckung_h` ist dann 0, ohne dass etwas fehlt.
+    #: ⚠ Seit N-845 heißt `True` «mindestens ein Betriebsart-Zähler» — das Etikett je Betriebsart trägt
+    #: `wp_modus_herkunft`.
     wp_modus_gemessen: Optional[bool] = None
+    #: N-845 (Schnitt 2): die Herkunft **je Betriebsart** — ``{heizen|warmwasser|kuehlen|lueften|entfeuchten:
+    #: gemessen | abgeleitet | beides}`` über die Geräte des Tages.
+    wp_modus_herkunft: Optional[dict[str, str]] = None
     #: **W-18** — warum die Tages-Wärme fehlt, als fertiger Satz. Nur gesetzt,
     #: wenn `wp_waerme_kwh` `None` ist; nie beides zugleich.
     #:

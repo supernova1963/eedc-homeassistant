@@ -362,8 +362,10 @@ export interface AktuellerMonatResponse {
    *  einer Kachel mit größerer Zahl (dietmar1968, T89667 #210: 30 kWh unter
    *  284 kWh). Nicht nachrechnen — der Bezug entscheidet die Faltung. */
   wp_modus_strom_bezug_kwh?: number | null
-  /** #263: Aufteilung GEMESSEN statt aus dem Betriebsmodus abgeleitet. */
+  /** #263: mindestens ein Betriebsart-Zähler (seit N-845 kein Etikett — das trägt `wp_modus_herkunft`). */
   wp_modus_gemessen?: boolean | null
+  /** N-845 (Schnitt 2): Herkunft je Betriebsart — `gemessen`, `abgeleitet` oder `beides`. */
+  wp_modus_herkunft?: Record<string, string> | null
   /** **W-18** — warum die **Tages**-Wärme fehlt, als fertiger Satz aus dem
    *  Backend. Auf Monat/Jahr immer `null`: dort heisst „—" fehlende
    *  Monatsdaten, ein anderer Sachverhalt mit eigenem Pfad. */

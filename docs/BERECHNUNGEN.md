@@ -2490,14 +2490,19 @@ frei         = max(0; S − Σ Z)
 A'_m         = A_m · min(1; frei / Σ A)                                 # Deckel: anteilig kürzen, nie die Zähler
 Teilmenge_m  = Z_m, sonst A'_m
 nicht aufgeteilt = S − Σ Z − Σ A'
-Sonderfall:  Σ Z > S ⇒ frei = 0 ⇒ A' = 0, die Zeile trägt nur die Zähler (der Zweig «Σ Z > S + 0,5 kWh» in
-             modus_strom_zeile ändert daran nichts); am Tag fällt der Beitrag mit Zähler bei Σ > Tagesstrom + 0,5 kWh
+Sonderfall:  Σ Z > S ⇒ frei = 0 ⇒ A' = 0, die Zeile trägt nur die Zähler (ein eigener Zweig «Σ Z > S + 0,5 kWh»
+             war wirkungslos und ist seit N-845 Schnitt 2 entfernt, bitgleich an 100 000 Zeilen); am Tag fällt der Beitrag mit Zähler bei Σ > Tagesstrom + 0,5 kWh
              ganz weg (tages_stapel._beitrag_mit_zaehler) und der Tag zeigt den abgeleiteten Split — wie bis 4.3.6
 ohne jeden Z: unverändert der abgeleitete Zweig (A_m, gemessen = False)
 ```
 
 `ModusStromZeile.gemessen` heißt weiter «mindestens ein Betriebsart-Zähler» (Tore, K3-Stufe unverändert); welche Betriebsart
-gemessen ist, nennt `gemessene_modi`. **Menge und feine Summe** (`wp_strom_aufteilung`) lesen nur die Zähler
+gemessen ist, nennt `gemessene_modi`. **Herkunft je Betriebsart** (N-845 Schnitt 2, `betriebsart_gemessen.herkunft_je_betriebsart`):
+`gemessen` für jede Betriebsart mit Zählerwert (auch 0,0), `abgeleitet` für jede aus dem Betriebsmodus mit Menge > 0; Faltung
+über Geräte, Monate, Jahr mit `waerme_verteilung.falte_herkunft` — gleich bleibt gleich, verschieden wird `beides`. Sie reist als
+`wp_modus_herkunft` (Cockpit Tag/Monat/Jahr, Wärme-Verlauf) bzw. `modus_herkunft` (Komponenten-Hub), als Satz im Monatsbericht
+(`herkunft_satz`, nur bei gemischter Herkunft) und als HA-Attribut `herkunft` der drei Betriebsart-Sensoren (`HERKUNFT_KLARTEXT`).
+Eine gemischte Aufteilung heißt nirgends «gemessen». **Menge und feine Summe** (`wp_strom_aufteilung`) lesen nur die Zähler
 (`gemessene_teile`, W7) — eine abgeleitete Betriebsart daneben ist eine Verteilung, keine Menge. Rechenbeispiel (Fall des
 Melders, Luft-Wasser, ein Stromzähler): S 1000, Modus Heizen 700 / Warmwasser 200 / Kühlen 5, Kühl-Zähler 4 ⇒ Heizen 700,
 Warmwasser 200, Kühlen 4, nicht aufgeteilt 96 (bis 4.3.6: 0 / 0 / 4 / 996). Deckel: S 1000, Heizen 800 / Warmwasser 150,
@@ -2763,12 +2768,15 @@ je Gerät, welche **Familie** gilt; addiert wird erst danach, Kap. 7/E1):
 Summanden-Familie (getrennte Strommessung, mindestens eine gepflegte Achse):
     heizen      = strom_heizen_kwh                     (gemessen)
     warmwasser  = strom_warmwasser_kwh                 (gemessen)
-    kuehlen/lueften/entfeuchten = die Betriebsart-Zähler, NUR wenn gemessen  (K4/W-16)
+    kuehlen/lueften/entfeuchten = die Betriebsart-Zähler, NUR wenn gemessen  (K4/W-16; je Betriebsart, N-845 —
+                                  eine abgeleitete Betriebsart daneben bleibt im Rest system)
     system      = wp_strom_aufteilung(...).nicht_aufgeteilt_kwh              (K5)
   ⇒ Σ Segmente = Menge des Geräts
 
 Teilmengen-Familie (sonst, wenn eine Betriebsart-Aufteilung vorliegt):
-    heizen … entfeuchten = modus_strom_zeile(...)      (je Betriebsart Zähler, sonst abgeleitet — N-845)
+    heizen … entfeuchten = modus_strom_zeile(...)      (je Betriebsart Zähler, sonst abgeleitet — N-845;
+                                                        Marke je Segment aus herkunft_je_betriebsart, Schnitt 2;
+                                                        über Perioden gefaltet: verschieden ⇒ beides)
     ohne_modus  = max(0; modus_bezug − Σ Teilmengen)                          (K5)
   ⇒ Σ Segmente = Bezugsmenge der Aufteilung
 

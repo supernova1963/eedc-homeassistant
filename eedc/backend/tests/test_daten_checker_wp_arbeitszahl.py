@@ -118,6 +118,20 @@ F5_UNPLAUSIBEL = {
 F5_PARAMS = {"getrennte_strommessung": True}
 
 
+def test_n845_b5_pruefer_liest_den_kuehlstrom_wie_die_anzeige():
+    """N-845 (B5): getrennte Strommessung, Gesamtzähler 950, Summanden 600/300, «Strom Lüftungsbetrieb» 10, Modus mit
+    Kühlen 100 — mit dem Kennzeichen ist Kühlen der Rest bis zum Gesamtzähler (40), Nenner 950 − 40 − 10 = 900. Wärme
+    6 200 ⇒ 6,89 (still); ohne Kennzeichen wäre Kühlen 100 und der Nenner 840 ⇒ 7,38 (Meldung, der Bruch vor B5).
+    Gegenprobe im selben Test: Wärme 6 400 ⇒ 7,11 > 7 — der Prüfer meldet."""
+    lage = {"stromverbrauch_kwh": 950.0, "strom_heizen_kwh": 600.0, "strom_warmwasser_kwh": 300.0,
+            "betriebsart_strom_lueften_kwh": 10.0, "modus_strom_heizen_kwh": 500.0,
+            "modus_strom_warmwasser_kwh": 250.0, "modus_strom_kuehlen_kwh": 100.0, "modus_abdeckung_h": 700.0,
+            "heizenergie_kwh": 5300.0, "warmwasser_kwh": 900.0}
+    assert WaermepumpeChecks()._check_wp_arbeitszahl_unplausibel(_anlage(lage, F5_PARAMS)) == []
+    hoch = {**lage, "heizenergie_kwh": 5500.0}
+    assert len(WaermepumpeChecks()._check_wp_arbeitszahl_unplausibel(_anlage(hoch, F5_PARAMS))) == 1
+
+
 def test_n450_die_getrennt_messende_anlage_wird_ueberhaupt_gesehen():
     """**N-450 — `get_wp_strom_kwh(daten)` ohne `params` liefert an F5 eine 0.**
 

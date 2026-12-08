@@ -599,8 +599,9 @@ async def _wp_strom_je_geraet(ctx: _TagKontext) -> None:
     investitionen_by_id, datum = ctx.investitionen_by_id, ctx.datum
     # ── Zweig 1 laden: gemessene Betriebsart-Zähler (#263) ────────────────
     #
-    # **Gemessen schlägt abgeleitet — ganz oder gar nicht je Gerät**
-    # (SOLL §6.1/F4, Invariante K2; SoT `core/berechnungen/betriebsart_gemessen.py`).
+    # **Der Zähler ersetzt seine Betriebsart, die Ableitung bleibt** (N-845; bis 4.3.6
+    # «gemessen schlägt abgeleitet, ganz oder gar nicht je Gerät»; SoT
+    # `core/berechnungen/betriebsart_gemessen.py`).
     # Die Weiche wird **nicht** hier nachgebaut: die Feldnamen gehen
     # **unverändert** weiter, samt Innengerät-Suffix, und `modus_strom_zeile`
     # löst *Gerätefeld gewinnt, sonst Σ Innengeräte* selbst auf. Genau diese
@@ -1368,6 +1369,9 @@ async def _antwort(ctx: _TagKontext) -> TagDetailResponse:
         # bleibt dann 0, ohne dass etwas fehlt (das Frontend zeigt deshalb
         # „Herkunft: gemessen" statt „Modus erfasst: 0 Stunden").
         wp_modus_gemessen=stapel.hat_gemessen if hat_split else None,
+        # N-845 (Schnitt 2): die Herkunft je Betriebsart — das Etikett; `wp_modus_gemessen` heißt nur «mindestens ein
+        # Zähler» (eine Zeile kann Kühlen aus dem Zähler und Heizen aus dem Betriebsmodus tragen).
+        wp_modus_herkunft=dict(stapel.herkunft) if hat_split else None,
         # A6: Die Kacheln zeigen, **womit die Kennzahl gerechnet hat** — also
         # dieselben vier Zahlen, die oben in `arbeitszahl_je_funktion` gehen.
         wp_strom_heizen_kwh=ctx.wp_strom_heizen_fn,

@@ -687,6 +687,19 @@ Es gibt **zwei Wege**, und **ein Zähler ersetzt seine Betriebsart** — die üb
 > Warmwasser rechnet eedc aus dem Modus, der Rest des Stroms steht unter *nicht aufgeteilt*.
 > Nachrechnen lässt sich das je Tag: Heizen + Warmwasser aus dem Modus ≤ Strom − Zähler.
 >
+> **Woher jede Zahl kommt, steht darunter — je Betriebsart.** Unter dem Balken der Strom-Aufteilung
+> (*Cockpit → Tag*, *Monat*, *Jahr*: *Strom-Aufteilung nach Betriebsart* bzw. *Strom-Aufteilung
+> Heizen/Kühlen*; Komponenten-Hub: *Aufteilung Heizen/Kühlen*) stehen in diesem Fall
+> zwei Zeilen: **„Gemessen: Kühlen“** und **„Aus dem Betriebsmodus: Heizen, Warmwasser · 161
+> Stunden erfasst“**. Hat eine Betriebsart im Zeitraum mal einen Zähler und mal nicht (etwa Heizen
+> im März aus dem Modus, im Juli aus einem Zähler), steht sie unter **„Teils gemessen, teils aus
+> dem Betriebsmodus“**. Kommt alles aus Zählern, steht dort wie bisher *Herkunft: gemessen*; kommt
+> alles aus dem Modus, *Modus erfasst: n Stunden*. Dieselbe Angabe tragen der Monatsbericht
+> („Gemessen: Kühlen. Aus dem Betriebsmodus: Heizen, Warmwasser.“), die Tabelle *Kosten je
+> Funktion* je Zeile und die HA-Sensoren *Strom Heizbetrieb*, *Strom Warmwasserbetrieb* und
+> *Strom Kühlbetrieb* im Attribut `herkunft` („gemessen“, „aus dem Betriebsmodus abgeleitet“ oder
+> „teils gemessen, teils abgeleitet“).
+>
 > Hast du für **jede** Betriebsart deines Geräts einen Zähler (Heizen, Kühlen und — wenn das Gerät
 > Warmwasser bereitet, also ein Warmwasser-Wert zugeordnet oder eingetragen ist — Warmwasser),
 > brauchst du den Betriebsmodus für die Aufteilung nicht; der Daten-Checker fragt dann auch
@@ -727,6 +740,11 @@ Es gibt **zwei Wege**, und **ein Zähler ersetzt seine Betriebsart** — die üb
 >   ändern sich nicht. Mit **«Speichern & abschließen»** schreibt der Abschluss sie neu.
 > - Stellst du einen Zähler mit «Bisherige Werte bleiben» auf «Keine», zählt er ab dann nicht
 >   mehr: die Betriebsart kommt wieder aus dem Modus.
+> - Ob dein Gerät Warmwasser bereitet, erkennt eedc nur an einem Warmwasser-Wert (zugeordnet,
+>   eingetragen oder aus dem Modus). Bereitet deine Wärmepumpe Warmwasser, ohne dass eedc einen
+>   solchen Wert kennt, fragt der Daten-Checker nicht mehr nach dem Betriebsmodus, sobald Heizen
+>   und Kühlen Zähler haben — der Warmwasser-Strom steht dann unter *nicht aufgeteilt*. Ordne in
+>   diesem Fall den Betriebsmodus trotzdem zu (Schritt 4, Weg B).
 
 > ### Was dein Anlagenzähler erfassen muss
 >
@@ -1052,10 +1070,16 @@ Der Blockteil ist parkbar und fokussierbar wie jedes andere Element.
 * **Getrennte Stromzähler** für Heizen und Warmwasser ⇒ die beiden Achsen sind die
   Aufteilung. Kommt ein **gemessener** Betriebsart-Zähler dazu (Kühlen, Lüften,
   Entfeuchten), steht er daneben — er misst etwas anderes, nicht dasselbe noch einmal.
+  Eine Betriebsart, die dort nur aus dem Betriebsmodus kommt (etwa Kühlen neben einem
+  Zähler *Strom Lüftungsbetrieb*), steht nicht daneben, sondern bleibt unter
+  *System/Standby* — sonst stünde derselbe Strom zweimal in der Tabelle. Im Balken der
+  Strom-Aufteilung steht er als *Kühlen* mit der Herkunft *Aus dem Betriebsmodus*.
 * **Kein getrennter Stromzähler, aber ein Betriebsart-Zähler oder ein
   Betriebsmodus-Sensor** ⇒ die Aufteilung entsteht daraus. Die Spalte *Herkunft*
-  sagt dir, welcher Weg gegriffen hat: **gemessen** (ein Zähler) oder
-  **abgeleitet** (aus dem Modus gerechnet).
+  sagt dir **je Zeile**, welcher Weg gegriffen hat: **gemessen** (ein Zähler) oder
+  **abgeleitet** (aus dem Modus gerechnet) — bei einem Zähler *Strom Kühlbetrieb*
+  neben dem Betriebsmodus also Kühlen „gemessen“, Heizen und Warmwasser
+  „abgeleitet“.
 * **Weder noch** ⇒ das Gerät steht in keiner Zeile. Sein Strom zählt trotzdem zur
   Anlage; die Zeile *„Aufgeteilte Menge X von Y kWh"* unter dem Bild sagt, wie viel
   davon aufgeteilt ist.

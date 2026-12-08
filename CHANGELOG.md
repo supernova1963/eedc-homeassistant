@@ -41,7 +41,27 @@ Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn dane
   Liegt die Ableitung darüber, kürzt eedc die abgeleiteten Betriebsarten anteilig, nie deine Zähler. Übersteigen deine
   Zähler allein den Strom des Geräts, zeigt ein Monat nur die Zähler; ein Tag, an dem sie ihn um mehr als 0,5 kWh
   übersteigen, zeigt sie nicht und stattdessen – wie bisher – die Aufteilung aus dem Betriebsmodus. Lüften und Entfeuchten erscheinen
-  weiter nur mit eigenem Zähler. Gespeicherte Werte ändern sich nicht. eedc schreibt den Strom je Betriebsart aus dem
+  weiter nur mit eigenem Zähler. Gespeicherte Werte ändern sich nicht. **Die Herkunft steht jetzt je Betriebsart:** unter
+  dem Balken der Strom-Aufteilung – in *Cockpit → Tag*, *Monat* und *Jahr* „Strom-Aufteilung nach Betriebsart“ bzw.
+  „Strom-Aufteilung Heizen/Kühlen“, im Komponenten-Hub „Aufteilung Heizen/Kühlen“ – etwa
+  „Gemessen: Kühlen“ und „Aus dem Betriebsmodus: Heizen, Warmwasser · 161 Stunden erfasst“ (über mehrere Monate kann eine
+  Betriebsart „Teils gemessen, teils aus dem Betriebsmodus“ sein), im Monatsbericht „Gemessen: Kühlen. Aus dem
+  Betriebsmodus: Heizen, Warmwasser.“, in der Tabelle „Kosten je Funktion“ je Zeile, und die HA-Sensoren „Strom
+  Heizbetrieb“, „Strom Warmwasserbetrieb“ und „Strom Kühlbetrieb“ tragen das neue Attribut „herkunft“ („gemessen“, „aus
+  dem Betriebsmodus abgeleitet“ oder „teils gemessen, teils abgeleitet“). Eine Aufteilung aus Zähler und Betriebsmodus
+  heißt nirgends mehr nur „gemessen“; wo alles gemessen oder alles abgeleitet ist, bleibt die Anzeige, wie sie war. Der
+  Daten-Checker sagt bei einem Gerät mit einem Teil der Zähler und Betriebsmodus „Heiz- und Kühlstrom werden getrennt“
+  (Betriebsarten mit eigenem Zähler aus dem Zähler, die übrigen aus dem Betriebsmodus) statt „Betriebsmodus ist
+  zugeordnet“, ohne Betriebsmodus nennt er, welche Betriebsart ohne Zähler „nicht aufgeteilt“ bleibt (statt „Heiz- und
+  Kühlstrom bleiben zusammen“), und „Kühlanteil wird geschätzt“ erscheint auch, wenn neben der getrennten Strommessung
+  ein anderer Betriebsart-Zähler (etwa „Strom Lüftungsbetrieb“) zugeordnet ist; sein Text sagt jetzt richtig, was der
+  geschätzte Kühlanteil mit der Arbeitszahl macht (rechnet sie mit dem Gesamtzähler „Stromverbrauch“, zählt eedc ihn dabei
+  nicht zum Strom – bisher hieß es, er kürze sie nicht). Mit getrennter Strommessung, einem
+  solchen Zähler und Kühlen aus dem Betriebsmodus nehmen jetzt alle Sichten denselben Kühlstrom – auch die Ersparnis im
+  Komponenten-Hub, die Jahres-Ersparnis gegen die Vergleichsheizung (Aussichten, Amortisation, HA-Export), die Prüfung
+  der Arbeitszahl im Daten-Checker und das Warmwasser-Fenster; das aus dem Betriebsmodus abgeleitete Kühlen steht im
+  Balken als „Kühlen“ mit der Herkunft „Aus dem Betriebsmodus“ und in „Kosten je Funktion“ unter „System/Standby“ – dort
+  teilen „Strom Heizen“ und „Strom Warmwasser“ den Strom, und eine eigene Zeile „Kühlen“ daneben zählte ihn doppelt. eedc schreibt den Strom je Betriebsart aus dem
   Betriebsmodus jetzt auch für Geräte mit Betriebsart-Zählern mit; nach dem Update holt der erste Stundenlauf die Stunden
   seit dem letzten Mitschreiben nach, ohne Home Assistant – Tage im laufenden Monat zeigen die Aufteilung dann von selbst.
   Stellst du einen Betriebsart-Zähler mit „Bisherige Werte bleiben“ auf „Keine“, zählt er ab dann nicht mehr, und die

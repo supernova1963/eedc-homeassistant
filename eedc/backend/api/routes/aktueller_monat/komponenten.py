@@ -78,7 +78,7 @@ async def komponenten_detail(*, _wp_abgrenzung_je_funktion, _wp_funktion, _wp_ke
     _speicher = await _speicher_detail(ctx)
     _wp = _wp_detail(ctx)
     _loc = {**locals(), **_speicher, **_wp}  # nur gebundene Namen zurueckgeben — ein bedingt gesetzter Name bleibt sonst UnboundLocal
-    return {k: _loc[k] for k in ("mf_bkw", "mf_emob", "mf_sonstiges", "mf_wp", "speicher_auslastung", "speicher_auslastungs_basis", "speicher_eff_ladepreis", "speicher_eff_ladepreis_quelle", "speicher_ersparnis", "speicher_imd_ladepreis", "speicher_kapazitaet", "speicher_ladung_netz", "speicher_ladung_netz_herkunft", "speicher_soc_drift_flag", "speicher_vollzyklen", "speicher_wirkungsgrad", "speicher_wirkungsgrad_quelle", "wp_az_funktion", "wp_az_kuehlen", "wp_heizung", "wp_modus_abdeckung", "wp_modus_bezug", "wp_modus_entfeuchten", "wp_modus_gemessen", "wp_modus_heizen", "wp_modus_kuehlen", "wp_modus_lueften", "wp_modus_rest", "wp_modus_warmwasser", "wp_nutz_entfeuchten", "wp_nutz_lueften", "wp_strom_heizen", "wp_strom_warmwasser", "wp_warmwasser",) if k in _loc}
+    return {k: _loc[k] for k in ("mf_bkw", "mf_emob", "mf_sonstiges", "mf_wp", "speicher_auslastung", "speicher_auslastungs_basis", "speicher_eff_ladepreis", "speicher_eff_ladepreis_quelle", "speicher_ersparnis", "speicher_imd_ladepreis", "speicher_kapazitaet", "speicher_ladung_netz", "speicher_ladung_netz_herkunft", "speicher_soc_drift_flag", "speicher_vollzyklen", "speicher_wirkungsgrad", "speicher_wirkungsgrad_quelle", "wp_az_funktion", "wp_az_kuehlen", "wp_heizung", "wp_modus_abdeckung", "wp_modus_bezug", "wp_modus_entfeuchten", "wp_modus_gemessen", "wp_modus_heizen", "wp_modus_herkunft", "wp_modus_kuehlen", "wp_modus_lueften", "wp_modus_rest", "wp_modus_warmwasser", "wp_nutz_entfeuchten", "wp_nutz_lueften", "wp_strom_heizen", "wp_strom_warmwasser", "wp_warmwasser",) if k in _loc}
 
 
 @dataclass
@@ -396,6 +396,7 @@ def _wp_detail(ctx: _DetailKontext) -> dict:
     wp_modus_rest = None
     wp_modus_abdeckung = None
     wp_modus_gemessen = None
+    wp_modus_herkunft = None
     wp_modus_bezug = None
     # ⭐ **EINE Lesestelle, zwei Herkünfte** (WK-16i): `_wp_funktion` ist die
     # Monatszeile, wo sie eine Menge trägt, sonst die Faltung über die
@@ -430,6 +431,8 @@ def _wp_detail(ctx: _DetailKontext) -> dict:
             wp_modus_rest = round(mf_wp.modus_nicht_aufgeteilt_kwh, 2)
             wp_modus_abdeckung = round(mf_wp.modus_abdeckung_h, 1)
             wp_modus_gemessen = mf_wp.modus_gemessen
+            # N-845 (Schnitt 2): das Etikett je Betriebsart — `wp_modus_gemessen` heißt nur «mindestens ein Zähler».
+            wp_modus_herkunft = dict(mf_wp.modus_herkunft)
             # W-17b: die Grundmenge des Balkens, damit er nicht stumm unter
             # einer groesseren Kachel steht.
             wp_modus_bezug = round(mf_wp.modus_strom_bezug_kwh, 2)
@@ -505,7 +508,8 @@ def _wp_detail(ctx: _DetailKontext) -> dict:
         "wp_strom_warmwasser": wp_strom_warmwasser, "wp_modus_heizen": wp_modus_heizen, "wp_modus_kuehlen": wp_modus_kuehlen,
         "wp_modus_warmwasser": wp_modus_warmwasser, "wp_modus_lueften": wp_modus_lueften, "wp_modus_entfeuchten": wp_modus_entfeuchten,
         "wp_nutz_lueften": wp_nutz_lueften, "wp_nutz_entfeuchten": wp_nutz_entfeuchten, "wp_modus_rest": wp_modus_rest,
-        "wp_modus_abdeckung": wp_modus_abdeckung, "wp_modus_gemessen": wp_modus_gemessen, "wp_modus_bezug": wp_modus_bezug,
+        "wp_modus_abdeckung": wp_modus_abdeckung, "wp_modus_gemessen": wp_modus_gemessen, "wp_modus_herkunft": wp_modus_herkunft,
+        "wp_modus_bezug": wp_modus_bezug,
         "wp_az_kuehlen": wp_az_kuehlen, "wp_az_funktion": wp_az_funktion,
     }
 

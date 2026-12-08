@@ -909,6 +909,7 @@ async def _berechne_monat(
     wp_modus_bezug = _out["wp_modus_bezug"]
     wp_modus_entfeuchten = _out["wp_modus_entfeuchten"]
     wp_modus_gemessen = _out["wp_modus_gemessen"]
+    wp_modus_herkunft = _out["wp_modus_herkunft"]
     wp_modus_heizen = _out["wp_modus_heizen"]
     wp_modus_kuehlen = _out["wp_modus_kuehlen"]
     wp_modus_lueften = _out["wp_modus_lueften"]
@@ -1121,6 +1122,7 @@ async def _berechne_monat(
         wp_modus_abdeckung_h=wp_modus_abdeckung,
         wp_modus_strom_bezug_kwh=wp_modus_bezug,
         wp_modus_gemessen=wp_modus_gemessen,
+        wp_modus_herkunft=wp_modus_herkunft,
         wp_starts_max_tag=wp_starts_max_tag,
         wp_starts_summe_monat=wp_starts_summe_monat,
         wp_betriebsstunden_max_tag=wp_betriebsstunden_max_tag,

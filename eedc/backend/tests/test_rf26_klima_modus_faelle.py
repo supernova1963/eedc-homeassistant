@@ -146,15 +146,20 @@ _TITEL = {
     "A": "Kühlanteil wird geschätzt — es fehlt ein Stromzähler für den Kühlbetrieb",
     "B": "mehrere verschiedene Modus-Quellen — eedc teilt den Strom nicht auf",
     "C": "Betriebsmodus nicht zugeordnet — Heiz- und Kühlstrom bleiben zusammen",
+    # N-845 Schnitt 2 (8.12.2026): ein Gerät mit Zählern für einen Teil seiner Betriebsarten nennt, was offen bleibt
+    # (Luft-Luft: Heizen und Kühlen; C_H = nur Heizen hat einen Zähler, C_K = nur Kühlen).
+    "C_H": "Betriebsmodus nicht zugeordnet — Kühlen bleibt „nicht aufgeteilt“",
+    "C_K": "Betriebsmodus nicht zugeordnet — Heizen bleibt „nicht aufgeteilt“",
 }
 _DETAILS = {
-    'A': (
-        'Deine Wärmepumpe misst Heizen und Warmwasser getrennt und teilt zusätzlich aus dem Betriebsmodus '
-        'auf. Für den Kühlbetrieb gibt es aber keinen eigenen Stromzähler — eedc muss den Kühlanteil deshalb '
-        'aus der Summe der beiden anderen Zähler schätzen. Die Mengen stimmen weiterhin: Verbrauch, Kosten '
-        'und CO₂ rechnen mit dem vollen Strom. Nur die Aufteilung nach Betriebsart ist eine Verteilung und '
-        'keine Messung, und deshalb kürzt sie die Arbeitszahl nicht. Ordne „Strom Kühlbetrieb“ zu, dann liest '
-        'eedc ab, statt zu verteilen. '
+    'A': (   # N-845 Schnitt 2 (Nachmessung S2-B4): jeder Satz stimmt mit und ohne Gesamtzähler
+        'Deine Wärmepumpe misst Heizen und Warmwasser getrennt, und eedc teilt ihren Strom zusätzlich nach dem '
+        'Betriebsmodus auf. Für den Kühlbetrieb gibt es keinen eigenen Stromzähler — den Kühlanteil leitet eedc '
+        'deshalb aus den Stunden im Kühlbetrieb ab; er ist eine Schätzung, keine Messung. Verbrauch, Kosten und CO₂ '
+        'rechnen weiter mit dem vollen Strom. Rechnet die Arbeitszahl mit deinem Gesamtzähler „Stromverbrauch“, zählt '
+        'eedc den geschätzten Kühlanteil dabei nicht zum Strom; rechnet sie mit „Strom Heizen“ und „Strom Warmwasser“, '
+        'zählt der ganze Strom dieser beiden Zähler. '
+        'Ordne „Strom Kühlbetrieb“ zu, dann liest eedc den Kühlstrom ab, statt ihn zu schätzen. '
         'Das ist freiwillig — ohne die Zuordnung bleibt alles wie bisher.'
     ),
     'B': (
@@ -205,26 +210,26 @@ ERWARTET = {
     'mehrdeutig': ([('B', 'Multi', 1)], [(1,), (1,)]),
     'mapping_eintrag_kein_dict': ([('C', 'Split', 1)], [(1,), (1,)]),
     'mapping_none': ([('C', 'Split', 1)], [(1,), (1,)]),
-    'gemessen_felder': ([('C', 'Split', 1)], [(1,), (1,)]),   # N-845 F10: nur Heizen hat einen Zähler
+    'gemessen_felder': ([('C_H', 'Split', 1)], [(1,), (1,)]),   # N-845 F10: nur Heizen hat einen Zähler   # N-845 Schnitt 2: Text nennt die Betriebsart ohne Zähler
     'gemessen_felder_innengeraet': ([('C', 'Split', 1)], [(1,), (1,)]),   # N-845 F10: Lüften deckt weder Heizen noch Kühlen
     'gemessen_felder_ohne_sensor_id': ([('C', 'Split', 1)], [(1,), (1,)]),
     'gemessen_felder_strategie_manuell': ([('C', 'Split', 1)], [(1,), (1,)]),
-    'gemessen_quellen': ([('C', 'Split', 1)], [(1,), (1,)]),   # N-845 F10
+    'gemessen_quellen': ([('C_H', 'Split', 1)], [(1,), (1,)]),   # N-845 F10   # N-845 Schnitt 2: Text nennt die Betriebsart ohne Zähler
     'gemessen_quellen_keine': ([('C', 'Split', 1)], [(1,), (1,)]),
     'gemessen_quellen_fremdes_geraet': ([('C', 'Split', 1)], [(1,), (1,)]),
-    'gemessen_daten': ([('C', 'Split', 1)], [(1,), (1,)]),   # N-845 F10
-    'gemischt_zwei': ([('C', 'Split A', 1)], [(1, 2), (1, 2)]),   # N-845 F10: Split A misst nur Heizen
+    'gemessen_daten': ([('C_H', 'Split', 1)], [(1,), (1,)]),   # N-845 F10   # N-845 Schnitt 2: Text nennt die Betriebsart ohne Zähler
+    'gemischt_zwei': ([('C_H', 'Split A', 1)], [(1, 2), (1, 2)]),   # N-845 F10: Split A misst nur Heizen
     'abgeleitet_zwei': ([('OK_ABGELEITET', 'Betriebsmodus ist zugeordnet bei allen 2 heizend-kühlenden Gerät(en)', None)], [(1, 2), (1, 2)]),
-    'gemessen_zwei': ([('C', 'Split A', 1), ('C', 'Split B', 2)], [(1, 2), (1, 2)]),   # N-845 F10: je nur eine Betriebsart
+    'gemessen_zwei': ([('C_H', 'Split A', 1), ('C_K', 'Split B', 2)], [(1, 2), (1, 2)]),   # N-845 F10: je nur eine Betriebsart
     'einer_ok_einer_ohne': ([('C', 'Split B', 2)], [(1, 2), (1, 2)]),
-    'spur_kuehlstrom_daten': ([('C', 'LW', 1)], [(1,), (1,)]),   # N-845 F10: Kühl-Zähler allein (die Lage des Melders)
-    'spur_kuehlstrom_daten_innengeraet': ([('C', 'LW', 1)], [(1,), (1,)]),   # N-845 F10
+    'spur_kuehlstrom_daten': ([('C_K', 'LW', 1)], [(1,), (1,)]),   # N-845 F10: Kühl-Zähler allein (die Lage des Melders)   # N-845 Schnitt 2: Text nennt die Betriebsart ohne Zähler
+    'spur_kuehlstrom_daten_innengeraet': ([('C_K', 'LW', 1)], [(1,), (1,)]),   # N-845 F10   # N-845 Schnitt 2: Text nennt die Betriebsart ohne Zähler
     'spur_kaeltemenge_daten': ([('C', 'LW', 1)], [(1,), (1,)]),
     'spur_kaeltemenge_null': ([('C', 'LW', 1)], [(1,), (1,)]),
     'spur_zeile_ohne_daten': ([], [(1,)]),
     'spur_felder_kaeltemenge': ([('C', 'LW', 1)], [(1,), (1,)]),
     'spur_felder_kaeltemenge_ohne_sensor': ([], [(1,)]),
-    'spur_felder_kuehlstrom_innengeraet': ([('C', 'LW', 1)], [(1,), (1,)]),   # N-845 F10
+    'spur_felder_kuehlstrom_innengeraet': ([('C_K', 'LW', 1)], [(1,), (1,)]),   # N-845 F10   # N-845 Schnitt 2: Text nennt die Betriebsart ohne Zähler
     'spur_live_kuehlleistung': ([('C', 'LW', 1)], [(1,), (1,)]),
     'spur_live_kuehlleistung_leer': ([], [(1,)]),
     'spur_quellen': ([('C', 'LW', 1)], [(1,), (1,)]),
@@ -250,13 +255,28 @@ ERWARTET = {
     'noch_nicht_angeschafft': ([], [(-1,)]),
     'stillgelegt_mit_f5': ([], [(-1,)]),
     'alle_drei_listen': ([('A', 'Split F5', 1), ('B', 'Multi', 2), ('B', 'Multi zwei', 5), ('C', 'Split F5', 1), ('C', 'Ohne', 3), ('C', 'Ohne zwei', 4)], [(1, 2, 3, 4, 5), (1, 2, 3, 4, 5)]),
-    'a_plus_ok_gemischt': ([('A', 'Split F5', 1), ('C', 'Gemessen', 2)], [(1, 2), (1, 2)]),   # N-845 F10: «Gemessen» misst nur Heizen
+    'a_plus_ok_gemischt': ([('A', 'Split F5', 1), ('C_H', 'Gemessen', 2)], [(1, 2), (1, 2)]),   # N-845 F10: «Gemessen» misst nur Heizen
     'klima_und_nicht_klima': ([('OK_ABGELEITET', 'Betriebsmodus ist zugeordnet bei 1 heizend-kühlenden Gerät(en)', None)], [(1, 2), (1,)]),
 }
 
 
 #: E4: der Sprung landet auf dem Feld des Geräts (Teil B Nr 5, 7, 8) — `ziel_datenquelle(geraet, feld)`.
-_FELD = {"A": "betriebsart_strom_kuehlen_kwh", "B": "betriebsmodus", "C": "betriebsmodus"}
+_FELD = {"A": "betriebsart_strom_kuehlen_kwh", "B": "betriebsmodus", "C": "betriebsmodus", "C_H": "betriebsmodus",
+         "C_K": "betriebsmodus"}
+
+#: N-845 Schnitt 2: die Details mit einem Teil der Zähler — was gemessen ist, was offen bleibt, und dass der Betriebsmodus
+#: nur die Betriebsarten ohne Zähler ableitet.
+_ZUORDNEN_UND_REST = (
+    'Ordne dafür die climate-Entität des Geräts zu (in Home Assistant meist „climate.…“, sie zeigt Heizen/Kühlen/Aus) — '
+    'beim Gerät das Feld „Betriebsmodus“. Dann leitet eedc die Betriebsarten ohne eigenen Zähler stündlich aus dem '
+    'Betriebsmodus ab; deine Zähler bleiben, wie sie sind. Das ist freiwillig — ohne die Zuordnung bleibt alles wie '
+    'bisher, der Stromverbrauch zählt vollständig. Ein Hinweis zur Erwartung: Die Aufteilung beginnt mit der Zuordnung '
+    'und lässt sich nicht rückwirkend nachtragen.'
+)
+_DETAILS["C_H"] = ('Heizen liest eedc aus deinem Zähler ab. Für Kühlen gibt es keinen eigenen Zähler — dieser Strom steht '
+                   'unter „nicht aufgeteilt“. ' + _ZUORDNEN_UND_REST)
+_DETAILS["C_K"] = ('Kühlen liest eedc aus deinem Zähler ab. Für Heizen gibt es keinen eigenen Zähler — dieser Strom steht '
+                   'unter „nicht aufgeteilt“. ' + _ZUORDNEN_UND_REST)
 
 
 def _erwartete_meldung(art: str, text: str, inv_id):

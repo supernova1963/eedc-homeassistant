@@ -25,6 +25,12 @@ von vier Stellen richtig (F-52: „drei von vier Sichten richtig, eine falsch";
 | V8 | Luft-Luft, nur Lüften/Entfeuchten gemessen |
 | V9 | zwei Geräte gemischt (eines gemessen, eines abgeleitet) |
 | V10 | Luft-Wasser mit Modus (Heizen/Warmwasser) UND «Strom Kühlbetrieb» — die Lage des Melders von N-845 |
+| V11 | getrennte Strommessung, Summanden, «Strom Lüftungsbetrieb» und Modus mit Kühlen — Lage B5 der Nachmessung N-845 |
+
+**Herkunft je Betriebsart (N-845, Schnitt 2):** jede Variante mit Aufteilung nennt ihre Erwartung ``herkunft`` aus
+der Regel (Zähler ⇒ «gemessen», Ableitung mit Menge ⇒ «abgeleitet»); Hub und Cockpit → Monat müssen sie gleich
+liefern. Gegenprobe in denselben Tests: eine gemischte Lage (V7, V7b, V10, V11) trägt ``gemessen`` True und trotzdem
+nicht nur «gemessen» in der Herkunft.
 
 Flächen: Komponenten-Hub · Cockpit Monat · Cockpit Jahr · Monatsabschluss ·
 Datenquellen-Fläche · Live-Bild.
@@ -95,7 +101,8 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
          MODUS_STROM_FELD[KUEHLEN]: 60.0,
          MODUS_ABDECKUNG_FELD: 500.0},
         {"split": True, "gemessen": False, "heizen": 20.0, "kuehlen": 60.0,
-         "rest": 20.0, "abdeckung": 500.0},
+         "rest": 20.0, "abdeckung": 500.0,
+         "herkunft": {"heizen": "abgeleitet", "kuehlen": "abgeleitet"}},
     ),
     "V4_zaehler_am_geraet": (
         _p(),
@@ -103,7 +110,8 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
          BETRIEBSART_STROM_FELD[HEIZEN]: 25.0,
          BETRIEBSART_STROM_FELD[KUEHLEN]: 55.0},
         {"split": True, "gemessen": True, "heizen": 25.0, "kuehlen": 55.0,
-         "rest": 20.0, "abdeckung": 0.0},
+         "rest": 20.0, "abdeckung": 0.0,
+         "herkunft": {"heizen": "gemessen", "kuehlen": "gemessen"}},
     ),
     "V5_zaehler_je_innengeraet": (
         _p(liste=LISTE),
@@ -112,7 +120,8 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
          feld_je_innengeraet(BETRIEBSART_STROM_FELD[KUEHLEN], 3): 12.0,
          feld_je_innengeraet(BETRIEBSART_STROM_FELD[HEIZEN], 1): 8.0},
         {"split": True, "gemessen": True, "heizen": 8.0, "kuehlen": 42.0,
-         "rest": 50.0, "abdeckung": 0.0},
+         "rest": 50.0, "abdeckung": 0.0,
+         "herkunft": {"heizen": "gemessen", "kuehlen": "gemessen"}},
     ),
     "V6_geraet_schlaegt_innengeraete": (
         _p(liste=LISTE),
@@ -122,7 +131,8 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
          feld_je_innengeraet(BETRIEBSART_STROM_FELD[KUEHLEN], 3): 12.0},
         # 70, NICHT 112 (Summe) und nicht 42 (nur die Innengeräte).
         {"split": True, "gemessen": True, "heizen": 0.0, "kuehlen": 70.0,
-         "rest": 30.0, "abdeckung": 0.0},
+         "rest": 30.0, "abdeckung": 0.0,
+         "herkunft": {"kuehlen": "gemessen"}},
     ),
     "V7_gemessen_schlaegt_abgeleitet": (
         _p(liste=LISTE),
@@ -138,7 +148,8 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
         # 100 − 42 = 58 ≥ 20, kein Deckel); Rest = 100 − 42 − 20 = 38. Bis
         # 4.3.6 «ganz oder gar nicht»: Heizen 0, Rest 58.
         {"split": True, "gemessen": True, "heizen": 20.0, "kuehlen": 42.0,
-         "rest": 38.0, "abdeckung": 500.0},
+         "rest": 38.0, "abdeckung": 500.0,
+         "herkunft": {"heizen": "abgeleitet", "kuehlen": "gemessen"}},
     ),
     "V7b_deckel_neben_zaehlern": (
         _p(liste=LISTE),
@@ -151,7 +162,8 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
         # F3 (Deckel): frei = 100 − 42 = 58 < 70 ⇒ Heizen 70 · 58/70 = 58,
         # Kühlen 42 (Zähler, nie gekürzt), Rest 0.
         {"split": True, "gemessen": True, "heizen": 58.0, "kuehlen": 42.0,
-         "rest": 0.0, "abdeckung": 500.0},
+         "rest": 0.0, "abdeckung": 500.0,
+         "herkunft": {"heizen": "abgeleitet", "kuehlen": "gemessen"}},
     ),
     "V8_nur_lueften_entfeuchten": (
         _p(),
@@ -173,7 +185,8 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
         # eigene Segmente und verlassen die Restmenge. Ohne den Abzug stünde
         # dieselbe Menge zweimal.
         {"split": True, "gemessen": True, "heizen": 0.0, "kuehlen": 0.0,
-         "lueften": 5.0, "entfeuchten": 7.0, "rest": 88.0, "abdeckung": 0.0},
+         "lueften": 5.0, "entfeuchten": 7.0, "rest": 88.0, "abdeckung": 0.0,
+         "herkunft": {"lueften": "gemessen", "entfeuchten": "gemessen"}},
     ),
     "V10_luft_wasser_modus_und_kuehl_zaehler": (
         _p("luft_wasser"),
@@ -187,9 +200,41 @@ VARIANTEN: dict[str, tuple[dict, dict, dict]] = {
         # Warmwasser 15 aus dem Modus, Rest = 100 − 3 − 60 − 15 = 22 (bis 4.3.6:
         # Heizen 0, Rest 97).
         {"split": True, "gemessen": True, "heizen": 60.0, "kuehlen": 3.0,
-         "rest": 22.0, "abdeckung": 700.0},
+         "rest": 22.0, "abdeckung": 700.0,
+         "herkunft": {"heizen": "abgeleitet", "warmwasser": "abgeleitet", "kuehlen": "gemessen"}},
+    ),
+    "V11_summanden_lueft_zaehler_und_modus_kuehlen": (
+        {**_p("luft_wasser"), "getrennte_strommessung": True},
+        {"stromverbrauch_kwh": GESAMT,
+         "strom_heizen_kwh": 60.0,
+         "strom_warmwasser_kwh": 30.0,
+         BETRIEBSART_STROM_FELD[LUEFTEN]: 1.0,
+         MODUS_STROM_FELD[HEIZEN]: 50.0,
+         MODUS_STROM_FELD["warmwasser"]: 25.0,
+         MODUS_STROM_FELD[KUEHLEN]: 10.0,
+         MODUS_ABDECKUNG_FELD: 700.0},
+        # N-845 B5 (Nachmessung, auf 100 kWh skaliert): mit Kennzeichen zählen die Summanden neben dem Lüften-Zähler
+        # als Zähler (Tor N-766) — Heizen 60, Warmwasser 30, Lüften 1 gemessen; Kühlen aus dem Modus, gedeckelt auf
+        # Strom − Zähler = 100 − 91 = 9 (nicht 10); Rest 0. Ohne Kennzeichen läse ein Leser Kühlen 10.
+        {"split": True, "gemessen": True, "heizen": 60.0, "kuehlen": 9.0, "lueften": 1.0,
+         "rest": 0.0, "abdeckung": 700.0,
+         "herkunft": {"heizen": "gemessen", "warmwasser": "gemessen", "kuehlen": "abgeleitet",
+                      "lueften": "gemessen"}},
     ),
 }
+
+#: Die Lagen, in denen eine Aufteilung gemessene und abgeleitete Betriebsarten nebeneinander trägt (N-845).
+GEMISCHT = {"V7_gemessen_schlaegt_abgeleitet", "V7b_deckel_neben_zaehlern",
+            "V10_luft_wasser_modus_und_kuehl_zaehler", "V11_summanden_lueft_zaehler_und_modus_kuehlen"}
+
+
+def _pruefe_herkunft(name: str, herkunft, gemessen) -> None:
+    """N-845 (Schnitt 2): die Herkunft je Betriebsart aus der Regel; Gegenprobe: eine gemischte Lage heißt nie nur
+    «gemessen», obwohl ``gemessen`` («mindestens ein Zähler») True ist."""
+    erwartet = VARIANTEN[name][2]["herkunft"]
+    assert herkunft == erwartet, name
+    if name in GEMISCHT:
+        assert gemessen is True and set(herkunft.values()) != {"gemessen"}, name
 
 
 async def _baue(db, parameter: dict, daten: dict):
@@ -239,6 +284,7 @@ async def test_komponenten_hub(db, name):
         erwartet.get("entfeuchten", 0.0)), name
     assert z["modus_nicht_aufgeteilt_kwh"] == pytest.approx(erwartet["rest"]), name
     assert z["modus_abdeckung_h"] == pytest.approx(erwartet["abdeckung"]), name
+    _pruefe_herkunft(name, z.get("modus_herkunft"), z.get("modus_gemessen"))
 
 
 # ─── Fläche 2: Cockpit → Monat ──────────────────────────────────────────────
@@ -267,6 +313,7 @@ async def test_cockpit_monat(db, name):
     assert antwort.wp_modus_strom_entfeuchten_kwh == pytest.approx(
         erwartet.get("entfeuchten", 0.0)), name
     assert antwort.wp_modus_nicht_aufgeteilt_kwh == pytest.approx(erwartet["rest"]), name
+    _pruefe_herkunft(name, antwort.wp_modus_herkunft, antwort.wp_modus_gemessen)
 
 
 # ─── Die Invariante, quer über alle Varianten ───────────────────────────────
@@ -507,6 +554,77 @@ async def test_v9_zwei_geraete_gemischt(db):
     # Bezug sind BEIDE Geräte (300), Rest = 300 − 42 − 150.
     assert antwort.wp_modus_nicht_aufgeteilt_kwh == pytest.approx(108.0)
     assert bool(antwort.wp_modus_gemessen) is True
+    # N-845 (Schnitt 2): Faltung über die Geräte — Kühlen kommt nur aus dem Zähler der Klimaanlage, Heizen nur aus dem
+    # Betriebsmodus der Wärmepumpe; keine Betriebsart ist «beides», und der Monat heißt nicht «gemessen».
+    assert antwort.wp_modus_herkunft == {"heizen": "abgeleitet", "kuehlen": "gemessen"}
+
+
+# ─── N-845 Schnitt 2: Faltung der Herkunft über Monate (Hub, Cockpit → Jahr) ─
+
+async def test_n845_herkunft_ueber_zwei_monate(db):
+    """Mai aus dem Betriebsmodus (V3: Heizen 20, Kühlen 60), Juni aus Zählern (V4: Heizen 25, Kühlen 55) — im Hub und in
+    *Cockpit → Jahr* sind Heizen und Kühlen «beides» (gleich bleibt gleich, verschieden wird «beides»), nicht die Marke
+    des ersten oder des letzten Monats."""
+    from backend.api.routes.cockpit.jahr import get_cockpit_jahr
+    from backend.api.routes.investitionen.dashboards import get_waermepumpe_dashboard
+
+    anlage, inv = await _baue(db, VARIANTEN["V4_zaehler_am_geraet"][0], VARIANTEN["V4_zaehler_am_geraet"][1])
+    db.add(InvestitionMonatsdaten(investition_id=inv.id, jahr=JAHR, monat=MONAT - 1,
+                                  verbrauch_daten=dict(VARIANTEN["V3_nur_modus"][1])))
+    await db.commit()
+    beides = {"heizen": "beides", "kuehlen": "beides"}
+    z = (await get_waermepumpe_dashboard(anlage.id, strompreis_cent=30.0, db=db))[0].zusammenfassung
+    assert z["modus_herkunft"] == beides
+    assert z["modus_strom_heizen_kwh"] == pytest.approx(45.0)   # die Zahl: Σ beider Monate, unverändert
+    jahr = await get_cockpit_jahr(anlage.id, jahr=JAHR, db=db)
+    assert jahr["kopf"]["wp_modus_herkunft"] == beides
+
+
+# ─── N-845 B5: jede Sicht liest dieselbe Kühlmenge ──────────────────────────
+
+async def test_n845_b5_jede_sicht_dieselbe_kuehlmenge(db):
+    """Lage B5 der Nachmessung N-845: Kennzeichen «Getrennte Strommessung», Summanden, ein Betriebsart-Zähler, der
+    nicht Kühlen ist, und Modus mit Kühlen. Mit Kennzeichen zählen die Summanden als Zähler (Tor N-766), Kühlen aus dem
+    Modus wird auf Strom − Zähler gedeckelt; jede Sicht muss diese Zahl lesen — Monats-Fakten, Hub (auch im
+    Ersparnis-Vergleich, E-B), die Jahres-Ersparnis gegen Gas (Aussichten, ROI, HA-Export).
+
+    Erwartungen aus der Regel: Nachmessung 950/600/300/10, Modus 500/250/100 ⇒ Kühlen 40 (nicht 100);
+    skaliert in V11 ⇒ Kühlen 9 (nicht 10)."""
+    from backend.api.routes.aktueller_monat import get_aktueller_monat
+    from backend.api.routes.investitionen.dashboards import get_waermepumpe_dashboard
+    from backend.core.berechnungen.alternativkosten import (
+        alter_wirkungsgrad, berechne_wp_alternativkosten_ersparnis, gas_kosten_altanlage,
+    )
+    from backend.core.berechnungen.betriebsart_gemessen import modus_strom_zeile
+
+    # Die Zahlen der Nachmessung, am Layer: mit Kennzeichen 40, ohne 100 (Gegenprobe = der Bruch vor B5).
+    nachmessung = {"stromverbrauch_kwh": 950.0, "strom_heizen_kwh": 600.0, "strom_warmwasser_kwh": 300.0,
+                   BETRIEBSART_STROM_FELD[LUEFTEN]: 10.0, MODUS_STROM_FELD[HEIZEN]: 500.0,
+                   MODUS_STROM_FELD["warmwasser"]: 250.0, MODUS_STROM_FELD[KUEHLEN]: 100.0}
+    assert modus_strom_zeile(nachmessung, summanden_zaehlen=True).kuehlen_kwh == pytest.approx(40.0)
+    assert modus_strom_zeile(nachmessung).kuehlen_kwh == pytest.approx(100.0)
+
+    parameter, daten, _ = VARIANTEN["V11_summanden_lueft_zaehler_und_modus_kuehlen"]
+    daten = {**daten, "heizenergie_kwh": 270.0}
+    anlage, inv = await _baue(db, parameter, daten)
+
+    monat = await get_aktueller_monat(anlage.id, jahr=JAHR, monat=MONAT, db=db)
+    assert monat.wp_modus_strom_kuehlen_kwh == pytest.approx(9.0)
+
+    z = (await get_waermepumpe_dashboard(anlage.id, strompreis_cent=30.0, db=db))[0].zusammenfassung
+    assert z["modus_strom_kuehlen_kwh"] == pytest.approx(9.0)
+    # Hub-Ersparnis (E-B): der Kühlstrom geht aus dem Vergleich — mit 9 kWh, nicht 10.
+    alt = z["alte_heizung_kosten_euro"]
+    assert z["ersparnis_euro"] == pytest.approx(alt - (GESAMT - 9.0) * 0.30, abs=0.01)
+    assert z["ersparnis_euro"] != pytest.approx(alt - (GESAMT - 10.0) * 0.30, abs=0.01)
+
+    # Jahres-Ersparnis gegen Gas (Aussichten, ROI, HA-Export): derselbe Kühlstrom.
+    ersparnis = berechne_wp_alternativkosten_ersparnis(
+        [inv], {(inv.id, JAHR, MONAT): daten}, {(JAHR, MONAT): 10.0}, {(JAHR, MONAT): 30.0}, 30.0,
+    )
+    gas = gas_kosten_altanlage(270.0, alter_wirkungsgrad("gas"), 10.0)
+    assert ersparnis == pytest.approx(gas - (GESAMT - 9.0) * 0.30)
+    assert ersparnis != pytest.approx(gas - (GESAMT - 10.0) * 0.30)
 
 
 # ─── Registry-Deckung: kein Feld ohne Einheit, Label, Hinweis ───────────────

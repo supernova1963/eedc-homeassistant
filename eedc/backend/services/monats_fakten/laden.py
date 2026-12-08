@@ -21,7 +21,8 @@ from backend.core.berechnungen import (
     funktionsfremd_abzug_kwh,
     hat_gemessene_betriebsart,
 )
-from backend.core.berechnungen.betriebsart_gemessen import aufteilung_gespeichert
+from backend.core.berechnungen.betriebsart_gemessen import aufteilung_gespeichert, herkunft_je_betriebsart
+from backend.core.berechnungen.waerme_verteilung import falte_herkunft
 from backend.core.betriebsmodus import MODUS_ABDECKUNG_FELD
 from backend.core.field_definitions import get_wp_strom_kwh, nenner_ist_feine_summe
 from backend.models.investition import Investition
@@ -877,14 +878,18 @@ async def _ergaenze_modus_split_ohne_abschluss(
             # Umwandlung liefe der Nachschlag still ins Leere und der Abzug
             # würde für JEDE Anlage gezogen.
             _inv_nach = inv_by_id.get(int(inv_id))
+            _zeile_nach = ModusStromZeile(
+                heizen_kwh=split.heizen_kwh,
+                kuehlen_kwh=split.kuehlen_kwh,
+                warmwasser_kwh=split.warmwasser_kwh,
+                gemessen=False,
+                abdeckung_h=split.abdeckung_h,
+            )
+            # N-845 (Schnitt 2): der Nachtrag ist immer aus dem Betriebsmodus — seine Betriebsarten mit Menge tragen
+            # die Marke «abgeleitet» in die Herkunft des Monats.
+            r.wp_modus_herkunft = falte_herkunft(r.wp_modus_herkunft, herkunft_je_betriebsart(_zeile_nach))
             r.wp_modus_strom_funktionsfremd_abzug += funktionsfremd_abzug_kwh(
-                ModusStromZeile(
-                    heizen_kwh=split.heizen_kwh,
-                    kuehlen_kwh=split.kuehlen_kwh,
-                    warmwasser_kwh=split.warmwasser_kwh,
-                    gemessen=False,
-                    abdeckung_h=split.abdeckung_h,
-                ),
+                _zeile_nach,
                 # ⛔ **N-462: die STUFE dieser Zeile, nicht das Kennzeichen.**
                 # `lade_modus_split_ohne_abschluss` nimmt als Bezug den
                 # *gepflegten* Strom der Monatszeile, sobald es einen gibt —

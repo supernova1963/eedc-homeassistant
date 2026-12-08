@@ -237,8 +237,8 @@ class TestN845ZaehlerErsetztSeineBetriebsart:
         assert (g.heizen_kwh, g.warmwasser_kwh, g.kuehlen_kwh) == (800.0, 150.0, 50.0)
 
     def test_zaehler_allein_ueber_dem_strom_ist_das_bisherige_verhalten(self):
-        """F3/Punkt 1 e: S = 10, H 8 abgeleitet. Zähler 10,6 > 10 + 0,5 ⇒ wie bisher nur der Zähler (H 0). Grenze:
-        Zähler 10,4 ≤ 10,5 ⇒ Deckel, frei max(0, 10 − 10,4) = 0 ⇒ H 0; Zähler 9 ⇒ frei 1 ⇒ H 8 · 1/8 = 1."""
+        """F3/Punkt 1 e: S = 10, H 8 abgeleitet. Zähler 10,6 oder 10,4 über dem Strom ⇒ frei max(0, 10 − Zähler) = 0 ⇒ nur
+        der Zähler (H 0; seit Schnitt 2 ohne eigenen Toleranz-Zweig, der Deckel genügt); Zähler 9 ⇒ frei 1 ⇒ H 8 · 1/8 = 1."""
         from backend.core.berechnungen.betriebsart_gemessen import modus_strom_zeile
 
         basis = {"stromverbrauch_kwh": 10.0, "modus_strom_heizen_kwh": 8.0}
@@ -308,6 +308,8 @@ class TestN845ZaehlerErsetztSeineBetriebsart:
         assert (stapel.heizen_kwh, stapel.warmwasser_kwh, stapel.kuehlen_kwh) == (26.72, 3.39, 0.15)
         assert stapel.nicht_aufgeteilt_kwh == pytest.approx(31.40 - 26.72 - 3.39 - 0.15)
         assert stapel.bezug_kwh == 31.40 and stapel.hat_gemessen is True and stapel.abdeckung_h == 24.0
+        # N-845 Schnitt 2: Herkunft je Betriebsart; Gegenprobe — `hat_gemessen` ist True, das Etikett nicht «gemessen».
+        assert stapel.herkunft == {"heizen": "abgeleitet", "warmwasser": "abgeleitet", "kuehlen": "gemessen"}
 
     def test_stunden_verteilen_den_gemischten_tag(self, geraet):
         """Punkt 2: die Stunde verteilt den Tag — gemessene Betriebsart nach der Form ihres Zählers, abgeleitete nach der
@@ -331,3 +333,160 @@ class TestN845ZaehlerErsetztSeineBetriebsart:
         assert sum(s.heizen_kwh for s in v.stunden) == pytest.approx(6.0)
         assert sum(s.nicht_aufgeteilt_kwh for s in v.stunden) == pytest.approx(2.0)
         assert v.ohne_stundenform_kwh == 0.0
+
+
+class TestN845Schnitt2HerkunftJeBetriebsart:
+    """N-845 Schnitt 2 (F6): Herkunft je Betriebsart — «gemessen» für jede Betriebsart mit Zählerwert (auch 0,0),
+    «abgeleitet» für jede aus dem Betriebsmodus mit Menge; Faltung gleich bleibt gleich, verschieden wird «beides».
+    Erwartungen aus der Regel; je Zusicherung die Gegenprobe im selben Test."""
+
+    def test_herkunft_einer_zeile(self):
+        from backend.core.berechnungen.betriebsart_gemessen import herkunft_je_betriebsart, modus_strom_zeile
+
+        v4 = {"stromverbrauch_kwh": 1000.0, "modus_strom_heizen_kwh": 700.0, "modus_strom_warmwasser_kwh": 200.0,
+              "modus_strom_kuehlen_kwh": 5.0, "modus_abdeckung_h": 700.0, "betriebsart_strom_kuehlen_kwh": 4.0}
+        assert herkunft_je_betriebsart(modus_strom_zeile(v4)) == {
+            "heizen": "abgeleitet", "warmwasser": "abgeleitet", "kuehlen": "gemessen"}
+        # Melder im Winter: Kühl-Zähler 0,0 ist eine Messung — Kühlen bleibt «gemessen».
+        assert herkunft_je_betriebsart(modus_strom_zeile({**v4, "betriebsart_strom_kuehlen_kwh": 0.0}))["kuehlen"] \
+            == "gemessen"
+        # Gegenprobe ohne Zähler: alles abgeleitet; Warmwasser ohne Menge fehlt (keine Aussage über eine 0).
+        ohne = {k: w for k, w in v4.items() if k != "betriebsart_strom_kuehlen_kwh"}
+        assert herkunft_je_betriebsart(modus_strom_zeile({**ohne, "modus_strom_warmwasser_kwh": 0.0})) == {
+            "heizen": "abgeleitet", "kuehlen": "abgeleitet"}
+
+    def test_faltung_gleich_bleibt_gleich_verschieden_wird_beides(self):
+        from backend.core.berechnungen.waerme_verteilung import falte_herkunft, herkunft_ist_gemischt
+
+        maerz = {"heizen": "abgeleitet", "kuehlen": "gemessen"}
+        juli = {"heizen": "gemessen", "kuehlen": "gemessen", "lueften": "gemessen"}
+        jahr = falte_herkunft(maerz, None, juli)
+        assert jahr == {"heizen": "beides", "kuehlen": "gemessen", "lueften": "gemessen"}
+        assert herkunft_ist_gemischt(jahr)
+        # Gegenprobe: zwei gleiche Monate bleiben, wie sie sind — und sind nicht gemischt.
+        assert falte_herkunft(juli, juli) == juli and not herkunft_ist_gemischt(juli)
+        # Eine einzige Betriebsart «beides» ist gemischt (das Etikett darf dann nicht «gemessen» sagen).
+        assert herkunft_ist_gemischt({"heizen": "beides"})
+
+    def test_zeitraumfaltung_und_ha_klartext(self):
+        """Die Jahresfaltung der Monatsantworten (`falte_zeitraum`, *Cockpit → Jahr*) faltet über ALLE Monate; der
+        HA-Klartext nennt eine Betriebsart ohne Zähler und ohne Modus-Stunden nicht (kein Attribut)."""
+        from backend.core.berechnungen.ergebnis import falte_zeitraum
+        from backend.core.berechnungen.waerme_verteilung import herkunft_klartext
+
+        monate = [dict(monat=1, wp_modus_herkunft={"heizen": "abgeleitet"}),
+                  dict(monat=2, wp_modus_herkunft={"heizen": "gemessen", "kuehlen": "gemessen"}),
+                  dict(monat=3, wp_modus_herkunft=None)]
+        assert falte_zeitraum(monate, 2026)["wp_modus_herkunft"] == {"heizen": "beides", "kuehlen": "gemessen"}
+        assert falte_zeitraum([dict(monat=1)], 2026)["wp_modus_herkunft"] is None
+        assert herkunft_klartext({}, "warmwasser", modus_erfasst=False) is None
+        assert herkunft_klartext({}, "warmwasser", modus_erfasst=True) == "aus dem Betriebsmodus abgeleitet"
+        assert herkunft_klartext({"heizen": "beides"}, "heizen", modus_erfasst=False) == "teils gemessen, teils abgeleitet"
+
+    def test_kostentabelle_marke_je_betriebsart(self):
+        """Teilmengen-Familie: die Marke je Segment folgt der Betriebsart (bis Schnitt 2 je Gerät: alles «gemessen»)."""
+        from backend.core.berechnungen.waerme_verteilung import GeraetStromEingabe, verteile_geraet_strom
+
+        e = GeraetStromEingabe(
+            menge_kwh=1000.0, modus_heizen_kwh=700.0, modus_warmwasser_kwh=200.0, modus_kuehlen_kwh=4.0,
+            modus_gemessen=True, modus_bezug_kwh=1000.0,
+            modus_herkunft={"heizen": "abgeleitet", "warmwasser": "abgeleitet", "kuehlen": "gemessen"},
+        )
+        v = verteile_geraet_strom(e)
+        assert v.herkunft_je_funktion == {"heizen": "abgeleitet", "warmwasser": "abgeleitet",
+                                          "kuehlen": "gemessen", "ohne_modus": "rest"}
+        assert v.je_funktion["ohne_modus"] == pytest.approx(96.0)
+        # Gegenprobe: ohne Angabe je Betriebsart (ältere Übergabeform) wie bisher alles nach `modus_gemessen`.
+        alt = verteile_geraet_strom(GeraetStromEingabe(**{**e.__dict__, "modus_herkunft": {}}))
+        assert alt.herkunft_je_funktion["heizen"] == "gemessen"
+
+    def test_summanden_familie_abgeleitetes_kuehlen_steht_nicht_daneben(self):
+        """Getrennte Strommessung + Lüften-Zähler + Modus mit Kühlen (Lage B5): das abgeleitete Kühlen verteilt die Menge
+        der Summanden (W-16b) und bleibt im Rest «System/Standby»; der gemessene Lüften-Zähler steht daneben."""
+        from backend.core.berechnungen.waerme_verteilung import GeraetStromEingabe, verteile_geraet_strom
+
+        e = GeraetStromEingabe(
+            menge_kwh=100.0, hat_getrennte_strommessung=True, strom_heizen_kwh=60.0, strom_warmwasser_kwh=30.0,
+            nicht_aufgeteilt_kwh=9.0, modus_heizen_kwh=60.0, modus_warmwasser_kwh=30.0, modus_kuehlen_kwh=9.0,
+            modus_lueften_kwh=1.0, modus_gemessen=True, modus_bezug_kwh=100.0,
+            modus_herkunft={"heizen": "gemessen", "warmwasser": "gemessen", "kuehlen": "abgeleitet",
+                            "lueften": "gemessen"},
+        )
+        v = verteile_geraet_strom(e)
+        assert v.je_funktion == {"heizen": 60.0, "warmwasser": 30.0, "lueften": 1.0, "system": 9.0}
+        assert v.aufgeteilt_kwh == pytest.approx(100.0)
+        # Gegenprobe: ist Kühlen gemessen, steht es als eigenes Segment daneben (W-16/K4 wie bisher).
+        gem = verteile_geraet_strom(GeraetStromEingabe(**{**e.__dict__, "modus_herkunft": {
+            **e.modus_herkunft, "kuehlen": "gemessen"}, "nicht_aufgeteilt_kwh": 0.0}))
+        assert gem.je_funktion["kuehlen"] == 9.0 and gem.herkunft_je_funktion["kuehlen"] == "gemessen"
+
+    def test_kostentabelle_faltet_die_marke_ueber_perioden(self):
+        """Über mehrere Monate: Kühlen im November aus dem Modus, im Dezember aus dem Zähler ⇒ «beides» (bis Schnitt 2
+        galt die Marke des ersten Monats für den ganzen Zeitraum); Heizen bleibt «abgeleitet»."""
+        from types import SimpleNamespace
+
+        from backend.core.berechnungen.waerme_verteilung import GeraetStromEingabe, verteile_geraet_strom
+        from backend.services.waerme_verteilung import _Sammler
+
+        inv = SimpleNamespace(id=4, bezeichnung="WP")
+        nov = verteile_geraet_strom(GeraetStromEingabe(
+            menge_kwh=100.0, modus_heizen_kwh=80.0, modus_kuehlen_kwh=2.0, modus_bezug_kwh=100.0,
+            modus_herkunft={"heizen": "abgeleitet", "kuehlen": "abgeleitet"}))
+        dez = verteile_geraet_strom(GeraetStromEingabe(
+            menge_kwh=100.0, modus_heizen_kwh=80.0, modus_kuehlen_kwh=0.2, modus_gemessen=True, modus_bezug_kwh=100.0,
+            modus_herkunft={"heizen": "abgeleitet", "kuehlen": "gemessen"}))
+        sammler = _Sammler()
+        sammler.nimm(inv, nov, preis_cent=30.0)
+        sammler.nimm(inv, dez, preis_cent=30.0)
+        marken = {z.funktion: z.herkunft for z in sammler.segmente()}
+        assert marken["kuehlen"] == "beides"
+        assert marken["heizen"] == "abgeleitet" and marken["ohne_modus"] == "rest"   # Gegenprobe: gleich bleibt gleich
+        # Nachmessung S2-B1: die Tagessäulen eines Monats (`in_summe=False`) tragen nicht zur Zahl der Zeile bei und
+        # damit auch nicht zu ihrer Herkunft — die Monatszeile aus dem Zähler bleibt «gemessen».
+        monat = _Sammler()
+        monat.nimm(inv, dez, preis_cent=30.0)
+        monat.nimm(inv, nov, preis_cent=None, in_summe=False)
+        assert {z.funktion: z.herkunft for z in monat.segmente()}["kuehlen"] == "gemessen"
+
+    def test_kostentabelle_tag_marke_je_betriebsart_und_summe(self):
+        """Der Tag der Kostentabelle (`eingabe_aus_tageswerten`): (1) Lage L01 — getrennte Strommessung, Summanden 60/30,
+        «Strom Lüftungsbetrieb» 1, Kühlen 4 aus dem Betriebsmodus, Strom 95: Σ Tabelle = Strom (60 + 30 + 1 + System 4),
+        keine Zeile «Kühlen» daneben (sonst 99, die Doppelzählung aus Schnitt 1); (2) Lage des Melders — Kühl-Zähler,
+        Heizen und Warmwasser aus dem Modus: Heizen «abgeleitet», Kühlen «gemessen» (Marke je Betriebsart, nicht je Gerät)."""
+        from types import SimpleNamespace
+
+        from backend.core.berechnungen.tages_stapel import GeraeteBeitrag
+        from backend.core.berechnungen.waerme_verteilung import verteile_geraet_strom
+        from backend.services.waerme_verteilung import eingabe_aus_tageswerten
+
+        getrennt = SimpleNamespace(parameter={"getrennte_strommessung": True})
+        l01 = GeraeteBeitrag(inv_id="1", gemessen=True, bezug_kwh=95.0, heizen_kwh=60.0, warmwasser_kwh=30.0,
+                             kuehlen_kwh=4.0, lueften_kwh=1.0, abdeckung_h=24.0,
+                             gemessene_modi=frozenset({"heizen", "warmwasser", "lueften"}))
+        v = verteile_geraet_strom(eingabe_aus_tageswerten(
+            getrennt, menge_kwh=95.0, strom_heizen_kwh=60.0, strom_warmwasser_kwh=30.0, beitrag=l01))
+        assert v.je_funktion == {"heizen": 60.0, "warmwasser": 30.0, "lueften": 1.0, "system": 4.0}
+        assert sum(v.je_funktion.values()) == pytest.approx(95.0)
+
+        melder = GeraeteBeitrag(inv_id="2", gemessen=True, bezug_kwh=31.4, heizen_kwh=26.72, warmwasser_kwh=3.39,
+                                kuehlen_kwh=0.01, nicht_aufgeteilt_kwh=1.28, abdeckung_h=24.0,
+                                gemessene_modi=frozenset({"kuehlen"}))
+        v2 = verteile_geraet_strom(eingabe_aus_tageswerten(
+            SimpleNamespace(parameter={}), menge_kwh=31.4, strom_heizen_kwh=None, strom_warmwasser_kwh=None,
+            beitrag=melder))
+        assert v2.herkunft_je_funktion == {"heizen": "abgeleitet", "warmwasser": "abgeleitet", "kuehlen": "gemessen",
+                                           "ohne_modus": "rest"}
+
+    def test_pdf_hinweis(self):
+        from types import SimpleNamespace
+
+        from backend.services.pdf.builders.monatsbericht import _modus_herkunft_hinweis
+
+        gemischt = SimpleNamespace(wp_modus_gemessen=True, wp_modus_herkunft={
+            "heizen": "abgeleitet", "warmwasser": "abgeleitet", "kuehlen": "gemessen"})
+        assert _modus_herkunft_hinweis(gemischt) == " Gemessen: Kühlen. Aus dem Betriebsmodus: Heizen, Warmwasser."
+        # Gegenproben: rein gemessen wie bisher « Gemessen.», rein abgeleitet ohne Zusatz.
+        assert _modus_herkunft_hinweis(SimpleNamespace(wp_modus_gemessen=True, wp_modus_herkunft={
+            "heizen": "gemessen", "kuehlen": "gemessen"})) == " Gemessen."
+        assert _modus_herkunft_hinweis(SimpleNamespace(wp_modus_gemessen=False, wp_modus_herkunft={
+            "heizen": "abgeleitet"})) == ""

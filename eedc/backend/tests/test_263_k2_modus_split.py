@@ -1263,6 +1263,15 @@ async def test_n845_g1_zeile_nur_mit_zaehler_bekommt_die_ableitung_beim_lesen(db
     assert werte.get("wp_strom_kuehlen_modus_kwh") == pytest.approx(2.0)
     await db.refresh(imd)
     assert imd.verbrauch_daten == gespeichert, "kein gespeicherter Wert ändert sich"
+    # N-845 Schnitt 2: der Nachtrag ist aus dem Betriebsmodus — Monats-Fakten nennen Heizen und Warmwasser «abgeleitet»,
+    # Kühlen «gemessen». Über zwei Monate (Mai: Zeile nur mit «Strom Heizbetrieb» 5, ohne Stundenwerte) ist Heizen in
+    # den HA-Sensoren «teils gemessen, teils abgeleitet»: Mai aus dem Zähler, Juni aus dem Nachtrag.
+    assert wp.modus_herkunft == {"heizen": "abgeleitet", "warmwasser": "abgeleitet", "kuehlen": "gemessen"}
+    await _imd(db, inv.id, 2025, 5, {"stromverbrauch_kwh": 20.0, BETRIEBSART_STROM_FELD[HEIZEN]: 5.0})
+    from backend.api.routes.ha_export import calculate_investition_sensors
+    attr = {s.definition.key: s.zusatz_attribute.get("herkunft") for s in await calculate_investition_sensors(db, inv, None)}
+    assert attr["wp_strom_heizen_modus_kwh"] == "teils gemessen, teils abgeleitet"
+    assert attr["wp_strom_kuehlen_modus_kwh"] == "gemessen"
     # Gegenprobe: gespeichert schlägt gerechnet, auch neben einem Zähler.
     from backend.services.provenance import write_json_subkey_with_provenance
     for feld, wert in ((MODUS_STROM_FELD[HEIZEN], 4.0), (MODUS_ABDECKUNG_FELD, 1.0)):

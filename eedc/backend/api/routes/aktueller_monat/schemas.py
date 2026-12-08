@@ -477,6 +477,10 @@ class AktuellerMonatResponse(BaseModel):
     #: Betriebsmodus abgeleitet. Dann ist `wp_modus_abdeckung_h` 0, ohne dass
     #: etwas fehlt — ein Zähler zählt kWh, keine Stunden mit Signal.
     wp_modus_gemessen: Optional[bool] = None
+    #: N-845 (Schnitt 2): die Herkunft **je Betriebsart** — ``{heizen|warmwasser|kuehlen|lueften|entfeuchten:
+    #: gemessen | abgeleitet | beides}``. Seit «der Zähler ersetzt seine Betriebsart, die Ableitung bleibt» kann eine
+    #: Aufteilung beides enthalten; ``wp_modus_gemessen`` heißt nur noch «mindestens ein Zähler» und ist kein Etikett.
+    wp_modus_herkunft: Optional[dict[str, str]] = None
     # Issue #169: Kompressor-Starts. Quelle: TagesZusammenfassung.komponenten_starts
     # über die Tage des Monats, summiert über alle WP-Investitionen.
     wp_starts_max_tag: Optional[int] = None

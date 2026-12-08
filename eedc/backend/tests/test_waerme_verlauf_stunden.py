@@ -266,6 +266,11 @@ class TestRouteGegenTagDetail:
         assert sum(s.wp_waerme_kwh or 0.0 for s in v.stunden) == pytest.approx(
             tag.wp_waerme_kwh, abs=0.02,
         )
+        # N-845 Schnitt 2: die Herkunft des Tages über beide Geräte — Heizen aus dem Zähler (WP 1) und aus dem
+        # Betriebsmodus (WP 2) ⇒ «beides», Kühlen nur aus dem Betriebsmodus. Eine gemischte Aufteilung heißt nie nur
+        # «gemessen», obwohl `wp_modus_gemessen` (mindestens ein Zähler) True ist.
+        assert tag.wp_modus_gemessen is True
+        assert tag.wp_modus_herkunft == {"heizen": "beides", "kuehlen": "abgeleitet"}
 
     async def test_gemessene_stunde_ist_die_messung(self, db):
         """Im HA-Hauptpfad liegt der Tageswert im Fenster der Slots — die Stunde

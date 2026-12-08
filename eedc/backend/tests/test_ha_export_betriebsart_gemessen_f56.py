@@ -63,7 +63,9 @@ ABGELEITET = {
 OHNE = {"stromverbrauch_kwh": STROM_GESAMT}
 
 
-async def _sensoren(db, verbrauch_daten: dict) -> dict[str, float]:
+async def _sensoren(db, verbrauch_daten, *, attribute: bool = False) -> dict:
+    """``{key: Wert}`` der Sensoren; mit ``attribute`` ``{key: (Wert, Zusatz-Attribute)}``. ``verbrauch_daten`` darf
+    eine Liste sein — dann eine Zeile je Monat ab ``MONAT`` (N-845 Schnitt 2: Faltung der Herkunft über Monate)."""
     anlage = Anlage(
         anlagenname="F-56", leistung_kwp=5.0, installationsdatum=date(JAHR - 1, 1, 1)
     )
@@ -80,15 +82,17 @@ async def _sensoren(db, verbrauch_daten: dict) -> dict[str, float]:
     )
     db.add(wp)
     await db.flush()
-    db.add(
-        InvestitionMonatsdaten(
-            investition_id=wp.id,
-            jahr=JAHR,
-            monat=MONAT,
-            verbrauch_daten=dict(verbrauch_daten),
-            source_provenance={},
+    zeilen = verbrauch_daten if isinstance(verbrauch_daten, list) else [verbrauch_daten]
+    for i, daten in enumerate(zeilen):
+        db.add(
+            InvestitionMonatsdaten(
+                investition_id=wp.id,
+                jahr=JAHR,
+                monat=MONAT + i,
+                verbrauch_daten=dict(daten),
+                source_provenance={},
+            )
         )
-    )
     tarif = Strompreis(
         anlage_id=anlage.id,
         netzbezug_arbeitspreis_cent_kwh=30.0,
@@ -99,6 +103,8 @@ async def _sensoren(db, verbrauch_daten: dict) -> dict[str, float]:
     await db.commit()
 
     werte = await calculate_investition_sensors(db, wp, tarif)
+    if attribute:
+        return {sv.definition.key: (sv.value, dict(sv.zusatz_attribute or {})) for sv in werte}
     return {sv.definition.key: sv.value for sv in werte}
 
 
@@ -110,17 +116,26 @@ async def test_gemessene_betriebsart_erreicht_die_sensoren(db):
     ``modus_abdeckung_h > 0`` hing — und die ist bei gemessenen Zählern zu
     Recht 0: sie ist die Zeitbasis des *abgeleiteten* Wegs.
     """
-    werte = await _sensoren(db, GEMESSEN)
-    assert werte.get("wp_strom_heizen_modus_kwh") == pytest.approx(120.0)
-    assert werte.get("wp_strom_kuehlen_modus_kwh") == pytest.approx(180.0)
+    werte = await _sensoren(db, GEMESSEN, attribute=True)
+    assert werte["wp_strom_heizen_modus_kwh"][0] == pytest.approx(120.0)
+    assert werte["wp_strom_kuehlen_modus_kwh"][0] == pytest.approx(180.0)
+    # N-845 (Schnitt 2): Attribut «herkunft» je Sensor — beide Betriebsarten mit Zähler.
+    assert werte["wp_strom_heizen_modus_kwh"][1]["herkunft"] == "gemessen"
+    assert werte["wp_strom_kuehlen_modus_kwh"][1]["herkunft"] == "gemessen"
+    # Warmwasser hat hier weder Zähler noch Modus-Stunden — sein Sensor (0) trägt keine Herkunft.
+    assert "herkunft" not in werte["wp_strom_warmwasser_modus_kwh"][1]
 
 
 @pytest.mark.asyncio
 async def test_abgeleiteter_weg_bleibt_unveraendert(db):
     """Gegenrichtung — der v4.0.21-Weg darf sich durch den Fix nicht bewegen."""
-    werte = await _sensoren(db, ABGELEITET)
-    assert werte.get("wp_strom_heizen_modus_kwh") == pytest.approx(90.0)
-    assert werte.get("wp_strom_kuehlen_modus_kwh") == pytest.approx(210.0)
+    werte = await _sensoren(db, ABGELEITET, attribute=True)
+    assert werte["wp_strom_heizen_modus_kwh"][0] == pytest.approx(90.0)
+    assert werte["wp_strom_kuehlen_modus_kwh"][0] == pytest.approx(210.0)
+    assert werte["wp_strom_heizen_modus_kwh"][1]["herkunft"] == "aus dem Betriebsmodus abgeleitet"
+    assert werte["wp_strom_kuehlen_modus_kwh"][1]["herkunft"] == "aus dem Betriebsmodus abgeleitet"
+    # Warmwasser trägt keine Menge (Luft-Luft), seine 0 kommt aus den erfassten Modus-Stunden.
+    assert werte["wp_strom_warmwasser_modus_kwh"][1]["herkunft"] == "aus dem Betriebsmodus abgeleitet"
 
 
 @pytest.mark.asyncio
@@ -147,3 +162,37 @@ async def test_ohne_aufteilung_schweigen_die_sensoren(db):
     werte = await _sensoren(db, OHNE)
     assert "wp_strom_heizen_modus_kwh" not in werte
     assert "wp_strom_kuehlen_modus_kwh" not in werte
+
+
+@pytest.mark.asyncio
+async def test_n845_herkunft_je_betriebsart_im_attribut(db):
+    """N-845 (Schnitt 2): eine Zeile mit Kühl-Zähler neben dem Modus — Kühlen «gemessen», Heizen «aus dem
+    Betriebsmodus abgeleitet» (nie «gemessen», obwohl die Zeile einen Zähler trägt). Über zwei Monate gefaltet: Heizen im
+    Juni aus dem Modus, im Juli aus einem Zähler ⇒ «teils gemessen, teils abgeleitet» (gleich bleibt gleich, verschieden
+    wird «beides»)."""
+    gemischt = {
+        "stromverbrauch_kwh": STROM_GESAMT,
+        MODUS_STROM_FELD[HEIZEN]: 200.0,
+        MODUS_STROM_FELD[KUEHLEN]: 5.0,
+        MODUS_ABDECKUNG_FELD: 700.0,
+        BETRIEBSART_STROM_FELD[KUEHLEN]: 4.0,
+    }
+    werte = await _sensoren(db, [gemischt, GEMESSEN], attribute=True)
+    assert werte["wp_strom_kuehlen_modus_kwh"][1]["herkunft"] == "gemessen"
+    assert werte["wp_strom_heizen_modus_kwh"][1]["herkunft"] == "teils gemessen, teils abgeleitet"
+    # Die Zahlen bleiben die der Regel: Heizen 200 (Modus) + 120 (Zähler), Kühlen 4 + 180 (Zähler).
+    assert werte["wp_strom_heizen_modus_kwh"][0] == pytest.approx(320.0)
+    assert werte["wp_strom_kuehlen_modus_kwh"][0] == pytest.approx(184.0)
+
+
+@pytest.mark.asyncio
+async def test_n845_gemischte_zeile_heisst_nie_gemessen(db):
+    """Gegenprobe auf derselben Lage, ein Monat: Heizen kommt aus dem Betriebsmodus."""
+    werte = await _sensoren(db, {
+        "stromverbrauch_kwh": STROM_GESAMT,
+        MODUS_STROM_FELD[HEIZEN]: 200.0,
+        MODUS_ABDECKUNG_FELD: 700.0,
+        BETRIEBSART_STROM_FELD[KUEHLEN]: 4.0,
+    }, attribute=True)
+    assert werte["wp_strom_heizen_modus_kwh"][1]["herkunft"] == "aus dem Betriebsmodus abgeleitet"
+    assert werte["wp_strom_kuehlen_modus_kwh"][1]["herkunft"] == "gemessen"

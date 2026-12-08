@@ -728,6 +728,7 @@ def _wp_fakten(roh: _RohMonat) -> WpFakten:
         nutzenergie_entfeuchten_kwh=roh.wp_nutzenergie_entfeuchten,
         modus_abdeckung_h=roh.wp_modus_abdeckung_h,
         modus_gemessen=roh.wp_modus_gemessen,
+        modus_herkunft=dict(roh.wp_modus_herkunft),
         modus_strom_bezug_kwh=roh.wp_modus_strom_bezug,
         strom_nicht_aufgeteilt_kwh=roh.wp_strom_nicht_aufgeteilt,
         waerme_abgeleitet_kwh=roh.wp_waerme_abgeleitet,

@@ -14,6 +14,7 @@
 import { fmtCalc } from '../ui'
 import { VerteilungsBalken } from '../blocks'
 import { ROLLEN_BG } from '../../lib'
+import { herkunftGemischt, herkunftZeilen, type ModusHerkunft } from './modusHerkunft'
 
 /** Die Felder, die der Block braucht — Ausschnitt aus `WaermepumpeZusammenfassung`. */
 export interface ModusSplitDaten {
@@ -41,8 +42,10 @@ export interface ModusSplitDaten {
    *  Split, nicht der Gesamtstrom des Geräts. Fehlt sie (Altbestand), gilt
    *  weiterhin `gesamt_stromverbrauch_kwh` als Bezug. */
   modus_strom_bezug_kwh?: number
-  /** #263: Aufteilung ist GEMESSEN (Betriebsart-Zähler) statt abgeleitet. */
+  /** #263: mindestens ein Betriebsart-Zähler (seit N-845 kein Etikett mehr — das trägt `modus_herkunft`). */
   modus_gemessen?: boolean
+  /** N-845 (Schnitt 2): Herkunft je Betriebsart — `gemessen`, `abgeleitet` oder `beides`. */
+  modus_herkunft?: ModusHerkunft | null
   gesamt_heizenergie_kwh?: number
   waerme_abgeleitet?: boolean
   waerme_abgeleitet_faktor?: number | null
@@ -165,15 +168,19 @@ export function WaermepumpeModusSplit({ zusammenfassung: z }: { zusammenfassung:
           <dt className="text-gray-600 dark:text-gray-400">nicht aufgeteilt</dt>
           <dd>{fmt(rest)} kWh{anteil(rest, gesamt)}</dd>
         </div>
-        <div className="flex justify-between border-t border-gray-100 dark:border-gray-800 pt-1">
-          {/* #263 — die Herkunft steht neben der Zahl. Ein Betriebsart-Zähler
-              hat keine „Stunden mit Signal"; dort „0 Stunden" zu zeigen sähe
-              aus wie ein Sensor-Ausfall. */}
-          <dt className="text-gray-600 dark:text-gray-400">
-            {z.modus_gemessen ? 'Herkunft' : 'Modus erfasst'}
-          </dt>
-          <dd>{z.modus_gemessen ? 'gemessen' : `${fmt(z.modus_abdeckung_h, 0)} Stunden`}</dd>
-        </div>
+        {/* #263 — die Herkunft steht neben der Zahl. Ein Betriebsart-Zähler
+            hat keine „Stunden mit Signal"; dort „0 Stunden" zu zeigen sähe
+            aus wie ein Sensor-Ausfall. N-845: je Betriebsart, eine gemischte
+            Aufteilung heißt nie „gemessen" (SoT `herkunftZeilen`). */}
+        {herkunftZeilen(z.modus_herkunft, z.modus_gemessen, z.modus_abdeckung_h).map((zeile, i) => (
+          <div
+            key={zeile.label}
+            className={`flex justify-between${i === 0 ? ' border-t border-gray-100 dark:border-gray-800 pt-1' : ''}`}
+          >
+            <dt className="text-gray-600 dark:text-gray-400">{zeile.label}</dt>
+            <dd>{zeile.wert}</dd>
+          </div>
+        ))}
         {/* W-17b: Die Aufteilung nennt ihre Grundmenge, sobald sie vom
             Gesamtstrom abweicht — sonst stünde sie stumm unter einer größeren
             Zahl. Stimmen beide überein, sagt die Zeile nichts Neues und
@@ -199,13 +206,17 @@ export function WaermepumpeModusSplit({ zusammenfassung: z }: { zusammenfassung:
         </p>
       )}
 
-      {z.modus_gemessen && (
+      {z.modus_gemessen && (herkunftGemischt(z.modus_herkunft) ? (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Betriebsarten mit eigenem Zähler zeigt eedc aus dem Zähler, die
+          übrigen aus dem Betriebsmodus.
+        </p>
+      ) : (
         <p className="text-xs text-gray-500 dark:text-gray-400">
           Diese Aufteilung stammt aus <strong>zugeordneten Zählern je
-          Betriebsart</strong> — sie hat Vorrang vor der Aufteilung, die eedc
-          sonst aus dem Betriebsmodus ableitet.
+          Betriebsart</strong>.
         </p>
-      )}
+      ))}
 
       <ModusSplitErklaerung />
     </div>

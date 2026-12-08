@@ -99,6 +99,8 @@ describe('waermeVerteilung — die reinen Regeln', () => {
     expect(herkunftText('gemessen')).toBe('gemessen')
     expect(herkunftText('abgeleitet')).toBe('abgeleitet')
     expect(herkunftText('rest')).toBe('Differenz')
+    // N-845 (Schnitt 2): über mehrere Monate mal Zähler, mal Betriebsmodus — nie nur «gemessen».
+    expect(herkunftText('beides')).toBe('teils gemessen, teils abgeleitet')
   })
 
   it('eine Periode ohne Aufteilung trägt null, nicht 0', () => {

@@ -155,6 +155,9 @@ class KlimaChecks:
         mit_gemessenen_daten = {
             i.id for i in klimas if _ganz_mit_zaehlern(i, mapping, quellen, zeilen_je_id.get(i.id, ()))
         }
+        # N-845 (Schnitt 2): je Gerät, welche Betriebsarten einen Zähler haben und welche nicht — für die Texte (ein
+        # Gerät mit einem Zähler ist weder «gemessen» noch «Heiz- und Kühlstrom bleiben zusammen»).
+        deckung = {i.id: _deckung(i, mapping, quellen, zeilen_je_id.get(i.id, ())) for i in klimas}
 
         zustand = {
             i.id: _hat_aufteilung(
@@ -164,7 +167,7 @@ class KlimaChecks:
         }
         ohne = [i for i in klimas if not zustand[i.id][0]]
         if not ohne:
-            return geschaetzter_kuehlanteil + [_ok_meldung(kat, klimas, zustand)]
+            return geschaetzter_kuehlanteil + [_ok_meldung(kat, klimas, zustand, deckung)]
 
         # N-340: Wer zugeordnet hat, aber mehrdeutig, braucht eine ANDERE
         # Auskunft als wer gar nicht zugeordnet hat. Ihm zu sagen „ordne den
@@ -179,7 +182,7 @@ class KlimaChecks:
         return (
             geschaetzter_kuehlanteil
             + _meldungen_mehrdeutig(kat, mehrdeutig)
-            + _meldungen_gar_nicht(kat, gar_nicht)
+            + _meldungen_gar_nicht(kat, gar_nicht, deckung)
         )
 
 
@@ -336,10 +339,15 @@ def _geschaetzter_kuehlanteil(
         ):
             continue
         # Die Aufteilung über denselben SoT, den auch die Rechnung befragt:
-        # abgeleitet (nicht gemessen), mit Modus-Abdeckung und Kühlanteil.
+        # Kühlen abgeleitet, mit Modus-Abdeckung und Kühlanteil. ⭐ N-845 (Schnitt 2): je Betriebsart — seit «der
+        # Zähler ersetzt seine Betriebsart» kann Kühlen neben einem anderen Zähler (etwa Lüften) abgeleitet sein; bis
+        # dahin fragte die Zeile «gemessen» (mindestens ein Zähler) und der Hinweis blieb dort aus. Mit dem
+        # Kennzeichen (Summanden-Tor N-766), wie die Anzeige (B5).
         if not any(
             imd.investition_id == i.id
-            and not (_z := modus_strom_zeile(imd.verbrauch_daten or {})).gemessen
+            and not (_z := modus_strom_zeile(
+                imd.verbrauch_daten or {}, summanden_zaehlen=summanden_gelten(i.parameter),
+            )).ist_gemessen(KUEHLEN)
             and _z.abdeckung_h > 0
             and _z.kuehlen_kwh > 0
             for imd in imd_alle
@@ -351,18 +359,22 @@ def _geschaetzter_kuehlanteil(
                 f"„{i.bezeichnung}“: Kühlanteil wird geschätzt — "
                 f"es fehlt ein Stromzähler für den Kühlbetrieb"
             ),
+            # N-845 (Schnitt 2, Nachmessung S2-B4): jeder Satz stimmt in jeder Lage, in der der Hinweis erscheint — mit
+            # und ohne Gesamtzähler, neben einem Zähler, der nicht Kühlen ist. Bis dahin stand hier «aus der Summe der
+            # beiden anderen Zähler» und «kürzt die Arbeitszahl nicht»; mit Gesamtzähler war beides falsch.
             details=(
-                "Deine Wärmepumpe misst Heizen und Warmwasser getrennt und "
-                "teilt zusätzlich aus dem Betriebsmodus auf. Für den "
-                "Kühlbetrieb gibt es aber keinen eigenen Stromzähler — eedc "
-                "muss den Kühlanteil deshalb aus der Summe der beiden "
-                "anderen Zähler schätzen. "
-                "Die Mengen stimmen weiterhin: Verbrauch, Kosten und CO₂ "
-                "rechnen mit dem vollen Strom. Nur die Aufteilung nach "
-                "Betriebsart ist eine Verteilung und keine Messung, und "
-                "deshalb kürzt sie die Arbeitszahl nicht. "
-                "Ordne „Strom Kühlbetrieb“ zu, dann liest eedc ab, statt zu "
-                "verteilen. "
+                "Deine Wärmepumpe misst Heizen und Warmwasser getrennt, und "
+                "eedc teilt ihren Strom zusätzlich nach dem Betriebsmodus auf. "
+                "Für den Kühlbetrieb gibt es keinen eigenen Stromzähler — den "
+                "Kühlanteil leitet eedc deshalb aus den Stunden im Kühlbetrieb "
+                "ab; er ist eine Schätzung, keine Messung. "
+                "Verbrauch, Kosten und CO₂ rechnen weiter mit dem vollen Strom. "
+                "Rechnet die Arbeitszahl mit deinem Gesamtzähler "
+                "„Stromverbrauch“, zählt eedc den geschätzten Kühlanteil dabei "
+                "nicht zum Strom; rechnet sie mit „Strom Heizen“ und „Strom "
+                "Warmwasser“, zählt der ganze Strom dieser beiden Zähler. "
+                "Ordne „Strom Kühlbetrieb“ zu, dann liest eedc den Kühlstrom "
+                "ab, statt ihn zu schätzen. "
                 "Das ist freiwillig — ohne die Zuordnung bleibt alles wie "
                 "bisher."
             ),
@@ -475,20 +487,40 @@ def _modi_der_zeilen(zeilen) -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(ba), frozenset(summanden)
 
 
-def _ganz_mit_zaehlern(inv, mapping: dict, quellen: dict, zeilen) -> bool:
-    """Hat JEDE Betriebsart dieses Geräts einen Zähler — eingerichtet oder mit angekommenen Werten? (F10, N-845)
+def _deckung(inv, mapping: dict, quellen: dict, zeilen) -> tuple[frozenset[str], frozenset[str]]:
+    """(Betriebsarten des Geräts mit Zähler, Betriebsarten des Geräts ohne Zähler) — eingerichtet oder mit
+    angekommenen Werten (F10, N-845). Lüften/Entfeuchten zählen für das Summanden-Tor, stehen aber in keiner der zwei
+    Mengen (sie gehören nicht zu den Betriebsarten, die der Betriebsmodus aufteilt).
 
     Summanden (``strom_heizen_kwh``/``strom_warmwasser_kwh``) zählen wie in ``betriebsart_gemessen.modus_strom_zeile``
     nur mit getrennter Strommessung und neben mindestens einem Betriebsart-Zähler (Tor N-766)."""
     ba_z, sum_z = _modi_der_zuordnung(inv, mapping, quellen)
     ba_d, sum_d = _modi_der_zeilen(zeilen)
     ba = ba_z | ba_d
-    if not ba:
-        return False
     gedeckt = set(ba)
-    if summanden_gelten(getattr(inv, "parameter", None)):
+    if ba and summanden_gelten(getattr(inv, "parameter", None)):
         gedeckt |= sum_z | sum_d
-    return _betriebsarten_des_geraets(inv, mapping, quellen, zeilen) <= gedeckt
+    modi = _betriebsarten_des_geraets(inv, mapping, quellen, zeilen)
+    return frozenset(modi & gedeckt), frozenset(modi - gedeckt)
+
+
+def _ganz_mit_zaehlern(inv, mapping: dict, quellen: dict, zeilen) -> bool:
+    """Hat JEDE Betriebsart dieses Geräts einen Zähler — eingerichtet oder mit angekommenen Werten? (F10, N-845)
+
+    Ohne jeden Betriebsart-Zähler nie (auch nicht mit Summanden allein, Tor N-766)."""
+    ba_z, _ = _modi_der_zuordnung(inv, mapping, quellen)
+    ba_d, _ = _modi_der_zeilen(zeilen)
+    return bool(ba_z | ba_d) and not _deckung(inv, mapping, quellen, zeilen)[1]
+
+
+#: Anzeigenamen der Betriebsarten in den Texten dieser Prüfung, in der Reihenfolge des Balkens.
+_MODUS_NAME = {HEIZEN: "Heizen", WARMWASSER: "Warmwasser", KUEHLEN: "Kühlen"}
+
+
+def _namen(modi) -> str:
+    """«Heizen», «Heizen und Warmwasser», «Heizen, Warmwasser und Kühlen» — Reihenfolge des Balkens."""
+    namen = [n for m, n in _MODUS_NAME.items() if m in modi]
+    return namen[0] if len(namen) == 1 else f"{', '.join(namen[:-1])} und {namen[-1]}"
 
 
 def _quelle(inv_id: int, mapping: dict) -> Optional[str]:
@@ -511,15 +543,25 @@ def _hat_aufteilung(
     return _quelle(inv.id, mapping) is not None, False
 
 
-def _ok_meldung(kat: str, klimas: list, zustand: dict) -> CheckErgebnis:
-    """Die EINE OK-Zeile, wenn jedes heizend-kühlende Gerät eine Aufteilung hat — der Titel nennt die Herkunft."""
+def _ok_meldung(kat: str, klimas: list, zustand: dict, deckung: dict) -> CheckErgebnis:
+    """Die EINE OK-Zeile, wenn jedes heizend-kühlende Gerät eine Aufteilung hat — der Titel nennt die Herkunft.
+
+    N-845 (Schnitt 2): ein Gerät mit Betriebsmodus und einem Teil der Zähler ist weder «gemessen» noch nur
+    «Betriebsmodus ist zugeordnet» — seine Betriebsarten mit Zähler liest eedc ab, die übrigen leitet es ab."""
     gemessen = sum(1 for i in klimas if zustand[i.id][1])
+    teils = any(not zustand[i.id][1] and deckung[i.id][0] for i in klimas)
     if gemessen == len(klimas):
         herkunft = (
             "Der Verbrauch je Betriebsart kommt gemessen aus deinen Zählern — "
             "eedc rechnet ihn nicht aus dem Betriebsmodus, sondern liest ihn ab."
         )
         titel = "Betriebsart wird gemessen"
+    elif teils:
+        herkunft = (
+            "Betriebsarten mit eigenem Zähler liest eedc aus dem Zähler ab, "
+            "die übrigen leitet es stündlich aus dem Betriebsmodus ab."
+        )
+        titel = "Heiz- und Kühlstrom werden getrennt"
     elif gemessen:
         herkunft = (
             "Bei einem Teil der Geräte kommt der Verbrauch je Betriebsart "
@@ -574,27 +616,53 @@ def _meldungen_mehrdeutig(kat: str, mehrdeutig: list) -> list[CheckErgebnis]:
         ) for i in mehrdeutig]
 
 
-def _meldungen_gar_nicht(kat: str, gar_nicht: list) -> list[CheckErgebnis]:
-    """Je Gerät ohne jeden Weg zur Aufteilung ein INFO mit dem Handgriff „Betriebsmodus zuordnen"."""
+def _meldungen_gar_nicht(kat: str, gar_nicht: list, deckung: dict) -> list[CheckErgebnis]:
+    """Je Gerät ohne vollständige Aufteilung ein INFO mit dem Handgriff „Betriebsmodus zuordnen"."""
     return [CheckErgebnis(
         kategorie=kat, schwere=CheckSeverity.INFO.value, code="klima_modus_nicht_zugeordnet",
-        meldung=(
-            f"„{i.bezeichnung}“: Betriebsmodus nicht zugeordnet — "
-            f"Heiz- und Kühlstrom bleiben zusammen"
-        ),
-        details=(
+        meldung=f"„{i.bezeichnung}“: Betriebsmodus nicht zugeordnet — {_folge_ohne_modus(*deckung[i.id])}",
+        details=_details_ohne_modus(*deckung[i.id]),
+        ziel=ziel_datenquelle(geraet=i.id, feld="betriebsmodus"),
+        investition_id=i.id,
+    ) for i in gar_nicht]
+
+
+def _folge_ohne_modus(mit: frozenset, ohne: frozenset) -> str:
+    """Was ohne Betriebsmodus bleibt — N-845 (Schnitt 2): mit Zählern für einen Teil der Betriebsarten nur die übrigen
+    («Heizen bleibt „nicht aufgeteilt“»), ohne jeden Zähler wie bisher alles."""
+    if not mit:
+        return "Heiz- und Kühlstrom bleiben zusammen"
+    return f"{_namen(ohne)} {'bleibt' if len(ohne) == 1 else 'bleiben'} „nicht aufgeteilt“"
+
+
+def _details_ohne_modus(mit: frozenset, ohne: frozenset) -> str:
+    """Die Details des Hinweises — mit Zählern für einen Teil der Betriebsarten nennt der Text, was gemessen ist und was
+    der Betriebsmodus ableiten würde (N-845, Schnitt 2); der Zähler bleibt, wie er ist."""
+    if mit:
+        anfang = (
+            f"{_namen(mit)} liest eedc aus deinem Zähler ab. Für {_namen(ohne)} gibt es keinen eigenen Zähler — "
+            "dieser Strom steht unter „nicht aufgeteilt“. "
+        )
+        weg = (
+            "Dann leitet eedc die Betriebsarten ohne eigenen Zähler stündlich aus dem Betriebsmodus ab; deine Zähler "
+            "bleiben, wie sie sind. "
+        )
+    else:
+        anfang = (
             "Dieses Gerät heizt und kühlt über denselben Zähler. eedc "
             "sieht deshalb nur eine Zahl und kann nicht sagen, welcher Teil "
             "des Stroms ins Heizen ging und welcher ins Kühlen — aus den "
             "vorhandenen Werten lässt sich das nicht nachrechnen. "
-            "Ordne dafür die climate-Entität des Geräts zu (in Home Assistant "
-            "meist „climate.…“, sie zeigt Heizen/Kühlen/Aus) — beim Gerät das "
-            "Feld „Betriebsmodus“. "
-            "Das ist freiwillig — ohne die Zuordnung bleibt alles wie bisher, "
-            "der Stromverbrauch zählt vollständig. "
-            "Ein Hinweis zur Erwartung: Die Aufteilung beginnt mit der "
-            "Zuordnung und lässt sich nicht rückwirkend nachtragen."
-        ),
-        ziel=ziel_datenquelle(geraet=i.id, feld="betriebsmodus"),
-        investition_id=i.id,
-    ) for i in gar_nicht]
+        )
+        weg = ""
+    return (
+        anfang
+        + "Ordne dafür die climate-Entität des Geräts zu (in Home Assistant "
+        "meist „climate.…“, sie zeigt Heizen/Kühlen/Aus) — beim Gerät das "
+        "Feld „Betriebsmodus“. "
+        + weg
+        + "Das ist freiwillig — ohne die Zuordnung bleibt alles wie bisher, "
+        "der Stromverbrauch zählt vollständig. "
+        "Ein Hinweis zur Erwartung: Die Aufteilung beginnt mit der "
+        "Zuordnung und lässt sich nicht rückwirkend nachtragen."
+    )

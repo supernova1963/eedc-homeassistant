@@ -149,6 +149,11 @@ async def test_n845_ein_einzelner_zaehler_beendet_den_hinweis_nicht(db):
     nur_kuehlen = await _modus_meldungen(db, anlage)
     assert [e.schwere for e in nur_kuehlen] == ["info"]
     assert "Betriebsmodus nicht zugeordnet" in nur_kuehlen[0].meldung
+    # N-845 (Schnitt 2): der Text nennt, was der Zähler misst und was offen bleibt — nicht «Heiz- und Kühlstrom
+    # bleiben zusammen» (Kühlen ist gemessen; Gegenprobe ohne jeden Zähler: `test_ohne_jede_aufteilung_…`).
+    assert "Heizen bleibt „nicht aufgeteilt“" in nur_kuehlen[0].meldung
+    assert "bleiben zusammen" not in nur_kuehlen[0].meldung
+    assert nur_kuehlen[0].details.startswith("Kühlen liest eedc aus deinem Zähler ab.")
 
     lw = {"wp_art": "luft_wasser", "kuehlung_art": "aktiv"}
     anlage, _ = await _anlage_mit_klima(db, parameter=lw, mapping=_felder(
@@ -277,6 +282,19 @@ async def test_der_abgeleitete_weg_traegt_weiter_und_sagt_es(db):
     assert "Betriebsmodus" in ergebnisse[0].details or "gekühlt" in ergebnisse[0].details
     # Und ausdrücklich NICHT als gemessen ausgewiesen — es ist gerechnet.
     assert "gemessen" not in ergebnisse[0].details
+
+    # N-845 (Schnitt 2): Betriebsmodus UND «Strom Kühlbetrieb» (die Lage des Melders) — weder «Betriebsart wird
+    # gemessen» noch nur «Betriebsmodus ist zugeordnet»: Kühlen aus dem Zähler, der Rest aus dem Betriebsmodus.
+    anlage, _ = await _anlage_mit_klima(db, mapping=lambda iid: {
+        "investitionen": {str(iid): {
+            "live": {"betriebsmodus": "climate.klima"},
+            "felder": {BETRIEBSART_STROM_FELD[KUEHLEN]: {"strategie": "sensor", "sensor_id": "sensor.kuehlen"}},
+        }},
+    })
+    teils = await _modus_meldungen(db, anlage)
+    assert [e.schwere for e in teils] == ["ok"]
+    assert teils[0].meldung.startswith("Heiz- und Kühlstrom werden getrennt")
+    assert teils[0].details.startswith("Betriebsarten mit eigenem Zähler liest eedc aus dem Zähler ab")
 
 
 async def test_der_namens_helfer_loest_das_innengeraete_suffix_auf():

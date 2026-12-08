@@ -49,13 +49,14 @@ from typing import Literal, Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.berechnungen.betriebsart_gemessen import modus_strom_zeile, summanden_gelten
-from backend.core.berechnungen.tages_stapel import STUNDEN, GeraeteBeitrag
+from backend.core.berechnungen.betriebsart_gemessen import herkunft_je_betriebsart, modus_strom_zeile, summanden_gelten
+from backend.core.berechnungen.tages_stapel import STUNDEN, GeraeteBeitrag, beitrag_als_zeile, beitrag_herkunft
 from backend.core.berechnungen.waerme_verteilung import (
     FUNKTION_LABEL,
     FUNKTIONEN,
     GeraetStromEingabe,
     GeraetStromVerteilung,
+    HERKUNFT_BEIDES,
     anteile_prozent,
     verteile_geraet_strom,
 )
@@ -244,15 +245,16 @@ class _Sammler:
         for funktion, kwh in v.je_funktion.items():
             schluessel = f"{inv.id}:{funktion}"
             werte[schluessel] = kwh
-            self.stamm.setdefault(
-                schluessel,
-                (
-                    funktion,
-                    inv.bezeichnung or f"Gerät {inv.id}",
-                    int(inv.id),
-                    v.herkunft_je_funktion.get(funktion, ""),
-                ),
-            )
+            marke = v.herkunft_je_funktion.get(funktion, "")
+            bisher = self.stamm.get(schluessel)
+            if bisher is None:
+                self.stamm[schluessel] = (funktion, inv.bezeichnung or f"Gerät {inv.id}", int(inv.id), marke)
+            elif in_summe and bisher[3] != marke:
+                # N-845 (Schnitt 2, F6): über die Perioden gefaltet — gleich bleibt gleich, verschieden wird «beides»
+                # (bis dahin galt die Marke der ersten Periode für den ganzen Zeitraum). Nur Beiträge, die in die
+                # Summe gehen: die Tagessäulen eines Monats (`in_summe=False`) tragen nicht zur Zahl der Zeile bei
+                # und damit auch nicht zu ihrer Herkunft (Nachmessung S2-B1).
+                self.stamm[schluessel] = (*bisher[:3], HERKUNFT_BEIDES)
             if in_summe:
                 self.summe[schluessel] += kwh
                 if preis_cent is not None:
@@ -389,6 +391,8 @@ def _eingabe_aus_monatszeile(inv: Investition, daten: dict) -> GeraetStromEingab
         modus_lueften_kwh=zeile.lueften_kwh,
         modus_entfeuchten_kwh=zeile.entfeuchten_kwh,
         modus_gemessen=zeile.gemessen,
+        # N-845 (Schnitt 2): die Marke je Betriebsart statt je Gerät.
+        modus_herkunft=herkunft_je_betriebsart(zeile),
         # Dieselbe Bedingung wie `ImdTypBeitrag.wp_modus_strom_bezug`: ein Gerät
         # ohne Modus-Erkenntnis steuert keine Grundmenge bei (W-17b).
         modus_bezug_kwh=(
@@ -765,10 +769,10 @@ def eingabe_aus_tageswerten(
     """
     params = inv.parameter or {}
     gemessen = bool(beitrag and beitrag.gemessen)
-    funktionsfremd = (
-        (beitrag.kuehlen_kwh + beitrag.lueften_kwh + beitrag.entfeuchten_kwh)
-        if (beitrag and gemessen) else 0.0
-    )
+    # N-845 (W7 am Tag): in die feine Summe nur der **gemessene** Teil von Kühlen · Lüften · Entfeuchten — eine aus
+    # dem Betriebsmodus abgeleitete Betriebsart neben einem Zähler verteilt die Menge und steht nicht daneben
+    # (dieselbe Frage wie `wp_strom_aufteilung` an der Monatszeile, `gemessene_teile`).
+    funktionsfremd = beitrag_als_zeile(beitrag).funktionsfremd_gemessen_kwh if (beitrag and gemessen) else 0.0
     feine_summe = wp_feine_summe_kwh(
         strom_heizen_kwh, strom_warmwasser_kwh, funktionsfremd,
         betriebsart_gemessen=gemessen,
@@ -793,6 +797,8 @@ def eingabe_aus_tageswerten(
         modus_lueften_kwh=beitrag.lueften_kwh if beitrag else 0.0,
         modus_entfeuchten_kwh=beitrag.entfeuchten_kwh if beitrag else 0.0,
         modus_gemessen=gemessen,
+        # N-845 (Schnitt 2): die Marke je Betriebsart statt je Gerät.
+        modus_herkunft=beitrag_herkunft(beitrag) if beitrag else {},
         modus_bezug_kwh=beitrag.bezug_kwh if beitrag else 0.0,
     )
 

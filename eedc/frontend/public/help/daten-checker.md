@@ -4388,7 +4388,9 @@ Monate und im Amortisations-Fortschritt, aber nicht in der Prognose. Einmaliges 
 > 1. **Gemessen** — du ordnest eigene Zähler je Betriebsart zu (*Strom Heizbetrieb*, *Kühlbetrieb*, *Lüftbetrieb*, *Entfeuchtung*), am Gerät oder je Innengerät. Wer sie in Home Assistant nicht direkt bekommt, baut sie sich mit einem **Utility Meter** je Betriebsart.
 > 2. **Abgeleitet** — du ordnest den **Betriebsmodus** zu (in Home Assistant die climate-Entität des Geräts), und eedc schreibt stündlich mit, was das Gerät gerade tat.
 >
-> Hat eine Betriebsart einen **Zähler**, zeigt eedc für sie den Zähler; die Betriebsarten **ohne** Zähler kommen weiter aus dem Betriebsmodus (dieselben Zahlen wie ohne den Zähler, zusammen höchstens der Strom des Geräts minus die Zähler). Deshalb erscheint der Hinweis **nicht mehr**, sobald der Betriebsmodus zugeordnet ist — oder sobald **jede** Betriebsart des Geräts einen Zähler hat (Heizen, Kühlen und, wenn das Gerät Warmwasser bereitet — ein Warmwasser-Wert ist zugeordnet oder eingetragen —, Warmwasser; als Zähler zählen auch *Strom Heizen* und *Strom Warmwasser* bei getrennter Strommessung neben einem Betriebsart-Zähler), eingerichtet oder mit angekommenen Werten. Ein einzelner Zähler, etwa nur *Strom Kühlbetrieb*, genügt dafür nicht: ohne Betriebsmodus blieben Heizen und Warmwasser *nicht aufgeteilt*.
+> Hat eine Betriebsart einen **Zähler**, zeigt eedc für sie den Zähler; die Betriebsarten **ohne** Zähler kommen weiter aus dem Betriebsmodus (dieselben Zahlen wie ohne den Zähler, zusammen höchstens der Strom des Geräts minus die Zähler). Deshalb erscheint der Hinweis **nicht mehr**, sobald der Betriebsmodus zugeordnet ist — oder sobald **jede** Betriebsart des Geräts einen Zähler hat (Heizen, Kühlen und, wenn das Gerät Warmwasser bereitet — ein Warmwasser-Wert ist zugeordnet oder eingetragen —, Warmwasser; als Zähler zählen auch *Strom Heizen* und *Strom Warmwasser* bei getrennter Strommessung neben einem Betriebsart-Zähler), eingerichtet oder mit angekommenen Werten. Ein einzelner Zähler, etwa nur *Strom Kühlbetrieb*, genügt dafür nicht: ohne Betriebsmodus blieben Heizen und Warmwasser *nicht aufgeteilt* — der Hinweis nennt dann, welche Betriebsart ohne Zähler bleibt. Hat das Gerät Betriebsmodus **und** einen Teil der Zähler, heißt die Prüfung «Heiz- und Kühlstrom werden getrennt»: die Betriebsarten mit eigenem Zähler liest eedc ab, die übrigen leitet es aus dem Betriebsmodus ab.
+>
+> ⚠ **Grenze:** Ob dein Gerät Warmwasser bereitet, erkennt eedc nur an einem Warmwasser-Wert (zugeordnet, eingetragen oder aus dem Betriebsmodus) — eine Angabe «bereitet Warmwasser» gibt es am Gerät nicht. Bereitet deine Wärmepumpe Warmwasser, ohne dass eedc einen solchen Wert kennt, und haben Heizen und Kühlen Zähler, erscheint der Hinweis nicht; der Warmwasser-Strom steht dann unter *nicht aufgeteilt*. Ordne in diesem Fall den Betriebsmodus trotzdem zu.
 
 > ⚠ **Die Aufteilung lässt sich nicht rückwirkend nachtragen — das ist der wichtigste Satz hier.** Home Assistant bewahrt Zustände wie „Heizen"/„Kühlen" nur wenige Tage auf (die Langzeit-Statistik gibt es nur für Zahlen-Sensoren). Wer den Sensor heute zuordnet, bekommt die Aufteilung **ab heute**; die Vergangenheit bleibt ungeteilt, und ein längerer eedc-Ausfall reißt eine Lücke, die bleibt. Deshalb lohnt sich die Zuordnung auch dann, wenn man die Auswertung noch nicht braucht.
 
@@ -4396,7 +4398,7 @@ Monate und im Amortisations-Fortschritt, aber nicht in der Prognose. Einmaliges 
 
 > **Der Betriebsmodus geht auch über MQTT — als Inbound, nicht über das Gateway.** Er ist ein Zustand, kein Messwert: eedc nimmt am Modus-Topic ein Wort oder einen Zahlencode (0–5) entgegen ([Wärme & Klima, „Ohne Home Assistant: der Modus über MQTT"](HANDBUCH_WAERME_KLIMA.md#ohne-home-assistant-der-modus-über-mqtt)). Das Gateway reicht nur Zahlen weiter und steht an diesem Feld nicht zur Wahl. Über MQTT beginnt die Aufteilung mit dem ersten empfangenen Wert — auch hier nicht rückwirkend.
 
-> **Was du nach der Zuordnung siehst:** In der Ansicht der Wärmepumpe unter Komponenten steht ein Block **„Aufteilung Heizen/Kühlen"** mit den beiden Strommengen, der Zeile *nicht aufgeteilt* und der Zahl der Stunden, in denen eedc mitlesen konnte. Dieselbe Aufteilung erscheint in der Monats- und Jahresansicht im Cockpit, dazu zwei Sensoren in Home Assistant. Die Aufteilung entsteht beim **Monatsabschluss**; für den laufenden Monat wird sie direkt aus den Tageswerten gelesen.
+> **Was du nach der Zuordnung siehst:** In der Ansicht der Wärmepumpe unter Komponenten steht ein Block **„Aufteilung Heizen/Kühlen"** mit den beiden Strommengen, der Zeile *nicht aufgeteilt* und der Zahl der Stunden, in denen eedc mitlesen konnte; stammen einzelne Betriebsarten aus Zählern, steht darunter je Betriebsart, was gemessen ist und was aus dem Betriebsmodus kommt. Dieselbe Aufteilung erscheint in der Monats- und Jahresansicht im Cockpit, dazu zwei Sensoren in Home Assistant. Die Aufteilung entsteht beim **Monatsabschluss**; für den laufenden Monat wird sie direkt aus den Tageswerten gelesen.
 
 **Verwandte Befunde:** Ist die Aufteilung eines Monats größer als der Gesamtverbrauch des Geräts — oder hat eedc sie deshalb beim Speichern gar nicht übernommen —, meldet das die Kategorie **Investitionen** (§4.3), weil es an den Monatswerten des Geräts hängt, nicht an der Sensor-Zuordnung. eedc biegt dort nichts zurecht: Statt die Aufteilung stillschweigend auf den Gesamtwert zu kürzen, bleibt der Widerspruch sichtbar, bis du entschieden hast, welche der beiden Angaben stimmt. ⚠ **Deine Energiebilanz ist davon nicht betroffen:** dort zählt immer der Gesamtwert.
 
@@ -4405,10 +4407,13 @@ Monate und im Amortisations-Fortschritt, aber nicht in der Prognose. Einmaliges 
 #### Kühlanteil wird geschätzt — Stromzähler für den Kühlbetrieb fehlt <a name="klima_kuehlanteil_geschaetzt"></a>
 
 **Was eedc sieht**
-Die Wärmepumpe misst Heizen und Warmwasser mit eigenen Zählern und teilt zusätzlich nach dem Betriebsmodus auf. Für den
-Kühlbetrieb gibt es aber keinen eigenen Stromzähler — eedc schätzt den Kühlanteil deshalb aus der Summe der beiden anderen.
-Verbrauch, Kosten und CO₂ rechnen weiter mit dem vollen Strom. Nur die Aufteilung nach Betriebsart ist eine Verteilung statt
-einer Messung, und deshalb kürzt sie die Arbeitszahl nicht.
+Die Wärmepumpe misst Heizen und Warmwasser mit eigenen Zählern, und eedc teilt ihren Strom zusätzlich nach dem Betriebsmodus
+auf. Für den Kühlbetrieb gibt es keinen eigenen Stromzähler — den Kühlanteil leitet eedc deshalb aus den Stunden im
+Kühlbetrieb ab; er ist eine Schätzung, keine Messung. Das gilt auch, wenn daneben ein Zähler für eine andere Betriebsart
+zugeordnet ist (etwa «Strom Lüftungsbetrieb»): er ersetzt nur seine eigene Betriebsart, Kühlen bleibt aus dem Betriebsmodus.
+Verbrauch, Kosten und CO₂ rechnen weiter mit dem vollen Strom. Rechnet die Arbeitszahl mit deinem Gesamtzähler
+«Stromverbrauch», zählt eedc den geschätzten Kühlanteil dabei nicht zum Strom; rechnet sie mit «Strom Heizen» und «Strom
+Warmwasser», zählt der ganze Strom dieser beiden Zähler.
 
 **Lösungsweg**
 1. Am Befund **«Sensor zuordnen»** klicken — die Datenquellen-Zuordnung öffnet sich beim Gerät am Feld
@@ -4426,14 +4431,16 @@ Die Zuordnung ist freiwillig — ohne sie bleibt alles wie bisher: Die Mengen st
 Jedes heizend-kühlende Gerät hat einen Weg zur Aufteilung seines Stroms. Der Titel nennt die Herkunft: «Betriebsart wird
 gemessen» (eigene Zähler je Betriebsart, eedc liest ab), «Betriebsmodus ist zugeordnet» (eedc schreibt stündlich mit, ob
 geheizt oder gekühlt wurde, und teilt danach auf) oder «Heiz- und Kühlstrom werden getrennt» (ein Teil der Geräte misst,
-beim Rest leitet eedc aus dem Betriebsmodus ab).
+beim Rest leitet eedc aus dem Betriebsmodus ab — oder ein Gerät hat Zähler für einen Teil seiner Betriebsarten und
+Betriebsmodus: die Betriebsarten mit eigenem Zähler liest eedc ab, die übrigen leitet es stündlich aus dem Betriebsmodus ab).
 
 **Lösungsweg**
 1. Nichts zu tun — die Prüfung ist bestanden.
 2. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Prüfung steht weiter als bestanden im Kopf ihrer Kategorie.
 
 **Was ohne Handlung gilt**
-Die Aufteilung steht im Block «Aufteilung Heizen/Kühlen» der Wärmepumpe und in der Monats- und Jahresansicht im Cockpit.
+Die Aufteilung steht im Block «Aufteilung Heizen/Kühlen» der Wärmepumpe und in der Monats- und Jahresansicht im Cockpit;
+unter dem Balken steht je Betriebsart, ob sie gemessen ist oder aus dem Betriebsmodus kommt.
 
 #### Mehrere verschiedene Modus-Quellen an einem Gerät <a name="klima_modus_quellen_mehrdeutig"></a>
 
@@ -4464,12 +4471,17 @@ Zähler je Betriebsart noch einen zugeordneten Betriebsmodus. eedc sieht deshalb
 Teil ins Heizen ging und welcher ins Kühlen. Den Hinweis bekommen Split-Klimaanlagen (Wärmepumpenart Luft/Luft) und jede
 Wärmepumpe, an der eine Kühl-Größe zugeordnet oder gepflegt ist (Kühl-Leistung, Kältemenge, Kühl-Betriebsart).
 
+Hat das Gerät schon Zähler für einen Teil seiner Betriebsarten (etwa «Strom Kühlbetrieb»), nennt der Hinweis, welche
+Betriebsart ohne Zähler unter „nicht aufgeteilt“ bleibt (etwa «Heizen bleibt „nicht aufgeteilt“») — die Betriebsarten mit
+Zähler liest eedc ab, nur die übrigen fehlen.
+
 **Lösungsweg**
 1. Am Befund **«Sensor zuordnen»** klicken — die Datenquellen-Zuordnung öffnet sich beim Gerät am Feld «Betriebsmodus».
 2. Dort die climate-Entität des Geräts zuordnen (in Home Assistant meist `climate.…`, sie zeigt Heizen/Kühlen/Aus). Ohne
    Home Assistant geht der Modus auch über MQTT mit der Quelle «Inbound» (Handbuch «Wärme & Klima»). Wer eigene Stromzähler
-   je Betriebsart hat, ordnet stattdessen diese zu — liegen gemessene Werte vor, gelten sie, und der Betriebsmodus wird für
-   dieses Gerät nicht gebraucht.
+   je Betriebsart hat, ordnet stattdessen diese zu — jeder Zähler ersetzt seine Betriebsart; der Betriebsmodus wird für
+   dieses Gerät erst nicht mehr gebraucht, wenn jede Betriebsart einen Zähler hat. Mit Betriebsmodus und einem Teil der
+   Zähler leitet eedc die Betriebsarten ohne Zähler aus dem Modus ab, die Zähler bleiben, wie sie sind.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden, die Prüfung meldet die Aufteilung als
    eingerichtet.
 

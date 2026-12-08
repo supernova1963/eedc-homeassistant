@@ -45,6 +45,7 @@ from backend.core.betriebsmodus import (
     MODUS_STROM_FELD,
     WARMWASSER,
 )
+from backend.core.berechnungen.waerme_verteilung import HERKUNFT_ABGELEITET, HERKUNFT_GEMESSEN, falte_herkunft
 from backend.core.field_definitions import basis_feld_key
 
 __all__ = [
@@ -56,6 +57,7 @@ __all__ = [
     "gemessene_teile",
     "geraetefeld_oder_innengeraete",
     "hat_gemessene_betriebsart",
+    "herkunft_je_betriebsart",
     "ModusStromZeile",
     "abgeleiteter_heizstrom_kwh",
     "ableitung_neben_zaehlern",
@@ -64,7 +66,6 @@ __all__ = [
     "NutzenergieOhneKennzahl",
     "summanden_gelten",
     "nutzenergie_ohne_kennzahl_kwh",
-    "ZAEHLER_UEBER_STROM_TOLERANZ_KWH",
 ]
 
 
@@ -79,11 +80,6 @@ __all__ = [
 #: Tages nach **genau diesen drei**, und eine zweite Aufzählung daneben wäre die
 #: Bauform, an der W-14 entstanden ist.
 MODI_OHNE_BEWERTETE_NUTZENERGIE: tuple[str, ...] = (KUEHLEN, LUEFTEN, ENTFEUCHTEN)
-
-#: N-845 (Gegenentwurf Punkt 1 e): übersteigen die Betriebsart-Zähler einer Zeile **allein** ihren Strom um mehr als
-#: diese Toleranz, gilt für die Zeile das bisherige Verhalten — nur die Zähler, keine Ableitung daneben (der Widerspruch
-#: bleibt sichtbar, Teilmengen-Invariante wie ``tages_stapel.TEILMENGEN_TOLERANZ_KWH``).
-ZAEHLER_UEBER_STROM_TOLERANZ_KWH = 0.5
 
 #: Die Betriebsarten, die der aus dem Betriebsmodus **abgeleitete** Split trägt (N-336) — Lüften und Entfeuchten gibt er
 #: nicht her (F7: sie erscheinen nur mit Zähler).
@@ -353,8 +349,8 @@ class ModusStromZeile:
     warmwasser_kwh: float = 0.0
 
     #: N-845 (F6): die Betriebsarten mit **Zählerwert** in der Zeile. ``None`` = Übergabeform ohne Angabe (dann «alles
-    #: oder nichts» nach ``gemessen``, {@link ist_gemessen}). Intern für Menge (W7) und Nenner-Abzug (F9); das Etikett je
-    #: Betriebsart reicht erst Schnitt 2 bis in die Flächen.
+    #: oder nichts» nach ``gemessen``, {@link ist_gemessen}). Für Menge (W7), Nenner-Abzug (F9) und das Etikett je
+    #: Betriebsart ({@link herkunft_je_betriebsart}, N-845 Schnitt 2).
     gemessene_modi: Optional[frozenset] = None
 
 
@@ -462,8 +458,11 @@ def modus_strom_zeile(
     * **(c)** Deckel: Σ abgeleitet ≤ max(0, Strom der Zeile − Σ Zähler); darüber anteilig gekürzt. Zählerwerte werden nie
       verändert.
     * **(d)** Nicht aufgeteilt = Strom − Σ Zähler − Σ abgeleitet (bilden die Leser aus den Teilmengen).
-    * **(e)** Übersteigen die Zähler **allein** den Strom um mehr als ``ZAEHLER_UEBER_STROM_TOLERANZ_KWH``, gilt das
-      bisherige Verhalten: nur die Zähler (der Widerspruch bleibt dem Leser sichtbar).
+    * **(e)** Übersteigen die Zähler **allein** den Strom, bleibt für die Ableitung nichts frei (Deckel auf
+      max(0, …)): die Zeile zeigt nur die Zähler, der Widerspruch bleibt dem Leser sichtbar. Eine eigene Toleranz
+      braucht die Zeile dafür nicht — bis N-845 Schnitt 2 stand hier ein Zweig «Zähler > Strom + 0,5 kWh ⇒ keine
+      Ableitung», der dieselben Zahlen lieferte wie der Deckel (Nachmessung B6); am **Tag** prüft
+      ``tages_stapel._beitrag_mit_zaehler`` die Toleranz gegen den Tagesstrom.
 
     ``strom_kwh``: der Strom der Zeile, wie der Aufrufer ihn als Bezug liest (Tag: der Tagesstrom des Geräts; Monat: die
     K3-Menge). Ohne Angabe die Menge der Zeile selbst ({@link _strom_der_zeile}). Gebraucht nur, wenn neben einem
@@ -505,12 +504,31 @@ def modus_strom_zeile(
     abgeleitet = {m: _zahl(daten.get(MODUS_STROM_FELD[m])) for m in _ABGELEITETE_MODI if m not in zaehler}
     if sum(abgeleitet.values()) > 0:
         strom = _strom_der_zeile(daten, summanden_zaehlen) if strom_kwh is None else float(strom_kwh)
-        summe_zaehler = sum(zaehler.values())
-        if summe_zaehler > strom + ZAEHLER_UEBER_STROM_TOLERANZ_KWH:
-            abgeleitet = {}                                  # (e) bisheriges Verhalten
-        else:
-            abgeleitet = _abgeleitet_gedeckelt(abgeleitet, max(0.0, strom - summe_zaehler))
+        # (c) und (e): liegen die Zähler allein über dem Strom, ist nichts frei — die Ableitung fällt auf 0.
+        abgeleitet = _abgeleitet_gedeckelt(abgeleitet, max(0.0, strom - sum(zaehler.values())))
     return _zeile_aus({**abgeleitet, **zaehler}, zaehler=zaehler, abdeckung=abdeckung)
+
+
+def herkunft_je_betriebsart(zeile: ModusStromZeile) -> dict[str, str]:
+    """Die Herkunft **je Betriebsart** einer Zeile (N-845, Schnitt 2, F6): ``gemessen`` für jede Betriebsart mit
+    Zählerwert (auch 0,0 — der Zähler ist da), ``abgeleitet`` für jede aus dem Betriebsmodus mit einem Wert über 0.
+
+    Eine abgeleitete Betriebsart **ohne** Menge fehlt: ein Etikett «Aus dem Betriebsmodus: Warmwasser» an einer
+    Klimaanlage ohne Warmwasser wäre eine Aussage über eine Größe, die es nicht gibt. Die Marken sind die Konstanten
+    aus ``core/berechnungen/waerme_verteilung.py``; die Faltung über Geräte, Monate und Jahr steht dort
+    (``falte_herkunft``). ``gemessen`` der Zeile bleibt «mindestens ein Zähler» (Tore, K3-Stufe).
+    """
+    werte = {
+        HEIZEN: zeile.heizen_kwh, WARMWASSER: zeile.warmwasser_kwh, KUEHLEN: zeile.kuehlen_kwh,
+        LUEFTEN: zeile.lueften_kwh, ENTFEUCHTEN: zeile.entfeuchten_kwh,
+    }
+    herkunft: dict[str, str] = {}
+    for modus, wert in werte.items():
+        if zeile.ist_gemessen(modus) and (zeile.gemessene_modi is not None or wert > 0):
+            herkunft[modus] = HERKUNFT_GEMESSEN
+        elif not zeile.ist_gemessen(modus) and wert > 0:
+            herkunft[modus] = HERKUNFT_ABGELEITET
+    return falte_herkunft(herkunft)
 
 
 def aufteilung_gespeichert(daten: Optional[dict]) -> bool:

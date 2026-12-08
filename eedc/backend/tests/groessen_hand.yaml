@@ -859,12 +859,15 @@ sensor:
   "wp_strom_heizen_modus_kwh":
     abschnitt: "BERECHNUNGEN.md#35b-modus-split-heizen-und-kühlen-trennen-263-k-2"
     test: "backend/tests/test_ha_export_betriebsart_gemessen_f56.py"
+    hinweis: "Attribut `herkunft`: gemessen · aus dem Betriebsmodus abgeleitet · teils gemessen, teils abgeleitet"
   "wp_strom_kuehlen_modus_kwh":
     abschnitt: "BERECHNUNGEN.md#35b-modus-split-heizen-und-kühlen-trennen-263-k-2"
     test: "backend/tests/test_ha_export_betriebsart_gemessen_f56.py"
+    hinweis: "Attribut `herkunft`: gemessen · aus dem Betriebsmodus abgeleitet · teils gemessen, teils abgeleitet"
   "wp_strom_warmwasser_modus_kwh":
     abschnitt: "BERECHNUNGEN.md#35b-modus-split-heizen-und-kühlen-trennen-263-k-2"
     test: "backend/tests/test_n727_ha_export_wp_modus_kanal.py"
+    hinweis: "Attribut `herkunft`: gemessen · aus dem Betriebsmodus abgeleitet · teils gemessen, teils abgeleitet"
   "wp_warmwasser_fenster_ab":
     abschnitt: "BERECHNUNGEN.md#35g-steuerungs-sensoren-der-wärmepumpe-ha-export-e2p4p7p8"
     test: "backend/tests/test_s3_geraete_fenster.py"

@@ -17,6 +17,7 @@ from backend.core.berechnungen import (
     imd_typ_beitrag,
 )
 from backend.core.berechnungen.waermepumpe_kennzahl import zaehlt_fuer_geraete_regel
+from backend.core.berechnungen.waerme_verteilung import falte_herkunft
 from backend.core.investition_parameter import (
     PARAM_WAERMEPUMPE,
     ist_dienstlich,
@@ -144,6 +145,9 @@ class _RohMonat:
         self.wp_modus_abdeckung_h = 0.0
         #: #263 — mindestens ein Gerät bringt die Aufteilung GEMESSEN mit.
         self.wp_modus_gemessen = False
+        #: N-845 (Schnitt 2): Herkunft je Betriebsart über Geräte und Nachtrag gefaltet (gleich bleibt gleich,
+        #: verschieden wird «beides», `falte_herkunft`).
+        self.wp_modus_herkunft: dict = {}
         self.wp_modus_strom_bezug = 0.0
         #: P-433-3 S2: der gemessene Heizstab-Strom (Teilmenge, H-B) und ob ein Gerät ihn gemessen hat (auch 0).
         self.wp_heizstab = 0.0
@@ -526,6 +530,7 @@ class _RohMonat:
             self.wp_modus_abdeckung_h, b.wp_modus_abdeckung_h,
         )
         self.wp_modus_gemessen = self.wp_modus_gemessen or b.wp_modus_gemessen
+        self.wp_modus_herkunft = falte_herkunft(self.wp_modus_herkunft, b.wp_modus_herkunft)
         self.wp_modus_strom_bezug += b.wp_modus_strom_bezug
         self.wp_waerme_abgeleitet += b.wp_waerme_abgeleitet
         # ⭐ **N-441/Fall J: der Geräte-Kreis des Nenners wird NACH dem

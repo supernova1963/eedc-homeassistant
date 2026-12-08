@@ -272,6 +272,17 @@ async def test_p4_ohne_warmwasser_menge_kein_fenster(db):
     werte = await _rechne(db, inv, _ctx())
     assert "wp_warmwasser_fenster_ab" not in _keys(werte)
 
+    # N-845 (B5): getrennte Strommessung, «Strom Warmwasser» 0,0 und ein Zähler «Strom Lüftungsbetrieb» — mit dem
+    # Kennzeichen zählen die Summanden als Zähler (Tor N-766): Warmwasser ist gemessen 0, kein Fenster. Ohne das
+    # Kennzeichen läse das Fenster die 30 kWh Warmwasser aus dem Betriebsmodus (Gegenprobe = der Bruch vor B5).
+    heute = date(2026, 9, 21)
+    jahr, monat = _letzte_monate(heute, 1)[0]
+    inv_b5 = await _geraet(db, anlage, "waermepumpe", {"getrennte_strommessung": True}, {(jahr, monat): {
+        "stromverbrauch_kwh": 300.0, "strom_heizen_kwh": 290.0, "strom_warmwasser_kwh": 0.0,
+        "betriebsart_strom_lueften_kwh": 1.0, "modus_strom_warmwasser_kwh": 30.0, "modus_abdeckung_h": 700.0,
+    }})
+    assert "wp_warmwasser_fenster_ab" not in _keys(await _rechne(db, inv_b5, _ctx(stunde=0)))
+
 
 async def test_p4_ohne_fenster_kontext_kein_fenster(db):
     """Ohne Preis UND ohne Überschuss gibt es keinen Kontext — und keinen Sensor."""

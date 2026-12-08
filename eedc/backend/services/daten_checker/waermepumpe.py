@@ -27,6 +27,7 @@ Meldungen können nebeneinander stehen, ohne dasselbe zu sagen.
 from backend.core.berechnungen.betriebsart_gemessen import (
     funktionsfremd_abzug_kwh,
     modus_strom_zeile,
+    summanden_gelten,
 )
 from backend.core.berechnungen.waermepumpe_kennzahl import (
     abgrenzungs_grund,
@@ -150,7 +151,8 @@ class WaermepumpeChecks:
                 az = arbeitszahl(
                     waerme, strom,
                     strom_funktionsfremd_kwh=funktionsfremd_abzug_kwh(
-                        modus_strom_zeile(daten),
+                        # N-845 (B5): mit dem Kennzeichen, wie die Anzeige (Summanden-Tor N-766).
+                        modus_strom_zeile(daten, summanden_zaehlen=summanden_gelten(params)),
                         # N-462: die **Stufe** dieser Zeile, nicht das
                         # Kennzeichen — sonst prüft der Prüfer eine andere Zahl
                         # als die Anzeige (er ist genau dafür da, dass beide

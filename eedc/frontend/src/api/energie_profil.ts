@@ -440,8 +440,11 @@ export interface TagDetail {
   /** Herkunft der Aufteilung: `true` = aus gemessenen Betriebsart-Zählern,
    *  `false` = aus dem Betriebsmodus abgeleitet. Spiegelt das gleichnamige
    *  Feld der Monatssicht — die Blockfabrik liest beide, und ohne dieses
-   *  hier blieb der Block für gemessene Geräte im Tag unsichtbar. */
+   *  hier blieb der Block für gemessene Geräte im Tag unsichtbar. Seit N-845:
+   *  «mindestens ein Zähler» — das Etikett trägt `wp_modus_herkunft`. */
   wp_modus_gemessen: boolean | null
+  /** N-845 (Schnitt 2): Herkunft je Betriebsart — `gemessen`, `abgeleitet` oder `beides`. */
+  wp_modus_herkunft?: Record<string, string> | null
   soll_pv_kwh: number | null
   einspeise_preis_cent: number | null
   /** Seit 17.09.2026 der Preis DIESES Tages (SOLL Flex-Tarife P-2): der über

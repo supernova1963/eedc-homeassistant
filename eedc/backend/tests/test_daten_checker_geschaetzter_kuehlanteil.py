@@ -128,7 +128,14 @@ async def test_der_hinweis_traegt_den_handgriff_und_keinen_akzeptiert_knopf(db):
     assert "schätzen" in b.details            # was eedc rechnet
     assert "Strom Kühlbetrieb" in b.details   # der Handgriff
     assert befund_link(b).endswith("&feld=betriebsart_strom_kuehlen_kwh")  # E4: der Knopf ist der Weg, kein Menüweg im Text
-    assert "Mengen stimmen weiterhin" in b.details  # was sich NICHT ändert (K1)
+    assert "rechnen weiter mit dem vollen Strom" in b.details  # was sich NICHT ändert (K1)
+    # N-845 Schnitt 2 (S2-B4): was der geschätzte Kühlanteil mit der Arbeitszahl macht, in beiden Lagen richtig — mit
+    # dem Gesamtzähler zählt er nicht zum Strom (`test_n845_b5_pruefer_…`: 950 − 40 − 10), ohne ihn (diese Zeile, Stufe
+    # «fein») zählt der ganze Strom von «Strom Heizen» und «Strom Warmwasser» (950). Der alte Satz «kürzt die
+    # Arbeitszahl nicht» stimmte mit Gesamtzähler nie.
+    assert ("Rechnet die Arbeitszahl mit deinem Gesamtzähler „Stromverbrauch“, zählt eedc den geschätzten Kühlanteil "
+            "dabei nicht zum Strom; rechnet sie mit „Strom Heizen“ und „Strom Warmwasser“, zählt der ganze Strom") in b.details
+    assert "kürzt" not in b.details
     assert befund_link(b)
 
 
@@ -239,6 +246,17 @@ async def test_mit_gemessenem_kuehlzaehler_schweigt_er(db):
         "modus_abdeckung_h": 700.0,
     }
     anlage = await _anlage(db, mit_f4)
+    assert _geschaetzt(await _befunde(db, anlage)) == []
+
+    # N-845 (Schnitt 2): ein Zähler, der NICHT Kühlen ist (Lüften), beendet die Schätzung nicht — Kühlen kommt
+    # weiter aus dem Betriebsmodus (bis Schnitt 2 schwieg der Hinweis, weil die Zeile «gemessen» hieß).
+    mit_lueften = {**ZEILE_F5_ABGELEITET, "stromverbrauch_kwh": 1000.0, "betriebsart_strom_lueften_kwh": 10.0}
+    anlage = await _anlage(db, mit_lueften)
+    assert len(_geschaetzt(await _befunde(db, anlage))) == 1
+    # B5: mit dem Kennzeichen zählen die Summanden als Zähler — deckt der Gesamtzähler genau Heizen + Warmwasser +
+    # Lüften (960), bleibt für ein abgeleitetes Kühlen nichts (0) und es wird nichts geschätzt. Ohne Kennzeichen läse der
+    # Prüfer Kühlen 100 aus dem Modus und meldete.
+    anlage = await _anlage(db, {**mit_lueften, "stromverbrauch_kwh": 960.0})
     assert _geschaetzt(await _befunde(db, anlage)) == []
 
 

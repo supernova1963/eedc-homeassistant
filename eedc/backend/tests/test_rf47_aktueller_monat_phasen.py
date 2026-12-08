@@ -179,7 +179,8 @@ async def _detail(**kw) -> dict:
     )
     a.update(kw)
     out = await komponenten_detail(**a)
-    assert len(out) == 34 and out["speicher_ersparnis"] is None
+    # N-845 Schnitt 2: + `wp_modus_herkunft` (Herkunft je Betriebsart) ⇒ 35 Namen.
+    assert len(out) == 35 and out["speicher_ersparnis"] is None
     return out
 
 

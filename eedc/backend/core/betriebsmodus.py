@@ -208,9 +208,10 @@ MODUS_STROM_FELD: Final[dict[str, str]] = {
 # was ein Zähler **gemessen** hat. Beides nebeneinander zu führen ist kein
 # Doppel, sondern dieselbe Unterscheidung, die eedc bei der Heizwärme längst
 # macht (`waerme_abgeleitet`): eine gerechnete Zahl darf nie wie eine gemessene
-# aussehen. Der Vorrang liegt an genau einer Stelle
-# (`core/berechnungen/imd_monatsaggregat.py`): **gemessen schlägt abgeleitet**,
-# nie beides addiert.
+# aussehen. Die Regel liegt an genau einer Stelle
+# (`core/berechnungen/betriebsart_gemessen.py::modus_strom_zeile`): seit N-845
+# **ersetzt der Zähler seine Betriebsart, die Ableitung bleibt** für die übrigen
+# (bis 4.3.6 «gemessen schlägt abgeleitet» je Zeile), nie beides addiert.
 #
 # **Warum eigene Namen und nicht `strom_heizen_kwh`.** Das gibt es schon und
 # bedeutet etwas anderes — bei `getrennte_strommessung=True` ist es ein

@@ -31,6 +31,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from sqlalchemy import select
 
 from backend.core.berechnungen.tages_stapel import (
@@ -439,6 +441,32 @@ async def test_c1_die_segmente_summieren_sich_zur_menge(db):
     # ⚠ Der Gesamtzähler der Wärmepumpe steht **exakt** auf der Summe ihrer
     # Achsen — ein Fließkomma-Rest von 1e-13 darf kein Segment werden.
     assert FUNKTION_SYSTEM not in {s.funktion for s in v.segmente}
+
+
+async def test_c1b_n845_herkunft_je_betriebsart_und_summe_bei_getrennter_messung(db):
+    """N-845 Schnitt 2, Monat: (1) Gerät 1 in Lage L01 — getrennte Strommessung, Gesamtzähler 950, Summanden 600/300,
+    «Strom Lüftungsbetrieb» 10, Kühlen aus dem Betriebsmodus: Σ der Zeilen = 950 (Heizen 600 · Warmwasser 300 · Lüften
+    10 · System/Standby 40), keine Zeile «Kühlen» daneben (Schnitt 1 zeigte sie zusätzlich ⇒ 990, doppelt gezählt);
+    (2) Gerät 2 in der Lage des Melders — Kühl-Zähler 4, Heizen 700 und Warmwasser 200 aus dem Betriebsmodus: Marke je
+    Betriebsart (Heizen «abgeleitet», Kühlen «gemessen»), nicht je Gerät."""
+    anlage = await _anlage(
+        db,
+        geraete=[(LW_F5, None), ({"wp_art": "luft_wasser"}, None)],
+        zeilen_je_monat={1: [
+            {"stromverbrauch_kwh": 950.0, "strom_heizen_kwh": 600.0, "strom_warmwasser_kwh": 300.0,
+             "betriebsart_strom_lueften_kwh": 10.0, "modus_strom_heizen_kwh": 500.0,
+             "modus_strom_warmwasser_kwh": 250.0, "modus_strom_kuehlen_kwh": 100.0, "modus_abdeckung_h": 700.0},
+            {"stromverbrauch_kwh": 1000.0, "modus_strom_heizen_kwh": 700.0, "modus_strom_warmwasser_kwh": 200.0,
+             "modus_strom_kuehlen_kwh": 5.0, "modus_abdeckung_h": 700.0, "betriebsart_strom_kuehlen_kwh": 4.0},
+        ]},
+    )
+    v = await lade_verteilung_verlauf(db, anlage, sicht="monat", jahr=JAHR, monat=1)
+    g1 = {s.funktion: s.kwh for s in v.segmente if s.geraet == "Gerät 1"}
+    assert g1 == {FUNKTION_HEIZEN: 600.0, FUNKTION_WARMWASSER: 300.0, "lueften": 10.0, FUNKTION_SYSTEM: 40.0}
+    assert sum(g1.values()) == pytest.approx(950.0)
+    marken = {s.funktion: s.herkunft for s in v.segmente if s.geraet == "Gerät 2"}
+    assert marken == {FUNKTION_HEIZEN: "abgeleitet", FUNKTION_WARMWASSER: "abgeleitet", "kuehlen": "gemessen",
+                      FUNKTION_OHNE_MODUS: "rest"}
 
 
 async def test_c2_ein_geraet_ohne_aufteilung_steht_in_keinem_segment(db):

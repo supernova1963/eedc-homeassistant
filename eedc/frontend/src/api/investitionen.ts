@@ -409,6 +409,8 @@ export interface WaermepumpeDashboardResponse {
      *  284 kWh). Nicht nachrechnen — der Bezug entscheidet die Faltung. */
     modus_strom_bezug_kwh?: number
     modus_gemessen?: boolean
+    /** N-845 (Schnitt 2): Herkunft je Betriebsart — `gemessen`, `abgeleitet` oder `beides`. */
+    modus_herkunft?: Record<string, string> | null
     /** Ist `gesamt_heizenergie_kwh` aus `Strom × JAZ` gerechnet statt gemessen?
      *  Dann bleibt `durchschnitt_cop` null (Konzept §3.5) und die Anzeige
      *  kennzeichnet die Wärme — wie „geschätzt (kWp-Anteil)" bei der PV. */

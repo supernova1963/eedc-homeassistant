@@ -53,9 +53,11 @@ from backend.core.berechnungen import (
     modus_strom_zeile,
 )
 from backend.core.berechnungen.betriebsart_gemessen import (
+    herkunft_je_betriebsart,
     nutzenergie_ohne_kennzahl_kwh,
     summanden_gelten,
 )
+from backend.core.berechnungen.waerme_verteilung import falte_herkunft
 from backend.core.berechnungen.modus_split import heizwaerme_ist_abgeleitet
 from backend.core.betriebsmodus import KUEHLEN as BM_KUEHLEN_W5
 from backend.core.betriebsmodus import MODUS_ABDECKUNG_FELD
@@ -227,6 +229,9 @@ class GeraetFaltung:
     modus_abdeckung_h: float = 0.0
     modus_bezug_kwh: float = 0.0
     modus_gemessen: bool = False
+    #: N-845 (Schnitt 2): die Herkunft **je Betriebsart** über die Monatszeilen des Geräts gefaltet (gleich bleibt
+    #: gleich, verschieden wird «beides»). ``modus_gemessen`` heißt nur «mindestens ein Zähler».
+    modus_herkunft: dict = field(default_factory=dict)
     #: Anwesenheit statt Menge — eine gepflegte 0 ist eine Messung (N-379).
     warmwasser_je_erfasst: bool = False
     #: Die Arbeitszahl **je Monatszeile** (ADR-002/P12) für den Saison-Vergleich.
@@ -375,6 +380,7 @@ def mengen_aus_monatszeilen(
     nutz_lueften = nutz_entfeuchten = 0.0
     modus_abdeckung = modus_bezug = 0.0
     modus_gemessen = ww_je_erfasst = False
+    modus_herkunft: dict = {}
     jaz_je_monat: list[dict] = []
     monatsreihe: list[dict] = []
     #: (Wärme, Strom) je Zeile — die Grundlage der Perioden-Lage. Sie entsteht
@@ -393,10 +399,11 @@ def mengen_aus_monatszeilen(
         # P-433-3 S2: der Heizstab-Strom aus derselben Lesetür — nur Zeilen, die ihn messen.
         if _b.wp_heizstab_gemessen:
             heizstab = (heizstab or 0.0) + _b.wp_heizstab
-        # **Gemessen schlägt abgeleitet**, je Monatszeile — über den SoT, nicht
+        # **Der Zähler ersetzt seine Betriebsart** (N-845), je Monatszeile — über den SoT, nicht
         # über eine nachgebaute Weiche (F-56).
         _zeile = modus_strom_zeile(d, summanden_zaehlen=summanden_gelten(wp.parameter))  # N-766
         modus_gemessen = modus_gemessen or _zeile.gemessen
+        modus_herkunft = falte_herkunft(modus_herkunft, herkunft_je_betriebsart(_zeile))
         modus_heizen += _zeile.heizen_kwh
         modus_kuehlen += _zeile.kuehlen_kwh
         modus_warmwasser += _zeile.warmwasser_kwh
@@ -570,6 +577,7 @@ def mengen_aus_monatszeilen(
         modus_abdeckung_h=modus_abdeckung,
         modus_bezug_kwh=modus_bezug,
         modus_gemessen=modus_gemessen,
+        modus_herkunft=modus_herkunft,
         warmwasser_je_erfasst=ww_je_erfasst,
         jaz_je_monat=jaz_je_monat,
         monatsreihe=monatsreihe,

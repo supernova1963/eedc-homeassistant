@@ -6,8 +6,8 @@ import { KOMPONENTEN_IDENTITAET } from '../lib'
 import type { Block } from '../components/blocks'
 import type { ParkApi } from '../components/park'
 import type { AktuellerMonatResponse } from '../api/aktuellerMonat'
-import type { StundenWert } from '../api/energie_profil'
-import { socTagWerte, baueTagKomponentenUndFinanz } from './TagKomponenten'
+import type { StundenWert, TagDetail } from '../api/energie_profil'
+import { socTagWerte, baueTagKomponentenUndFinanz, baueTagAlsMonat } from './TagKomponenten'
 import { aktuellerMonat, tagWerte } from '../test/factories'
 
 /** Park-Stub: nichts geparkt — für die Bauer-Aufrufe mit expliziter Periode. */
@@ -219,6 +219,29 @@ describe('Komponenten-Detail (E-Gegencheck)', () => {
     expect(screen.getByText('Herkunft')).toBeInTheDocument()
     expect(screen.getByText('gemessen')).toBeInTheDocument()
     expect(screen.queryByText('Modus erfasst')).not.toBeInTheDocument()
+  })
+
+  it('N-845: gemischte Aufteilung (Kühlen aus dem Zähler, Heizen/Warmwasser aus dem Modus) heißt nie «gemessen»', () => {
+    // Melder-Lage am 5.12.: Kühl-Zähler 0,01, Heizen 26,72 und Warmwasser 3,39 aus dem Betriebsmodus, 24 h erfasst.
+    const bloecke = baueKomponentenBloecke(d({
+      wp_strom_kwh: 31.4, wp_modus_gemessen: true, wp_modus_abdeckung_h: 24,
+      wp_modus_strom_heizen_kwh: 26.72, wp_modus_strom_warmwasser_kwh: 3.39, wp_modus_strom_kuehlen_kwh: 0.01,
+      wp_modus_nicht_aufgeteilt_kwh: 1.28,
+      wp_modus_herkunft: { heizen: 'abgeleitet', warmwasser: 'abgeleitet', kuehlen: 'gemessen' },
+    }))
+    renderBlock(bloecke, 'k-waermepumpe')
+    expect(screen.getByText('Gemessen')).toBeInTheDocument()
+    expect(screen.getByText('Kühlen', { selector: 'dd' })).toBeInTheDocument()
+    expect(screen.getByText('Aus dem Betriebsmodus')).toBeInTheDocument()
+    expect(screen.getByText('Heizen, Warmwasser · 24 Stunden erfasst')).toBeInTheDocument()
+    // Gegenprobe: dieselbe Zeile mit dem Boolean allein zeigte «Herkunft: gemessen» (Schnitt 1).
+    expect(screen.queryByText('Herkunft')).not.toBeInTheDocument()
+    // Die Naht des Tages: `baueTagAlsMonat` reicht die Herkunft der Tag-Antwort durch — sonst zeigte *Cockpit → Tag*
+    // an der Melder-Lage wieder «Herkunft: gemessen» (Nachmessung S2-B2).
+    const herkunft = { heizen: 'abgeleitet', warmwasser: 'abgeleitet', kuehlen: 'gemessen' }
+    const tag = baueTagAlsMonat(tagWerte('2026-12-05', { wp_strom: 31.4 }), [], [],
+      { wp_modus_gemessen: true, wp_modus_herkunft: herkunft } as unknown as TagDetail)
+    expect(tag.wp_modus_herkunft).toEqual(herkunft)
   })
 
   it('WP ohne Counter-Daten: keine #238-Kacheln', () => {

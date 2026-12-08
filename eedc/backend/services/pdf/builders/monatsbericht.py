@@ -57,6 +57,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.berechnungen.dienstliche_ladekosten import DIENSTLICHE_LADEKOSTEN_HINWEIS
+from backend.core.berechnungen.waerme_verteilung import herkunft_ist_gemischt, herkunft_satz
 from backend.models.anlage import Anlage
 from backend.services.monats_fakten.tarif import VERWENDUNG_LABEL
 from backend.services.pdf.formatierung import (
@@ -398,10 +399,7 @@ def _abschnitte_komponenten(d: Any) -> list[Abschnitt]:
             aus.append(Abschnitt(
                 "wp_modus", "Wärmepumpe — Betriebsarten", "komponenten", modus,
                 park_id="el:wp-modus-split",
-                hinweis=(
-                    "Teilmengen des Stromverbrauchs, keine Summanden."
-                    + (" Gemessen." if d.wp_modus_gemessen else "")
-                ),
+                hinweis="Teilmengen des Stromverbrauchs, keine Summanden." + _modus_herkunft_hinweis(d),
             ))
 
     if d.hat_emobilitaet:
@@ -455,6 +453,16 @@ def _abschnitte_komponenten(d: Any) -> list[Abschnitt]:
             aus.append(Abschnitt("sonstiges", "Sonstiges", "komponenten", sonstiges))
 
     return aus
+
+
+def _modus_herkunft_hinweis(d: Any) -> str:
+    """Woher die Betriebsarten kommen (N-845, Schnitt 2): gemischt je Betriebsart («Gemessen: Kühlen. Aus dem
+    Betriebsmodus: Heizen, Warmwasser.»), sonst wie bisher « Gemessen.» bzw. nichts. ``wp_modus_gemessen`` heißt nur
+    «mindestens ein Zähler» und darf eine gemischte Aufteilung nicht «gemessen» nennen."""
+    herkunft = getattr(d, "wp_modus_herkunft", None)
+    if herkunft_ist_gemischt(herkunft):
+        return " " + herkunft_satz(herkunft)
+    return " Gemessen." if d.wp_modus_gemessen else ""
 
 
 def _abschnitte_finanzen(d: Any) -> list[Abschnitt]:

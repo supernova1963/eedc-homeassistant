@@ -36,6 +36,7 @@ from backend.core.berechnungen.waermepumpe_kennzahl import (
     waerme_gesamt_kwh,
     waerme_herkunft,
 )
+from backend.core.berechnungen.betriebsart_gemessen import summanden_gelten
 from backend.api.routes.investitionen.crud import InvestitionResponse
 from backend.api.routes.investitionen.dashboard_basis import InvestitionMonatsdatenResponse
 
@@ -404,7 +405,9 @@ async def _bewertung(
             # Vergleich. Getroffen war ausgerechnet, wer am genauesten misst.
             # Dieselbe Klasse wie die Schleife darüber (F-56) — die Weiche
             # gehört in den SoT, nicht in eine dritte Kopie.
-            strom_kuehlen_kwh=modus_strom_zeile(d).kuehlen_kwh,
+            # N-845 (B5): mit dem Kennzeichen getrennte Strommessung wie Monats-Fakten und HA-Export — sonst zählt
+            # das Summanden-Tor hier nicht und der Deckel liest eine andere Menge (Kühlen 100 statt 40).
+            strom_kuehlen_kwh=modus_strom_zeile(d, summanden_zaehlen=summanden_gelten(wp.parameter)).kuehlen_kwh,
         )
         wp_kosten += m_ergebnis.wp_kosten_euro
         alte_heizung_kosten += m_ergebnis.alte_heizung_kosten_euro
@@ -662,6 +665,8 @@ def _modus_split(zusammenfassung: dict[str, Any], _faltung) -> None:
         )
         zusammenfassung['modus_abdeckung_h'] = round(gesamt_modus_abdeckung_h, 1)
         zusammenfassung['modus_gemessen'] = modus_gemessen
+        # N-845 (Schnitt 2): das Etikett je Betriebsart — `modus_gemessen` heißt nur «mindestens ein Zähler».
+        zusammenfassung['modus_herkunft'] = dict(_faltung.modus_herkunft)
         # W-17b: Der Hub zeigt EIN Geraet — hier faellt die Grundmenge mit
         # dem Geraete-Strom fast zusammen. Fast, nicht ganz: Monate ohne
         # Split zaehlen im Bezug NICHT mit (s. Kommentar oben), im

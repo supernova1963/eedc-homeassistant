@@ -89,6 +89,7 @@ Mittel der Monate                       ``speicher_effektiver_ladepreis_cent``, 
 Maximum                                 ``speicher_kapazitaet_kwh``, ``wp_starts_max_tag``, ``wp_betriebsstunden_max_tag``
 letzter vorhandener Wert                ``zaehlergebuehr_euro_jahr``
 ODER über die Monate                    ``hat_*``, ``wp_modus_gemessen``
+gleich bleibt gleich, sonst «beides»    ``wp_modus_herkunft`` (je Betriebsart, N-845 Schnitt 2, ``falte_herkunft``)
 Layer-Original                          ``speicher_wirkungsgrad`` (``fenster_lang``), ``eauto_effizienz_zeitraum``
 Kennzahlen der Übersicht (P12)          alle WP-Kennzahlen (``wp_jaz*``, Modus-Reste, Geräte) — ohne Übersicht wie bisher
 =====================================  ==========================================================================
@@ -115,6 +116,7 @@ from typing import Any, Iterable, Mapping, Optional, Sequence
 from backend.core.berechnungen.emob import EffizienzWert, eauto_effizienz_zeitraum
 from backend.core.berechnungen.pv_verteilung import verluste_grund_zeitraum, wandlungsverluste_prozent
 from backend.core.berechnungen.speicher_wirkungsgrad import speicher_wirkungsgrad
+from backend.core.berechnungen.waerme_verteilung import falte_herkunft
 from backend.core.berechnungen.verbrauch import (
     RUNDUNG_MONATSANTWORT_KWH,
     RUNDUNG_MONATSREIHE_KWH,
@@ -794,6 +796,8 @@ def _falte_wp(ctx: _FaltKontext) -> dict[str, Any]:
         "wp_modus_strom_warmwasser_kwh": modus_ww,
         "wp_modus_abdeckung_h": summe(f("wp_modus_abdeckung_h")),
         "wp_modus_gemessen": any(bool(m.get("wp_modus_gemessen")) for m in monate),
+        # N-845 (Schnitt 2): Herkunft je Betriebsart — gleich bleibt gleich, verschieden wird «beides».
+        "wp_modus_herkunft": falte_herkunft(*(m.get("wp_modus_herkunft") for m in monate)) or None,
         "wp_modus_nicht_aufgeteilt_kwh": kz("wp_modus_nicht_aufgeteilt_kwh", max(
             0,
             (wp_strom if wp_strom is not None else 0) - (modus_heizen if modus_heizen is not None else 0)

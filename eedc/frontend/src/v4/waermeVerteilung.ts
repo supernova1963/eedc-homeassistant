@@ -64,6 +64,8 @@ function sortiert(segmente: VerteilungSegment[]): VerteilungSegment[] {
 export function herkunftText(herkunft: string): string {
   if (herkunft === 'gemessen') return 'gemessen'
   if (herkunft === 'abgeleitet') return 'abgeleitet'
+  // N-845 (Schnitt 2): über mehrere Monate gefaltet — mal aus einem Zähler, mal aus dem Betriebsmodus.
+  if (herkunft === 'beides') return 'teils gemessen, teils abgeleitet'
   // „Rest" ist weder gemessen noch abgeleitet — er ist die Differenz. Ihm eine
   // der beiden Marken zu geben wäre eine Behauptung über seine Herkunft.
   return 'Differenz'

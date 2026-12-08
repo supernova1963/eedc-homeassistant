@@ -505,7 +505,7 @@ def test_rf52_geraete_und_feld_quellen():
     assert j["komponenten_geraete"] == {"speicher": ["A", "B"]} and j["feld_quellen"] == {"x": "b", "y": "c"}
 
 
-#: Die Schlüssel der Jahres-Antwort in ihrer Reihenfolge (am HEAD `c28461eca` gemessen) — die Phasen setzen die Antwort
+#: Die Schlüssel der Jahres-Antwort in ihrer Reihenfolge (am HEAD `c28461eca` gemessen; N-845 Schnitt 2: + `wp_modus_herkunft`) — die Phasen setzen die Antwort
 #: aus Teilstücken zusammen, und die Reihenfolge ist Teil dessen, was der Golden Master `cockpit-monat` vergleicht.
 _SCHLUESSEL = """
 anlage_id anlage_name jahr monat monat_name aktualisiert_um quellen hinweise pv_erzeugung_kwh einspeisung_kwh netzbezug_kwh
@@ -519,7 +519,7 @@ speicher_auslastung_fenster speicher_ersparnis_euro hat_speicher speicher_soc_dr
 speicher_effektiver_ladepreis_cent speicher_effektiver_ladepreis_quelle speicher_ladung_netz_kosten_euro
 speicher_ladung_netz_preis_cent speicher_ladung_netz_preis_quelle wp_strom_kwh wp_waerme_kwh wp_heizung_kwh
 wp_warmwasser_kwh wp_strom_heizen_kwh wp_modus_strom_heizen_kwh wp_modus_strom_kuehlen_kwh wp_modus_strom_warmwasser_kwh
-wp_modus_abdeckung_h wp_modus_gemessen wp_modus_nicht_aufgeteilt_kwh wp_modus_strom_lueften_kwh
+wp_modus_abdeckung_h wp_modus_gemessen wp_modus_herkunft wp_modus_nicht_aufgeteilt_kwh wp_modus_strom_lueften_kwh
 wp_modus_strom_entfeuchten_kwh wp_modus_nutzenergie_lueften_kwh wp_modus_nutzenergie_entfeuchten_kwh
 wp_modus_strom_bezug_kwh wp_jaz wp_jaz_grund wp_jaz_hinweis wp_jaz_zaehler_kwh wp_jaz_nenner_kwh wp_waerme_abgeleitet
 wp_waerme_herkunft wp_ersparnis_vorbehalt wp_jaz_heizen wp_jaz_heizen_grund wp_jaz_warmwasser wp_jaz_warmwasser_grund

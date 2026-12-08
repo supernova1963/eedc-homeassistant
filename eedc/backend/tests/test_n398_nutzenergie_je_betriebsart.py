@@ -327,7 +327,9 @@ async def test_die_nutzenergie_lueften_erzeugt_keine_kennzahl(db):
     """
     a, _ = await _baue_f4h(db, LUFT_DATEN)
     hub = (await _hub(db, a.id))[0]
-    als_text = repr(hub.zusammenfassung)
+    # N-845 Schnitt 2: `modus_herkunft` nennt die Betriebsart Lüften als «gemessen» — eine Herkunft, keine Kennzahl.
+    als_text = repr({k: v for k, v in hub.zusammenfassung.items() if k != "modus_herkunft"})
+    assert hub.zusammenfassung["modus_herkunft"].get("lueften") == "gemessen"
     assert "lueften" not in als_text.lower().replace(
         "modus_nutzenergie_lueften_kwh", "").replace(
         "modus_strom_lueften_kwh", "")

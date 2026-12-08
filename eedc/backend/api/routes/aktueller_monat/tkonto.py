@@ -24,7 +24,7 @@ from backend.services.eauto_wirtschaftlichkeit import (
     heimladung_des_autos,
     waehle_extern_paar,
 )
-from backend.core.berechnungen.betriebsart_gemessen import modus_strom_zeile
+from backend.core.berechnungen.betriebsart_gemessen import modus_strom_zeile, summanden_gelten
 from backend.core.field_definitions import (
     SONSTIGES_ABGABE_LABEL,
     get_eauto_ladung_kwh,
@@ -292,7 +292,8 @@ def _wp_zeile(ctx: _ZeilenKontext) -> None:
     # Rohfeld kennt nur den abgeleiteten Split; bei gemessenen
     # Betriebsart-Zählern stand hier 0 und der Kühlstrom blieb im
     # Vergleich (dieselbe Klasse wie im Hub am 26.08.).
-    kuehlstrom = modus_strom_zeile(data).kuehlen_kwh
+    # N-845 (B5): mit dem Kennzeichen getrennte Strommessung (Summanden-Tor N-766), wie die Monats-Fakten.
+    kuehlstrom = modus_strom_zeile(data, summanden_zaehlen=summanden_gelten(inv.parameter)).kuehlen_kwh
     if wp_fakt is not None:
         # N-609: dieselben drei Mengen wie Übersicht und Komponenten-Zeitreihe (Monats-Fakten, P10).
         waerme_total = wp_fakt.waerme_kwh

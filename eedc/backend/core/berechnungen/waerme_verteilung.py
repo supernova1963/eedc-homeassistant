@@ -46,7 +46,7 @@ den Layer (ADR-001).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Mapping, Optional
 
 #: Die Funktionen, auf die ein Wärme/Klima-Gerät seinen Strom verteilt — in der
@@ -96,6 +96,73 @@ HERKUNFT_ABGELEITET: Final[str] = "abgeleitet"
 #: Ein Rest ist weder gemessen noch abgeleitet — er ist die Differenz. Ihm eine
 #: der beiden Marken zu geben wäre eine Behauptung über seine Herkunft.
 HERKUNFT_REST: Final[str] = "rest"
+#: N-845 (Schnitt 2, F6): eine Betriebsart, deren Zahl über **mehrere** Zeilen (Geräte, Monate, Jahr) teils aus einem
+#: Zähler und teils aus dem Betriebsmodus kommt. Faltung: gleich bleibt gleich, verschieden wird «beides»
+#: ({@link falte_herkunft}).
+HERKUNFT_BEIDES: Final[str] = "beides"
+
+#: Die Betriebsarten einer Herkunfts-Angabe in der Reihenfolge des Balkens.
+_HERKUNFT_REIHENFOLGE: Final[tuple[str, ...]] = (
+    FUNKTION_HEIZEN, FUNKTION_WARMWASSER, FUNKTION_KUEHLEN, FUNKTION_LUEFTEN, FUNKTION_ENTFEUCHTEN,
+)
+
+#: Die Herkunft je Betriebsart in Klartext — für Flächen, die einen Satz brauchen (PDF, HA-Attribut). Der Client
+#: bildet seine Etiketten aus derselben Angabe (`wp_modus_herkunft`), nicht aus dem Boolean «mindestens ein Zähler».
+HERKUNFT_KLARTEXT: Final[Mapping[str, str]] = {
+    HERKUNFT_GEMESSEN: "gemessen",
+    HERKUNFT_ABGELEITET: "aus dem Betriebsmodus abgeleitet",
+    HERKUNFT_BEIDES: "teils gemessen, teils abgeleitet",
+}
+
+
+def falte_herkunft(*je_betriebsart: Optional[Mapping[str, str]]) -> dict[str, str]:
+    """Faltet die Herkunft je Betriebsart über Geräte, Monate oder Jahre (N-845, F6).
+
+    **Gleich bleibt gleich, verschieden wird «beides»:** Heizen im März aus dem Betriebsmodus und im Juli aus einem
+    Zähler ist im Jahr «beides»; eine Betriebsart, die nur eine Seite kennt, behält deren Marke. ``None`` und leere
+    Angaben tragen nichts bei. Ergebnis in der Reihenfolge des Balkens.
+    """
+    out: dict[str, str] = {}
+    for herkunft in je_betriebsart:
+        for modus, marke in (herkunft or {}).items():
+            bisher = out.get(modus)
+            out[modus] = marke if bisher in (None, marke) else HERKUNFT_BEIDES
+    return {m: out[m] for m in _HERKUNFT_REIHENFOLGE if m in out}
+
+
+def herkunft_klartext(herkunft: Optional[Mapping[str, str]], modus: str, *, modus_erfasst: bool) -> Optional[str]:
+    """Die Herkunft **einer** Betriebsart in Klartext — das Attribut «herkunft» der HA-Sensoren «Strom Heizbetrieb» ·
+    «Strom Warmwasserbetrieb» · «Strom Kühlbetrieb» (N-845, Schnitt 2).
+
+    Eine Betriebsart ohne Zähler und ohne Menge aus dem Betriebsmodus steht nicht in ``herkunft``: mit erfassten
+    Modus-Stunden ist ihr Wert (0) aus dem Betriebsmodus, sonst gibt es keine Aussage (``None``)."""
+    marke = (herkunft or {}).get(modus)
+    if marke is None and modus_erfasst:
+        marke = HERKUNFT_ABGELEITET
+    return HERKUNFT_KLARTEXT.get(marke) if marke is not None else None
+
+
+def herkunft_ist_gemischt(herkunft: Optional[Mapping[str, str]]) -> bool:
+    """Tragen die Betriebsarten verschiedene Herkunft (oder eine «beides»)? Dann darf ein Etikett nie nur «gemessen»
+    sagen (N-845, Gegenentwurf Punkt 9)."""
+    marken = set((herkunft or {}).values())
+    return len(marken) > 1 or HERKUNFT_BEIDES in marken
+
+
+def herkunft_satz(herkunft: Optional[Mapping[str, str]]) -> str:
+    """Der Satz «Gemessen: Kühlen. Aus dem Betriebsmodus: Heizen, Warmwasser.» — je Herkunft die Betriebsarten in der
+    Reihenfolge des Balkens; leere Gruppen fehlen (PDF-Hinweis)."""
+    gruppen = (
+        (HERKUNFT_GEMESSEN, "Gemessen"),
+        (HERKUNFT_ABGELEITET, "Aus dem Betriebsmodus"),
+        (HERKUNFT_BEIDES, "Teils gemessen, teils aus dem Betriebsmodus"),
+    )
+    saetze = []
+    for marke, titel in gruppen:
+        namen = [FUNKTION_LABEL[m] for m in _HERKUNFT_REIHENFOLGE if (herkunft or {}).get(m) == marke]
+        if namen:
+            saetze.append(f"{titel}: {', '.join(namen)}.")
+    return " ".join(saetze)
 
 #: Welche Familie ein Gerät trägt — die Antwort ist eine Aussage über seine
 #: Zähler, nicht über seine Bauart (R1).
@@ -140,6 +207,9 @@ class GeraetStromEingabe:
     modus_lueften_kwh: float = 0.0
     modus_entfeuchten_kwh: float = 0.0
     modus_gemessen: bool = False
+    #: N-845 (Schnitt 2): die Herkunft **je Betriebsart** (``gemessen`` / ``abgeleitet``) aus
+    #: ``betriebsart_gemessen.herkunft_je_betriebsart``. Leer = nur ``modus_gemessen`` bekannt (dann gilt es für alle).
+    modus_herkunft: Mapping[str, str] = field(default_factory=dict)
     #: Die Grundmenge der Teilmengen-Familie — ``0.0``, wenn dieses Gerät nichts
     #: beisteuert. **Nicht** ``menge_kwh``: ein Gerät ohne Modus-Signal und ohne
     #: Betriebsart-Zähler trägt sonst seinen ganzen Verbrauch als „ohne Modus"
@@ -168,6 +238,15 @@ class GeraetStromVerteilung:
     @property
     def hat_aufteilung(self) -> bool:
         return self.familie != FAMILIE_KEINE
+
+
+def _marke(e: GeraetStromEingabe, funktion: str) -> str:
+    """Die Herkunft einer Betriebsart des Geräts (N-845, Schnitt 2): aus ``modus_herkunft``, sonst — ohne Angabe je
+    Betriebsart — wie bis dahin für alle nach ``modus_gemessen``."""
+    marke = e.modus_herkunft.get(funktion) if e.modus_herkunft else None
+    if marke is not None:
+        return marke
+    return HERKUNFT_GEMESSEN if e.modus_gemessen else HERKUNFT_ABGELEITET
 
 
 def verteile_geraet_strom(e: GeraetStromEingabe) -> GeraetStromVerteilung:
@@ -206,16 +285,20 @@ def verteile_geraet_strom(e: GeraetStromEingabe) -> GeraetStromVerteilung:
         _setze(
             FUNKTION_WARMWASSER, e.strom_warmwasser_kwh or 0.0, HERKUNFT_GEMESSEN,
         )
-        if e.modus_gemessen:
-            # W-16/K4: Summanden und **gemessene** Teilmengen schließen einander
-            # nicht aus — der Kühlzähler einer kühlfähigen Luft-Wasser-Anlage
-            # steht neben ihren beiden Achsen. Dieselbe Menge, die
-            # `wp_feine_summe_kwh` in die feine Summe nimmt.
-            _setze(FUNKTION_KUEHLEN, e.modus_kuehlen_kwh, HERKUNFT_GEMESSEN)
-            _setze(FUNKTION_LUEFTEN, e.modus_lueften_kwh, HERKUNFT_GEMESSEN)
-            _setze(
-                FUNKTION_ENTFEUCHTEN, e.modus_entfeuchten_kwh, HERKUNFT_GEMESSEN,
-            )
+        # W-16/K4: Summanden und **gemessene** Teilmengen schließen einander
+        # nicht aus — der Kühlzähler einer kühlfähigen Luft-Wasser-Anlage
+        # steht neben ihren beiden Achsen. Dieselbe Menge, die
+        # `wp_feine_summe_kwh` in die feine Summe nimmt. ⭐ N-845 (Schnitt 2):
+        # je Betriebsart — eine aus dem Betriebsmodus abgeleitete Betriebsart
+        # neben einem Zähler verteilt die Menge der Summanden und steht deshalb
+        # nicht daneben (W-16b), sie bleibt im Rest.
+        for funktion, kwh in (
+            (FUNKTION_KUEHLEN, e.modus_kuehlen_kwh),
+            (FUNKTION_LUEFTEN, e.modus_lueften_kwh),
+            (FUNKTION_ENTFEUCHTEN, e.modus_entfeuchten_kwh),
+        ):
+            if _marke(e, funktion) == HERKUNFT_GEMESSEN:
+                _setze(funktion, kwh, HERKUNFT_GEMESSEN)
         _setze(FUNKTION_SYSTEM, e.nicht_aufgeteilt_kwh, HERKUNFT_REST)
     elif e.modus_bezug_kwh > 0 and (
         e.modus_gemessen
@@ -225,12 +308,13 @@ def verteile_geraet_strom(e: GeraetStromEingabe) -> GeraetStromVerteilung:
         ))
     ):
         familie = FAMILIE_TEILMENGEN
-        marke = HERKUNFT_GEMESSEN if e.modus_gemessen else HERKUNFT_ABGELEITET
-        _setze(FUNKTION_HEIZEN, e.modus_heizen_kwh, marke)
-        _setze(FUNKTION_WARMWASSER, e.modus_warmwasser_kwh, marke)
-        _setze(FUNKTION_KUEHLEN, e.modus_kuehlen_kwh, marke)
-        _setze(FUNKTION_LUEFTEN, e.modus_lueften_kwh, marke)
-        _setze(FUNKTION_ENTFEUCHTEN, e.modus_entfeuchten_kwh, marke)
+        # N-845 (Schnitt 2): die Marke je Betriebsart — der Zähler ersetzt
+        # seine Betriebsart, die übrigen bleiben aus dem Betriebsmodus.
+        _setze(FUNKTION_HEIZEN, e.modus_heizen_kwh, _marke(e, FUNKTION_HEIZEN))
+        _setze(FUNKTION_WARMWASSER, e.modus_warmwasser_kwh, _marke(e, FUNKTION_WARMWASSER))
+        _setze(FUNKTION_KUEHLEN, e.modus_kuehlen_kwh, _marke(e, FUNKTION_KUEHLEN))
+        _setze(FUNKTION_LUEFTEN, e.modus_lueften_kwh, _marke(e, FUNKTION_LUEFTEN))
+        _setze(FUNKTION_ENTFEUCHTEN, e.modus_entfeuchten_kwh, _marke(e, FUNKTION_ENTFEUCHTEN))
         # K5, je Gerät angewandt: dieselbe Formel wie
         # `WpFakten.modus_nicht_aufgeteilt_kwh` auf Anlagenebene — Bezug ist
         # `modus_strom_bezug_kwh`, nie `strom_kwh` (s. Feld-Docstring dort).

@@ -22,7 +22,7 @@ import { KpiStrip, VerteilungsBalken, GeraeteHinweis, type Block, type KpiStripI
 import { Parkbar, NOOP_PARK, type ParkApi } from '../components/park'
 // N-327: der Wortlaut zu „Nicht aufgeteilt" steht genau einmal — in der
 // SoT-Komponente des Komponenten-Hubs, nicht als Kopie hier.
-import { ModusSplitErklaerung } from '../components/waermepumpe'
+import { ModusSplitErklaerung, herkunftZeilen } from '../components/waermepumpe'
 import { WaermeVerlaufChart } from './WaermeVerlaufChart'
 import {
   baueWaermeVerlauf, verlaufRestZeilen, verlaufTitel, zeigtVerlauf,
@@ -1085,11 +1085,11 @@ export function baueKomponentenBloecke(
           ]} />
           {/* Woher die Aufteilung kommt — dieselbe Unterscheidung wie im Hub:
               ein Betriebsart-Zähler hat keine „Stunden mit Signal", dort „0
-              Stunden" zu zeigen sähe aus wie ein Sensor-Ausfall. */}
+              Stunden" zu zeigen sähe aus wie ein Sensor-Ausfall. N-845: je
+              Betriebsart, eine gemischte Aufteilung heißt nie „gemessen"
+              (dieselben Zeilen wie im Hub, SoT `herkunftZeilen`). */}
           <DetailListe rows={[
-            d.wp_modus_gemessen
-              ? { label: 'Herkunft', wert: 'gemessen' }
-              : { label: 'Modus erfasst', wert: `${fmtCalc(d.wp_modus_abdeckung_h, 0, '—')} Stunden` },
+            ...herkunftZeilen(d.wp_modus_herkunft, d.wp_modus_gemessen, d.wp_modus_abdeckung_h),
             // W-17b: **Der Balken nennt seine Grundmenge.** Er beschreibt nur
             // die Geräte, die eine Aufteilung beigesteuert haben; die Kachel
             // „Strom verbraucht" darüber summiert ALLE. dietmar1968 sah 30 kWh

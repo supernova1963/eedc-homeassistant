@@ -79,9 +79,11 @@ from backend.core.berechnungen.betriebsart_gemessen import (
     ModusStromZeile,
     funktionsfremd_abzug_kwh,
     geraetefeld_oder_innengeraete,
+    herkunft_je_betriebsart,
     modus_strom_zeile,
     summanden_gelten,
 )
+from backend.core.berechnungen.waerme_verteilung import falte_herkunft
 from backend.core.betriebsmodus import HEIZEN, KUEHLEN, MODUS_ABDECKUNG_FELD, MODUS_STROM_FELD, WARMWASSER
 
 #: Toleranz der Teilmengen-Invariante (kWh) — ``Σ Teilmengen ≤ Gesamt + x``.
@@ -155,6 +157,11 @@ class TagesStapel:
     hat_split: bool = False
     #: Kam mindestens ein Beitrag aus **gemessenen** Betriebsart-Zählern?
     hat_gemessen: bool = False
+    #: N-845 (Schnitt 2): die Herkunft **je Betriebsart** über die Geräte des Tages (``gemessen`` | ``abgeleitet`` |
+    #: ``beides``, {@link beitrag_herkunft} + ``falte_herkunft``). ``hat_gemessen`` heißt nur «mindestens ein Zähler».
+    #: Gefüllt nur im Tagesstapel (Etikett von *Cockpit → Tag*); die Stunden tragen sie nicht — der Verlauf beschriftet
+    #: keine Herkunft.
+    herkunft: dict = field(default_factory=dict)
     #: **SOLL-§9-E7 / Ergänzung (Option A):** Was vom Nenner einer Arbeitszahl
     #: abgezogen werden **darf** — die Tages-Entsprechung zu
     #: ``WpFakten.modus_strom_funktionsfremd_abzug_kwh``.
@@ -448,8 +455,29 @@ def _falte(beitraege: Sequence[GeraeteBeitrag]) -> TagesStapel:
         abdeckung_h=abdeckung,
         hat_split=bool(beitraege),
         hat_gemessen=any(b.gemessen for b in beitraege),
+        herkunft=falte_herkunft(*(beitrag_herkunft(b) for b in beitraege)),
         funktionsfremd_abzug_kwh=abzug,
     )
+
+
+def beitrag_als_zeile(b: GeraeteBeitrag) -> ModusStromZeile:
+    """Die Übergabeform eines Beitrags — Zahlen und Herkunft (``gemessen``, ``gemessene_modi``) des Beitrags."""
+    return ModusStromZeile(
+        heizen_kwh=b.heizen_kwh,
+        kuehlen_kwh=b.kuehlen_kwh,
+        warmwasser_kwh=b.warmwasser_kwh,
+        lueften_kwh=b.lueften_kwh,
+        entfeuchten_kwh=b.entfeuchten_kwh,
+        gemessen=b.gemessen,
+        abdeckung_h=b.abdeckung_h,
+        gemessene_modi=b.gemessene_modi,
+    )
+
+
+def beitrag_herkunft(b: GeraeteBeitrag) -> dict[str, str]:
+    """Die Herkunft je Betriebsart **eines** Tages-Beitrags (N-845, Schnitt 2) — dieselbe Frage wie an einer
+    Monatszeile (``herkunft_je_betriebsart``); Zweig 2 (ohne Zähler) ist immer «abgeleitet»."""
+    return herkunft_je_betriebsart(beitrag_als_zeile(b))
 
 
 def beitrag_abzug_kwh(b: GeraeteBeitrag) -> float:
@@ -464,19 +492,7 @@ def beitrag_abzug_kwh(b: GeraeteBeitrag) -> float:
     ``ModusStromZeile`` ist hier bloß die Übergabeform; ihre Zahlen sind die des
     Beitrags, ihr ``gemessen`` seine Herkunft.
     """
-    return funktionsfremd_abzug_kwh(
-        ModusStromZeile(
-            heizen_kwh=b.heizen_kwh,
-            kuehlen_kwh=b.kuehlen_kwh,
-            warmwasser_kwh=b.warmwasser_kwh,
-            lueften_kwh=b.lueften_kwh,
-            entfeuchten_kwh=b.entfeuchten_kwh,
-            gemessen=b.gemessen,
-            abdeckung_h=b.abdeckung_h,
-            gemessene_modi=b.gemessene_modi,
-        ),
-        hat_split=b.hat_split,
-    )
+    return funktionsfremd_abzug_kwh(beitrag_als_zeile(b), hat_split=b.hat_split)
 
 
 def falte_tages_stapel(
