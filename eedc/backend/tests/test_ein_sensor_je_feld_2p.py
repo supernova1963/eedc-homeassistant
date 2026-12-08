@@ -382,18 +382,53 @@ async def _welt_ohne_kuerzung(db, monkeypatch):
     return w
 
 
-@pytest.mark.parametrize("sprengsatz", ["gebaut", "nur_staende"])
+def test_n847_gespeicherter_wert_wertebereich():
+    """N-847 (Korrektur-Runde 3, NM-7): der Wertebereich des Vorschlags «gespeichert» — 0 ist ein gültiger Wert, Rauschen
+    unter ``TOLERANZ_KWH`` wird 0, erst ein negatives Ergebnis nimmt den Vorschlag; gerundet auf eine Nachkommastelle."""
+    from backend.api.routes.monatsabschluss.views import _gespeicherter_wert
+    from backend.services.kanal.feld_leser import Monatswert
+
+    def w(delta):
+        return _gespeicherter_wert(Monatswert(delta, 0, None))
+    assert (w(0.0), w(-1e-7), w(12.34)) == (0.0, 0.0, 12.3)
+    assert w(-0.01) is None and w(-336.3) is None and _gespeicherter_wert(None) is None
+
+
+async def _alte_regel_p6a(monkeypatch):
+    """Sprengsatz «alte Regel» (Stand 2p–4.3.6, P6 a): ein Rücksprung im Monat nimmt dem Mengen-Kanal die Antwort."""
+    import backend.services.kanal.feld_leser as FL
+    from backend.services.kanal.bilanz_leser import uhr
+    from backend.services.kanal.lesen import kanaele_laden, stunden_stapel
+
+    echt = FL.kanal_monatszeitraeume
+
+    async def alt(db_, aid, keys, von, bis):
+        out = await echt(db_, aid, keys, von, bis)
+        mit = [k for k in (await kanaele_laden(db_, aid, list(out))).values()]
+        for key, st in (await stunden_stapel(db_, mit, FL._ts(von), FL._ts(bis), jetzt=uhr())).items():
+            if any(w.change is not None and w.change < -1e-6 for w in st.werte):
+                out.pop(key, None)
+        return out
+    monkeypatch.setattr(FL, "kanal_monatszeitraeume", alt)
+
+
+# Die Id «nur_staende» bleibt (Gegenproben-Liste `gegenproben.txt`), auch wenn der Sprengsatz seit N-847 je Lage ein anderer ist.
+@pytest.mark.parametrize("sprengsatz", ["gebaut", pytest.param("sprengsatz", id="nur_staende")])
 @pytest.mark.parametrize("sprung", [-500.0, -50.0], ids=["negativ", "ruecksprung"])
 async def test_p6a_ruecksprung_kein_vorschlag_gespeichert(db, monkeypatch, stehende_uhr, sprengsatz, sprung):  # noqa: F811
-    """Die HA-Summe der Wallbox springt am 30.10. 12:00 zurück (Mengen-Kanal) — um −500 (Monat negativ) bzw. um −50 (Monat
-    positiv, aber ein Rücksprung im Zeitraum): kein Vorschlag «gespeichert» (Stand 2n: −336,3 bzw. die Summe); die Sicht
-    ``/monat`` bleibt, wie sie ist. Sprengsatz «nur Stände» (Rücksprung-Regel nur für Stand-Kanäle, Stand 2n) ⇒ «gespeichert»."""
-    import backend.services.kanal.feld_leser as FL
+    """N-847 (Entscheid Gernot 8.12.2026, ersetzt hier P6 a vom 26.11.): die HA-Summe der Wallbox springt am 30.10. 12:00
+    zurück (Mengen-Kanal). Um −50 (Monat positiv, ein Rücksprung im Zeitraum) ⇒ Vorschlag «gespeichert» mit dem Wert der
+    Sicht ``/monat`` (bis N-847: kein Vorschlag); um −500 (Monat negativ) ⇒ kein Vorschlag (Wertebereich: nur ein negatives
+    Ergebnis nimmt ihn, Stand 2n: «gespeichert −336,3»). Die Sicht bleibt, wie sie ist. Sprengsatz je Lage: bei −50 «alte
+    Regel» (der Rücksprung nimmt die Antwort, Stand 2p) ⇒ kein Vorschlag; bei −500 «ohne Vorzeichen» (``_gespeicherter_wert``
+    ohne die Grenze) ⇒ ein Vorschlag."""
+    import backend.api.routes.monatsabschluss.views as V
     import backend.tests.welt_stundenlauf as PP
 
-    if sprengsatz == "nur_staende":
-        echt_fl = FL.kanal_monatszeitraeume
-        monkeypatch.setattr(FL, "kanal_monatszeitraeume", lambda *a, **k: echt_fl(*a, **{**k, "ohne_ruecksprung": False}))
+    if sprengsatz == "sprengsatz" and sprung == -50.0:
+        await _alte_regel_p6a(monkeypatch)
+    if sprengsatz == "sprengsatz" and sprung == -500.0:
+        monkeypatch.setattr(V, "_gespeicherter_wert", lambda z: None if z is None else round(z.delta, 1))
     J.ohne_ha_vorschlag(monkeypatch)
     t_sprung, v, alt = P.ep(datetime(2026, 10, 30, 12)), P.ep(P.START) - 5 * P.STUNDE, PP.mach_welt
 
@@ -411,10 +446,11 @@ async def test_p6a_ruecksprung_kein_vorschlag_gespeichert(db, monkeypatch, stehe
     monat = P.r3(w.ha_summe(K.WB, datetime(2026, 10, 1), datetime(2026, 11, 1)))
     print("2p P6a", sprengsatz, vs, mo, monat)
     assert P.r3(mo[0]) == monat, (mo, monat)
-    if sprengsatz == "nur_staende":
-        assert any(q.startswith("gespeichert") for q, *_r in vs), vs
-        return
-    assert not any(q.startswith("gespeichert") for q, *_r in vs), vs
+    gespeichert = [wert for q, wert, *_r in vs if q.startswith("gespeichert")]
+    soll_da = (sprung == -50.0) is (sprengsatz == "gebaut")
+    assert bool(gespeichert) is soll_da, vs
+    if gespeichert and sprengsatz == "gebaut":
+        assert gespeichert == [round(mo[0], 1)], (gespeichert, mo)
 
 
 @pytest.mark.parametrize("sprengsatz", ["gebaut", "wie_ganzer_monat"])

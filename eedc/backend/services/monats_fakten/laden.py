@@ -23,7 +23,6 @@ from backend.core.berechnungen import (
 )
 from backend.core.berechnungen.betriebsart_gemessen import aufteilung_gespeichert, herkunft_je_betriebsart
 from backend.core.berechnungen.waerme_verteilung import falte_herkunft
-from backend.core.betriebsmodus import MODUS_ABDECKUNG_FELD
 from backend.core.field_definitions import get_wp_strom_kwh, nenner_ist_feine_summe
 from backend.models.investition import Investition
 from backend.services.einspeise_erloes_service import get_neg_preis_einspeisung_je_monat
@@ -371,7 +370,7 @@ async def _modus_split_ohne_abschluss(ctx: _LadeKontext) -> None:
     if ctx.mit_tagesebene:
         ctx.wp_gruppen = _falte_wp_kanal(
             ctx.roh, ctx.wp_kanal, ctx.inv_by_id, ctx.wp_je_monat, ctx.wp_nenner_fein,
-            offen=ctx.offen,
+            offen=ctx.offen, wp_zaehler_zeilen=ctx.wp_zaehler_zeilen,
         )
     await _ergaenze_modus_split_ohne_abschluss(
         ctx.db, ctx.anlage_id, ctx.roh, ctx.wp_je_monat, ctx.inv_by_id,
@@ -771,7 +770,8 @@ async def _zuordnungsmonate_nicht_gemessen(db: AsyncSession, anlage_id: int, roh
             r.wallbox_netz_eigener_tarif_luecke = True
 
 
-def _falte_wp_kanal(roh, wp_kanal, inv_by_id, wp_je_monat, wp_nenner_fein, *, offen) -> dict[MonatsSchluessel, set[str]]:
+def _falte_wp_kanal(roh, wp_kanal, inv_by_id, wp_je_monat, wp_nenner_fein, *, offen,
+                    wp_zaehler_zeilen: Optional[dict] = None) -> dict[MonatsSchluessel, set[str]]:
     """HA-Bauform E4d: die Zeilen der WP-Gruppe aus den Kanälen in die Rohmonate falten.
 
     ``wp_kanal``: ``kanal/wp_leser.wp_monate`` je Monat. ``offen(m)``: darf die Schicht diesen Monat führen, auch wenn
@@ -779,7 +779,10 @@ def _falte_wp_kanal(roh, wp_kanal, inv_by_id, wp_je_monat, wp_nenner_fein, *, of
     (P8, die Gruppe als Ganzes) je Gerät die Kanal-Zeile in der Form, die der Abschluss schriebe
     (``bau.wp_kanal_zeile``: Herkunft ``kanal``, abgeleitete Heizwärme wie beim Abschluss) — durch denselben
     ``_RohMonat.falte`` wie eine Monatszeile. Die Buchführung für den Modus-Split (``wp_je_monat``) und die Stufe des
-    Nenners (``wp_nenner_fein``, N-462) entstehen aus derselben Zeile, wie im IMD-Durchlauf.
+    Nenners (``wp_nenner_fein``, N-462) entstehen aus derselben Zeile, wie im IMD-Durchlauf — seit N-846 (B4) auch die
+    Unterscheidung G1: eine Kanal-Zeile nur mit Betriebsart-Zählern trägt keine Aufteilung
+    (``aufteilung_gespeichert``), eedc trägt ihr die Ableitung der Stundenzeilen nach (``wp_zaehler_zeilen`` →
+    ``nachtrag_neben_zaehlern``) — der Monat zeigt wie seine Tage.
 
     Returns: je Monat die Marke ``TAGESWERT_WP``, wo gefaltet wurde.
     """
@@ -800,10 +803,10 @@ def _falte_wp_kanal(roh, wp_kanal, inv_by_id, wp_je_monat, wp_nenner_fein, *, of
                 continue
             daten, herkunft = wp_kanal_zeile(inv, zeile)
             roh.setdefault(m, _RohMonat()).falte(inv, daten, source_provenance=herkunft)
-            wp_je_monat.setdefault(m, {})[str(inv.id)] = (
-                float(daten.get(MODUS_ABDECKUNG_FELD) or 0) > 0 or hat_gemessene_betriebsart(daten),
-                get_wp_strom_kwh(daten, inv.parameter),
-            )
+            gespeichert = aufteilung_gespeichert(daten)
+            wp_je_monat.setdefault(m, {})[str(inv.id)] = (gespeichert, get_wp_strom_kwh(daten, inv.parameter))
+            if wp_zaehler_zeilen is not None and not gespeichert and hat_gemessene_betriebsart(daten):
+                wp_zaehler_zeilen.setdefault(m, {})[str(inv.id)] = dict(daten)
             wp_nenner_fein.setdefault(m, {})[str(inv.id)] = nenner_ist_feine_summe(daten, inv.parameter)
             gruppen.setdefault(m, set()).add(TAGESWERT_WP)
     return gruppen

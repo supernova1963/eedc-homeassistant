@@ -419,6 +419,18 @@
     "block": null,
     "params": {
      "geraet": 1,
+     "feld": "leistung_w"
+    },
+    "anker": "leistung_w"
+   },
+   "pfad": "/einstellungen/datenquellen?geraet=1&feld=leistung_w"
+  },
+  {
+   "ziel": {
+    "bereich": "datenquellen",
+    "block": null,
+    "params": {
+     "geraet": 1,
      "feld": "netzbezug_eigener_tarif_kwh"
     },
     "anker": "netzbezug_eigener_tarif_kwh"

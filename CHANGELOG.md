@@ -30,6 +30,46 @@ Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn dane
 
 ### Fixed
 
+- **Wärmepumpe und Klimagerät mit Betriebsmodus: wenige Stunden mit Leistung trugen den ganzen Tag.** Die Aufteilung nach
+  Betriebsart aus den gespeicherten Stundenwerten legte den Tagesstrom des Zählers immer ganz auf die Stunden, deren
+  Leistung eedc kannte – auch wenn das nur eine einzige Stunde war oder nur die Leistung einer anderen Betriebsart. So stand
+  an einem Tag, an dem nach dem Umstellen der Leistung auf „Leistung Kühlen“ nur eine Warmwasser-Stunde 0,012 kWh trug, der
+  ganze Tag unter Warmwasser (31,40 statt 3,39 kWh), in *Cockpit → Tag*, *Monat* und *Jahr*, im Komponenten-Hub, in den
+  HA-Sensoren und im Monatsabschluss. Jetzt gilt: **die Leistung teilt nur auf, was sie trägt.** „Leistung gesamt“ trägt
+  jede Stunde, „Leistung Heizen“, „Leistung Warmwasser“ und „Leistung Kühlen“ nur die Stunden ihrer Betriebsart (Aus,
+  Lüften und Entfeuchten nur „Leistung gesamt“). Auf den Tagesstrom hochgezogen wird nur ein Tag, an dem die Leistung jede
+  Stunde mit Betriebsart trägt; an jedem anderen Tag ist eine Betriebsart höchstens die gespeicherte Leistung ihrer
+  Stunden, und der übrige Strom steht unter „nicht aufgeteilt“. Ein Tag ganz ohne passende Leistung zeigt keine Aufteilung;
+  im Monat zählt sein Strom zu „nicht aufgeteilt“, wenn der Monat andere Tage mit Aufteilung hat – ein Monat ganz ohne
+  passende Leistung zeigt keine Aufteilung, und im Jahr steht sein Strom dann nicht unter „nicht aufgeteilt“ (wie bei einem
+  Monat ohne Betriebsmodus). Das alles gilt für Tage und Monate, deren Aufteilung eedc aus den gespeicherten Stundenwerten
+  nimmt; einen Tag, für den eedc den Strom je Betriebsart selbst mitgeschrieben hat (aus Stromzähler und Betriebsmodus),
+  und einen vollständig so mitgeschriebenen Monat teilt es nach dieser Mitschrift auf – dort braucht es keine Leistung. Für Geräte mit getrennten Leistungen je Betriebsart ohne „Leistung
+  gesamt“ ändert sich die Aufteilung: der Strom der Stunden ohne Betrieb steht unter „nicht aufgeteilt“, und Heizen und
+  Warmwasser werden an solchen Tagen nicht mehr auf den Tagesstrom hochgezogen (etwa Heizen 11,67 → 10,00, Warmwasser
+  2,33 → 2,00, nicht aufgeteilt 0 → 2,00). Strom und Kosten des Geräts ändern sich nicht. Neu im Daten-Checker
+  (*Klimaanlage – Betriebsmodus*): „Stunden mit … ohne gespeicherte Leistung“ nennt Gerät, Betriebsart und Tage (geprüft werden die letzten 30 Tage), der Knopf
+  „Sensor zuordnen“ führt zu „Leistung gesamt“; danach baut „Tag neu aggregieren“ in der Reparatur-Werkbank die Tage neu,
+  soweit Home Assistant den Sensor für sie führt. Tage, für die eedc den Strom je Betriebsart selbst mitgeschrieben hat, nennt
+  der Hinweis nicht. Ein Gerät mit Betriebsmodus ganz ohne Leistung zeigt an Tagen ohne diese Mitschrift keine Aufteilung
+  mehr (bisher Heizen 0, Kühlen 0 und alles „nicht aufgeteilt“). Ein abgeschlossener Monat behält die Aufteilung, die
+  gespeichert ist; schließt du ihn erneut ab, speichert eedc die Aufteilung nach heutiger Regel – gibt es keine, bleibt die
+  gespeicherte. **Grenze:** In einem Monat, in dem die Mitschrift des Stroms je Betriebsart erst beginnt oder eine Lücke
+  hat, bilden *Cockpit → Monat* und *Jahr* die Aufteilung für den ganzen Monat aus den Leistungswerten; die einzelnen Tage
+  zeigen an Tagen mit Mitschrift die Mitschrift. Ein Gerät ohne Leistungssensor zeigt in einem solchen Monat deshalb keine
+  Aufteilung in Monat und Jahr, obwohl seine Tage eine zeigen; ab dem ersten vollständig mitgeschriebenen Monat stimmen
+  beide überein.
+- **Monatsabschluss: der Vorschlag „gespeichert“ fehlte nach einem kleinen Zähler-Rücksprung.** Sprang der Zähler eines
+  Felds im Monat auch nur um wenige Wattstunden zurück, schlug eedc ohne Antwort von Home Assistant (MQTT, Standalone, HA
+  nicht erreichbar) für dieses Feld nichts vor, und „Speichern & abschließen“ speicherte es leer – etwa die
+  Warmwasser-Wärme einer Wärmepumpe, deren Arbeitszahl danach zu niedrig stand. Jetzt schlägt eedc den Wert vor, den die
+  Monatsansicht zeigt, und trägt ihn wie vor dem Rücksprung ins leere Feld ein (wo der gespeicherte Monatswert sonst
+  vorausgefüllt wird); nur ein negatives Ergebnis ergibt keinen Vorschlag, 0 ist ein gültiger Wert. Einen Rücksprung nennt
+  der Daten-Checker. **Neu im Formular:** meldet der Daten-Checker Befunde der Schwere „Fehler“, steht oben „Der
+  Daten-Checker meldet außerhalb dieses Monats n Fehler. Sie können die Werte betreffen, die eedc hier vorschlägt – kläre sie
+  am besten zuerst im Daten-Checker. Du kannst den Monat trotzdem abschließen: Was du hier einträgst und speicherst, gilt.“
+  mit dem Link „Daten-Checker öffnen“ – Fehler, die genau diesen Monat betreffen (etwa „11/2026 fehlt“ für den Monat, den du
+  gerade abschließt), zählen nicht mit; Speichern bleibt immer möglich.
 - **Wärmepumpe und Klimagerät mit Betriebsmodus: ein einzelner Betriebsart-Zähler ließ Heizen und Warmwasser auf 0 fallen.**
   Wer neben dem Betriebsmodus einen einzelnen Zähler je Betriebsart zuordnete – etwa „Strom Kühlbetrieb“ an einer
   Luft-Wasser-Wärmepumpe, der im Winter 0,0 kWh zeigt –, sah danach Heizen 0 und Warmwasser 0, und der ganze Strom stand
@@ -66,15 +106,21 @@ Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn dane
   seit dem letzten Mitschreiben nach, ohne Home Assistant – Tage im laufenden Monat zeigen die Aufteilung dann von selbst.
   Stellst du einen Betriebsart-Zähler mit „Bisherige Werte bleiben“ auf „Keine“, zählt er ab dann nicht mehr, und die
   Betriebsart kommt wieder aus dem Betriebsmodus. Ein abgeschlossener Monat zeigt die Aufteilung, die sein Abschluss
-  gespeichert hat; hat er neben deinem Zähler keine gespeichert, trägt eedc sie beim Lesen nach. Der Daten-Checker fragt
+  gespeichert hat; hat er neben deinem Zähler keine gespeichert (Monate, die vor 4.3.7 neben einem Betriebsart-Zähler
+  abgeschlossen wurden), zeigen *Cockpit → Monat* und *Jahr* sie sofort, der Komponenten-Hub und „Kosten je Funktion“ erst,
+  nachdem der Monat einmal neu abgeschlossen ist: *Einstellungen → Daten → Monatsdaten*, in der Zeile des Monats das
+  Stift-Symbol, nichts ändern, „Speichern & abschließen“. Das speichert die Aufteilung und – ohne Heizen-Zähler und ohne
+  gemessene Heizwärme, wenn eine Arbeitszahl gepflegt ist – die Heizwärme aus dem Betriebsmodus, bildet Überschuss, Defizit,
+  Vollzyklen, Performance Ratio und Spitzen-Netzbezug neu, und die Werte im Formular gelten danach als von Hand eingetragen
+  (sie ändern sich nicht). Der HA-Sensor „Strom Kühlbetrieb“ kann im laufenden Monat neben einem Kühl-Zähler um wenige
+  Hundertstel kWh vom Cockpit abweichen (das Cockpit zeigt den Zähler). Der Daten-Checker fragt
   nach dem Betriebsmodus („Klimaanlage – Betriebsmodus“), bis jede Betriebsart des Geräts einen Zähler hat – ein einzelner
   Zähler genügt dafür nicht mehr. **Grenzen:** Ein Tag, für den eedc den Strom je Betriebsart nicht mitgeschrieben hat
   (der Zähler stand schon, bevor eedc für das Gerät damit begann), zeigt neben dem Zähler die Aufteilung aus den
-  gespeicherten Stundenwerten – wie bei einem Gerät ohne Zähler. Ein solcher Monat vor dem laufenden Monat zeigt bis zum
-  Monatsabschluss nicht beides nebeneinander. Willst du dort beides sehen, schließe den Monat unter *Einstellungen → Daten →
-  Monatsdaten* mit „Speichern & abschließen“ ab: eedc speichert dann neben deinem Zähler die Aufteilung aus den gespeicherten
-  Stundenwerten des Monats; Werte gehen dabei keine verloren, und die Aufteilung bleibt so gespeichert, bis du den Monat
-  erneut abschließt. Melden Modus und Zähler in derselben Stunde verschiedene Betriebsarten (etwa eine Abtauung, die
+  gespeicherten Stundenwerten – wie bei einem Gerät ohne Zähler. Ein solcher Monat vor dem laufenden Monat zeigt auch ohne
+  Abschluss beides nebeneinander, mit derselben Aufteilung wie seine Tage; schließt du ihn ab, speichert eedc genau diese
+  Aufteilung neben deinem Zähler – Werte gehen dabei keine verloren, und die Aufteilung bleibt so gespeichert, bis du den
+  Monat erneut abschließt. Melden Modus und Zähler in derselben Stunde verschiedene Betriebsarten (etwa eine Abtauung, die
   das Gerät als Kühlen bucht), steht die Energie dieser Stunde in beiden Betriebsarten, solange der Tag noch Rest hat – der
   Tag übersteigt den Strom nie. Greift die Kürzung nur an einzelnen Tagen, kann der Monat um die gekürzte Menge über der
   Summe seiner Tage liegen. Im Monat, in dem ein Zähler beginnt oder mit „Bisherige Werte bleiben“ endet, zeigt der Monat für diese Betriebsart nur den Zähler. Fehlt
@@ -193,6 +239,10 @@ Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn dane
   Wandtablet – braucht seitdem die eedc-Karte 0.1.1 oder neuer; die ältere Fassung meldet „Home Assistant hat die
   Verbindung zu eedc abgelehnt … Unauthorized“. Das Handbuch *Bedienung* nennt das jetzt im Abschnitt zur eedc-Karte.
   An eedc selbst ändert sich nichts (gemeldet von **MartyBr** im simon42-Forum).
+- **Daten-Checker: „Mehr als dreimal so viel wie im Vorjahr“, wenn die Werte stimmen.** Der Lösungsweg des Befunds sagt
+  jetzt, was gilt, wenn beide Werte stimmen und der Anstieg einen Grund ohne neues Gerät hat – etwa ein Tarifwechsel, nach
+  dem der Speicher aus dem Netz lädt, oder ein Zähler, der seither mehr erfasst: Die Warnung bleibt stehen, zu tun ist
+  nichts, eedc rechnet mit den erfassten Werten. An der Prüfung ändert sich nichts.
 - **Wärmepumpe: der Vergleich heißt „Vergleichsheizung“.** Im Formular der Wärmepumpe (*Einstellungen → Komponenten*)
   heißt der Abschnitt jetzt „Vergleichsheizung (ROI)“, die Felder „Energieträger der Vergleichsheizung“, „Preis der
   Vergleichsheizung (ct/kWh)“ und „Zusatzkosten der Vergleichsheizung (€/Jahr)“; die Option „Nichts ersetzt (Neubau)“

@@ -586,3 +586,30 @@ async def test_inhalt_json_zuletzt_und_vollstaendig(voll_datei_db, tmp_path, mon
 
 class _KeinHa:
     is_available = False
+
+
+def test_h4_kanal_nachfuellung_beginn_bleibt_stehen():
+    """H4 (Entscheid Gernot 8.12.2026): ``kanal_nachfuellung.ergebnis.beginn`` ist eine ``statistic_id`` — dieselbe, die
+    ``kanal_nachfuellung.statistic_id`` und ``kanal_quelle.statistic_id`` im selben Paket im Klartext tragen; das Paket lässt
+    sie stehen (ein Nachbau braucht sie, sonst zeigt er falsche Zahlen). Gegenprobe im selben Test: ein anderer
+    Text-Schlüssel derselben Zelle wird weiter Marke und als unbekannt gemeldet."""
+    sp = reg.REGISTER["kanal_nachfuellung"].spalten["ergebnis"]
+    zelle = json.dumps({"zeilen": 12, "grund": "keine Statistik vor dem Zeitpunkt", "beginn": "sensor.wp_energie"})
+    sammler = Sammler()
+    assert filtere_json(sp, zelle, sammler, "kanal_nachfuellung.ergebnis") == zelle
+    assert sammler.json_unbekannt == {} and sammler.text_bereinigt == {}
+    fremd = json.dumps({"beginn": "sensor.wp_energie", "notiz": "freier Text"})
+    sammler2 = Sammler()
+    aus = json.loads(filtere_json(sp, fremd, sammler2, "kanal_nachfuellung.ergebnis"))
+    assert aus["beginn"] == "sensor.wp_energie" and MARKE_RE.fullmatch(aus["notiz"])
+    assert sammler2.json_unbekannt.get("kanal_nachfuellung.ergebnis")
+    # Gegenprobe N2-4: Text unter den übrigen Schlüsseln der Zelle (``staende`` mit Unterschlüsseln, ``einzug``,
+    # ``uebernahme``) wird weiter Marke — nur ``beginn`` und ``grund`` bleiben stehen.
+    rest = json.dumps({"beginn": "sensor.wp_energie", "staende": {"quelle": "sensor.geheim", "n": 3},
+                       "einzug": "sensor.b", "uebernahme": ["sensor.c"]})
+    aus3 = json.loads(filtere_json(sp, rest, Sammler(), "kanal_nachfuellung.ergebnis"))
+    assert aus3["beginn"] == "sensor.wp_energie" and aus3["staende"]["n"] == 3
+    assert all(MARKE_RE.fullmatch(t) for t in (aus3["staende"]["quelle"], aus3["einzug"], *aus3["uebernahme"]))
+    # Klartext daneben: `statistic_id` beider Tabellen steht ohne Regel im Register (Vorgabe-Spalte, keine Bereinigung).
+    for t in ("kanal_nachfuellung", "kanal_quelle"):
+        assert reg.REGISTER[t].spalten["statistic_id"] == reg.Spalte(), t

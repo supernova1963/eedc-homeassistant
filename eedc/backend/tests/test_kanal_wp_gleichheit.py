@@ -208,20 +208,22 @@ async def test_cockpit_monat_klimageraet_n630():
 
 async def test_gedeckte_monate_laedt_der_bestand_nicht():
     """Lesart 1: deckt die WP-Gruppe einen Monat, liest der Kanal-Leser ihn — der Modus-Lader der Tagesebene fragt ihn
-    gar nicht ab (der große Posten der Übersicht, Konzept §3); die übrigen Monate bitgleich."""
+    gar nicht ab (der große Posten der Übersicht, Konzept §3); die übrigen Monate bitgleich.
+    N-846 (E2/E5, Entscheid Fachverantwortung 8.12.2026): die Form M05 hat keinen Leistungspfad — ihre Stunden mit Betriebsart
+    trägt keine Leistung, die Tagesebene liefert für den Juni KEINE Aufteilung mehr (bis dahin 0 / 0 mit 720 h erfasst)."""
     from backend.services.energie_profil import modus_split_monat as msm
 
     async with kg.datenstand("achsen", "M05", "HA") as ds:
         voll = await msm.lade_modus_split_je_monat(ds.db, ds.aid)
         ohne_juni = await msm.lade_modus_split_je_monat(ds.db, ds.aid, ohne_monate=frozenset({(2026, 6)}))
-        assert (2026, 6) in voll and (2026, 6) not in ohne_juni
+        assert (2026, 6) not in voll and (2026, 6) not in ohne_juni
         assert {m: s for m, s in voll.items() if m != (2026, 6)} == ohne_juni
         aufrufe: list = []
         echt = msm._lade_tages_eingaenge
 
-        async def zaehle(db, aid, ab, vor, *, ohne_monate=frozenset()):
+        async def zaehle(db, aid, ab, vor, *, ohne_monate=frozenset(), mit_tagesmenge=True):
             aufrufe.append(ohne_monate)
-            return await echt(db, aid, ab, vor, ohne_monate=ohne_monate)
+            return await echt(db, aid, ab, vor, ohne_monate=ohne_monate, mit_tagesmenge=mit_tagesmenge)
 
         with patch.object(msm, "_lade_tages_eingaenge", zaehle), am.umgebung(am.MATRIX_FORMEN["M05"], ds.svc):
             from backend.services.monats_fakten import lade_monats_fakten
@@ -232,8 +234,11 @@ async def test_gedeckte_monate_laedt_der_bestand_nicht():
 
 async def test_abschluss_schreibt_im_gedeckten_monat_den_kanal_split():
     """H-1 (Entscheid Master, Bauplan §9 B1 „Schritt 4 wird Kanal-Leser"): der Monatsabschluss schreibt den Split des
-    abgeleiteten Kanals in die Gerätezeile, wenn die WP-Gruppe den Monat deckt; ohne Deckung wie bisher den der
-    Tagesebene (an der Matrix-Form M05 ohne Leistungspfad: 0/0)."""
+    abgeleiteten Kanals in die Gerätezeile, wenn die WP-Gruppe den Monat deckt; ohne Deckung den der Tagesebene.
+    N-846 (H-A (1), E2/E5, Entscheid Fachverantwortung 8.12.2026; (2) zurückgenommen in Korrektur-Runde 3): die Form M05 hat
+    keinen Leistungspfad — ohne Deckung gibt es aus den Stundenzeilen keine Aufteilung, der Abschluss schreibt nichts, die
+    gespeicherte bleibt (bis dahin schrieb er 0 / 0 mit 720 h). E7 (NM-1): mit Deckung trägt der abgeleitete Kanal die
+    Aufteilung ⇒ kein Befund `klima_modus_ohne_leistung`; im erzwungenen Bestandsweg (keine Kanal-Tage) ⇒ der Befund."""
     from sqlalchemy import select
 
     from backend.models import InvestitionMonatsdaten
@@ -254,7 +259,26 @@ async def test_abschluss_schreibt_im_gedeckten_monat_den_kanal_split():
             with patch("backend.services.kanal.wp_leser.wp_monate", new=AsyncMock(return_value={})):
                 await schreibe_modus_split_monat(ds.db, ds.aid, mx.JAHR, mx.JUNI)
                 await ds.db.commit()
-            assert await _zeile(ds) == (0.0, 0.0, 720.0)
+            assert await _zeile(ds) == (198.0, 18.0, 720.0)
             await schreibe_modus_split_monat(ds.db, ds.aid, mx.JAHR, mx.JUNI)
             await ds.db.commit()
             assert await _zeile(ds) == (198.0, 18.0, 720.0)
+            # E7 (NM-1): der abgeleitete Kanal trägt die Aufteilung der Tage ⇒ kein Befund; Gegenprobe: ohne Kanal-Tage
+            # (erzwungener Bestandsweg) nennt der Befund das Gerät.
+            from types import SimpleNamespace
+
+            from backend.models import Investition
+            from backend.services.daten_checker.datenquelle.leistung_traegt import LeistungTraegtChecks
+            wp = (await ds.db.execute(select(Investition).where(Investition.id == ds.ids["WP"]))).scalar_one()
+            from datetime import date
+
+            pruefe = LeistungTraegtChecks._check_modus_ohne_leistung
+            stub = SimpleNamespace(id=ds.aid, investitionen=[wp])
+            # Prüfzeitraum (letzte 30 Tage) auf den Juni der Welt gestellt — der Befund liest «heute» über ``date.today()``.
+            juni_ende = type("Uhr", (date,), {"today": classmethod(lambda cls: date(mx.JAHR, mx.JUNI, 30))})
+            with patch("backend.services.daten_checker.datenquelle.leistung_traegt.date", juni_ende):
+                assert await pruefe(SimpleNamespace(db=ds.db), stub) == []
+                with patch("backend.services.energie_profil.kanal_stunden.wp_modus_der_kanal_tage",
+                           new=AsyncMock(return_value={})):
+                    befunde = await pruefe(SimpleNamespace(db=ds.db), stub)
+            assert [b.code for b in befunde] == ["klima_modus_ohne_leistung"] and befunde[0].investition_id == wp.id

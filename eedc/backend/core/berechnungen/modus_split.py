@@ -31,23 +31,42 @@ Aufteilung nicht.
    Normierung, die das Ergebnis spiegelt. Diese Datei rechnet durchgehend mit
    **Beträgen** und dokumentiert das an jedem Eingang.
 
-3. **Normiert wird opportunistisch, geschützt wird durch die Invariante.**
-   Wo der Zählerpfad eine Tages-kWh für dieses Gerät hat, wird die Stundenform
-   darauf normiert — Präzedenz v3.45.5 (Live-Tagesverlauf: *„nur die Kurvenform
-   fällt auf den Leistungssensor zurück, die Stunden-Energie bleibt
-   zählertreu"*). Sie ist aber **nicht garantiert vorhanden**:
-   ``get_komponenten_tageskwh`` sagt selbst, dass Investitionen ohne gemappten
-   Counter gar nicht im Dict erscheinen (an der Demo-Box gemessen: über alle
-   sieben vorhandenen Tageszeilen ist ``komponenten_kwh`` ``NULL``). Wo sie
-   fehlt, gilt die Roh-Summe des Leistungspfads — und was die
+3. **Die Leistung teilt nur auf, was sie trägt (N-846, 8.12.2026).** Eine
+   Stunde mit Betriebsart ist *getragen*, wenn für sie die Leistung des Geräts
+   in dieser Betriebsart gespeichert ist: «Leistung gesamt»
+   (``waermepumpe_<id>``) oder das Leistungsfeld genau dieser Betriebsart
+   (``waermepumpe_<id>_heizen`` für eine Heizen-Stunde …); ein gespeicherter
+   Wert 0,0 ist eine Messung. Fehlt der Wert oder liegt nur die Leistung einer
+   **anderen** Betriebsart vor, ist die Stunde nicht getragen: sie trägt zu
+   keiner Teilmenge bei, steht nicht im Nenner der Normierung und zählt nicht
+   als erfasst (``ModusStunde.ist_getragen``, gesetzt vom Lader über
+   {@link leistung_traegt_stunde}). Betriebsarten ohne eigenes Leistungsfeld
+   (Aus, Unbestimmt, Lüften, Entfeuchten) trägt nur «Leistung gesamt».
+   *Grund an der Kategorie:* die Leistung einer Funktion sagt nichts über den
+   Strom einer anderen Funktion; «Leistung gesamt» sagt es für alle.
+
+4. **Normiert wird nur, wo der Leistungspfad den Tag trägt; geschützt wird
+   durch die Invariante.** Wo der Zählerpfad eine Tages-kWh für dieses Gerät
+   hat, ist sie der Bezug des Tages. Ist **jede** Stunde mit Betriebsart
+   getragen, wird die Stundenform darauf normiert — Präzedenz v3.45.5
+   (Live-Tagesverlauf: *„nur die Kurvenform fällt auf den Leistungssensor
+   zurück, die Stunden-Energie bleibt zählertreu"*), nach oben und nach unten.
+   Fehlt eine Stunde, gilt Faktor = min(1, Tagesmenge ÷ Summe): nach unten
+   immer (eine Teilmenge übersteigt den Zähler nie), nach oben nie; was die
+   Teilmengen nicht erreichen, steht unter *„nicht aufgeteilt"*. Die
+   Tagesmenge ist **nicht garantiert vorhanden**: ``get_komponenten_tageskwh``
+   sagt selbst, dass Investitionen ohne gemappten Counter gar nicht im Dict
+   erscheinen. Wo sie fehlt, gilt die Summe der gezählten Stunden — und was die
    Teilmengen-Invariante dann hält, ist allein die Regel im Schreibpfad:
-   **Σ Teilmengen > Gesamtwert ⇒ gar nicht schreiben**, nicht kappen. Die
-   Normierung ist die Verbesserung, die Invariante ist der Schutz.
+   **Σ Teilmengen > Gesamtwert ⇒ gar nicht schreiben**, nicht kappen.
 
 **Was hier NICHT passiert:** nichts wird hochgerechnet. Stunden ohne
-Modus-Signal tragen zu keiner Teilmenge bei; ihre Energie erscheint beim
-Anwender als *„nicht aufgeteilt" = Gesamt − Σ Teilmengen* (Konzept §4) und wird
-nie gespeichert (§3.1, Folge 2).
+Modus-Signal und Stunden, die die Leistung nicht trägt, tragen zu keiner
+Teilmenge bei; ihre Energie erscheint beim Anwender als *„nicht aufgeteilt" =
+Gesamt − Σ Teilmengen* (Konzept §4) und wird nie gespeichert (§3.1, Folge 2).
+Hochgezogen auf die Tagesmenge wird nur ein Tag, dessen Leistung jede
+Betriebsart-Stunde beschreibt — dort verteilt die Normierung die gemessene
+Tagesmenge nach der gemessenen Form, sie erfindet keine Stunde.
 """
 
 from __future__ import annotations
@@ -55,6 +74,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterable, Optional, Sequence
 
+from backend.core.berechnungen.energie import WAERMEPUMPE_KOMPONENTEN_PREFIXE
 from backend.core.betriebsmodus import AUFGETEILTE_MODI, BETRIEBSMODUS_KANON
 
 #: Kennung der Ableitungs-Regel „Heizwärme aus modus-aufgeteiltem Strom × JAZ".
@@ -145,6 +165,31 @@ class ModusStunde:
     #: ihn; der Tag-Verlauf (Bauschnitt 5) braucht ihn, um die Menge wieder
     #: auf ihre Stunde zu legen.
     stunde: Optional[int] = None
+    #: N-846 (Modul-Kopf, Punkt 3): trägt die gespeicherte Leistung diese Stunde? Der Lader der Stundenzeilen setzt es
+    #: aus der Art des Schlüssels ({@link leistung_traegt_stunde}). ``None`` = aus der Menge: ein Wert (auch 0,0) trägt,
+    #: keiner trägt nicht — so bleiben Erzeuger, die die Art nicht kennen (Kanal-Stunden, reine Rechnungen), wie sie sind.
+    getragen: Optional[bool] = None
+
+    @property
+    def ist_getragen(self) -> bool:
+        """Trägt die gespeicherte Leistung diese Stunde (N-846, E1)?"""
+        return self.kwh is not None if self.getragen is None else self.getragen
+
+
+def leistung_traegt_stunde(komponenten: Optional[dict], inv_id: str, modus: Optional[str]) -> bool:
+    """N-846 (E1): trägt die gespeicherte Leistung einer Stundenzeile (``TagesEnergieProfil.komponenten``) die Stunde des
+    Geräts ``inv_id`` in der Betriebsart ``modus``?
+
+    Ja, wenn für die Stunde «Leistung gesamt» (``waermepumpe_<id>``) oder das Leistungsfeld genau dieser Betriebsart
+    (``waermepumpe_<id>_<modus>``) mit einem Zahlenwert gespeichert ist — 0,0 ist eine Messung (das Gerät stand). Nein ohne
+    Wert oder mit nur der Leistung einer anderen Betriebsart. Die ID wird exakt verglichen (``waermepumpe_1`` ist nicht
+    ``waermepumpe_12``), wie in ``energie.waermepumpe_kwh_je_investition``.
+    """
+    if not komponenten:
+        return False
+    gesamt = f"{WAERMEPUMPE_KOMPONENTEN_PREFIXE[0]}{inv_id}"
+    passend = {gesamt} if not modus else {gesamt, f"{gesamt}_{modus}"}
+    return any(isinstance(wert, (int, float)) and str(key) in passend for key, wert in komponenten.items())
 
 
 @dataclass(frozen=True)
@@ -158,7 +203,8 @@ class ModusSplit:
     kwh_je_modus: dict[str, float] = field(default_factory=dict)
 
     #: Stunden mit gültigem Modus-Signal (auch ``unbestimmt``/``aus`` zählen —
-    #: eedc hat hingesehen). Das Qualitätsmaß, nicht die Menge.
+    #: eedc hat hingesehen), deren Leistung gespeichert ist (N-846: eine Stunde,
+    #: die die Leistung nicht trägt, ist nicht erfasst). Das Qualitätsmaß, nicht die Menge.
     #:
     #: ⚑ **Hier stand bis zum Bau ein zweites Feld ``stunden_ohne_signal``.** Es
     #: ist wieder raus, weil eine eigene Probe gezeigt hat, dass es im echten
@@ -169,9 +215,10 @@ class ModusSplit:
     #: alles, was „eedc hat kaum hingesehen“ heißen soll).
     abdeckung_h: float = 0.0
 
-    #: Die **volle** Energiemenge des Zeitraums für dieses Gerät — normiert, wo
-    #: der Zählerpfad eine Tagesmenge hatte, sonst die Roh-Summe des
-    #: Leistungspfads. ``None``, wenn der Zeitraum gar keine Stundenmenge trug.
+    #: Die **volle** Energiemenge des Zeitraums für dieses Gerät — die
+    #: Tagesmenge des Zählerpfads, wo es sie gab, sonst die Summe der gezählten
+    #: Stunden des Leistungspfads (N-846: ohne die Stunden, die die Leistung
+    #: nicht trägt). ``None``, wenn der Zeitraum gar keine Menge trug.
     #:
     #: ⚑ **Wozu, wenn es doch ``erfasst_kwh`` gibt** (F-52): ``erfasst_kwh``
     #: zählt nur Stunden **mit** Modus-Signal. Die Zeile „nicht aufgeteilt"
@@ -218,12 +265,28 @@ def falte_modus_split_tag(
             Vollständigkeit sind egal — fehlende Stunden sind schlicht nicht
             dabei.
         tages_kwh: die zählerbasierte Tagesmenge dieses Geräts, **als Betrag**.
-            Ist sie vorhanden und trägt der Tag überhaupt Energie, wird die
-            Stundenform darauf normiert (Modul-Kopf, Punkt 3). ``None`` oder 0
-            ⇒ keine Normierung, die Roh-Beträge gelten.
+            Ist sie vorhanden (> 0), ist sie der Bezug des Tages, und die
+            Stundenform wird nach der Regel des Modul-Kopfs (Punkt 4) darauf
+            normiert. ``None`` oder 0 ⇒ keine Normierung, Bezug ist die Summe
+            der gezählten Stunden.
 
     Returns:
         Den ``ModusSplit`` dieses Tages.
+
+    Die Regel «Die Leistung teilt nur auf, was sie trägt» (N-846, Entscheide der
+    Fachverantwortung Wärme/Klima 8.12.2026, E1–E5):
+
+    * **getragen** (E1): ``ModusStunde.ist_getragen``; eine Stunde **ohne**
+      Betriebsart zählt wie bisher nur in den Nenner (U1);
+    * **nicht getragen** (E2): keine Teilmenge, nicht im Nenner, nicht in der
+      Abdeckung;
+    * **Normierung** (E3): nach oben nur, wenn jede Stunde mit Betriebsart
+      getragen ist; sonst ``min(1, Tagesmenge ÷ Summe)``;
+    * **Bezug** (E4): die Tagesmenge — was die Teilmengen nicht erreichen, ist
+      *„nicht aufgeteilt"*; ohne Tagesmenge die Summe der gezählten Stunden (U6);
+    * **keine getragene Stunde** (E5/U5): keine Teilmenge, Abdeckung 0 — der Tag
+      zeigt keine Aufteilung (``ist_leer``), sein Bezug zählt im Monat zu
+      *„nicht aufgeteilt"*.
 
     ⚠ Die Normierung skaliert **alle** Modi mit demselben Faktor. Sie verändert
     also die Aufteilung nicht, nur ihr Niveau — genau das ist gewollt: der
@@ -231,33 +294,42 @@ def falte_modus_split_tag(
     """
     kwh_je_modus: dict[str, float] = {}
     abdeckung = 0.0
-    roh_summe = 0.0
+    nenner = 0.0
+    traegt_den_tag = True
 
     for eintrag in stunden:
-        # `or 0.0` ist hier korrekt und nicht die 0-Werte-Falle: eine Stunde
-        # ohne Menge trägt zur Summe nichts bei, bleibt aber für die Abdeckung
-        # eine erfasste Stunde (das Gerät stand — auch das ist eine Messung).
+        # `or 0.0` ist hier korrekt und nicht die 0-Werte-Falle: eine getragene
+        # Stunde mit 0,0 trägt zur Summe nichts bei, bleibt aber für die
+        # Abdeckung eine erfasste Stunde (das Gerät stand — auch das ist eine Messung).
         menge = abs(float(eintrag.kwh or 0.0))
-        roh_summe += menge
         if eintrag.modus is None:
-            # Sie zählt weiter in `roh_summe` (und damit in den Nenner der
-            # Normierung), aber zu keiner Teilmenge und nicht zur Abdeckung.
+            # U1: sie zählt weiter in den Nenner der Normierung, aber zu keiner
+            # Teilmenge und nicht zur Abdeckung.
+            nenner += menge
             continue
+        if not eintrag.ist_getragen:
+            # E2: die Leistung trägt die Stunde nicht — keine Teilmenge, nicht im
+            # Nenner, nicht erfasst; der Tag wird nicht nach oben normiert (E3).
+            traegt_den_tag = False
+            continue
+        nenner += menge
         abdeckung += 1.0
         kwh_je_modus[eintrag.modus] = kwh_je_modus.get(eintrag.modus, 0.0) + menge
 
-    bezug = roh_summe if roh_summe > 0 else None
-    if tages_kwh is not None and roh_summe > 0:
-        ziel = abs(float(tages_kwh))
-        if ziel > 0:
-            faktor = ziel / roh_summe
-            kwh_je_modus = {m: v * faktor for m, v in kwh_je_modus.items()}
-            # Der Bezug wird mitskaliert — sonst wäre „nicht aufgeteilt" die
-            # Differenz zweier verschieden normierter Größen.
-            bezug = ziel
-
+    ziel = abs(float(tages_kwh)) if tages_kwh is not None else 0.0
+    if ziel <= 0:
+        # U6: ohne Tagesmenge keine Normierung, Bezug = Summe der gezählten Stunden.
+        return ModusSplit(kwh_je_modus=kwh_je_modus, abdeckung_h=abdeckung,
+                          bezug_kwh=nenner if nenner > 0 else None)
+    if nenner > 0:
+        faktor = ziel / nenner
+        if not traegt_den_tag:
+            faktor = min(1.0, faktor)        # E3: nach unten immer, nach oben nie
+        kwh_je_modus = {m: v * faktor for m, v in kwh_je_modus.items()}
+    # E4: der Bezug ist die Tagesmenge — „nicht aufgeteilt" ist die Differenz
+    # zweier gleich normierter Größen, und was die Teilmengen nicht erreichen, steht dort.
     return ModusSplit(
-        kwh_je_modus=kwh_je_modus, abdeckung_h=abdeckung, bezug_kwh=bezug
+        kwh_je_modus=kwh_je_modus, abdeckung_h=abdeckung, bezug_kwh=ziel
     )
 
 

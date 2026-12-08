@@ -490,3 +490,129 @@ class TestN845Schnitt2HerkunftJeBetriebsart:
             "heizen": "gemessen", "kuehlen": "gemessen"})) == " Gemessen."
         assert _modus_herkunft_hinweis(SimpleNamespace(wp_modus_gemessen=False, wp_modus_herkunft={
             "heizen": "abgeleitet"})) == ""
+
+
+def _stunden_nach_e4(stunden, tages_kwh, geraet):
+    """Faltung (``falte_modus_split_tag``) und Stundenverteilung desselben Tages, Zweig 2 (ohne Zähler je Betriebsart)."""
+    from backend.core.berechnungen.modus_split import falte_modus_split_tag
+    from backend.core.berechnungen.tages_stapel import StundenFormen, beitraege_des_tages, verteile_tages_stapel_auf_stunden
+
+    split = falte_modus_split_tag(stunden, tages_kwh=tages_kwh)
+    b = beitraege_des_tages({}, {"7": tages_kwh}, {"7": split}, geraet, DATUM)
+    return verteile_tages_stapel_auf_stunden(b, StundenFormen(modus_stunden_je_inv={"7": list(stunden)}))
+
+
+class TestN846StundenNachE4:
+    """N-846 Korrektur-Runde 3 (NM-3, E4): am nicht voll getragenen Tag bekommt jede Stunde höchstens ihre gemessene Menge
+    (Faktor ≤ 1 wie die Faltung); was keine Stunde trägt, steht unter «ohne Stundenzuordnung». Am voll getragenen Tag wie
+    bisher. Reine Rechnung; die Gegenprobe (derselbe Tag voll getragen) im selben Test."""
+
+    def test_nur_leistung_heizen_rest_ohne_stunde(self, geraet):
+        """Lage (a) der Nachmessung: nur «Leistung Heizen» — 6 h Heizen je 1,0 (getragen), 6 h Warmwasser (eine mit 0,012
+        aus einer fremden Funktion, nicht getragen), Zähler 14,0 ⇒ Heizen 1,0 je Stunde, 8,0 ohne Stundenzuordnung, keine
+        Stunde trägt sie (bis NM-3: 8,0 in der einen Warmwasser-Stunde)."""
+        from backend.core.berechnungen.modus_split import ModusStunde
+        from backend.core.betriebsmodus import WARMWASSER
+
+        heizen = [ModusStunde(kwh=1.0, modus=HEIZEN, stunde=h, getragen=True) for h in range(6)]
+        ww = [ModusStunde(kwh=0.012 if h == 6 else 0.0, modus=WARMWASSER, stunde=h, getragen=False) for h in range(6, 12)]
+        v = _stunden_nach_e4(heizen + ww, 14.0, geraet)
+        assert [round(s.heizen_kwh, 9) for s in v.stunden[:6]] == [1.0] * 6
+        assert max(s.nicht_aufgeteilt_kwh for s in v.stunden) == 0.0 and v.ohne_stundenform_kwh == pytest.approx(8.0)
+        assert sum(s.warmwasser_kwh for s in v.stunden) == 0.0
+        # Gegenprobe: dieselben Mengen getragen (voll) ⇒ hochgezogen wie bisher, nichts ohne Stunde.
+        voll = _stunden_nach_e4([ModusStunde(kwh=s.kwh, modus=s.modus, stunde=s.stunde, getragen=True)
+                                 for s in heizen + ww], 14.0, geraet)
+        assert voll.stunden[6].warmwasser_kwh == pytest.approx(14.0 * 0.012 / 6.012) and voll.ohne_stundenform_kwh == 0.0
+        assert voll.stunden[0].heizen_kwh == pytest.approx(14.0 / 6.012)
+
+    def test_aus_stunden_zeigen_nur_ihre_menge(self, geraet):
+        """Lage (b): 8 h Aus mit 0,02 (über «Leistung gesamt» getragen), 8 h Heizen 1,0, 8 h Heizen ohne Wert, Zähler 16,0
+        ⇒ Heizen 1,0 je Stunde, Aus-Stunden je 0,02, Rest 7,84 ohne Stundenzuordnung (bis NM-3: je 1,0 auf den Aus-Stunden).
+        Gegenprobe: die Stunden ohne Wert mit 0,0 gemessen (voll getragen) ⇒ der Rest liegt ganz auf den Aus-Stunden."""
+        from backend.core.berechnungen.modus_split import ModusStunde
+        from backend.core.betriebsmodus import AUS
+
+        aus = [ModusStunde(kwh=0.02, modus=AUS, stunde=h) for h in range(8)]
+        heizen = [ModusStunde(kwh=1.0, modus=HEIZEN, stunde=h) for h in range(8, 16)]
+        leer = [ModusStunde(kwh=None, modus=HEIZEN, stunde=h) for h in range(16, 24)]
+        v = _stunden_nach_e4(aus + heizen + leer, 16.0, geraet)
+        assert [round(s.nicht_aufgeteilt_kwh, 9) for s in v.stunden[:8]] == [0.02] * 8
+        assert [round(s.heizen_kwh, 9) for s in v.stunden[8:16]] == [1.0] * 8
+        assert v.ohne_stundenform_kwh == pytest.approx(7.84)
+        voll = _stunden_nach_e4(aus + heizen + [ModusStunde(kwh=0.0, modus=HEIZEN, stunde=h) for h in range(16, 24)],
+                                16.0, geraet)
+        f = 16.0 / 8.16
+        assert voll.stunden[0].nicht_aufgeteilt_kwh == pytest.approx(0.02 * f) and voll.ohne_stundenform_kwh == 0.0
+        assert voll.stunden[8].heizen_kwh == pytest.approx(f)
+
+    def test_formen_nur_aus_getragenen_stunden(self, geraet):
+        """NM-7 (Form-Funktionen): eine Heizen-Stunde, die die Leistung nicht trägt (fremde Funktion, 1,0), bekommt weder in
+        Zweig 2 einen Anteil von Heizen noch in Zweig 1 (Kühl-Zähler 0,0, Gesamt-Form aus dem Leistungspfad) einen Anteil
+        vom Rest — Heizen 2,0 liegt auf den zwei getragenen Stunden, der Rest 8,0 ohne Stunde. Gegenprobe im selben Test:
+        dieselbe Stunde getragen ⇒ voll getragener Tag, Heizen über alle drei Stunden."""
+        from backend.core.berechnungen.modus_split import ModusStunde, falte_modus_split_tag
+        from backend.core.berechnungen.tages_stapel import (
+            StundenFormen, beitraege_des_tages, verteile_tages_stapel_auf_stunden,
+        )
+
+        stunden = [ModusStunde(kwh=1.0, modus=HEIZEN, stunde=h) for h in (0, 1)] + [
+            ModusStunde(kwh=1.0, modus=HEIZEN, stunde=5, getragen=False)]
+        v = _stunden_nach_e4(stunden, 10.0, geraet)
+        assert [round(s.heizen_kwh, 9) for s in v.stunden[:6]] == [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+        split = falte_modus_split_tag(stunden, tages_kwh=10.0)
+        b = beitraege_des_tages({"7": {"betriebsart_strom_kuehlen_kwh": 0.0}}, {"7": 10.0}, {"7": split}, geraet, DATUM)
+        z1 = verteile_tages_stapel_auf_stunden(b, StundenFormen(modus_stunden_je_inv={"7": stunden}))
+        assert z1.stunden[5].heizen_kwh == 0.0 and z1.stunden[5].nicht_aufgeteilt_kwh == 0.0
+        assert z1.ohne_stundenform_kwh == pytest.approx(8.0)
+        voll = _stunden_nach_e4([ModusStunde(kwh=1.0, modus=HEIZEN, stunde=h) for h in (0, 1, 5)], 10.0, geraet)
+        assert voll.stunden[5].heizen_kwh == pytest.approx(10.0 / 3)
+
+    def test_zweig1_rest_nach_e4_nur_mit_gesamt_form_aus_dem_leistungspfad(self, geraet):
+        """N2-4 (Zweig 1, Gerät mit Kühl-Zähler, Rest-Form ≠ 0): Heizen 1,0 in h0 und h1 (getragen), Heizen 1,0 in h5 (nicht
+        getragen), ohne Betriebsart 0,5 in h10; Zähler 10,0.
+        (1) Gesamt-Form aus dem Leistungspfad ⇒ E4: h10 bekommt nur ihre 0,5, 7,5 stehen ohne Stunde.
+        (2) Kühl-Zähler 2,0 ohne eigene Form, Heizen 1,0 in h0 (getragen) und h5 (nicht getragen), ohne Betriebsart 3,0 in
+            h10 und h11, Zähler 6,0 ⇒ Faktor 6/7; die Rest-Stunden (zusammen 36/7) sind auf die Restmenge gekürzt
+            (Σ Stunden = «nicht aufgeteilt»).
+        (3) Gesamt-Form aus dem Zähler (0,5 in h10 und h11) ⇒ der Rest ganz verteilt, nichts ohne Stunde, obwohl die
+            Modus-Stunden nicht voll getragen sind."""
+        from backend.core.berechnungen.modus_split import ModusStunde, falte_modus_split_tag
+        from backend.core.berechnungen.tages_stapel import (
+            StundenFormen, beitraege_des_tages, verteile_tages_stapel_auf_stunden,
+        )
+
+        def zweig1(stunden, tag, kuehlen=0.0, gesamt=None):
+            split = falte_modus_split_tag(stunden, tages_kwh=tag)
+            b = beitraege_des_tages({"7": {"betriebsart_strom_kuehlen_kwh": kuehlen}}, {"7": tag}, {"7": split}, geraet,
+                                    DATUM)
+            f = StundenFormen(modus_stunden_je_inv={"7": stunden}, gesamt_je_inv={"7": gesamt} if gesamt else {})
+            return b[0], verteile_tages_stapel_auf_stunden(b, f)
+
+        basis = [ModusStunde(kwh=1.0, modus=HEIZEN, stunde=h) for h in (0, 1)] + [
+            ModusStunde(kwh=1.0, modus=HEIZEN, stunde=5, getragen=False)]
+        b1, v1 = zweig1(basis + [ModusStunde(kwh=0.5, modus=None, stunde=10)], 10.0)
+        assert b1.nicht_aufgeteilt_kwh == pytest.approx(8.0)
+        assert v1.stunden[10].nicht_aufgeteilt_kwh == pytest.approx(0.5) and v1.ohne_stundenform_kwh == pytest.approx(7.5)
+        b2, v2 = zweig1([ModusStunde(kwh=1.0, modus=HEIZEN, stunde=0),
+                         ModusStunde(kwh=1.0, modus=HEIZEN, stunde=5, getragen=False)] + [
+            ModusStunde(kwh=3.0, modus=None, stunde=h) for h in (10, 11)], 6.0, kuehlen=2.0)
+        rest2 = [s.nicht_aufgeteilt_kwh for s in v2.stunden]
+        assert 0 < b2.nicht_aufgeteilt_kwh < 6.0 * 6 / 7 and sum(rest2) == pytest.approx(b2.nicht_aufgeteilt_kwh)
+        assert rest2[10] == pytest.approx(rest2[11])
+        gesamt = [0.5 if h in (10, 11) else None for h in range(24)]
+        b3, v3 = zweig1(basis + [ModusStunde(kwh=0.5, modus=None, stunde=10)], 10.0, gesamt=gesamt)
+        assert sum(s.nicht_aufgeteilt_kwh for s in v3.stunden) == pytest.approx(b3.nicht_aufgeteilt_kwh)
+        assert v3.ohne_stundenform_kwh == 0.0 and v3.stunden[11].nicht_aufgeteilt_kwh > 0.5
+
+    def test_voll_zaehlt_stunden_ohne_betriebsart_nicht(self, geraet):
+        """N2-4: «voll getragen» fragt nur Stunden mit Betriebsart — eine Stunde ohne Betriebsart und ohne Wert macht den Tag
+        nicht unvoll. Heizen 1,0 in h0 und h1, ohne Betriebsart 0,5 in h10 und ohne Wert in h11, Zähler 5,0 ⇒ Faktor 2:
+        Heizen 4,0, der Rest 1,0 ganz auf h10, nichts ohne Stunde (ein unvoller Tag ließe h10 bei 0,5 und 0,5 ohne Stunde)."""
+        from backend.core.berechnungen.modus_split import ModusStunde
+
+        stunden = [ModusStunde(kwh=1.0, modus=HEIZEN, stunde=h) for h in (0, 1)] + [
+            ModusStunde(kwh=0.5, modus=None, stunde=10), ModusStunde(kwh=None, modus=None, stunde=11)]
+        v = _stunden_nach_e4(stunden, 5.0, geraet)
+        assert v.stunden[0].heizen_kwh == pytest.approx(2.0)
+        assert v.stunden[10].nicht_aufgeteilt_kwh == pytest.approx(1.0) and v.ohne_stundenform_kwh == 0.0

@@ -70,7 +70,7 @@ Der Daten-Checker ist eine der Kacheln in der Einstellungs-Kategorie **Daten** (
 Die Prüfung läuft pro Anlage. eedc hält ihr Ergebnis bis zu 15 Minuten bereit (es wird nach jeder neuen Stunde und alle
 15 Minuten im Hintergrund neu gerechnet, nach jeder Änderung sofort verworfen; war Home Assistant bei der Prüfung nicht
 erreichbar, hält eedc das Ergebnis nicht vor); deshalb erscheinen Block und Status-Fußzeile ohne Wartezeit. **Aktualisieren** im Kopf prüft immer neu, mit dem Stand dieses Augenblicks (z. B. nach einer Korrektur);
-ebenso nach jedem **Anwenden** eines Handgriffs. Je Anlage läuft immer nur eine Prüfung: Läuft beim Öffnen schon eine (etwa die für die Status-Fußzeile), zeigt der Block deren Ergebnis, statt eine zweite zu starten; das Ergebnis von **Aktualisieren** erscheint auch in der Status-Fußzeile und im Block **Daten-Qualität**.
+ebenso nach jedem **Anwenden** eines Handgriffs. Je Anlage läuft immer nur eine Prüfung: Läuft beim Öffnen schon eine (etwa die für die Status-Fußzeile), zeigt der Block deren Ergebnis, statt eine zweite zu starten; das Ergebnis von **Aktualisieren** erscheint auch in der Status-Fußzeile und im Block **Daten-Qualität**. Führt das Ergebnis Befunde der Schwere „Fehler“, nennt auch das **Monatsabschluss-Formular** ihre Zahl oben mit dem Link „Daten-Checker öffnen“ (seit 4.3.7; aus demselben Ergebnis wie die Status-Fußzeile, kein eigener Prüflauf) — ohne die Fehler, die genau den Monat des Formulars betreffen; abschließen kannst du trotzdem.
 
 ### Aufbau der Ergebnis-Fläche
 
@@ -201,7 +201,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **46 Kategorien** mit **198 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **46 Kategorien** mit **199 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -214,6 +214,7 @@ eedc prüft **46 Kategorien** mit **198 Befunden** (gezählt an `CheckKategorie`
 | [Heiz- und Kühlstrom werden aufgeteilt](#klima_modus_ok) `klima_modus_ok` | §4.14 | bestanden | — |
 | [Mehrere verschiedene Modus-Quellen an einem Gerät](#klima_modus_quellen_mehrdeutig) `klima_modus_quellen_mehrdeutig` | §4.14 | Sprung | Zuordnung prüfen |
 | [Betriebsmodus nicht zugeordnet — Heiz- und Kühlstrom bleiben zusammen](#klima_modus_nicht_zugeordnet) `klima_modus_nicht_zugeordnet` | §4.14 | Sprung | Sensor zuordnen |
+| [Betriebsart ohne gespeicherte Leistung — ihr Strom bleibt „nicht aufgeteilt“](#klima_modus_ohne_leistung) `klima_modus_ohne_leistung` | §4.14 | Sprung | Sensor zuordnen |
 | [Anlagenzähler und String-Zähler messen verschiedene Dinge](#messpunkt_anlagenzaehler_vs_strings) `messpunkt_anlagenzaehler_vs_strings` | §4.8d | Sprung | Zur Zuordnung |
 | [Der Anlagenzähler misst das Balkonkraftwerk offenbar nicht](#messpunkt_bkw_nicht_im_anlagenzaehler) `messpunkt_bkw_nicht_im_anlagenzaehler` | §4.8d | Sprung | Zur Zuordnung |
 | [Anlagenzähler zählt mehr als die Strings](#messpunkt_zaehler_mehr_als_strings) `messpunkt_zaehler_mehr_als_strings` | §4.8d | Sprung | Zur Zuordnung |
@@ -2487,6 +2488,7 @@ Einspeisung) oder wenn ein Verbraucher dazugekommen ist — Wärmepumpe, E-Fahrz
 
 **Was ohne Handlung gilt**
 eedc rechnet mit dem erfassten Wert; ist er ein Eingabefehler, stehen der Monat und seine Vergleiche falsch.
+Stimmen beide Werte und hat der Anstieg einen Grund ohne neues Gerät — etwa ein Tarifwechsel, nach dem der Speicher aus dem Netz lädt, oder ein Zähler, der seither mehr erfasst —, bleibt die Warnung stehen. Zu tun ist nichts; eedc rechnet mit den erfassten Werten.
 
 #### Arbeitszahl höher, als eine Wärmepumpe leisten kann <a name="wp_arbeitszahl_zu_hoch"></a>
 
@@ -4488,6 +4490,41 @@ Zähler liest eedc ab, nur die übrigen fehlen.
 **Was ohne Handlung gilt**
 Die Zuordnung ist freiwillig: Der Stromverbrauch zählt vollständig und richtig, es fehlt nur die Aufteilung. Sie beginnt mit
 der Zuordnung und lässt sich nicht rückwirkend nachtragen — Home Assistant bewahrt Zustände wie „Heizen“ nur wenige Tage auf.
+
+#### Betriebsart ohne gespeicherte Leistung — ihr Strom bleibt „nicht aufgeteilt“ <a name="klima_modus_ohne_leistung"></a>
+
+**Was eedc sieht**
+Für dieses Gerät hat eedc an einigen Tagen Stunden mit einer Betriebsart (etwa Warmwasser), aber für diese Stunden keinen
+gespeicherten Wert der Leistung, die zu ihr passt: weder «Leistung gesamt» noch die Leistung genau dieser Betriebsart. Der
+Hinweis nennt das Gerät, die Betriebsarten und die Zahl der Tage. So entsteht die Lage etwa, wenn statt «Leistung gesamt»
+nur «Leistung Kühlen» zugeordnet ist — dann sagt die Leistung in einer Warmwasser-Stunde nichts über den Strom der
+Warmwasserbereitung —, oder wenn Home Assistant für einzelne Stunden keinen Leistungswert geliefert hat.
+Der Hinweis prüft die letzten 30 Tage; ältere Tage ohne passende Leistung stehen in den Ansichten weiter unter
+„nicht aufgeteilt“.
+
+Tage, für die eedc den Strom je Betriebsart selbst mitgeschrieben hat (aus Stromzähler und Betriebsmodus), nennt der Hinweis
+nicht — dort teilt eedc nach dieser Mitschrift auf und braucht keine Leistung.
+
+Für die übrigen Tage teilt eedc den Strom nur nach der Leistung auf, die es für die Stunden kennt. Der Strom der Stunden ohne passende
+Leistung steht unter „nicht aufgeteilt“; eedc rechnet ihn keiner Betriebsart zu und rechnet die übrigen Stunden nicht hoch.
+Der Strom des Geräts und seine Kosten bleiben richtig; was an den Teilmengen hängt (etwa die Arbeitszahl Kühlen), rechnet mit dem, was eedc aufteilen kann.
+
+**Lösungsweg**
+1. Am Befund **«Sensor zuordnen»** klicken — die Datenquellen-Zuordnung öffnet sich beim Gerät am Feld «Leistung gesamt».
+2. Dort den Sensor der elektrischen Leistungsaufnahme des ganzen Geräts zuordnen (in Home Assistant meist ein `sensor.…` in W).
+   Gibt es keinen für das ganze Gerät, ordne das Leistungsfeld der fehlenden Betriebsart zu («Leistung Heizen», «Leistung
+   Warmwasser» oder «Leistung Kühlen») — eine Leistung trägt nur die Stunden ihrer eigenen Betriebsart.
+3. Für die betroffenen Tage in der [Reparatur-Werkbank](eedc:/einstellungen/daten?block=energieprofil&karte=werkbank)
+   (*Einstellungen → Daten → Energieprofil-Pflege*) die Operation «Tag neu aggregieren» bzw. «Mehrere Tage neu aggregieren»
+   wählen. eedc holt die Leistung dann aus Home Assistant — das wirkt nur,
+   soweit Home Assistant den neu zugeordneten Sensor für diese Tage führt (Verlauf oder Langzeit-Statistik).
+   «Mehrere Tage neu aggregieren» holt so auch ältere Tage als die 30, die der Hinweis prüft.
+4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile nennt nur noch die Tage, für die Home Assistant keine
+   Leistung hat.
+
+**Was ohne Handlung gilt**
+Der Strom dieser Stunden bleibt unter „nicht aufgeteilt“; Heizen, Warmwasser und Kühlen zeigen nur den Strom der Stunden, deren
+Leistung eedc kennt. Ein schon abgeschlossener Monat behält die Aufteilung, die beim Abschluss gespeichert wurde.
 
 ### 4.14a Betriebsmodus – unbekannter Wert <a name="414a-betriebsmodus--unbekannter-wert"></a>
 

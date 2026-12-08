@@ -8,8 +8,9 @@
   Ergebnis des Laufs sagt es.
 * **H54 = A — ein Satz in der Vorschau** von «Werte eines Felds vor einem Zeitpunkt verwerfen», nur wo die erste Stunde ab dem
   Zeitpunkt nicht mitzählt (``verwerfen_vor_zeitpunkt._erste_stunde_fehlt``).
-* **H57 = A — Toleranz des Vorschlags «gespeichert»** (``kanal/feld_leser.kanal_monatszeitraeume(ohne_ruecksprung=True)``):
-  Rundungsrauschen ist kein Rücksprung, ein Rückgang über ``ha_rueckgang.TOLERANZ_KWH`` bleibt einer.
+* **H57 = A — Toleranz des Vorschlags «gespeichert»** — seit N-847 (Entscheid Gernot 8.12.2026) ersetzt: der Vorschlag
+  übersieht keinen Rücksprung mehr, er nimmt den Wert der Sicht; nur ein negatives Monatsergebnis nimmt ihn
+  (``monatsabschluss/views._gespeicherter_wert``).
 
 **Welt H53** (wie die Messung der Sitzung 2q, ``k2q/test_zz_k2q_p1.py``): Betrieb ab 27.10., Gerät 7 mit zwei Feldern
 (``KLASSEN``), Kanalzeilen vor 29.10. 23:00 gelöscht und 27.–29.10. neu aggregiert ⇒ 27./28.10. sind Tageszeilen-Tage mit EINEM
@@ -271,16 +272,18 @@ async def test_h54_satz_erste_stunde(db, monkeypatch, stehende_uhr, lage, zp, so
 # ── H57: Toleranz des Vorschlags «gespeichert» ───────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("sprengsatz", ["gebaut", "ohne_toleranz"])
-@pytest.mark.parametrize("rueckgang, soll", [(1e-12, True), (1e-3, False)])
-async def test_h57_vorschlag_gespeichert_mit_toleranz(db, monkeypatch, stehende_uhr, rueckgang, soll, sprengsatz):  # noqa: F811
+@pytest.mark.parametrize("rueckgang, alt", [(1e-12, True), (1e-3, False)])  # alt = Vorschlag unter der Regel bis N-847 (die Ids führt die Nacht-Liste)
+async def test_h57_vorschlag_gespeichert_mit_toleranz(db, monkeypatch, stehende_uhr, rueckgang, alt, sprengsatz):  # noqa: F811
     """Wallbox ohne Sensor-Vorschlag, Oktober: eine Kanalstunde (30.10. 09:00) fällt um ``rueckgang`` unter die Vorstunde.
-    Rundungsrauschen (1e-12, Lab Anl. 5: −7,39·10⁻¹³) lässt den Vorschlag «gespeichert» stehen; ein Rückgang von 0,001 kWh
-    (Lab Anl. 1: −0,001/−0,003) nimmt ihn. Sprengsatz «ohne Toleranz» (Stand 2p, ``TOLERANZ_KWH`` = 0) ⇒ auch das Rauschen
-    nimmt ihn."""
-    import backend.services.daten_checker.datenquelle.ha_rueckgang as HR
+    N-847 (Entscheid Gernot 8.12.2026, ersetzt hier H57 = A vom 26.11.): Rundungsrauschen (1e-12, Lab Anl. 5: −7,39·10⁻¹³)
+    und ein Rückgang von 0,001 kWh (Lab Anl. 1: −0,001/−0,003; bis N-847 ohne Vorschlag) lassen den Vorschlag «gespeichert»
+    stehen — Fehler der Datenbasis nennt der Daten-Checker. Sprengsatz «alte Regel» (Stand 2r: ein Rücksprung über
+    ``TOLERANZ_KWH`` nimmt die Antwort; der Name «ohne_toleranz» bleibt, die Nacht-Liste führt ihn) ⇒ der Rückgang 0,001
+    nimmt ihn, das Rauschen nicht."""
+    from backend.tests.test_ein_sensor_je_feld_2p import _alte_regel_p6a
 
     if sprengsatz == "ohne_toleranz":
-        monkeypatch.setattr(HR, "TOLERANZ_KWH", 0.0)
+        await _alte_regel_p6a(monkeypatch)
     J.ohne_ha_vorschlag(monkeypatch)
     w = await K.welt(db, monkeypatch)
     t = P.ep(datetime(2026, 10, 30, 9))
@@ -294,4 +297,10 @@ async def test_h57_vorschlag_gespeichert_mit_toleranz(db, monkeypatch, stehende_
     okt = await I.vorschlaege(w, 2026, 10, 2, "ladung_kwh")
     print("2r H57", rueckgang, sprengsatz, okt)
     da = any(q.startswith("gespeichert") for q, *_r in okt)
-    assert da is (soll and sprengsatz == "gebaut"), okt
+    assert da is (True if sprengsatz == "gebaut" else alt), okt
+    # NM-7: nicht nur vorhanden — der Wert ist die Summe der Zählerstände des Monats (netto: der Rückgang einer Stunde
+    # holt die Folgestunde wieder ein), gerundet wie der Vorschlag.
+    soll = round(w.ha_summe(K.WB, datetime(2026, 10, 1), datetime(2026, 11, 1)), 1)
+    gesp = [wert for q, wert, *_r in okt if q.startswith("gespeichert")]
+    print("2r H57 Wert", gesp, soll)
+    assert gesp == ([soll] if da else []), (gesp, soll)

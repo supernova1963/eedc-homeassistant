@@ -1116,7 +1116,11 @@ async def _gespeicherte_summe(ctx: MonatsabschlussKontext, key: str, vorschlaege
     für ein Feld, das ohne Zeile auf «Keine» steht. Vormonat, Vorjahr und Durchschnitt bleiben in der Liste.
     Abschnitt 2n: auch für ein Stand-Feld, dessen Monatswert eine Zählerdifferenz ist (Kilometer, Ladevorgänge —
     ``feld_leser.kanal_monatszeitraeume``, M4); beginnen die gespeicherten Werte erst im Monat, nennt die Beschreibung den
-    ersten Tag (M7 (b))."""
+    ersten Tag (M7 (b)).
+    N-847 (Entscheid Gernot 8.12.2026, ersetzt an dieser Stelle P6 a und H57 = A vom 25./26.11.): der Vorschlag ist der Wert,
+    den die Sicht für den Monat zeigt — auch wenn der Zähler im Monat zurückspringt (Fehler der Datenbasis nennt der
+    Daten-Checker, «Zähler läuft rückwärts»); nur ein negatives Ergebnis ergibt keinen Vorschlag (``_gespeicherter_wert``),
+    0 ist ein gültiger Messwert."""
     from backend.services.kanal.feld_leser import kanal_monatszeitraeume
 
     if any(v.quelle in _SENSOR_QUELLEN for v in vorschlaege):
@@ -1125,8 +1129,9 @@ async def _gespeicherte_summe(ctx: MonatsabschlussKontext, key: str, vorschlaege
         return
     von = datetime(ctx.jahr, ctx.monat, 1)
     bis = datetime(ctx.jahr + (ctx.monat == 12), ctx.monat % 12 + 1, 1)
-    z = (await kanal_monatszeitraeume(ctx.db, ctx.anlage_id, [key], von, bis, ohne_ruecksprung=True)).get(key)
-    if z is None:                           # Abschnitt 2p (P6 a): auch bei Rücksprung im Monat oder negativem Ergebnis
+    z = (await kanal_monatszeitraeume(ctx.db, ctx.anlage_id, [key], von, bis)).get(key)
+    wert = _gespeicherter_wert(z)
+    if wert is None:
         return
     beschreibung = "Summe der von eedc gespeicherten Werte dieses Monats"
     teil = z.gedeckt_von is not None and z.gedeckt_von > z.von
@@ -1134,9 +1139,20 @@ async def _gespeicherte_summe(ctx: MonatsabschlussKontext, key: str, vorschlaege
         beschreibung += f", ab {datetime.fromtimestamp(z.gedeckt_von):%d.%m.}"
     konfidenz = KONFIDENZ_GESPEICHERT_TEIL if teil else KONFIDENZ_GESPEICHERT
     stelle = next((i for i, v in enumerate(vorschlaege) if v.konfidenz < konfidenz), len(vorschlaege))
-    vorschlaege.insert(stelle, Vorschlag(wert=round(z.delta, 1),
+    vorschlaege.insert(stelle, Vorschlag(wert=wert,
                                          quelle=VorschlagQuelle.GESPEICHERT_TEIL if teil else VorschlagQuelle.GESPEICHERT,
                                          konfidenz=konfidenz, beschreibung=beschreibung))
+
+
+def _gespeicherter_wert(z) -> Optional[float]:
+    """N-847: der Wert des Vorschlags «gespeichert» (auf eine Nachkommastelle) — ``None`` ohne Monatswert oder bei einem
+    negativen Ergebnis (der Wertebereich eines Mengenfelds; dieselbe Grenze wie der Befund ``md_feld_negativ``). Gleitkomma-
+    Rauschen unter ``ha_rueckgang.TOLERANZ_KWH`` ist kein negatives Ergebnis, sondern 0."""
+    from backend.services.daten_checker.datenquelle.ha_rueckgang import TOLERANZ_KWH
+
+    if z is None or z.delta is None or z.delta < -TOLERANZ_KWH:
+        return None
+    return max(0.0, round(z.delta, 1))
 
 
 #: Nachtrag N9 (P2): Wortlaut der Warnung an einem Vorschlag aus einer Quelle, die erst im Monat beginnt.

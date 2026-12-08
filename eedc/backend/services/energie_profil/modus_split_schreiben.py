@@ -95,10 +95,14 @@ async def schreibe_modus_split_monat(
     ergebnis = ModusSplitSchreibErgebnis()
     # HA-Bauform E4d (Bauplan §9 B1 „Schritt 4 wird Kanal-Leser", Entscheid Master H-1): deckt die WP-Gruppe den Monat
     # aus den Kanälen, schreibt der Abschluss den Split des abgeleiteten Kanals „Strom je Betriebsart" — dieselbe Zahl, die
-    # der Monat vor dem Abschluss nannte; sonst wie bisher aus der Tagesebene.
+    # der Monat vor dem Abschluss nannte; sonst wie bisher aus der Tagesebene. N-846 (B4, «der Abschluss speichert, was er
+    # zeigt»): im gedeckten Monat bekommt ein Gerät OHNE abgeleiteten Kanal den Split seiner Stundenzeilen — denselben, den
+    # die Sichten vorher nannten (V-1, `modus_split_monat._tep_split_gedeckter_monate`), auch neben einem Zähler.
     splits = await kanal_split_des_monats(db, anlage_id, jahr, monat)
     if splits is None:
         splits = await lade_modus_split_monat(db, anlage_id, jahr, monat)
+    else:
+        splits = await _mit_stundenzeilen_ohne_kanal(db, anlage_id, jahr, monat, splits)
     if not splits:
         return ergebnis
 
@@ -182,6 +186,19 @@ async def kanal_split_des_monats(
         if not split.ist_leer:
             out[str(inv_id)] = split
     return out
+
+
+async def _mit_stundenzeilen_ohne_kanal(
+    db: AsyncSession, anlage_id: int, jahr: int, monat: int, kanal_splits: dict[str, ModusSplit],
+) -> dict[str, ModusSplit]:
+    """Der Split eines gedeckten Monats: die Geräte mit abgeleitetem Kanal aus dem Kanal (``kanal_splits``), die übrigen —
+    Betriebsart nur in den Stundenzeilen — aus den Stundenzeilen (N-846 B4; die Auswahl der Sichten, V-1)."""
+    from backend.services.kanal.wp_leser import wp_monate
+
+    z = (await wp_monate(db, anlage_id, von=(jahr, monat), bis=(jahr, monat))).get((jahr, monat))
+    abgeleitet = {str(i) for i in (z.abgeleitet if z is not None else ())}
+    tep = await lade_modus_split_monat(db, anlage_id, jahr, monat)
+    return {**{i: sp for i, sp in tep.items() if i not in abgeleitet}, **kanal_splits}
 
 
 async def _lade_imd(

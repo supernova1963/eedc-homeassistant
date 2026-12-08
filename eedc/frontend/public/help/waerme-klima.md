@@ -730,14 +730,26 @@ Es gibt **zwei Wege**, und **ein Zähler ersetzt seine Betriebsart** — die üb
 > - Ein **Tag**, für den eedc den Strom je Betriebsart aus dem Modus nicht mitgeschrieben hat (der
 >   Zähler stand schon, bevor eedc für das Gerät damit begann), zeigt neben dem Zähler die
 >   Aufteilung aus den gespeicherten Stundenwerten — wie bei einem Gerät ohne Zähler. Ein solcher
->   **Monat vor dem laufenden Monat** zeigt bis zum Monatsabschluss nicht beides nebeneinander.
->   Willst du dort beides sehen, schließe den Monat unter *Einstellungen → Daten → Monatsdaten*
->   mit **«Speichern & abschließen»** ab: eedc speichert dann neben deinem Zähler die Aufteilung
->   aus den gespeicherten Stundenwerten des Monats. Werte gehen dabei keine verloren; die
->   Aufteilung bleibt so gespeichert, bis du den Monat erneut abschließt.
+>   **Monat vor dem laufenden Monat** zeigt auch ohne Abschluss beides nebeneinander, mit derselben
+>   Aufteilung wie seine Tage; schließt du ihn ab, speichert eedc genau diese Aufteilung neben
+>   deinem Zähler. Werte gehen dabei keine verloren; die Aufteilung bleibt so gespeichert, bis du
+>   den Monat erneut abschließt.
 > - Ein abgeschlossener Monat zeigt die Aufteilung, die der Abschluss gespeichert hat. Hat er
->   neben deinem Zähler keine gespeichert, trägt eedc sie beim Lesen nach — gespeicherte Werte
->   ändern sich nicht. Mit **«Speichern & abschließen»** schreibt der Abschluss sie neu.
+>   neben deinem Zähler keine gespeichert — das betrifft Monate, die du vor 4.3.7 neben einem
+>   Betriebsart-Zähler abgeschlossen hast —, zeigen *Cockpit → Monat* und *Jahr* die Aufteilung
+>   sofort (eedc trägt sie beim Lesen nach, gespeicherte Werte ändern sich nicht); der
+>   Komponenten-Hub und die Tabelle «Kosten je Funktion» zeigen sie erst, nachdem der Monat einmal
+>   neu abgeschlossen ist. So schließt du ihn neu ab:
+>   1. *Einstellungen → Daten → Monatsdaten* öffnen.
+>   2. In der Zeile des Monats das Stift-Symbol anklicken — es öffnet «Monatsdaten bearbeiten».
+>   3. Nichts ändern und **«Speichern & abschließen»** anklicken.
+>
+>   Das erneute Abschließen speichert die Aufteilung und — ohne Heizen-Zähler und ohne gemessene
+>   Heizwärme, wenn eine Arbeitszahl gepflegt ist — die Heizwärme aus dem Betriebsmodus. Es bildet
+>   Überschuss, Defizit, Vollzyklen, Performance Ratio und Spitzen-Netzbezug des Monats neu. Die
+>   Werte im Formular gelten danach als von Hand eingetragen; sie ändern sich nicht.
+> - Der HA-Sensor «Strom Kühlbetrieb» kann im laufenden Monat neben einem Kühl-Zähler um wenige
+>   Hundertstel kWh von *Cockpit → Monat* abweichen — das Cockpit zeigt den Zähler.
 > - Stellst du einen Zähler mit «Bisherige Werte bleiben» auf «Keine», zählt er ab dann nicht
 >   mehr: die Betriebsart kommt wieder aus dem Modus.
 > - Ob dein Gerät Warmwasser bereitet, erkennt eedc nur an einem Warmwasser-Wert (zugeordnet,
@@ -745,6 +757,9 @@ Es gibt **zwei Wege**, und **ein Zähler ersetzt seine Betriebsart** — die üb
 >   solchen Wert kennt, fragt der Daten-Checker nicht mehr nach dem Betriebsmodus, sobald Heizen
 >   und Kühlen Zähler haben — der Warmwasser-Strom steht dann unter *nicht aufgeteilt*. Ordne in
 >   diesem Fall den Betriebsmodus trotzdem zu (Schritt 4, Weg B).
+> - Ohne Leistungssensor zeigt ein Monat, in dem die Mitschrift des Stroms je Betriebsart erst
+>   beginnt oder eine Lücke hat, in *Cockpit → Monat* und *Jahr* keine Aufteilung, obwohl seine
+>   Tage eine zeigen — siehe Schritt 6, Kasten «Was diese Wahl berührt — und was nicht».
 
 > ### Was dein Anlagenzähler erfassen muss
 >
@@ -814,7 +829,7 @@ Die Leistungsfelder erscheinen in *Cockpit → Live*: Unter dem Gerät steht *Le
 > bleibt die gemessene Menge, statt über sie hinauszuwachsen. **Ohne getrennte Leistungssensoren —
 > der Normalfall — ändert sich für dich nichts.**
 
-> ⚑ **Was diese Wahl berührt — und was nicht.** Deine **Mengen** kommen aus den kWh-Zählern und bleiben unberührt: Stromverbrauch, Wärme, Kosten, CO₂, Ersparnis und die **Arbeitszahlen für Heizen, Warmwasser und gesamt**. Die **Aufteilung nach Betriebsart** entsteht dagegen aus dem Leistungspfad — eedc liest dort die *Form* der Stunden ab und legt die Zählermenge darauf. Welchen Leistungssensor du zuordnest, kann deshalb verschieben, wie viel Strom dem Heizen, Kühlen oder Warmwasser zugerechnet wird, und damit auch die **Arbeitszahl Kühlen** (ihr Nenner ist genau dieser Anteil). Wenn dein Gerät im Kühlbetrieb läuft und du nur *Leistung Heizen* und *Leistung Warmwasser* zugeordnet hast, tragen die Kühlstunden im Leistungspfad nichts — ordne dann **Leistung Kühlen** dazu (oder statt der Aufteilung **Leistung gesamt**).
+> ⚑ **Was diese Wahl berührt — und was nicht.** Deine **Mengen** kommen aus den kWh-Zählern und bleiben unberührt: Stromverbrauch, Wärme, Kosten, CO₂, Ersparnis und die **Arbeitszahlen für Heizen, Warmwasser und gesamt**. Die **Aufteilung nach Betriebsart** entsteht dagegen aus dem Leistungspfad — eedc liest dort die *Form* der Stunden ab und legt die Zählermenge darauf. **Eine Leistung trägt dabei nur die Stunden ihrer eigenen Betriebsart** (seit 4.3.7): *Leistung gesamt* trägt jede Stunde, *Leistung Heizen* nur die Heizen-Stunden, *Leistung Warmwasser* nur die Warmwasser-Stunden, *Leistung Kühlen* nur die Kühl-Stunden. Eine Stunde mit Betriebsart, deren Leistung eedc nicht gespeichert hat, teilt nichts auf: ihr Strom steht unter *nicht aufgeteilt*, und eedc rechnet die übrigen Stunden nicht auf den Tageszähler hoch — das tut es nur an einem Tag, an dem die Leistung jede Betriebsart-Stunde trägt. An jedem anderen Tag ist eine Teilmenge höchstens die gespeicherte Leistung der Stunden dieser Betriebsart. Das gilt für Tage und Monate, deren Aufteilung eedc aus den gespeicherten Stundenwerten nimmt; einen Tag, für den eedc den Strom je Betriebsart selbst mitgeschrieben hat (aus Stromzähler und Betriebsmodus), und einen vollständig so mitgeschriebenen Monat teilt es nach dieser Mitschrift auf — dort braucht es keine Leistung. In einem Monat, in dem diese Mitschrift erst beginnt oder eine Lücke hat, bilden *Cockpit → Monat* und *Jahr* die Aufteilung für den ganzen Monat aus den Leistungswerten; die einzelnen Tage zeigen an Tagen mit Mitschrift die Mitschrift. Ein Gerät ohne Leistungssensor zeigt in einem solchen Monat deshalb keine Aufteilung in Monat und Jahr, obwohl seine Tage eine zeigen; ab dem ersten vollständig mitgeschriebenen Monat stimmen beide überein. Ganz ohne Leistung gibt es an den übrigen Tagen keine Aufteilung (bis 4.3.6 stand dann „Heizen 0, Kühlen 0“ und alles unter *nicht aufgeteilt*). Ein Monat ganz ohne passende Leistung zeigt keine Aufteilung und zählt im Jahr wie ein Monat ohne Betriebsmodus: sein Strom steht dort nicht unter *nicht aufgeteilt*; die Tage nennt der Daten-Checker. Ordnest du statt *Leistung gesamt* getrennte Leistungen je Betriebsart zu, steht der Strom der Stunden ohne Betrieb (Aus) unter *nicht aufgeteilt*, und Heizen und Warmwasser werden an solchen Tagen nicht auf den Tagesstrom hochgezogen (Beispiel: Heizen 10,00 statt 11,67, Warmwasser 2,00 statt 2,33, nicht aufgeteilt 2,00) — das ist keine Lücke, der Daten-Checker meldet es nicht. Ein abgeschlossener Monat behält die gespeicherte Aufteilung; schließt du ihn erneut ab, speichert eedc die Aufteilung nach heutiger Regel — gibt es keine, bleibt die gespeicherte. Welchen Leistungssensor du zuordnest, entscheidet deshalb, wie viel Strom dem Heizen, Kühlen oder Warmwasser zugerechnet werden kann, und damit auch die **Arbeitszahl Kühlen** (ihr Nenner ist genau dieser Anteil). Wenn dein Gerät im Kühlbetrieb läuft und du nur *Leistung Heizen* und *Leistung Warmwasser* zugeordnet hast, bleibt der Strom der Kühlstunden *nicht aufgeteilt* — ordne dann **Leistung Kühlen** dazu oder, am einfachsten, **Leistung gesamt**. Fehlt die Leistung für Stunden mit Betriebsart, nennt der Daten-Checker es für die letzten 30 Tage (*Betriebsart ohne gespeicherte Leistung*, Knopf **«Sensor zuordnen»**); für vergangene Tage — auch ältere — holt «Tag neu aggregieren» in der Reparatur-Werkbank die neu zugeordnete Leistung, soweit Home Assistant sie für diese Tage führt.
 
 > ⛔ **Watt ist keine Kilowattstunde.** Ein Leistungssensor gehört **nie** in ein kWh-Feld. Die Stundenwerte eines Leistungssensors ergeben zwar eine plausible Zahl — sie speist aber nicht die Zählerpfade, aus denen der Block *Wärme/Klima* entsteht. Liefert dein Gerät **nur** Leistung, baue in Home Assistant unter *Helfer → Integral-Sensor* (Riemannsche Summe) einen kWh-Zähler daraus.
 

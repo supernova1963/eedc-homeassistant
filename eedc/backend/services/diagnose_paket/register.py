@@ -245,7 +245,7 @@ REGISTER: dict[str, Tabelle] = {
                       zugang=("oberflaeche_url",))),
     "kanal": _tab("anlage", "id anlage_id key einheit art aufbaubar_ab"),
     "kanal_nachfuellung": _tab("ueber:kanal.kanal_id", "kanal_id statistic_id abgeschlossen_ts ergebnis",
-                               ergebnis=_js(ts=("grund",))),
+                               ergebnis=_js(ts=("grund", "beginn"))),
     "kanal_quelle": _tab("ueber:kanal.kanal_id", "kanal_id gueltig_ab familie statistic_id offset verworfen_ts teilung"),
     "kanal_statistik": _tab("ueber:kanal.kanal_id", "kanal_id start_ts sum state mean min max familie"),
     "korrekturprofile": _tab(

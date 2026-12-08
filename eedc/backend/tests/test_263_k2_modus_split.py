@@ -35,6 +35,7 @@ Konzept: `docs/KONZEPT-263-klima-split.md` §3.1 · §3.2 · §3.4 · §3.5 · �
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from datetime import date
 from pathlib import Path
@@ -362,6 +363,168 @@ def test_die_normierung_ist_tagesweise_nicht_monatsweise():
     monat = summiere_modus_split([mit_zaehler, ohne_zaehler])
     assert monat.teilmenge_kwh(HEIZEN) == pytest.approx(11.0)
     assert monat.abdeckung_h == 2.0
+
+
+# ============================================================================
+# N-846 — «Die Leistung teilt nur auf, was sie trägt» (E1–E5, U1–U8)
+# ============================================================================
+
+def test_n846_nur_fremde_funktions_leistung_teilt_nichts_auf():
+    """Lage des Melders (5.12.2026): 24 Stunden, alle mit Betriebsart, gespeichert ist nur «Leistung Kühlen» (eine
+    Warmwasser-Stunde 0,012 kWh, sonst 0,0). Bis N-846 trug der Tag 31,40 kWh Warmwasser (Faktor 2 691); jetzt trägt
+    keine Stunde ⇒ keine Teilmenge, Abdeckung 0, Bezug = Tagesstrom (E5/U5: der ganze Strom „nicht aufgeteilt“).
+    Gegenprobe im selben Test: dieselben Mengen als «Leistung gesamt» (getragen) ⇒ die alte Zahl 31,40."""
+    stunden = [ModusStunde(kwh=0.012 if h == 9 else 0.0, modus=WARMWASSER if h == 9 else HEIZEN, stunde=h,
+                           getragen=False) for h in range(24)]
+    split = falte_modus_split_tag(stunden, tages_kwh=31.40)
+    assert split.kwh_je_modus == {} and split.abdeckung_h == 0 and split.ist_leer
+    assert split.bezug_kwh == pytest.approx(31.40)
+    gegen = falte_modus_split_tag([dataclasses.replace(s, getragen=True) for s in stunden], tages_kwh=31.40)
+    assert gegen.teilmenge_kwh(WARMWASSER) == pytest.approx(31.40) and gegen.abdeckung_h == 24
+
+
+def test_n846_modus_stunde_ohne_leistungswert_rechnet_nicht_hoch():
+    """E1/E3: eine Stunde mit Betriebsart ohne gespeicherten Wert (``kwh`` None) ist nicht getragen — der Tag wird nicht
+    nach oben normiert (Heizen 1, nicht 10), der Rest 9 steht unter „nicht aufgeteilt“; nach unten immer (Heizen 4 bei
+    Tagesstrom 2 ⇒ 2). Gegenprobe: dieselbe Stunde mit gemessenen 0,0 trägt ⇒ voll getragener Tag, Heizen 10 (wie bisher)."""
+    ohne = falte_modus_split_tag([ModusStunde(kwh=1.0, modus=HEIZEN), ModusStunde(kwh=None, modus=WARMWASSER)],
+                                 tages_kwh=10.0)
+    assert ohne.teilmenge_kwh(HEIZEN) == pytest.approx(1.0) and ohne.abdeckung_h == 1
+    assert ohne.bezug_kwh - ohne.aufgeteilt_kwh == pytest.approx(9.0)
+    abwaerts = falte_modus_split_tag([ModusStunde(kwh=4.0, modus=HEIZEN), ModusStunde(kwh=None, modus=WARMWASSER)],
+                                     tages_kwh=2.0)
+    assert abwaerts.teilmenge_kwh(HEIZEN) == pytest.approx(2.0)
+    voll = falte_modus_split_tag([ModusStunde(kwh=1.0, modus=HEIZEN), ModusStunde(kwh=0.0, modus=WARMWASSER)],
+                                 tages_kwh=10.0)
+    assert voll.teilmenge_kwh(HEIZEN) == pytest.approx(10.0) and voll.abdeckung_h == 2
+    # U6: ohne Tagesmenge keine Normierung, Bezug = Summe der gezählten Stunden.
+    assert falte_modus_split_tag([ModusStunde(kwh=1.0, modus=HEIZEN), ModusStunde(kwh=None, modus=WARMWASSER)]
+                                 ).bezug_kwh == pytest.approx(1.0)
+
+
+def test_n846_nicht_getragene_stunde_steht_nicht_im_nenner_und_nicht_im_bezug():
+    """E2/U6 (Korrektur-Runde 3, NM-7): eine nicht getragene Stunde MIT Menge (fremde Funktion, 2,0) zählt weder in den
+    Nenner (Tagesstrom 1,0 ⇒ Faktor 1,0 ÷ 2,0, Heizen 1,0 — im Nenner wären es 0,5) noch ohne Tagesmenge in den Bezug
+    (2,0, nicht 4,0). Gegenprobe: dieselbe Stunde getragen ⇒ Nenner 4,0, Heizen 0,5, Bezug ohne Tagesmenge 4,0."""
+    nicht = [ModusStunde(kwh=2.0, modus=HEIZEN), ModusStunde(kwh=2.0, modus=WARMWASSER, getragen=False)]
+    assert falte_modus_split_tag(nicht, tages_kwh=1.0).teilmenge_kwh(HEIZEN) == pytest.approx(1.0)
+    assert falte_modus_split_tag(nicht).bezug_kwh == pytest.approx(2.0)
+    getragen = [ModusStunde(kwh=2.0, modus=HEIZEN), ModusStunde(kwh=2.0, modus=WARMWASSER)]
+    assert falte_modus_split_tag(getragen, tages_kwh=1.0).teilmenge_kwh(HEIZEN) == pytest.approx(0.5)
+    assert falte_modus_split_tag(getragen).bezug_kwh == pytest.approx(4.0)
+
+
+def test_n846_leistung_traegt_stunde_nach_der_art_des_schluessels():
+    """E1 am Schlüssel: «Leistung gesamt» trägt jede Betriebsart (auch Aus — U2), ein Funktions-Schlüssel nur seine
+    eigene; 0,0 ist eine Messung; die ID ist exakt (``waermepumpe_41`` ist nicht Gerät 4)."""
+    from backend.core.berechnungen import leistung_traegt_stunde as traegt
+
+    assert traegt({"waermepumpe_4": -0.0}, "4", AUS) is True
+    assert traegt({"waermepumpe_4_heizen": -1.0}, "4", HEIZEN) is True
+    assert traegt({"waermepumpe_4_kuehlen": -0.012}, "4", WARMWASSER) is False      # fremde Funktion
+    assert traegt({"waermepumpe_4_heizen": -1.0}, "4", AUS) is False                  # U2: Aus nur über gesamt
+    assert traegt({"waermepumpe_41": -1.0, "pv_1": 2.0}, "4", HEIZEN) is False
+    assert traegt(None, "4", HEIZEN) is False
+
+
+async def test_n846_befund_geraetegenau_nur_die_kanal_tage_des_geraets(monkeypatch):
+    """N2-4 (Befund gerätegenau): am Kanal-Tag fällt nur das Gerät heraus, dessen Split der abgeleitete Kanal trägt
+    (``splits`` des Tages); ein zweites Gerät ohne Zeilen am selben Kanal-Tag bleibt genannt, ein Tag ohne Kanal bleibt für
+    beide. Reine Rechnung (die Kanal-Tage gestellt)."""
+    from backend.core.berechnungen.modus_split import ModusSplit
+    from backend.services.daten_checker.datenquelle.leistung_traegt import _ohne_kanal_tage
+    from backend.services.energie_profil import kanal_stunden
+    from backend.services.energie_profil.kanal_stunden import WpModusTag
+
+    d1, d2 = date(2026, 11, 2), date(2026, 11, 3)
+
+    async def gestellt(_db, _aid, von, bis, _strom):
+        assert (von, bis) == (d1, d2)
+        return {d1: WpModusTag(gemessen_je_inv={}, splits={"4": ModusSplit(kwh_je_modus={}, abdeckung_h=0.0)})}
+
+    monkeypatch.setattr(kanal_stunden, "wp_modus_der_kanal_tage", gestellt)
+    funde = {"4": {HEIZEN: {d1, d2}}, "9": {HEIZEN: {d1}, WARMWASSER: {d2}}}
+    assert await _ohne_kanal_tage(None, 1, funde) == {"4": {HEIZEN: {d2}}, "9": {HEIZEN: {d1}, WARMWASSER: {d2}}}
+
+
+async def test_n846_lader_trennt_getragene_stunden_und_u5_im_monat(db):
+    """Der Lader setzt ``getragen`` aus der Art des Schlüssels (U7). Tag 1: nur «Leistung Heizen» — die Heizen-Stunde
+    trägt (1,0), die Aus-Stunde nicht (U2) ⇒ kein Hochrechnen auf den Tagesstrom 4 (Heizen bleibt 1). Tag 2: keine
+    getragene Stunde (nur «Leistung Kühlen» in einer Warmwasser-Stunde), Tagesstrom 6 ⇒ als Tag keine Aufteilung, im Monat
+    zählt er zum Bezug (U5): Monat Heizen 1, Bezug 10, „nicht aufgeteilt“ 9. Gegenprobe im selben Test: Tag 1 mit «Leistung
+    gesamt» an beiden Stunden ⇒ voll getragen, Heizen normiert auf 4."""
+    from backend.models.tages_energie_profil import TagesEnergieProfil, TagesZusammenfassung
+    from backend.services.energie_profil import lade_modus_split_monat, lade_modus_split_tag
+    from backend.services.energie_profil.modus_split_monat import lade_tage_ohne_leistung
+
+    anlage, inv = await _anlage_mit_klima(db)
+    i = inv.id
+
+    async def tag(d, zeilen, tages_kwh):
+        for stunde, (modus, komp) in enumerate(zeilen):
+            db.add(TagesEnergieProfil(anlage_id=anlage.id, datum=d, stunde=stunde, komponenten=komp,
+                                      betriebsmodus_je_wp={str(i): modus}))
+        db.add(TagesZusammenfassung(anlage_id=anlage.id, datum=d, komponenten_kwh={f"waermepumpe_{i}": tages_kwh}))
+        await db.commit()
+
+    d1, d2 = date(2025, 6, 10), date(2025, 6, 11)
+    await tag(d1, [(HEIZEN, {f"waermepumpe_{i}_heizen": -1.0}), (AUS, {f"waermepumpe_{i}_heizen": -0.0})], 4.0)
+    await tag(d2, [(WARMWASSER, {f"waermepumpe_{i}_kuehlen": -0.5})], 6.0)
+    # NM-7: ein dritter Tag (Juli) mit Heizen UND Warmwasser ohne Leistung — der Befund zählt Tage als Vereinigung über die
+    # Betriebsarten (2 Tage, nicht 1 + 2 = 3).
+    d3 = date(2025, 7, 1)
+    await tag(d3, [(HEIZEN, {f"waermepumpe_{i}_kuehlen": -0.1}), (WARMWASSER, {f"waermepumpe_{i}_kuehlen": -0.1})], 2.0)
+    tag1 = (await lade_modus_split_tag(db, anlage.id, d1))[str(i)]
+    assert tag1.teilmenge_kwh(HEIZEN) == pytest.approx(1.0) and tag1.abdeckung_h == 1
+    assert await lade_modus_split_tag(db, anlage.id, d2) == {}
+    monat = (await lade_modus_split_monat(db, anlage.id, 2025, 6))[str(i)]
+    assert monat.teilmenge_kwh(HEIZEN) == pytest.approx(1.0)
+    assert monat.bezug_kwh == pytest.approx(10.0) and monat.bezug_kwh - monat.aufgeteilt_kwh == pytest.approx(9.0)
+    assert await lade_tage_ohne_leistung(db, anlage.id) == {str(i): {WARMWASSER: {d2, d3}, HEIZEN: {d3}}}
+    # E7: der Daten-Checker nennt Gerät, Betriebsart und Tage und springt zum Feld «Leistung gesamt».
+    from types import SimpleNamespace
+
+    from backend.services.daten_checker.datenquelle.leistung_traegt import LeistungTraegtChecks
+    from unittest.mock import patch
+
+    from backend.services.daten_checker.datenquelle import leistung_traegt as lt_modul
+
+    def uhr(heute):          # der Befund liest «heute» wie die anderen Befunde über ``date.today()``
+        return patch.object(lt_modul, "date", type("Uhr", (date,), {"today": classmethod(lambda cls: heute)}))
+
+    pruefe = LeistungTraegtChecks._check_modus_ohne_leistung
+    stub = SimpleNamespace(id=anlage.id, investitionen=[inv])
+    with uhr(d3):            # Prüfzeitraum 02.06. … 01.07.2025: alle drei Tage im Fenster
+        (befund,) = await pruefe(SimpleNamespace(db=db), stub)
+    assert befund.code == "klima_modus_ohne_leistung" and befund.schwere == "info" and befund.investition_id == i
+    assert befund.meldung.startswith(f"{inv.bezeichnung}: an 2 Tagen Stunden mit Heizen und Warmwasser ohne gespeicherte")
+    assert befund.ziel.bereich == "datenquellen" and befund.ziel.params == {"geraet": i, "feld": "leistung_w"}
+    assert befund.werte["tage"] == 2 and befund.werte["erster_tag"] == "2025-06-11"
+    assert befund.werte["tage_je_betriebsart"] == {HEIZEN: 1, WARMWASSER: 2}
+    assert befund.details.endswith("Geprüft werden die letzten 30 Tage.")
+    # Korrektur-Runde 5: der Befund prüft die letzten 30 Tage — am 30.07.2025 liegt der 01.07. noch im Fenster (genannt),
+    # der 11.06. davor nicht mehr; am 31.07. fällt auch der 01.07. heraus (kein Befund).
+    with uhr(date(2025, 7, 30)):
+        (spaeter,) = await pruefe(SimpleNamespace(db=db), stub)
+    assert spaeter.werte["tage"] == 1 and spaeter.werte["erster_tag"] == "2025-07-01"
+    assert spaeter.werte["tage_je_betriebsart"] == {HEIZEN: 1, WARMWASSER: 1}
+    with uhr(date(2025, 7, 31)):
+        assert await pruefe(SimpleNamespace(db=db), stub) == []
+    # Gegenprobe: «Leistung gesamt» trägt Tag 1 ganz.
+    from sqlalchemy import update
+    await db.execute(update(TagesEnergieProfil).where(TagesEnergieProfil.datum == d1, TagesEnergieProfil.stunde == 0)
+                     .values(komponenten={f"waermepumpe_{i}": -1.0}))
+    await db.execute(update(TagesEnergieProfil).where(TagesEnergieProfil.datum == d1, TagesEnergieProfil.stunde == 1)
+                     .values(komponenten={f"waermepumpe_{i}": -0.0}))
+    await db.commit()
+    voll = (await lade_modus_split_tag(db, anlage.id, d1))[str(i)]
+    assert voll.teilmenge_kwh(HEIZEN) == pytest.approx(4.0) and voll.abdeckung_h == 2
+    # … und ohne Stunde ohne Leistung kein Befund.
+    await db.execute(update(TagesEnergieProfil).where(TagesEnergieProfil.datum.in_([d2, d3]))
+                     .values(komponenten={f"waermepumpe_{i}": -0.5}))
+    await db.commit()
+    with uhr(d3):
+        assert await pruefe(SimpleNamespace(db=db), stub) == []
 
 
 # ============================================================================
@@ -1309,6 +1472,71 @@ async def test_n845_abschluss_schreibt_den_split_neben_zaehlern_und_die_waerme_n
     assert "heizenergie_kwh" not in imd2.verbrauch_daten
     wp = await _fakt_wp(db, anlage2.id, 2025, 6)
     assert wp.modus_strom_heizen_kwh == pytest.approx(8.0)
+
+
+async def test_n846_b4_gedeckter_monat_neben_zaehler_zeigt_und_speichert_wie_seine_tage(db):
+    """N-846 Teil B (B4, «der Abschluss speichert, was er zeigt»): ein vergangener Monat, dessen WP-Gruppe die Kanäle
+    decken, ein Gerät ohne abgeleiteten Kanal, nur der Kühl-Zähler 2,0 in der Kanal-Zeile (Strom 30). Stundenzeilen Heizen
+    10 / Warmwasser 5 / Kühlen 3.
+    (1) *Cockpit → Monat* (``zeilen_mit_split_der_stundenzeilen``): die Zeile bekommt den Split der Stundenzeilen — bis
+        N-846 galt sie als «gespeichert» (Zähler ⇒ 0/0); Gegenprobe: eine Zeile mit gespeicherter Abdeckung bleibt, wie sie ist.
+    (2) Monats-Fakten (``_falte_wp_kanal``): die Zeile nur mit Zähler ist nicht «gespeichert» und geht in den G1-Nachtrag;
+        Gegenprobe: eine Kanal-Zeile mit Abdeckung ist gespeichert.
+    (3) «Speichern & abschließen» (``schreibe_modus_split_monat``): speichert neben dem Zähler den Split der
+        Stundenzeilen (Heizen 10, Warmwasser 5, Abdeckung 3) — bis N-846 nichts; Gegenprobe: hat das Gerät einen
+        abgeleiteten Kanal, gilt (wie bisher) nur der Kanal."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    from backend.services.energie_profil.modus_split_monat import zeilen_mit_split_der_stundenzeilen
+    from backend.services.energie_profil.modus_split_schreiben import schreibe_modus_split_monat
+    from backend.services.monats_fakten.laden import _falte_wp_kanal
+
+    anlage, inv = await _anlage_mit_klima(db, parameter=_LW_JAZ)
+    await _stunden_schreiben(db, anlage.id, inv.id, date(2025, 6, 10), [
+        (HEIZEN, 10.0), (WARMWASSER, 5.0), (KUEHLEN, 3.0), (None, 2.0),
+    ])
+    zaehler = {"stromverbrauch_kwh": 30.0, BETRIEBSART_STROM_FELD[KUEHLEN]: 2.0}
+    z = SimpleNamespace(kanal=True, abgeleitet=frozenset(), zeilen={inv.id: dict(zaehler)})
+    zeilen = await zeilen_mit_split_der_stundenzeilen(db, anlage.id, (2025, 6), z, inv_by_id={inv.id: inv})
+    assert (zeilen[inv.id][MODUS_STROM_FELD[HEIZEN]], zeilen[inv.id][MODUS_STROM_FELD[WARMWASSER]],
+            zeilen[inv.id][MODUS_ABDECKUNG_FELD]) == (pytest.approx(10.0), pytest.approx(5.0), 3.0)
+    gespeichert = {**zaehler, MODUS_STROM_FELD[HEIZEN]: 4.0, MODUS_ABDECKUNG_FELD: 1.0}
+    z_alt = SimpleNamespace(kanal=True, abgeleitet=frozenset(), zeilen={inv.id: dict(gespeichert)})
+    assert (await zeilen_mit_split_der_stundenzeilen(db, anlage.id, (2025, 6), z_alt, inv_by_id={inv.id: inv})
+            )[inv.id] == gespeichert
+
+    je_monat, zaehler_zeilen = {}, {}
+    _falte_wp_kanal({}, {(2025, 6): z}, {inv.id: inv}, je_monat, {}, offen=lambda _m: True,
+                    wp_zaehler_zeilen=zaehler_zeilen)
+    assert je_monat[(2025, 6)][str(inv.id)][0] is False and str(inv.id) in zaehler_zeilen[(2025, 6)]
+    je_monat2, zaehler_zeilen2 = {}, {}
+    _falte_wp_kanal({}, {(2025, 6): z_alt}, {inv.id: inv}, je_monat2, {}, offen=lambda _m: True,
+                    wp_zaehler_zeilen=zaehler_zeilen2)
+    assert je_monat2[(2025, 6)][str(inv.id)][0] is True and zaehler_zeilen2 == {}
+
+    imd = await _imd(db, inv.id, 2025, 6, zaehler)
+    with patch("backend.services.kanal.wp_leser.wp_monate", new=AsyncMock(return_value={(2025, 6): z})):
+        await schreibe_modus_split_monat(db, anlage.id, 2025, 6)
+        await db.commit()
+    await db.refresh(imd)
+    d = imd.verbrauch_daten
+    assert (d[MODUS_STROM_FELD[HEIZEN]], d[MODUS_STROM_FELD[WARMWASSER]], d[MODUS_ABDECKUNG_FELD]) == (10.0, 5.0, 3.0)
+    assert d[BETRIEBSART_STROM_FELD[KUEHLEN]] == 2.0
+    wp = await _fakt_wp(db, anlage.id, 2025, 6)
+    assert (wp.modus_strom_heizen_kwh, wp.modus_strom_warmwasser_kwh, wp.modus_strom_kuehlen_kwh) == (
+        pytest.approx(10.0), pytest.approx(5.0), pytest.approx(2.0))
+    anlage2, inv2 = await _anlage_mit_klima(db, parameter=_LW_JAZ)
+    await _stunden_schreiben(db, anlage2.id, inv2.id, date(2025, 6, 10), [(HEIZEN, 10.0), (None, 2.0)])
+    imd2 = await _imd(db, inv2.id, 2025, 6, {**zaehler, MODUS_STROM_FELD[HEIZEN]: 4.0, MODUS_ABDECKUNG_FELD: 1.0})
+    z2 = SimpleNamespace(kanal=True, abgeleitet=frozenset({inv2.id}), zeilen={inv2.id: dict(zaehler)})
+    with patch("backend.services.kanal.wp_leser.wp_monate", new=AsyncMock(return_value={(2025, 6): z2})):
+        await schreibe_modus_split_monat(db, anlage2.id, 2025, 6)
+        await db.commit()
+    await db.refresh(imd2)
+    # Der Kanal-Split ist leer (keine Mitschrift-Zeile) ⇒ nichts geschrieben; die Stundenzeilen tragen das Gerät (Heizen 10
+    # getragen) ⇒ H-A entfernt nichts — die gespeicherte Aufteilung bleibt (Gegenprobe zu «keine getragene Stunde»).
+    assert imd2.verbrauch_daten[MODUS_STROM_FELD[HEIZEN]] == 4.0
 
 
 def test_n845_kanal_monat_heizwaerme_nur_aus_abgeleitetem_heizstrom():

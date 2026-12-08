@@ -38,11 +38,12 @@ from backend.core.berechnungen import (
     ModusSplit,
     ModusStunde,
     falte_modus_split_tag,
+    leistung_traegt_stunde,
     summiere_modus_split,
     teilmengen_passen,
     waermepumpe_kwh_je_investition,
 )
-from backend.core.betriebsmodus import HEIZEN, KUEHLEN, WARMWASSER
+from backend.core.betriebsmodus import AUFGETEILTE_MODI, HEIZEN, KUEHLEN, WARMWASSER
 from backend.models.tages_energie_profil import TagesEnergieProfil, TagesZusammenfassung
 
 #: ``(jahr, monat)`` — dieselbe Achse wie die Monats-Fakten-Schicht.
@@ -95,7 +96,7 @@ def _bereiche_ohne(
 
 
 async def _lade_tages_eingaenge(
-    db: AsyncSession, anlage_id: int, ab, vor, *, ohne_monate: frozenset = frozenset(),
+    db: AsyncSession, anlage_id: int, ab, vor, *, ohne_monate: frozenset = frozenset(), mit_tagesmenge: bool = True,
 ) -> tuple[dict[date, "_TagesEingang"], dict[date, dict[str, float]]]:
     """Stundenzeilen + Tages-Zählersummen laden — der Teil, den Monat und Tag teilen.
 
@@ -106,7 +107,8 @@ async def _lade_tages_eingaenge(
     geht: *eine Regel, die an zwei Stellen nachgebaut wird, driftet.*
 
     Returns:
-        ``(je_tag, zaehler_je_tag)`` — leer, wenn die Anlage keine Modus-Spur hat.
+        ``(je_tag, zaehler_je_tag)`` — leer, wenn die Anlage keine Modus-Spur hat. ``mit_tagesmenge=False``
+        (Daten-Checker, N-846 E7): nur die Stunden, ohne die Tagesmengen (``zaehler_je_tag`` leer).
     """
     # ⚠ **Zwei Schritte, und der Grund dafür ist gemessen.** Der erste Entwurf
     # filterte direkt auf `betriebsmodus_je_wp IS NOT NULL` — das hält die
@@ -186,16 +188,19 @@ async def _lade_tages_eingaenge(
                 # ohne Eintrag ist „nicht hingesehen" und trägt zu keiner
                 # Teilmenge bei — ihre **Menge** gehört aber in den Nenner der
                 # Normierung, sonst entsteht die Hochrechnung von oben.
+                # N-846 (E1): ob die gespeicherte Leistung die Stunde in IHRER Betriebsart trägt, sagt die Art des
+                # Schlüssels — der Helfer oben verwirft den Suffix und kann es nicht.
+                modus = modi.get(inv_id)
                 eingang.stunden_je_inv[inv_id].append(
                     ModusStunde(
-                        kwh=mengen.get(inv_id), modus=modi.get(inv_id),
-                        stunde=row.stunde,
+                        kwh=mengen.get(inv_id), modus=modus, stunde=row.stunde,
+                        getragen=leistung_traegt_stunde(row.komponenten, inv_id, modus),
                     )
                 )
         je_tag[datum] = eingang
 
-    if not je_tag:
-        return {}, {}
+    if not je_tag or not mit_tagesmenge:
+        return je_tag, {}
 
     tz_result = await db.execute(tz_query)
     komp_je_tag = {datum: k for datum, k in tz_result.all() if datum in je_tag}
@@ -236,8 +241,10 @@ async def lade_modus_split_je_monat(
 
     Zwei Queries, danach reine Rechnung. Die Tages-Normierung braucht die
     zweite (``TagesZusammenfassung.komponenten_kwh``); fehlt sie für einen Tag
-    oder ein Gerät, gilt für diesen Tag die Roh-Summe des Leistungspfads
-    (``core/berechnungen/modus_split.py``, Modul-Kopf Punkt 3).
+    oder ein Gerät, gilt für diesen Tag die Summe der gezählten Stunden des
+    Leistungspfads (``core/berechnungen/modus_split.py``, Modul-Kopf Punkt 4).
+    N-846 (U5): ein Tag ohne getragene Stunde trägt nur seinen Bezug bei — er
+    zählt zu „nicht aufgeteilt“, sobald das Gerät im Monat eine getragene Stunde hat.
     """
     ab, vor = _monatsgrenzen(von, bis)
     je_tag, zaehler_je_tag = await _lade_tages_eingaenge(db, anlage_id, ab, vor, ohne_monate=ohne_monate)
@@ -376,6 +383,28 @@ async def lade_modus_split_je_tag(
         if gefiltert:
             ergebnis[datum] = gefiltert
     return ergebnis
+
+
+async def lade_tage_ohne_leistung(
+    db: AsyncSession, anlage_id: int, ab: Optional[date] = None, vor: Optional[date] = None,
+) -> dict[str, dict[str, set[date]]]:
+    """N-846 (E7, Daten-Checker): je Gerät und Betriebsart mit Teilmenge (Heizen, Warmwasser, Kühlen) die Tage, an denen
+    Stunden dieser Betriebsart die gespeicherte Leistung nicht tragen (``ModusStunde.ist_getragen``) — deren Strom steht
+    unter „nicht aufgeteilt“. Derselbe Ladepfad wie die Faltung (Tage über die Modus-Spur, Stunden vollständig), ohne
+    die Tagesmengen; ``ab`` (inklusive) / ``vor`` (exklusiv) begrenzen die Tage (Korrektur-Runde 5: der Befund prüft die
+    letzten 30 Tage).
+
+    Returns:
+        ``{inv_id_str: {betriebsart: {datum, …}}}`` — leer, wenn jede Betriebsart-Stunde getragen ist.
+    """
+    je_tag, _ = await _lade_tages_eingaenge(db, anlage_id, ab, vor, mit_tagesmenge=False)
+    out: dict[str, dict[str, set[date]]] = {}
+    for datum, eingang in je_tag.items():
+        for inv_id, stunden in eingang.stunden_je_inv.items():
+            for s in stunden:
+                if s.modus in AUFGETEILTE_MODI and not s.ist_getragen:
+                    out.setdefault(inv_id, {}).setdefault(s.modus, set()).add(datum)
+    return out
 
 
 async def lade_modus_split_monat(
@@ -665,15 +694,17 @@ async def zeilen_mit_split_der_stundenzeilen(
     abgeleiteten Kanal mit dem Split der Stundenzeilen in den Feldern, die der abgeleitete Kanal trüge
     (``MODUS_STROM_FELD``, ``MODUS_ABDECKUNG_FELD``). V-1, Cockpit → Monat (``aktueller_monat.quellen_leser.
     _wp_aus_kanaelen`` → ``monats_fakten.wp_aus_zeilen``): dieselbe Auswahl und dieselben Regeln wie die Monats-Fakten
-    (``_tep_split_gedeckter_monate``; Bezug der Teilmengen-Invariante = Kanal-Strom der Zeile, P8 über die gemessene
-    Betriebsart der Zeile)."""
-    from backend.core.berechnungen.betriebsart_gemessen import hat_gemessene_betriebsart
+    (``_tep_split_gedeckter_monate``; Bezug der Teilmengen-Invariante = Kanal-Strom der Zeile). «Gespeichert» ist eine Zeile
+    nur mit einer Aufteilung (``aufteilung_gespeichert``, G1) — seit N-846 (B4) auch hier: eine Zeile nur mit
+    Betriebsart-Zählern bekommt den Split der Stundenzeilen in die abgeleiteten Felder, ``modus_strom_zeile`` lässt dann den
+    Zähler seine Betriebsart ersetzen (dieselbe Regel wie ``nachtrag_neben_zaehlern`` der Monats-Fakten)."""
+    from backend.core.berechnungen.betriebsart_gemessen import aufteilung_gespeichert
     from backend.core.betriebsmodus import MODUS_ABDECKUNG_FELD, MODUS_STROM_FELD
     from backend.core.field_definitions import get_wp_strom_kwh
 
     zeilen = {i: dict(zeile) for i, zeile in z.zeilen.items()}
     gespeichert = {schluessel: {
-        str(i): (hat_gemessene_betriebsart(zeile), get_wp_strom_kwh(zeile, getattr(inv_by_id.get(int(i)), "parameter", None)))
+        str(i): (aufteilung_gespeichert(zeile), get_wp_strom_kwh(zeile, getattr(inv_by_id.get(int(i)), "parameter", None)))
         for i, zeile in zeilen.items()}}
     tep = await _tep_split_gedeckter_monate(db, anlage_id, {schluessel: z}, inv_by_id=inv_by_id,
                                             gespeichert=gespeichert, von=schluessel, bis=schluessel)

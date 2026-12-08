@@ -193,6 +193,8 @@ class DatenChecker(
         # Teil 2u (Regel 3): der Speicher lädt aus dem Netz, ein Netzlade-Zähler ist nicht zugeordnet.
         ergebnisse.extend(await self._check_speicher_netzladung_ohne_zaehler(anlage))
         ergebnisse.extend(await self._check_klima_modus_sensor(anlage))
+        # N-846 (E7): Stunden mit Betriebsart, deren Leistung nicht gespeichert ist — ihr Strom steht unter «nicht aufgeteilt».
+        ergebnisse.extend(await self._check_modus_ohne_leistung(anlage))
         # P-433-0 (Konzept #433 E12 b): der zugeordnete Modus-Sensor liefert einen Wert außerhalb der Werte-Tabelle.
         ergebnisse.extend(await self._check_klima_modus_wert(anlage))
         # P-433-2b K1 (E12-Muster): ein E-Mob-Zustand liefert einen Wert außerhalb der Werte-Tabelle.

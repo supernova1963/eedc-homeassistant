@@ -27,7 +27,8 @@ verworfenen Zeit, Auskunft 19). **Seit «Ein Sensor je Feld», Abschnitt 2j 188*
 je Feld», Abschnitt 4a 194** (`quelle_gewechselt` und `tage_mit_behaltenen_werten`, Auskunft 21; `quelle_gewechselt_doppelt` «Zur
 Werkbank», `feld_wartet_auf_statistik` und `keine_geraet_zaehlt_weiter` «Sensor zuordnen», Sprung 124). **Seit Abschnitt 4b 197**
 (`stundenwerte_weichen_von_ha_ab` «Aus Home Assistant neu übernehmen» und `tageswert_ohne_betrieb` «Tage neu aufbauen», Aktion 21;
-`stundenwerte_ha_fuehrt_teil_nicht`, Auskunft 22).
+`stundenwerte_ha_fuehrt_teil_nicht`, Auskunft 22). **Seit N-846 199** (`klima_modus_ohne_leistung` «Sensor zuordnen»: Stunden mit Betriebsart ohne
+gespeicherte Leistung, Sprung zum Feld «Leistung gesamt»).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -69,6 +70,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'klima_modus_ok': Handgriff(OK, None, '414-klimaanlage--betriebsmodus'),  # Nr 6
     'klima_modus_quellen_mehrdeutig': Handgriff(SPRUNG, 'Zuordnung prüfen', '414-klimaanlage--betriebsmodus'),  # Nr 7
     'klima_modus_nicht_zugeordnet': Handgriff(SPRUNG, 'Sensor zuordnen', '414-klimaanlage--betriebsmodus'),  # Nr 8
+    'klima_modus_ohne_leistung': Handgriff(SPRUNG, 'Sensor zuordnen', '414-klimaanlage--betriebsmodus'),  # N-846 (E7), 8.12.2026
     'messpunkt_anlagenzaehler_vs_strings': Handgriff(SPRUNG, 'Zur Zuordnung', '48d-pv--messpunkt'),  # Nr 9
     'messpunkt_bkw_nicht_im_anlagenzaehler': Handgriff(SPRUNG, 'Zur Zuordnung', '48d-pv--messpunkt'),  # Nr 10
     'messpunkt_zaehler_mehr_als_strings': Handgriff(SPRUNG, 'Zur Zuordnung', '48d-pv--messpunkt'),  # Nr 11

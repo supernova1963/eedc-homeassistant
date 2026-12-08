@@ -134,22 +134,18 @@ class Monatswert:
 
 
 async def kanal_monatszeitraeume(db: AsyncSession, anlage_id: int, keys: Iterable[str], von: datetime,
-                                 bis: datetime, *, ohne_ruecksprung: bool = False) -> dict[str, Monatswert]:
+                                 bis: datetime) -> dict[str, Monatswert]:
     """**Abschnitt 2n (M4):** der Monatswert je Feld aus seinem Kanal — für einen Mengen-Kanal das Δ wie
     ``kanal_feldzeitraeume`` (volle Auflösung), dazu die **Stand-Kanäle, deren Monatswert eine Zählerdifferenz ist**
     (``_monatswert_ist_differenz``: Kilometer, Ladevorgänge, …) als Σ der Zuwächse ihrer Stunden — dieselbe Regel wie
     ``/tage-werte`` (``kanal_stunden._fahrt_summe``: die erste Zeile eines Kanals ist ein Stand, keine Menge, und zählt 0;
-    ein Δ ab «Anfangsstand 0» gäbe dort den ganzen Tachostand); ein Rücksprung im Zeitraum ⇒ keine Antwort. Leser: der Vorschlag «gespeichert»
-    (``monatsabschluss/views._gespeicherte_summe``) und der laufende Monat für ein Feld auf «Keine»
-    (``aktueller_monat/quellen_leser._mit_keine_feldern``). Die Tagesleser bleiben bei ``kanal_feldzeitraeume``.
-
-    ``ohne_ruecksprung`` (Abschnitt 2p, P6 a — nur der Vorschlag «gespeichert»): die Regel «Rücksprung im Zeitraum ⇒ keine
-    Antwort» gilt dann auch für einen Mengen-Kanal (eine Stunde mit negativem Zuwachs, ebenso ein negatives Ergebnis); die
-    Sichten fragen ohne und zeigen, was Home Assistant führt. Rücksprung heißt dabei: um mehr als die Toleranz des Befunds
-    «Zähler läuft rückwärts» (``daten_checker/datenquelle/ha_rueckgang.TOLERANZ_KWH``, Abschnitt 2r, H57 = A) — Rundungsrauschen
-    der Gleitkomma-Summe (Lab Anl. 5, 07.10.2026 09:00: −7,39·10⁻¹³) ist keiner."""
+    ein Δ ab «Anfangsstand 0» gäbe dort den ganzen Tachostand); ein Rücksprung eines Stand-Kanals im Zeitraum ⇒ keine
+    Antwort. Ein Mengen-Kanal antwortet netto wie die Sichten, auch mit Rücksprung — der frühere Schalter
+    ``ohne_ruecksprung`` des Vorschlags «gespeichert» (Abschnitt 2p P6 a, 2r H57 = A) ist mit N-847 entfallen (Entscheid
+    Gernot 8.12.2026). Leser: der Vorschlag «gespeichert» (``monatsabschluss/views._gespeicherte_summe``) und der laufende
+    Monat für ein Feld auf «Keine» (``aktueller_monat/quellen_leser._mit_keine_feldern``). Die Tagesleser bleiben bei
+    ``kanal_feldzeitraeume``."""
     from backend.models.kanal import ART_STAND
-    from backend.services.daten_checker.datenquelle.ha_rueckgang import TOLERANZ_KWH
     from backend.services.kanal.bilanz_leser import uhr
     from backend.services.kanal.lesen import kanaele_laden, stunden_stapel, zeitraum_stapel
 
@@ -161,12 +157,6 @@ async def kanal_monatszeitraeume(db: AsyncSession, anlage_id: int, keys: Iterabl
         for key, z in (await zeitraum_stapel(db, mengen, _ts(von), _ts(bis), jetzt=uhr())).items():
             if z.voll and z.delta is not None:
                 out[key] = Monatswert(z.delta, z.von, z.gedeckt_von)
-        if ohne_ruecksprung and out:
-            mit = [k for k in mengen if k.key in out]
-            for key, st in (await stunden_stapel(db, mit, _ts(von), _ts(bis), jetzt=uhr())).items():
-                if out[key].delta < -TOLERANZ_KWH or any(w.change is not None and w.change < -TOLERANZ_KWH
-                                                         for w in st.werte):
-                    out.pop(key, None)
     if staende:
         for key, st in (await stunden_stapel(db, staende, _ts(von), _ts(bis), jetzt=uhr())).items():
             zuwachs = [w for w in st.werte if w.change is not None]

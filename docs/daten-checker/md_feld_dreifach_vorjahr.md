@@ -15,3 +15,4 @@ Einspeisung) oder wenn ein Verbraucher dazugekommen ist — Wärmepumpe, E-Fahrz
 
 ## Was ohne Handlung gilt
 eedc rechnet mit dem erfassten Wert; ist er ein Eingabefehler, stehen der Monat und seine Vergleiche falsch.
+Stimmen beide Werte und hat der Anstieg einen Grund ohne neues Gerät — etwa ein Tarifwechsel, nach dem der Speicher aus dem Netz lädt, oder ein Zähler, der seither mehr erfasst —, bleibt die Warnung stehen. Zu tun ist nichts; eedc rechnet mit den erfassten Werten.

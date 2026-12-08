@@ -1102,6 +1102,17 @@ aus derselben Zählerreihe im selben Fenster — dort ist die Verteilung rechner
 Stundenmessung. Auf dem MQTT-/Standalone-Pfad bleibt es eine Verteilung; **geglättet wird trotzdem
 nichts**, denn eine über den Tag geschmierte Kurve wäre eine erfundene Form.
 
+**Die Leistung teilt nur auf, was sie trägt (N-846, 8.12.2026).** Für die Aufteilung nach Betriebsart aus
+den Stundenzeilen gilt die Normierung nach oben nur an einem Tag, an dem die gespeicherte Leistung jede
+Stunde mit Betriebsart trägt — «Leistung gesamt» jede Stunde, ein Leistungsfeld nur die Stunden seiner
+Betriebsart. Sonst wird nur nach unten normiert, und der Strom der nicht getragenen Stunden steht unter
+*nicht aufgeteilt* (Regel E1–E5, `core/berechnungen/modus_split.py`; BERECHNUNGEN §3.5b). Bis 4.3.6 trug
+eine einzige Stunde mit 0,012 kWh den ganzen Tag (31,40 kWh Warmwasser statt 3,39). In der Stundenverteilung
+(`core/berechnungen/tages_stapel.py`) entstehen Formen nur aus getragenen Stunden — eine nicht getragene Stunde gehört
+weder zur Form ihrer Betriebsart noch zur Rest-Form. Am voll getragenen Tag wird der Rest ganz auf die Rest-Form gelegt;
+sonst bekommt jede Stunde höchstens ihre gemessene Menge × Faktor der Faltung (≤ 1), und was keine Stunde trägt, steht
+als *Strom ohne Stundenzuordnung* (E4).
+
 ⛔ **Was keine Stundenform hat, wird genannt, nicht verteilt** — und **nicht über Gerätegrenzen
 hinweg**: Eine Menge von Gerät A darf nicht nach der Stundenform von Gerät B verteilt werden.
 

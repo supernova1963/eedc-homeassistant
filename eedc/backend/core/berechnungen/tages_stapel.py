@@ -7,7 +7,8 @@ Bauschnitt 4). Ein Tag kann seine Stromaufteilung aus **zwei** Quellen haben:
   Betriebsart, ggf. je Innengerät.
 * **Zweig 2 — aus dem Betriebsmodus abgeleitet**: die Stundenzeilen tragen den
   Modus, die Menge kommt aus dem Leistungspfad und wird auf die Tages-Zählersumme
-  normiert (``falte_modus_split_tag``).
+  normiert (``falte_modus_split_tag``; nach oben nur, wo die Leistung jede
+  Betriebsart-Stunde trägt — N-846).
 
 Die Weiche zwischen ihnen war bis N-845 **SOLL §6.1/F4**, Invariante K2 (*„ein
 einziger zugeordneter Zähler verdrängt die abgeleitete Aufteilung"*). ⭐ **Seit
@@ -49,7 +50,16 @@ des Blocks, und genau daran hing W-17b (dietmar1968: 30 kWh Balken unter einer
 
 * **Zweig 2:** Anteil an der Modus-Form × Tagesmenge ist algebraisch derselbe
   Faktor wie in ``falte_modus_split_tag`` (Tagesmenge ÷ Stundensumme) — auch
-  ohne Normierung und für Stunden ohne Modus (die gehen in den Rest).
+  ohne Normierung und für Stunden ohne Modus (die gehen in den Rest). N-846:
+  Formen entstehen nur aus Stunden, deren Leistung gespeichert ist
+  (``ModusStunde.ist_getragen``) — die Form einer Betriebsart aus ihren
+  getragenen Stunden, die Rest-Form aus getragenen Stunden ohne aufgeteilte
+  Betriebsart (Aus, Unbestimmt, Lüften, Entfeuchten, ohne Modus). Am voll
+  getragenen Tag wird der Rest ganz auf die Rest-Form gelegt (wie bisher); am
+  nicht voll getragenen Tag bekommt jede Stunde höchstens ihre gemessene Menge
+  × Faktor der Faltung (≤ 1), und was keine Stunde trägt, steht unter
+  ``ohne_stundenform_kwh`` («Strom ohne Stundenzuordnung», E4). Dasselbe gilt
+  für den Rest von Zweig 1, wenn seine Gesamt-Form aus dem Leistungspfad kommt.
 * **Zweig 1:** je Feld verteilt, dann ``modus_strom_zeile`` **je Stunde** auf
   dieselbe Schlüsselmenge (explizite 0,0) — die Innengeräte-Regel bleibt an
   ihrer einen Stelle. Die Summanden eines Geräts mit getrennter Strommessung
@@ -632,13 +642,45 @@ def verteile_felder_auf_stunden(
 
 
 def _modus_form(stunden: Sequence[ModusStunde], gehoert_dazu) -> list[float]:
+    """Die Stundenform der Modus-Stunden, für die ``gehoert_dazu(stunde)`` gilt."""
     form = [0.0] * STUNDEN
     for s in stunden:
         if s.stunde is None or not 0 <= s.stunde < STUNDEN:
             continue
-        if gehoert_dazu(s.modus):
+        if gehoert_dazu(s):
             form[s.stunde] += abs(float(s.kwh or 0.0))
     return form
+
+
+def _form_der_betriebsart(modus: str):
+    """N-846 (E2): die Form einer Betriebsart tragen nur ihre Stunden, deren Leistung gespeichert ist — eine Stunde, die
+    die Leistung nicht trägt, hat keine Menge dieser Betriebsart (``falte_modus_split_tag``)."""
+    return lambda s: s.modus == modus and s.ist_getragen
+
+
+def _form_des_rests(s: ModusStunde) -> bool:
+    """Die Rest-Form: Stunden ohne aufgeteilte Betriebsart (auch ohne Modus), deren Leistung gespeichert ist — eine Stunde,
+    die die Leistung nicht trägt, hat keine Form (N-846 E4: ihr Strom steht unter «ohne Stundenzuordnung»)."""
+    return s.modus not in _ZWEIG2_MODI and (s.modus is None or s.ist_getragen)
+
+
+def _traeger_der_stunden(stunden: Sequence[ModusStunde], bezug_kwh: Optional[float]) -> tuple[bool, float]:
+    """N-846 (E3/E4): ``(voll, faktor)`` — trägt die Leistung jede Stunde mit Betriebsart, und der Faktor der Faltung
+    (``falte_modus_split_tag``): Tagesmenge ÷ Summe der gezählten Stunden, am nicht voll getragenen Tag höchstens 1."""
+    voll = all(s.ist_getragen for s in stunden if s.modus is not None)
+    nenner = sum(abs(float(s.kwh or 0.0)) for s in stunden if s.modus is None or s.ist_getragen)
+    faktor = float(bezug_kwh) / nenner if bezug_kwh and nenner > 0 else 1.0
+    return voll, (faktor if voll else min(1.0, faktor))
+
+
+def _verteile_rest(menge: float, form: Sequence[float], voll: bool, faktor: float) -> list[float]:
+    """Der Rest des Tages auf seine Form: am voll getragenen Tag ganz verteilt (wie bisher); sonst bekommt jede Stunde
+    höchstens ihre gemessene Menge × Faktor (≤ 1) und der Überhang bleibt ohne Stunde (E4, «ohne Stundenzuordnung»)."""
+    if voll:
+        return verteile_menge(menge, form)[0]
+    werte = [max(0.0, float(g)) * faktor for g in form]
+    summe = sum(werte)
+    return [w * menge / summe for w in werte] if summe > menge > 0 else ([0.0] * STUNDEN if menge <= 0 else werte)
 
 
 def gesamt_form(inv_id: str, formen: StundenFormen) -> list[Optional[float]]:
@@ -652,7 +694,8 @@ def gesamt_form(inv_id: str, formen: StundenFormen) -> list[Optional[float]]:
     gesamt = formen.gesamt_je_inv.get(inv_id)
     if gesamt and any(v is not None for v in gesamt):
         return list(gesamt)
-    return _modus_form(formen.modus_stunden_je_inv.get(inv_id, ()), lambda _m: True)
+    # N-846 (E2): aus dem Leistungspfad nur Stunden, deren Leistung gespeichert ist (und Stunden ohne Betriebsart).
+    return _modus_form(formen.modus_stunden_je_inv.get(inv_id, ()), lambda s: s.modus is None or s.ist_getragen)
 
 
 #: Segment der Stundenverteilung je abgeleiteter Betriebsart (Zweig 2 und, seit N-845, der abgeleitete Teil von Zweig 1).
@@ -705,10 +748,15 @@ def _stunden_mit_zaehler(b: GeraeteBeitrag, formen: StundenFormen, geraet: dict[
     if abgeleitet:
         stunden = formen.modus_stunden_je_inv.get(b.inv_id, ())
         for modus, menge in abgeleitet.items():
-            form = _modus_form(stunden, lambda m, _mo=modus: m == _mo)
+            form = _modus_form(stunden, _form_der_betriebsart(modus))
             geraet[_SEGMENT_JE_MODUS[modus]], _ = verteile_menge(menge, form)
             rest_form = [max(0.0, r - f) for r, f in zip(rest_form, form)]
-    geraet["rest"], _ = verteile_menge(b.nicht_aufgeteilt_kwh, rest_form)
+    # N-846 (E4): kommt die Gesamt-Form aus dem Leistungspfad, gilt die Regel der Faltung — am nicht voll getragenen Tag
+    # höchstens die gemessene Menge je Stunde, der Rest ohne Stunde.
+    aus_zaehler = bool(formen.gesamt_je_inv.get(b.inv_id)) and any(v is not None for v in formen.gesamt_je_inv[b.inv_id])
+    voll, faktor = (True, 1.0) if aus_zaehler else _traeger_der_stunden(
+        formen.modus_stunden_je_inv.get(b.inv_id, ()), b.bezug_kwh)
+    geraet["rest"] = _verteile_rest(b.nicht_aufgeteilt_kwh, rest_form, voll, faktor)
 
 
 def verteile_tages_stapel_auf_stunden(
@@ -735,12 +783,10 @@ def verteile_tages_stapel_auf_stunden(
                 ("warmwasser", WARMWASSER, b.warmwasser_kwh),
             ):
                 geraet[key], _ = verteile_menge(
-                    menge, _modus_form(stunden, lambda m, _mo=modus: m == _mo),
+                    menge, _modus_form(stunden, _form_der_betriebsart(modus)),
                 )
-            geraet["rest"], _ = verteile_menge(
-                b.nicht_aufgeteilt_kwh,
-                _modus_form(stunden, lambda m: m not in _ZWEIG2_MODI),
-            )
+            voll, faktor = _traeger_der_stunden(stunden, b.bezug_kwh)
+            geraet["rest"] = _verteile_rest(b.nicht_aufgeteilt_kwh, _modus_form(stunden, _form_des_rests), voll, faktor)
 
         # Was die Stunden dieses Geräts NICHT tragen, je Segment gegen den Tag
         # gemessen — so zählen verdrängte Innengeräte-Felder nie mit.

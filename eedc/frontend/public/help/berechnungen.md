@@ -2456,15 +2456,32 @@ mitschreibt (`TagesEnergieProfil.betriebsmodus_je_wp`, seit S2).
 
 ```text
 je Tag d, je Gerät i:
-  roh_h       = |komponenten["waermepumpe_<i>"]|          # Leistungspfad, NEGATIV gespeichert
-  faktor_d    = zaehler_kwh_d / Σ_h roh_h                 # nur wenn Zählersumme vorhanden
-  kwh[modus] += roh_h × faktor_d                          # Stunden OHNE Modus: nur in den Nenner
+  roh_h       = Σ |komponenten["waermepumpe_<i>…"]|        # Leistungspfad, NEGATIV gespeichert; Gesamt- und Funktions-Schlüssel
+  getragen_h  = Stunde mit Modus m UND gespeichertem Wert von «Leistung gesamt» (waermepumpe_<i>)
+                oder der Leistung genau dieser Betriebsart (waermepumpe_<i>_<m>); 0,0 ist eine Messung     # N-846, E1
+  N_d         = Σ roh_h über getragene Stunden + Stunden OHNE Modus                                     # E2, U1
+  voll_d      = jede Stunde mit Modus ist getragen
+  faktor_d    = zaehler_kwh_d / N_d,  wenn voll_d;  sonst min(1; zaehler_kwh_d / N_d)                  # E3, nur mit Zählersumme
+  kwh[modus] += roh_h × faktor_d      nur über getragene Stunden                                       # E2
+  bezug_d     = zaehler_kwh_d (sonst N_d)                                                               # E4, U6
+  keine getragene Stunde ⇒ keine Teilmenge, Abdeckung 0, der Tag zeigt keine Aufteilung;
+                im Monat zählt bezug_d zu „nicht aufgeteilt“, wenn der Monat eine getragene Stunde hat    # E5, U5
+                — ein Monat ganz ohne getragene Stunde zeigt keine Aufteilung und zählt im Jahr wie ein Monat
+                ohne Betriebsmodus-Spur (sein Strom fehlt im Bezug der Aufteilung, nicht unter „nicht aufgeteilt“)
+
+je Stunde h (Stundenverteilung, tages_stapel.verteile_tages_stapel_auf_stunden):                       # E4, NM-3
+  Form je Betriebsart = getragene Stunden dieser Betriebsart; Rest-Form = getragene Stunden ohne aufgeteilte
+  Betriebsart und Stunden ohne Modus
+  voll_d:      Segment und Rest ganz nach ihrer Form verteilt (wie bis 4.3.6)
+  sonst:       je Stunde höchstens roh_h × faktor_d (≤ 1); was keine Stunde trägt → ohne_stundenform_kwh
+               («Strom ohne Stundenzuordnung»); dasselbe für den Rest von Zweig 1, wenn seine Gesamt-Form aus dem
+               Leistungspfad kommt
 
 je Monat (ein Gerät):
   modus_strom_heizen_kwh     = Σ_d kwh[heizen]
   modus_strom_warmwasser_kwh = Σ_d kwh[warmwasser]                 # N-336
   modus_strom_kuehlen_kwh    = Σ_d kwh[kuehlen]
-  modus_abdeckung_h          = Σ_d Stunden mit Modus-Signal
+  modus_abdeckung_h          = Σ_d getragene Stunden mit Modus-Signal
   modus_nicht_aufgeteilt_kwh = max(0; modus_strom_bezug_kwh − heizen − warmwasser − kuehlen
                                       − lueften − entfeuchten)     # Property, NIE gespeichert
 
@@ -2515,9 +2532,12 @@ ein Zähler, der den ganzen Zeitraum nach seiner Grenze «Keine» mit «Bisherig
 Zeile (`kanal/wp_leser._betriebsart_in_regel_null`) — seine gedachte 0 der Regel-Null verdrängt nichts. **Abgeschlossene Monate**
 (G1): eine Zeile nur mit Zählern trägt keine gespeicherte Aufteilung (`aufteilung_gespeichert`); eedc trägt ihr den Split beim
 Lesen nach wie jeder Zeile ohne Zähler, nach derselben Regel (`ableitung_neben_zaehlern` → `modus_split_monat.
-nachtrag_neben_zaehlern`, Monats-Fakten und HA-Export); gespeicherte Werte ändern sich nicht. Der Abschluss schreibt den Split
-auch neben Zählern (auf dem ganzen Strom); die abgeleitete Heizwärme entsteht nur ohne Heizen-Zähler
-(`abgeleiteter_heizstrom_kwh`). Lüften und Entfeuchten gibt es nur mit Zähler.
+nachtrag_neben_zaehlern`, Monats-Fakten und HA-Export); gespeicherte Werte ändern sich nicht. Dasselbe gilt seit N-846 (B4)
+für einen vergangenen Monat ohne Abschluss, dessen Kanal-Zeile nur Zähler trägt (`laden._falte_wp_kanal`, *Cockpit → Monat*
+über `modus_split_monat.zeilen_mit_split_der_stundenzeilen`) — der Monat zeigt wie seine Tage. Der Abschluss schreibt den Split
+auch neben Zählern (auf dem ganzen Strom), im gedeckten Monat für ein Gerät ohne abgeleiteten Kanal den Split seiner
+Stundenzeilen (`modus_split_schreiben._mit_stundenzeilen_ohne_kanal`, N-846 — er speichert, was der Monat vorher zeigte);
+die abgeleitete Heizwärme entsteht nur ohne Heizen-Zähler (`abgeleiteter_heizstrom_kwh`). Lüften und Entfeuchten gibt es nur mit Zähler.
 `WpFakten.modus_strom_warmwasser_kwh`, `.modus_strom_lueften_kwh` und `.modus_strom_entfeuchten_kwh` sind wie Heizen und Kühlen
 die Summe je Zeile über die Geräte (`imd_typ_beitrag` → `roh.py::_RohMonat._falte_wp`). Altmonate ohne das Warmwasser-Feld
 behalten den Anteil im Rest — eedc rechnet die Historie nicht nach.
@@ -2530,7 +2550,8 @@ behalten den Anteil im Rest — eedc rechnet die Historie nicht nach.
 > (Leistungspfad, `seite: "senke"` ⇒ `-abs(...)`), `TagesZusammenfassung.komponenten_kwh`
 > **positiv** (Zählerpfad). `waermepumpe_kwh_je_investition` liefert für beide Beträge — und ist
 > zugleich die Stelle, die `waermepumpe_1` von `waermepumpe_12` unterscheidet (die ID ist **kein**
-> Präfix) und Suffix-Keys (`…_heizen`) demselben Gerät zuschlägt.
+> Präfix) und Suffix-Keys (`…_heizen`) demselben Gerät zuschlägt. Ob die Leistung eine Stunde **trägt**, sagt die Art des
+> Schlüssels (`modus_split.leistung_traegt_stunde`, N-846) — der Helfer verwirft den Suffix und kann es nicht.
 >
 > **Eine Schreibweise je Schlüssel über die Tage (Fund-Päckchen F, F3, 23.11.2026).** Ein Tag ohne Zähler kann in
 > `TagesZusammenfassung.komponenten_kwh` den Wert der Live-Σ tragen (`aggregate_day`: «Live-Σ bleibt nur für Keys, die weder
@@ -2546,10 +2567,26 @@ behalten den Anteil im Rest — eedc rechnet die Historie nicht nach.
 > nur Leser, die je Tag den Betrag nehmen (`waermepumpe_kwh_je_investition`, «Ladung heute») oder keine Verbraucher-Schlüssel
 > summieren (`monats_aus_tagen`: PV/BKW), dazu die Invarianten des Schreibers (je Tag, Stunde gegen Tag).
 
-> **Normierung ist opportunistisch, die Invariante ist der Schutz.** Wo der Zählerpfad eine
-> Tagesmenge kennt, wird die Stundenform darauf normiert (Präzedenz v3.45.5). Er kennt sie nicht
-> immer — dann gilt die Roh-Summe. Was `Σ Teilmengen ≤ Gesamt` hält, ist die Regel im Schreibpfad:
-> **größer ⇒ gar nicht schreiben**, vorhandene Werte entfernen, Daten-Checker meldet die Monate.
+> **Die Leistung teilt nur auf, was sie trägt (N-846, Entscheide der Fachverantwortung Wärme/Klima 8.12.2026).** Wo der
+> Zählerpfad eine Tagesmenge kennt, ist sie der Bezug des Tages. Hochgezogen auf sie wird die Stundenform nur an einem Tag,
+> an dem die gespeicherte Leistung **jede** Stunde mit Betriebsart trägt (Präzedenz v3.45.5) — dort verteilt die Normierung
+> die gemessene Tagesmenge nach der gemessenen Form. Fehlt eine Stunde (kein Wert, oder nur die Leistung einer anderen
+> Betriebsart — «Leistung Kühlen» sagt nichts über eine Warmwasser-Stunde), wird nach unten normiert, nie nach oben; der
+> Strom, den die Teilmengen nicht erreichen, steht unter „nicht aufgeteilt“. Betriebsarten ohne eigenes Leistungsfeld (Aus,
+> Unbestimmt, Lüften, Entfeuchten) trägt nur «Leistung gesamt». Kennt der Zählerpfad keine Tagesmenge, gilt die Summe der
+> gezählten Stunden. **Zusicherung (HA-Nachvollziehbarkeit, E8):** jede Teilmenge ist an einem voll getragenen Tag
+> «Tagesstrom des Zählers, verteilt nach der gespeicherten Leistung je Stunde und Betriebsart», an jedem anderen Tag höchstens
+> «gespeicherte Leistung der Stunden dieser Betriebsart». Bis 4.3.6 normierte eedc jeden Tag auf die Tagesmenge — eine
+> einzige Warmwasser-Stunde mit 0,012 kWh trug dann den ganzen Tag (Melder 5.12.2026: 31,40 statt 3,39 kWh Warmwasser).
+> Stunden mit Betriebsart ohne gespeicherte Leistung nennt der Daten-Checker (`klima_modus_ohne_leistung`, «Sensor
+> zuordnen») — in den letzten 30 Tagen (`PRUEF_TAGE`) und nur an Tagen, deren Aufteilung die Sichten aus den Stundenzeilen nehmen: an einem WP-Kanal-Tag mit Zeilen im
+> abgeleiteten Kanal «Strom je Betriebsart» trägt der Kanal die Aufteilung (`kanal_stunden.wp_modus_der_kanal_tage`, dieselbe
+> Auswahl wie *Cockpit → Tag*, V-1), dort zählt die Leistung nicht. **U2-Folge:** ein Gerät mit getrennten Leistungen je
+> Betriebsart ohne «Leistung gesamt» zeigt den Strom der Stunden ohne Betrieb (Aus, Unbestimmt) unter „nicht aufgeteilt“, und
+> Heizen/Warmwasser werden an solchen Tagen nicht mehr hochgezogen (Beispiel: 12 h Aus, Zähler 14,0 ⇒ Heizen 11,67 → 10,00,
+> Warmwasser 2,33 → 2,00, nicht aufgeteilt 0 → 2,00) — kein Befund. Der Abschluss schreibt ohne Aufteilung nichts; eine
+> gespeicherte bleibt (E6). Was `Σ Teilmengen ≤ Gesamt` am Monat hält, ist die Regel im Schreibpfad: **größer ⇒ gar nicht schreiben**,
+> vorhandene Werte entfernen, Daten-Checker meldet die Monate.
 
 > **Der Bezug von „nicht aufgeteilt" ist nicht der Gesamtstrom.** Anlagenweit trägt `strom_kwh`
 > auch Wärmepumpen **ohne** Modus-Sensor; ihr Verbrauch erschiene sonst als unbeobachtete Zeit der
@@ -5190,7 +5227,7 @@ nach denselben Regeln wie die Tagessummen:
   | R-7 Tagesreset-Zähler | Kanal ja (Tag, Monat, Jahr); Live, Monatsabschluss-Vorschlag und Geräte-Tageswerte vor dem Kanal nein (benannte Grenze, S5-E4: Live ist nicht Teil der Bauform) — der Daten-Checker sagt es |
   | R-8 Komposition als Konfiguration | Weg 2 (W2-R1…R5) für Kanal-Zeiträume plus Checker-Hinweis „PV gesamt neben Balkonkraftwerk" (#428), seit S1/S2 |
   | R-10 Herkunft am Kanal | `kanal_quelle(familie, gueltig_ab, verworfen_ts)` seit S1, `teilung` seit 4.3.3 (Vermerk einer Teilung durch die Werkbank, Anfangsstand am Zeitpunkt); `source_provenance` je Zelle bleibt an der Stundenzeile |
-  | R-11 jeder Zeitraum gleich billig und gleich vollständig | *Cockpit → Monat*: ein vergangener Monat ohne Abschluss und ohne HA-Antwort nimmt die fünfte Quelle, wenn die Bilanz-Kanäle ihn voll decken (`kanal_monate`, dieselbe Wahl wie die Monats-Fakten; `aktueller_monat._summen_der_tagesebene`) — erledigt mit N-758; ohne volle Deckung bleibt er bis zum Abschluss leer (N-472), außer behaltene Werte eines Felds reichen in ihn (N5: dann die Tagesebene) oder seine Tage beginnen am Monatsersten (N6: dann die Summe der Tage für die Felder, die sie tragen) |
+  | R-11 jeder Zeitraum gleich billig und gleich vollständig | *Cockpit → Monat*: ein vergangener Monat ohne Abschluss und ohne HA-Antwort nimmt die fünfte Quelle, wenn die Bilanz-Kanäle ihn voll decken (`kanal_monate`, dieselbe Wahl wie die Monats-Fakten; `aktueller_monat._summen_der_tagesebene`) — erledigt mit N-758; ohne volle Deckung bleibt er bis zum Abschluss leer (N-472), außer behaltene Werte eines Felds reichen in ihn (N5: dann die Tagesebene) oder seine Tage beginnen am Monatsersten (N6: dann die Summe der Tage für die Felder, die sie tragen). ⚠ Leer bleibt dort nur der Strom: die **Aufteilung nach Betriebsart** einer Wärmepumpe trägt die Schicht aus den Stundenzeilen nach (`monats_fakten/laden._ergaenze_modus_split_ohne_abschluss`, F-52) — ein solcher Monat zeigt Heizen/Warmwasser neben einem Strom «—» (gemessen am Nachbau des Melders, November 2026, ohne HA-Antwort; mit HA-Antwort holt die Route den Strom aus der Langzeitstatistik — nicht gemessen) |
   | S5a (Teil 1, E-S5-1) eine Mengenquelle je Tag für die Stundenleser | gebaut: jede Kennzahl, die Stundenmengen braucht (Speicher-Potenzial, -Sizing, effektiver Ladepreis, Ladeblöcke, Verbrauchsprognose, Verbrauchs- und Korrekturprofil, Preis-Aggregator, Grundlast, Prognose-IST, Tagesvergleich), liest die Stunden über `kanal_stunden.stunden_der_tage` — an einem Kanal-Tag die Mischzeilen wie *Cockpit → Tag*, an einem Bestandstag die Stundenzeile; Tagesmengen der Tageszeile (PV-IST, Komponenten, Regelmarke) an Kanal-Tagen aus `kanal_tage`. Daten-Checker, HA-Export-Steuerung (S5a Teil 2) siehe nächste Zeile, der Schreiber (S5b) die übernächste. Laufzeit (E-S5-1c): abgeschlossene Kanal-Tage (Adapter-Zeilen und Tageswahl der Bilanz; auch die Tageswerte der Geräte-Gruppen Wärmepumpe, E-Mobilität und Sonstiges je Tag und Gruppe, Speicher `GERAETE`, E-S5-4) merkt eedc je Prozess (`services/kanal/merken.py`, invalidiert beim Schreiben der Kanäle und bei jeder Änderung an Anlage, Investition, Kanal oder Quelle) — Sichten über die ganze Historie (Speicher-Sizing, -Potenzial, -Dashboard, aktueller Monat, HA-Export) brauchen ab dem zweiten Aufruf je Prozess wieder etwa so lange wie vor S5a. Benannte Grenze: der **erste** Aufruf je Prozess (nach einem Neustart oder nach einem Schreiben, das die Tage verwirft) rechnet die Kanal-Tage neu; der Speicher hält je Prozess höchstens 3 000 Tage (im Vollzustand ≈ 92 MB); fragt eine Sicht mehr Tage ab, als der Speicher hält, verdrängt sie sich selbst und rechnet jeden Aufruf neu |
   | S5a (Teil 2, E-S5-2) Daten-Checker, HA-Export-Steuerung, Wärme-Sichten, Vormerkungen | gebaut: die Checker-Regeln auf Mengen (PV-Doppelerfassung, Σ PV-Tageswerte des Monats, Drift zu HA, Batterie-Vorzeichen, leere Tage trotz Zähler, E-Mob-Doppelzählung, Einspeisung über Erzeugung, Spitzen) lesen die Lesestelle (`pv_ist_je_tag`, `komponenten_der_tage`, `verworfen_der_tage`, `stunden_der_tage`) — an einem Kanal-Tag ist die eedc-Seite des Vergleichs der Spiegel selbst; «Nachtrag nach eingefrorenem Zähler» nimmt Kanal-Tage aus; neu INFO «n Tage ohne Kanal-Deckung» (Lesart 1 sichtbar, S5-E2 b). HA-Export E1/E2/E5 aus `stunden_der_tage`, Überschuss heute an Kanal-Tagen Σ der Mischzeilen (`tagesbilanz.bilanz_aus_stundenrows`), Zeitangaben am Raster der Zeile. Wärme-Verlauf Modus-Split/Betriebsart aus dem Kanal (W-3), Spannen-Stunden leer statt 0,0 (S5-R5). Wächter S5-R6 `test_tep_mengen_leser_waechter.py` (Empfänger-Regel). Benannt: die E-Mob-Schlüssel (`wallbox_<id>`/`eauto_<id>`) bleiben an jedem Tag die der Tageszeile (seit E-S5-3 aus dem Kanal) |
   | S5b (Teil 1, E-S5-3) der Schreiber lässt Mengen an Kanal-Tagen weg | gebaut: `aggregate_day` gibt die fertig gebauten Zeilen durch die **Mengen-Weiche** (`services/energie_profil/mengen_weiche.py`, EIN Kanal-Stundentag, Uhr der Lese-Schicht): an einem **Kanal-Tag** (Bilanz-Gruppe mit Wahl `kanal`) bleiben je Gruppe mit Wahl `kanal` die TEP-Mengen (`pv_kw` … `defizit_kw` der Bilanz, `waermepumpe_kw`, `wallbox_kw`), ihre `spannen`-Achsen, TZ `ueberschuss/defizit_kwh`, ihre `komponenten_kwh`-Schlüssel (Bilanz wie `mische_komponenten`, Wärmepumpe/Sonstiges die Ziel-Schlüssel ihrer Zähler, E-Mobilität der ganze Präfix `wallbox_*`/`eauto_*`) und ihre `verworfen`/`nachtrag`-Achsen leer (`None`; die Regelmarke `{}` bleibt). Bahnen und Kennzahlen bleiben; PR, §51-Menge und Heimladungs-Anteil an Kanal-Tagen aus den Kanal-Stunden (`kanal_stunden.performance_ratio_des_kanal_tags`, `einspeisung_neg_preis_der_kanal_stunden`, `ladeanteil_der_kanal_stunden`; der Archiv-Nachzug ruft die PR-Stelle). Herkunft `TZ_QUELLE_KANAL` (`auto:kanal_tag`, Gruppen im Eintrag), `tageszeile_ist_rueckwaerts` ⇒ `False`. Richtung beidseitig (die Wahl zum Schreibzeitpunkt). Lesestelle vervollständigt: `komponenten_der_tage` mischt an Kanal-Tagen alle Gruppen (Tagesliste, `tage-werte`, *Energieprofil → Monat*, Modus-Split-Bezug), `ueberschuss_defizit_der_tage` (Tagesliste, Monats-Rollup, HA-Export). Werkbank-Vorschau und -Rückmeldung nennen die leeren Gruppen. **Lesart-1-Monate mit Kanal-Tagen** (Rand der Kanal-Deckung, laufender Monat mit Wahl `bestand`): `monats_aus_tagen.lade_monats_summen_aus_tagen` faltet die Bestandstage aus den Zeilen und die Kanal-Tage aus der Lesestelle (`KanalTag`: Bilanz, PV/BKW-Schlüssel, Marken; Heimladungs-Anteile aus der Tageszeile) — Monat = Σ Tage wie *Cockpit → Tag* (Entscheid Master H-1 → B). In der einen Mischung `komponenten_der_tage` schlägt die Bilanz-Komposition die Sonstiges-Gruppe für jeden Schlüssel, den sie trägt (Sonstiges-Erzeuger hinter dem Anlagenzähler; Entscheid Gernot 19.10. H-2 → B). Benannt: ein vor 4.1.8 gespeicherter Monatsabschluss (Bestand) kann von Σ der Kanal-Tage abweichen (Naht S4-R-3c-Klasse); die Alt/Neu-Tabelle der Reaggregat-Vorschau nennt seit E-S5-4 an einem Kanal-Tag nur die Achsen der Bestandsgruppen |

@@ -19,6 +19,7 @@ import { InvestitionSection } from './sections/InvestitionSection'
 import { SonstigePositionenFields } from './SonstigePositionenFields'
 import AssistenzFeld from './AssistenzFeld'
 import KopfAmpel from './KopfAmpel'
+import DatenCheckerHinweis from './DatenCheckerHinweis'
 import ZustandLegende from './ZustandLegende'
 import AbschlussReview, { type ReviewWarnung } from './AbschlussReview'
 import type { SonstigePosition } from './sections/types'
@@ -1022,6 +1023,8 @@ export default function MonatsdatenForm({
     <SprungFeldKontext.Provider value={fokusFeld}>
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error && <Alert type="error">{error}</Alert>}
+      {/* N-847: Befunde der Schwere «Fehler» im Daten-Checker — dieselbe Quelle wie die Status-Leiste. */}
+      <DatenCheckerHinweis anlageId={anlageId} jahr={parseInt(formData.jahr)} monat={parseInt(formData.monat)} />
 
       {/* HA-Vorausfüllung Hinweis */}
       {haVorausfuellung && (
