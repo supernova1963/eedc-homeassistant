@@ -1,5 +1,6 @@
 """Vollbackup — bereitstellen und herunterladen (Bauplan «Vollbackup» 7.12.2026, Stufe S1), prüfen und Vorschau (Stufe S2),
-bestätigen und Ergebnis (Stufe S3: das Zurückspielen selbst läuft beim nächsten Start, ``services/vollbackup/auftrag.py``).
+bestätigen und Ergebnis (Stufe S3: das Zurückspielen selbst läuft beim nächsten Start, ``services/vollbackup/auftrag.py``), einzelne
+Teile zurückholen und die gesicherten Zuordnungen anzeigen (Stufe S4, ``services/vollbackup/teile.py``).
 
 **Bis S6 hinter dem Schalter (B-8):** ``main.py`` hängt diesen Router nur ein, wenn ``EEDC_VOLLBACKUP_BAU=1`` gesetzt ist (im
 Add-on nicht setzbar); die Routen-Tafel ``tests/routen_baseline.txt`` kennt ihn deshalb nicht. Die Datei enthält die
@@ -9,7 +10,7 @@ gesetzt ist (``core/sperre.py::LESEND_GESPERRT``) — Herunterladen nur mit der 
 """
 
 import logging
-from typing import Union
+from typing import Optional, Union
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
@@ -142,3 +143,62 @@ async def vollbackup_ergebnis():
     from backend.services.vollbackup import auftrag
 
     return auftrag.ergebnis()
+
+
+# ─── S4 · Teile und Zuordnungen ─────────────────────────────────────────────────────────────────────────────────────
+
+class _Teil(BaseModel):
+    kennung: str
+    anlage_id: Optional[int] = None
+    monate: Optional[list[str]] = None
+
+
+def _teil_bekannt(teil: str) -> None:
+    from backend.services.vollbackup.teile import TEILE
+
+    if teil not in TEILE:
+        raise HTTPException(status_code=404, detail="Diesen Teil gibt es nicht.")
+
+
+@router.get("/teil/{teil}/{kennung}")
+async def vollbackup_teil_vorschau(teil: str, kennung: str,
+                                   anlage_id: Optional[int] = Query(None, description="Anlage des Vollbackups («alle»: Pflicht)"),
+                                   monate: Optional[list[str]] = Query(None, description="nur Monatswerte: Auswahl «JJJJ-MM»")):
+    """
+    Vorschau eines Teils (`monatswerte`, `infothek`, `einstellungen`) einer geprüften Bühne — nur lesend: Ablehnungen, je Monat alt/neu je Feld bzw. je Infothek-Eintrag bzw. je Einstellung, was bleibt. Alle Texte in `text`.
+    """
+    from backend.services.vollbackup import buehne, teile
+
+    _teil_bekannt(teil)
+    try:
+        return await teile.vorschau_teil(teil, kennung, anlage_id=anlage_id, monate=monate)
+    except buehne.BuehneNichtGefunden:
+        raise HTTPException(status_code=404, detail="Vorschau nicht (mehr) vorhanden — lade die Datei erneut hoch.")
+
+
+@router.post("/teil/{teil}")
+async def vollbackup_teil(teil: str, antrag: _Teil):
+    """
+    Einen Teil zurückholen, im laufenden Betrieb: vorher das Sicherheits-Backup, dann eine Transaktion; beim Teil
+    `einstellungen` danach der Neustart. Antwort `{status: "zurueckgeholt" | "nichts_zu_tun" | "abgelehnt" | "gescheitert", …, text}`. Schreibend: unter der Einstellungs-Sperre, wenn eine PIN gesetzt ist.
+    """
+    from backend.services.vollbackup import buehne, teile
+
+    _teil_bekannt(teil)
+    try:
+        return await teile.zurueckholen(teil, antrag.kennung, anlage_id=antrag.anlage_id, monate=antrag.monate)
+    except buehne.BuehneNichtGefunden:
+        raise HTTPException(status_code=404, detail="Vorschau nicht (mehr) vorhanden — lade die Datei erneut hoch.")
+
+
+@router.get("/zuordnungen/{kennung}")
+async def vollbackup_zuordnungen(kennung: str, anlage_id: Optional[int] = Query(None)):
+    """
+    Die Zuordnungen des Vollbackups je Feld gegen heute, mit Sprung zu *Einstellungen → Datenquellen* — schreibt nichts.
+    """
+    from backend.services.vollbackup import buehne, teile
+
+    try:
+        return await teile.zuordnungen(kennung, anlage_id=anlage_id)
+    except buehne.BuehneNichtGefunden:
+        raise HTTPException(status_code=404, detail="Vorschau nicht (mehr) vorhanden — lade die Datei erneut hoch.")
