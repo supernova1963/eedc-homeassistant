@@ -363,7 +363,7 @@ export default function CustomImportWizard() {
               Datei hochladen
             </h2>
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-              CSV- oder JSON-Datei mit monatlichen Energiedaten. Die Spalten werden automatisch erkannt.
+              CSV- oder JSON-Datei mit monatlichen Energiedaten. Im nächsten Schritt schlägt eedc vor, welche Spalte wohin gehört – den Vorschlag prüfst du dort.
             </p>
 
             {/* Anlage wählen (optional, für eedc-Vorlage) */}

@@ -32,11 +32,11 @@ export default function MappingTabelle({
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
             Spalten die weiter unten als <span className="text-green-600 dark:text-green-400 font-medium">eedc-Investitions-Spalten erkannt</span> sind,
             stehen hier auf <em>– Ignorieren –</em> und müssen nicht zugeordnet werden — sie werden automatisch importiert.
-            Alle anderen Spalten können hier manuell zugeordnet werden.
+            Für alle anderen Spalten schlägt eedc eine Zuordnung vor – prüfe jede Spalte, bevor du importierst.
           </p>
         ) : (
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-            Weise jeder Spalte ein eedc-Zielfeld zu. Nicht benötigte Spalten auf <em>– Ignorieren –</em> lassen.
+            eedc schlägt eine Zuordnung vor – prüfe jede Spalte, bevor du importierst. Nicht benötigte Spalten auf <em>– Ignorieren –</em> lassen.
           </p>
         )}
         <div className="space-y-2">

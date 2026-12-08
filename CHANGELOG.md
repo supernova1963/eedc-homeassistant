@@ -218,6 +218,16 @@ Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn dane
   „—“; eine gemessene 0 bleibt 0, die Summenzeile ändert sich nicht. Den spezifischen Ertrag des Monats rechnet jetzt
   eedc selbst (PV-Erzeugung ÷ kWp der am Monatsende aktiven Module und Balkonkraftwerke, ohne gepflegte Leistung die kWp
   der Anlage – wie bisher), nicht mehr die Oberfläche; alle übrigen Zahlen der Tabelle bleiben gleich.
+- **Import „Eigene Datei“: die vorgeschlagene Spalten-Zuordnung war teils falsch und hieß „automatisch erkannt“.** Der
+  Assistent schlug eine Spalte „Batterie Entladung“ (auch „Battery Discharge“) als Batterie-Ladung vor, Preis- und
+  Kosten-Spalten wie „Netzbezug-Kosten (€)“ oder „netzbezug_durchschnittspreis_cent“ als Netzbezug in kWh, und in einer
+  eedc-CSV-Vorlage ohne gewählte Anlage Geräte-Spalten wie „E_Auto_Ladung_PV_kWh“ oder
+  „Balkonkraftwerk_Eigenverbrauch_kWh“ als PV-Erzeugung bzw. Eigenverbrauch der Anlage; wer den Vorschlag übernahm,
+  importierte falsche Monatswerte. Jetzt gewinnt je Spalte die genaueste Übereinstimmung („Entladung“ vor „Ladung“,
+  „Discharge“ vor „Charge“), Spalten mit Geld, Preis, Anteil oder einer Einheit wie „ct/kWh“ oder „kWh/100 km“ bekommen
+  keine Menge vorgeschlagen, und die Geräte-Spalten einer eedc-Vorlage bleiben ohne gewählte Anlage frei. Die Oberfläche
+  nennt die Zuordnung einen Vorschlag: „eedc schlägt eine Zuordnung vor – prüfe jede Spalte, bevor du importierst.“ Bereits
+  importierte Werte ändern sich nicht.
 
 ### Changed
 

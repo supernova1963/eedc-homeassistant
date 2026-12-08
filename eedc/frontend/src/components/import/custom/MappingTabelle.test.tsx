@@ -90,6 +90,26 @@ describe('MappingTabelle — Erklärtext des Zielfelds', () => {
     expect(screen.getByText(HINWEIS_ELEKTRISCH)).toBeTruthy()
   })
 
+  it('nennt die Zuordnung einen Vorschlag, mit und ohne erkannte Geräte-Spalten (N-848)', () => {
+    // Bis 4.3.6 hieß es «Die Spalten werden automatisch erkannt.» — der Vorschlag ordnete aber etwa eine
+    // Entladungs-Spalte der Batterie-Ladung zu. Der Satz steht dort, wo der Anwender die Zuordnung sieht.
+    zeige({})
+    expect(screen.getByText(/prüfe jede Spalte, bevor du importierst/)).toBeTruthy()
+    render(
+      <MappingTabelle
+        analysis={{
+          ...analyse(),
+          investitions_spalten: [{ spalte: 'X', inv_id: 1, inv_bezeichnung: 'X', inv_typ: 'speicher', suffix: 'Ladung_kWh' }],
+        } as unknown as AnalyzeResult}
+        mappings={{}}
+        invertierungen={{}}
+        onSetMapping={vi.fn()}
+        onToggleInvert={vi.fn()}
+      />,
+    )
+    expect(screen.getAllByText(/prüfe jede Spalte, bevor du importierst/)).toHaveLength(2)
+  })
+
   it('reserviert keine leere Zeile, wo das Feld keinen Hinweis führt', () => {
     const { container } = zeige({ 'Produzierte Waerme WW': 'inv:42:km_gefahren' })
     const leer = Array.from(container.querySelectorAll('p')).filter(

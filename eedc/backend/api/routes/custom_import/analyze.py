@@ -5,6 +5,7 @@ POST /analyze   — Datei hochladen, Spalten + Auto-Mapping erkennen.
 GET  /fields    — Verfügbare EEDC-Zielfelder.
 """
 
+import re
 from typing import Optional, Sequence
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -60,41 +61,82 @@ class AnalyzeResponse(BaseModel):
 
 # ─── Analyze-spezifische Helpers ─────────────────────────────────────────────
 
+# Suchwörter je Zielfeld für den Zuordnungs-VORSCHLAG (N-848). Der Anwender prüft und ändert ihn in der Tabelle.
+_SUCHWOERTER: dict[str, tuple[str, ...]] = {
+    "jahr": ("jahr", "year", "date_year"),
+    "monat": ("monat", "month", "date_month"),
+    "pv_erzeugung_kwh": ("pv_erzeugung", "pv_ertrag", "erzeugung", "yield", "production", "generation", "pv_kwh", "pv_erzeugung_kwh"),
+    "einspeisung_kwh": ("einspeisung", "feed_in", "export", "grid_export", "einspeisung_kwh"),
+    "netzbezug_kwh": ("netzbezug", "grid_import", "bezug", "consumption_grid", "netzbezug_kwh", "buy"),
+    "eigenverbrauch_kwh": ("eigenverbrauch", "self_consumption", "direct_use", "eigenverbrauch_kwh"),
+    "batterie_ladung_kwh": ("batterie_ladung", "battery_charge", "bat_charge", "ladung", "batterie_ladung_kwh", "charge"),
+    "batterie_entladung_kwh": ("batterie_entladung", "battery_discharge", "bat_discharge", "entladung", "batterie_entladung_kwh", "discharge"),
+    "wallbox_ladung_kwh": ("wallbox_ladung", "wallbox", "ev_charge", "wallbox_ladung_kwh"),
+    "eauto_km_gefahren": ("km_gefahren", "km", "mileage", "distance", "eauto_km"),
+}
+# Ein Spaltenname mit Geld, Preis, Anteil oder einem Quotienten («ct/kWh», «kWh/100 km») bekommt keinen Vorschlag —
+# weder eine Menge noch Jahr oder Monat («zaehlergebuehr_euro_jahr»).
+_GELD_ANTEIL_TEILE = (
+    "cent", "euro", "€", "%", "/", "preis", "price", "kosten", "cost", "erlös", "erloes", "revenue",
+    "vergütung", "verguetung", "prozent", "percent", "anteil", "share", "quote",
+)
+_GELD_ANTEIL_WOERTER = frozenset({"ct", "eur"})
+
+
+def _ist_geld_oder_anteil(normalized: str) -> bool:
+    if any(teil in normalized for teil in _GELD_ANTEIL_TEILE):
+        return True
+    return not _GELD_ANTEIL_WOERTER.isdisjoint(re.split(r"[^a-z0-9]+", normalized))
+
+
+def _bester_treffer(normalized: str) -> Optional[tuple[str, int]]:
+    """(Zielfeld, Rang) des längsten Suchworts in der Spalte, über alle Zielfelder; die genaue Übereinstimmung geht
+    vor. Kein Treffer, wenn zwei Zielfelder gleich lange Suchwörter tragen («E_Auto_Ladung_PV_kWh»), und keiner für
+    eine Spalte mit Geld, Preis, Anteil oder Quotient im Namen."""
+    if _ist_geld_oder_anteil(normalized):
+        return None
+    treffer = [
+        (1000 if kw == normalized else len(kw), feld)
+        for feld, suchwoerter in _SUCHWOERTER.items()
+        for kw in suchwoerter
+        if kw in normalized
+    ]
+    if not treffer:
+        return None
+    rang = max(r for r, _ in treffer)
+    felder = {feld for r, feld in treffer if r == rang}
+    return (felder.pop(), rang) if len(felder) == 1 else None
+
+
+def _normalisiert(name: str) -> str:
+    return name.lower().replace(" ", "_").replace("-", "_")
+
+
+def _geraete_praefixe(headers: list[str]) -> tuple[str, ...]:
+    """Die Geräte einer eedc-CSV-Vorlage bzw. eines eedc-CSV-Exports: jedes Gerät trägt «<Gerät>_Sonderkosten_Euro».
+    Ihre Spalten («BYD_HVS_Ladung_kWh», «Balkonkraftwerk_Eigenverbrauch_kWh») bekommen keinen Vorschlag auf ein Feld
+    der Anlage — mit gewählter Anlage erkennt eedc sie als Geräte-Spalten."""
+    ende = "_Sonderkosten_Euro"
+    return tuple(h[: -len(ende) + 1] for h in headers if h.endswith(ende) and len(h) > len(ende))
+
+
 def _auto_detect_mapping(headers: list[str]) -> dict[str, str]:
-    """Versucht automatisch Spalten auf EEDC-Felder zu mappen."""
-    mapping: dict[str, str] = {}
-
-    # Normalisierte Header für Matching
-    header_lower = {h: h.lower().replace(" ", "_").replace("-", "_") for h in headers}
-
-    patterns: dict[str, list[str]] = {
-        "jahr": ["jahr", "year", "date_year"],
-        "monat": ["monat", "month", "date_month"],
-        "pv_erzeugung_kwh": ["pv_erzeugung", "pv_ertrag", "erzeugung", "yield", "production", "generation", "pv_kwh", "pv_erzeugung_kwh"],
-        "einspeisung_kwh": ["einspeisung", "feed_in", "export", "grid_export", "einspeisung_kwh"],
-        "netzbezug_kwh": ["netzbezug", "grid_import", "bezug", "consumption_grid", "netzbezug_kwh", "buy"],
-        "eigenverbrauch_kwh": ["eigenverbrauch", "self_consumption", "direct_use", "eigenverbrauch_kwh"],
-        "batterie_ladung_kwh": ["batterie_ladung", "battery_charge", "bat_charge", "ladung", "batterie_ladung_kwh", "charge"],
-        "batterie_entladung_kwh": ["batterie_entladung", "battery_discharge", "bat_discharge", "entladung", "batterie_entladung_kwh", "discharge"],
-        "wallbox_ladung_kwh": ["wallbox_ladung", "wallbox", "ev_charge", "wallbox_ladung_kwh"],
-        "eauto_km_gefahren": ["km_gefahren", "km", "mileage", "distance", "eauto_km"],
-    }
-
-    used_headers: set[str] = set()
-    for eedc_feld, keywords in patterns.items():
-        for header in headers:
-            if header in used_headers:
-                continue
-            normalized = header_lower[header]
-            for keyword in keywords:
-                if keyword == normalized or keyword in normalized:
-                    mapping[header] = eedc_feld
-                    used_headers.add(header)
-                    break
-            if header in mapping:
-                break
-
-    return mapping
+    """Schlägt je Spalte ein Zielfeld vor (N-848): je Spalte gewinnt das längste passende Suchwort über alle
+    Zielfelder («entladung» vor «ladung», «discharge» vor «charge»), je Zielfeld die Spalte mit dem besten Treffer
+    (gleich gut: die erste). Eine Spalte, deren bestes Zielfeld eine bessere hat, bleibt ohne Vorschlag.
+    Grenzen: Fehlen einer eedc-Vorlage die Spalten «<Gerät>_Sonderkosten_Euro» (vom Anwender gelöscht), bekommen ihre
+    Geräte-Spalten wieder Teilwort-Vorschläge auf Felder der Anlage. Eine Geld-Spalte ohne erkennbares Wort im Namen
+    (etwa «Netzbezug Betrag») kann weiter als Menge vorgeschlagen werden."""
+    beste: dict[str, tuple[int, str]] = {}
+    geraete = _geraete_praefixe(headers)
+    for header in headers:
+        treffer = _bester_treffer(_normalisiert(header))
+        if treffer is None or header.startswith(geraete):
+            continue
+        if treffer[1] > beste.get(treffer[0], (0, ""))[0]:
+            beste[treffer[0]] = (treffer[1], header)
+    gewaehlt = {header: feld for feld, (_, header) in beste.items()}
+    return {header: gewaehlt[header] for header in headers if header in gewaehlt}
 
 
 def _build_investition_felder(investitionen: list) -> list[dict]:

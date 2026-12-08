@@ -51,6 +51,8 @@
 
 **Handbuch: das Aktivitätsprotokoll räumt sich nicht von selbst auf.** Alte Einträge entfernt der Knopf „Alte Einträge bereinigen“ (älter als 90 Tage, höchstens die neuesten 1000 bleiben); von selbst löscht eedc nichts. [Handbuch Einstellungen §8.4](HANDBUCH_EINSTELLUNGEN.md#84-protokolle)
 
+**Import „Eigene Datei“: die Spalten-Zuordnung ist ein Vorschlag – und ein besserer.** Der Assistent ordnete eine Spalte „Batterie Entladung“ der Batterie-Ladung zu, eine Preis- oder Kosten-Spalte wie „Netzbezug-Kosten (€)“ dem Netzbezug in kWh und in einer eedc-CSV-Vorlage ohne gewählte Anlage Geräte-Spalten wie „Balkonkraftwerk_Eigenverbrauch_kWh“ der ganzen Anlage – und nannte das „automatisch erkannt“. Jetzt gewinnt die genaueste Übereinstimmung („Entladung“ vor „Ladung“), Geld-, Preis- und Anteil-Spalten bekommen keine Menge vorgeschlagen, Geräte-Spalten der eedc-Vorlage bleiben ohne gewählte Anlage frei. Prüfe die Zuordnung trotzdem Spalte für Spalte, bevor du importierst. Bereits importierte Werte ändern sich nicht. → [Einstellungen §6.5 Import-Assistenten](HANDBUCH_EINSTELLUNGEN.md#65-import-assistenten)
+
 **Auswertungen → Tabelle: „—“ statt 0 in einem Monat ohne PV-Wert.** Trägt ein abgeschlossener Monat keine PV-Erzeugung, stehen „PV-Erzeugung“ und „Spez. Ertrag“ jetzt als „—“ – wie Einspeisung und Eigenverbrauch daneben – statt als 0 kWh und 0 kWh/kWp. Eine gemessene 0 bleibt 0, die Summenzeile ändert sich nicht. → [Handbuch Bedienung: Tabelle](HANDBUCH_BEDIENUNG.md#45-tabelle-werte-werkbank)
 
 ---
