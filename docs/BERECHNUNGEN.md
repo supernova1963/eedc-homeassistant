@@ -5772,8 +5772,7 @@ am Tag des Beginns stundenweise gemischt. Ladezustand und Temperatur haben keine
    übernommen, wenn der Anwender die behaltenen Werte löscht (die Auskunft nennt es).
 6. Führt Home Assistant einen Teil der Statistik nicht mehr, behält eedc die gespeicherten Stunden (Auskunft ohne Knopf).
 7. Wechsel A → B → A: die Statistik von A gilt ab ihrem Beginn durchgehend und ersetzt die Zeit von B.
-8. Ein JSON-Export trägt die Zeile «Quelle gewechselt» nicht; nach einem Import gilt der zugeordnete Sensor für alle Zeit.
-9. Gelernte Prognose-Größen können sich an neu gebildeten Tagen ändern, auch vor einem Wechsel (Tage mit 0 gehen ins Lernen ein).
+8. Gelernte Prognose-Größen können sich an neu gebildeten Tagen ändern, auch vor einem Wechsel (Tage mit 0 gehen ins Lernen ein).
 
 **Beim Update** (`zuordnung_wechsel/einzug_update.py`, Start-Migration in `core/database.py`, ohne Home Assistant angelegt):
 ein Lauf je Feld, dessen wirksame Quelle ein Sensor aus Home Assistant ist und dessen Kanal eine andere Quelle trägt (anderer

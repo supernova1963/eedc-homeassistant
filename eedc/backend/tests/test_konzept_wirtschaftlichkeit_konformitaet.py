@@ -36,7 +36,6 @@ import pytest
 
 from backend.api.routes.aussichten import get_finanz_prognose
 from backend.api.routes.ha_export import calculate_anlage_sensors
-from backend.api.routes.import_export.json_operations import InvestitionExport
 from backend.api.routes.investitionen.crud import (
     InvestitionCreate,
     InvestitionUpdate,
@@ -342,10 +341,6 @@ async def test_erfuellt_schritt1_ertragsfeld_ist_pflegbar(db):
         db=db,
     )
     assert geaendert.einsparung_prognose_jahr == pytest.approx(ERTRAG_JAHR * 2)
-
-    # Und er überlebt ein Backup: der JSON-Export trägt ihn, sonst wäre er
-    # nach einem Restore wieder das, was er vorher war — leer.
-    assert "einsparung_prognose_jahr" in InvestitionExport.model_fields
 
 
 async def test_erfuellt_schritt2_jahresertrag_wirkt_in_der_prognose(db):

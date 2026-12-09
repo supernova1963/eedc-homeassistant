@@ -16,13 +16,14 @@ IA-V4-Flip nicht mehr). Die Datei prüft die Lesepfade seither über **vier**
 statt fünf Einsprungpunkte; N85 selbst bleibt hier als Herkunft der Regel
 stehen, denn er hat sie mit ausgelöst. ADR-002/P5 trägt die Zahl mit.
 
-Diese Datei prüft drei Ebenen:
+Diese Datei prüft zwei Ebenen:
 
 1. **Die Wurzel** — der partielle Unique-Index lässt den Zustand nicht mehr
    entstehen, und die Schreibpfade (neu abrufen · ältere aktivieren) laufen
    trotz Index fehlerfrei.
-2. **Der Import** — ein Backup mit mehreren/keinen aktiven Prognosen landet
-   deterministisch mit genau einer aktiven, und der Nutzer erfährt es.
+2. *(Der Import — ein JSON-Backup mit mehreren/keinen aktiven Prognosen landete
+   deterministisch mit genau einer aktiven — ist mit dem JSON-Import entfallen,
+   4.3.7, Rückbau JSON-Backup.)*
 3. **Die Lesepfade** — auf einer Installation, deren Index fehlt (die Anlage ist
    bewusst nicht blockierend), darf kein Lesepfad werfen oder verdoppeln. Dafür
    wird der Index in diesen Tests gezielt gelöscht: „nicht auslösbar" ist kein
@@ -229,106 +230,6 @@ async def test_bestands_bereinigung_deaktiviert_statt_zu_loeschen(db):
     for p in alle:
         await db.refresh(p)
     assert [p.ist_aktiv for p in alle] == [False, True]
-
-
-# ============================================================================
-# 2. Der Import
-# ============================================================================
-
-
-def _backup(*, aktiv_flags: list[bool | None]) -> dict:
-    """Minimales JSON-Backup mit N PVGIS-Prognosen; `None` = Feld fehlt."""
-    prognosen = []
-    for i, flag in enumerate(aktiv_flags):
-        eintrag = {
-            "latitude": 48.0, "longitude": 11.0,
-            "neigung_grad": 30.0, "ausrichtung_grad": 0.0,
-            "jahresertrag_kwh": 1000.0 * (i + 1),
-            "spezifischer_ertrag_kwh_kwp": 100.0 * (i + 1),
-            "abgerufen_am": f"202{i}-01-01T12:00:00",
-            "monatswerte": _monatswerte(1000.0 * (i + 1)),
-        }
-        if flag is not None:
-            eintrag["ist_aktiv"] = flag
-        prognosen.append(eintrag)
-    return {
-        "export_version": "1.2",
-        "anlage": {"anlagenname": "Restore-Test", "leistung_kwp": 10.0},
-        "pvgis_prognosen": prognosen,
-    }
-
-
-async def _importieren(db, backup: dict):
-    """Ruft den JSON-Import direkt auf (kein Upload-Roundtrip)."""
-    import json as _json
-    from io import BytesIO
-
-    from fastapi import UploadFile
-
-    from backend.api.routes.import_export.json_operations import import_json
-
-    datei = UploadFile(
-        filename="backup.json",
-        file=BytesIO(_json.dumps(backup).encode("utf-8")),
-    )
-    return await import_json(file=datei, ueberschreiben=False, db=db)
-
-
-@pytest.mark.parametrize("flags", [
-    [True, True],          # Backup markiert BEIDE als aktiv (widersprüchlich)
-    [None, None],          # Feld fehlt ganz — das war der Default-True-Fall
-    [True, True, True],
-])
-async def test_import_erzeugt_genau_eine_aktive(db, flags):
-    """Egal wie das Backup aussieht: danach ist genau eine Prognose aktiv."""
-    ergebnis = await _importieren(db, _backup(aktiv_flags=flags))
-    assert ergebnis.erfolg is True
-
-    aktive = list((await db.execute(
-        select(PVGISPrognose).where(PVGISPrognose.ist_aktiv.is_(True))
-    )).scalars().all())
-    assert len(aktive) == 1
-    # Die zuletzt abgerufene gewinnt — dieselbe Regel wie überall sonst.
-    assert aktive[0].jahresertrag_kwh == pytest.approx(1000.0 * len(flags))
-    # Nichts geht verloren: die übrigen bleiben als inaktive Historie.
-    alle = list((await db.execute(select(PVGISPrognose))).scalars().all())
-    assert len(alle) == len(flags)
-
-
-async def test_import_sagt_es_wenn_er_normalisiert(db):
-    """Stilles Zurechtbiegen wäre dasselbe Schweigen wie stilles Übernehmen."""
-    ergebnis = await _importieren(db, _backup(aktiv_flags=[True, True]))
-    assert any("aktiv" in w.lower() for w in ergebnis.warnungen), (
-        f"Keine Warnung über die Normalisierung: {ergebnis.warnungen}"
-    )
-
-
-async def test_import_respektiert_eine_bewusst_aktivierte_aeltere(db):
-    """Sagt das Backup eindeutig „die ältere ist aktiv", bleibt es dabei.
-
-    Der Import darf den Nutzerwillen nicht durch „die neueste" ersetzen — das
-    wäre genau die stumme Übersteuerung, gegen die P5 formuliert ist.
-    """
-    ergebnis = await _importieren(db, _backup(aktiv_flags=[True, False]))
-    assert ergebnis.erfolg is True
-    aktive = list((await db.execute(
-        select(PVGISPrognose).where(PVGISPrognose.ist_aktiv.is_(True))
-    )).scalars().all())
-    assert len(aktive) == 1
-    assert aktive[0].jahresertrag_kwh == pytest.approx(1000.0)
-    assert not any("aktiv" in w.lower() for w in ergebnis.warnungen), (
-        "Ein eindeutiges Backup braucht keine Normalisierungs-Warnung."
-    )
-
-
-async def test_import_uebernimmt_abgerufen_am(db):
-    """Ohne `abgerufen_am` wäre die Historie nach einem Restore ununterscheidbar
-    und der Tiebreak `abgerufen_am DESC` beliebig."""
-    await _importieren(db, _backup(aktiv_flags=[False, True]))
-    alle = list((await db.execute(
-        select(PVGISPrognose).order_by(PVGISPrognose.jahresertrag_kwh)
-    )).scalars().all())
-    assert [p.abgerufen_am.year for p in alle] == [2020, 2021]
 
 
 # ============================================================================

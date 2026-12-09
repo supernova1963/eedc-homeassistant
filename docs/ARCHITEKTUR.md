@@ -1100,10 +1100,10 @@ file: [CSV-Datei]
 - Negative Werte werden blockiert
 - Plausibilitätswarnungen (Sonnenstunden > 400h, Globalstrahlung > 250)
 
-#### JSON Export/Import (Export-Version 1.1)
+#### Export, Vorlage, PDF, Demo-Daten
 
 ```
-GET  /api/import/export/{anlage_id}          # Vollständiger JSON-Export
+GET  /api/import/export/{anlage_id}          # CSV-Export der Monatsdaten
 GET  /api/import/template/{anlage_id}        # CSV-Template herunterladen
 GET  /api/import/template/{anlage_id}/download  # CSV-Template Download
 GET  /api/import/pdf/{anlage_id}             # PDF-Export
@@ -1111,18 +1111,8 @@ POST /api/import/demo                        # Demo-Daten erstellen
 DELETE /api/import/demo                      # Demo-Daten löschen
 ```
 
-**Export** - Vollständige Anlage mit allen verknüpften Daten:
-- Anlage-Stammdaten (inkl. versorger_daten, mastr_id, wetter_provider)
-- **sensor_mapping** - HA Sensor-Zuordnungen
-- Strompreise
-- Investitionen (hierarchisch mit Children)
-- Monatsdaten mit InvestitionMonatsdaten (inkl. durchschnittstemperatur, sonderkosten)
-- PVGIS-Prognosen
-
-**Import** - Restore aus JSON-Export:
-- Erstellt neue Anlage (oder überschreibt bei gleichem Namen)
-- sensor_mapping wird importiert, aber `mqtt_setup_complete=false`
-- Rückwärtskompatibel mit Export-Version 1.0
+JSON-Export und -Import einer Anlage (`GET /api/import/export/{anlage_id}/full`, `POST /api/import/json`) sind mit 4.3.7
+entfallen; Sichern und Zurückspielen laufen über das Vollbackup (Abschnitt «Vollbackup (ab 4.3.7)»).
 ### Request/Response Pattern
 
 ```python

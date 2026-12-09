@@ -193,8 +193,8 @@ function AllgemeinFormInhalt({ fokus }: { fokus: boolean }) {
 }
 
 /** Import-Assistenten-Bündel: jeder Assistent öffnet im Overlay (D17-9: auch CSV,
- *  kein navigate-Dead-End in die V3-Seite mehr). JSON-Restore ganzer Anlagen läuft
- *  über den Backup-Block, nicht hier. */
+ *  kein navigate-Dead-End in die V3-Seite mehr). Das Zurückspielen ganzer Anlagen läuft
+ *  über das Vollbackup im Backup-Block, nicht hier. */
 function ImportBuendelInhalt({ ctx }: { ctx: InhaltCtx }) {
   const assistenten: { key: WizardKey; label: string }[] = [
     { key: 'portal-import', label: 'Portal-Import' },

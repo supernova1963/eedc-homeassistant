@@ -3,8 +3,7 @@
  *
  * Vollbackup S6 (Entscheide Gernot 8.12.2026): «Aus Vollbackup wiederherstellen» (nur das Ganze, auch ein Vollbackup aller
  * Anlagen) statt des entfallenen JSON-Imports; der Schritt spricht «du» wie der Rest von eedc und wie die Sätze im Dialog.
- * Nach dem Zurückspielen startet eedc neu und lädt *Einstellungen → System → Backup* mit dem Ergebnis — `onImportComplete`
- * bleibt für den Wizard bestehen, wird hier aber nicht mehr gebraucht.
+ * Nach dem Zurückspielen startet eedc neu und lädt *Einstellungen → System → Backup* mit dem Ergebnis.
  */
 
 import { useState } from 'react'
@@ -15,7 +14,6 @@ import WiederherstellenDialog from '../../backup/WiederherstellenDialog'
 interface WelcomeStepProps {
   onNext: () => void
   onLoadDemo?: () => Promise<void>
-  onImportComplete?: () => void
 }
 
 export default function WelcomeStep({ onNext, onLoadDemo }: WelcomeStepProps) {

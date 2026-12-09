@@ -64,7 +64,7 @@ _REICHWEITE_MONAT = (
 # kumulativen kWh-Sensor — die Energieprofil-Abdeckung gilt dann als erfüllt
 # (OK mit Quellen-Hinweis statt WARNING). Werte stammen aus den Import-/
 # Wizard-Pfaden: custom_import (custom_import/apply.py), csv
-# (csv_operations.py), json_import (json_operations.py), manuell/manual
+# (csv_operations.py), json_import (JSON-Import bis 4.3.6; vorhandene Zeilen tragen die Marke weiter), manuell/manual
 # (monatsabschluss-Wizard).
 MANUELLE_DATENQUELLEN: dict[str, str] = {
     "custom_import": "Custom-Import",

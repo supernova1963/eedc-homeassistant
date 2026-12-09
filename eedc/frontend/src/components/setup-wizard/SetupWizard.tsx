@@ -1,8 +1,6 @@
 /**
  * SetupWizard - Geführte Ersteinrichtung für eedc
  *
- * v2.0.0 - Mit JSON-Import für Backup-Wiederherstellung
- *
  * Schritte:
  * 1. Willkommen
  * 2. Anlage erstellen (+ Geocoding)
@@ -56,11 +54,6 @@ export default function SetupWizard({ onComplete }: SetupWizardProps) {
   const handleLoadDemo = async () => {
     await importApi.createDemoData()
     // Nach erfolgreichem Laden direkt zum Dashboard
-    onComplete()
-  }
-
-  // JSON-Import abgeschlossen Handler
-  const handleImportComplete = () => {
     onComplete()
   }
 
@@ -129,7 +122,6 @@ export default function SetupWizard({ onComplete }: SetupWizardProps) {
             <WelcomeStep
               onNext={wizard.nextStep}
               onLoadDemo={handleLoadDemo}
-              onImportComplete={handleImportComplete}
             />
           )}
 

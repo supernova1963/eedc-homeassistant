@@ -112,6 +112,7 @@ async def test_ohne_broker_kein_versuch_und_unerreichbarer_broker_haelt_das_loes
 
 
 # ═══ Folge-Päckchen 4.12.2026: die zwei übrigen Löschwege und die Reste ohne Anlage ══════════════════════════════
+# (Der zweite Löschweg, der JSON-Import mit «Überschreiben», ist mit 4.3.7 entfallen — Rückbau JSON-Backup.)
 
 def _kurzes_fenster(monkeypatch) -> None:
     """Das Sammelfenster der Bestandsaufnahme (1,5 s) auf 0,05 s — die Attrappe liefert sofort, danach schweigt sie."""
@@ -146,43 +147,6 @@ async def test_demo_anlage_loeschen_raeumt_ihre_sensoren(db, monkeypatch):
     assert set(broker.retained) == {*_bestand(andere.id), _FREMD}, "nur Fremdes und die eigene Anlage bleiben"
     (eintrag,) = await _protokoll(db)
     assert eintrag.erfolg and eintrag.aktion == "MQTT-Sensoren beim Löschen der Anlage entfernt"
-
-
-async def test_import_ueberschreiben_raeumt_nur_bei_neuer_nummer(db, monkeypatch):
-    """Gleiche Nummer (die ersetzte war die höchste) ⇒ nichts zurücknehmen, der Export publiziert weiter unter denselben
-    `unique_id`; neue Nummer ⇒ der Bestand der alten Nummer wird geräumt. Beide Fälle auf derselben Welt."""
-    import io
-
-    from fastapi import UploadFile
-
-    from backend.api.routes.import_export.json_operations import import_json
-
-    async def _ersetzen():
-        roh = json.dumps({"export_version": "1.3", "anlage": {"anlagenname": "Eins"}}).encode()
-        return await import_json(file=UploadFile(filename="e.json", file=io.BytesIO(roh)), ueberschreiben=True, db=db)
-
-    eins = await factories.anlage(db, anlagenname="Eins")
-    await _broker_eintragen(db)
-    await db.commit()
-    alt_id = eins.id
-    broker = _FakeBroker({**_bestand(alt_id), _FREMD: b"{}"})
-    _broker_einhaengen(monkeypatch, broker)
-    _kurzes_fenster(monkeypatch)
-
-    erg = await _ersetzen()
-    assert erg.erfolg and erg.anlage_id == alt_id, "einzige Anlage: SQLite vergibt die Nummer erneut"
-    assert set(broker.retained) == {*_bestand(alt_id), _FREMD}, "gleiche Nummer: Sensoren bleiben"
-    assert await _protokoll(db) == []
-
-    zwei = await factories.anlage(db, anlagenname="Zwei")
-    await db.commit()
-    broker.retained.update(_bestand(zwei.id))
-    erg = await _ersetzen()
-    assert erg.erfolg and erg.anlage_id not in (alt_id, zwei.id)
-    assert set(broker.retained) == {*_bestand(zwei.id), _FREMD}, "neue Nummer: die alte wird geräumt, Zwei bleibt"
-    (eintrag,) = await _protokoll(db)
-    assert eintrag.erfolg and eintrag.aktion == "MQTT-Sensoren beim Ersetzen der Anlage entfernt"
-    assert f"Nummer {alt_id}" in eintrag.details
 
 
 async def test_sensoren_entfernen_nach_nummer_ohne_anlage(db, monkeypatch):

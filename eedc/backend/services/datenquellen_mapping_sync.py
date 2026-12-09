@@ -72,9 +72,9 @@ QUELLEN_HA = ("ha_app", "ha_connector")
 def split_inv(rest: str) -> tuple[Optional[str], Optional[str]]:
     """`{inv_id}_{feld}` → (inv_id, feld); identisch zu `datenquellen_resolver`.
 
-    Öffentlich, weil der JSON-Import dieselbe Zerlegung braucht, um die
+    Öffentlich, weil der JSON-Import (bis 4.3.6) dieselbe Zerlegung brauchte, um die
     `quellen`-Feld-IDs auf die neu vergebenen Investitions-IDs umzuschreiben
-    (`import_export/sensor_mapping_remap.py`, #353). Eine vierte Kopie der
+    (`import_export/sensor_mapping_remap.py`, #353, mit 4.3.7 entfernt). Eine vierte Kopie der
     Prefix-Zerlegung wäre genau die Drift, gegen die dieses Modul gebaut ist.
     """
     inv_id, sep, feld = rest.partition("_")
@@ -85,12 +85,12 @@ def split_inv(rest: str) -> tuple[Optional[str], Optional[str]]:
 
 #: Feld-ID-Präfixe der Datenquellen-Fläche, die eine Investitions-ID tragen
 #: (`inv_energy_{id}_{feld}`, `inv_live_{id}_{key}`). N-559: EINE Quelle für die
-#: Schreibform — die Fläche, das Aufräumen in `investitionen/crud.py` und der
-#: JSON-Import-Remap lesen sie hier. Bis 25.09.2026 suchte das Aufräumen nach
+#: Schreibform — die Fläche und das Aufräumen in `investitionen/crud.py` lesen sie
+#: hier (bis 4.3.6 auch der JSON-Import-Remap). Bis 25.09.2026 suchte das Aufräumen nach
 #: `inv:{id}:{feld}` (der Snapshot-Schlüssel, nicht die Feld-ID) und fand nie etwas.
 #: Themen-Kacheln (4.2.0, TH-E1): `inv_thema_{id}_{e}` — die Quelle eines Themen-Eintrags
-#: (`services/themen_store.py`); damit räumt das Geräte-Löschen sie mit und der Import
-#: remapped sie, ohne eigenen Zweig. `uebernehme_quelle_ins_mapping` kennt sie bewusst nicht.
+#: (`services/themen_store.py`); damit räumt das Geräte-Löschen sie mit, ohne eigenen
+#: Zweig. `uebernehme_quelle_ins_mapping` kennt sie bewusst nicht.
 INV_FELD_PRAEFIXE = ("inv_energy_", "inv_live_", "inv_thema_")
 
 

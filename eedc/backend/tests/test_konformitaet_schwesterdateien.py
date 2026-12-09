@@ -240,7 +240,6 @@ _BASELINE: frozenset[str] = frozenset({
     "test_ha_statistics_websocket_transport.py",
     "test_ha_verbindung_remote_erreicht_beide_dienste.py",
     "test_import_hauszaehler_349.py",
-    "test_import_sensor_mapping_remap_353.py",
     "test_import_ueberschreiben_haken_349.py",
     "test_import_writer.py",
     "test_import_ziel_investition_349.py",

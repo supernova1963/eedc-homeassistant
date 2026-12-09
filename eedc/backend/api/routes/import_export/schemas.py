@@ -4,7 +4,6 @@ Import/Export Pydantic Schemas
 Alle Datenmodelle für Import/Export-Operationen.
 """
 
-from typing import Optional
 from pydantic import BaseModel
 
 
@@ -17,16 +16,6 @@ class ImportResult(BaseModel):
     warnungen: list[str] = []
     # Kein `geschuetzt_count` hier (N-538): der CSV-Weg schreibt `manual:*`,
     # und eine manuelle Quelle wird nie abgewiesen — der Zaehler war tot.
-
-
-class JSONImportResult(BaseModel):
-    """Ergebnis eines JSON-Imports."""
-    erfolg: bool
-    anlage_id: Optional[int] = None
-    anlage_name: Optional[str] = None
-    importiert: dict = {}  # {"strompreise": 3, "investitionen": 5, ...}
-    warnungen: list[str] = []
-    fehler: list[str] = []
 
 
 class DemoDataResult(BaseModel):

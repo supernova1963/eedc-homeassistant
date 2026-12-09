@@ -1,189 +1,27 @@
-"""RF-81 … RF-82 — benannte Proben für die Phasen von `import_json` und `get_datenquellen_felder`.
+"""RF-82 — benannte Proben für die Phasen von `get_datenquellen_felder`.
 
-Komplexitäts-Refactoring (Session P3-G1, Bauform RF-1): beide Routen werden in Phasen geschnitten, ihr Verhalten bleibt
-bitgleich. Die Golden Master `skript-golden-master-json-import.py` / `-datenquellen-felder.py` (In-Process, drei DB-Kopien +
-Fixture-Anlagen) halten die Antworten, Tabellen und SQL-Folgen fest; diese Proben benennen die Regeln, an denen die Phasen
+Komplexitäts-Refactoring (Session P3-G1, Bauform RF-1): die Route wird in Phasen geschnitten, ihr Verhalten bleibt
+bitgleich. Der Golden Master `skript-golden-master-datenquellen-felder.py` (In-Process, drei DB-Kopien +
+Fixture-Anlagen) hält die Antworten, Tabellen und SQL-Folgen fest; diese Proben benennen die Regeln, an denen die Phasen
 hängen, damit ein Bruch mit Namen rot wird und nicht nur als Byte-Abweichung:
 
-* Import: Versionen 1.0/1.1 warnen, 0.9 lehnt ab ohne zu schreiben; Pflichtfelder; Überschreiben ersetzt den Bestand,
-  sonst Namens-Suffix; ID-Map + Remap #353; «neueste aktive PVGIS-Prognose gewinnt» (`max(abgerufen_am)`, A17);
-  Fehler ⇒ Rollback + Protokoll in derselben Sitzung (N-532); Hierarchie + Provenance der Gerätezeilen.
 * Felder: Preis-Slot nur bei dynamischem Tarif; B8-2 schreibt positive Evidenz mit EINEM Commit fest und deaktiviert das
   parallele Gateway (§2h); Bauschnitt 7; Bedarf je Gerät (N-456); Verfügbarkeit der Quell-Achsen; 404.
+
+Die Proben zu RF-81 (Phasen von `import_json`) sind mit dem JSON-Import entfallen (4.3.7, Rückbau JSON-Backup).
 """
 
 from __future__ import annotations
 
-import io
-import json
-from datetime import date, datetime
+from datetime import date
 
 import pytest
-from fastapi import HTTPException, UploadFile
-from sqlalchemy import func, select
+from fastapi import HTTPException
 
 from backend.api.routes import datenquellen as dq
-from backend.api.routes.import_export.json_operations import import_json
-from backend.models.activity_log import ActivityLog
-from backend.models.anlage import Anlage
-from backend.models.investition import Investition, InvestitionMonatsdaten
 from backend.models.mqtt_gateway_mapping import MqttGatewayMapping
-from backend.models.pvgis_prognose import PVGISPrognose
 from backend.models.strompreis import Strompreis
 from backend.tests import factories
-
-
-# ═══ RF-81 — JSON-Import ═════════════════════════════════════════════════════════════════════════════════════════
-
-async def _importiere(db, daten, ueberschreiben=False, roh: bytes | None = None):
-    inhalt = roh if roh is not None else json.dumps(daten).encode("utf-8")
-    return await import_json(file=UploadFile(filename="export.json", file=io.BytesIO(inhalt)),
-                             ueberschreiben=ueberschreiben, db=db)
-
-
-async def _anzahl(db, modell) -> int:
-    return (await db.execute(select(func.count()).select_from(modell))).scalar_one()
-
-
-@pytest.mark.parametrize("version, warnung", [
-    ("1.0", "Import von Export-Version 1.0 - sensor_mapping nicht enthalten."),
-    ("1.1", "Import von Export-Version 1.1 - horizont_daten und PVGIS-Details ggf. unvollständig."),
-    ("1.2", None),
-    ("1.3", None),
-])
-async def test_import_versionen_werden_angenommen_und_benannt(db, version, warnung):
-    erg = await _importiere(db, {"export_version": version, "anlage": {"anlagenname": f"V{version}"}})
-    assert erg.erfolg is True
-    assert erg.warnungen == ([warnung] if warnung else [])
-
-
-@pytest.mark.parametrize("daten, fehler", [
-    ({"export_version": "0.9", "anlage": {"anlagenname": "A"}},
-     "Nicht unterstützte Export-Version: 0.9. Unterstützt: 1.0, 1.1, 1.2, 1.3"),
-    ({"export_version": "1.3"}, "Fehlende Anlage-Daten im Export"),
-    ({"export_version": "1.3", "anlage": {"leistung_kwp": 3}}, "Fehlender Anlagenname im Export"),
-])
-async def test_import_lehnt_ab_ohne_zu_schreiben(db, daten, fehler):
-    erg = await _importiere(db, daten)
-    assert erg.erfolg is False and erg.fehler == [fehler]
-    assert await _anzahl(db, Anlage) == 0
-    assert await _anzahl(db, ActivityLog) == 0
-
-
-async def test_import_kaputtes_json_und_falsche_kodierung(db):
-    erg = await _importiere(db, None, roh=b"{kaputt")
-    assert erg.erfolg is False and erg.fehler[0].startswith("Ungültiges JSON-Format: ")
-    erg = await _importiere(db, None, roh=b"\xff\xfe{")
-    assert erg.erfolg is False and erg.fehler[0].startswith("Fehler beim Lesen der Datei: ")
-
-
-async def test_import_ueberschreiben_ersetzt_den_bestand_sonst_suffix(db):
-    a = await factories.anlage(db, anlagenname="Haus")
-    await factories.investition(db, a.id, "speicher", bezeichnung="Alt-Akku")
-    await db.commit()
-    datei = {"export_version": "1.3", "anlage": {"anlagenname": "Haus"},
-             "investitionen": [{"typ": "pv-module", "bezeichnung": "Neu-Dach"}]}
-
-    neben = await _importiere(db, datei)
-    assert neben.anlage_name == "Haus (Import 1)"
-    assert neben.warnungen[0] == "Anlage wurde als 'Haus (Import 1)' importiert (Original: 'Haus')"
-
-    ueber = await _importiere(db, datei, ueberschreiben=True)
-    assert ueber.erfolg is True and ueber.anlage_name == "Haus"
-    assert ueber.warnungen[0] == "Existierende Anlage 'Haus' wurde überschrieben"
-    namen = sorted((await db.execute(select(Anlage.anlagenname))).scalars().all())
-    assert namen == ["Haus", "Haus (Import 1)"]
-    bez = sorted((await db.execute(select(Investition.bezeichnung))).scalars().all())
-    assert bez == ["Neu-Dach", "Neu-Dach"], "der Alt-Akku muss mit der überschriebenen Anlage verschwinden"
-
-
-async def test_import_hierarchie_id_map_und_remap_353(db):
-    datei = {
-        "export_version": "1.3",
-        "anlage": {"anlagenname": "Remap", "sensor_mapping": {
-            "investitionen": {"7": {"felder": {"ladung_kwh": {"strategie": "sensor", "sensor_id": "sensor.akku"}}},
-                              "99": {"felder": {"x": {"strategie": "sensor", "sensor_id": "sensor.weg"}}}},
-            "quellen": {"inv_energy_7_ladung_kwh": {"quelle": "ha_app", "entity_id": "sensor.akku"}},
-        }},
-        "investitionen": [
-            {"id": 5, "typ": "wechselrichter", "bezeichnung": "WR", "children": [
-                {"id": 7, "typ": "speicher", "bezeichnung": "Akku",
-                 "monatsdaten": [{"jahr": 2024, "monat": 1, "verbrauch_daten": {"ladung_kwh": 10}}]}]},
-        ],
-    }
-    erg = await _importiere(db, datei)
-    assert erg.erfolg is True
-    assert erg.importiert["investitionen"] == 2 and erg.importiert["investition_monatsdaten"] == 1
-    wr, akku = (await db.execute(select(Investition).order_by(Investition.id))).scalars().all()
-    assert akku.parent_investition_id == wr.id
-    mapping = (await db.get(Anlage, erg.anlage_id)).sensor_mapping
-    assert set(mapping["investitionen"]) == {str(akku.id)}
-    assert f"inv_energy_{akku.id}_ladung_kwh" in mapping["quellen"]
-    assert "Sensor-Zuordnung für 1 Komponente(n) übernommen (Basis-Zähler und Komponenten-Felder bleiben erhalten)." \
-        in erg.warnungen
-    verworfen = [w for w in erg.warnungen if w.startswith("WICHTIG")]
-    assert len(verworfen) == 1 and "99" in verworfen[0] and "vor 1.3" not in verworfen[0]
-    imd = (await db.execute(select(InvestitionMonatsdaten))).scalar_one()
-    assert imd.verbrauch_daten == {"ladung_kwh": 10}
-    assert imd.source_provenance, "Gerätezeile ohne Initial-Provenance (manual:json_backup)"
-
-
-async def test_import_altdatei_ohne_ids_verwirft_und_sagt_vor_13(db):
-    datei = {"export_version": "1.2", "anlage": {"anlagenname": "Alt", "sensor_mapping": {
-        "investitionen": {"7": {"felder": {"a": {"strategie": "sensor", "sensor_id": "sensor.a"}}}}}},
-        "investitionen": [{"typ": "speicher", "bezeichnung": "Akku"}]}
-    erg = await _importiere(db, datei)
-    verworfen = [w for w in erg.warnungen if w.startswith("WICHTIG")]
-    assert len(verworfen) == 1 and "vor 1.3" in verworfen[0]
-
-
-@pytest.mark.parametrize("prognosen, aktiv_jahresertrag, warnung", [
-    # zwei aktive: die zuletzt abgerufene gewinnt (max(abgerufen_am)), Warnung nennt die Zahl
-    ([{"jahresertrag_kwh": 1, "ist_aktiv": True, "abgerufen_am": "2025-01-01T00:00:00"},
-      {"jahresertrag_kwh": 2, "ist_aktiv": True, "abgerufen_am": "2024-01-01T00:00:00"},
-      {"jahresertrag_kwh": 3, "ist_aktiv": False, "abgerufen_am": "2026-01-01T00:00:00"}], 1, "2 als aktiv markierte"),
-    # eine aktive: sie bleibt es, auch wenn eine inaktive neuer ist
-    ([{"jahresertrag_kwh": 1, "ist_aktiv": False, "abgerufen_am": "2026-01-01T00:00:00"},
-      {"jahresertrag_kwh": 2, "ist_aktiv": True, "abgerufen_am": "2020-01-01T00:00:00"}], 2, None),
-    # keine markiert (Feld fehlt ⇒ False): die zuletzt abgerufene wird aktiviert
-    ([{"jahresertrag_kwh": 1, "abgerufen_am": "2024-01-01T00:00:00"},
-      {"jahresertrag_kwh": 2, "abgerufen_am": "2026-01-01T00:00:00"}], 2, "ohne Aktiv-Kennzeichnung"),
-])
-async def test_import_neueste_aktive_prognose_gewinnt(db, prognosen, aktiv_jahresertrag, warnung):
-    erg = await _importiere(db, {"export_version": "1.3", "anlage": {"anlagenname": "P"}, "pvgis_prognosen": prognosen})
-    alle = (await db.execute(select(PVGISPrognose).order_by(PVGISPrognose.id))).scalars().all()
-    assert [p.jahresertrag_kwh for p in alle if p.ist_aktiv] == [aktiv_jahresertrag]
-    assert [p.abgerufen_am for p in alle] == [datetime.fromisoformat(p["abgerufen_am"]) for p in prognosen]
-    pv_warnungen = [w for w in erg.warnungen if "PVGIS" in w]
-    assert (len(pv_warnungen) == 1 and warnung in pv_warnungen[0]) if warnung else pv_warnungen == []
-
-
-async def test_import_monatsdaten_ohne_jahr_oder_monat_uebersprungen(db):
-    erg = await _importiere(db, {"export_version": "1.3", "anlage": {"anlagenname": "M"}, "monatsdaten": [
-        {"jahr": 2024, "monat": 1, "einspeisung_kwh": 0, "datenquelle": None},
-        {"monat": 2}, {"jahr": 2024}]})
-    assert erg.importiert["monatsdaten"] == 1
-    assert erg.warnungen.count("Monatsdaten ohne Jahr/Monat übersprungen") == 2
-
-
-async def test_import_fehler_rollt_zurueck_und_protokolliert_in_der_sitzung(db):
-    erg = await _importiere(db, {"export_version": "1.0", "anlage": {"anlagenname": "Kaputt"}, "strompreise": [1]})
-    assert erg.erfolg is False
-    assert erg.fehler == ["Import-Fehler: 'int' object has no attribute 'get'"]
-    assert erg.warnungen == ["Import von Export-Version 1.0 - sensor_mapping nicht enthalten."]
-    await db.commit()
-    assert await _anzahl(db, Anlage) == 0
-    assert await _anzahl(db, Strompreis) == 0
-    log = (await db.execute(select(ActivityLog))).scalar_one()
-    assert (log.kategorie, log.aktion, log.erfolg) == ("backup_import", "Import fehlgeschlagen", False)
-
-
-async def test_import_erfolg_protokolliert(db):
-    erg = await _importiere(db, {"export_version": "1.3", "anlage": {"anlagenname": "Ok"},
-                                 "monatsdaten": [{"jahr": 2024, "monat": 1}]})
-    await db.commit()
-    log = (await db.execute(select(ActivityLog))).scalar_one()
-    assert (log.aktion, log.details, log.anlage_id) == ("Anlage 'Ok' importiert", "1 Monate, 0 Investitionen", erg.anlage_id)
 
 
 # ═══ RF-82 — Datenquellen-Felder ═════════════════════════════════════════════════════════════════════════════════

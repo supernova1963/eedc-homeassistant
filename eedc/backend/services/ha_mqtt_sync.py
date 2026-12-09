@@ -155,7 +155,7 @@ async def entferne_sensoren_nach_anlagen_nummer(
     bleibt die bestandsgetriebene Haelfte von ``remove_sensors`` (``verwaiste_topics``),
     derselbe Weg wie «Sensoren entfernen». Fuer Reste einer Anlage, die geloescht wurde,
     als der Broker nicht erreichbar war oder bevor «Anlage loeschen» die Sensoren
-    mitnahm, und fuer die ersetzte Anlage beim Import mit neuer Nummer.
+    mitnahm.
 
     Returns: wie ``entferne_anlage_sensoren``; ``sensoren`` ist hier immer 0, die Zahl
     steht in ``topics``.
@@ -205,26 +205,6 @@ async def sensoren_der_geloeschten_anlage_zuruecknehmen(db, anlage) -> None:
     )
     await _ruecknahme_protokollieren(
         db, ergebnis, f"der Anlage {anlage.anlagenname}", "beim Löschen der Anlage", anlage.id,
-    )
-
-
-async def sensoren_der_ersetzten_anlage_zuruecknehmen(db, alt_id: int, neu_id: int, anlagenname: str) -> None:
-    """JSON-Import mit «Überschreiben» (4.12.2026): die ersetzte Anlage wird geloescht und neu angelegt.
-
-    ⛔ **Nur bei neuer Nummer.** SQLite vergibt die Nummer der geloeschten Zeile erneut, wenn sie die hoechste war
-    (Tabelle ``anlagen`` ohne ``AUTOINCREMENT``; gemessen 4.12.2026: einzige Anlage 1 → wieder 1, Anlage 1 neben 2 →
-    3). Bei gleicher Nummer publiziert der naechste Export unter denselben ``unique_id`` weiter — HA behaelt die
-    Entitaeten und ihren Verlauf; ein Zuruecknehmen wuerde sie erst entfernen. Bei neuer Nummer hat der Bestand unter
-    der alten keinen Absender mehr und wird nach Nummer geraeumt (``entferne_sensoren_nach_anlagen_nummer``).
-    Laeuft nach dem Commit des Imports — ein gescheiterter Import (Rollback) behaelt die alte Anlage samt Sensoren.
-    """
-    if alt_id == neu_id or not await _broker_eingerichtet(db):
-        return
-    ergebnis = await entferne_sensoren_nach_anlagen_nummer(
-        alt_id, await resolve_broker_config(db), frist_s=LOESCHEN_FRIST_S,
-    )
-    await _ruecknahme_protokollieren(
-        db, ergebnis, f"der ersetzten Anlage {anlagenname} (Nummer {alt_id})", "beim Ersetzen der Anlage", alt_id,
     )
 
 

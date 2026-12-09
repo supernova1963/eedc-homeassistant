@@ -6,7 +6,7 @@
  * der eedc-Template-CSV-Roundtrip im Overlay wie die übrigen Importer:
  *   Template herunterladen → CSV hochladen (`importCSV`) → Ergebnis (geteilter W4).
  *   + „Daten exportieren" (CSV-Roundtrip).
- * JSON-Restore lebt nativ im Backup-Block (hier NICHT dupliziert), Demo-Daten ist ein
+ * Das Zurückspielen ganzer Anlagen läuft über das Vollbackup im Backup-Block, Demo-Daten ist ein
  * separater Belang. Overlay-tauglich über {@link useWizardHost}; Anlage aus
  * {@link useSelectedAnlage}; Ergebnis-/Terminal-Schritt über den geteilten
  * {@link ImportErgebnis} („Fertig" schließt im Overlay statt V3-Navigation).

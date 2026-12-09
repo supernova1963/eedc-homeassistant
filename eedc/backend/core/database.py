@@ -382,7 +382,7 @@ def _migrate_pvgis_eine_aktive_prognose(connection) -> None:
     """Invariante „genau eine aktive PVGIS-Prognose je Anlage" herstellen (P5/A17).
 
     **Warum überhaupt Bestandsdaten betroffen sind:** der JSON-Backup-Import
-    (`import_export/json_operations.py`) setzte `ist_aktiv` je importierter
+    (`import_export/json_operations.py`, mit 4.3.7 entfernt) setzte `ist_aktiv` je importierter
     Prognose auf `pvgis_data.get("ist_aktiv", True)` — bei einem Backup, in dem
     das Feld fehlt, wurden damit ALLE Prognosen der Anlage aktiv. Ein solcher
     Zustand ließ danach den Daten-Checker und die Social-Karte mit HTTP 500

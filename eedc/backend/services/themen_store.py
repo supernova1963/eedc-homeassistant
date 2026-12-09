@@ -37,7 +37,7 @@ __all__ = [
 ]
 
 #: Präfix der Feld-ID eines Eintrags in ``quellen`` (``inv_thema_<inv>_<e>``) — steht auch in
-#: `datenquellen_mapping_sync.INV_FELD_PRAEFIXE` (Geräte-Löschen, JSON-Import-Remap).
+#: `datenquellen_mapping_sync.INV_FELD_PRAEFIXE` (Geräte-Löschen).
 FELD_ID_PRAEFIX = "inv_thema_"
 NAME_MAX = 40
 LABEL_MAX = 60

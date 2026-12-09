@@ -12,7 +12,7 @@
  *    den übrigen zu viel.
  *  - Läse ein EINGABEFELD den abgeleiteten Wert, schriebe das nächste Speichern
  *    ihn in die Spalte — der Client machte aus einer Ableitung dauerhaft
- *    Stammdaten. Genau diese Falle hat backend-seitig den JSON-Export in die
+ *    Stammdaten. Genau diese Falle hat backend-seitig den JSON-Export (bis 4.3.6) in die
  *    Allowlist gebracht (`P3A_BASELINE_AUSNAHMEN`, json_operations.py::inv).
  *
  * Der Backend-Wächter (`test_wurzelmuster_konformitaet.py::test_p3a_*`) sagt

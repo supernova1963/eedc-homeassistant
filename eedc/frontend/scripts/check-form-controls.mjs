@@ -38,10 +38,8 @@ const FORM_ROOTS = [
   join(ROOT, 'src', 'components', 'setup-wizard'),
 ]
 
-// Dauer-Ausnahme (kein pending-Migration): `WelcomeStep` nutzt einen versteckten
-// `<input type="file">` für den JSON-Restore — dafür gibt es kein SoT-Äquivalent
-// (BildUpload ist bildspezifisch). Sonst leer: alle Formulare SoT-rein.
-const ALLOWLIST = new Set(['WelcomeStep.tsx'])
+// Leer: alle Formulare SoT-rein.
+const ALLOWLIST = new Set([])
 
 const ROH = /<(select|textarea|input|label)\b/g
 

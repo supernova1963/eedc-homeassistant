@@ -59,7 +59,7 @@ class PVGISPrognose(Base):
     # ohne Anfassen der Tabelle.
     #
     # Bestandsdaten können die Invariante heute verletzen (der JSON-Backup-Import
-    # konnte N aktive erzeugen, s. `import_export/json_operations.py`). Deshalb
+    # konnte N aktive erzeugen; `import_export/json_operations.py`, mit 4.3.7 entfernt). Deshalb
     # bereinigt `core/database.py::_migrate_pvgis_eine_aktive_prognose` VOR dem
     # Anlegen des Index — und legt ihn nicht-blockierend an: schlägt es doch fehl,
     # startet die App trotzdem, und die Lesepfade bleiben über den Auswahl-SoT

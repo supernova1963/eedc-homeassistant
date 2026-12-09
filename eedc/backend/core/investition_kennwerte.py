@@ -327,8 +327,8 @@ def get_speicher_kapazitaet_kwh(inv: Any) -> Optional[float]:
     (A31-1): **kein Schreibpfad füllt sie beim Speicher** —
     `InvestitionForm.tsx` bietet das Spaltenfeld nur für `pv-module` an, der
     Speicher schreibt ausschließlich `param_kapazitaet_kwh`, und
-    `import_export/json_operations.py` reicht die Spalte beim Roundtrip nur
-    durch. Es gibt hier also keine #229-Datenlage, die einen Spalten-Fallback
+    `import_export/json_operations.py` (bis 4.3.6) reichte die Spalte beim
+    Roundtrip nur durch. Es gibt hier also keine #229-Datenlage, die einen Spalten-Fallback
     rechtfertigte; ihn einzubauen wäre keine Härtung, sondern eine
     Verhaltensänderung an jeder der 13 Lesestellen.
 

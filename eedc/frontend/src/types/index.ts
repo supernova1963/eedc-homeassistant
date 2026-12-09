@@ -273,15 +273,6 @@ export interface ImportResult {
   warnungen?: string[]
 }
 
-export interface JSONImportResult {
-  erfolg: boolean
-  anlage_id?: number
-  anlage_name?: string
-  importiert: Record<string, number>
-  warnungen: string[]
-  fehler: string[]
-}
-
 // Investition Create/Update
 export interface InvestitionCreate {
   anlage_id: number

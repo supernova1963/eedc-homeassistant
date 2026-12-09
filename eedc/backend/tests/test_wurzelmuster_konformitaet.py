@@ -414,9 +414,6 @@ P5_SOT_MODUL = "backend/services/prognose_auswahl.py"
 #       Verwaltungs-/Schreibpfad: beim Neu-Abrufen die alten deaktivieren, beim
 #       Aktivieren umschalten, alle Prognosen listen. Hier ENTSTEHT der
 #       Nutzerwille, den der SoT anschließend liest.
-#   api/routes/import_export/json_operations.py
-#       Export (alle Prognosen inkl. Flag) und Import (normalisiert die Datei auf
-#       genau eine aktive, s. `tests/test_wurzelmuster_p5_invariante.py`).
 #   api/routes/import_export/demo_data.py
 #       Legt Demo-Prognosen an — Schreibpfad.
 #
@@ -425,7 +422,6 @@ P5_SOT_MODUL = "backend/services/prognose_auswahl.py"
 # sondern auf den Helper.
 P5_BASELINE_AUSNAHMEN: frozenset[str] = frozenset({
     "backend/api/routes/pvgis.py",
-    "backend/api/routes/import_export/json_operations.py",
     "backend/api/routes/import_export/demo_data.py",
 })
 
@@ -574,12 +570,6 @@ P3A_BASELINE_AUSNAHMEN: frozenset[str] = frozenset({
     # Investitions-Schleifen derselben Datei, damit die zwei Bedeutungen
     # auseinandergehalten werden.
     "backend/api/routes/pvgis.py::prog_modul",
-    # Der Export spiegelt die ROHSPALTE: `InvestitionExport` schreibt Feld für
-    # Feld, und der Import liest Feld für Feld in dieselbe Spalte zurück
-    # (Z. 377 ↔ Z. 640). Der effektive Wert würde beim Re-Import in eine bis
-    # dahin NULL-Spalte wandern — der Export VERÄNDERTE die Daten, statt sie zu
-    # spiegeln.
-    "backend/api/routes/import_export/json_operations.py::inv",
     # Typgeschützter Rohspalten-Zweig: `Investition.leistung_kwp` trägt für
     # `speicher` kWh und für `wechselrichter` kW (AC) — dort ist die PV-Semantik
     # der Helper schlicht die falsche Größe (Befund-Sweep N-G). Der Erzeuger-
@@ -1456,11 +1446,6 @@ P7_BASELINE_AUSNAHMEN: frozenset[str] = frozenset({
     # NIMMT das Aggregat als Argument (`aggregat_kwh`) — dieselbe Rolle wie
     # `resolve_pv_je_modul`, nur auf der Diagnose-Seite.
     "backend/services/daten_checker/energieprofil.py::md",
-    # Das Backup spiegelt die ROHSPALTE Feld für Feld; der Import schreibt sie
-    # zurück. Ein aufgelöster Wert würde beim Re-Import in eine bis dahin leere
-    # Spalte wandern — der Export VERÄNDERTE die Daten (dieselbe Begründung wie
-    # P3A_BASELINE_AUSNAHMEN für `json_operations.py::inv`).
-    "backend/api/routes/import_export/json_operations.py::md",
     # HA-Bauform E4b Teil A (06.10.2026): der Sammelimport SCHREIBT den Anlagen-PV-Zähler in die Zählerzeile und
     # fragt vorher, ob dort schon ein Wert steht (Vorbestand bleibt ohne „überschreiben", wie Einspeisung und
     # Netzbezug). Die Frage handelt VOM gespeicherten Feld — Diagnose über das Feld, keine Anlagen-PV; ein
@@ -2312,7 +2297,6 @@ P10_SCHREIBEN_IMPORT_CHECKER: frozenset[str] = frozenset({
     # Spalte den gespeicherten Wert (Fallback-Key, Dezimal-Komma, Sonderkosten-Netto der EINEN Zeile) — ein Backup der
     # Rohzeilen, keine Monatsgröße über Geräte. Sie trägt keinen Marker und braucht keinen Phasen-Eintrag.
     "backend/api/routes/import_export/csv_operations.py::_export_laden",
-    "backend/api/routes/import_export/json_operations.py::_export_anlage_full_impl",
     "backend/services/migrations/migrate_emob_canonical_source.py::migrate_emob_canonical_source",
     # N-555 (25.09.2026): einmalige Rückbenennung der Startroutine-Umbuchungen —
     # SCHREIBT E-Auto-Zeilen (Schlüssel zurück in `verbrauch_kwh`), leitet nichts ab.

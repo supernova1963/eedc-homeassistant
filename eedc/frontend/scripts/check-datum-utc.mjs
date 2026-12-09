@@ -67,9 +67,6 @@ const SOT_DATEIEN = new Set(['src/lib/datum.ts'])
  * Jede Zeile trägt ihren Grund; ohne Grund kein Eintrag.
  */
 const ERLAUBT = new Map([
-  ['src/components/ui/DestructiveActionDialog.tsx', 'Datum im Dateinamen des Sicherungs-Downloads'],
-  ['src/pages/AnlagenTeile.tsx', 'Datum im Dateinamen des Anlagen-Exports'],
-  ['src/pages/BackupTeile.tsx', 'Datum im Dateinamen des Backups'],
   ['src/pages/ProtokolleTeile.tsx', 'Datum im Dateinamen des Log-Downloads'],
   ['src/components/setup-wizard/steps/StrompreiseStep.tsx', 'Vorbelegung „gültig ab" — sichtbar und änderbar'],
   ['src/hooks/useSetupWizard.ts', 'Vorbelegung „gültig ab" — sichtbar und änderbar'],

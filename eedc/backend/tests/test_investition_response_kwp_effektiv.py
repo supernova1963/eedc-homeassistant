@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import pytest
 
-from backend.api.routes.import_export.json_operations import InvestitionExport
 from backend.api.routes.investitionen.crud import (
     InvestitionCreate,
     InvestitionResponse,
@@ -146,19 +145,6 @@ def test_create_schema_kennt_das_feld_nicht():
 
 def test_update_schema_kennt_das_feld_nicht():
     assert "leistung_kwp_effektiv" not in InvestitionUpdate.model_fields
-
-
-def test_export_schema_ist_eigenstaendig_und_spiegelt_die_rohspalte():
-    """Der JSON-Export ist NICHT betroffen (A26-Prüfauftrag).
-
-    `InvestitionExport` ist ein eigenes Schema und erbt nicht von
-    `InvestitionResponse`. Wäre es geteilt, schriebe der Re-Import den
-    abgeleiteten Wert in eine bis dahin leere Spalte — der Export VERÄNDERTE
-    die Daten, statt sie zu spiegeln.
-    """
-    assert not issubclass(InvestitionExport, InvestitionResponse)
-    assert "leistung_kwp_effektiv" not in InvestitionExport.model_fields
-    assert "leistung_kwp" in InvestitionExport.model_fields
 
 
 async def test_post_nimmt_das_feld_nicht_entgegen(db):

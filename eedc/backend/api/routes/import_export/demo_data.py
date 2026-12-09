@@ -66,8 +66,8 @@ DEMO_MONATSDATEN = [
 
 #: Name, unter dem der Demo-Lader die Anlage anlegt (`_demo_anlage`).
 DEMO_NAME = "Demo-Anlage"
-#: N-839: Anlegen neben einer echten Anlage gleichen Namens — abgelehnt statt eine zweite «Demo-Anlage» (Oberfläche und
-#: JSON-Import wählen nach dem Namen).
+#: N-839: Anlegen neben einer echten Anlage gleichen Namens — abgelehnt statt eine zweite «Demo-Anlage» (die Oberfläche
+#: wählt nach dem Namen).
 SATZ_NAME_BELEGT = ("Eine Anlage namens „Demo-Anlage“ gibt es schon, sie enthält aber keine Demo-Daten. Benenne sie um, "
                     "dann lassen sich die Demo-Daten anlegen.")
 

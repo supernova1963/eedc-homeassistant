@@ -7,8 +7,8 @@
   mit denselben Kennungen ``t1``/``e2`` stören sich nicht; ein Gerät ohne dieses Thema ⇒ 404;
 * die Quellen-Route an ``inv_thema_…`` — unbekannter Eintrag ⇒ 404, Quelle in ``quellen``, **kein** Historie-Vermerk,
   Label «Gerät – Thema · Label», Gateway-Ziel ``…/thema_<e>``, ``friendly_name`` beim ersten HA-Pick;
-* Entfernen räumt ``quellen`` und die Gateway-Zeile; **Gerät löschen räumt ``inv_thema_<id>_``** (P4), **JSON-Import
-  remapped die Kennung** (P5);
+* Entfernen räumt ``quellen`` und die Gateway-Zeile; **Gerät löschen räumt ``inv_thema_<id>_``** (P4); P5 (JSON-Import
+  remapped die Kennung) ist mit dem JSON-Import entfallen (4.3.7);
 * ``GET /felder``: ``themen`` je Gerätegruppe, die Themen-Topics nicht in der Feldliste;
 * Topic-Registry trägt den Eintrag, der Daten-Checker erwartet ihn nicht; HA-Picker ``alle``.
 
@@ -27,7 +27,6 @@ from backend.api.routes import datenquellen as dq
 from backend.api.routes import datenquellen_themen as th
 from backend.api.routes import mqtt_gateway as gw_route
 from backend.api.routes.datenquellen import QuelleSetRequest, get_datenquellen_felder, set_feld_quelle
-from backend.api.routes.import_export.sensor_mapping_remap import remap_investitionen_ids
 from backend.api.routes.investitionen.crud import delete_investition
 from backend.models import Anlage
 from backend.models.activity_log import ActivityLog
@@ -212,7 +211,7 @@ async def test_thema_entfernen_raeumt_alle_eintraege(db):
     assert (await _protokoll(db))[-1] == "Themen · Ioniq: Thema «Fahrzeugzustand» entfernt"
 
 
-# ── P4 / P5 ───────────────────────────────────────────────────────────────────
+# ── P4 ───────────────────────────────────────────────────────────────────
 
 async def test_p4_geraet_loeschen_raeumt_themen_und_gateway(db, gateway):
     a, inv = await _anlage(db)
@@ -224,17 +223,6 @@ async def test_p4_geraet_loeschen_raeumt_themen_und_gateway(db, gateway):
     assert not [k for k in (a.sensor_mapping.get("quellen") or {}) if k.startswith(f"inv_thema_{inv.id}_")]
     assert str(inv.id) not in (a.sensor_mapping.get("investitionen") or {})
     assert (await db.execute(select(MqttGatewayMapping))).scalars().all() == []
-
-
-def test_p5_json_import_remapped_die_kennung():
-    mapping = {
-        "investitionen": {"7": {"themen": {"naechste_id": 3, "liste": [
-            {"id": "t1", "name": "Zustand", "eintraege": [{"id": "e2", "label": "Türen"}]}]}}},
-        "quellen": {"inv_thema_7_e2": {"quelle": "ha_app", "entity_id": "lock.x"}},
-    }
-    remap_investitionen_ids(mapping, {7: 12})
-    assert mapping["quellen"] == {"inv_thema_12_e2": {"quelle": "ha_app", "entity_id": "lock.x"}}
-    assert mapping["investitionen"]["12"]["themen"]["liste"][0]["name"] == "Zustand"
 
 
 # ── H2 (Nachlauf 4.2.0): die Routen nennen das Gerät ──────────────────────────

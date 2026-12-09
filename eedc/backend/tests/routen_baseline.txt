@@ -116,7 +116,6 @@ GET /api/ha/export/yaml/{anlage_id}
 GET /api/ha/remote/settings
 GET /api/health
 GET /api/import/export/{anlage_id}
-GET /api/import/export/{anlage_id}/full
 GET /api/import/pdf-zip/{anlage_id}
 GET /api/import/pdf/{anlage_id}
 GET /api/import/template/{anlage_id}
@@ -261,7 +260,6 @@ POST /api/ha/remote/settings
 POST /api/ha/remote/test
 POST /api/import/csv/{anlage_id}
 POST /api/import/demo
-POST /api/import/json
 POST /api/infothek/
 POST /api/infothek/migration/batch
 POST /api/infothek/migration/{investition_id}

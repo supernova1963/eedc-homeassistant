@@ -1,13 +1,12 @@
 """
 Import/Export Helper Functions
 
-Gemeinsame Hilfsfunktionen für CSV und JSON Import/Export.
+Gemeinsame Hilfsfunktionen für CSV Import/Export.
 """
 
 import re
 import logging
 from typing import Callable, Optional
-from datetime import date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,43 +50,6 @@ def _normalize_for_matching(name: str) -> str:
     # Nur alphanumerische Zeichen behalten
     name = re.sub(r'[^a-z0-9]', '', name)
     return name
-
-
-def _parse_date(date_str: Optional[str]) -> Optional[date]:
-    """Parst ein Datum aus einem ISO-String."""
-    if not date_str:
-        return None
-    try:
-        from datetime import datetime
-        return datetime.fromisoformat(date_str.replace('Z', '+00:00')).date()
-    except (ValueError, AttributeError):
-        return None
-
-
-def _parse_datetime(wert) -> Optional["datetime"]:
-    """Parst einen Zeitstempel aus einem ISO-String — **naiv**, ohne `tzinfo`.
-
-    Die betroffenen Spalten (`pvgis_prognosen.abgerufen_am`) sind `DateTime` ohne
-    Zeitzone. Ein tz-aware Wert daneben ist nicht vergleichbar („can't compare
-    offset-naive and offset-aware datetimes", [[feedback_datetime_tz_aware]]) und
-    würde beim Tiebreak `abgerufen_am DESC` genau dort zuschlagen, wo dieser
-    Vergleich stattfindet. Deshalb wird ein Offset in UTC umgerechnet und dann
-    abgeschnitten.
-    """
-    from datetime import datetime, timezone
-
-    if wert is None or wert == "":
-        return None
-    if isinstance(wert, datetime):
-        dt = wert
-    else:
-        try:
-            dt = datetime.fromisoformat(str(wert).replace('Z', '+00:00'))
-        except (ValueError, AttributeError):
-            return None
-    if dt.tzinfo is not None:
-        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
-    return dt
 
 
 # ─── Geräte-Spalten: eine Lese-Regel für v09 und den Custom-Import (N-706/N-708) ─────

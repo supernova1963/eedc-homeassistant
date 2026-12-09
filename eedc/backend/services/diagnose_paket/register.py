@@ -218,7 +218,7 @@ REGISTER: dict[str, Tabelle] = {
                                "updated_at"),
                            tu=("live", "live_sensors"), zugang=("solcast_config.api_key",)),
         # Profil Backup (Zugangs-Orte): Geräte-Passwort und je Cloud-Quelle die `credentials` (Liste bzw. Alt-Form als ein Objekt) — wie
-        # `api/routes/import_export/json_operations.py::_sanitize_connector_config`.
+        # `api/routes/import_export/json_operations.py::_sanitize_connector_config` (JSON-Export bis 4.3.6).
         connector_config=_js("allowlist", ober=("connector_id", "field_inv_map", "last_fetch", "meter_snapshots"),
                              ts=("connector_id", "last_fetch", "timestamp"),
                              zugang=("password", "cloud_import[].credentials", "cloud_import.credentials"))),
