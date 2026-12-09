@@ -5,7 +5,9 @@
  * Vorschau des Ganzen → Wahl «Ganzes zurückspielen» / «Einzelne Teile zurückholen» (die Teile auch, wenn das Ganze abgelehnt ist —
  * Entscheid Gernot 8.12.2026, Frage 2) → bestätigen → eedc startet neu und übernimmt beim Start; der Dialog wartet, bis der
  * neu gestartete Prozess antwortet (Startzeit jünger als die Bestätigung, `useNeustartWarten`), merkt sich den Auftrag und
- * lädt *Einstellungen → System → Backup*, wo das Ergebnis einmal als Dialog erscheint (Frage 9).
+ * lädt *Einstellungen → System → Backup*, wo das Ergebnis einmal als Dialog erscheint (Frage 9). Steht das Ergebnis des eigenen
+ * Auftrags schon vor dem Neustart da (der Supervisor hat den Neustart abgelehnt, oder er kam nicht und eedc hat den Auftrag
+ * zurückgezogen), lädt der Dialog ebenso — statt fünf Minuten zu warten (Lab-Abnahme L2, 9.12.2026).
  *
  * Dateifeld: am Computer nur `.zip`; in den Apps von Home Assistant ohne Filter (eedc prüft den Inhalt; Frage 8).
  */
@@ -15,7 +17,7 @@ import { Alert, Button, LoadingSpinner, Modal, SegmentControl } from '../ui'
 import { istAppleMobil, istImHaRahmen } from '../../lib/download'
 import { useHAAvailable } from '../../hooks/useHAAvailable'
 import { NEUSTART_LAEUFT, NEUSTART_VOLLBACKUP_HOECHSTENS_MS, startzeitJuenger, useNeustartWarten } from '../../hooks/useNeustartWarten'
-import { vollbackupApi, type VollbackupGrund, type VorschauGanzes } from '../../api/vollbackup'
+import { vollbackupApi, type ErgebnisAntwort, type VollbackupGrund, type VorschauGanzes } from '../../api/vollbackup'
 import VorschauGanzesAnsicht from './VorschauGanzesAnsicht'
 import TeilAnsicht from './TeilAnsicht'
 import { merkeAuftrag, zurBackupSeite } from './ergebnisNachStart'
@@ -29,6 +31,20 @@ export const WAHL = [
   { key: 'ganzes', label: 'Ganzes zurückspielen' },
   { key: 'teile', label: 'Einzelne Teile zurückholen' },
 ] as const
+
+/** Nach dem Bestätigen: der neue Prozess antwortet — oder das Ergebnis des eigenen Auftrags steht schon da (L2 9.12.2026). */
+export function ganzesBereit(r: Pick<ErgebnisAntwort, 'gestartet_am' | 'auftrag_offen' | 'ergebnis'>,
+  a: { auftrag?: string; bestaetigt?: string }): boolean {
+  return startzeitJuenger(r.gestartet_am, a.bestaetigt) || (!!a.auftrag && r.ergebnis?.auftrag === a.auftrag && !r.auftrag_offen)
+}
+
+/** Nach dem Teil «Einstellungen»: ein neuer Prozess antwortet ⇒ `true`; der Supervisor hat genau diesen Neustart abgelehnt ⇒ der
+ *  Satz des Backends (L2 9.12.2026). */
+export function teilBereit(r: Pick<ErgebnisAntwort, 'gestartet_am' | 'teil_neustart_abgelehnt'>, vorher: string | null,
+  kennung?: string): boolean | string {
+  if (kennung && r.teil_neustart_abgelehnt?.kennung === kennung) return r.teil_neustart_abgelehnt.text
+  return !!r.gestartet_am && r.gestartet_am !== vorher
+}
 
 /** In den Apps von Home Assistant (Telefon, Tablet) ohne Dateifilter — eedc prüft den Inhalt (Frage 8). */
 export function dateiFilter(nav: Pick<Navigator, 'userAgent' | 'maxTouchPoints'> = navigator): string | undefined {
@@ -119,7 +135,7 @@ export default function WiederherstellenDialog({ isOpen, onClose, nurGanzes, dat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, datei])
 
-  const warteAufStart = (bereit: () => Promise<boolean>) =>
+  const warteAufStart = (bereit: () => Promise<boolean | string>) =>
     neustart.warten(undefined, { bereit, hoechstensMs: NEUSTART_VOLLBACKUP_HOECHSTENS_MS })
 
   const zurueckspielen = async () => {
@@ -131,7 +147,7 @@ export default function WiederherstellenDialog({ isOpen, onClose, nurGanzes, dat
       if (a.status === 'neustart' && a.auftrag) {
         merkeAuftrag(a.auftrag)
         setMeldung({ ton: 'info', texte: [a.text ?? ''] })
-        void warteAufStart(async () => startzeitJuenger((await vollbackupApi.ergebnis()).gestartet_am, a.bestaetigt))
+        void warteAufStart(async () => ganzesBereit(await vollbackupApi.ergebnis(), a))
         return
       }
       setMeldung({ ton: 'error', texte: a.gruende?.map((g) => g.text) ?? [a.text ?? ''] })
@@ -142,11 +158,8 @@ export default function WiederherstellenDialog({ isOpen, onClose, nurGanzes, dat
     }
   }
 
-  const nachTeilNeustart = (vorher: string | null) =>
-    void warteAufStart(async () => {
-      const jetzt = (await vollbackupApi.ergebnis()).gestartet_am
-      return !!jetzt && jetzt !== vorher
-    })
+  const nachTeilNeustart = (vorher: string | null, kennung?: string) =>
+    void warteAufStart(async () => teilBereit(await vollbackupApi.ergebnis(), vorher, kennung))
 
   const v = schritt.art === 'vorschau' ? schritt.vorschau : null
   const alleBestaetigt = !!v && v.bestaetigungen.every((b) => bestaetigt.includes(b.code))

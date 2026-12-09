@@ -3,6 +3,8 @@
  * Änderung löschen», Werkbank und Anlagenzeile. Auswahl «Diese Anlage» / «Alle Anlagen» (nur auf der Backup-Seite; sonst fest
  * die Anlage), «Vollbackup erstellen» stellt die Datei zusammen (bei gesetzter PIN nach der PIN), danach stehen Dateiname,
  * Größe und der Hinweis des Backends zu den Kennwörtern da, «Herunterladen» lädt sie (Weg des Diagnose-Pakets).
+ * Vor der Auswahl steht «Umfang:», der Knopf in einer eigenen Zeile darunter — Auswahl und Knopf standen in einer Zeile und
+ * wurden für drei Knöpfe gehalten (Lab-Abnahme L2, Gernot 9.12.2026).
  */
 import { useEffect, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
@@ -14,6 +16,7 @@ import { TEXT_ABGELAUFEN, TEXT_DOWNLOAD_FEHLER, useVollbackupDatei } from './use
 export const TEXT_FEHLER = 'Das Vollbackup konnte nicht erstellt werden — es ist keine Datei entstanden.'
 export const TEXT_ERSTELLT_GERADE = 'eedc stellt das Vollbackup zusammen …'
 export const KNOPF_ERSTELLEN = 'Vollbackup erstellen'
+export const TEXT_UMFANG = 'Umfang:'
 
 interface Props {
   anlageId: number | undefined
@@ -59,18 +62,23 @@ export default function VollbackupHerunterladen({ anlageId, anlagenname, nurDies
   return (
     <div className="space-y-3">
       {!nurDieseAnlage && (
-        <SegmentControl
-          ariaLabel="Umfang des Vollbackups"
-          value={umfang}
-          onChange={(k) => { setUmfang(k); d.zuruecksetzen() }}
-          optionen={[
-            { key: 'eine', label: anlagenname ? `Diese Anlage („${anlagenname}“)` : 'Diese Anlage' },
-            { key: 'alle', label: 'Alle Anlagen' },
-          ] as const}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-gray-700 dark:text-gray-300">{TEXT_UMFANG}</span>
+          <SegmentControl
+            ariaLabel="Umfang des Vollbackups"
+            value={umfang}
+            onChange={(k) => { setUmfang(k); d.zuruecksetzen() }}
+            optionen={[
+              { key: 'eine', label: anlagenname ? `Diese Anlage („${anlagenname}“)` : 'Diese Anlage' },
+              { key: 'alle', label: 'Alle Anlagen' },
+            ] as const}
+          />
+        </div>
       )}
       {(d.stand.art === 'leer' || d.stand.art === 'fehler' || d.abgelaufen) && (
-        <Button onClick={erstellen} disabled={anlageId == null} size="sm">{KNOPF_ERSTELLEN}</Button>
+        <div>
+          <Button onClick={erstellen} disabled={anlageId == null} size="sm">{KNOPF_ERSTELLEN}</Button>
+        </div>
       )}
       {d.stand.art === 'laedt' && <LoadingSpinner text={TEXT_ERSTELLT_GERADE} />}
       {d.stand.art === 'fehler' && <Alert type="error">{d.stand.text}</Alert>}

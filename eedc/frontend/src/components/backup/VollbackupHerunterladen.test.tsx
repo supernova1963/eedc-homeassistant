@@ -26,7 +26,7 @@ vi.mock('../../hooks', async (importOriginal) => ({
   useAnlagen: () => ({ anlagen: anlagenListe.werte, loading: false, error: null, refresh: async () => undefined }),
 }))
 
-import VollbackupHerunterladen, { KNOPF_ERSTELLEN, TEXT_FEHLER } from './VollbackupHerunterladen'
+import VollbackupHerunterladen, { KNOPF_ERSTELLEN, TEXT_FEHLER, TEXT_UMFANG } from './VollbackupHerunterladen'
 import WelcomeStep from '../setup-wizard/steps/WelcomeStep'
 import DestructiveActionDialog, { FRAGE_VOLLBACKUP, WARNSATZ, WARNSATZ_MEHRERE } from '../ui/DestructiveActionDialog'
 
@@ -63,6 +63,21 @@ describe('VollbackupHerunterladen', () => {
     unmount()
     render(<VollbackupHerunterladen anlageId={4} nurDieseAnlage />)
     expect(screen.queryByText('Alle Anlagen')).toBeNull()
+  })
+
+  it('L2 9.12.2026: «Umfang:» vor der Auswahl, der Knopf in einer eigenen Zeile; ohne Auswahl kein «Umfang:»', () => {
+    const { unmount } = render(<VollbackupHerunterladen anlageId={1} anlagenname="Demo-Anlage" />)
+    const wort = screen.getByText(TEXT_UMFANG)
+    const auswahl = screen.getByRole('group', { name: 'Umfang des Vollbackups' })
+    expect(wort.parentElement).toBe(auswahl.parentElement)                    // Wort und Auswahl in einer Zeile
+    const knopf = screen.getByText(KNOPF_ERSTELLEN).closest('button') as HTMLButtonElement
+    expect(knopf.parentElement).not.toBe(auswahl.parentElement)               // Gegenprobe: der Knopf steht nicht in der Zeile der Auswahl
+    expect(knopf.parentElement?.contains(auswahl)).toBe(false)
+    expect(knopf.parentElement?.tagName).toBe('DIV')                          // eigener Block unter der Auswahl
+    unmount()
+    render(<VollbackupHerunterladen anlageId={4} nurDieseAnlage />)
+    expect(screen.queryByText(TEXT_UMFANG)).toBeNull()
+    expect(screen.getByText(KNOPF_ERSTELLEN)).toBeTruthy()
   })
 
   it('scheitert das Erstellen, steht der Satz da und der Knopf wieder', async () => {

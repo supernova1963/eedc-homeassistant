@@ -299,6 +299,11 @@ Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speiche
   ein Auto neben nur einer dienstlichen Wallbox und ein Auto ohne Wallbox behalten die Felder, ebenso jedes Auto mit Heim-Werten oder
   Zähler. Eine CSV-Datei, die die Spalten trotzdem trägt, wird weiter übernommen; die Zuordnung unter *Einstellungen →
   Datenquellen*, der eigene Import und der Export bleiben, wie sie sind. Gespeicherte Werte und alle Zahlen bleiben.
+- **Neustart aus eedc heraus: keine Reparatur-Meldung mehr in Home Assistant.** Den Neustart (*System → Protokolle →
+  Neustart* und beim Zurückspielen aus einem Vollbackup) bittet eedc im Add-on jetzt über den eigenen
+  Zugang an, den Home Assistant seit Supervisor 2026.11.1 jeder App gibt. Home Assistant meldet dafür nicht mehr „… called the
+  Supervisor API over TCP“, und der Neustart geht auch dann noch, wenn Home Assistant den bisherigen Weg
+  abschaltet. Mit älteren Versionen von Home Assistant bleibt es beim bisherigen Weg.
 
 ### Removed
 

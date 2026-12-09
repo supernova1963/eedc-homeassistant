@@ -145,8 +145,9 @@ async def vollbackup_bestaetigen(antrag: _Bestaetigung):
     Das Zurückspielen einer geprüften Bühne bestätigen: die Vorschau wird gegen den heutigen Stand wiederholt (möglich, jede
     verlangte Bestätigung in `bestaetigt` — `andere_anlage`, `nachfrage_pflicht` —, Platz), dann entsteht der Auftrag und eedc
     startet neu; die Übernahme läuft beim Start. Antwort `{status: "neustart", auftrag, bestaetigt, text}` oder `abgelehnt` /
-    `bestaetigung_fehlt` (mit `gruende`) oder `neustart_gescheitert` (der Auftrag ist dann schon gelöscht). Schreibend: unter
-    der Einstellungs-Sperre, wenn eine PIN gesetzt ist.
+    `bestaetigung_fehlt` (mit `gruende`). Der Neustart geht nach der Antwort hinaus; lehnt der Supervisor ihn ab, steht danach in
+    `GET /ergebnis` das Ergebnis `zurueckgezogen` dieses Auftrags. Schreibend: unter der Einstellungs-Sperre, wenn eine PIN
+    gesetzt ist.
     """
     from backend.services.vollbackup import auftrag, buehne
 
@@ -161,7 +162,8 @@ async def vollbackup_ergebnis():
     """
     Ergebnis des letzten Zurückspielens und `gestartet_am` des antwortenden Prozesses — die Oberfläche wartet nach dem
     Bestätigen, bis diese Startzeit jünger ist als `bestaetigt`. `auftrag_offen`: ein Auftrag wartet noch auf den Neustart.
-    `sicherungen`: die letzten drei Sicherungen vor dem Zurückspielen (Name, Größe, `text`; S6).
+    `sicherungen`: die letzten drei Sicherungen vor dem Zurückspielen (Name, Größe, `text`; S6). `teil_neustart_abgelehnt`:
+    der Neustart nach dem Teil `einstellungen` wurde abgelehnt (`kennung` aus dessen Antwort, `text`), sonst `null`.
     """
     from backend.services.vollbackup import auftrag
 

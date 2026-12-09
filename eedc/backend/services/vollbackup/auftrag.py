@@ -4,8 +4,10 @@
 **Bestätigen** (``bestaetigen``, Route ``POST …/bestaetigen``): die Vorschau der Bühne noch einmal gegen den heutigen Stand —
 möglich, jede verlangte Bestätigung gegeben (andere Anlage mit derselben Nummer, Nachfrage-Pflicht), Platz für die Übernahme. Dann
 der **Auftrag** ``<daten>/vollbackup/auftrag.json`` (B-1a (1): Kennung, Zeit der Bestätigung, ``eedc_version``, Startzeit des
-bestätigenden Prozesses, Lage, Zähler der Versuche) und der Neustart. (2) Meldet der Neustart keinen Erfolg, löscht die Route den
-Auftrag vor ihrer Antwort. (3) Ein Zeitgeber löscht ihn nach ``RUECKZUG_S``, wenn dieser Prozess dann noch läuft.
+bestätigenden Prozesses, Lage, Zähler der Versuche) und der Neustart. (2) Der Neustart-Aufruf geht erst nach der Antwort hinaus
+(``neustart_absetzen``, L2 9.12.2026 P1: der Supervisor antwortet erst nach dem Neustart und beendet diesen Prozess vorher); lehnt der
+Supervisor ihn erkennbar ab (Status ≠ 200), wird der Auftrag sofort zurückgezogen — Zeitablauf und abgerissene Verbindung sind
+kein Scheitern. (3) Ein Zeitgeber löscht ihn nach ``RUECKZUG_S``, wenn dieser Prozess dann noch läuft.
 
 **Beim Start** (``beim_start``, erster Schritt von ``core/database.py::init_db``, vor ``run_migrations``): **ohne Auftrag ohne
 Wirkung auf die Datenbank** — gibt es den Ordner ``<daten>/vollbackup/``, räumt der Schritt nur unbestätigte Bühnen (Nachmessung S2).
@@ -219,29 +221,69 @@ async def beim_start(*, db_pfad: Optional[str] = None, daten_verz: Optional[Path
 # ─── Bestätigen und Ergebnis (laufender Prozess) ─────────────────────────────────────────────────────────────────
 
 async def _neustart_ausloesen() -> dict:
-    """Der Neustart wie *System → Protokolle → Neustart* (``api/routes/system_logs.py``); Naht für Tests."""
-    from backend.api.routes.system_logs import restart_addon
+    """Der Neustart wie *System → Protokolle → Neustart* (``api/routes/system_logs.py::neustart_aufrufen``); Naht für Tests.
+    Antwort ``{erfolg, abgelehnt, message}``."""
+    from backend.api.routes.system_logs import neustart_aufrufen
 
-    return await restart_addon()
+    return await neustart_aufrufen()
 
 
 #: Naht für Tests: der Neustart-Aufruf.
 neustart_ausloesen: Callable[[], Awaitable[dict]] = _neustart_ausloesen
+#: L2 9.12.2026 (P1): der Aufruf geht erst nach der Antwort an die Oberfläche hinaus — so viele Sekunden danach.
+NEUSTART_VERZUG_S = 0.5
+#: Laufende Neustart-Aufrufe (Verweis hält sie am Leben; Tests warten darauf).
+_LAUFENDE: set = set()
+#: Die letzte erkennbare Ablehnung eines Neustarts nach einem Teil (``{"kennung", "text"}``), für ``GET /ergebnis``.
+_TEIL_NEUSTART_ABGELEHNT: Optional[dict] = None
 
 
-def zurueckziehen(daten_verz: Path, kennung: str, jetzt: Optional[datetime] = None) -> bool:
+def _abgelehnt(r: dict) -> bool:
+    """L2 9.12.2026 (P1): nur eine Antwort des Supervisors mit Status ≠ 200 ist ein gescheiterter Neustart — Zeitablauf oder
+    abgerissene Verbindung nicht (der Supervisor antwortet erst nach dem Neustart, beendet diesen Prozess aber vorher)."""
+    return bool(r.get("abgelehnt"))
+
+
+def neustart_absetzen(bei_ablehnung: Callable[[dict], None]) -> None:
+    """L2 9.12.2026 (P1): den Neustart auslösen, ohne auf sein Ende zu warten. Der Aufruf geht ``NEUSTART_VERZUG_S`` später hinaus,
+    damit die Antwort an die Oberfläche vorher fertig ist und der Prozess beim Stopp sauber enden kann; lehnt der Supervisor
+    erkennbar ab (``_abgelehnt``), ruft er ``bei_ablehnung`` mit seiner Antwort."""
+    async def _lauf() -> None:
+        await asyncio.sleep(NEUSTART_VERZUG_S)
+        try:
+            r = await neustart_ausloesen()
+        except Exception as e:  # noqa: BLE001 — wie ein Zeitablauf: kein erkennbares Scheitern
+            r = {"erfolg": False, "abgelehnt": False, "message": type(e).__name__}
+        if _abgelehnt(r):
+            logger.warning("Neustart abgelehnt (%s)", r.get("message"))
+            bei_ablehnung(r)
+        elif not r.get("erfolg"):
+            logger.info("Neustart ausgelöst, ohne Antwort des Supervisors (%s)", r.get("message"))
+
+    t = asyncio.get_running_loop().create_task(_lauf())
+    _LAUFENDE.add(t)
+    t.add_done_callback(_LAUFENDE.discard)
+
+
+def teil_neustart_abgelehnt(kennung: str, text: str) -> None:
+    """Teil «Einstellungen»: der Neustart danach wurde erkennbar abgelehnt — ``GET /ergebnis`` nennt es der Oberfläche."""
+    global _TEIL_NEUSTART_ABGELEHNT
+    _TEIL_NEUSTART_ABGELEHNT = {"kennung": kennung, "text": text}
+
+
+def zurueckziehen(daten_verz: Path, kennung: str, jetzt: Optional[datetime] = None, technisch: Optional[dict] = None) -> bool:
     """B-1a (3): den Auftrag ``kennung`` löschen, wenn er noch steht (der Neustart kam nicht). ``True`` ⇒ gelöscht."""
     a = lies_auftrag(daten_verz)
     if not a or a.get("auftrag") != kennung:
         return False
-    _abschluss(daten_verz, a, "zurueckgezogen", jetzt or UHR())
+    _abschluss(daten_verz, a, "zurueckgezogen", jetzt or UHR(), **({"technisch": technisch} if technisch else {}))
     return True
 
 
 async def bestaetigen(kennung: str, bestaetigt: list[str], *, daten_verz: Optional[Path] = None, ziel_db_pfad: Optional[str] = None,
                       ha_svc=None, jetzt: Optional[datetime] = None, ziel_zeitzone: Optional[dict] = None) -> dict:
-    """Prüfen, Auftrag schreiben, Neustart auslösen. Antwort ``{status: "neustart" | "abgelehnt" | "bestaetigung_fehlt" |
-    "neustart_gescheitert", …}``; ``buehne.BuehneNichtGefunden`` ohne Bühne."""
+    """Prüfen, Auftrag schreiben, Neustart auslösen. Antwort ``{status: "neustart" | "abgelehnt" | "bestaetigung_fehlt", …}``
+    (eine Ablehnung des Neustarts kommt danach als Ergebnis «zurueckgezogen»); ``buehne.BuehneNichtGefunden`` ohne Bühne."""
     from backend.core.config import settings
 
     ziel_db_pfad = str(ziel_db_pfad or settings.database_path)
@@ -291,13 +333,9 @@ async def _bestaetigen(kennung: str, bestaetigt: list[str], *, daten_verz: Path,
                "lage": vs["lage"]["code"], "anlage_id": vs["lage"]["anlage_id"], "umfang": vs["backup"]["umfang"],
                "bestaetigungen": sorted(g["code"] for g in vs["bestaetigungen"])}
     _schreibe_json(_pfade(daten_verz)[1], auftrag)
-    try:
-        neustart = await neustart_ausloesen()
-    except Exception as e:  # noqa: BLE001 — B-1a (2): kein Erfolg ⇒ Auftrag weg vor der Antwort
-        neustart = {"erfolg": False, "message": type(e).__name__}
-    if not neustart.get("erfolg"):
-        _abschluss(daten_verz, auftrag, "zurueckgezogen", jetzt)
-        return {"status": "neustart_gescheitert", "text": TEXTE["zurueckgezogen"], "technisch": {"neustart": neustart.get("message")}}
+    # L2 9.12.2026 (P1): die Antwort geht vor dem Aufruf hinaus; zurückgezogen wird nur bei erkennbarer Ablehnung (sofort, mit
+    # Ergebnis für ``GET /ergebnis``) oder wenn dieser Prozess nach ``RUECKZUG_S`` noch läuft.
+    neustart_absetzen(lambda r: zurueckziehen(daten_verz, auftrag["auftrag"], technisch={"neustart": r.get("message")}))
     asyncio.get_running_loop().call_later(RUECKZUG_S, zurueckziehen, daten_verz, auftrag["auftrag"])
     return {"status": "neustart", "auftrag": auftrag["auftrag"], "bestaetigt": auftrag["bestaetigt"],
             "text": "eedc startet neu und spielt das Vollbackup dabei zurück — die Seite lädt danach von selbst."}
@@ -305,7 +343,8 @@ async def _bestaetigen(kennung: str, bestaetigt: list[str], *, daten_verz: Path,
 
 def ergebnis(*, daten_verz: Optional[Path] = None, db_pfad: Optional[str] = None) -> dict:
     """B-1a (7): Zustand und Startzeit des antwortenden Prozesses (die Oberfläche lädt erst neu, wenn sie jünger ist als die
-    Bestätigung); dazu die letzten drei Sicherungen vor dem Zurückspielen (S6, ``sicherheit.uebersicht``)."""
+    Bestätigung oder das Ergebnis ihres Auftrags dasteht); dazu die letzten drei Sicherungen vor dem Zurückspielen (S6,
+    ``sicherheit.uebersicht``) und eine erkennbare Ablehnung des Neustarts nach dem Teil «Einstellungen» (L2 9.12.2026)."""
     from backend.core.config import settings
     from backend.core.laufzeit import gestartet_am
 
@@ -317,5 +356,5 @@ def ergebnis(*, daten_verz: Optional[Path] = None, db_pfad: Optional[str] = None
     a = lies_auftrag(daten_verz)
     return {"gestartet_am": start_prozess.isoformat() if start_prozess else None,
             "auftrag_offen": bool(a) and not a.get("kaputt"), "ergebnis": lies_ergebnis(daten_verz),
-            "sicherungen": sicherheit.uebersicht(daten_verz)}
+            "sicherungen": sicherheit.uebersicht(daten_verz), "teil_neustart_abgelehnt": _TEIL_NEUSTART_ABGELEHNT}
 

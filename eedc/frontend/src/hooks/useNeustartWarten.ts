@@ -12,6 +12,9 @@
  * `/api/health` fragt der Hook `bereit()` (die Ergebnis-Route: lädt erst neu, wenn die Startzeit des antwortenden Prozesses
  * jünger ist als die Bestätigung — `startzeitJuenger`) und wartet länger (`NEUSTART_VOLLBACKUP_HOECHSTENS_MS`: der Start
  * übernimmt dabei das Backup). Ohne Optionen unverändert.
+ *
+ * Lab-Abnahme L2 (9.12.2026): `bereit()` darf statt `true`/`false` einen Satz liefern — der Neustart kommt nicht (der Supervisor hat
+ * ihn abgelehnt); der Hook hört dann auf zu warten und zeigt den Satz als `hinweis`.
  */
 import { useEffect, useRef, useState } from 'react'
 import { systemApi } from '../api/system'
@@ -24,8 +27,9 @@ export const NEUSTART_LAEUFT = 'eedc startet neu — die Seite lädt gleich von 
 export const NEUSTART_VOLLBACKUP_HOECHSTENS_MS = 300000
 
 export interface NeustartOptionen {
-  /** Statt `/api/health`: `true`, sobald der neu gestartete Prozess antwortet (Fehler = startet noch). */
-  bereit?: () => Promise<boolean>
+  /** Statt `/api/health`: `true`, sobald der neu gestartete Prozess antwortet (Fehler = startet noch); ein Satz ⇒ der Neustart
+   *  kommt nicht, der Hook zeigt ihn und wartet nicht weiter. */
+  bereit?: () => Promise<boolean | string>
   hoechstensMs?: number
 }
 
@@ -66,7 +70,12 @@ export function useNeustartWarten(neuLaden: () => void = () => window.location.r
         return
       }
       try {
-        if (await bereit()) {
+        const r = await bereit()
+        if (typeof r === 'string') {
+          stopp()
+          setWartet(false)
+          setHinweis(r)
+        } else if (r) {
           stopp()
           neuLaden()
         }

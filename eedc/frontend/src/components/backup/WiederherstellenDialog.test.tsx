@@ -37,7 +37,7 @@ vi.mock('../../lib/download', async (importOriginal) => ({
   istImHaRahmen: () => imHaRahmen(),
 }))
 
-import WiederherstellenDialog, { TEXT_STANDALONE, dateiFilter } from './WiederherstellenDialog'
+import WiederherstellenDialog, { TEXT_STANDALONE, dateiFilter, ganzesBereit, teilBereit } from './WiederherstellenDialog'
 import { HAKEN_BESTAETIGEN } from './VorschauGanzesAnsicht'
 import { BackupVerwaltung, SCHNELL_ADDON, SCHNELL_STANDALONE } from '../../pages/BackupTeile'
 
@@ -232,6 +232,52 @@ describe('WiederherstellenDialog', () => {
     api.ergebnis.mockResolvedValueOnce({ gestartet_am: 'S1' }).mockResolvedValueOnce({ gestartet_am: 'S2' })
     expect(await bereit()).toBe(false)
     expect(await bereit()).toBe(true)
+  })
+
+  it('L2 9.12.2026: nichts zurückzuholen ⇒ in jedem Reiter Knopf gesperrt, kein Sicherungs-Satz; sonst frei mit Satz', async () => {
+    const SATZ = 'Vorher sichert eedc den heutigen Stand der Anlage (die letzten drei Sicherungen bleiben).'
+    const NICHTS = { monatswerte: 'Die Monatswerte dieser Anlage sind gleich wie im Vollbackup — es gibt nichts zurückzuholen.',
+      infothek: 'Die Infothek und das Foto dieser Anlage sind gleich wie im Vollbackup — es gibt nichts zurückzuholen.',
+      einstellungen: 'Die Einstellungen der Installation sind gleich wie im Vollbackup — es gibt nichts zurückzuholen.' }
+    const KNOPF = { monatswerte: 'Monatswerte zurückholen', infothek: 'Infothek zurückholen', einstellungen: 'Einstellungen zurückholen' }
+    const REITER = { monatswerte: 'Monatswerte', infothek: 'Infothek mit Foto', einstellungen: 'Einstellungen' }
+    let zuTun: boolean | undefined = false
+    api.pruefen.mockResolvedValue({ status: 'bereit', kennung: 'k1' })
+    api.vorschau.mockResolvedValue(vorschau())
+    api.zuordnungen.mockResolvedValue({ anlagen: [], text: 'Zuordnungen holt eedc nicht zurück.' })
+    api.teilVorschau.mockImplementation(async (teil: keyof typeof NICHTS) => ({
+      teil, moeglich: true, ablehnungen: [], zu_tun: zuTun, sicherheits_backup_text: SATZ, text: zuTun === false ? NICHTS[teil] : `Zurückgeholt wird ${teil}.`,
+      ...(teil === 'monatswerte' ? { monate: [{ monat: '2026-05', zustand: zuTun === false ? 'gleich' : 'anders', felder: [], text: 'Mai 2026: …' }] } : {}),
+      ...(teil === 'infothek' ? { eintraege: [{ zustand: 'gleich', text: '«Vertrag»: gleich wie im Vollbackup.' }] } : {}),
+      ...(teil === 'einstellungen' ? { einstellungen: [{ zustand: 'gleich', text: 'Vorlagen des eigenen Imports: gleich wie im Vollbackup — nichts zu tun.' }] } : {}),
+    }))
+    oeffnen()
+    fireEvent.click(await screen.findByText('Einzelne Teile zurückholen'))
+    const knopf = (t: keyof typeof KNOPF) => screen.getByText(KNOPF[t]).closest('button') as HTMLButtonElement
+    for (const [stand, frei] of [[false, false], [true, true], [undefined, true]] as const) {   // undefined: Gegenprobe ohne Feld
+      zuTun = stand
+      for (const t of ['monatswerte', 'infothek', 'einstellungen'] as const) {
+        fireEvent.click(screen.getByText(REITER[t]))
+        await screen.findByText(stand === false ? NICHTS[t] : `Zurückgeholt wird ${t}.`)
+        expect(knopf(t).disabled, `${t} ${stand}`).toBe(!frei)
+        expect(!!screen.queryByText(SATZ), `${t} ${stand}`).toBe(frei)
+      }
+      fireEvent.click(screen.getByText('Zuordnungen'))                    // neu laden im nächsten Durchgang
+    }
+  })
+
+  it('L2 9.12.2026: das Warten nach dem Bestätigen endet auch am eigenen Ergebnis (Neustart abgelehnt oder zurückgezogen)', () => {
+    const a = { auftrag: 'a-1', bestaetigt: '2026-12-09T07:56:00+01:00' }
+    const alt = { gestartet_am: '2026-12-09T07:00:00+01:00', auftrag_offen: false }
+    expect(ganzesBereit({ ...alt, auftrag_offen: true, ergebnis: null }, a)).toBe(false)                     // wartet noch
+    expect(ganzesBereit({ ...alt, ergebnis: { auftrag: 'fremd', zustand: 'uebernommen', text: '…' } }, a)).toBe(false)
+    expect(ganzesBereit({ ...alt, ergebnis: { auftrag: 'a-1', zustand: 'zurueckgezogen', text: '…' } }, a)).toBe(true)
+    expect(ganzesBereit({ ...alt, gestartet_am: '2026-12-09T07:56:14+01:00', ergebnis: null }, a)).toBe(true)
+    // Teil «Einstellungen»: genau diese Ablehnung ⇒ der Satz; eine fremde nicht; ein neuer Prozess ⇒ true.
+    const abgelehnt = { kennung: 'n-1', text: 'Die zurückgeholten Einstellungen gelten erst nach einem Neustart von eedc — …' }
+    expect(teilBereit({ gestartet_am: 'S1', teil_neustart_abgelehnt: abgelehnt }, 'S1', 'n-1')).toBe(abgelehnt.text)
+    expect(teilBereit({ gestartet_am: 'S1', teil_neustart_abgelehnt: abgelehnt }, 'S1', 'n-2')).toBe(false)
+    expect(teilBereit({ gestartet_am: 'S2', teil_neustart_abgelehnt: null }, 'S1', 'n-2')).toBe(true)
   })
 
   it('Dateifilter: am Computer nur .zip, in den Apps von Home Assistant ohne Filter', () => {

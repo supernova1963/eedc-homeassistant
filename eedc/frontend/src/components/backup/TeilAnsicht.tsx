@@ -2,6 +2,8 @@
  * «Einzelne Teile zurückholen» (Vollbackup S6, Teile aus S4: `services/vollbackup/teile.py`) — Reiter Monatswerte, Infothek mit
  * Foto, Einstellungen und Zuordnungen (nur ansehen). Je Teil die Vorschau der Route mit ihren Sätzen; bei Monatswerten wählt der
  * Anwender die abweichenden Monate (vorbelegt: alle). Der Client zeigt die Sätze des Backends und zählt nur.
+ * Gibt es nichts zurückzuholen (`zu_tun: false` des Backends, dieselbe Bedingung wie beim Zurückholen), ist der Knopf gesperrt und
+ * der Satz zur Sicherung vorher fehlt — ohne Änderung legt eedc keine Sicherung an (Lab-Abnahme L2, 9.12.2026).
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -76,7 +78,7 @@ function TeilInhalt({ vorschau, auswahl, setAuswahl }: {
         ...(vorschau.einstellungen ?? [])])} />
       <Zeilen zeilen={texte([...(vorschau.bleiben ?? []), ...(vorschau.geraete_fehlen ?? []), ...(vorschau.geraete_nur_hier ?? [])])} />
       {vorschau.moeglich && vorschau.text && <Alert type="info">{vorschau.text}</Alert>}
-      {vorschau.moeglich && vorschau.sicherheits_backup_text && (
+      {vorschau.moeglich && vorschau.zu_tun !== false && vorschau.sicherheits_backup_text && (
         <p className="text-sm text-gray-600 dark:text-gray-400">{vorschau.sicherheits_backup_text}</p>
       )}
     </div>
@@ -118,8 +120,8 @@ function ZuordnungenListe({ z, onSprung }: { z: Zuordnungen; onSprung: (link: st
 interface Props {
   kennung: string
   anlagen: { id: number; name: string | null }[]
-  /** Teil «Einstellungen»: eedc startet neu — der Dialog wartet (Startzeit vorher). */
-  onNeustart: (startzeitVorher: string | null) => void
+  /** Teil «Einstellungen»: eedc startet neu — der Dialog wartet (Startzeit vorher, Kennung des Neustarts). */
+  onNeustart: (startzeitVorher: string | null, kennung?: string) => void
   onClose: () => void
 }
 
@@ -162,7 +164,7 @@ export default function TeilAnsicht({ kennung, anlagen, onNeustart, onClose }: P
       const vorher = reiter === 'einstellungen' ? (await vollbackupApi.ergebnis()).gestartet_am : null
       const e = await vollbackupApi.teilZurueckholen(reiter, kennung, anlageId, reiter === 'monatswerte' ? auswahl : null)
       setErgebnis(e)
-      if (e.neustart?.erfolg) onNeustart(vorher)
+      if (e.neustart?.erfolg) onNeustart(vorher, e.neustart.kennung)
       else setStand((x) => x + 1)
     } catch (e) {
       setFehler(e instanceof Error ? e.message : String(e))
@@ -171,7 +173,8 @@ export default function TeilAnsicht({ kennung, anlagen, onNeustart, onClose }: P
     }
   }
 
-  const sperre = useMemo(() => !vorschau?.moeglich || (reiter === 'monatswerte' && auswahl.length === 0), [vorschau, reiter, auswahl])
+  const sperre = useMemo(() => !vorschau?.moeglich || vorschau.zu_tun === false || (reiter === 'monatswerte' && auswahl.length === 0),
+    [vorschau, reiter, auswahl])
   const sprung = (link: string) => { onClose(); navigate(link) }
 
   return (

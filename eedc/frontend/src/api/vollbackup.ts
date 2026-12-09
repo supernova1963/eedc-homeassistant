@@ -23,6 +23,8 @@ export interface VollbackupBereit {
 export interface VollbackupGrund {
   code: string
   text: string
+  /** Hinweise zum Abgleich mit Home Assistant: die Anlage des Vollbackups. */
+  anlage_id?: number | null
 }
 
 export interface Textzeile {
@@ -55,7 +57,8 @@ export interface VorschauGanzes {
   /** S6 K2-M2: geht irgendein Teil (auch «Einstellungen» ohne Anlage)? Dann steht «Einzelne Teile zurückholen» da. */
   ein_teil_moeglich: boolean
   ha_abgleich: (Textzeile & { anlage_id: number })[]
-  seit_dem_backup: { felder: (Textzeile & { key: string; anlage_id: number })[] }
+  /** Je Feld ein Satz; `label` nennt das Feld (der Satz nicht) — die Oberfläche fasst gleichlautende zusammen (L2 9.12.2026). */
+  seit_dem_backup: { felder: (Textzeile & { key: string; anlage_id: number; label?: string | null })[] }
   monate_ohne_monatszeile: Textzeile[]
   ersetzen: {
     geraete_nur_im_ziel: Textzeile[]
@@ -86,6 +89,9 @@ export interface TeilVorschau {
   nummern_text?: string | null
   sicherheits_backup_text?: string | null
   text?: string
+  /** L2 9.12.2026: gibt es etwas zurückzuholen (dieselbe Bedingung wie beim Zurückholen)? `false` ⇒ Knopf gesperrt, kein
+   *  Sicherungs-Satz. */
+  zu_tun?: boolean
   monate?: TeilMonat[]
   bleiben?: Textzeile[]
   geraete_fehlen?: Textzeile[]
@@ -100,8 +106,9 @@ export interface TeilErgebnis {
   status: 'zurueckgeholt' | 'nichts_zu_tun' | 'abgelehnt' | 'gescheitert'
   text?: string
   gruende?: VollbackupGrund[]
-  /** Teil «Einstellungen»: der Neustart danach (`erfolg` ⇒ eedc startet neu). */
-  neustart?: { erfolg: boolean }
+  /** Teil «Einstellungen»: der Neustart danach (`erfolg` ⇒ ausgelöst; eine Ablehnung nennt danach `GET /ergebnis` unter
+   *  `kennung`, L2 9.12.2026). */
+  neustart?: { erfolg: boolean; kennung?: string }
   sicherheits_backup?: { name: string; bytes: number } | null
 }
 
@@ -119,7 +126,7 @@ export interface Zuordnungen {
 }
 
 export interface BestaetigenAntwort {
-  status: 'neustart' | 'abgelehnt' | 'bestaetigung_fehlt' | 'neustart_gescheitert'
+  status: 'neustart' | 'abgelehnt' | 'bestaetigung_fehlt'
   auftrag?: string
   bestaetigt?: string
   text?: string
@@ -155,6 +162,8 @@ export interface ErgebnisAntwort {
     nachfuellen?: Nachfuellen[]
   } | null
   sicherungen: Sicherung[]
+  /** L2 9.12.2026: der Neustart nach dem Teil «Einstellungen» wurde abgelehnt (`kennung` aus dessen Antwort). */
+  teil_neustart_abgelehnt?: { kennung: string; text: string } | null
 }
 
 const BASIS = '/vollbackup'

@@ -21,13 +21,15 @@ Test des Zurückspielens, ``_welt_vorbereiten``). Je Test eine Welt, Ziele sind 
   nur nach Regel 2 oder 3, E4 keine Zunahme); Gegenprobe: die alte erste Regel ist rot.
 * ``test_einstellungen_und_zuordnungen`` — Broker-Passwort (gleicher Broker und Benutzer ⇒ bleibt; anderer Host oder Benutzer ⇒
   Backup), Empfang ein/aus im Text, Vorlagen zusammengeführt, Export wirkt danach wie vorher — auch ohne ausdrückliches «enabled» und
-  ohne Eintrag (NM-1, über ``mqtt_broker_settings.export_aktiviert``), Sicherheits-Backup aller Anlagen, Neustart; Zuordnungs-Anzeige
+  ohne Eintrag (NM-1, über ``mqtt_broker_settings.export_aktiviert``), Sicherheits-Backup aller Anlagen, Neustart (geht nach der Antwort hinaus; eine Ablehnung nennt
+  ``GET /ergebnis`` unter der Kennung der Antwort — L2 9.12.2026); ``zu_tun`` der Teil-Vorschau je Teil; Zuordnungs-Anzeige
   («Zuordnen» nur für Geräte, die es hier gibt); Routen und Texte ohne Mechanik.
 
 Schwesterdateien: test_vollbackup_rueckspiel.py (das Ganze), test_vollbackup_pruefen.py (Bühne, Vorschau), test_vollbackup_sichern.py.
 """
 from __future__ import annotations
 
+import asyncio
 import functools
 import json
 import random
@@ -70,6 +72,23 @@ async def _vorschau(teil: str, kennung: str, ziel: Path, verz: Path, **mehr) -> 
 async def _hole(teil: str, kennung: str, ziel: Path, verz: Path, **mehr) -> dict:
     return await teile.zurueckholen(teil, kennung, daten_verz=verz, ziel_db_pfad=str(ziel), ziel_zeitzone=mehr.pop("zeitzone", BERLIN),
                                     jetzt=mehr.pop("jetzt", JETZT_TEIL), **mehr)
+
+
+async def _neustart_abwarten() -> None:
+    """Der Neustart-Aufruf nach einem Teil geht nach der Antwort hinaus (L2 9.12.2026) — warten, bis er durch ist."""
+    if auftrag._LAUFENDE:
+        await asyncio.wait(set(auftrag._LAUFENDE), timeout=5)
+
+
+async def _neustart_abgewartet_abgelehnt(ea: dict, verz: Path) -> None:
+    """Abgelehnter Neustart nach dem Teil «Einstellungen»: ``GET /ergebnis`` nennt ihn mit Weg unter der Kennung der Antwort;
+    Gegenprobe: vor dem Abwarten steht dort nichts von dieser Antwort."""
+    vorher = auftrag.ergebnis(daten_verz=verz)["teil_neustart_abgelehnt"]
+    assert not vorher or vorher["kennung"] != ea["neustart"]["kennung"]
+    await _neustart_abwarten()
+    assert auftrag.ergebnis(daten_verz=verz)["teil_neustart_abgelehnt"] == {"kennung": ea["neustart"]["kennung"],
+                                                                           "text": teile.NEUSTART_ABGELEHNT}
+    assert teile.WEG_NEUSTART in teile.NEUSTART_ABGELEHNT
 
 
 def _ohne(abdruck: dict, tabellen: set) -> dict:
@@ -172,12 +191,12 @@ async def test_monatswerte(voll_backup_welt, tmp_path, monkeypatch):
     assert [b["monat"] for b in v["bleiben"]] == ["2026-05", "2026-11"]
     assert [(g["id"], g["monate"]) for g in v["geraete_fehlen"]] == [(16, 1)] and "Heizstab" in v["geraete_fehlen"][0]["text"]
     assert [g["id"] for g in v["geraete_nur_hier"]] == [15]
-    assert v["gewaehlt"] == ["2026-07", "2026-08", "2026-09"]
+    assert v["gewaehlt"] == ["2026-07", "2026-08", "2026-09"] and v["zu_tun"] is True            # L2 9.12.: Knopf frei
     texte = _texte(v)
 
     # Auswahl je Monat (NM-7): nur ein gleicher Monat ⇒ kein «sind gleich»-Satz, nichts geschrieben; unbekannter Monat ⇒ abgelehnt.
     vg = await _vorschau("monatswerte", k, ziel, verz, monate=["2026-10"])
-    assert vg["gewaehlt"] == [] and vg["text"].startswith("Unter den gewählten Monaten weicht keiner") and "3 andere Monate" in vg["text"]
+    assert vg["gewaehlt"] == [] and vg["zu_tun"] is False and vg["text"].startswith("Unter den gewählten Monaten weicht keiner") and "3 andere Monate" in vg["text"]
     ng = await _hole("monatswerte", k, ziel, verz, monate=["2026-10"])
     assert ng["status"] == "nichts_zu_tun" and ng["text"] == vg["text"] and _md5(ziel) == vorher_md5
     vu = await _vorschau("monatswerte", k, ziel, verz, monate=["2030-01"])
@@ -254,7 +273,8 @@ async def test_monatswerte(voll_backup_welt, tmp_path, monkeypatch):
     assert _ohne(nachher, MW_TABELLEN) == _ohne(abdruck, MW_TABELLEN)                            # Sprengsatz: alle anderen Tabellen gleich
     assert len(nachher["activity_log"]) == len(abdruck["activity_log"]) + 2
     assert _zeilen(ziel, "PRAGMA foreign_key_check") == []
-    assert (await _vorschau("monatswerte", k, ziel, verz))["gewaehlt"] == []                      # nichts mehr zu tun
+    vn = await _vorschau("monatswerte", k, ziel, verz)
+    assert vn["gewaehlt"] == [] and vn["zu_tun"] is False                                          # nichts mehr zu tun
     stand = _md5(ziel)
     nichts = await _hole("monatswerte", k, ziel, verz)
     assert nichts["status"] == "nichts_zu_tun" and _md5(ziel) == stand and len(sicherheit.liste(verz)) == 3
@@ -427,7 +447,7 @@ async def test_infothek_und_foto(voll_backup_welt, tmp_path):
     ziel = _ziel_kopie(welt, tmp_path / "einzig.db", *nach_dem_backup)
     k = await _bereit(eine1, ziel, verz)
     v = await _vorschau("infothek", k, ziel, verz)
-    assert v["moeglich"], v["ablehnungen"]
+    assert v["moeglich"] and v["zu_tun"] is True, v["ablehnungen"]
     assert {e["id"]: e["zustand"] for e in v["eintraege"]} == {101: "ersetzt", 102: "neu"}       # 102 hier: ein anderer Eintrag
     assert [e["id"] for e in v["bleiben"]] == [102, 150] and v["foto"]["zustand"] == "ersetzt"
     assert [(x["eintrag"], x["geraet"]) for x in v["verknuepfungen_entfallen"]] == [(102, 16)]
@@ -460,6 +480,7 @@ async def test_infothek_und_foto(voll_backup_welt, tmp_path):
         stand = _md5(ziel)
         v2 = await _vorschau("infothek", k, ziel, verz)
         assert {x["id"]: x["zustand"] for x in v2["eintraege"]} == {101: "gleich", 102: "gleich"}, v2["eintraege"]
+        assert v2["zu_tun"] is False and v2["text"].endswith("es gibt nichts zurückzuholen.")    # L2 9.12.: Knopf gesperrt
         assert (await _hole("infothek", k, ziel, verz))["status"] == "nichts_zu_tun" and _md5(ziel) == stand
     assert _zeilen(ziel, "SELECT COUNT(*) FROM infothek_eintraege WHERE anlage_id = 1") == [(4,)] and len(sicherheit.liste(verz)) == 1
 
@@ -910,8 +931,9 @@ async def test_einstellungen_und_zuordnungen(voll_backup_welt, tmp_path, monkeyp
         return {"erfolg": True}
 
     monkeypatch.setattr(auftrag, "neustart_ausloesen", _ok)
+    monkeypatch.setattr(auftrag, "NEUSTART_VERZUG_S", 0)
     v = await _vorschau("einstellungen", k, ziel, verz)
-    assert v["moeglich"] and v["lage"] is None and "aller Anlagen" in v["sicherheits_backup_text"]
+    assert v["moeglich"] and v["zu_tun"] is True and v["lage"] is None and "aller Anlagen" in v["sicherheits_backup_text"]
     assert {e["key"]: (e["zustand"], e.get("passwort")) for e in v["einstellungen"]} == {
         "mqtt_inbound": ("aus_backup", "bleibt"), "custom_import_templates": ("aus_backup", None), "mqtt_export": ("aus_backup", None)}
     assert "ZIEL-PW" not in json.dumps(v) and GEHEIM not in json.dumps(v)
@@ -922,7 +944,11 @@ async def test_einstellungen_und_zuordnungen(voll_backup_welt, tmp_path, monkeyp
     assert "(ausgeschaltet; eedc schaltet ihn nicht ein)" in texte_e["mqtt_export"]
     abdruck = _abdruck(ziel)
     e = await _hole("einstellungen", k, ziel, verz)
-    assert e["status"] == "zurueckgeholt" and neustarts == [1] and e["neustart"]["erfolg"], e
+    assert e["status"] == "zurueckgeholt" and neustarts == [] and e["neustart"]["erfolg"], e     # L2 9.12.: Aufruf nach der Antwort
+    await _neustart_abwarten()
+    assert neustarts == [1] and e["text"].endswith(" eedc startet neu, damit sie gelten.")
+    vn = await _vorschau("einstellungen", k, ziel, verz)
+    assert vn["zu_tun"] is (not vn["text"].endswith("es gibt nichts zurückzuholen.")), vn["text"]
     s = {key: json.loads(w) for key, w in _zeilen(ziel, "SELECT key, value FROM settings")}
     assert (s["mqtt_inbound"]["password"], s["mqtt_inbound"]["port"]) == ("ZIEL-PW", 1883)          # gleicher Broker ⇒ Passwort bleibt
     assert s["custom_import_templates"] == {"Mein Zähler": {"spalten": ["datum", "wert"]}, "Neu": {"spalten": []}}   # zusammengeführt
@@ -973,12 +999,13 @@ async def test_einstellungen_und_zuordnungen(voll_backup_welt, tmp_path, monkeyp
     with pytest.MonkeyPatch.context() as m:
         m.setattr(sicherheit, "raeume", _raeumen_wirft)
         er = await _hole("einstellungen", kr, r3, verz)
+        await _neustart_abwarten()
     assert er["status"] == "zurueckgeholt" and len(neustarts) == vor + 1 and er["neustart"]["erfolg"], er
     assert json.loads(_zeilen(r3, "SELECT value FROM settings WHERE key = 'mqtt_inbound'")[0][0])["port"] == 1883
 
     # Anderer Broker bzw. anderer Benutzer ⇒ das Passwort des Backups; Neustart scheitert ⇒ Weg genannt; leere Installation ⇒ keine Sicherung.
     async def _nein():
-        return {"erfolg": False, "message": "Supervisor-Fehler: 500"}
+        return {"erfolg": False, "abgelehnt": True, "message": "Supervisor-Fehler: 500"}
 
     monkeypatch.setattr(auftrag, "neustart_ausloesen", _nein)
     for name, pfad in (("host", "'$.host', 'anderer.local'"), ("benutzer", "'$.username', 'anderer'")):
@@ -987,7 +1014,9 @@ async def test_einstellungen_und_zuordnungen(voll_backup_welt, tmp_path, monkeyp
         ka = await _bereit(eine1, anders, verz)
         ea = await _hole("einstellungen", ka, anders, verz)
         assert json.loads(_zeilen(anders, "SELECT value FROM settings WHERE key = 'mqtt_inbound'")[0][0])["password"] == f"{GEHEIM}-mqtt"
-        assert not ea["neustart"]["erfolg"] and teile.WEG_NEUSTART in ea["text"], name
+        # L2 9.12.: die Antwort sagt «startet neu»; die Ablehnung danach nennt GET /ergebnis unter der Kennung dieser Antwort.
+        assert ea["neustart"]["erfolg"] and teile.WEG_NEUSTART not in ea["text"], name
+        await _neustart_abgewartet_abgelehnt(ea, verz)
     leer = _ziel_kopie(welt, tmp_path / "leer.db", "DELETE FROM anlagen",
                        "UPDATE settings SET value = json_set(value, '$.port', 1) WHERE key = 'mqtt_inbound'")
     kl = await _bereit(eine1, leer, verz)

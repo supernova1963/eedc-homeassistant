@@ -8,7 +8,10 @@ M-7, O-4, GF-2) auf der Welt ``welt_voll_datei.voll_backup_welt`` (keine neue Te
   nach §3.2 mit den Einstellungen der Installation samt Broker-Passwort, Verbindung zu Home Assistant und PIN (Einträge gelöschter
   Anlagen weggelassen und genannt), M-1, ``foreign_key_check`` leer; nie die MQTT-Rücknahme (O-4); Bestätigung fehlt ⇒ kein Auftrag;
   ohne Auftrag räumt der Start nur Bühnen; kein Zugangswert in Ergebnis und Log.
-* ``test_ersetzen_auftrag_und_zweiter_start`` — «eine Anlage ersetzen bei weiteren»: Neustart scheitert ⇒ kein Auftrag, Abdruck gleich;
+* ``test_ersetzen_auftrag_und_zweiter_start`` — «eine Anlage ersetzen bei weiteren»: Neustart abgelehnt (Supervisor ≠ 200) ⇒ Antwort
+  «neustart», danach kein Auftrag und Ergebnis «zurueckgezogen», Abdruck gleich; Neustart ohne Antwort (nie, Zeitablauf,
+  abgerissen) ⇒ Auftrag bleibt, der Start übernimmt (Gegenprobe alte Regel «Zeitablauf = gescheitert»; L2 9.12.2026 P1);
+  der Supervisor-Aufruf über Socket bzw. TCP (L2 Punkt 8);
   16 Minuten alt bzw. andere Version ⇒ verfallen; Kollision ⇒ abgelehnt; Fehler in der letzten Tabelle ⇒ Rollback (Abdruck gleich);
   dann das Ersetzen: die Zugänge der Anlage kommen aus dem Backup, die der Installation bleiben, die zweite Anlage unverändert,
   Protokolle nicht doppelt (die neue Zeile die jüngste), Gerät im Ziel gelöscht ⇒ keine doppelte Provenance-Zeile (Gegenprobe nur
@@ -81,13 +84,61 @@ def _einstellungen(pfad: Path) -> dict:
 
 
 async def _bestaetige(daten: bytes, ziel: Path, verz: Path, *, bestaetigt=("nachfrage_pflicht", "andere_anlage"), neustart=_ok,
-                      monkeypatch, rueckzug_s: float = 3600) -> dict:
+                      monkeypatch, rueckzug_s: float = 3600, abwarten_s: float = 5) -> dict:
+    """Bestätigen und den Neustart-Aufruf (geht nach der Antwort hinaus, L2 9.12.2026) höchstens ``abwarten_s`` abwarten."""
     antwort = await _hochladen(daten, ziel, verz)
     assert antwort["status"] == "bereit", antwort
     monkeypatch.setattr(auftrag, "neustart_ausloesen", neustart)
     monkeypatch.setattr(auftrag, "RUECKZUG_S", rueckzug_s)
-    return await auftrag.bestaetigen(antwort["kennung"], list(bestaetigt), daten_verz=verz, ziel_db_pfad=str(ziel), ha_svc=_HaWeg(),
-                                     jetzt=BESTAETIGT, ziel_zeitzone=BERLIN)
+    monkeypatch.setattr(auftrag, "NEUSTART_VERZUG_S", 0)
+    a = await auftrag.bestaetigen(antwort["kennung"], list(bestaetigt), daten_verz=verz, ziel_db_pfad=str(ziel), ha_svc=_HaWeg(),
+                                  jetzt=BESTAETIGT, ziel_zeitzone=BERLIN)
+    if auftrag._LAUFENDE:
+        await asyncio.wait(set(auftrag._LAUFENDE), timeout=abwarten_s)
+    return a
+
+
+async def _neustart_ohne_antwort(eine1: bytes, welt: BackupWelt, tmp_path: Path, monkeypatch) -> None:
+    """L2 9.12.2026 (P1, Lab rc65): im Add-on antwortet der Supervisor erst nach dem Neustart und beendet den Prozess vorher. Ein
+    Aufruf ohne Antwort (nie, Zeitablauf, abgerissene Verbindung) ist kein Scheitern: Antwort «neustart», der Auftrag bleibt, der
+    nächste Start übernimmt. Gegenprobe: die alte Regel «kein Erfolg = gescheitert» zieht den Auftrag zurück."""
+    nie = asyncio.Event()
+    aufrufe: list = []
+
+    async def _antwortet_nie() -> dict:
+        aufrufe.append("nie")
+        await nie.wait()
+        return {"erfolg": True}
+
+    async def _zeitablauf() -> dict:
+        aufrufe.append("zeitablauf")
+        return {"erfolg": False, "abgelehnt": False, "message": "ReadTimeout: "}
+
+    async def _wirft() -> dict:
+        aufrufe.append("wirft")
+        raise ConnectionResetError("abgerissen")
+
+    v = tmp_path / "ohne-antwort"
+    v.mkdir()
+    z = _ziel_kopie(welt, v / "eedc.db", "DELETE FROM investitionen WHERE id = 13")
+    for attrappe in (_zeitablauf, _wirft, _antwortet_nie):          # eine Kopie; der Auftrag des letzten geht in den Start
+        a = await asyncio.wait_for(_bestaetige(eine1, z, v, neustart=attrappe, monkeypatch=monkeypatch, abwarten_s=0.2), 30)
+        assert a["status"] == "neustart" and auftrag.lies_auftrag(v)["auftrag"] == a["auftrag"], attrappe.__name__
+        assert auftrag.ergebnis(daten_verz=v)["auftrag_offen"] and auftrag.lies_ergebnis(v) is None, attrappe.__name__
+        if attrappe is _antwortet_nie:
+            break
+        v.joinpath("vollbackup", auftrag.AUFTRAG).unlink()
+        if attrappe is _zeitablauf:
+            with monkeypatch.context() as m:                # Gegenprobe: alte Regel «Zeitablauf = gescheitert» ⇒ zurückgezogen
+                m.setattr(auftrag, "_abgelehnt", lambda r: not r.get("erfolg"))
+                g = await _bestaetige(eine1, z, v, neustart=attrappe, monkeypatch=m)
+                assert g["status"] == "neustart" and auftrag.lies_auftrag(v) is None
+                assert auftrag.lies_ergebnis(v)["zustand"] == "zurueckgezogen"
+                v.joinpath("vollbackup", auftrag.ERGEBNIS).unlink()
+    erg = _start(z, v)
+    assert erg["zustand"] == "uebernommen" and erg["auftrag"] == a["auftrag"], erg
+    assert aufrufe == ["zeitablauf", "zeitablauf", "wirft", "nie"]
+    nie.set()
 
 
 def _start(ziel: Path, verz: Path, jetzt: datetime = START) -> dict:
@@ -339,12 +390,18 @@ async def _gescheitert_bleibt_gleich(eine1: bytes, welt: BackupWelt, tmp_path: P
     vorher = _abdruck(ziel)
 
     async def _fuenfhundert() -> dict:
-        return {"erfolg": False, "message": "Supervisor-Fehler: 500"}
+        return {"erfolg": False, "abgelehnt": True, "message": "Supervisor-Fehler: 500"}
 
+    # L2 9.12.2026 (P1): die Antwort ist «neustart», bevor der Supervisor gefragt wird; erst seine Ablehnung zieht den Auftrag zurück
+    # (mit Ergebnis für GET /ergebnis).
     a = await _bestaetige(eine1, ziel, verz, neustart=_fuenfhundert, monkeypatch=monkeypatch)
-    assert a["status"] == "neustart_gescheitert" and auftrag.lies_auftrag(verz) is None
+    assert a["status"] == "neustart" and auftrag.lies_auftrag(verz) is None
+    erg = auftrag.ergebnis(daten_verz=verz)
+    assert not erg["auftrag_offen"] and erg["ergebnis"]["auftrag"] == a["auftrag"] and erg["ergebnis"]["zustand"] == "zurueckgezogen"
+    assert erg["ergebnis"]["technisch"] == {"neustart": "Supervisor-Fehler: 500"}
     assert _start(ziel, verz) is None and auftrag.lies_ergebnis(verz)["zustand"] == "zurueckgezogen"
     assert _abdruck(ziel) == vorher
+    await _neustart_ohne_antwort(eine1, welt, tmp_path, monkeypatch)
 
     async def _fall(zustand: str, jetzt: datetime = START, auftrag_neu: dict = None, zeitzone: dict = BERLIN) -> dict:
         assert (await _bestaetige(eine1, ziel, verz, monkeypatch=monkeypatch))["status"] == "neustart"
@@ -889,6 +946,80 @@ async def _probe(tmp_path: Path, name: str, quelle_db: Path, backup: bytes, monk
     assert auftrag.lies_ergebnis(b)["zustand"] == "uebernommen", auftrag.lies_ergebnis(b)
     assert _zeilen(b / "eedc.db", "PRAGMA foreign_key_check") == []
     return _vergleich(a / "eedc.db", b / "eedc.db")
+
+
+async def test_supervisor_aufruf_socket_oder_tcp(tmp_path, monkeypatch, caplog):
+    """L2 9.12.2026 Punkt 8 (Supervisor-PR #7463/#7476): ist der Socket der App da (``SUPERVISOR_SOCKET``), geht der Neustart-Aufruf
+    darüber und ohne Token; sonst über TCP mit Token wie bisher; das Protokoll nennt den Weg. Dazu Punkt 7 an der Antwort:
+    Status ≠ 200 ⇒ abgelehnt, keine Antwort (Zeitablauf) ⇒ nicht abgelehnt. Scheitert der Socket beim Verbindungsaufbau
+    (``ConnectError``, ``ConnectTimeout``), Rückfall auf TCP mit Warnzeile (Entscheid Master 9.12.2026); nach dem Absenden
+    (Zeitablauf) nie — das ist die Gegenprobe im selben Test. Beide Wege als Attrappe (``httpx.MockTransport``; der Netz-Riegel
+    der Suite lässt keinen echten Socket zu). Keine Testwelt."""
+    import httpx
+
+    from backend.api.routes import system_logs
+
+    monkeypatch.setattr(system_logs, "HA_INTEGRATION_AVAILABLE", True)
+    monkeypatch.setattr(system_logs.settings, "supervisor_token", "TOKEN-X")
+    sock = tmp_path / "supervisor.sock"
+    sock.touch()
+    antwort = {"status": 200, "schweigen": False, "verbindung": None}
+    ueber_socket: list[tuple[str, httpx.Request]] = []
+    ueber_tcp: list[httpx.Request] = []
+
+    def _socket_seite(r: httpx.Request) -> httpx.Response:
+        if antwort["verbindung"]:
+            raise antwort["verbindung"]("verbinden gescheitert", request=r)
+        if antwort["schweigen"]:
+            raise httpx.ReadTimeout("keine Antwort", request=r)
+        return httpx.Response(antwort["status"])
+
+    def _transport(**kw):
+        uds = kw.pop("uds")
+        return httpx.MockTransport(lambda r: (ueber_socket.append((uds, r)), _socket_seite(r))[1])
+
+    echt = httpx.AsyncClient
+
+    def _client(**kw):
+        kw.setdefault("transport", httpx.MockTransport(lambda r: ueber_tcp.append(r) or httpx.Response(200)))
+        return echt(**kw)
+
+    monkeypatch.setattr(system_logs.httpx, "AsyncHTTPTransport", _transport)
+    monkeypatch.setattr(system_logs.httpx, "AsyncClient", _client)
+    caplog.set_level("INFO", logger=system_logs.logger.name)
+    monkeypatch.setenv("SUPERVISOR_SOCKET", str(sock))
+    assert await system_logs.neustart_aufrufen() == {"erfolg": True, "abgelehnt": False, "message": "Add-on wird neu gestartet..."}
+    uds, q = ueber_socket[0]
+    assert uds == str(sock) and (q.method, q.url.path) == ("POST", "/addons/self/restart") and "authorization" not in q.headers
+    assert ueber_tcp == [] and f"über den Unix-Socket {sock}" in caplog.text
+    antwort["status"] = 403
+    r = await system_logs.neustart_aufrufen()
+    assert (r["erfolg"], r["abgelehnt"], r["message"]) == (False, True, "Supervisor-Fehler: 403")
+    antwort.update(status=200, schweigen=True)
+    r = await system_logs.neustart_aufrufen()
+    assert (r["erfolg"], r["abgelehnt"]) == (False, False) and r["message"].startswith("ReadTimeout"), r
+    assert len(ueber_socket) == 3 and ueber_tcp == []                    # Gegenprobe: Zeitablauf nach dem Absenden ⇒ kein TCP
+    assert "Rückfall auf TCP" not in caplog.text
+    # Verbindungsaufbau zum Socket scheitert (kein Socket, verweigert, keine Berechtigung bzw. Zeitablauf beim Verbinden) ⇒ TCP.
+    antwort["schweigen"] = False
+    for fehler in (httpx.ConnectError, httpx.ConnectTimeout):
+        antwort["verbindung"] = fehler
+        caplog.clear()
+        r = await system_logs.neustart_aufrufen()
+        assert r == {"erfolg": True, "abgelehnt": False, "message": "Add-on wird neu gestartet..."}, fehler
+        assert f"Socket {sock} nicht erreichbar ({fehler.__name__}) — Rückfall auf TCP" in caplog.text
+    assert len(ueber_socket) == 5 and len(ueber_tcp) == 2
+    assert all(q.headers.get("authorization") == "Bearer TOKEN-X" for q in ueber_tcp)
+    ueber_tcp.clear()
+    antwort["verbindung"] = None
+    # Socket fehlt bzw. älterer Supervisor ohne Variable ⇒ TCP mit Token; die Route antwortet wie bisher.
+    caplog.clear()
+    monkeypatch.setenv("SUPERVISOR_SOCKET", str(tmp_path / "fehlt.sock"))
+    assert await system_logs.restart_addon() == {"erfolg": True, "message": "Add-on wird neu gestartet..."}
+    assert "über TCP (Socket" in caplog.text
+    monkeypatch.delenv("SUPERVISOR_SOCKET")
+    assert (await system_logs.neustart_aufrufen())["erfolg"] and len(ueber_socket) == 5
+    assert [(str(q.url), q.headers.get("authorization")) for q in ueber_tcp] == [("http://supervisor/addons/self/restart", "Bearer TOKEN-X")] * 2
 
 
 async def test_waechter_altbackup_format1(tmp_path, monkeypatch, caplog):

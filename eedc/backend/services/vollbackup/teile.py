@@ -54,6 +54,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -77,6 +78,9 @@ WRITER = "vollbackup_teil_monatswerte"
 QUELLE_OHNE_HERKUNFT = "manual:json_backup"
 WEG_GANZES = "spiele das ganze Vollbackup zurück (Einstellungen → System → Backup)"
 WEG_NEUSTART = "Einstellungen → System → Protokolle, Knopf «Neustart»"
+#: L2 9.12.2026: der Neustart nach dem Teil «Einstellungen» wurde erkennbar abgelehnt (Supervisor-Antwort ≠ 200).
+NEUSTART_ABGELEHNT = ("Die zurückgeholten Einstellungen gelten erst nach einem Neustart von eedc — der Neustart ist nicht zustande "
+                      f"gekommen; starte eedc unter {WEG_NEUSTART} neu.")
 #: Spalten einer Monatszeile ohne Wert des Anwenders (Nummer, Schlüssel, Zeitstempel) und ihre Herkunftsangaben.
 _KEIN_WERT = frozenset({"id", "anlage_id", "investition_id", "jahr", "monat", "created_at", "updated_at"})
 _HERKUNFT = ("source_provenance", "source_hash")
@@ -814,12 +818,13 @@ def _vorschau_sync(teil: str, kennung: str, anlage_id: Optional[int], monate: Op
     lg.mqtt = mqtt or {}
     out = _kopf_der_antwort(lg)
     if teil != "einstellungen" and (lg.n is None or lg.lage["code"] not in pruefen.ERSETZEN - {"andere_anlage_gleiche_nummer"}):
-        return lg, out                                  # nicht dieselbe Anlage — nichts zu vergleichen
+        return lg, {**out, "zu_tun": False}             # nicht dieselbe Anlage — nichts zu vergleichen
     teil_ = {"monatswerte": lambda: _mw_vorschau(lg, monate), "infothek": lambda: _infothek()._i_vorschau(lg),
              "einstellungen": lambda: _e_vorschau(lg)}[teil]()
     if teil_.get("fehler"):
         out["ablehnungen"] = out["ablehnungen"] + teil_["fehler"]
         out["moeglich"] = False
+    teil_["zu_tun"] = _zu_tun(teil, teil_)              # L2 9.12.2026: dieselbe Bedingung wie beim Zurückholen (Knopf, Sicherungs-Satz)
     return lg, {**out, **{k: v for k, v in teil_.items() if k != "fehler"}}
 
 
@@ -943,7 +948,8 @@ async def zurueckholen(teil: str, kennung: str, *, anlage_id: Optional[int] = No
                        daten_verz: Optional[Path] = None, ziel_db_pfad: Optional[str] = None,
                        ziel_zeitzone: Optional[dict] = None, jetzt: Optional[datetime] = None) -> dict:
     """Einen Teil zurückholen. Antwort ``{status: "zurueckgeholt" | "nichts_zu_tun" | "abgelehnt" | "gescheitert", …}``; beim Teil
-    «Einstellungen» danach der Neustart (``neustart``: ausgelöst oder ``neustart_gescheitert`` mit dem Weg)."""
+    «Einstellungen» danach der Neustart (``neustart``: ausgelöst mit ``kennung``; eine erkennbare Ablehnung nennt danach
+    ``GET /ergebnis`` mit dem Weg, L2 9.12.2026)."""
     from backend.core import vorhalten
     from backend.core.laufzeit import zeitzone
     from backend.services.vollbackup import auftrag
@@ -967,12 +973,8 @@ async def zurueckholen(teil: str, kennung: str, *, anlage_id: Optional[int] = No
         return out
     _nach_dem_commit("vorgehaltene Antworten verwerfen", vorhalten.quell_ereignis, out["anlage_id"])
     if teil == "einstellungen" and out["einstellungen"]:
-        out["neustart"] = await _neustart()
-        if not out["neustart"]["erfolg"]:
-            out["text"] += (f" Sie gelten erst nach einem Neustart von eedc — der Neustart ist nicht zustande gekommen; starte eedc unter "
-                            f"{WEG_NEUSTART} neu.")
-        else:
-            out["text"] += " eedc startet neu, damit sie gelten."
+        out["neustart"] = _neustart()
+        out["text"] += " eedc startet neu, damit sie gelten."
     return out
 
 
@@ -984,14 +986,15 @@ def _nach_dem_commit(was: str, fn, *args) -> None:
         logger.warning("Vollbackup: Teil zurückgeholt, aber «%s» scheiterte (%s)", was, type(e).__name__, exc_info=True)
 
 
-async def _neustart() -> dict:
+def _neustart() -> dict:
+    """L2 9.12.2026 (P1, wie beim Ganzen): der Neustart geht nach der Antwort hinaus (``auftrag.neustart_absetzen``) und gilt als
+    ausgelöst; lehnt der Supervisor ihn erkennbar ab, nennt ``GET /ergebnis`` den Satz ``NEUSTART_ABGELEHNT`` unter der
+    ``kennung`` dieser Antwort."""
     from backend.services.vollbackup import auftrag
 
-    try:
-        r = await auftrag.neustart_ausloesen()
-    except Exception as e:  # noqa: BLE001 — der Neustart-Aufruf darf das Ergebnis nicht verschlucken
-        r = {"erfolg": False, "message": type(e).__name__}
-    return {"erfolg": bool(r.get("erfolg")), "technisch": r.get("message")}
+    kennung = secrets.token_urlsafe(9)
+    auftrag.neustart_absetzen(lambda _r: auftrag.teil_neustart_abgelehnt(kennung, NEUSTART_ABGELEHNT))
+    return {"erfolg": True, "kennung": kennung}
 
 
 async def zuordnungen(kennung: str, *, anlage_id: Optional[int] = None, daten_verz: Optional[Path] = None,
