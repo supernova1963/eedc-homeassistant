@@ -23,7 +23,8 @@ from pydantic import BaseModel
 from backend.core.exceptions import bad_request, not_found
 from backend.core.berechnungen.anlagen_kwp import anlagen_kwp
 from backend.api.deps import get_db
-from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag, stunden_der_tage, verworfen_der_tage
+from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag, verworfen_der_tage
+from backend.services.energie_profil.pv_ist_heute import PvIstHeute, pv_ist_heute
 from backend.core.berechnungen.prognose_genauigkeit import (
     mae_prozent,
     mbe_prozent,
@@ -44,7 +45,6 @@ from backend.api.routes.live_wetter import _get_lernfaktor_detail
 from backend.services.pv_orientation import resolve_system_losses
 from backend.services.prognose_adapter import (
     StundenProfil,
-    ist_profil,
     sfml_profil,
     sfml_stundenprofil_aus_hours,
     sfml_stundenprofile_aus_forecast,
@@ -576,7 +576,7 @@ async def get_prognosen_vergleich(
     pq = resolve_prognose_quelle(anlage)
     sfml = await _sfml_spalte(pq, heute)
 
-    ist = await _ist_heute(db, anlage_id, heute, now, ist_rows)
+    ist = await _ist_heute(db, anlage_id, heute, now, ist_rows.zeilen, tagessumme_kwh=ist_rows.summe_kwh)
 
     aktuelle_stunde = now.hour
     verbleibend = _verbleibend(pq, ist.ist_heute_kwh, ist.ist_bis_slot, kanon, solcast, sfml)
@@ -640,8 +640,9 @@ async def _parallele_abrufe(db: AsyncSession, anlage: Anlage, anlage_id: int, he
             days=VERGLEICH_TAGE, skip_jitter=True, model=model_name,
         ),
         get_solcast_forecast(anlage),
-        # HA-Bauform S5 (S5-R1): die IST-Stunden von heute aus `stunden_der_tage` (an einem Kanal-Tag die Mischzeilen).
-        stunden_der_tage(db, anlage_id, heute, heute, felder=("pv_kw",)),
+        # HA-Bauform S5 (S5-R1): die IST-Stunden von heute aus `stunden_der_tage` (an einem Kanal-Tag die Mischzeilen);
+        # N-852: über `pv_ist_heute` ohne sonstige Erzeuger — dieselbe Stelle wie die Nachführung des Kanons.
+        pv_ist_heute(db, anlage_id, heute),
         return_exceptions=True,
     )
     # Exceptions → None/leeres Ergebnis (Endpoint liefert was verfügbar ist)
@@ -654,7 +655,7 @@ async def _parallele_abrufe(db: AsyncSession, anlage: Anlage, anlage_id: int, he
     if isinstance(ist_rows, BaseException):
         logger.warning(f"IST-Daten Abfrage fehlgeschlagen: {ist_rows}")
         ist_rows = None
-    ist_rows = ist_rows if ist_rows is not None else []
+    ist_rows = ist_rows if ist_rows is not None else PvIstHeute(heute)
     return wetter, solcast, ist_rows
 
 
@@ -890,8 +891,10 @@ async def _sfml_spalte(pq, heute: date) -> _SfmlSpalte:
     )
 
 
-async def _ist_heute(db: AsyncSession, anlage_id: int, heute: date, now: datetime, ist_rows) -> _IstHeute:
-    """IST-Ertrag heute über den zentralen Adapter (samt verworfener PV der Tageszeile)."""
+async def _ist_heute(db: AsyncSession, anlage_id: int, heute: date, now: datetime, ist_rows,
+                     tagessumme_kwh: Optional[float] = None) -> _IstHeute:
+    """IST-Ertrag heute über den zentralen Adapter (samt verworfener PV der Tageszeile). ``ist_rows`` und
+    ``tagessumme_kwh``: aus ``pv_ist_heute`` (N-852 — an einem Bestandstag mit sonstigem Erzeuger die Summe der PV-Zähler)."""
     # ── IST-Ertrag heute (zentraler Adapter) ──
     # Issue #135: pv_kw kann None sein (kein Zähler gemappt / Datenlücke). None-
     # Stunden fließen NICHT in die Summe ein und bleiben im Profil als Lücke
@@ -906,8 +909,7 @@ async def _ist_heute(db: AsyncSession, anlage_id: int, heute: date, now: datetim
     _kanal = [heute] if any(ist_beginn_raster(r) for r in ist_rows) else []
     # M-1 Hinweis H-1 (E-S5-2): ohne Marke `{}` wie vor S5 (die Lesestelle liefert nur Tage mit Marke).
     _tz_heute_verworfen = (await verworfen_der_tage(db, anlage_id, heute, heute, kanal=_kanal)).get(heute) or {}
-    ist_p = ist_profil(ist_rows, datum=heute,
-                       verworfen=_tz_heute_verworfen)
+    ist_p = PvIstHeute(heute, list(ist_rows), tagessumme_kwh).profil(verworfen=_tz_heute_verworfen)
     ist_stundenprofil = _profil_zu_eintraegen(ist_p)
     ist_heute_kwh = ist_p.tageswert_kwh  # roh/ungerundet — für verbleibend-Rechnung
     ist_unvollstaendig = ist_p.unvollstaendig

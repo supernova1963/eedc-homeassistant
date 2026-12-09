@@ -863,7 +863,7 @@ async def _prognose_mit_heute(
     ist_bis_slot: Optional[int] = None
     heute_tag = tage[0] if tage else None
     if heute_tag is not None:
-        from backend.services.prognose_adapter import ist_profil
+        from backend.services.energie_profil.pv_ist_heute import pv_ist_heute
         now = datetime.now(_BERLIN_TZ)
         # „Bereits erzeugt" ist GEMESSEN und hängt an keiner Prognose. Es steht
         # deshalb vor der Profil-Weiche: sonst nimmt ein ausgefallener
@@ -871,12 +871,10 @@ async def _prognose_mit_heute(
         # ausgefallener — dem Anwender eine Zahl mit, die eedc selbst gemessen
         # hat. Das gilt genauso für den OpenMeteo-Schätzpfad (Tageswert ohne
         # Stundenprofil), der den IST-Wert bis hierher ebenfalls verlor.
-        # HA-Bauform S5 (S5-R1): die IST-Stunden von heute aus `stunden_der_tage` (an einem Kanal-Tag die Mischzeilen,
-        # PV wie Cockpit → Tag) — dieselbe Stelle wie *Prognosen → Vergleich*.
-        from backend.services.energie_profil.kanal_stunden import stunden_der_tage
-
-        ist_zeilen = await stunden_der_tage(db, anlage.id, heute, heute, felder=("pv_kw",))
-        ist_p = ist_profil(ist_zeilen, datum=heute)
+        # HA-Bauform S5 (S5-R1): die IST-Stunden von heute aus `stunden_der_tage` (an einem Kanal-Tag die Mischzeilen).
+        # N-852: über `pv_ist_heute` — PV-Module und Balkonkraftwerke ohne sonstige Erzeuger (die Prognose kennt nur
+        # sie) — dieselbe Stelle wie *Prognosen → Vergleich*.
+        ist_p = (await pv_ist_heute(db, anlage.id, heute)).profil()
         ist_roh = ist_p.tageswert_kwh or 0.0
         ist_bisher = round(ist_roh, 1)
         # N-544: bis wohin reicht diese Summe? Der hoechste Slot, der einen

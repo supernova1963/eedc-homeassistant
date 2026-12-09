@@ -229,7 +229,9 @@ async def test_ist_heute_ohne_marke_leeres_dict(db, monkeypatch):
         return SimpleNamespace(tageswert_kwh=0.0, unvollstaendig=False, stunden=[], slots_kw=[None] * 24,
                                buendel_stunden=())
 
-    monkeypatch.setattr(prognosen, "ist_profil", _ist_profil)
+    import backend.services.prognose_adapter as adapter   # N-852: `_ist_heute` bildet das Profil über `PvIstHeute.profil`
+
+    monkeypatch.setattr(adapter, "ist_profil", _ist_profil)
     monkeypatch.setattr(prognosen, "_profil_zu_eintraegen", lambda p: [])
     await prognosen._ist_heute(db, 1, date(2026, 6, 10), datetime(2026, 6, 10, 12), [])
     assert gesehen["verworfen"] == {}

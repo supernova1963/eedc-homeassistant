@@ -4084,7 +4084,21 @@ Monatsabschluss, Nachsende-Lauf).
 > Erzeugung zu niedrig (gemessen an einer Produktiv-Kopie 24.11. 13:00: 27,1 statt 43,6 kWh). Ohne Messung (noch keine
 > Stunde, `ist_bisher_bis_slot = None`) zählen alle Slots. Bereits erzeugt ist gemessen: Σ der PV-Stunden von heute über `kanal_stunden.stunden_der_tage` (an einem
 > Kanal-Tag die Mischzeilen, wie «Verbleibend» in *Auswertungen → Prognose*) — es hängt an keiner Prognose und bleibt auch stehen, wenn der
-> Wetterabruf ausfällt. **Raster (N-784):** `prognose_adapter.ist_profil` legt jede Zeile auf ihren **Backward-Slot**
+> Wetterabruf ausfällt.
+> **Was «bereits erzeugt» zählt (N-852, Entscheid Gernot 9.12.2026):** die Erzeugung der PV-Module und Balkonkraftwerke —
+> **ohne sonstige Erzeuger** (Kategorie `erzeugung_sonstiges`: BHKW, Windrad … als «Sonstiges» mit Erzeugungszähler), denn
+> die Prognose kennt nur PV-Module und Balkonkraftwerk. `pv_kw` der Stundenzeile trägt sie für die Bilanz mit («PV gesamt =
+> alle Quellen»); die Nachführung liest deshalb über **eine** Stelle, `energie_profil/pv_ist_heute.pv_ist_heute` (Kanon und
+> *Prognosen → Vergleich*): an einem **Kanal-Tag** je Stunde, in deren Bilanz-Komposition ein sonstiger Erzeuger einen Wert
+> ≠ 0 trägt, die Summe der PV-Komponenten der Stunde (`kat_summe["pv"]`); an einem **Bestandstag**, an dem ein sonstiger
+> Erzeuger geliefert hat, die Tagessumme der PV-Zähler (`summe_pv_bkw_kwh` der Tageskomponenten aus
+> `komponenten_der_tage` — dieselbe Größe wie das Ist der Prognosegüte, `pv_ist_je_tag`); die Messgrenze bleibt die der
+> Stundenzeilen (die Tageszeile entsteht im selben Lauf aus denselben Stunden). Ohne sonstigen Erzeuger, mit einem ohne
+> Zähler oder ohne Erzeugung liest sie `stunden_der_tage` unverändert. `pv_kw`, die Bilanz und die Performance Ratio bleiben,
+> wie sie sind. **Benannte Grenze:** an einem Bestandstag trägt die Stundenzeile den Anteil sonstiger Erzeuger je Stunde
+> nicht — die **Stundenkurve** «Ist» in *Prognosen → Vergleich* zeigt dort PV und sonstige Erzeuger zusammen, die Summe
+> nicht. «heute» ist im Betrieb ein Kanal-Tag (gezählt an den Kopien vom 4. und 6.12.2026, HA und MQTT); ein Bestandstag
+> entsteht, wenn eine Quelle der Bilanz den Tag nicht deckt. **Raster (N-784):** `prognose_adapter.ist_profil` legt jede Zeile auf ihren **Backward-Slot**
 > (`slot_konvention.backward_slot_der_zeile`): eine Mischzeile (Beginn-Raster, Zeile h = [h, h+1)) auf Slot h + 1, ihre
 > Stunde 23 auf Slot 0 des Folgetags (aus dem Profil, im Tageswert); eine Bestandszeile bleibt. Damit ist die IST-Grenze
 > `ist_bisher_bis_slot` (N-544, der höchste Slot mit Messwert) an jedem Tag ein Backward-Index, und Stundenvergleich,

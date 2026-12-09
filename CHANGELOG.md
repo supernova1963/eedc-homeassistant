@@ -26,6 +26,15 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   MQTT kommen, „Für diesen Tag war kein kWh-Zähler zugeordnet.“, obwohl die Zähler zugeordnet sind. Jetzt steht dort
   „Für diesen Tag liegen keine Werte eines kWh-Zählers vor.“, und der Text nennt auch den Fall, dass MQTT für den Tag nichts
   geliefert hat.
+- **PV-Prognose heute (nachgeführt): ein BHKW oder ein anderer sonstiger Erzeuger zählt nicht mehr als PV.** Hast du ein
+  Gerät „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW), zählte seine Erzeugung bei „bisher erzeugt“ mit, obwohl die Prognose
+  nur deine PV-Module und Balkonkraftwerke kennt. Lief der Erzeuger, lagen „PV-Prognose heute (nachgeführt)“, „PV-Prognose Rest
+  heute“, das Attribut `nachfuehr_faktor`, „Prognose-Abweichung heute“, „Speicher voll um“, in *Cockpit → Live* „Tag läuft auf ~X kWh
+  hinaus“ sowie in *Auswertungen → Prognose* der Ist-Wert von heute und „verbleibend“ zu hoch (an einer
+  Testanlage mit 1,5 kW BHKW um 12:30 Uhr: nachgeführt 11,2 statt 6,8 kWh). Jetzt zählt dort nur die Erzeugung der PV-Module
+  und Balkonkraftwerke. Ohne sonstigen Erzeuger ändert sich nichts; die Bilanz (PV gesamt mit allen Erzeugern) bleibt, wie sie
+  ist. Grenze: fehlen einem Zähler die Stunden von heute und rechnet eedc den Tag aus seinen eigenen Stundenwerten, zeigt die
+  Stundenkurve „Ist“ in *Auswertungen → Prognose* PV und sonstige Erzeuger weiter zusammen.
 
 ## [4.3.7] - 2026-12-09
 

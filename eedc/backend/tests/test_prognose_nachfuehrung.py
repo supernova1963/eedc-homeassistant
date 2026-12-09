@@ -146,6 +146,16 @@ IST_31_10 = {7: 0.105, 8: 1.919, 9: 2.591, 10: 1.537}
 TAG_31_10 = date(2026, 10, 31)
 
 
+def _ohne_sonstige_erzeuger(monkeypatch):
+    """Ohne Datenbank (``db=None``): die Anlage führt keinen sonstigen Erzeuger (N-852, ``pv_ist_heute``)."""
+    from backend.services.energie_profil import pv_ist_heute as pih
+
+    async def keine(*_a, **_k):
+        return frozenset()
+
+    monkeypatch.setattr(pih, "_ziele_sonstiger_erzeuger", keine)
+
+
 async def _kanon_heute(monkeypatch, zeilen, slots, jetzt: datetime):
     """``_prognose_mit_heute`` mit gestellten IST-Zeilen, gestelltem Profil und fester Uhr."""
     import backend.services.prognose_kanon as pk
@@ -160,6 +170,7 @@ async def _kanon_heute(monkeypatch, zeilen, slots, jetzt: datetime):
             return jetzt.replace(tzinfo=tz)
 
     monkeypatch.setattr(ks, "stunden_der_tage", fake_stunden)
+    _ohne_sonstige_erzeuger(monkeypatch)
     monkeypatch.setattr(pk, "datetime", _Uhr)
     tag = SimpleNamespace(profil=SimpleNamespace(stunden_kwh=list(slots)))
     return await pk._prognose_mit_heute(None, SimpleNamespace(id=1), jetzt.date(), [tag], 1.0)
@@ -216,6 +227,7 @@ async def test_kanon_ohne_profil_kein_faktor(monkeypatch):
         return []
 
     monkeypatch.setattr(ks, "stunden_der_tage", fake_stunden)
+    _ohne_sonstige_erzeuger(monkeypatch)
     k = await pk._prognose_mit_heute(None, SimpleNamespace(id=1), date(2026, 6, 1), [SimpleNamespace(profil=None)], 1.0)
     assert k.nachfuehr_faktor is None and k.rest_modell_kwh is None and k.rest_heute_kwh is None
 

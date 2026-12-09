@@ -316,7 +316,7 @@ Die Korrektur soll die rohe Wetterprognose **verbessern**. Ob sie das tut, prüf
 
 Das Korrekturprofil lernt über Wochen; es weiß am Morgen nicht, dass **heute** Nebel liegt. Den Tag selbst misst eedc aber stündlich mit. Deshalb führt eedc den **Rest des Tages** nach, sobald etwa ein Zehntel der Tagesprognose vorbei ist (und mindestens 1 kWh):
 
-- eedc vergleicht das **bisher Erzeugte** mit der **Prognose bis zur selben Stunde** — bis zu der Stunde, für die der Zähler schon geliefert hat, nicht bis zur Uhr. Liegt der Tag bei 60 % der Prognose, ist das ein Hinweis auf den Rest.
+- eedc vergleicht das **bisher Erzeugte** mit der **Prognose bis zur selben Stunde** — bis zu der Stunde, für die der Zähler schon geliefert hat, nicht bis zur Uhr. Liegt der Tag bei 60 % der Prognose, ist das ein Hinweis auf den Rest. Als „bisher erzeugt" zählen dabei nur die PV-Module und Balkonkraftwerke, nicht ein BHKW oder ein anderer Erzeuger, den du als „Sonstiges" mit Erzeugungszähler angelegt hast — die Prognose kennt nur die Sonne. Grenze: fehlen einem der Zähler für PV, Netz, Speicher oder sonstige Erzeuger die Stunden von heute (eedc rechnet den Tag dann aus seinen eigenen Stundenwerten statt aus den Zählerstunden von Home Assistant bzw. MQTT), zeigt die Stundenkurve „Ist" unter *Auswertungen → Prognose* PV und sonstige Erzeuger zusammen — die Summe „bisher erzeugt" zählt auch dann nur die PV.
 - Der Rest wird mit einem **Faktor** skaliert — **gedämpft**, solange erst wenig vom Tag vorbei ist (ein trüber Morgen sagt wenig über den Nachmittag), und höchstens auf das **0,4- bis 1,6-Fache**. Trifft der Tag die Prognose, bleibt der Faktor 1,0.
 - Gemessen an einer Anlage von September bis November: um 11 Uhr sinkt der Fehler der Tageszahl im Oktober/November von rund 25 % auf rund 20 %, an Nebeltagen auf die Hälfte.
 
@@ -409,4 +409,4 @@ Die Vergleichssicht ruft alle Quellen **parallel** ab. Hängt eine Quelle (Solca
 
 ---
 
-*Letzte Aktualisierung: 2026-11-09 (Genauigkeits-Tracking: Zeitpunkt Day-Ahead/Mittag/Abend, eedc-Spalte = angezeigte Prognose; Rest heute nachgeführt; HA-Spiegel-Tage auf dem Prognose-Slot)*
+*Letzte Aktualisierung: 2026-12-09 (Rest heute nachgeführt: „bisher erzeugt" ohne sonstige Erzeuger)*

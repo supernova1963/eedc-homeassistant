@@ -15,6 +15,8 @@
 
 **Zwei Hinweise nennen jetzt den richtigen Grund.** Erreicht eedc den MQTT-Broker nicht, sagt der Daten-Checker das („MQTT-Inbound aktiviert, aber nicht mit dem Broker verbunden“, Knopf „Zur Verbindung“) statt „MQTT-Topics erwartet, nie empfangen“, und der Block MQTT-Broker-Verbindung zeigt „Import an · nicht verbunden“ und „Nicht verbunden mit …“ statt „Verbunden mit …“. Und in *Cockpit → Tag* steht für einen leeren Tag einer Anlage mit Zählern über MQTT nicht mehr „kein kWh-Zähler zugeordnet“, sondern „Für diesen Tag liegen keine Werte eines kWh-Zählers vor.“ — mit dem Hinweis, dass MQTT für den Tag nichts geliefert hat.
 
+**„PV-Prognose heute (nachgeführt)“: ein BHKW zählt nicht mehr als PV.** Hast du ein Gerät „Sonstiges“ mit Erzeugungszähler – etwa ein BHKW –, zählte seine Erzeugung bei „bisher erzeugt“ mit, obwohl die Prognose nur deine PV-Module und Balkonkraftwerke kennt. Lief der Erzeuger, lagen die nachgeführte Prognose, „Rest heute“, „Prognose-Abweichung heute“, „Speicher voll um“, „Tag läuft auf ~X kWh hinaus“ in *Cockpit → Live* und der Ist-Wert von heute in *Auswertungen → Prognose* zu hoch. Jetzt zählt dort nur die PV. Ohne sonstigen Erzeuger ändert sich nichts, und die Bilanz zählt weiter alle Erzeuger. → [Prognosen §5.3](HANDBUCH_PROGNOSEN.md#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag)
+
 ---
 
 ## v4.3.7 — 9. Dezember 2026
