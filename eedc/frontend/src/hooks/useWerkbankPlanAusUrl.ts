@@ -12,19 +12,21 @@
  * gefüllt, es entsteht kein Plan und nichts wird ausgeführt — und entfernt die Parameter danach.
  *
  * Vollbackup S6 (G-7): das Ergebnis des Zurückspielens öffnet «Lücken aus HA-LTS nachfüllen» vorbelegt
- * (`operation=vollbackfill&von=JJJJ-MM-TT&bis=JJJJ-MM-TT`, Backend `ziele.ziel_werkbank`).
+ * (`operation=vollbackfill&von=JJJJ-MM-TT&bis=JJJJ-MM-TT`, Backend `ziele.ziel_werkbank`); K4 (Z-B1, 9.12.2026) dazu «Tag neu
+ * aggregieren» für den Tag des Vollbackups (`operation=reaggregate_day&datum=JJJJ-MM-TT`).
  */
 import { useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { repairApi, type RepairPlan } from '../api/repair'
 
 /** Operationen, die ein Sprung vorbelegen darf. */
-const VORBELEGBAR = ['verwerfen_vor_zeitpunkt', 'vollbackfill'] as const
+const VORBELEGBAR = ['verwerfen_vor_zeitpunkt', 'vollbackfill', 'reaggregate_day'] as const
 export type VorbelegbareOperation = typeof VORBELEGBAR[number]
 
 export type WerkbankVorbelegung =
   | { operation: 'verwerfen_vor_zeitpunkt'; kanal: string; datum: string; stunde: string }
   | { operation: 'vollbackfill'; von: string; bis: string }
+  | { operation: 'reaggregate_day'; datum: string }
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/
 
@@ -35,6 +37,10 @@ export function vorbelegungAusAdresse(p: URLSearchParams): WerkbankVorbelegung |
     const von = p.get('von') ?? ''
     const bis = p.get('bis') ?? ''
     return TAG.test(von) && TAG.test(bis) ? { operation, von, bis } : null
+  }
+  if (operation === 'reaggregate_day') {
+    const datum = p.get('datum') ?? ''
+    return TAG.test(datum) ? { operation, datum } : null
   }
   const kanal = p.get('kanal')
   const treffer = /^(\d{4}-\d{2}-\d{2})T(\d{2}):\d{2}$/.exec(p.get('zeitpunkt') ?? '')
@@ -56,7 +62,7 @@ export function useWerkbankPlanAusUrl(
     const v = vorbelegungAusAdresse(searchParams)
     if (v && onVorbelegung) onVorbelegung(v)
     const naechste = new URLSearchParams(searchParams)
-    for (const k of ['operation', 'kanal', 'zeitpunkt', 'von', 'bis']) naechste.delete(k)
+    for (const k of ['operation', 'kanal', 'zeitpunkt', 'von', 'bis', 'datum']) naechste.delete(k)
     setSearchParams(naechste, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vorbelegung, anlageId])

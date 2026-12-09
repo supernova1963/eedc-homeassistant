@@ -66,6 +66,23 @@ describe('RepairWorkbench — Vorbelegung aus der Adresse (Fix 4.3.3, F2)', () =
     expect(executeFn).not.toHaveBeenCalled()
   })
 
+  it('K4 Z-B1: «Tag neu aggregieren» mit dem Tag des Vollbackups — gewählt und gefüllt, der Plan geht mit diesem Tag', async () => {
+    kanalAuswahl.mockResolvedValue({ kanaele: AUSWAHL })
+    planFn.mockReturnValue(new Promise(() => undefined))
+    renderMitProvidern(<RepairWorkbench anlageId={7} />,
+      { route: '/einstellungen/daten?block=energieprofil&karte=werkbank&operation=reaggregate_day&datum=2026-11-10' })
+    await waitFor(() => expect((screen.getAllByRole('combobox')[0] as HTMLSelectElement).value).toBe('reaggregate_day'))
+    expect(screen.getByText(/10\. November 2026/)).toBeInTheDocument()
+    expect(planFn).not.toHaveBeenCalled()
+    screen.getByRole('button', { name: /Plan erstellen/ }).click()
+    await waitFor(() => expect(planFn).toHaveBeenCalled())
+    expect(planFn.mock.calls[0][0]).toMatchObject({ anlage_id: 7, operation: 'reaggregate_day', params: { datum: '2026-11-10' } })
+    // Gegenprobe: ein unlesbarer Tag belegt nichts vor
+    expect(vorbelegungAusAdresse(new URLSearchParams('operation=reaggregate_day&datum=10.11.2026'))).toBeNull()
+    expect(vorbelegungAusAdresse(new URLSearchParams('operation=reaggregate_day&datum=2026-11-10')))
+      .toEqual({ operation: 'reaggregate_day', datum: '2026-11-10' })
+  })
+
   it('liest nur eine bekannte Operation mit lesbarem Zeitpunkt', () => {
     const p = (q: string) => vorbelegungAusAdresse(new URLSearchParams(q))
     expect(p('operation=verwerfen_vor_zeitpunkt&kanal=inv:1:km_gefahren&zeitpunkt=2025-05-10T06:00'))

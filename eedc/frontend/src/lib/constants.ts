@@ -310,6 +310,18 @@ export const REPARATUR_AENDERUNG_LABELS: Record<string, string> = {
   spiegel_kanaele: 'Zähler aus Home Assistant',
   spiegel_abschnitte: 'Zeitabschnitte',
   tage_neu_aufgebaut: 'Tag neu aufgebaut',
+  // K4 Z-A3 (Lab rc66 9.12.2026): «Lücken aus HA-LTS nachfüllen» (Vorschau `repair_orchestrator._plan_vollbackfill` · Ergebnis
+  // `_execute_vollbackfill`); `verarbeitet` zählt auch «Tag neu aggregieren» im Bereich (`repair_bereich.py`) — dort ebenfalls Tage.
+  tage_im_zeitraum: 'Tage im Zeitraum',
+  verarbeitet: 'Tage verarbeitet',
+  geschrieben: 'Tage geschrieben',
+  uebersprungen_keine_daten: 'Tage ohne Werte in Home Assistant',
+  uebersprungen_existiert: 'Tage schon vorhanden (bleiben)',
+  // K4 Runde 2: «Tag neu aggregieren» (Ergebnis `repair_orchestrator._execute_reaggregate_day`) — Ziel des zweiten Sprungs nach dem
+  // Zurückspielen eines Vollbackups.
+  stunden_verfuegbar: 'Stunden mit Werten',
+  komponenten_erwartet: 'Gerätewerte erwartet',
+  komponenten_geschrieben: 'Gerätewerte geschrieben',
 }
 
 /** Einzahl zu `REPARATUR_AENDERUNG_LABELS` für den Zähler 1 (Regel 0a, `lib/plural.ts`) — nur wo sie sich von der
@@ -335,6 +347,14 @@ export const REPARATUR_AENDERUNG_LABELS_EINZAHL: Record<string, string> = {
   abgeleitet_verworfen: 'abgeleiteter Stundenwert neu zu bilden',
   quelle_geteilt: 'Quelle geteilt',
   tage_neu: 'Tag wird neu gebildet',
+  tage_im_zeitraum: 'Tag im Zeitraum',
+  verarbeitet: 'Tag verarbeitet',
+  geschrieben: 'Tag geschrieben',
+  uebersprungen_keine_daten: 'Tag ohne Werte in Home Assistant',
+  uebersprungen_existiert: 'Tag schon vorhanden (bleibt)',
+  stunden_verfuegbar: 'Stunde mit Werten',
+  komponenten_erwartet: 'Gerätewert erwartet',
+  komponenten_geschrieben: 'Gerätewert geschrieben',
 }
 
 export const WIRKUNGSGRAD_QUELLE_LABELS: Record<string, string> = {

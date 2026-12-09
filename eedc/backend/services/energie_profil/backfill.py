@@ -197,7 +197,11 @@ async def backfill_from_statistics(
         # das ist kein „Tag ohne Daten", sondern ein anderer Zustand — die
         # frühen Abbruch-Pfade melden weiterhin das leere Status-Dict, damit die
         # Skip-Zahlen (#190) nur echte Datenlücken zählen.
-        return dict(_LEERER_BACKFILL_STATUS)
+        # Vollbackup K4 (R2-2, 9.12.2026): die schon gezählten vorhandenen Tage
+        # bleiben stehen, und bei fehlenden Tagen nennt `grund` (LtsGrund) die
+        # Lage — die Werkbank sagt sie als Satz (`repair_orchestrator._execute_vollbackfill`).
+        status = {**_LEERER_BACKFILL_STATUS, "uebersprungen_existiert": skipped_existing}
+        return {**status, "grund": verlauf.grund} if fehlende else status
     tagesverlaeufe = verlauf.tage
 
     # ── Pro-Tag-Schleife: pro fehlendem Tag ein aggregate_day-Aufruf ─────────
@@ -286,6 +290,8 @@ class BackfillResult:
     uebersprungen_keine_daten: int = 0
     uebersprungen_existiert: int = 0
     missing_eids: list[str] = None
+    # K4 (R2-2): warum der Lauf vor der Tagesschleife abbrach (`lts_tagesverlauf.LtsGrund`), sonst leer.
+    grund: str = ""
     detail: str = ""
 
     def __post_init__(self):
@@ -375,4 +381,5 @@ async def resolve_and_backfill_from_statistics(
         uebersprungen_keine_daten=stats["uebersprungen_keine_daten"],
         uebersprungen_existiert=stats["uebersprungen_existiert"],
         missing_eids=missing_eids,
+        grund=stats.get("grund", ""),
     )

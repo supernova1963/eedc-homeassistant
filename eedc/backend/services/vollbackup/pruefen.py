@@ -67,7 +67,7 @@ OHNE_NUMMERN_PRUEFUNG = frozenset({"activity_log", "data_provenance_log", "migra
 WEG_ZEITZONE = ("Home Assistant: Einstellungen → System → Allgemein → Zeitzone; Standalone: die Umgebungsvariable TZ in der "
                 "docker-compose.yml")
 #: Ein Vollbackup einer Anlage — Auswahl «Diese Anlage» unter «Vollbackup herunterladen» (``components/backup/VollbackupHerunterladen.tsx``).
-VOLLBACKUP_EINE = "Vollbackup „diese Anlage“"
+VOLLBACKUP_EINE = "Vollbackup „Diese Anlage“"
 #: Das JSON-Backup entfällt mit 4.3.7 (Entscheid Gernot 8.12.2026); eine solche Datei landet beim Prüfen als «keine ZIP-Datei».
 SATZ_JSON_ALT = "Ein JSON-Backup aus eedc bis 4.3.6 lässt sich ab eedc 4.3.7 nicht mehr einspielen."
 #: Die Wahl im Wiederherstellen-Dialog (``components/backup/WiederherstellenDialog.tsx``), die bei belegten Nummern bleibt (S6, Frage 2).

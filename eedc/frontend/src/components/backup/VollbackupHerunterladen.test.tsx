@@ -17,7 +17,11 @@ vi.mock('../../lib/download', async (importOriginal) => ({
 const bereitstellen = vi.fn()
 vi.mock('../../api/vollbackup', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/vollbackup')>()),
-  vollbackupApi: { bereitstellen: (...a: unknown[]) => bereitstellen(...a) },
+  vollbackupApi: {
+    bereitstellen: (...a: unknown[]) => bereitstellen(...a),
+    // K4 (CV1): der Willkommens-Schritt fragt das Ergebnis des letzten Zurückspielens ab — hier keines.
+    ergebnis: () => Promise.resolve({ gestartet_am: null, auftrag_offen: false, ergebnis: null, sicherungen: [] }),
+  },
 }))
 vi.mock('../../hooks/useHAAvailable', () => ({ useHAAvailable: () => true, useHAVerbunden: () => true }))
 const { anlagenListe } = vi.hoisted(() => ({ anlagenListe: { werte: [{ id: 1 }] as { id: number }[] } }))

@@ -4,7 +4,8 @@
  * Inline im Einstellungen-Block: «Vollbackup herunterladen» (nur mit Anlage; Diese Anlage / Alle Anlagen), «Aus Vollbackup
  * wiederherstellen» (immer, auch ohne Anlage — Entscheid Gernot 8.12.2026, Frage 3), der Kasten «Schneller Weg» (Add-on: die
  * Sicherung von Home Assistant; Standalone: das Datenverzeichnis), «Letztes Zurückspielen» und die Sicherungen vor dem
- * Zurückspielen (Fragen 6 und 9). Nach einem Neustart aus dem Wiederherstellen zeigt die Seite das Ergebnis einmal als Dialog.
+ * Zurückspielen (Fragen 6 und 9). Nach einem Neustart aus dem Wiederherstellen zeigt die Seite das Ergebnis einmal als Dialog;
+ * das Angebot «Lücken aus HA-LTS nachfüllen» steht dauerhaft auch im Kasten «Letztes Zurückspielen» (K4, U3).
  * Das JSON-Backup ist mit 4.3.7 entfallen (Entscheid Gernot 8.12.2026), samt seinen Routen (Stufe «Rückbau JSON-Backup»).
  */
 import { useEffect, useState, type ReactNode } from 'react'
@@ -15,7 +16,7 @@ import { formatDatumZeit } from '../lib/datum'
 import { vollbackupApi, type ErgebnisAntwort } from '../api/vollbackup'
 import VollbackupHerunterladen from '../components/backup/VollbackupHerunterladen'
 import WiederherstellenDialog, { DateiWahl } from '../components/backup/WiederherstellenDialog'
-import VollbackupErgebnis, { SicherungenListe } from '../components/backup/VollbackupErgebnis'
+import VollbackupErgebnis, { NachfuellenAngebote, SicherungenListe } from '../components/backup/VollbackupErgebnis'
 import { nimmAuftrag } from '../components/backup/ergebnisNachStart'
 
 export const EINLEITUNG =
@@ -93,6 +94,9 @@ export function BackupVerwaltung({ anlageId, anlagenname }: { anlageId: number |
           <p className="text-sm text-gray-700 dark:text-gray-300">
             {letztes.zeit ? `${formatDatumZeit(letztes.zeit)}: ` : ''}{letztes.text}
           </p>
+          {!!letztes.nachfuellen?.length && (
+            <div className="mt-3 space-y-3"><NachfuellenAngebote nachfuellen={letztes.nachfuellen} /></div>
+          )}
         </Kopf>
       )}
 

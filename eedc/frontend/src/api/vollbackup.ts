@@ -140,6 +140,10 @@ export interface Nachfuellen {
   link: string
   knopf: string
   text: string
+  /** K4 (Z-B1): «Tag neu aggregieren» für den Tag des Vollbackups — Tag, Sprung in die Werkbank, Knopf (ältere Ergebnisse ohne). */
+  tag?: string
+  tag_link?: string
+  tag_knopf?: string
 }
 
 export interface Sicherung {

@@ -57,6 +57,10 @@
 
 **Auswertungen → Tabelle: „—“ statt 0 in einem Monat ohne PV-Wert.** Trägt ein abgeschlossener Monat keine PV-Erzeugung, stehen „PV-Erzeugung“ und „Spez. Ertrag“ jetzt als „—“ – wie Einspeisung und Eigenverbrauch daneben – statt als 0 kWh und 0 kWh/kWp. Eine gemessene 0 bleibt 0, die Summenzeile ändert sich nicht. → [Handbuch Bedienung: Tabelle](HANDBUCH_BEDIENUNG.md#45-tabelle-werte-werkbank)
 
+**Neustart aus *Einstellungen → System → Protokolle*: eedc wird nicht mehr hart beendet.** Im Add-on wartete eedc auf die Antwort des Supervisors, die erst nach dem Neustart kommt – der Supervisor beendete eedc deshalb nach zehn Sekunden hart. Jetzt wartet eedc nur noch kurz auf eine Ablehnung und hält das Herunterfahren nicht mehr auf.
+
+**Werkbank „Lücken aus HA-LTS nachfüllen“: Zähler auf Deutsch.** Vorschau und Ergebnis nennen „Tage im Zeitraum“, „Tage geschrieben“, „Tage ohne Werte in Home Assistant“ und „Tage schon vorhanden (bleiben)“ statt der rohen Schlüssel; hat Home Assistant für den Zeitraum keine Werte, sagt das Ergebnis „Nichts nachgefüllt“ mit dem Grund.
+
 ---
 
 ## v4.3.6 — 4. Dezember 2026

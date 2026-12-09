@@ -336,6 +336,14 @@ describe('RepairWorkbench — Chips von „Werte eines Felds vor einem Zeitpunkt
   it('jeder Schlüssel der Vorschau und des Ergebnisses hat eine Bezeichnung', () => {
     const schluessel = [...Object.keys(planAntwortZeit().plan.estimated_changes), ...Object.keys(ERGEBNIS_ZEIT)]
     expect(schluessel.filter((k) => !(k in REPARATUR_AENDERUNG_LABELS))).toEqual([])
+    // K4 Z-A3 (Lab rc66 9.12.2026): «Lücken aus HA-LTS nachfüllen», Ziel des Angebots nach dem Zurückspielen — Vorschau
+    // `_plan_vollbackfill` und die Ganzzahlen von `_execute_vollbackfill` («3 tage_im_zeitraum», «0 uebersprungen_existiert» im Lab).
+    // K4 Runde 2: «Tag neu aggregieren» (Ergebnis `_execute_reaggregate_day`, Z-B1 `10-tag-aus-link.json`).
+    for (const k of ['tage_im_zeitraum', 'verarbeitet', 'geschrieben', 'uebersprungen_keine_daten', 'uebersprungen_existiert',
+      'stunden_verfuegbar', 'komponenten_erwartet', 'komponenten_geschrieben']) {
+      expect(REPARATUR_AENDERUNG_LABELS[k], k).toBeTruthy()
+      expect(REPARATUR_AENDERUNG_LABELS[k]).not.toContain('_')
+    }
   })
 
   it('Vorschau und Ergebnis zeigen die Bezeichnungen, keinen rohen Schlüssel', async () => {

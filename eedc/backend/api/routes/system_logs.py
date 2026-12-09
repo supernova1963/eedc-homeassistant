@@ -4,6 +4,7 @@ System Logs & Activity Log API Routes.
 Endpoints für den Log-Viewer und das Aktivitätsprotokoll.
 """
 
+import asyncio
 import logging
 import os
 from typing import Optional, Literal
@@ -200,12 +201,35 @@ async def neustart_aufrufen(zeitgrenze_s: float = 10.0) -> dict:
     return {"erfolg": True, "abgelehnt": False, "message": "eedc wird neu gestartet..."}
 
 
+#: Z-A1 (Lab-Abnahme rc66, 9.12.2026): so lange wartet der Knopf «Neustart» auf eine erkennbare Antwort des Supervisors. Der
+#: Supervisor antwortet erst nach dem Neustart; wartete die Anfrage länger, hielte sie das Herunterfahren auf («Waiting for
+#: connections to close»), und der Supervisor beendete eedc nach 10 s hart (Exit-Code 137).
+NEUSTART_ROUTE_FRIST_S = 2.0
+#: Laufende Neustart-Aufrufe der Route (Verweis hält sie am Leben, nachdem die Anfrage beantwortet ist).
+_NEUSTART_ROUTE_LAEUFT: set = set()
+
+
+def _neustart_spaet(aufgabe: "asyncio.Task") -> None:
+    _NEUSTART_ROUTE_LAEUFT.discard(aufgabe)
+    if not aufgabe.cancelled() and aufgabe.exception() is None and aufgabe.result().get("abgelehnt"):
+        logger.warning("Neustart nach der Antwort an die Oberfläche abgelehnt: %s", aufgabe.result().get("message"))
+
+
 @router.post("/restart")
 async def restart_addon():
     """
-    EEDC Add-on neu starten (Knopf *System → Protokolle → Neustart*; Antwort wie bisher ``{erfolg, message}``).
+    EEDC Add-on neu starten (Knopf *Einstellungen → System → Protokolle → Neustart*; Antwort wie bisher ``{erfolg, message}``).
 
-    Im HA-Modus: Supervisor API. Standalone: Prozess beenden (Container-Runtime startet neu).
+    Im HA-Modus: Supervisor API. Standalone: Prozess beenden (Container-Runtime startet neu). Die Route wartet höchstens
+    ``NEUSTART_ROUTE_FRIST_S`` auf den Aufruf: eine erkennbare Ablehnung (Status ≠ 200) oder ein Fehler davor kommt wie bisher als
+    ``erfolg: False`` zurück; ohne Antwort in dieser Zeit ``erfolg: True`` — der Aufruf läuft weiter, die Anfrage ist frei
+    (Z-A1, 9.12.2026). Der Weg beim Zurückspielen (``vollbackup.auftrag.neustart_absetzen``) ist ein eigener.
     """
-    r = await neustart_aufrufen()
+    aufgabe = asyncio.create_task(neustart_aufrufen())
+    _NEUSTART_ROUTE_LAEUFT.add(aufgabe)
+    aufgabe.add_done_callback(_neustart_spaet)
+    try:
+        r = await asyncio.wait_for(asyncio.shield(aufgabe), NEUSTART_ROUTE_FRIST_S)
+    except asyncio.TimeoutError:
+        return {"erfolg": True, "message": "Add-on wird neu gestartet..."}
     return {"erfolg": r["erfolg"], "message": r["message"]}

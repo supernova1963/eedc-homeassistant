@@ -166,6 +166,7 @@ export default function RepairWorkbench({ anlageId, anlagenname }: Props) {
   useWerkbankPlanAusUrl(anlageId, (p) => { setSelectedOp(p.operation); setExecuteResult(null); setPlan(p) }, (v) => {
     handleOpChange(v.operation)
     if (v.operation === 'vollbackfill') setParams((p) => ({ ...p, von: v.von, bis: v.bis }))      // Vollbackup S6 (G-7)
+    else if (v.operation === 'reaggregate_day') setParams((p) => ({ ...p, datum: v.datum }))      // K4 Z-B1: Tag des Vollbackups
     else setParams((p) => ({ ...p, verwerfenZeit: { kanal: v.kanal, datum: v.datum, stunde: v.stunde } }))
   })
 

@@ -142,7 +142,7 @@ Von hier hast du drei Wege:
 
 - **Einrichtung starten** – der normale Weg durch die folgenden Schritte.
 - **Demo-Anlage laden** – lädt einen vorbereiteten Beispiel-Datensatz (rund 24 Monate Daten mit Wechselrichter, PV-Modulen, Speicher, Wärmepumpe u. v. m.) und springt direkt ins Cockpit. Ideal zum Ausprobieren, bevor du eigene Daten erfasst.
-- **Aus Vollbackup wiederherstellen** – hast du ein Vollbackup von eedc, spielst du damit deine Anlagen mit allen Werten, der Infothek und den Einstellungen zurück. eedc prüft die Datei, zeigt eine Vorschau und startet nach der Bestätigung neu; danach landest du auf *Einstellungen → System → Backup* mit dem Ergebnis.
+- **Aus Vollbackup wiederherstellen** – hast du ein Vollbackup von eedc, spielst du damit deine Anlagen mit allen Werten, der Infothek und den Einstellungen zurück. eedc prüft die Datei, zeigt eine Vorschau und startet nach der Bestätigung neu; danach landest du auf *Einstellungen → System → Backup* mit dem Ergebnis. Kommt das Zurückspielen nicht zustande, siehst du wieder diesen Schritt; über „Aus Vollbackup wiederherstellen“ steht dann der Grund.
 
 ### Erst-Setup: Anlage
 

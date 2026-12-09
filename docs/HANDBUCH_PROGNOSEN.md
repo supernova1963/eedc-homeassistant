@@ -106,7 +106,7 @@ eedc bewahrt **beliebig viele** PVGIS-Abrufe deiner Anlage auf (Historie unter [
 - **Aktiv heißt: von dir gewählt.** Ein neuer Abruf wird automatisch aktiv; du kannst aber jederzeit bewusst eine **ältere** aktivieren (z. B. weil sie mit einem genaueren Horizontprofil geholt wurde). „Die neueste gewinnt" gilt bewusst **nicht** — das wäre eine stumme Übersteuerung deiner Wahl.
 - **Es kann nicht mehr als eine aktiv sein.** Das sichert seit v4.0.1 die Datenbank selbst, nicht mehr nur die Programmlogik. Vorher konnte ein Zustand mit **mehreren** aktiven entstehen — und der hatte sichtbare Folgen: der SOLL-PV-Wert im Monatsbericht war verdoppelt (bei drei aktiven verdreifacht), und Daten-Checker sowie Social-Karte zeigten statt ihres Inhalts eine Fehlerseite.
 - **Bestand wird beim nächsten Start einmalig bereinigt:** die zuletzt abgerufene bleibt aktiv, die übrigen werden **deaktiviert, nicht gelöscht** — sie bleiben als Historie und lassen sich jederzeit wieder aktivieren.
-- **Beim Wiederherstellen einer Sicherung** wird genau eine Prognose aktiviert (die zuletzt abgerufene, wenn die Sicherung selbst keine oder mehrere nennt); der Import sagt es in seinen Hinweisen. Die wiederhergestellte Historie behält dabei ihre echten Abrufzeitpunkte.
+- **Beim Zurückspielen eines Vollbackups** ist die Prognose aktiv, die beim Sichern aktiv war; die zurückgespielte Historie behält ihre echten Abrufzeitpunkte.
 - **Ist gar keine Prognose aktiv,** bleibt die SOLL-Seite leer, statt eine beliebige zu zeigen.
 
 Wer nur eine Prognose gespeichert hat oder nie eine Sicherung eingelesen hat, merkt von alldem nichts.

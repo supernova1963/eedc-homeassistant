@@ -1271,40 +1271,47 @@ Unter *Einstellungen → System → Backup* lädst du ein **Vollbackup** herunte
 - **Herunterladen:** „Vollbackup erstellen“ stellt die Datei zusammen und nennt ihre Größe; danach „Herunterladen“. Die Datei steht
   15 Minuten bereit. Ist eine PIN gesetzt, fragt eedc beim Erstellen danach (siehe [§2.1b](#21b-einstellungen-mit-einer-pin-schützen)).
   Viele Infothek-Anhänge machen die Datei groß; geprüft ist das Hochladen bis etwa 21 MB.
-  Derselbe Knopf steht vor dem Löschen einer Anlage oder Komponente, im Dialog „Daten vor der Änderung löschen“ und in der Werkbank
-  vor dem Verwerfen von Werten („Vorher Vollbackup herunterladen“), außerdem an jeder Anlage in der Anlagenliste.
+  Derselbe Knopf steht vor dem Löschen einer Anlage oder Komponente, bei der Wahl „Daten vor der Änderung löschen“ im Dialog „Was
+  soll mit den bisherigen Werten geschehen?“ und in der Werkbank vor dem Verwerfen von Werten („Vorher Vollbackup herunterladen“), außerdem an jeder Anlage in der Anlagenliste.
 - **Wiederherstellen:** „Aus Vollbackup wiederherstellen“, Datei wählen. eedc prüft die Datei und zeigt, was sich ändern würde, bevor
   sich etwas ändert: wie alt das Backup ist, was verloren geht (Geräte, Monate und Tage, die es nur in dieser Installation gibt), welche
   Felder heute anders zugeordnet sind, was die Quellen für die Zeit seit dem Backup nachliefern und was leer bleibt. Liefert eine Quelle
   nichts nach (MQTT, Geräte-Connector) und ist das Backup älter als einen Tag, musst du das eigens bestätigen.
-  - **Ganzes zurückspielen:** in eine leere Installation (auch aus dem Willkommens-Schritt einer neuen Installation) oder als Ersatz
-    derselben Anlage. Ersetzt es eine Anlage, sichert eedc vorher deren heutigen Stand. Nach der Bestätigung startet eedc neu und
+  - **Ganzes zurückspielen:** in eine leere Installation (auch aus dem Willkommens-Schritt einer neuen Installation), als weitere
+    Anlage neben deinen anderen, wenn ihre Nummern frei sind, oder als Ersatz der Anlage mit derselben Nummer — ist das eine andere
+    Anlage, bestätigst du das eigens. Ersetzt es eine Anlage, sichert eedc vorher deren heutigen Stand. Nach der Bestätigung startet eedc neu und
     übernimmt das Backup beim Start — die Seite lädt von selbst und zeigt das Ergebnis. Im Standalone ohne automatischen Neustart
     startest du eedc innerhalb von 15 Minuten selbst; sonst verfällt der Auftrag, und eedc ersetzt nichts. Die Einstellungen der
     Installation (MQTT-Broker, Verbindung zu Home Assistant, PIN) bleiben beim Ersetzen, wie sie sind. Community-Share und MQTT-Export
     kommen in eine leere Installation ausgeschaltet zurück — schalte sie erst ein, wenn die gesicherte Installation nicht mehr läuft.
-    Führt die Anlage Felder aus Home Assistant, bietet das Ergebnis „Lücken aus HA-LTS nachfüllen“ mit dem Zeitraum seit dem Backup an.
+    Führt die Anlage Felder aus Home Assistant, bietet das Ergebnis „Lücken aus HA-LTS nachfüllen“ mit dem Zeitraum seit dem Backup an
+    und „Tag neu aggregieren“ für den Tag des Vollbackups (beides nicht bei einem Vollbackup von heute). Danach steht das Ergebnis
+    im Kasten „Letztes Zurückspielen“ auf der Backup-Seite, samt beiden Knöpfen. Kommt das Zurückspielen nicht zustande — der Neustart wird abgelehnt oder bleibt aus, der Auftrag verfällt, das
+    Zurückspielen scheitert —, hat eedc nichts ersetzt; der Kasten nennt den Grund und den nächsten Schritt, in einer Installation
+    ohne Anlage der Willkommens-Schritt.
   - **Einzelne Teile zurückholen** (im laufenden Betrieb, nur in die Anlage, aus der das Vollbackup stammt):
     **Monatswerte** — nur die Monate des Backups, die du wählst; spätere Monate und Geräte, die es nur hier gibt, bleiben. Die Werte,
     die eedc aus den Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug, Strom je Betriebsart),
-    behalten immer den Wert dieser Installation. Die Vorschau zeigt je Monat und Feld „heute … / im Vollbackup …“.
+    behalten immer den Wert dieser Installation. Die Vorschau zeigt je Monat und Feld „Feld: heute …, im Vollbackup …“.
     **Infothek mit Foto** — Einträge des Backups ersetzen denselben Eintrag, fehlende kommen hinzu, später angelegte bleiben.
     Erkennt eedc einen Infothek-Eintrag nicht sicher wieder, legt es den Eintrag aus dem Vollbackup zusätzlich an, statt einen
     vorhandenen zu überschreiben.
     **Einstellungen** — MQTT-Broker (das Passwort dieser Installation bleibt bei gleichem Broker und Benutzer), Vorlagen des eigenen
     Imports (zusammengeführt), Auswahl des MQTT-Exports (ob der Export läuft, ändert sich nie); danach startet eedc neu.
     **Zuordnungen** zeigt eedc nur an — „Zuordnen“ springt zu *Einstellungen → Datenquellen*.
-    Vor jedem Teil sichert eedc den heutigen Stand. Lässt sich das Ganze nicht zurückspielen (etwa weil Nummern belegt sind),
+    Bevor ein Teil etwas ändert, sichert eedc den heutigen Stand (beim Teil „Einstellungen“ in einer Installation ohne Anlage
+    nicht). Lässt sich das Ganze nicht zurückspielen (etwa weil Nummern belegt sind),
     stehen die Teile trotzdem bereit, soweit sie gehen: Fehlt die Anlage in dieser Installation oder ist sie eine andere mit
-    derselben Nummer, lehnen Monatswerte und Infothek ab — die Einstellungen gehen trotzdem. Stammt das Vollbackup aus einem
-    anderen Stand der Daten-Anpassungen, aus einer anderen Zeitzone oder einer neueren eedc-Version, lehnen alle Teile ab. Die
-    Vorschau sagt es je Teil.
+    derselben Nummer, lehnen Monatswerte und Infothek ab — die Einstellungen gehen trotzdem. Stammt das Vollbackup aus einer
+    anderen Zeitzone oder einer neueren eedc-Version, lehnt eedc schon die Datei ab und nennt Grund und Weg — dann gibt es weder das
+    Ganze noch Teile. Stammt es aus einer älteren eedc-Version und hat eedc seither gespeicherte Daten angepasst, lehnen alle Teile
+    ab; es bleibt das Ganze (siehe §8.3b).
   - Nach dem Zurückholen von Monatswerten aus einem älteren Backup nennt der Daten-Checker bis zu 30 Tage lang mehr Felder unter
     „Werte aus mehreren Quellen“; zu tun ist nichts.
-- **Sicherungen vor dem Zurückspielen:** bevor das Zurückspielen eine Anlage ersetzt und vor jedem Teil sichert eedc den heutigen
-  Stand (nicht beim Zurückspielen in eine leere Installation und nicht, wenn die Anlage als weitere hinzukommt — dann wird nichts
-  ersetzt). Die letzten drei stehen auf der Backup-Seite mit „Herunterladen“; das Ergebnis eines Zurückspielens zeigt die Sicherung
-  dieses Laufs.
+- **Sicherungen vor dem Zurückspielen:** bevor das Zurückspielen eine Anlage ersetzt und bevor ein Teil etwas ändert, sichert eedc
+  den heutigen Stand (nicht beim Zurückspielen in eine leere Installation, nicht, wenn die Anlage als weitere hinzukommt — dann wird
+  nichts ersetzt —, und nicht beim Teil „Einstellungen“ in einer Installation ohne Anlage). Die letzten drei stehen auf der
+  Backup-Seite mit „Herunterladen“; das Ergebnis gleich nach dem Neustart nennt die Sicherung dieses Laufs.
 - **Schneller Weg:** Im Add-on enthält die Sicherung von Home Assistant die App eedc mit der ganzen Datenbank — wähle beim Sichern bzw.
   Wiederherstellen die App eedc aus. Im Standalone liegen die Daten von eedc in dem Ordner, den du als `/data` einbindest (mit der
   mitgelieferten `docker-compose.yml` im Volume `eedc-data`); eine Kopie davon setzt eedc auf einen früheren Stand zurück. Stoppe
@@ -1327,7 +1334,9 @@ Unter *Einstellungen → System → Backup* lädst du ein **Vollbackup** herunte
 **Was nach dem Zurückspielen je Quelle gilt:**
 
 - **Home Assistant:** Die Stundenwerte seit dem Backup holt eedc beim nächsten stündlichen Abruf aus Home Assistant nach. Für die
-  Tageswerte dieser Zeit öffnet „Lücken aus HA-LTS nachfüllen“ im Ergebnis die *Energieprofil-Pflege* mit dem Zeitraum. Monate, die du
+  Tageswerte dieser Zeit öffnet „Lücken aus HA-LTS nachfüllen“ im Ergebnis die *Energieprofil-Pflege* mit dem Zeitraum. Den Tag
+  des Vollbackups trägt das Vollbackup nur bis zum Sichern, und das Nachfüllen lässt vorhandene Tage aus — „Tag neu aggregieren“
+  im Ergebnis öffnet die *Energieprofil-Pflege* für diesen Tag; die Reihenfolge der beiden Läufe ist gleichgültig. Monate, die du
   seit dem Backup abgeschlossen hattest, schließt du im Monatsabschluss erneut ab — die Werte aus Home Assistant stehen dort als Vorgabe.
   Die Prognosen dieser Zeit kommen nicht wieder.
 - **Neues Home Assistant:** Ziehst du auf einen neuen Home-Assistant-Rechner um, spiele dort die Sicherung des ganzen Home Assistant
@@ -1335,8 +1344,9 @@ Unter *Einstellungen → System → Backup* lädst du ein **Vollbackup** herunte
   heißen die Sensoren dort gleich, hinge eedc die neue Statistik an die alte, und am ersten Tag erschiene ein großer Minus-Wert. Heißen
   sie anders, ordne sie unter *Einstellungen → Datenquellen* neu zu.
 - **MQTT:** Für die Zeit zwischen Backup und Zurückspielen hat eedc keine Werte — MQTT liefert nur den jetzigen Stand. Ein Gesamtzähler
-  bringt die Menge dieser Zeit in der ersten Stunde danach mit, ein Tageszähler nicht; Tage ganz in dieser Zeit zeigen 0. Monate in
-  dieser Zeit trägst du im Monatsabschluss von Hand nach.
+  bringt die Menge dieser Zeit in der ersten Stunde danach mit, ein Tageszähler nicht; Tage ganz in dieser Zeit zeigen in
+  *Cockpit → Tag* und *Auswertungen → Tabelle* bei PV-Erzeugung, Einspeisung, Netzbezug und Gesamtverbrauch 0, sobald MQTT wieder
+  liefert, ihre Stunden bleiben leer. Monate in dieser Zeit trägst du im Monatsabschluss von Hand nach.
 - **Geräte-Connector** *(am Code gelesen, nicht gemessen)*: Für die Zeit zwischen Backup und Zurückspielen fehlen eedc die täglichen
   Zählerstände des Geräts; Monate, die in diese Zeit fallen, kann eedc deshalb nicht selbst bilden — prüfe sie im Monatsabschluss.
 - **Cloud-Import** *(am Code gelesen, nicht gemessen)*: Viele Cloud-Importe können Monatswerte vergangener Monate abrufen; prüfe im
@@ -1368,11 +1378,14 @@ Unter *Einstellungen → System → Backup* lädst du ein **Vollbackup** herunte
   von Home Assistant bzw. die Kopie des Datenverzeichnisses. Deshalb ist im Dialog vor dem Löschen bei mehreren Anlagen „Alle
   Anlagen“ vorgewählt.
 - **Keine andere Zeitzone, keine neuere Version.** Das Vollbackup geht nur in eine Installation mit derselben Zeitzone und derselben
-  oder einer neueren eedc-Version.
+  oder einer neueren eedc-Version. Neben weiteren Anlagen und für einzelne Teile muss es außerdem zum Stand der gespeicherten Daten
+  passen: hat eedc seit der Version des Vollbackups gespeicherte Daten angepasst, lehnt eedc ab — neben weiteren
+  Anlagen mit dem Weg, die gesicherte Installation auf diese eedc-Version zu aktualisieren und neu zu sichern, bei den Teilen mit dem
+  Weg über das ganze Vollbackup.
 - **Zuordnungen nicht einzeln.** Die Zuordnungen des Backups zeigt eedc nur an; ändern lassen sie sich unter *Einstellungen → Datenquellen*.
 - **MQTT und Geräte-Connector liefern nicht nach.** Für die Zeit zwischen Backup und Zurückspielen fehlen ihre Werte.
 - **Keine zeitgesteuerte Sicherung.** eedc legt Vollbackups nur auf Knopfdruck an — und eine Sicherung, bevor das Zurückspielen eine
-  Anlage ersetzt oder ein Teil zurückkommt.
+  Anlage ersetzt oder ein Teil etwas ändert.
 - **Keine alten JSON-Backups.** Dateien aus „Backup als JSON herunterladen“ (eedc bis 4.3.6) lassen sich nicht einspielen.
 
 ### 8.4 Protokolle

@@ -154,7 +154,7 @@ export const OPERATION_META: OperationMeta[] = [
       'bleiben. Trägt das Feld behaltene Werte aus der Zeit vor der Statistik seines Sensors, heißt die Operation in ' +
       'der Vorschau „Behaltene Werte löschen“ und wirkt wie „Daten vor der Änderung löschen“. Tage, an denen sich das ' +
       'Feld einen Tageswert mit einem anderen Feld teilt, bildet eedc danach neu, wenn sich dabei kein anderer Wert ' +
-      'ändert. Kein Rückweg in eedc: die Vorschau sagt, was danach geschieht.',
+      'ändert. In eedc nicht umkehrbar — zurück nur aus einem Vollbackup von vorher; die Vorschau sagt, was danach geschieht.',
     inWorkbench: true,
   },
   {
@@ -168,7 +168,7 @@ export const OPERATION_META: OperationMeta[] = [
       'Zeitpunkts (und, wenn das Feld vor dem Zeitpunkt keine gespeicherte Stunde hat, an den Tagen bis zu seiner ' +
       'ersten) können sich auch Werte anderer Felder ändern, an den übrigen Tagen nur, was auch «Tag neu ' +
       'aggregieren» ändert. Wetter, Preise und gespeicherte Monatswerte bleiben. ' +
-      'Kein Rückweg in eedc: die Vorschau sagt, was danach geschieht.',
+      'In eedc nicht umkehrbar — zurück nur aus einem Vollbackup von vorher; die Vorschau sagt, was danach geschieht.',
     inWorkbench: true,
   },
   // E3 Daten-Checker: die Knöpfe der Befunde als Operationen (Labels wörtlich wie `repair_protokoll.OPERATION_LABELS`,

@@ -581,6 +581,14 @@ async def _s6_sicherungen_und_nachfuellen(erg: dict, ziel: Path, verz: Path, tmp
     assert erg["nachfuellen"][0]["link"] == ("/einstellungen/daten?block=energieprofil&karte=werkbank&operation=vollbackfill"
                                              "&von=2026-11-10&bis=2026-12-06")
     assert "Haus 1 Süd" in erg["nachfuellen"][0]["text"] and erg["nachfuellen"][0]["knopf"] == "Lücken aus HA-LTS nachfüllen"
+    # K4 Z-B1: der Tag des Backups steht angefangen im Vollbackup, das Nachfüllen lässt ihn aus — der zweite Sprung «Tag neu
+    # aggregieren» für genau diesen Tag (Werkbank vorbelegt über `ziele.ziel_werkbank`), und der Satz sagt, was er tut.
+    n0 = erg["nachfuellen"][0]
+    assert (n0["tag"], n0["tag_knopf"]) == ("2026-11-10", "Tag neu aggregieren")
+    assert n0["tag_link"] == "/einstellungen/daten?block=energieprofil&karte=werkbank&operation=reaggregate_day&datum=2026-11-10"
+    assert n0["text"].endswith("Den Tag des Vollbackups (10.11.2026) trägt das Vollbackup nur bis zum Sichern, und das Nachfüllen "
+                               "lässt vorhandene Tage aus — «Tag neu aggregieren» öffnet die Energieprofil-Pflege für diesen Tag; "
+                               "die Reihenfolge der beiden Läufe ist gleichgültig.")
     assert rueckspiel.nachfuellen_angebot(str(ziel), {"erstellt": "2026-12-07T08:00:00+01:00", "anlagen": [{"id": 1}]}, START) == []
     # Gegenprobe: ohne Quelle aus Home Assistant (alle Quellen der Anlage als MQTT-Mitschrift) kein Angebot.
     ohne_ha = tmp_path / "ohne-ha.db"
@@ -1020,6 +1028,34 @@ async def test_supervisor_aufruf_socket_oder_tcp(tmp_path, monkeypatch, caplog):
     monkeypatch.delenv("SUPERVISOR_SOCKET")
     assert (await system_logs.neustart_aufrufen())["erfolg"] and len(ueber_socket) == 5
     assert [(str(q.url), q.headers.get("authorization")) for q in ueber_tcp] == [("http://supervisor/addons/self/restart", "Bearer TOKEN-X")] * 2
+    # Z-A1 (Lab rc66 9.12.2026): die Route des Knopfs wartet nur die kurze Frist. Supervisor schweigt (antwortet erst nach dem
+    # Neustart) ⇒ nach der Frist «erfolg: True», der Aufruf läuft weiter; lehnt er erkennbar ab ⇒ «erfolg: False» wie bisher.
+    # Gegenprobe: am Stand vor Z-A1 wartete die Route auf den Aufruf selbst und kam beim Schweigen nicht vor der Frist zurück.
+    import asyncio
+    import time
+
+    monkeypatch.setattr(system_logs, "NEUSTART_ROUTE_FRIST_S", 0.2)
+    halt = asyncio.Event()
+
+    async def _schweigt():
+        await halt.wait()
+        return {"erfolg": False, "abgelehnt": True, "message": "Supervisor-Fehler: 500"}
+
+    monkeypatch.setattr(system_logs, "neustart_aufrufen", _schweigt)
+    t0 = time.monotonic()
+    assert await asyncio.wait_for(system_logs.restart_addon(), 5) == {"erfolg": True, "message": "Add-on wird neu gestartet..."}
+    assert time.monotonic() - t0 < 1.5 and len(system_logs._NEUSTART_ROUTE_LAEUFT) == 1     # der Aufruf läuft weiter
+    caplog.clear()
+    halt.set()                                                     # spät abgelehnt ⇒ nur eine Protokollzeile
+    await asyncio.gather(*system_logs._NEUSTART_ROUTE_LAEUFT)
+    await asyncio.sleep(0)
+    assert not system_logs._NEUSTART_ROUTE_LAEUFT and "nach der Antwort an die Oberfläche abgelehnt" in caplog.text
+
+    async def _lehnt_ab():
+        return {"erfolg": False, "abgelehnt": True, "message": "Supervisor-Fehler: 403"}
+
+    monkeypatch.setattr(system_logs, "neustart_aufrufen", _lehnt_ab)
+    assert await system_logs.restart_addon() == {"erfolg": False, "message": "Supervisor-Fehler: 403"}
 
 
 async def test_waechter_altbackup_format1(tmp_path, monkeypatch, caplog):

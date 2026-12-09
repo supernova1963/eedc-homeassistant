@@ -563,7 +563,9 @@ def nachfuellen_sicher(db_pfad: str, kopf: dict, jetzt: datetime) -> list[dict]:
 def nachfuellen_angebot(db_pfad: str, kopf: dict, jetzt: datetime) -> list[dict]:
     """G-7 (Bauplan S6, Nachtrag S3 9c): je zurückgespielter Anlage mit Feldern aus Home Assistant (Spiegel-Quelle) das Angebot
     «Lücken aus HA-LTS nachfüllen» für die Tage ab dem Tag des Backups bis gestern — nur ein Sprung in die Werkbank mit
-    vorbelegtem Zeitraum, eedc füllt nichts von selbst. Ein Fehler hier ändert am Zurückspielen nichts (leere Liste)."""
+    vorbelegtem Zeitraum, eedc füllt nichts von selbst. Ein Fehler hier ändert am Zurückspielen nichts (leere Liste).
+    K4 (Z-B1, 9.12.2026): dazu ``tag``/``tag_link``/``tag_knopf`` — der zweite Sprung «Tag neu aggregieren» für den Tag des
+    Backups (das Vollbackup trägt ihn nur bis zum Sichern, das Nachfüllen lässt vorhandene Tage aus)."""
     from backend.services.daten_checker.kategorien import link_aus_ziel
     from backend.services.daten_checker.ziele import ziel_werkbank
 
@@ -588,16 +590,26 @@ def nachfuellen_angebot(db_pfad: str, kopf: dict, jetzt: datetime) -> list[dict]
         if i not in mit_ha:
             continue
         ziel = ziel_werkbank(operation="vollbackfill", von=von.isoformat(), bis=bis.isoformat())
+        tag_ziel = ziel_werkbank(operation="reaggregate_day", datum=von.isoformat())
         out.append({"anlage_id": i, "von": von.isoformat(), "bis": bis.isoformat(), "link": link_aus_ziel(ziel),
-                    "knopf": KNOPF_NACHFUELLEN,
+                    "knopf": KNOPF_NACHFUELLEN, "tag": von.isoformat(), "tag_link": link_aus_ziel(tag_ziel), "tag_knopf": KNOPF_TAG,
                     "text": f"{mit_ha[i]}: die Tageswerte seit dem Vollbackup holst du aus Home Assistant — «{KNOPF_NACHFUELLEN}» "
                             f"öffnet die Energieprofil-Pflege mit dem Zeitraum {von.strftime('%d.%m.%Y')} bis "
-                            f"{bis.strftime('%d.%m.%Y')}."})
+                            f"{bis.strftime('%d.%m.%Y')}. {SATZ_TAG_DES_BACKUPS.format(tag=von.strftime('%d.%m.%Y'))}"})
     return out
 
 
 #: Knopf der Werkbank-Operation «vollbackfill» (``frontend/src/api/repair.ts``, ``services/repair_protokoll.py``).
 KNOPF_NACHFUELLEN = "Lücken aus HA-LTS nachfüllen"
+#: Knopf der Werkbank-Operation «reaggregate_day» (``frontend/src/api/repair.ts``, ``services/repair_protokoll.py``).
+KNOPF_TAG = "Tag neu aggregieren"
+#: K4 Z-B1 (Messung 9.12.2026, Kopie mit Spiegel-Quellen, Schnitt mittags an Tag T, Rückspiel an T+3): der Tag des Backups steht
+#: im Vollbackup angefangen (13 von 24 Stunden, Spitze PV 2,13 statt 4,68 kW); das Nachfüllen lässt vorhandene Tage aus
+#: («1 Tag schon vorhanden»), «Tag neu aggregieren» (``reaggregate_day``) macht ihn vollständig (24 Stunden, 4,68 kW) — vor oder
+#: nach dem Nachfüllen mit demselben Ergebnis (Sichten beider Reihenfolgen: 14 Abrufe, 0 Abweichungen).
+SATZ_TAG_DES_BACKUPS = ("Den Tag des Vollbackups ({tag}) trägt das Vollbackup nur bis zum Sichern, und das Nachfüllen lässt "
+                        "vorhandene Tage aus — «Tag neu aggregieren» öffnet die Energieprofil-Pflege für diesen Tag; die "
+                        "Reihenfolge der beiden Läufe ist gleichgültig.")
 
 
 def checkpoint(db_pfad: str) -> Optional[dict]:

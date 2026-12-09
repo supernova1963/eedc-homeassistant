@@ -420,7 +420,25 @@ async def test_backfill_status_dict_bei_leerem_sensor_setup(db) -> None:
         )
 
     assert isinstance(stats, dict)
-    assert stats == {"geschrieben": 0, "uebersprungen_keine_daten": 0, "uebersprungen_existiert": 0}
+    # K4 (R2-2, 9.12.2026): bei fehlenden Tagen nennt der frühe Abbruch die Lage (`grund`, LtsGrund) — die Zähler bleiben 0.
+    assert stats == {"geschrieben": 0, "uebersprungen_keine_daten": 0, "uebersprungen_existiert": 0,
+                     "grund": "keine_live_zuordnung"}
+
+    # K4 (R2-2): ein schon vorhandener Tag geht beim frühen Abbruch nicht mehr verloren (bis 4.3.6: 0 «schon vorhanden»);
+    # Gegenprobe: sind alle Tage vorhanden, gibt es nichts nachzufüllen und keinen Grund.
+    from backend.models.tages_energie_profil import TagesZusammenfassung
+    gestern = date(2026, 11, 3)                       # fester Tag (Wächter «echte Uhr in Tests»): der Abbruch hängt an keinem Datum
+    db.add(TagesZusammenfassung(anlage_id=anlage.id, datum=gestern, source_provenance={}))
+    await db.commit()
+    with patch(
+        "backend.services.live_sensor_config.extract_live_config",
+        new=MagicMock(return_value=({}, {}, {}, {})),
+    ):
+        teil = await backfill_mod.backfill_from_statistics(anlage, gestern - timedelta(days=1), gestern, db)
+        alle = await backfill_mod.backfill_from_statistics(anlage, gestern, gestern, db)
+    assert teil == {"geschrieben": 0, "uebersprungen_keine_daten": 0, "uebersprungen_existiert": 1,
+                    "grund": "keine_live_zuordnung"}
+    assert alle == {"geschrieben": 0, "uebersprungen_keine_daten": 0, "uebersprungen_existiert": 1}
 
 
 # ───────────────── Werkbank-VOLLBACKFILL-Endpoint-Schema-Stabilität ─────────
@@ -466,3 +484,18 @@ async def test_vollbackfill_endpoint_response_schema_stabil(db) -> None:
     }
     assert out["geschrieben"] == 20
     assert out["von"] == "2026-01-01"
+
+    # K4 (R2-2, Lab rc66 «3 verarbeitet · 0 geschrieben» ohne Grund): brach der Lauf vor den Tagen ab, sagt `quelle_text`
+    # warum (die Werkbank zeigt ihn hinter den Zählern, `RepairWorkbench.summarizeResult`); die Zähler bleiben, wie sie sind.
+    from backend.services.energie_profil.lts_tagesverlauf import grund_text
+    abbruch = BackfillResult(status="ok", von=date(2026, 12, 6), bis=date(2026, 12, 8), verarbeitet=3, grund="keine_daten")
+    with patch(
+        "backend.services.energie_profil_service.resolve_and_backfill_from_statistics",
+        new=AsyncMock(return_value=abbruch),
+    ):
+        out = await ro._execute_vollbackfill(req, db)
+    assert out["quelle_text"] == f"Nichts nachgefüllt: {grund_text('keine_daten')}"
+    assert "Langzeitstatistik hat für diesen Zeitraum keine Werte" in out["quelle_text"]
+    assert (out["verarbeitet"], out["geschrieben"], out["uebersprungen_existiert"]) == (3, 0, 0)
+    from backend.services.repair_protokoll import mengen
+    assert "quelle_text" not in mengen(out)          # kein Zähler im Ergebnis

@@ -787,7 +787,7 @@ async def _execute_vollbackfill(
     anlage.vollbackfill_durchgefuehrt = True
     await db.commit()
 
-    return {
+    out = {
         "verarbeitet": backfill.verarbeitet,
         "geschrieben": backfill.geschrieben,
         "uebersprungen_keine_daten": backfill.uebersprungen_keine_daten,
@@ -795,6 +795,11 @@ async def _execute_vollbackfill(
         "von": backfill.von.isoformat(),
         "bis": backfill.bis.isoformat(),
     }
+    if backfill.grund:   # K4 (R2-2): der Lauf brach vor den Tagen ab — der Satz steht im Ergebnis (`quelle_text`, wie N-791)
+        from backend.services.energie_profil.lts_tagesverlauf import grund_text
+        if satz := grund_text(backfill.grund):
+            out["quelle_text"] = f"Nichts nachgefüllt: {satz}"
+    return out
 
 
 # ── Operation: KRAFTSTOFFPREIS_BACKFILL ─────────────────────────────────────

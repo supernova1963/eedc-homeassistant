@@ -3,13 +3,19 @@
  *
  * Vollbackup S6 (Entscheide Gernot 8.12.2026): «Aus Vollbackup wiederherstellen» (nur das Ganze, auch ein Vollbackup aller
  * Anlagen) statt des entfallenen JSON-Imports; der Schritt spricht «du» wie der Rest von eedc und wie die Sätze im Dialog.
- * Nach dem Zurückspielen startet eedc neu und lädt *Einstellungen → System → Backup* mit dem Ergebnis.
+ * Nach dem Zurückspielen startet eedc neu und lädt *Einstellungen → System → Backup* mit dem Ergebnis. Ist es nicht gelungen
+ * (zurückgezogen, verfallen, gescheitert …), hat die Installation weiter keine Anlage und zeigt wieder diesen Schritt — dann steht
+ * der Satz des Backends (`GET /api/vollbackup/ergebnis`) über «Aus Vollbackup wiederherstellen» (K4, CV1 9.12.2026), und der
+ * gemerkte Auftrag ist verbraucht (die Backup-Seite zeigt ihn später nicht noch einmal als Dialog).
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Sun, TrendingUp, PiggyBank, BarChart3, ArrowRight, Play, Upload } from 'lucide-react'
 import { Button } from '../../ui'
 import WiederherstellenDialog from '../../backup/WiederherstellenDialog'
+import { ErgebnisHinweis } from '../../backup/VollbackupErgebnis'
+import { nimmAuftrag } from '../../backup/ergebnisNachStart'
+import { vollbackupApi, type ErgebnisAntwort } from '../../../api/vollbackup'
 
 interface WelcomeStepProps {
   onNext: () => void
@@ -20,6 +26,14 @@ export default function WelcomeStep({ onNext, onLoadDemo }: WelcomeStepProps) {
   const [demoLoading, setDemoLoading] = useState(false)
   const [demoError, setDemoError] = useState<string | null>(null)
   const [wiederherstellen, setWiederherstellen] = useState(false)
+  const [letztes, setLetztes] = useState<NonNullable<ErgebnisAntwort['ergebnis']> | null>(null)
+
+  useEffect(() => {
+    nimmAuftrag()
+    vollbackupApi.ergebnis()
+      .then((e) => setLetztes(e.ergebnis && e.ergebnis.zustand !== 'uebernommen' ? e.ergebnis : null))
+      .catch(() => setLetztes(null))
+  }, [])
 
   const handleLoadDemo = async () => {
     if (!onLoadDemo) return
@@ -96,6 +110,7 @@ export default function WelcomeStep({ onNext, onLoadDemo }: WelcomeStepProps) {
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
             Hast du ein Vollbackup von eedc? Stelle deine Anlagen daraus wieder her:
           </p>
+          {letztes && <div className="mb-3 text-left max-w-2xl mx-auto"><ErgebnisHinweis ergebnis={letztes} mitZeit /></div>}
           <Button variant="secondary" onClick={() => setWiederherstellen(true)}>
             <Upload className="w-4 h-4 mr-2 max-sm:hidden" />
             Aus Vollbackup wiederherstellen

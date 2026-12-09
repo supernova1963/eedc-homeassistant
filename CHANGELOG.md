@@ -18,14 +18,18 @@ Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speiche
   Infothek mit allen Anhängen, das Foto der Anlage, die Datenquellen-Zuordnungen und die Einstellungen der Installation, auch
   Kennwörter und Zugangsschlüssel (der Dialog weist darauf hin; bewahre die Datei geschützt auf). Ist eine PIN gesetzt, fragt eedc
   beim Erstellen danach. Mit „Aus Vollbackup wiederherstellen“ spielst du eine Anlage ganz zurück – in eine leere Installation, auch
-  aus dem Willkommens-Schritt einer neuen Installation, oder als Ersatz derselben Anlage – oder holst einzelne Teile zurück:
+  aus dem Willkommens-Schritt einer neuen Installation, als weitere Anlage neben deinen anderen, wenn ihre Nummern frei sind, oder
+  als Ersatz der Anlage mit derselben Nummer (ist das eine andere Anlage, bestätigst du das eigens) – oder holst einzelne Teile zurück:
   Monatswerte (nur die gewählten Monate des Backups), die Infothek mit dem Foto (zusammengeführt) und die Einstellungen der
   Installation; die gesicherten Zuordnungen zeigt eedc an und springt zum Feld. Vor jeder Änderung zeigt eine Vorschau, was verloren
-  geht, was Home Assistant nachholt und was leer bleibt; bevor das Zurückspielen eine Anlage ersetzt und vor jedem Teil sichert eedc den
-  heutigen Stand (die letzten drei Sicherungen bleiben und lassen sich auf der Backup-Seite herunterladen). Das Ganze übernimmt eedc beim Neustart; danach zeigt die
-  Backup-Seite das Ergebnis und bietet für Anlagen mit Feldern aus Home Assistant „Lücken aus HA-LTS nachfüllen“ mit dem Zeitraum
-  seit dem Backup an. Teile gehen nur in die Anlage, aus der das Vollbackup stammt; ein Vollbackup aus einer anderen Zeitzone oder
-  einer neueren eedc-Version lehnt eedc mit dem Weg ab. Die Backup-Seite nennt dazu den schnellen Weg: im Add-on die Sicherung von
+  geht, was Home Assistant nachholt und was leer bleibt; bevor das Zurückspielen eine Anlage ersetzt und bevor ein Teil etwas ändert,
+  sichert eedc den heutigen Stand (die letzten drei Sicherungen bleiben und lassen sich auf der Backup-Seite herunterladen). Das
+  Ganze übernimmt eedc beim Neustart; danach zeigt die Backup-Seite das Ergebnis und bietet für Anlagen mit Feldern aus Home
+  Assistant „Lücken aus HA-LTS nachfüllen“ mit dem Zeitraum seit dem Backup und „Tag neu aggregieren“ für den Tag des Backups an,
+  auch später noch im Kasten „Letztes Zurückspielen“.
+  Kommt das Zurückspielen in einer Installation ohne Anlage nicht zustande, nennt der Willkommens-Schritt den Grund. Monatswerte und
+  Infothek gehen nur in die Anlage, aus der das Vollbackup stammt; ein Vollbackup aus einer anderen Zeitzone oder einer neueren
+  eedc-Version lehnt eedc mit dem Weg ab. Die Backup-Seite nennt dazu den schnellen Weg: im Add-on die Sicherung von
   Home Assistant, im Standalone die Kopie des Datenverzeichnisses. Was das Vollbackup nicht kann – etwa die Statistik von Home
   Assistant sichern –, steht im Handbuch (Einstellungen §8.3b).
 
@@ -244,6 +248,15 @@ Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speiche
   keine Menge vorgeschlagen, und die Geräte-Spalten einer eedc-Vorlage bleiben ohne gewählte Anlage frei. Die Oberfläche
   nennt die Zuordnung einen Vorschlag: „eedc schlägt eine Zuordnung vor – prüfe jede Spalte, bevor du importierst.“ Bereits
   importierte Werte ändern sich nicht.
+- **Neustart über *Einstellungen → System → Protokolle → Neustart* im Add-on: eedc wurde hart beendet.** eedc wartete auf die
+  Antwort des Supervisors, der erst nach dem Neustart antwortet; so hielt die offene Anfrage das Herunterfahren auf, und der
+  Supervisor beendete eedc nach zehn Sekunden mit einer Fehlerzeile in seinem Protokoll. Jetzt wartet eedc nur noch zwei
+  Sekunden auf eine Ablehnung und hält das Herunterfahren nicht mehr auf.
+- **Werkbank „Lücken aus HA-LTS nachfüllen“: Zähler mit deutschen Namen.** Vorschau und Ergebnis zeigten rohe Schlüssel wie
+  „tage_im_zeitraum“ oder „uebersprungen_existiert“; jetzt stehen dort „Tage im Zeitraum“, „Tage verarbeitet“, „Tage
+  geschrieben“, „Tage ohne Werte in Home Assistant“ und „Tage schon vorhanden (bleiben)“. Bricht der Lauf ab, bevor er einen Tag
+  anfasst – etwa weil die Langzeitstatistik von Home Assistant für den Zeitraum keine Werte hat –, sagt das Ergebnis jetzt warum
+  („Nichts nachgefüllt: …“), und schon vorhandene Tage zählen dabei mit. Auch „Tag neu aggregieren“ nennt seine Zähler auf Deutsch.
 
 ### Changed
 
@@ -251,8 +264,9 @@ Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speiche
   Komponente oder der Demo-Anlage bietet „Vorher ein Vollbackup herunterladen?“ an und sagt „Diese Aktion kann nicht rückgängig
   gemacht werden — außer aus einem Vollbackup.“ Hat die Installation mehrere Anlagen, sagt er dazu, dass sich das Vollbackup dieser
   einen Anlage später womöglich nicht mehr einspielen lässt, weil die anderen Anlagen weiterschreiben, und wählt „Alle Anlagen“ vor
-  (umschaltbar auf „Diese Anlage“). Der Dialog „Daten vor der Änderung löschen“ und die Werkbank-Operationen „Werte eines
-  Felds vor einem Zeitpunkt verwerfen“ und „Werte vor dem Sensorbeginn verwerfen“ sagen jetzt, dass sich der Schritt nur aus einem
+  (umschaltbar auf „Diese Anlage“). Die Wahl „Daten vor der Änderung löschen“ im Dialog „Was soll mit den bisherigen Werten
+  geschehen?“ und die Werkbank-Operationen „Werte eines Felds vor einem Zeitpunkt verwerfen“ und „Werte vor dem Sensorbeginn
+  verwerfen“ sagen jetzt, dass sich der Schritt nur aus einem
   Vollbackup von vorher zurückholen lässt, und bieten „Vorher Vollbackup herunterladen“ an. Der Knopf an jeder Anlage in der
   Anlagenliste lädt ein Vollbackup dieser Anlage statt der JSON-Datei. Der Willkommens-Schritt spricht „du“ wie der Rest von eedc.
 
@@ -299,11 +313,10 @@ Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speiche
   ein Auto neben nur einer dienstlichen Wallbox und ein Auto ohne Wallbox behalten die Felder, ebenso jedes Auto mit Heim-Werten oder
   Zähler. Eine CSV-Datei, die die Spalten trotzdem trägt, wird weiter übernommen; die Zuordnung unter *Einstellungen →
   Datenquellen*, der eigene Import und der Export bleiben, wie sie sind. Gespeicherte Werte und alle Zahlen bleiben.
-- **Neustart aus eedc heraus: keine Reparatur-Meldung mehr in Home Assistant.** Den Neustart (*System → Protokolle →
+- **Neustart aus eedc heraus: keine Reparatur-Meldung mehr in Home Assistant.** Den Neustart (*Einstellungen → System → Protokolle →
   Neustart* und beim Zurückspielen aus einem Vollbackup) bittet eedc im Add-on jetzt über den eigenen
   Zugang an, den Home Assistant seit Supervisor 2026.11.1 jeder App gibt. Home Assistant meldet dafür nicht mehr „… called the
-  Supervisor API over TCP“, und der Neustart geht auch dann noch, wenn Home Assistant den bisherigen Weg
-  abschaltet. Mit älteren Versionen von Home Assistant bleibt es beim bisherigen Weg.
+  Supervisor API over TCP“. Mit älteren Versionen von Home Assistant bleibt es beim bisherigen Weg.
 
 ### Removed
 

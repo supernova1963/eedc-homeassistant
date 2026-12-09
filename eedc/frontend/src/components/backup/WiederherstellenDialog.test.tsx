@@ -295,7 +295,8 @@ describe('Backup-Seite', () => {
     gestartet_am: null, auftrag_offen: false,
     ergebnis: { auftrag: 'a-1', zustand: 'uebernommen', text: 'Das Vollbackup ist zurückgespielt.', zeit: '2026-12-08T21:36:20+01:00',
       sicherheits_backup: { name: '1-20261208-213620.zip', bytes: 270168 },
-      nachfuellen: [{ anlage_id: 1, von: '2026-11-29', bis: '2026-12-07', link: '/einstellungen/daten?…', knopf: 'Lücken aus HA-LTS nachfüllen', text: 'Demo-Anlage: …' }] },
+      nachfuellen: [{ anlage_id: 1, von: '2026-11-29', bis: '2026-12-07', link: '/einstellungen/daten?…', knopf: 'Lücken aus HA-LTS nachfüllen', text: 'Demo-Anlage: …',
+        tag: '2026-11-29', tag_link: '/einstellungen/daten?…&operation=reaggregate_day&datum=2026-11-29', tag_knopf: 'Tag neu aggregieren' }] },
     sicherungen: [{ name: '1-20261208-213620.zip', bytes: 270168, megabyte: 0.270168, text: '08.12.2026 21:36 · Anlage «Demo-Anlage»' }],
   }
   beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); api.ergebnis.mockResolvedValue(ergebnis) })
@@ -308,9 +309,33 @@ describe('Backup-Seite', () => {
     expect(screen.getByText(SCHNELL_STANDALONE.titel)).toBeTruthy()
     expect(screen.getByText(/Stoppe eedc vorher, damit die Kopie vollständig ist\./)).toBeTruthy()      // E2 (Gernot 9.12.2026)
     await screen.findByText('Sicherungen vor dem Zurückspielen')
-    // K5 (Nachmessung N6-6): gesichert wird beim Ersetzen und vor jedem Teil — nicht «vor jedem Zurückspielen».
-    expect(screen.getByText('Bevor das Zurückspielen eine Anlage ersetzt und vor jedem Teil sichert eedc den heutigen Stand; die letzten drei bleiben.')).toBeTruthy()
+    // K5 (Nachmessung N6-6): gesichert wird beim Ersetzen und bevor ein Teil etwas ändert — nicht «vor jedem Zurückspielen»
+    // (K4 U1 9.12.2026: nicht «vor jedem Teil» — ohne etwas zurückzuholen entsteht keine Sicherung).
+    expect(screen.getByText('Bevor das Zurückspielen eine Anlage ersetzt und bevor ein Teil etwas ändert, sichert eedc den heutigen Stand; die letzten drei bleiben.')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/JSON/)
+  })
+
+  it('K4 U3: der Kasten «Letztes Zurückspielen» trägt das Nachfüll-Angebot dauerhaft (ohne Dialog); ohne Angebot kein Knopf', async () => {
+    speicher.gemerkt = null
+    const { unmount } = render(<MemoryRouter><BackupVerwaltung anlageId={1} /></MemoryRouter>)
+    await screen.findByText('Letztes Zurückspielen')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText('Demo-Anlage: …')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Lücken aus HA-LTS nachfüllen' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Tag neu aggregieren' })).toBeTruthy()          // K4 Z-B1: zweiter Sprung
+    unmount()
+    // Gegenprobe Z-B1: ein Angebot ohne Tag-Sprung (Ergebnis vor K4) ⇒ nur «Lücken aus HA-LTS nachfüllen»
+    const { tag: _t, tag_link: _l, tag_knopf: _k, ...ohneTag } = ergebnis.ergebnis!.nachfuellen![0]
+    api.ergebnis.mockResolvedValue({ ...ergebnis, ergebnis: { ...ergebnis.ergebnis!, nachfuellen: [ohneTag] } })
+    const zwei = render(<MemoryRouter><BackupVerwaltung anlageId={1} /></MemoryRouter>)
+    await screen.findByRole('button', { name: 'Lücken aus HA-LTS nachfüllen' })
+    expect(screen.queryByRole('button', { name: 'Tag neu aggregieren' })).toBeNull()
+    zwei.unmount()
+    // Gegenprobe: dasselbe Ergebnis ohne Angebot ⇒ Satz ja, Knopf nein
+    api.ergebnis.mockResolvedValue({ ...ergebnis, ergebnis: { ...ergebnis.ergebnis!, nachfuellen: [] } })
+    render(<MemoryRouter><BackupVerwaltung anlageId={1} /></MemoryRouter>)
+    await screen.findByText(/Das Vollbackup ist zurückgespielt\./)
+    expect(screen.queryByRole('button', { name: 'Lücken aus HA-LTS nachfüllen' })).toBeNull()
   })
 
   it('ein fremder gemerkter Auftrag öffnet keinen Dialog', async () => {

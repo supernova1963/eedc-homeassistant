@@ -617,10 +617,15 @@ async def _g1(sitzungen, anlage: dict, invs: dict, ha_svc, installation: str) ->
 # ─── G-6: die Zeit seit dem Backup je Feld ───────────────────────────────────────────────────────────────────────
 
 def _feld_mqtt(f: dict, letzte: Optional[float]) -> dict:
+    """K4 (Messung 9.12.2026, zurückgespielte Lab-Kopie): bei einem Zähler bleiben die Stunden der Lücke leer, aber Tage ganz in der
+    Lücke zeigen in Tabelle und Tag-Kacheln 0, sobald MQTT wieder liefert — «bleibt das Feld leer» stimmte dort nicht; der Satz
+    sagt deshalb nur, dass MQTT nichts nachliefert (Handbuch Einstellungen §8.3a nennt die Folgen)."""
     seit = f" seit der letzten gesicherten Stunde ({_zeit(letzte)})" if letzte else ""
-    menge = ("; die Menge kommt nur bei einem Gesamtzähler gebündelt in der ersten Stunde nach dem Zurückspielen nach"
-             if f["art"] != "mean" else "")
-    return {"quelle": "mqtt", "liefert_nach": False, "text": f"MQTT: für die Zeit{seit} bleibt das Feld leer{menge}."}
+    if f["art"] == "mean":
+        return {"quelle": "mqtt", "liefert_nach": False, "text": f"MQTT: für die Zeit{seit} bleibt das Feld leer."}
+    return {"quelle": "mqtt", "liefert_nach": False,
+            "text": f"MQTT: für die Zeit{seit} liefert MQTT nichts nach; die Menge kommt nur bei einem Gesamtzähler gebündelt in der "
+                    f"ersten Stunde nach dem Zurückspielen nach."}
 
 
 def _feld_ha(f: dict, letzte: Optional[float], ha_svc, verfuegbar: bool, jetzt_s: float) -> dict:
