@@ -88,7 +88,9 @@ def test_feld_id_trifft_die_kennung_der_flaeche():
 # ─── Der Checker selbst ─────────────────────────────────────────────────────
 
 class _FakeCache:
-    """Leerer Inbound-Cache: kein Feld hat je einen Wert getragen."""
+    """Leerer Inbound-Cache: kein Feld hat je einen Wert getragen; die Verbindung zum Broker lebt."""
+
+    verbunden = True
 
     def get_all_live_raw(self):
         return {}
@@ -233,7 +235,7 @@ from backend.services.daten_checker.kategorien import LINK_INTEGRATION  # noqa: 
 
 
 def _mqtt_meldungen(befunde):
-    return [b for b in befunde if "MQTT-Topic" in b.meldung or "Subscriber" in b.meldung]
+    return [b for b in befunde if "MQTT-Topic" in b.meldung or "nicht mit dem Broker verbunden" in b.meldung]
 
 
 @pytest.mark.asyncio
@@ -278,12 +280,59 @@ async def test_auch_die_subscriber_info_weist_nach_integration(db, monkeypatch):
     await db.flush()
 
     befunde = await DatenChecker(db=db)._check_mqtt_topic_abdeckung(anlage)
-    treffer = [b for b in befunde if "Subscriber" in b.meldung]
+    treffer = [b for b in befunde if b.meldung == "MQTT-Inbound aktiviert, aber nicht mit dem Broker verbunden"]
     assert treffer, "Gegenprobe: die INFO-Meldung muss hier entstehen"
     for b in treffer:
         assert "Daten → Einrichtung" not in (b.details or "")
         assert "MQTT-Broker-Verbindung" in (b.details or "")
         assert befund_link(b) == LINK_INTEGRATION + "?block=mqtt-broker"
+
+    # N-849: Der Dienst läuft (Reconnect-Schleife), erreicht den Broker aber nicht
+    # («Connection refused») — derselbe Befund mit dem Weg zur Verbindung, nicht
+    # „Topics erwartet, nie empfangen“ mit der Ursache beim Sender.
+    class _Getrennt:
+        verbunden = False
+
+        def get_all_live_raw(self):
+            return {}
+
+        def get_all_energy_raw(self):
+            return {}
+
+    class _LaeuftOhneBroker:
+        _running = True
+        cache = _Getrennt()
+
+    monkeypatch.setattr(
+        "backend.services.mqtt_inbound_service.get_mqtt_inbound_service",
+        lambda: _LaeuftOhneBroker(),
+    )
+    befunde = await DatenChecker(db=db)._check_mqtt_topic_abdeckung(anlage)
+    assert [b.code for b in befunde] == ["mqtt_subscriber_laeuft_nicht"]
+    assert befunde[0].details.startswith("eedc ist nicht mit dem Broker verbunden")
+    assert befund_link(befunde[0]) == LINK_INTEGRATION + "?block=mqtt-broker"
+
+    # Gegenprobe: dieselbe Lage mit lebender Verbindung meldet die Topics.
+    _Getrennt.verbunden = True
+    befunde = await DatenChecker(db=db)._check_mqtt_topic_abdeckung(anlage)
+    assert "mqtt_topics_nie_empfangen" in [b.code for b in befunde]
+    assert "mqtt_subscriber_laeuft_nicht" not in [b.code for b in befunde]
+
+    # Dieselbe Lage am Status, den die Verbindungs-Anzeige liest (`GET /api/live/mqtt/status`): der Dienst läuft
+    # (`subscriber_aktiv`), verbunden ist er erst nach dem Subscribe — und wieder nicht nach einem Verbindungsfehler.
+    from backend.api.routes import live_mqtt_inbound
+    from backend.services.mqtt_inbound_service import MqttInboundService
+
+    svc = MqttInboundService("broker.invalid", 1883)
+    svc._running = True            # Reconnect-Schleife, Broker lehnt ab: `start()` hat `_running` gesetzt, kein Subscribe
+    stand = svc.get_status()
+    assert stand["subscriber_aktiv"] is True and stand["verbunden"] is False
+    svc.cache.verbinden()
+    assert svc.get_status()["verbunden"] is True
+    svc.cache.trennen()
+    assert svc.get_status()["verbunden"] is False
+    monkeypatch.setattr("backend.services.mqtt_inbound_service.get_mqtt_inbound_service", lambda: None)
+    assert (await live_mqtt_inbound.get_mqtt_inbound_status())["verbunden"] is False
 
 
 # ─── #425 (gruaGit): die Wallbox-Regel gilt auch für die Topic-Erwartung ────
@@ -309,6 +358,8 @@ class _CacheAllesDaAusser:
 
     Ein FESTER Zeitstempel (keine Prozessuhr, N-167): angekommene Topics gelten
     damit als „veraltet", nie als „nie empfangen" — geprüft wird nur Letzteres."""
+
+    verbunden = True
 
     def __init__(self, anlage_id: int, eintraege: list[dict], stumm: set[tuple]):
         jetzt = datetime(2026, 1, 1, 12, 0)

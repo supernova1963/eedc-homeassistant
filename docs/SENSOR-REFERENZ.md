@@ -779,6 +779,8 @@ Diese Sensoren entstehen **je Gerät** und nur, wenn eedc alle drei Fragen aus v
 > | `boerse_plus_aufschlag` | Dynamischer Tarif: `(1 + USt) × Börsenpreis + Aufschlag`. Der **Aufschlag** ist abgeleitet — s. den nächsten Absatz |
 > | `boersenpreis` | Dynamischer Tarif **ohne** ableitbaren Aufschlag: der nackte Börsenpreis als ausdrücklich beschriftete Näherung. Netzentgelte und Abgaben fehlen darin |
 >
+> **Die Fenster der Wärmepumpe** (`wp_warmwasser_fenster_ab`, `wp_heizfenster_stunden`, `wp_kuehlfenster_ab`) rechnen mit deinem **Wärmepumpen-Tarif**, wenn du einen eigenen gepflegt hast, sonst mit dem allgemeinen — `preisquelle` nennt dann den Fall des Wärmepumpen-Tarifs. Bis 4.3.7 nahmen sie immer den allgemeinen Tarif. **Grenze:** Bis zu welcher Stunde das Warmwasser-Fenster liegen darf, bestimmt die Preisreihe der Anlage, nicht die des Wärmepumpen-Tarifs — hast du keinen allgemeinen Tarif gepflegt und liegt auch kein Börsenpreis vor, endet es spätestens mit der letzten Stunde mit Überschuss.
+>
 > ⭐ **Wie eedc den Aufschlag eines dynamischen Tarifs findet — ohne dass du ihn pflegst.** Die Annahme ist einfach: dein Endpreis ist der Börsenpreis plus ein über den Vertrag gleichbleibender Anteil. Diesen Anteil rechnet eedc aus, was ohnehin da ist, in dieser Reihenfolge:
 >
 > 1. **Aus deiner Abrechnung** — der letzte abgerechnete Monat innerhalb deines aktuellen Tarifs: dein Monats-Durchschnittspreis minus dem (verbrauchsgewichteten) Börsenmittel desselben Monats. Attribut `aufschlag_quelle: abrechnung 2026-08`.

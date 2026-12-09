@@ -1,9 +1,8 @@
 # MQTT-Empfang eingeschaltet, aber nicht verbunden
 
 ## Was eedc sieht
-Der Empfang über MQTT ist eingeschaltet, aber er läuft nicht — meist, weil eedc beim letzten Start keine Verbindung zum
-Broker aufbauen konnte, etwa weil der Broker nicht erreichbar ist oder die Zugangsdaten nicht stimmen. Über MQTT kommen
-dann keine Werte an.
+Der Empfang über MQTT ist eingeschaltet, aber eedc ist nicht mit dem Broker verbunden — der Broker ist nicht erreichbar,
+lehnt die Verbindung ab, oder die Zugangsdaten stimmen nicht. Über MQTT kommen dann keine Werte an.
 
 ## Lösungsweg
 1. Am Befund **«Zur Verbindung»** klicken — die MQTT-Broker-Verbindung öffnet sich.

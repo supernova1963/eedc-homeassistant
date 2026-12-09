@@ -388,6 +388,8 @@ async def test_daten_checker_erwartet_kein_themen_topic(db, monkeypatch):
     from backend.services.daten_checker import DatenChecker
 
     class _Cache:
+        verbunden = True
+
         def get_all_live_raw(self):
             return {}
 

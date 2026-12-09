@@ -149,9 +149,12 @@ export default function MqttBrokerForm() {
       {saveResult && <Alert type="success">{saveResult}</Alert>}
       {saveError && <Alert type="error">{saveError}</Alert>}
 
+      {/* N-849: der Dienst läuft auch weiter, wenn der Broker ablehnt — «Verbunden» nur bei lebender Verbindung. */}
       {status?.subscriber_aktiv && (
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Verbunden mit {status.broker} · {status.empfangene_nachrichten ?? 0} Nachrichten empfangen
+          {status.verbunden
+            ? `Verbunden mit ${status.broker} · ${status.empfangene_nachrichten ?? 0} Nachrichten empfangen`
+            : `Nicht verbunden mit ${status.broker}`}
         </p>
       )}
     </div>

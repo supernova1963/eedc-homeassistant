@@ -9,6 +9,14 @@
 
 ---
 
+## Unveröffentlicht
+
+**HA-Export: die Fenster der Wärmepumpe nehmen deinen Wärmepumpen-Tarif.** Mit eigenem Wärmepumpen-Tarif rechneten Warmwasser-Fenster, Heizfenster und Kühlfenster bisher mit dem allgemeinen Tarif. Jetzt richten sich Lage des Fensters, Kosten und Ersparnis nach dem Preis deines Wärmepumpen-Tarifs, mit Zeitfenstern nach dem Preis der jeweiligen Stunde. Ohne eigenen Wärmepumpen-Tarif ändert sich nichts. → [Sensor-Referenz, „Stufe 3 je Gerät“](SENSOR-REFERENZ.md#stufe-3-je-gerät--fenster-mit-betrag)
+
+**Zwei Hinweise nennen jetzt den richtigen Grund.** Erreicht eedc den MQTT-Broker nicht, sagt der Daten-Checker das („MQTT-Inbound aktiviert, aber nicht mit dem Broker verbunden“, Knopf „Zur Verbindung“) statt „MQTT-Topics erwartet, nie empfangen“, und der Block MQTT-Broker-Verbindung zeigt „Import an · nicht verbunden“ und „Nicht verbunden mit …“ statt „Verbunden mit …“. Und in *Cockpit → Tag* steht für einen leeren Tag einer Anlage mit Zählern über MQTT nicht mehr „kein kWh-Zähler zugeordnet“, sondern „Für diesen Tag liegen keine Werte eines kWh-Zählers vor.“ — mit dem Hinweis, dass MQTT für den Tag nichts geliefert hat.
+
+---
+
 ## v4.3.7 — 9. Dezember 2026
 
 **Neu: das Vollbackup – und das JSON-Backup entfällt.** Unter *Einstellungen → System → Backup* lädst du ein Vollbackup herunter: eine Datei mit allem, was eedc zu deinen Anlagen speichert, auch Tages- und Stundenwerte, Infothek-Anhänge und die Einstellungen. Daraus spielst du eine Anlage ganz zurück – auch in eine neue Installation, etwa beim Umzug zwischen Add-on und Standalone – oder holst nur Monatswerte, die Infothek oder die Einstellungen zurück; eine Vorschau zeigt vorher, was sich ändert. **Für Standalone ist das Vollbackup die erste vollständige Sicherung, die eedc selbst anbietet** – bisher gab es nichts unterhalb des Monats, keine Infothek-Anhänge und keine Einstellungen; im Add-on ergänzt es die Sicherung von Home Assistant, die weiter der schnellste Weg ist. **Breaking Change:** Alte JSON-Backups lassen sich nicht mehr einspielen – zieh nach dem Update einmal ein Vollbackup (wer nur noch eine JSON-Datei hat, spielt sie mit eedc 4.3.6 ein und aktualisiert danach). [Handbuch: Backup](HANDBUCH_EINSTELLUNGEN.md#83-backup)

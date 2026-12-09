@@ -255,7 +255,11 @@ class SensorChecks:
         ergebnisse: list[CheckErgebnis] = []
 
         service = get_mqtt_inbound_service()
-        if service is None or not service._running:
+        # N-849: Der Dienst hält `_running` auch, während er den Broker nicht
+        # erreicht (Reconnect-Schleife); ob die Verbindung lebt, sagt
+        # `cache.verbunden`. Ohne Verbindung kann kein Topic ankommen — dann gilt
+        # dieser Befund, nicht „Topics erwartet, nie empfangen“ (falsche Ursache).
+        if service is None or not service._running or not service.cache.verbunden:
             # Kategorie nur anzeigen, wenn der Nutzer MQTT-Inbound bewusst
             # aktiviert hat. Sonst stiller Skip — wer MQTT nicht nutzt, soll
             # die Kategorie gar nicht erst sehen.
@@ -271,10 +275,11 @@ class SensorChecks:
                 return []
             ergebnisse.append(CheckErgebnis(
                 kategorie=kat, schwere=CheckSeverity.INFO, code="mqtt_subscriber_laeuft_nicht",
-                meldung="MQTT-Inbound aktiviert, Subscriber läuft jedoch nicht",
+                meldung="MQTT-Inbound aktiviert, aber nicht mit dem Broker verbunden",
                 details=(
-                    "Möglicherweise konnte beim letzten Start keine Verbindung "
-                    "zum Broker aufgebaut werden. Prüfe Broker-Adresse und "
+                    "eedc ist nicht mit dem Broker verbunden — er ist nicht "
+                    "erreichbar, lehnt die Verbindung ab, oder die Zugangsdaten "
+                    "stimmen nicht. Prüfe Broker-Adresse und "
                     "Zugangsdaten der MQTT-Broker-Verbindung, oder "
                     "schalte dort „Daten über MQTT empfangen“ ab, wenn du keine "
                     "Live-Daten via MQTT brauchst."

@@ -275,6 +275,7 @@ async def test_p4_menge_der_letzten_drei_monate_und_zwei_stunden(db, monkeypatch
     menge, k = aufrufe[0]
     assert menge == je_tag
     assert k["dauer_h"] == 2
+    assert k["verwendung"] == "waermepumpe"   # N-851
     sv = _sv(werte, "wp_warmwasser_fenster_ab")
     assert sv.zusatz_attribute["herkunft"] == "gemessen"
     assert f"aus {tage} Tagen" in sv.berechnung
@@ -360,7 +361,8 @@ async def test_p8_menge_der_letzten_drei_monate_frist_spitze(db, monkeypatch):
 
     menge, k = aufrufe[-1]
     assert menge == 135.0 / tage
-    assert k == {"dauer_h": 2, "frist_slot": 14}, "Frist = Spitzen-Slot (33 °C um 14:00)"
+    # N-851: der Preis der Verwendung «waermepumpe» (bis 4.3.7 ohne `verwendung` ⇒ Haushaltstarif).
+    assert k == {"dauer_h": 2, "frist_slot": 14, "verwendung": "waermepumpe"}, "Frist = Spitzen-Slot (33 °C um 14:00)"
     assert _sv(werte, "wp_kuehlfenster_ab").zusatz_attribute["temperatur_max_um"] == "14:00"
 
 

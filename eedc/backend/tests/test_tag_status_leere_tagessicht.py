@@ -131,6 +131,21 @@ async def test_ohne_zuordnung_kein_knopf_sondern_der_weg_zu_den_datenquellen(db,
     assert status.aktion_kind is None
     assert status.link == "/einstellungen/datenquellen"
 
+    # N-850: Zähler über MQTT zählen hier nicht als Zuordnung (`_erwartete_keys` kennt nur HA) — dieselbe Lage an
+    # einem Tag, an dem MQTT nichts geliefert hat. Der Satz darf deshalb nicht «kein kWh-Zähler zugeordnet» behaupten
+    # und nennt die MQTT-Lage mit.
+    anlage.sensor_mapping = {"basis": {}, "investitionen": {}, "quellen": {
+        "basis_energy_netzbezug_kwh": {"quelle": "mqtt_inbound_standard"},
+        "basis_energy_einspeisung_kwh": {"quelle": "mqtt_inbound_standard"},
+    }}
+    await db.flush()
+    mqtt = await baue_tag_status(db, anlage, VORGESTERN)
+    assert mqtt.lage == "keine_zuordnung"
+    for s in (status, mqtt):
+        assert s.meldung == "Für diesen Tag liegen keine Werte eines kWh-Zählers vor."
+        assert "zugeordnet." not in s.meldung
+        assert "hat MQTT für diesen Tag keine Zählerstände geliefert" in s.details
+
 
 @pytest.mark.asyncio
 async def test_luecke_mit_ha_werten_bietet_die_tagesreparatur_an(db, monkeypatch):

@@ -3167,20 +3167,20 @@ P4  Monate     = die letzten 3 abgeschlossenen Monate (_MENGE_MONATE)
     Menge      = Σ wp_strom_warmwasser (imd_typ_beitrag, gemessen)        wenn ein Monat gemessen ist UND Σ > 0
                = Σ modus_strom_zeile(…).warmwasser_kwh (abgeleitet)       sonst                        # F-56
     je_Tag     = Menge ÷ Σ Kalendertage dieser Monate (nur Monate mit Zeile)
-    Fenster    = fenster_fuer_menge(ctx, je_Tag, dauer_h = 2,
+    Fenster    = fenster_fuer_menge(ctx, je_Tag, dauer_h = 2, verwendung = "waermepumpe",            # N-851
                                     frist_slot = min(24, ctx.frist_slot oder 24))                     # N-544
     kosten_cent             = round(Fenster.kosten_cent_kwh × je_Tag)
     ersparnis_cent_vs_jetzt = round(−Fenster.delta_vs_jetzt × je_Tag)      (None ohne Vergleich)
 
 P7  Heizzeit   = Slots i mit WP-Profil[i] > 0 und i ≥ ctx.jetzt_slot
-    Verteilung = verteile_auf_guenstigste(ctx.kosten, WP-Profil, Heizzeit)  # gleiche Menge, günstigere Stunden
+    Verteilung = verteile_auf_guenstigste(ctx.kosten_fuer("waermepumpe"), WP-Profil, Heizzeit)  # gleiche Menge, günstigere Stunden; N-851
     Wert       = Anzahl der gewählten Slots;  guenstige_heizstunden = "(h−1) % 24 : 00" je Slot h  # N-544: Beginn
     ersparnis_cent_vs_profil = round(Verteilung.ersparnis_cent);  heizzeit_stunden = |Heizzeit|
 
 P8  Bedingung  = kuehl_je_monat nicht leer  ∧  hat_kuehl_zaehler(Gerät, Zeilen, Mapping, Quellen)   # Zähler, keine Kältemenge
     je_Tag     = Σ Kühlstrom der letzten 3 abgeschlossenen Monate ÷ Σ Kalendertage derer davon mit Kühlstrom-Eintrag
     Spitze     = Slot der höchsten Temperatur in ctx.temperatur_c[0 … 24]
-    Fenster    = fenster_fuer_menge(ctx, je_Tag, dauer_h = 2, frist_slot = Spitze)
+    Fenster    = fenster_fuer_menge(ctx, je_Tag, dauer_h = 2, frist_slot = Spitze, verwendung = "waermepumpe")  # N-851
                  nur wenn je_Tag > 0 und Spitze ≥ ctx.jetzt_slot                                    # N-544: Frist = Spitze
     temperatur_max_um = "Spitze % 24 : 00" (Zeitpunkt, kein Slot-Beginn); ueberschuss_kwh_im_fenster = Σ Überschuss[ab … bis)
 ```
@@ -3188,7 +3188,13 @@ P8  Bedingung  = kuehl_je_monat nicht leer  ∧  hat_kuehl_zaehler(Gerät, Zeile
 **Warum je Gerät und nicht aus den Monats-Fakten:** `WpFakten.strom_warmwasser_kwh` ist eine anlagenweite Summe über
 alle Wärmepumpen; P4 liest deshalb die Gerätezeilen über `imd_typ_beitrag`, dieselbe Lesetür, die die Monats-Fakten
 benutzen (P10-Eintrag `_warmwasser_fenster` in `P10_PER_INVESTITION_PHASE`, Lader `calculate_investition_sensors`).
-`herkunft` sagt dem Anwender, ob die Menge gemessen oder abgeleitet ist — beides trägt das Fenster. **Kosten** sind der
+`herkunft` sagt dem Anwender, ob die Menge gemessen oder abgeleitet ist — beides trägt das Fenster. **Preis der Verwendung:**
+P4, P7 und P8 lesen die Preis- und Kostenreihe der Verwendung `waermepumpe` (`FensterKontext.kosten_fuer`/`preis_fuer`,
+`preisquelle_fuer`) — mit eigenem Wärmepumpen-Tarif dessen Reihe, ohne ihn die allgemeine (N-851; bis 4.3.7 die
+anlagenweite Reihe auch mit eigenem WP-Tarif). Kühlstrom kostet den WP-Preis wie in `wp_wirtschaftlichkeit.py`. **Benannte
+Grenze:** die Frist von P4 (`ctx.frist_slot`) ist der letzte Slot mit anlagenweiten Kosten — ohne allgemeinen Tarif die Börse, ohne
+beide nur die Überschuss-Slots; ein WP-Tarif ohne allgemeinen Tarif und ohne Börsenpreis begrenzt das Fenster deshalb auf die letzte
+Überschuss-Stunde. **Kosten** sind der
 effektive Ø-Preis des Fensters (Überschuss eingerechnet, Preis der Verwendung) × Menge, **Ersparnis** der Abstand zum
 Kostenwert des laufenden Slots (`ctx.jetzt_slot`) × Menge. P7 ist eine Obergrenze: wie weit eine Verschiebung trägt, entscheidet die Regelung
 der Wärmepumpe (`verteile_auf_guenstigste`, Docstring).

@@ -421,6 +421,78 @@ async def test_p8_nach_der_spitze_gibt_es_kein_vorkuehlen_mehr(db):
     assert "wp_kuehlfenster_ab" not in _keys(werte)
 
 
+def _ctx_tarife(stunde: int, wp: dict | None, **prognose_ueberschreiben):
+    """Fenster-Kontext mit Bezugspreis-Reihen: «allgemein» 30 ct je Slot, «waermepumpe» 30 ct außer ``wp``
+    ({slot: cent}, Quelle «zeitfenster»); ``wp=None`` = kein eigener WP-Tarif (die Reihe ist die allgemeine, wie
+    `tarife_zum_stichtag` sie dann einsetzt)."""
+    from backend.core.berechnungen.preis_reihe import PreisReihe
+    from backend.services.ha_export_bezugspreis import Bezugspreise
+
+    allgemein = PreisReihe([30.0] * 49, [False] * 49, "vertrag")
+    waermepumpe = allgemein if wp is None else PreisReihe(
+        [wp.get(i, 30.0) for i in range(49)], [i in wp for i in range(49)], "zeitfenster")
+    bp = Bezugspreise(allgemein=allgemein, waermepumpe=waermepumpe, verguetung_cent=None, verguetung_quelle=None,
+                      verguetung_grund=None, einspeisung_variabel=False, aufschlag=None, ust_prozent=19.0,
+                      wp_eigener_tarif=wp is not None)
+    return baue_fenster_kontext(
+        _prognose(**prognose_ueberschreiben), _preis(), bp,
+        jetzt=datetime.combine(HEUTE, datetime.min.time()).replace(hour=stunde),
+    )
+
+
+async def test_n851_die_fenster_der_wp_rechnen_mit_dem_wp_tarif(db):
+    """N-851: Warmwasser-, Heiz- und Kühlfenster einer Wärmepumpe nehmen die Preis- und Kostenreihe des
+    Wärmepumpen-Tarifs — bis 4.3.7 die des Haushalts, obwohl der Kontext die WP-Reihe trug (gemessen über die Route
+    an devbox-r28: Ersparnis Warmwasser 27 statt 26 ct, Heizen 30 statt 28 ct). Gegenprobe im selben Test: ohne
+    eigenen WP-Tarif (die WP-Reihe ist die allgemeine) bleibt jede Zahl, wie sie ohne WP-Reihe war."""
+    jahr, monat = _letzte_monate(HEUTE, 1)[0]
+    anlage = await _anlage(db)
+    inv = await _geraet(
+        db, anlage, "waermepumpe", {"getrennte_strommessung": True},
+        {(jahr, monat): {"stromverbrauch_kwh": 200.0, "strom_heizen_kwh": 110.0, "strom_warmwasser_kwh": 30.0,
+                         "betriebsart_strom_kuehlen_kwh": 60.0, "modus_abdeckung_h": 700.0}},
+    )
+    anlage.sensor_mapping = _mapping_mit_kuehlzaehler(inv.id)
+    await db.commit()
+    await db.refresh(inv)
+
+    def _fenster(werte):
+        ww, heiz, kuehl = (_sv(werte, k) for k in ("wp_warmwasser_fenster_ab", "wp_heizfenster_stunden",
+                                                    "wp_kuehlfenster_ab"))
+        return (ww.value, ww.zusatz_attribute["kosten_cent_kwh"], ww.zusatz_attribute["preisquelle"],
+                heiz.zusatz_attribute["guenstige_heizstunden"], heiz.zusatz_attribute["ersparnis_cent_vs_profil"],
+                heiz.zusatz_attribute["preisquelle"],
+                kuehl.zusatz_attribute["delta_cent_kwh_vs_jetzt"], kuehl.zusatz_attribute["preisquelle"])
+
+    # Warmwasser ohne Überschuss (kein Verbrauchsprofil); WP-Niedertarif 22–24 Uhr (Slots 23, 24) und 06–07 Uhr (Slot 7).
+    nt = {7: 12.0, 23: 15.0, 24: 15.0}
+    ohne_ww = await _rechne(db, inv, _ctx_tarife(0, None, verbrauch_stundenprofil_kwh=None))
+    mit_ww = await _rechne(db, inv, _ctx_tarife(0, nt, verbrauch_stundenprofil_kwh=None))
+    ww_ohne, ww_mit = _sv(ohne_ww, "wp_warmwasser_fenster_ab"), _sv(mit_ww, "wp_warmwasser_fenster_ab")
+    assert ww_ohne.zusatz_attribute["kosten_cent_kwh"] == pytest.approx(30.0)
+    assert ww_mit.value.startswith("2026-09-21T22:00")
+    assert ww_mit.zusatz_attribute["kosten_cent_kwh"] == pytest.approx(15.0)
+    assert ww_mit.zusatz_attribute["preisquelle"] == "zeitfenster"
+
+    # Heizen und Kühlen um 06:00 (Slot 7 ist die laufende Stunde — dort liegt ein Niedertarif-Slot).
+    ohne = _fenster(await _rechne(db, inv, _ctx_tarife(6, None)))
+    mit = _fenster(await _rechne(db, inv, _ctx_tarife(6, nt)))
+    assert mit[5] == mit[7] == "zeitfenster" and ohne[5] == ohne[7] == "vertrag"
+    assert mit[4] != ohne[4], "Ersparnis des Heizfensters auf dem WP-Tarif"
+    assert mit[6] == pytest.approx(ohne[6] + 18.0), "Kühlfenster gegen den WP-Preis der laufenden Stunde (12 statt 30 ct)"
+
+    # Gegenprobe: ohne eigenen WP-Tarif dieselben Zahlen wie mit allein der allgemeinen Reihe.
+    from backend.core.berechnungen.preis_reihe import LEERE_REIHE, PreisReihe
+    from backend.services.ha_export_bezugspreis import Bezugspreise
+
+    nur_allgemein = Bezugspreise(
+        allgemein=PreisReihe([30.0] * 49, [False] * 49, "vertrag"), waermepumpe=LEERE_REIHE, verguetung_cent=None,
+        verguetung_quelle=None, verguetung_grund=None, einspeisung_variabel=False, aufschlag=None, ust_prozent=19.0)
+    ctx_allein = baue_fenster_kontext(_prognose(), _preis(), nur_allgemein,
+                                      jetzt=datetime.combine(HEUTE, datetime.min.time()).replace(hour=6))
+    assert _fenster(await _rechne(db, inv, ctx_allein)) == ohne
+
+
 # ── P9 — Sonstiges/Verbraucher ──────────────────────────────────────────────
 
 async def test_p9_liefert_erst_den_geraetesensor_dann_das_fenster(db):

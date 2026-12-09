@@ -1031,6 +1031,12 @@ async def _wp_ersparnis_sensor(
 #: ohne exakte Kenntnis der Anlage nicht daneben liegt.
 _WW_FENSTER_DAUER_H = 2
 
+#: N-851: die Tarif-Verwendung der drei Fenster einer Wärmepumpe (Warmwasser, Heizen, Kühlen) — die Preis- und
+#: Kostenreihe des Wärmepumpen-Tarifs, ohne eigenen Tarif dieselbe wie «allgemein» (`FensterKontext.kosten_fuer`). Bis
+#: 4.3.7 rechneten die drei mit der anlagenweiten Reihe (Haushaltstarif), obwohl der Kontext die WP-Reihe trug; Kühlstrom
+#: kostet auch in der Wirtschaftlichkeit den WP-Preis (`wp_wirtschaftlichkeit.py`, `kuehl_kosten`).
+_WP_TARIF = "waermepumpe"
+
 #: Über wie viele Monate der Ø-Tagesverbrauch gebildet wird. Drei Monate
 #: glätten einen einzelnen Ausreißer-Monat und folgen trotzdem der Jahreszeit —
 #: ein Jahresmittel täte das nicht (Warmwasser im August ist nicht Warmwasser
@@ -1150,7 +1156,7 @@ def _warmwasser_fenster(k: _WpSteuerKontext, heute: date) -> None:
     je_tag = (menge / tage) if tage else None
     if je_tag and je_tag > 0:
         f = fenster_fuer_menge(
-            fenster_ctx, je_tag, dauer_h=_WW_FENSTER_DAUER_H,
+            fenster_ctx, je_tag, dauer_h=_WW_FENSTER_DAUER_H, verwendung=_WP_TARIF,
             # N-544: „heute" endet backward mit Slot `SLOTS_JE_TAG` (= 24 =
             # 23–24 Uhr), nicht mit 23 (= 22–23 Uhr). Der Deckel 23 haette die
             # letzte Stunde des Tages ausgeschlossen, in der ein
@@ -1170,7 +1176,7 @@ def _warmwasser_fenster(k: _WpSteuerKontext, heute: date) -> None:
                     None if f.delta_vs_jetzt is None
                     else round(-f.delta_vs_jetzt * je_tag)
                 ),
-                "preisquelle": fenster_ctx.preisquelle,
+                "preisquelle": fenster_ctx.preisquelle_fuer(_WP_TARIF),
             }, berechnung=(
                 f"Ø {fmt_zahl(je_tag, 1)} kWh Warmwasserstrom je Tag aus {tage} Tagen "
                 f"({'gemessen' if herkunft == 'gemessen' else 'aus dem Betriebsmodus abgeleitet'})"
@@ -1191,7 +1197,7 @@ def _heizfenster(k: _WpSteuerKontext) -> None:
     wp_reihe = fenster_ctx.wp_stundenprofil_kwh
     if wp_reihe and any(v > 0 for v in wp_reihe):
         heizstunden = [i for i, v in enumerate(wp_reihe) if v > 0 and i >= fenster_ctx.jetzt_slot]
-        verteilung = verteile_auf_guenstigste(fenster_ctx.kosten, wp_reihe, heizstunden)
+        verteilung = verteile_auf_guenstigste(fenster_ctx.kosten_fuer(_WP_TARIF), wp_reihe, heizstunden)
         if verteilung is not None and verteilung.stunden:
             _an("wp_heizfenster_stunden", len(verteilung.stunden), {
                 "heizstrom_stundenprofil_kwh": [round(v, 2) for v in wp_reihe],
@@ -1203,7 +1209,7 @@ def _heizfenster(k: _WpSteuerKontext) -> None:
                 ],
                 "ersparnis_cent_vs_profil": round(verteilung.ersparnis_cent),
                 "heizzeit_stunden": len(heizstunden),
-                "preisquelle": fenster_ctx.preisquelle,
+                "preisquelle": fenster_ctx.preisquelle_fuer(_WP_TARIF),
                 **fenster_ctx.profil_attribute,
             }, berechnung=(
                 f"{len(verteilung.stunden)} von {len(heizstunden)} Stunden der "
@@ -1272,7 +1278,7 @@ def _kuehlfenster(k: _WpSteuerKontext, heute: date) -> None:
         # Auf der frueheren forward-Achse war `spitze - 1` / `>` dasselbe.
         if je_tag > 0 and spitze is not None and spitze >= fenster_ctx.jetzt_slot:
             f = fenster_fuer_menge(
-                fenster_ctx, je_tag, dauer_h=2, frist_slot=spitze,
+                fenster_ctx, je_tag, dauer_h=2, frist_slot=spitze, verwendung=_WP_TARIF,
             )
             if f is not None:
                 im_fenster = sum(fenster_ctx.ueberschuss_kwh[f.ab:f.bis])
@@ -1291,7 +1297,7 @@ def _kuehlfenster(k: _WpSteuerKontext, heute: date) -> None:
                          .get(str(investition.id), {}) or {})
                         .get("live", {}).get("leistung_kuehlen_w")
                     ),
-                    "preisquelle": fenster_ctx.preisquelle,
+                    "preisquelle": fenster_ctx.preisquelle_fuer(_WP_TARIF),
                 }, berechnung=(
                     f"Ø {fmt_zahl(je_tag, 1)} kWh gemessener Kühlstrom je Tag — günstigstes "
                     f"2-Stunden-Fenster vor der Tageshöchsttemperatur um {spitze:02d}:00"

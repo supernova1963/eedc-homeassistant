@@ -128,14 +128,19 @@ async def baue_tag_status(db: AsyncSession, anlage: Anlage, datum: date) -> TagS
             ),
         )
     if not erwartete_keys:
+        # N-850: `_erwartete_keys` zählt nur Zähler aus Home Assistant; eine Anlage, deren Zähler über MQTT kommen,
+        # landet an jedem Tag ohne Zeilen hier (gemessen: Lab-Kopie 4.12., Anlage 4). Die Lage nicht unterscheiden
+        # (Entscheid Gernot 9.12.2026: höchstens ein richtiger Satz) — der Text sagt, was in beiden Lagen gilt.
         return TagStatus(
             lage="keine_zuordnung",
-            meldung="Für diesen Tag war kein kWh-Zähler zugeordnet.",
+            meldung="Für diesen Tag liegen keine Werte eines kWh-Zählers vor.",
             details=(
                 "Ohne zugeordnete Zähler entstehen keine Tageswerte — auch "
                 "rückwirkend nicht. Unter Einstellungen → Datenquellen die "
                 "kWh-Zeilen belegen (nicht nur die Watt-Zeilen); ab dann füllt "
-                "sich die Tagessicht."
+                "sich die Tagessicht. Steht dort bei den kWh-Zeilen ein "
+                "MQTT-Topic (eedc/…), hat MQTT für diesen Tag keine "
+                "Zählerstände geliefert — eedc kann sie nicht nachholen."
             ),
             link=LINK_DATENQUELLEN,
         )

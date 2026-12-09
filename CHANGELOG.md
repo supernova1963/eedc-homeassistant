@@ -7,6 +7,26 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **HA-Export: die Fenster der Wärmepumpe nehmen den Wärmepumpen-Tarif.** Hast du einen eigenen Wärmepumpen-Tarif
+  gepflegt, rechneten Warmwasser-Fenster, Heizfenster und Kühlfenster (`wp_warmwasser_fenster_ab`,
+  `wp_heizfenster_stunden`, `wp_kuehlfenster_ab`) trotzdem mit dem allgemeinen Tarif. Jetzt nehmen Lage des Fensters,
+  Kosten, Ersparnis und `preisquelle` den Preis deines Wärmepumpen-Tarifs, mit Zeitfenstern den Preis der jeweiligen Stunde.
+  Ohne eigenen Wärmepumpen-Tarif ändert sich nichts.
+- **Daten-Checker: erreicht eedc den MQTT-Broker nicht, sagt der Hinweis das.** Lehnte der Broker die Verbindung ab oder war
+  er nicht erreichbar, meldete der Daten-Checker „… MQTT-Topic(s) erwartet, nie empfangen“ und suchte die Ursache beim
+  Sender. Jetzt steht in dieser Lage „MQTT-Inbound aktiviert, aber nicht mit dem Broker verbunden“ mit dem Satz „eedc ist nicht mit
+  dem Broker verbunden — er ist nicht erreichbar, lehnt die Verbindung ab, oder die Zugangsdaten stimmen nicht.“ und dem
+  Knopf „Zur Verbindung“, und die Verbindungs-Anzeige sagt in dieser Lage „nicht verbunden“ (im Block MQTT-Broker-Verbindung
+  „Import an · nicht verbunden“ und „Nicht verbunden mit …“ statt „Verbunden mit …“).
+- **Cockpit → Tag: leerer Tag bei Zählern über MQTT.** Für einen Tag ohne Werte stand bei einer Anlage, deren Zähler über
+  MQTT kommen, „Für diesen Tag war kein kWh-Zähler zugeordnet.“, obwohl die Zähler zugeordnet sind. Jetzt steht dort
+  „Für diesen Tag liegen keine Werte eines kWh-Zählers vor.“, und der Text nennt auch den Fall, dass MQTT für den Tag nichts
+  geliefert hat.
+
 ## [4.3.7] - 2026-12-09
 
 Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speichert, zum Herunterladen und Wiedereinspielen – ganz oder in Teilen. Das bisherige JSON-Backup entfällt; alte JSON-Backups lassen sich nicht mehr einspielen, zieh nach dem Update einmal ein Vollbackup. Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn daneben ein einzelner Betriebsart-Zähler zugeordnet ist – der Zähler ersetzt nur noch seine Betriebsart. „PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0. Neu ist „Teilen“ in *Cockpit → Monat*: ein fertiger Monatstext zum Kopieren und die Monatskarte als Bild für jeden abgeschlossenen Monat.

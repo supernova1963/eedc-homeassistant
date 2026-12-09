@@ -566,6 +566,9 @@ class MqttInboundService:
         """Gibt den Status des Services + Cache zurück."""
         status = self.cache.get_status()
         status["subscriber_aktiv"] = self._running
+        # N-849: `subscriber_aktiv` sagt nur, dass der Dienst läuft — auch in der Reconnect-Schleife, wenn der Broker
+        # ablehnt. Ob die Verbindung lebt, sagt `cache.verbunden`; die Verbindungs-Anzeige liest `verbunden`.
+        status["verbunden"] = self._running and self.cache.verbunden
         status["broker"] = f"{self.host}:{self.port}"
         return status
 

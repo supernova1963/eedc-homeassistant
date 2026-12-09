@@ -65,6 +65,7 @@ import ConnectorSetupWizard from '../../pages/ConnectorSetupWizard'
 import CloudImportWizard from '../../pages/CloudImportWizard'
 import { SperreProvider } from '../../context/SperreContext'
 import { entsperrungAnfordern } from '../../lib/sperreSpeicher'
+import { liveDashboardApi } from '../../api/liveDashboard'
 
 /**
  * Feld unter seiner sichtbaren Beschriftung. `ui/Input`/`ui/Select` verbinden Label und Feld nur
@@ -137,5 +138,26 @@ describe('Passwortfelder der Einstellungen — autocomplete', () => {
     const feld = await screen.findByPlaceholderText('PIN')
     expect(feld).toHaveAttribute('autocomplete', 'new-password')
     expect(passwortfelder()).toHaveLength(1)
+  })
+})
+
+describe('MQTT-Broker-Verbindung — Verbindungszeile (N-849)', () => {
+  it('«Verbunden mit …» nur bei lebender Verbindung, sonst «Nicht verbunden mit …» (Broker lehnt ab)', async () => {
+    const status = vi.mocked(liveDashboardApi.getMqttStatus)
+    status.mockResolvedValueOnce({
+      verfuegbar: true, subscriber_aktiv: true, verbunden: false, broker: 'broker.lan:1883', empfangene_nachrichten: 0,
+    })
+    const { unmount } = render(<MqttBrokerForm />)
+    expect(await screen.findByText('Nicht verbunden mit broker.lan:1883')).toBeInTheDocument()
+    expect(screen.queryByText(/^Verbunden mit/)).toBeNull()
+    unmount()
+
+    // Gegenprobe: dieselbe Antwort mit lebender Verbindung.
+    status.mockResolvedValueOnce({
+      verfuegbar: true, subscriber_aktiv: true, verbunden: true, broker: 'broker.lan:1883', empfangene_nachrichten: 42,
+    })
+    render(<MqttBrokerForm />)
+    expect(await screen.findByText('Verbunden mit broker.lan:1883 · 42 Nachrichten empfangen')).toBeInTheDocument()
+    expect(screen.queryByText(/Nicht verbunden/)).toBeNull()
   })
 })

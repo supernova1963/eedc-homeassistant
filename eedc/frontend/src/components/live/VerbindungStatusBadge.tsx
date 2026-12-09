@@ -52,10 +52,11 @@ export default function VerbindungStatusBadge({ kind }: Props) {
         // Kein Broker hinterlegt → der Block ist schlicht noch nicht eingerichtet.
         if (cfg && !cfg.broker_konfiguriert) return setzen('aus', 'nicht eingerichtet')
         if (!settings.enabled) return setzen('aus', 'Import aus')
-        // Import gewollt, aber der Subscriber läuft nicht → das ist ein Problem,
+        // Import gewollt, aber keine Verbindung zum Broker → das ist ein Problem,
         // kein Normalzustand (bewusst der Prozess-, nicht der Einstellungs-Zustand:
-        // hier ist „läuft es wirklich?" die Frage, nicht „darf es?").
-        if (status && !status.subscriber_aktiv) return setzen('warn', 'Import an · nicht verbunden')
+        // hier ist „läuft es wirklich?" die Frage, nicht „darf es?"). N-849: `verbunden`,
+        // nicht `subscriber_aktiv` — der Dienst läuft auch weiter, wenn der Broker ablehnt.
+        if (status && !status.verbunden) return setzen('warn', 'Import an · nicht verbunden')
         return setzen('gut', 'verbunden · Import an')
       })
 

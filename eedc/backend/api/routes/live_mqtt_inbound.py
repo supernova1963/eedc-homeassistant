@@ -32,6 +32,7 @@ async def get_mqtt_inbound_status():
         return {
             "verfuegbar": False,
             "subscriber_aktiv": False,
+            "verbunden": False,
             "grund": "MQTT nicht aktiviert",
         }
     return svc.get_status()

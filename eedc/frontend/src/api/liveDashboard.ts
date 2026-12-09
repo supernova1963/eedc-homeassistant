@@ -321,6 +321,9 @@ export interface TagesverlaufResponse {
 export interface MqttInboundStatus {
   verfuegbar: boolean
   subscriber_aktiv: boolean
+  /** N-849: der Dienst läuft UND die Verbindung zum Broker lebt (`subscriber_aktiv` bleibt wahr, wenn der Broker ablehnt).
+   *  Optional nur im Typ: das Backend sendet es immer; die Anzeige wertet ein fehlendes Feld als «nicht verbunden». */
+  verbunden?: boolean
   empfangene_nachrichten?: number
   letzte_nachricht?: string | null
   anlagen_mit_daten?: number[]
