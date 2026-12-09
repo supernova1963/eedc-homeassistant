@@ -480,6 +480,7 @@ async def _speicher_und_soll(ctx: _TagKontext) -> None:
     sowie die SOLL-Erreichung — Eingänge aus der Tag-Zeile von ``tage-werte`` (``baue_tage_werte`` für genau diesen
     Tag, dieselbe Zeile, die *Cockpit → Tag* anzeigt), Netzladung und Preise aus dieser Antwort, Formeln im Layer.
     Bis dahin rechnete der Client (``KomponentenSektionen.tsx``, ``TagBilanz.tsx``) aus zwei Antworten."""
+    from backend.core.berechnungen import pv_erzeugung_ohne_sonstige_kwh
     from backend.core.berechnungen.ergebnis import quote
     from backend.core.berechnungen.speicher_bilanz import speicher_bilanz_kwh, speicher_wirkungsverluste
     from backend.services.energie_profil.tage_werte import baue_tage_werte
@@ -501,7 +502,13 @@ async def _speicher_und_soll(ctx: _TagKontext) -> None:
         speicher_verlust_netz_kwh=wv.verlust_netz_kwh if wv else None,
         speicher_netzladung_anteil_prozent=wv.anteil_netz * 100 if wv else None,
         speicher_netzladung_anteil_gekappt=wv.gekappt if wv else None,
-        soll_erreichung_prozent=quote(zeile.erzeugung, ctx.soll_pv, nur_positiver_nenner=True),
+        # N-854: SOLL ist ein PV-SOLL — an einem Tag mit lieferndem sonstigem Erzeuger mit Zähler (BHKW) zählt nur die PV
+        # der Zeile; die Weiche ist dieselbe wie beim spez. Ertrag der Zeile (`_sonstige_erzeugung_zaehler_kwh`).
+        soll_erreichung_prozent=quote(
+            pv_erzeugung_ohne_sonstige_kwh(zeile.erzeugung, zeile.pv_anlage, zeile.bkw,
+                                           zeile._sonstige_erzeugung_zaehler_kwh),
+            ctx.soll_pv, nur_positiver_nenner=True,
+        ),
     )
 
 

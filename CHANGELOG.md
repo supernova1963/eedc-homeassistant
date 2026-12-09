@@ -35,6 +35,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   und Balkonkraftwerke. Ohne sonstigen Erzeuger ändert sich nichts; die Bilanz (PV gesamt mit allen Erzeugern) bleibt, wie sie
   ist. Grenze: fehlen einem Zähler die Stunden von heute und rechnet eedc den Tag aus seinen eigenen Stundenwerten, zeigt die
   Stundenkurve „Ist“ in *Auswertungen → Prognose* PV und sonstige Erzeuger weiter zusammen.
+- **Cockpit → Tag: SOLL-Erreichung und spezifischer Ertrag zählen ein BHKW nicht mehr als PV.** Lief an einem Tag ein Gerät
+  „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW), standen unter „PV-Erzeugung“ die SOLL-Erreichung und der spezifische
+  Ertrag (kWh/kWp) zu hoch, ebenso die Spalte „Spez. Ertrag“ der Tageswerte in *Auswertungen → Tabelle*: beide teilten die
+  Erzeugung mit dem BHKW durch das PV-SOLL bzw. die kWp der PV (an einer Testanlage mit 1,5 kW BHKW: 107 statt 56 % und 0,91
+  statt 0,47 kWh/kWp). Jetzt zählt dort nur die Erzeugung der PV-Module und Balkonkraftwerke. „PV-Erzeugung“ selbst und die
+  Bilanz zählen das BHKW weiter mit; ohne sonstigen Erzeuger ändert sich nichts. Monat, Jahr, PDF-Berichte, HA-Export und
+  Community zählten schon nur die PV.
 
 ## [4.3.7] - 2026-12-09
 

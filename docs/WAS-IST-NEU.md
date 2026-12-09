@@ -17,6 +17,8 @@
 
 **„PV-Prognose heute (nachgeführt)“: ein BHKW zählt nicht mehr als PV.** Hast du ein Gerät „Sonstiges“ mit Erzeugungszähler – etwa ein BHKW –, zählte seine Erzeugung bei „bisher erzeugt“ mit, obwohl die Prognose nur deine PV-Module und Balkonkraftwerke kennt. Lief der Erzeuger, lagen die nachgeführte Prognose, „Rest heute“, „Prognose-Abweichung heute“, „Speicher voll um“, „Tag läuft auf ~X kWh hinaus“ in *Cockpit → Live* und der Ist-Wert von heute in *Auswertungen → Prognose* zu hoch. Jetzt zählt dort nur die PV. Ohne sonstigen Erzeuger ändert sich nichts, und die Bilanz zählt weiter alle Erzeuger. → [Prognosen §5.3](HANDBUCH_PROGNOSEN.md#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag)
 
+**Cockpit → Tag: SOLL-Erreichung und spezifischer Ertrag nur aus der PV.** Lief an einem Tag ein BHKW oder ein anderes Gerät „Sonstiges“ mit Erzeugungszähler, lagen unter „PV-Erzeugung“ die SOLL-Erreichung und der spezifische Ertrag zu hoch (und die Spalte „Spez. Ertrag“ der Tageswerte in *Auswertungen → Tabelle*) — sie zählten den Erzeuger mit, obwohl SOLL und kWp nur die PV kennen. Jetzt zählt dort nur die PV; „PV-Erzeugung“ und die Bilanz zählen weiter alle Erzeuger. Ohne sonstigen Erzeuger ändert sich nichts. → [Bedienung §2.2](HANDBUCH_BEDIENUNG.md#22-tag)
+
 ---
 
 ## v4.3.7 — 9. Dezember 2026

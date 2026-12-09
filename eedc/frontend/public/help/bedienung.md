@@ -341,7 +341,12 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 - **Stundenwerte-Tabelle** mit den Spalten **Gesamtverbrauch** (= PV + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung, je Stunde nicht unter 0) und **Restverbrauch**
   (= Gesamtverbrauch − Wärmepumpe − Wallbox − sonstige erfasste Verbraucher); die Formel steht im Tooltip des Spaltenkopfs
 - **Tagesbilanz** als Kennzahl-Strip (Summen des Tages) — die Kachel **„Ø-Preis Netz“** zeigt den Netzbezugspreis des
-  Tages; fehlen die Tagesdetails (Ladefehler), steht dort „—“ statt eines aus gerundeten Anzeigewerten zurückgerechneten Preises
+  Tages; fehlen die Tagesdetails (Ladefehler), steht dort „—“ statt eines aus gerundeten Anzeigewerten zurückgerechneten Preises.
+  Unter **„PV-Erzeugung"** stehen das SOLL des Tages mit seiner Erreichung in % und der spezifische Ertrag (kWh/kWp). Beide
+  zählen nur deine PV-Module und Balkonkraftwerke: hat an dem Tag ein Gerät „Sonstiges" mit Erzeugungszähler geliefert
+  (etwa ein BHKW), zählt „PV-Erzeugung" es mit (die Bilanz zählt alle Erzeuger), die SOLL-Erreichung und der spezifische
+  Ertrag nicht — sie liegen dann unter „PV-Erzeugung ÷ SOLL" bzw. „PV-Erzeugung ÷ kWp". Dasselbe gilt für die Spalte
+  „Spez. Ertrag" der Tageswerte in *Auswertungen → Tabelle*
 - Detail-Sektionen je nach vorhandenen Komponenten
 - Der Block **E-Mobilität** zeigt die Ladung des Tages, sobald sie gemessen ist: aus dem Ladezähler der Wallbox, sonst aus
   ihrem Leistungsverlauf — gezählt werden deine privaten Geräte wie im Monat (die Karten „Heute" im E-Mobilitäts-Hub zeigen

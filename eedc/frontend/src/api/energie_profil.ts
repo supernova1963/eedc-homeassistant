@@ -462,7 +462,8 @@ export interface TagDetail {
   speicher_verlust_netz_kwh?: number | null
   speicher_netzladung_anteil_prozent?: number | null
   speicher_netzladung_anteil_gekappt?: boolean | null
-  /** SOLL-Erreichung des Tages in % = Erzeugung (`tage-werte`) ÷ `soll_pv_kwh`; ohne Erzeugung `null`. */
+  /** SOLL-Erreichung des Tages in % = PV des Tages (`tage-werte`; mit lieferndem sonstigem Erzeuger nur `pv_anlage` + `bkw`,
+   *  N-854) ÷ `soll_pv_kwh`; ohne Erzeugung `null`. */
   soll_erreichung_prozent?: number | null
   /** Welche **Geräte** hinter den anlagenweiten Tagessummen stecken, je Typ.
    *  Speist den `GeraeteHinweis` („Aggregiert aus: …"), der ab zwei Geräten

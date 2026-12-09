@@ -696,7 +696,39 @@ async def _n852_lage(ds, heute: date, jetzt: datetime, monkeypatch) -> dict:
         ohne_regel = (await pih.pv_ist_heute(ds.db, ds.aid, heute)).profil().tageswert_kwh
     return {"guete": (await ks.pv_ist_je_tag(ds.db, ds.aid, tz))[heute], "roh": roh, "pi": pi,
             "ist": pi.profil().tageswert_kwh, "vergleich": vergleich.ist_heute_kwh, "kanon": kanon.ist_bisher_kwh,
-            "ohne_regel": ohne_regel, "roh_summe": sum(z.pv_kw for z in roh if z.pv_kw is not None)}
+            "ohne_regel": ohne_regel, "roh_summe": sum(z.pv_kw for z in roh if z.pv_kw is not None),
+            **await _n854_tag(ds, heute, monkeypatch)}
+
+
+async def _n854_tag(ds, heute: date, monkeypatch) -> dict:
+    """N-854 auf derselben Lage: Tageswerte (spez. Ertrag) und Tagesdetail (SOLL-Erreichung; PV-SOLL gestellt 20 kWh,
+    ohne Lernfaktor) — mit der Regel und ohne sie (Gegenprobe: der Layer gibt die Bilanz-Erzeugung durch)."""
+    import backend.core.berechnungen as cb
+    from backend.api.routes import live_wetter
+    from backend.api.routes.energie_profil.tag import get_tag_detail
+    from backend.services.energie_profil import tage_werte as tw
+
+    await ds.db.execute(update(TagesZusammenfassung).where(
+        TagesZusammenfassung.anlage_id == ds.aid, TagesZusammenfassung.datum == heute).values(pv_prognose_kwh=20.0))
+    await ds.db.commit()
+    anlage = await ds.db.get(Anlage, ds.aid)
+
+    async def _messen() -> tuple:
+        merken.leeren()
+        zeile = next(z for z in await tw.baue_tage_werte(ds.db, anlage, heute, heute) if z.datum == heute)
+        return zeile, (await get_tag_detail(ds.aid, heute, ds.db)).soll_erreichung_prozent
+
+    with monkeypatch.context() as m:
+        m.setattr(live_wetter, "_get_lernfaktor", _ohne_lernfaktor)
+        zeile, soll = await _messen()
+        m.setattr(tw, "pv_erzeugung_ohne_sonstige_kwh", lambda e, *_: e)
+        m.setattr(cb, "pv_erzeugung_ohne_sonstige_kwh", lambda e, *_: e)
+        zeile_ohne_regel, soll_ohne_regel = await _messen()
+    return {"zeile": zeile, "soll": soll, "zeile_ohne_regel": zeile_ohne_regel, "soll_ohne_regel": soll_ohne_regel}
+
+
+async def _ohne_lernfaktor(*_a, **_k):
+    return None
 
 
 async def test_n852_pv_ist_heute_ohne_sonstige_erzeuger(uhr, monkeypatch):
@@ -704,7 +736,11 @@ async def test_n852_pv_ist_heute_ohne_sonstige_erzeuger(uhr, monkeypatch):
     sonstige Erzeuger. Form M10 (BHKW, Kategorie erzeuger, 0,25 kWh je Stunde neben PV und BKW): am Kanal-Tag je Stunde
     die Summe der PV-Komponenten, am Bestandstag die Tagessumme der PV-Zähler (``pv_ist_je_tag``) — beide gleich dem
     Güte-Ist; ``pv_kw`` selbst trägt das BHKW weiter (24 × 0,25 kWh). Gegenprobe je Tagesart: ohne die Regel stünde das
-    BHKW im Ist."""
+    BHKW im Ist.
+
+    N-854 auf derselben Lage (Cockpit → Tag): «SOLL-Erreichung» und «Spez. Ertrag» des Tages zählen die PV-Module und
+    Balkonkraftwerke, nicht das BHKW; die angezeigte Erzeugung der Bilanz trägt es weiter. Gegenprobe im selben Test:
+    ohne die Regel stünde das BHKW im Zähler beider Quoten."""
     heute = date(2026, 7, 2)
     jetzt = datetime(2026, 7, 2, 23, 30)
     async with kg.datenstand("achsen", "M10", "HA", teilen=True) as ds:
@@ -718,3 +754,15 @@ async def test_n852_pv_ist_heute_ohne_sonstige_erzeuger(uhr, monkeypatch):
         assert lage["ist"] == pytest.approx(lage["guete"], abs=0.02)                   # das Ist = Güte-Ist
         assert lage["vergleich"] == lage["ist"] and lage["kanon"] == round(lage["ist"], 1)
         assert lage["ohne_regel"] == pytest.approx(lage["roh_summe"])                   # Gegenprobe: Regel weg ⇒ BHKW im Ist
+        z, z_ohne = lage["zeile"], lage["zeile_ohne_regel"]
+        pv = z.pv_anlage + z.bkw
+        assert z.sonstiges_erzeugung == pytest.approx(6.0, abs=0.02)                    # das BHKW lieferte
+        assert z.erzeugung - pv == pytest.approx(6.0, abs=0.02)                         # Bilanz-Erzeugung trägt es weiter
+        assert lage["soll"] == pytest.approx(pv / 20.0 * 100)                           # SOLL-Erreichung nur PV
+        assert z.spezErtrag == pytest.approx(z_ohne.spezErtrag * pv / z.erzeugung, abs=0.006)  # spez. Ertrag nur PV
+        assert lage["soll_ohne_regel"] == pytest.approx(z.erzeugung / 20.0 * 100)       # Gegenprobe: BHKW im Zähler
+        assert z_ohne.spezErtrag > z.spezErtrag and z_ohne.erzeugung == z.erzeugung
+    # Ohne Lieferung (0 oder kein Gerät) bleibt die Bilanz-Erzeugung — auch die Rundung der Komponenten bewegt nichts.
+    from backend.core.berechnungen import pv_erzeugung_ohne_sonstige_kwh as pv_ohne
+    assert pv_ohne(9.825, 9.42, 0.41, 0.0) == 9.825 and pv_ohne(9.825, 9.42, 0.41, None) == 9.825
+    assert pv_ohne(None, 9.42, 0.41, 3.0) is None and pv_ohne(18.915, 9.42, 0.41, 9.09) == pytest.approx(9.83)

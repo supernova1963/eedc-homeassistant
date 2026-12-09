@@ -107,6 +107,31 @@ def summe_bkw_kwh(komponenten_kwh: Optional[dict]) -> float:
     return _summe_prefix(komponenten_kwh, ("bkw_",), nur_positiv=True)
 
 
+def pv_erzeugung_ohne_sonstige_kwh(
+    erzeugung_kwh: Optional[float],
+    pv_anlage_kwh: float,
+    bkw_kwh: float,
+    sonstige_erzeugung_kwh: Optional[float],
+) -> Optional[float]:
+    """Die PV-Erzeugung eines Tages für die Kennzahlen, die nur die PV kennen — SOLL-Erreichung und spezifischer
+    Ertrag des Tages (Fund N-854).
+
+    ``erzeugung_kwh`` ist die Tages-Erzeugung der Bilanz: PV-Module, Balkonkraftwerke **und** sonstige Erzeuger mit
+    Erzeugungszähler (Kategorie ``erzeugung_sonstiges``, etwa ein BHKW — für die Bilanz gewollt, «PV gesamt = alle
+    Quellen»). Das PV-SOLL und die kWp kennen nur die PV. Hat ein sonstiger Erzeuger **mit Zähler** an dem Tag geliefert
+    (``sonstige_erzeugung_kwh`` ≠ 0 — die Menge aus den Komponenten des Tages, nicht aus dem Leistungspfad: nur sie steckt
+    in ``erzeugung_kwh``), gilt deshalb die Summe der PV-Komponenten ``pv_anlage_kwh + bkw_kwh``
+    (``summe_pv_anlage_kwh`` + ``summe_bkw_kwh`` = ``summe_pv_bkw_kwh``); sonst bleibt ``erzeugung_kwh`` — ohne
+    sonstigen Erzeuger bewegt sich keine Zahl, auch nicht durch die andere Rundung der Komponenten (dieselbe Regel wie
+    N-852 am Bestandstag, ``services/energie_profil/pv_ist_heute.py``). ``None`` (keine PV erfasst) bleibt ``None``.
+    """
+    if erzeugung_kwh is None:
+        return None
+    if sonstige_erzeugung_kwh is None or sonstige_erzeugung_kwh == 0:
+        return erzeugung_kwh
+    return pv_anlage_kwh + bkw_kwh
+
+
 #: Die Herkunftsmarke eines verteilten Tageswerts (`services/provenance.py::ABGELEITET_KWP_ANTEIL`
 #: — dort definiert, hier gespiegelt, weil der Layer `services/` nicht importiert).
 _MARKE_KWP_ANTEIL = "kwp_anteil"

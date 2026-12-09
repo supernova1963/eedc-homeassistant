@@ -438,6 +438,20 @@ Felder, Einheiten und Quellen je Typ stehen in der [Übersicht der Größen §1]
   Modul-Kinder abgetretenes Balkonkraftwerk zählt über seine Kinder, N-266); `Anlage.leistung_kwp` nur, wenn diese Summe 0 ist
   (`core/berechnungen/anlagen_kwp.py::anlagen_kwp`, `mit_bkw=True`). Zähler und Nenner dieselbe Grundgesamtheit (F-58, N-386).
   Die Monats-Antwort führt diese Leistung als `spez_ertrag_nenner_kwp`; Monatstext und Monatskarte nennen sie im Kopf.
+- **Spezifischer Ertrag und SOLL-Erreichung des Tages** (*Cockpit → Tag*, Spalte «Spez. Ertrag» der Tageswerte; N-854): der
+  Zähler ist die PV des Tages, nicht `Erzeugung_gesamt`. Die Erzeugung der Tageszeile (`tage-werte.erzeugung`) ist die
+  Bilanzgröße mit den sonstigen Erzeugern hinter dem Zähler (Kategorie `erzeugung_sonstiges`, etwa ein BHKW); PV-SOLL und kWp
+  kennen nur die PV. Layer `energie.pv_erzeugung_ohne_sonstige_kwh`: hat ein sonstiger Erzeuger mit Zähler an dem Tag
+  geliefert (Menge in den Komponenten des Tages ≠ 0 — nicht der Leistungspfad-Rückfall, aus dem `sonstiges_erzeugung` an
+  Tagen ohne Zählerwert stammt; er steckt nicht in der Bilanz-Erzeugung), gilt Σ der PV-Komponenten
+  (`summe_pv_anlage_kwh` + `summe_bkw_kwh` = `summe_pv_bkw_kwh`), sonst bleibt die Bilanz-Erzeugung — ohne sonstigen Erzeuger,
+  mit einem ohne Zähler oder ohne Erzeugung bewegt sich keine Zahl, auch nicht durch die Rundung der Komponenten (dieselbe
+  Regel wie N-852 am Bestandstag). Spez. Ertrag (Tag) = `kennzahlen.spezifischer_ertrag_kwh_kwp(PV des Tages, kWp
+  des Tages)`, 2 Stellen (`services/energie_profil/tage_werte.py::_energie_spalten`); SOLL-Erreichung §3.5d. Monat, Jahr, PDF,
+  HA-Export und Community lesen die PV-Größe der Monats-Fakten (`pv_erzeugung_kwh`, `erzeugung.pv_kwh`) und sind nicht betroffen.
+  Grenze: ein Gerät «Sonstiges», dessen Feld `erzeugung_kwh` zugeordnet ist, dessen Kategorie aber nicht «Erzeuger» lautet,
+  zählt die Bilanz als sonstigen Erzeuger, die Weiche aber nicht (sie liest die Kategorie) — an solchen Tagen bleibt die
+  Bilanz-Erzeugung im Zähler (am Code gelesen, nicht gemessen).
 
 #### Formeln
 
@@ -3083,8 +3097,11 @@ bewertet). Die Mengenzeile erscheint nur mit Zahl (*Cockpit → Monat/Jahr*, Kom
 >                         (baue_finanz_zeile mit der Monatsdaten-Zeile; bei dynamischem Tarif ihr abgerechneter Monats-Ø);
 >                         Herkunft = die des Slot-Tags, ohne Slot-Tag None (SOLL P-2; dieselbe Quelle wie die
 >                         Tages-Tabelle, sonst die F-18-Klasse)                                — Phase _tag_preis
-> SOLL-Erreichung (Tag) = Erzeugung der Tag-Zeile von tage-werte ÷ Tages-SOLL PV × 100 (ergebnis.quote, nur mit SOLL > 0
->                         und Erzeugung; Päckchen BB — bis dahin teilte der Client zwei Antworten)  — Phase _speicher_und_soll
+> SOLL-Erreichung (Tag) = PV des Tages ÷ Tages-SOLL PV × 100 (ergebnis.quote, nur mit SOLL > 0 und Erzeugung; Päckchen BB —
+>                         bis dahin teilte der Client zwei Antworten); PV des Tages = Layer pv_erzeugung_ohne_sonstige_kwh
+>                         auf der Tag-Zeile von tage-werte: «erzeugung», an einem Tag mit lieferndem sonstigem Erzeuger
+>                         mit Zähler «pv_anlage» + «bkw» (N-854; Weiche der Zeile, nicht in der Antwort)
+>                                                                                            — Phase _speicher_und_soll
 > Nenner je Funktion    = Strom Heizen bzw. Warmwasser aus der Faltung funktions_eingaenge_der_anlage, wo sie > 0 trägt,
 >                         sonst der Tageswert samt seiner None-heit (_nenner_der_funktion — nur die Faltung kennt die
 >                         Ein-Achsen-Regel R-4); Zähler = die Tagessumme (aufgelöste Heizwärme D1, Warmwasser)

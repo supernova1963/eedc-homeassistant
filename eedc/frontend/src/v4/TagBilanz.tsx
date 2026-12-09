@@ -90,8 +90,9 @@ export function baueTagKpis(
    *  kommt wie `netzbezugPreisCent` — `TagWerte` (die Tabellenzeile) trägt ihn
    *  nicht. */
   netzbezugPreisHerkunft?: TagDetailPreisHerkunft,
-  /** SOLL-Erreichung des Tages (`tagDetail.soll_erreichung_prozent`, Päckchen BB): Erzeugung ÷ SOLL im Backend
-   *  aus derselben Tag-Zeile (`ergebnis.quote`) — bis dahin teilte hier der Client zwei Antworten. */
+  /** SOLL-Erreichung des Tages (`tagDetail.soll_erreichung_prozent`, Päckchen BB): PV des Tages ÷ SOLL im Backend
+   *  aus derselben Tag-Zeile (`ergebnis.quote`; ein liefernder sonstiger Erzeuger zählt nicht mit, N-854) — bis dahin
+   *  teilte hier der Client zwei Antworten. Die Kachel zeigt daneben die Erzeugung der Bilanz (mit BHKW). */
   sollErreichungProzent?: number | null,
 ): KpiStripItem[] {
   // Ohne erfasste Tages-Erzeugung bleibt das SOLL stehen, die Erfüllung aber
