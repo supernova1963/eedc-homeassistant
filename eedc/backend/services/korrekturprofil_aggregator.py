@@ -27,7 +27,8 @@ Datenquelle:
   AC-Grenze nichts liefern KANN; ein ungekapptes SOLL würde die physikalische
   Grenze als dauerhaften Prognosefehler in die Faktoren schreiben.
 - Stündliches IST `TagesEnergieProfil.pv_kw` (Stundenmittel in kW, numerisch
-  = kWh pro Stunden-Slot)
+  = kWh pro Stunden-Slot) — PV-Module und Balkonkraftwerke ohne sonstige Erzeuger
+  (Fund N-853, `energie_profil/pv_ist_heute.pv_stunden_der_tage`)
 - Stündliches Wetter `TagesEnergieProfil.bewoelkung_prozent / niederschlag_mm
   / wetter_code` (Päckchen 1 + Backfill)
 
@@ -251,16 +252,22 @@ async def lade_ist_wetter_stunden(db: AsyncSession, anlage_id: int, tage) -> lis
     Bestandszeile der Stunde, S4-R-3b), sonst die Stundenzeile. Gepaart wird mit Reihen im **Backward-Slot** (Lern-SOLL,
     Day-Ahead-Profil ``Index h = [h-1, h)``, Sonnenstand ``solar_position_lokal`` in Slot-Mitte): eine Mischzeile liegt über
     ``slot_konvention.backward_slot_der_zeile`` auf dem Slot ihrer Stunde (Stunde 23 ⇒ Slot 0 des Folgetags) —
-    das Raster übernimmt die Paarung, die eine Umrechnung wie ``strompreis_aggregator.slot_kosten_aus_zeilen``."""
+    das Raster übernimmt die Paarung, die eine Umrechnung wie ``strompreis_aggregator.slot_kosten_aus_zeilen``.
+
+    **PV ohne sonstige Erzeuger (Fund N-853):** gelesen über ``pv_ist_heute.pv_stunden_der_tage`` — an einem Tag, an dem
+    ein sonstiger Erzeuger mit Zähler (BHKW, Wind) geliefert hat, je Kanal-Stunde die PV der PV-Zähler und die Spanne der
+    PV-Zähler; ein solcher Bestandstag trägt keine PV-Stundenmenge und fällt hier aus (sein Tag zählt im Skalar mit der
+    Tagessumme der PV-Zähler, ``_lade_tagesist_skalar``). Ohne solchen Erzeuger dieselben Zeilen wie ``stunden_der_tage``."""
     from backend.core.berechnungen.slot_konvention import backward_slot_der_zeile
-    from backend.services.energie_profil.kanal_stunden import stunden_der_tage
+    from backend.services.energie_profil.pv_ist_heute import pv_stunden_der_tage
 
     tage = set(tage)
     if not tage:
         return []
     out: list[tuple] = []
-    for z in await stunden_der_tage(db, anlage_id, min(tage), max(tage), felder=_IST_WETTER_FELDER):
-        if z.datum not in tage:
+    p = await pv_stunden_der_tage(db, anlage_id, min(tage), max(tage), felder=_IST_WETTER_FELDER)
+    for z in p.zeilen:
+        if z.datum not in tage or z.datum in p.ohne_pv_stunden:
             continue
         datum, slot = backward_slot_der_zeile(z)
         out.append((datum, slot, z.pv_kw, z.bewoelkung_prozent, z.niederschlag_mm, z.wetter_code, z.spannen))
@@ -272,7 +279,9 @@ async def _lade_tagesist_skalar(
 ) -> dict[date, tuple[float, float]]:
     """Pro Tag im Zeitraum: `(ist_kwh, prognose_kwh)` als Skalar-Tagesdaten.
 
-    IST = Summe `pv_kw` über die 24 Stunden des Tages (kW × 1h = kWh).
+    IST = Summe `pv_kw` über die 24 Stunden des Tages (kW × 1h = kWh) — PV ohne sonstige Erzeuger (Fund N-853,
+    `pv_ist_heute.pv_stunden_der_tage`); an einem Bestandstag, an dem ein sonstiger Erzeuger mit Zähler geliefert hat,
+    die Tagessumme der PV-Zähler (dieselbe Größe wie das Ist der Prognosegüte, `pv_ist_je_tag`), nicht verteilt.
     SOLL = `lern_soll_kwh` aus TagesZusammenfassung (Σ der Lern-SOLL-Slots).
 
     ⛔ **Nicht `pv_prognose_kwh`** (N-547). Jenes Feld ist die rohe,
@@ -305,13 +314,17 @@ async def _lade_tagesist_skalar(
         return {}
 
     # HA-Bauform S5 (S5-R1): das Tages-IST aus `stunden_der_tage` — an einem Kanal-Tag Σ der Mischzeilen (PV wie
-    # Cockpit → Tag, Kalendertag), sonst Σ der Stundenzeilen wie bisher.
-    from backend.services.energie_profil.kanal_stunden import stunden_der_tage
+    # Cockpit → Tag, Kalendertag), sonst Σ der Stundenzeilen wie bisher; N-853: ohne sonstige Erzeuger.
+    from backend.services.energie_profil.pv_ist_heute import pv_stunden_der_tage
 
+    p = await pv_stunden_der_tage(db, anlage_id, min(prog_pro_tag), max(prog_pro_tag), felder=("pv_kw",))
     ist_pro_tag: dict[date, float] = {}
-    for z in await stunden_der_tage(db, anlage_id, min(prog_pro_tag), max(prog_pro_tag), felder=("pv_kw",)):
-        if z.datum in prog_pro_tag and z.pv_kw is not None and z.pv_kw > 0:
+    for z in p.zeilen:
+        if z.datum in prog_pro_tag and z.datum not in p.ohne_pv_stunden and z.pv_kw is not None and z.pv_kw > 0:
             ist_pro_tag[z.datum] = ist_pro_tag.get(z.datum, 0.0) + z.pv_kw
+    for d, summe in p.tagessumme.items():
+        if d in prog_pro_tag and summe is not None and summe > 0:
+            ist_pro_tag[d] = summe
 
     return {
         datum: (ist_pro_tag[datum], prog_pro_tag[datum])

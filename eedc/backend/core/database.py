@@ -1579,6 +1579,11 @@ async def _run_data_migrations() -> None:
         from backend.services.migrations.migrate_n835_eedc_mittag import NAME as _N835, migriere as eedc_mittag_leeren
         await _apply_once(_N835, eedc_mittag_leeren)
 
+        # N-853: die gespeicherten Korrekturprofile der Anlagen mit einem Gerät «Sonstiges» (Erzeuger) mit Erzeugungszähler
+        # einmalig leeren — sie lernten das BHKW als PV mit; der Lauf um 02:30 lernt neu, ohne Übergangsregel. Lokal, kein HTTP.
+        from backend.services.migrations.migrate_n853_korrekturprofil_leeren import NAME as _N853, migriere as kp_leeren
+        await _apply_once(_N853, kp_leeren)
+
         # N-545: Die Sensor-Definitionen eines NEUEN Pakets starten bei einer
         # BESTANDSinstallation abgewaehlt (Entscheid Gernot 22.09.2026). Kein
         # `_apply_once` — der Name einer Migration gilt einmal je Installation,

@@ -31,6 +31,10 @@ Abgedeckt:
   (e) Migration idempotent + Ü1-Rettung über `aggregate_day`
   (f) gesäte AC-Grenze: die Lern-SOLL-Slots liegen **unter** der Grenze
   (g) das Lern-SOLL fasst die Genauigkeits-Schwelle nicht an (seit N-782: sie liest die Vorhersage)
+  (h) N-853: die Migration leert die Profile nur an Anlagen mit Erzeuger «Sonstiges» und Erzeugungszähler; danach
+      lernt der Lauf ohne Übergangsregel (Gegenproben: andere Anlagen behalten Zeilen und Regel)
+
+Schwesterdateien: test_s5_stunden_der_tage.py (Lernstunden ohne sonstige Erzeuger, N-853), test_korrekturprofil_stunde_variante_a.py.
 """
 
 from __future__ import annotations
@@ -321,6 +325,60 @@ async def test_d3_skalar_haelt_tage_eingegangen_und_faktor_skalar(db):
     assert kp is not None and kp.stufe == PROFIL_TYP_SKALAR and kp.faktor == 0.95, (
         "Stufe 4 fällt aus — genau der Ausfall, gegen den Ü3 geschrieben ist."
     )
+
+
+async def test_h_n853_migration_leert_nur_anlagen_mit_erzeuger_zaehler(db):
+    """N-853 (Entscheid Gernot 9.12.2026 «Leeren, wo ein Erzeuger ist»): die Migration löscht die Korrekturprofile der
+    Anlagen mit einem Gerät «Sonstiges» der Kategorie Erzeuger mit zugeordnetem Erzeugungszähler (MQTT/Connector über
+    ``quellen``, HA-Sensor über ``felder``) — nichts sonst. Danach lernt der nächste Lauf **ohne** Übergangsregel N-547:
+    ein neuer Skalar unter dem Gate ersetzt den Wert. Gegenproben im selben Test: Erzeuger mit Quelle «Keine», Verbraucher
+    mit Zähler und eine Anlage ohne Gerät behalten ihre Zeilen, und dort hält die Übergangsregel den alten Wert."""
+    from backend.services.migrations.migrate_n853_korrekturprofil_leeren import NAME, migriere
+
+    def _bhkw(anlage_id: int, kategorie: str) -> Investition:
+        return Investition(anlage_id=anlage_id, typ="sonstiges", bezeichnung="BHKW", anschaffungsdatum=date(2024, 1, 1),
+                           anschaffungskosten_gesamt=1.0, aktiv=True, parameter={"kategorie": kategorie})
+
+    anlagen = {}
+    for name, kategorie, zuordnung in (
+        ("mqtt", "erzeuger", lambda i: {"quellen": {f"inv_energy_{i}_erzeugung_kwh": {"quelle": "mqtt_inbound_standard"}}}),
+        ("ha", "erzeuger", lambda i: {"investitionen": {str(i): {"felder": {"erzeugung_kwh": {
+            "strategie": "sensor", "sensor_id": "sensor.bhkw"}}}}}),
+        ("keine", "erzeuger", lambda i: {"quellen": {f"inv_energy_{i}_erzeugung_kwh": {"quelle": "keine"}}}),
+        ("verbraucher", "verbraucher", lambda i: {"quellen": {f"inv_energy_{i}_erzeugung_kwh": {"quelle": "mqtt_inbound_standard"}}}),
+        ("ohne_geraet", None, None),
+    ):
+        anlage = await _anlage(db)
+        if kategorie is not None:
+            inv = _bhkw(anlage.id, kategorie)
+            db.add(inv)
+            await db.commit()
+            anlage.sensor_mapping = zuordnung(inv.id)
+            await db.commit()
+        for typ in (PROFIL_TYP_SKALAR, PROFIL_TYP_STUNDE):
+            await _seed_altprofil(db, anlage.id, typ, faktoren={"value": 1.3}, datenpunkte={"value": 151}, tage=151,
+                                  faktor_skalar=1.3, umstellung=HEUTE - timedelta(days=30))
+        anlagen[name] = anlage.id
+
+    assert NAME == "n853_korrekturprofil_sonstige_erzeuger_leeren"
+    assert await migriere(db) == 4
+    await db.commit()
+    zeilen = {name: (await db.execute(select(Korrekturprofil).where(Korrekturprofil.anlage_id == aid))).scalars().all()
+              for name, aid in anlagen.items()}
+    assert {n: len(z) for n, z in zeilen.items()} == {"mqtt": 0, "ha": 0, "keine": 2, "verbraucher": 2, "ohne_geraet": 2}
+    assert await migriere(db) == 0, "zweiter Lauf: nichts mehr zu leeren"
+
+    # Der nächste Lauf: geleert ⇒ neu angelegt, keine Übergangsregel; nicht geleert ⇒ die Regel hält den alten Wert.
+    for name in ("mqtt", "ohne_geraet"):
+        await _upsert_profil(
+            db, anlage_id=anlagen[name], profil_typ=PROFIL_TYP_SKALAR, bin_definition={"variante": "o12"},
+            faktoren={"value": 1.05}, datenpunkte_pro_bin={"value": 3}, tage_eingegangen=3, heute=HEUTE,
+            faktor_skalar=1.05)
+    await db.commit()
+    neu = await _profil(db, anlagen["mqtt"], PROFIL_TYP_SKALAR)
+    alt = await _profil(db, anlagen["ohne_geraet"], PROFIL_TYP_SKALAR)
+    assert (neu.faktoren, neu.lern_basis_pro_bin, neu.lern_umstellung_am) == ({"value": 1.05}, {"value": "neu"}, HEUTE)
+    assert (alt.faktoren, alt.lern_basis_pro_bin) == ({"value": 1.3}, {"value": "alt"})
 
 
 async def test_d4_nach_dem_keep_fenster_gilt_wieder_vollersatz(db):

@@ -151,15 +151,17 @@ def _ts(tag: date) -> int:
     return tagesfenster(tag)[0]
 
 
-async def _bilanz_zaehler(db: AsyncSession, stamm, stichtag: date) -> dict[str, tuple[str, Any]]:
+async def _bilanz_zaehler(db: AsyncSession, stamm, stichtag: date,
+                         ohne_kategorien: frozenset[str] = frozenset()) -> dict[str, tuple[str, Any]]:
     """Zähler-Schlüssel → (Rolle, Kanal): jeder Bilanz-Zähler der Anlage mit Mengen-Kanal (alle Investitionen; erfasst
     ist er, wo er Zeilen hat). Leer, wenn kein Netzbezug-Kanal darunter ist (Vorbedingung E-1, ohne weiteres Lesen).
-    ``stichtag`` geht nur in die Wallbox-Regel der Zählerauswahl, die die Bilanz-Zähler nicht berührt."""
+    ``stichtag`` geht nur in die Wallbox-Regel der Zählerauswahl, die die Bilanz-Zähler nicht berührt.
+    ``ohne_kategorien``: die Zähler dieser Kategorien bleiben außer Betracht (``fenster_im_bereich``, N-853)."""
     from backend.models.kanal import ART_SUM
 
     eintraege = await stamm.eintraege(db, lambda _i: True, stichtag)
     rollen = {e.schluessel: STILLSTAND_ROLLE_JE_KATEGORIE[e.kategorie] for e in eintraege
-              if e.kategorie in STILLSTAND_ROLLE_JE_KATEGORIE}
+              if e.kategorie in STILLSTAND_ROLLE_JE_KATEGORIE and e.kategorie not in ohne_kategorien}
     if "netzbezug" not in rollen.values():
         return {}
     kanaele = {key: k for key, k in (await kanaele_laden(db, stamm.anlage.id, rollen)).items() if k.art == ART_SUM}
@@ -234,18 +236,19 @@ def _bloecke(monate: list[tuple[int, int]]) -> list[list[tuple[int, int]]]:
     return out
 
 
-async def _fenster_der_monate(db: AsyncSession, anlage_id: int, monate: list[tuple[int, int]]) -> list[StillstandFenster]:
+async def _fenster_der_monate(db: AsyncSession, anlage_id: int, monate: list[tuple[int, int]],
+                              ohne_kategorien: frozenset[str] = frozenset()) -> list[StillstandFenster]:
     from backend.services.kanal.bilanz_leser import bilanz_stamm
 
     stamm = await bilanz_stamm(db, anlage_id)
-    zaehler = await _bilanz_zaehler(db, stamm, _letzter(monate[-1]))
+    zaehler = await _bilanz_zaehler(db, stamm, _letzter(monate[-1]), ohne_kategorien)
     if not zaehler:
         return []
     marke, mqtt = merken.db_marke(db), await merken.mqtt_schluessel(db, anlage_id)
     gefunden: dict[tuple[int, int], list] = {}
     fehl = []
     for m in monate:
-        wert = FENSTER.nimm((marke, anlage_id, m), mqtt)
+        wert = FENSTER.nimm((marke, anlage_id, m, ohne_kategorien), mqtt)
         if wert is None:
             fehl.append(m)
         else:
@@ -258,22 +261,28 @@ async def _fenster_der_monate(db: AsyncSession, anlage_id: int, monate: list[tup
         for m, wert in neu.items():
             gefunden[m] = wert
             if merken.stand() == stand0:
-                FENSTER.lege((marke, anlage_id, m), mqtt, wert)
+                FENSTER.lege((marke, anlage_id, m, ohne_kategorien), mqtt, wert)
     logger.debug("Stillstand Anlage %s: %d Monate, %d gerechnet", anlage_id, len(monate), len(fehl))
     return [f for m in monate for f in gefunden[m]]
 
 
 async def fenster_im_bereich(db: AsyncSession, anlage_id: int, von: date, bis: date, *,
-                             mit_gesperrten: bool = False) -> list[StillstandFenster]:
+                             mit_gesperrten: bool = False,
+                             ohne_kategorien: frozenset[str] = frozenset()) -> list[StillstandFenster]:
     """Die Erfassungs-Stillstände der Anlage, die die Tage ``von`` … ``bis`` (inklusive) berühren — Nullzeilen oder
-    Nachtragsstunde im Bereich. Ohne ``mit_gesperrten`` nur die markierbaren (``sperre is None``)."""
+    Nachtragsstunde im Bereich. Ohne ``mit_gesperrten`` nur die markierbaren (``sperre is None``).
+
+    ``ohne_kategorien`` (Fund N-853): dieselbe Regel über die Bilanz-Zähler **ohne** die Zähler dieser Kategorien — die
+    Lücken-Erkennung der PV ohne sonstige Erzeuger (``erzeugung_sonstiges``) für das Korrekturprofil und die Nachführung
+    (``energie_profil/pv_ist_heute.py``): ein Erzeuger, der durch einen Erfassungs-Stillstand der übrigen Zähler weiter
+    liefert, verdeckt ihn sonst. Eigener Eintrag im Speicher je Monat; ohne Angabe die Fenster der Marke wie bisher."""
     if von > bis:
         return []
     from backend.services.kanal.lade_kontext import gemerkt
 
     monate = _monate(von, bis + timedelta(days=NACHLAUF_TAGE))
-    alle = await gemerkt(db, ("stillstand_fenster", anlage_id, monate[0], monate[-1]),
-                         lambda: _fenster_der_monate(db, anlage_id, monate))
+    alle = await gemerkt(db, ("stillstand_fenster", anlage_id, monate[0], monate[-1], ohne_kategorien),
+                         lambda: _fenster_der_monate(db, anlage_id, monate, ohne_kategorien))
     von_ts, bis_ts = _ts(von), _ts(bis + timedelta(days=1))
     return [f for f in alle if f.von_ts < bis_ts and f.nachtrag_ts >= von_ts
             and (mit_gesperrten or f.sperre is None)]

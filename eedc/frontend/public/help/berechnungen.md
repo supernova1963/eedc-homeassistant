@@ -4114,7 +4114,9 @@ Monatsabschluss, Nachsende-Lauf).
 > Zähler oder ohne Erzeugung liest sie `stunden_der_tage` unverändert. `pv_kw`, die Bilanz und die Performance Ratio bleiben,
 > wie sie sind. **Benannte Grenze:** an einem Bestandstag trägt die Stundenzeile den Anteil sonstiger Erzeuger je Stunde
 > nicht — die **Stundenkurve** «Ist» in *Prognosen → Vergleich* zeigt dort PV und sonstige Erzeuger zusammen, die Summe
-> nicht. «heute» ist im Betrieb ein Kanal-Tag (gezählt an den Kopien vom 4. und 6.12.2026, HA und MQTT); ein Bestandstag
+> nicht. Seit N-853 trägt die Stunde eines Kanal-Tags mit lieferndem sonstigem Erzeuger auch die **Spanne der PV-Zähler**
+> (Lücken-Erkennung ohne die Zähler der sonstigen Erzeuger, Regel im Korrekturprofil unten): eine PV-Zählerlücke, die der
+> Erzeuger überbrückte, zählt wie ohne ihn als gebündelte Stunde (`zeile_gebuendelt`, Slot leer, Energie im Tageswert). «heute» ist im Betrieb ein Kanal-Tag (gezählt an den Kopien vom 4. und 6.12.2026, HA und MQTT); ein Bestandstag
 > entsteht, wenn eine Quelle der Bilanz den Tag nicht deckt. **Raster (N-784):** `prognose_adapter.ist_profil` legt jede Zeile auf ihren **Backward-Slot**
 > (`slot_konvention.backward_slot_der_zeile`): eine Mischzeile (Beginn-Raster, Zeile h = [h, h+1)) auf Slot h + 1, ihre
 > Stunde 23 auf Slot 0 des Folgetags (aus dem Profil, im Tageswert); eine Bestandszeile bleibt. Damit ist die IST-Grenze
@@ -4359,7 +4361,31 @@ Die aktive Stufe wird im Status-Banner und im KPI-Card-Header angezeigt.
 
 Der nächtliche Aggregator (`aggregiere_korrekturprofil_anlage`, Aufrufer Scheduler und `POST …/korrekturprofil`)
 lernt je Anlage vier Profile; der Lookup nimmt die feinste Stufe, die ihr Gate erreicht. SOLL ist das **Lern-SOLL**
-(gekappt, unkorrigiert, N-547, siehe §6b), IST die Stundenzeile bzw. an einem Kanal-Tag die Mischzeile (S5-R1).
+(gekappt, unkorrigiert, N-547, siehe §6b), IST die Stundenzeile bzw. an einem Kanal-Tag die Mischzeile (S5-R1) — **PV-Module
+und Balkonkraftwerke ohne sonstige Erzeuger** (N-853, Entscheid Gernot 9.12.2026; dieselbe Stelle wie die Nachführung,
+`energie_profil/pv_ist_heute.pv_stunden_der_tage`, gelesen von `lade_ist_wetter_stunden` — Lernstunden und Stratifizierung — und
+`_lade_tagesist_skalar`). Die Regel greift nur an Tagen, an denen ein sonstiger Erzeuger **mit Zähler** (Kategorie
+`erzeugung_sonstiges`, BHKW, Windrad …) geliefert hat (sein `komponenten_kwh`-Schlüssel des Tages ≠ 0, `komponenten_der_tage`):
+
+```
+Kanal-Tag   IST(Stunde)   = Σ PV-Komponenten der Stunde (kat_summe["pv"], gerundet 0,001), wo der sonstige Erzeuger ≠ 0 trägt
+            PV-Spanne     = die der PV-Zähler (services/kanal/pv_stunden.py) — Marke eines Erfassungs-Stillstands aus den
+                            Fenstern OHNE die Zähler der sonstigen Erzeuger (stillstand.fenster_im_bereich(ohne_kategorien=…));
+                            ein Erzeuger, der durch eine Lücke der übrigen Zähler weiter liefert, verdeckt sie sonst
+                            (gemessen: Produktiv-Kopie 4.10.2026 19 Uhr, 29,327 kWh aus fünf Stunden als eine Stunde gelernt)
+Bestandstag keine PV-Stundenmenge ⇒ der Tag fällt aus den Stunden-Pools (Stufe 1–3);
+            Stufe 4: IST(Tag) = Σ pv_/bkw_ der Tageskomponenten (summe_pv_bkw_kwh = Güte-Ist pv_ist_je_tag) — nicht verteilt
+sonst       IST = pv_kw der Zeile wie bisher (ohne sonstigen Erzeuger, mit einem ohne Zähler oder ohne Lieferung)
+```
+
+**Benannte Grenzen:** an einem Bestandstag mit lieferndem sonstigem Erzeuger lernt die Anlage nur den Skalar (eedc schätzt die
+PV-Stunden nicht); ein Erfassungs-Stillstand über Mitternacht, in dem der Erzeuger nur am Vortag lieferte, trägt am Folgetag
+(ohne Lieferung) keine Marke. **Gespeicherte Faktoren:** die Daten-Migration `n853_korrekturprofil_sonstige_erzeuger_leeren`
+(`services/migrations/migrate_n853_korrekturprofil_leeren.py`) löscht einmal die Zeilen in `korrekturprofile` jeder Anlage mit
+einem Gerät «Sonstiges» der Kategorie Erzeuger mit zugeordnetem Feld `erzeugung_kwh` (HA-Sensor oder Quelle ≠ «Keine», grobes
+Kriterium ohne Kanal-Leser); der Lauf um 02:30 legt sie neu an — ohne Keep-Regel N-547 (eine neue Zeile hält nichts). Bis
+dahin rechnet die eedc-Prognose der Anlage ohne Korrekturprofil, mit dem Skalar-Lernfaktor (`live_wetter._get_lernfaktor_detail`,
+oben) — gemessen an der Produktiv-Kopie mit gestelltem BHKW 1,5 kW: 12,8 kWh (OpenMeteo 11,1 × 1,155), nach dem Lauf 9,9 kWh.
 
 ```
 Lookback           = 730 Tage vor dem Stichtag (Default heute)

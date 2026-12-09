@@ -42,6 +42,21 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   statt 0,47 kWh/kWp). Jetzt zählt dort nur die Erzeugung der PV-Module und Balkonkraftwerke. „PV-Erzeugung“ selbst und die
   Bilanz zählen das BHKW weiter mit; ohne sonstigen Erzeuger ändert sich nichts. Monat, Jahr, PDF-Berichte, HA-Export und
   Community zählten schon nur die PV.
+- **eedc-Prognose: das Korrekturprofil lernt ein BHKW nicht mehr als PV mit.** Hast du ein Gerät „Sonstiges“ mit
+  Erzeugungszähler (etwa ein BHKW), lernte das Korrekturprofil der eedc-Prognose seine Erzeugung als PV mit; die gelernten
+  Faktoren lagen zu hoch und mit ihnen jede eedc-Prognose der Anlage — in der App, im Stundenprofil und in den HA-Sensoren (an
+  einer Testanlage: 11,2 statt 9,9 kWh mit einem BHKW von 0,2 kW, 14,4 statt 9,9 kWh mit 1,5 kW). Betroffen waren auch die
+  Korrekturprofil-Stratifizierung und die Korrekturprofil-Heatmap in *Auswertungen → Prognose*. Jetzt lernt eedc nur aus der
+  Erzeugung der PV-Module und Balkonkraftwerke; eine Lücke eines PV-Zählers erkennt eedc auch, wenn das BHKW in der Zeit weiter
+  lieferte. An Tagen, die eedc aus seinen eigenen Stundenwerten gebildet hat und an denen das BHKW lief, lernt eedc nur den
+  Tagesfaktor (aus der Tagessumme der PV-Zähler). Dieselbe Lücken-Erkennung gilt für die Stundenkurve „Ist“ von heute in
+  *Auswertungen → Prognose*: die Stunden einer PV-Zählerlücke stehen dort jetzt leer, statt als Nullen und eine einzelne hohe
+  Stunde. **Mit dem Update löscht eedc einmal das gelernte Korrekturprofil jeder Anlage, die ein Gerät „Sonstiges“ der Kategorie
+  Erzeuger mit zugeordnetem Erzeugungszähler hat**; in der Nacht danach (02:30 Uhr) lernt eedc es aus den gespeicherten Daten
+  neu. Bis dahin rechnet die eedc-Prognose dieser Anlage nur mit dem Lernfaktor (an der Testanlage 12,8 kWh, nach dem
+  nächtlichen Lauf 9,9 kWh); den Lauf kannst du in *Auswertungen → Prognose* in der Karte „Korrekturprofil — Sonnenstand ×
+  Wetter“ mit „Neu aggregieren“ auch selbst anstoßen. Messwerte, Tages- und Stundenwerte bleiben unberührt. Ohne sonstigen
+  Erzeuger ändert sich nichts.
 
 ## [4.3.7] - 2026-12-09
 

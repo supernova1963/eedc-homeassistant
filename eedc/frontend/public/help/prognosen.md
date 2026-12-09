@@ -304,6 +304,15 @@ Zwei Dinge gehören dazu:
 - **Die Wechselrichter-Grenze zählt nicht als Fehler.** Wenn deine Module mittags mehr liefern, als der Wechselrichter abgeben darf, fehlt diese Energie im IST — aber nicht, weil die Prognose falsch lag. eedc vergleicht deshalb gegen die **gekappte** Rohprognose.
 - **Die Umstellung wirkt über Nächte.** Jeder Bereich (Stunde bzw. Sonnenstand) behält seinen bisherigen Faktor, bis genug neue Vergleichstage für ihn aufgelaufen sind — es geht nichts verloren, und es springt nichts. Bereiche, die eine Jahreszeit lang nicht vorkommen, wandern entsprechend später mit.
 
+#### Woraus eedc lernt — nur die PV
+
+Gelernt wird aus der Erzeugung deiner PV-Module und Balkonkraftwerke. Hast du ein Gerät „Sonstiges" mit Erzeugungszähler (etwa ein BHKW oder ein Windrad), zählt seine Erzeugung dabei nicht mit — die Wetterprognose kennt nur die PV. Das gilt für alle Faktoren des Korrekturprofils und für die Korrekturprofil-Stratifizierung:
+
+- An Tagen, deren Stunden eedc aus den Zählern liest, nimmt eedc je Stunde die Erzeugung der PV-Zähler. Eine Lücke eines PV-Zählers (die Energie mehrerer Stunden steht in einer) erkennt eedc auch dann, wenn der sonstige Erzeuger in dieser Zeit weiter geliefert hat; solche Stunden gehen nicht ins Lernen ein.
+- An Tagen, die eedc aus seinen eigenen Stundenwerten gebildet hat, kennt eedc die PV einer Stunde nicht getrennt. Lief an so einem Tag ein sonstiger Erzeuger, lernt eedc aus dem Tag nur den Tagesfaktor, mit der Tagessumme der PV-Zähler; in die Stunden-, Sonnenstand- und Wetter-Faktoren geht der Tag nicht ein. eedc schätzt die PV der einzelnen Stunden nicht.
+
+**Mit dem Update auf diese Version** löscht eedc einmal das gelernte Korrekturprofil jeder Anlage, die ein Gerät „Sonstiges" der Kategorie Erzeuger mit zugeordnetem Erzeugungszähler hat — die alten Faktoren hatten den Erzeuger als PV mitgelernt und lagen zu hoch. In der Nacht danach (02:30 Uhr) lernt eedc das Profil aus den gespeicherten Daten neu. Bis dahin rechnet die eedc-Prognose dieser Anlage nur mit dem Lernfaktor ([§5.1](#51-der-lernfaktor-skalar)). Wer nicht bis zur Nacht warten will, stößt den Lauf in *Auswertungen → Prognose* in der Karte „Korrekturprofil — Sonnenstand × Wetter" mit „Neu aggregieren" selbst an. Messwerte, Tages- und Stundenwerte bleiben unberührt.
+
 #### Korrektur nur, wenn sie hilft
 
 Die Korrektur soll die rohe Wetterprognose **verbessern**. Ob sie das tut, prüft eedc jeden Tag selbst: über die letzten 30 Tage vergleicht es den mittleren prozentualen Fehler (MAPE) der korrigierten Day-Ahead-Prognose mit dem der rohen OpenMeteo-Prognose. Liegt die Korrektur **mehr als 2 Prozentpunkte schlechter**, setzt eedc sie aus und zeigt die rohe Prognose — in der App, im Stundenprofil und in den HA-Sensoren. Wieder eingeschaltet wird sie, sobald sie höchstens noch 1 Punkt schlechter ist (dazwischen bleibt der bisherige Zustand, damit sie nicht von Tag zu Tag hin- und herspringt). Unter 14 vergleichbaren Tagen setzt eedc nie aus.
@@ -409,4 +418,4 @@ Die Vergleichssicht ruft alle Quellen **parallel** ab. Hängt eine Quelle (Solca
 
 ---
 
-*Letzte Aktualisierung: 2026-12-09 (Rest heute nachgeführt: „bisher erzeugt" ohne sonstige Erzeuger; Mittagsstände mit BHKW zwischen v4.3.7 und der nächsten Version)*
+*Letzte Aktualisierung: 2026-12-09 (Rest heute nachgeführt: „bisher erzeugt" ohne sonstige Erzeuger; Mittagsstände mit BHKW zwischen v4.3.7 und der nächsten Version; Korrekturprofil lernt nur aus der PV, einmaliges Leeren an Anlagen mit Erzeuger „Sonstiges")*
