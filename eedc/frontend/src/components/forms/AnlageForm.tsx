@@ -529,9 +529,11 @@ export default function AnlageForm({ anlage, onSubmit, onCancel }: AnlageFormPro
               Anlage unterliegt §51 EEG (Negativpreis-Regelung)
             </span>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              Bei Neuanlagen ab Solarpaket I (Inbetriebnahme i. d. R. ab 25.02.2025) entfällt die
-              Einspeisevergütung in Stunden mit negativem Börsenpreis. Nur aktivieren, wenn Ihre Anlage
-              betroffen ist — der entgangene Erlös wird dann im Cockpit als „§51-Verlust" ausgewiesen.
+              Schalte das ein, wenn für deine Anlage die Einspeisevergütung entfällt, solange der Börsenpreis
+              negativ ist (§ 51 EEG). Das betrifft Anlagen mit Inbetriebnahme ab dem 25.02.2025 — Anlagen unter
+              100 kW erst nach Ablauf des Jahres, in dem ein intelligentes Messsystem eingebaut wurde. eedc zieht
+              dann die Einspeisung der Stunden mit negativem Börsenpreis vom Erlös ab und weist sie im Cockpit
+              als „§51-Verlust“ aus (gerechnet mit Stundenpreisen).
             </p>
           </div>
         </div>

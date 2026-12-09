@@ -7,7 +7,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [4.3.7] - 2026-12-07
+## [4.3.7] - 2026-12-09
 
 Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speichert, zum Herunterladen und Wiedereinspielen – ganz oder in Teilen. Das bisherige JSON-Backup entfällt; alte JSON-Backups lassen sich nicht mehr einspielen, zieh nach dem Update einmal ein Vollbackup. Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn daneben ein einzelner Betriebsart-Zähler zugeordnet ist – der Zähler ersetzt nur noch seine Betriebsart. „PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0. Neu ist „Teilen“ in *Cockpit → Monat*: ein fertiger Monatstext zum Kopieren und die Monatskarte als Bild für jeden abgeschlossenen Monat.
 
@@ -317,6 +317,12 @@ Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speiche
   Neustart* und beim Zurückspielen aus einem Vollbackup) bittet eedc im Add-on jetzt über den eigenen
   Zugang an, den Home Assistant seit Supervisor 2026.11.1 jeder App gibt. Home Assistant meldet dafür nicht mehr „… called the
   Supervisor API over TCP“. Mit älteren Versionen von Home Assistant bleibt es beim bisherigen Weg.
+
+- **Text am Schalter „Anlage unterliegt §51 EEG“ berichtigt.** Der Hinweis im Anlagen-Formular nannte ein falsches Gesetz
+  („Solarpaket I“) und ließ aus, dass die Regel für Anlagen unter 100 kW erst nach Ablauf des Jahres gilt, in dem ein
+  intelligentes Messsystem eingebaut wurde; das Glossar sprach noch von „ab 4 Stunden negativer Preise“. Beide sagen jetzt,
+  was der Schalter tut: eedc zieht die Einspeisung der Stunden mit negativem Börsenpreis vom Erlös ab und weist sie als
+  „§51-Verlust“ aus, gerechnet mit Stundenpreisen. An der Rechnung ändert sich nichts.
 
 ### Removed
 

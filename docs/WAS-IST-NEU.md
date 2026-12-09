@@ -9,7 +9,7 @@
 
 ---
 
-## v4.3.7 — 7. Dezember 2026
+## v4.3.7 — 9. Dezember 2026
 
 **Neu: das Vollbackup – und das JSON-Backup entfällt.** Unter *Einstellungen → System → Backup* lädst du ein Vollbackup herunter: eine Datei mit allem, was eedc zu deinen Anlagen speichert, auch Tages- und Stundenwerte, Infothek-Anhänge und die Einstellungen. Daraus spielst du eine Anlage ganz zurück – auch in eine neue Installation, etwa beim Umzug zwischen Add-on und Standalone – oder holst nur Monatswerte, die Infothek oder die Einstellungen zurück; eine Vorschau zeigt vorher, was sich ändert. **Für Standalone ist das Vollbackup die erste vollständige Sicherung, die eedc selbst anbietet** – bisher gab es nichts unterhalb des Monats, keine Infothek-Anhänge und keine Einstellungen; im Add-on ergänzt es die Sicherung von Home Assistant, die weiter der schnellste Weg ist. **Breaking Change:** Alte JSON-Backups lassen sich nicht mehr einspielen – zieh nach dem Update einmal ein Vollbackup (wer nur noch eine JSON-Datei hat, spielt sie mit eedc 4.3.6 ein und aktualisiert danach). [Handbuch: Backup](HANDBUCH_EINSTELLUNGEN.md#83-backup)
 
