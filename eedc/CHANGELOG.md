@@ -7,6 +7,348 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [4.3.7] - 2026-12-09
+
+Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speichert, zum Herunterladen und Wiedereinspielen – ganz oder in Teilen. Das bisherige JSON-Backup entfällt; alte JSON-Backups lassen sich nicht mehr einspielen, zieh nach dem Update einmal ein Vollbackup. Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn daneben ein einzelner Betriebsart-Zähler zugeordnet ist – der Zähler ersetzt nur noch seine Betriebsart. „PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0. Neu ist „Teilen“ in *Cockpit → Monat*: ein fertiger Monatstext zum Kopieren und die Monatskarte als Bild für jeden abgeschlossenen Monat.
+
+### Added
+
+- **Vollbackup.** Unter *Einstellungen → System → Backup* lädst du ein Vollbackup herunter – für die gewählte Anlage oder alle
+  Anlagen. Es enthält alles, was eedc speichert: Stammdaten und Geräte, Monatswerte, Tages- und Stundenwerte, Zählerstände, die
+  Infothek mit allen Anhängen, das Foto der Anlage, die Datenquellen-Zuordnungen und die Einstellungen der Installation, auch
+  Kennwörter und Zugangsschlüssel (der Dialog weist darauf hin; bewahre die Datei geschützt auf). Ist eine PIN gesetzt, fragt eedc
+  beim Erstellen danach. Mit „Aus Vollbackup wiederherstellen“ spielst du eine Anlage ganz zurück – in eine leere Installation, auch
+  aus dem Willkommens-Schritt einer neuen Installation, als weitere Anlage neben deinen anderen, wenn ihre Nummern frei sind, oder
+  als Ersatz der Anlage mit derselben Nummer (ist das eine andere Anlage, bestätigst du das eigens) – oder holst einzelne Teile zurück:
+  Monatswerte (nur die gewählten Monate des Backups), die Infothek mit dem Foto (zusammengeführt) und die Einstellungen der
+  Installation; die gesicherten Zuordnungen zeigt eedc an und springt zum Feld. Vor jeder Änderung zeigt eine Vorschau, was verloren
+  geht, was Home Assistant nachholt und was leer bleibt; bevor das Zurückspielen eine Anlage ersetzt und bevor ein Teil etwas ändert,
+  sichert eedc den heutigen Stand (die letzten drei Sicherungen bleiben und lassen sich auf der Backup-Seite herunterladen). Das
+  Ganze übernimmt eedc beim Neustart; danach zeigt die Backup-Seite das Ergebnis und bietet für Anlagen mit Feldern aus Home
+  Assistant „Lücken aus HA-LTS nachfüllen“ mit dem Zeitraum seit dem Backup und „Tag neu aggregieren“ für den Tag des Backups an,
+  auch später noch im Kasten „Letztes Zurückspielen“.
+  Kommt das Zurückspielen in einer Installation ohne Anlage nicht zustande, nennt der Willkommens-Schritt den Grund. Monatswerte und
+  Infothek gehen nur in die Anlage, aus der das Vollbackup stammt; ein Vollbackup aus einer anderen Zeitzone oder einer neueren
+  eedc-Version lehnt eedc mit dem Weg ab. Die Backup-Seite nennt dazu den schnellen Weg: im Add-on die Sicherung von
+  Home Assistant, im Standalone die Kopie des Datenverzeichnisses. Was das Vollbackup nicht kann – etwa die Statistik von Home
+  Assistant sichern –, steht im Handbuch (Einstellungen §8.3b).
+
+- **Monat teilen: Monatstext und Monatskarte.** In *Cockpit → Monat* steht in jedem vergangenen Monat im Kopf der Knopf
+  „Teilen“. Er öffnet den Dialog „Monat teilen – Oktober 2026“ mit einem fertigen Text zum Kopieren und der Monatskarte
+  als Bild (Hochformat 1080 × 1350, hell oder dunkel) zum Speichern – etwa für einen Beitrag im Forum oder unter einem
+  Video. Text und Bild zeigen dieselben Zahlen wie die Kacheln, gerundet wie dort: Leistung in kWp und Bundesland,
+  PV-Erzeugung, Direktverbrauch (mit Speicher), Eigenverbrauch, Autarkie, Ertrag je kWp, Einspeisung, Netzbezug, eine
+  Zeile je Gerät bzw. bei Speicher, Balkonkraftwerk, Wallbox und E-Auto je Art; was eedc nur schätzt, fehlt. Vier Schalter
+  gelten für Text und Bild gemeinsam und bleiben im Browser gespeichert: „Bundesland nennen“, „Community-Vergleich“ (nur
+  wenn die Anlage ihre Daten mit der Community teilt – der Durchschnitt aller teilenden Anlagen), „Hinweis auf eedc“ und
+  „Monatsergebnis in Euro“ (Vorgabe aus). Passen auf dem Bild nicht alle Gerätezeilen, schließt es mit „+ n weitere
+  Geräte“; der Text nennt immer alle und enthält keinen Link, keine Hashtags, keine Emojis. Text und Bild gibt es nur
+  für einen Monat mit Monatsabschluss (auch eine importierte Monatszeile zählt); fehlt er, nennt der Dialog den Weg unter
+  *Einstellungen → Daten → Monatsdaten*. Außerdem brauchen PV-Erzeugung, Einspeisung und Netzbezug einen Wert für den
+  ganzen Monat – sonst nennt der Dialog den Grund. Im laufenden Monat gibt es den Knopf nicht. Die frühere Social-Media-Textvorlage (bis Version 3) kommt damit
+  in neuer Form zurück.
+
+### Fixed
+
+- **Wärmepumpe und Klimagerät mit Betriebsmodus: wenige Stunden mit Leistung trugen den ganzen Tag.** Die Aufteilung nach
+  Betriebsart aus den gespeicherten Stundenwerten legte den Tagesstrom des Zählers immer ganz auf die Stunden, deren
+  Leistung eedc kannte – auch wenn das nur eine einzige Stunde war oder nur die Leistung einer anderen Betriebsart. So stand
+  an einem Tag, an dem nach dem Umstellen der Leistung auf „Leistung Kühlen“ nur eine Warmwasser-Stunde 0,012 kWh trug, der
+  ganze Tag unter Warmwasser (31,40 statt 3,39 kWh), in *Cockpit → Tag*, *Monat* und *Jahr*, im Komponenten-Hub, in den
+  HA-Sensoren und im Monatsabschluss. Jetzt gilt: **die Leistung teilt nur auf, was sie trägt.** „Leistung gesamt“ trägt
+  jede Stunde, „Leistung Heizen“, „Leistung Warmwasser“ und „Leistung Kühlen“ nur die Stunden ihrer Betriebsart (Aus,
+  Lüften und Entfeuchten nur „Leistung gesamt“). Auf den Tagesstrom hochgezogen wird nur ein Tag, an dem die Leistung jede
+  Stunde mit Betriebsart trägt; an jedem anderen Tag ist eine Betriebsart höchstens die gespeicherte Leistung ihrer
+  Stunden, und der übrige Strom steht unter „nicht aufgeteilt“. Ein Tag ganz ohne passende Leistung zeigt keine Aufteilung;
+  im Monat zählt sein Strom zu „nicht aufgeteilt“, wenn der Monat andere Tage mit Aufteilung hat – ein Monat ganz ohne
+  passende Leistung zeigt keine Aufteilung, und im Jahr steht sein Strom dann nicht unter „nicht aufgeteilt“ (wie bei einem
+  Monat ohne Betriebsmodus). Das alles gilt für Tage und Monate, deren Aufteilung eedc aus den gespeicherten Stundenwerten
+  nimmt; einen Tag, für den eedc den Strom je Betriebsart selbst mitgeschrieben hat (aus Stromzähler und Betriebsmodus),
+  und einen vollständig so mitgeschriebenen Monat teilt es nach dieser Mitschrift auf – dort braucht es keine Leistung. Für Geräte mit getrennten Leistungen je Betriebsart ohne „Leistung
+  gesamt“ ändert sich die Aufteilung: der Strom der Stunden ohne Betrieb steht unter „nicht aufgeteilt“, und Heizen und
+  Warmwasser werden an solchen Tagen nicht mehr auf den Tagesstrom hochgezogen (etwa Heizen 11,67 → 10,00, Warmwasser
+  2,33 → 2,00, nicht aufgeteilt 0 → 2,00). Strom und Kosten des Geräts ändern sich nicht. Neu im Daten-Checker
+  (*Klimaanlage – Betriebsmodus*): „Stunden mit … ohne gespeicherte Leistung“ nennt Gerät, Betriebsart und Tage (geprüft werden die letzten 30 Tage), der Knopf
+  „Sensor zuordnen“ führt zu „Leistung gesamt“; danach baut „Tag neu aggregieren“ in der Reparatur-Werkbank die Tage neu,
+  soweit Home Assistant den Sensor für sie führt. Tage, für die eedc den Strom je Betriebsart selbst mitgeschrieben hat, nennt
+  der Hinweis nicht. Ein Gerät mit Betriebsmodus ganz ohne Leistung zeigt an Tagen ohne diese Mitschrift keine Aufteilung
+  mehr (bisher Heizen 0, Kühlen 0 und alles „nicht aufgeteilt“). Ein abgeschlossener Monat behält die Aufteilung, die
+  gespeichert ist; schließt du ihn erneut ab, speichert eedc die Aufteilung nach heutiger Regel – gibt es keine, bleibt die
+  gespeicherte. **Grenze:** In einem Monat, in dem die Mitschrift des Stroms je Betriebsart erst beginnt oder eine Lücke
+  hat, bilden *Cockpit → Monat* und *Jahr* die Aufteilung für den ganzen Monat aus den Leistungswerten; die einzelnen Tage
+  zeigen an Tagen mit Mitschrift die Mitschrift. Ein Gerät ohne Leistungssensor zeigt in einem solchen Monat deshalb keine
+  Aufteilung in Monat und Jahr, obwohl seine Tage eine zeigen; ab dem ersten vollständig mitgeschriebenen Monat stimmen
+  beide überein.
+- **Monatsabschluss: der Vorschlag „gespeichert“ fehlte nach einem kleinen Zähler-Rücksprung.** Sprang der Zähler eines
+  Felds im Monat auch nur um wenige Wattstunden zurück, schlug eedc ohne Antwort von Home Assistant (MQTT, Standalone, HA
+  nicht erreichbar) für dieses Feld nichts vor, und „Speichern & abschließen“ speicherte es leer – etwa die
+  Warmwasser-Wärme einer Wärmepumpe, deren Arbeitszahl danach zu niedrig stand. Jetzt schlägt eedc den Wert vor, den die
+  Monatsansicht zeigt, und trägt ihn wie vor dem Rücksprung ins leere Feld ein (wo der gespeicherte Monatswert sonst
+  vorausgefüllt wird); nur ein negatives Ergebnis ergibt keinen Vorschlag, 0 ist ein gültiger Wert. Einen Rücksprung nennt
+  der Daten-Checker. **Neu im Formular:** meldet der Daten-Checker Befunde der Schwere „Fehler“, steht oben „Der
+  Daten-Checker meldet außerhalb dieses Monats n Fehler. Sie können die Werte betreffen, die eedc hier vorschlägt – kläre sie
+  am besten zuerst im Daten-Checker. Du kannst den Monat trotzdem abschließen: Was du hier einträgst und speicherst, gilt.“
+  mit dem Link „Daten-Checker öffnen“ – Fehler, die genau diesen Monat betreffen (etwa „11/2026 fehlt“ für den Monat, den du
+  gerade abschließt), zählen nicht mit; Speichern bleibt immer möglich.
+- **Wärmepumpe und Klimagerät mit Betriebsmodus: ein einzelner Betriebsart-Zähler ließ Heizen und Warmwasser auf 0 fallen.**
+  Wer neben dem Betriebsmodus einen einzelnen Zähler je Betriebsart zuordnete – etwa „Strom Kühlbetrieb“ an einer
+  Luft-Wasser-Wärmepumpe, der im Winter 0,0 kWh zeigt –, sah danach Heizen 0 und Warmwasser 0, und der ganze Strom stand
+  unter „nicht aufgeteilt“: in *Cockpit → Tag*, *Monat* und *Jahr*, im Komponenten-Hub, in den HA-Sensoren „Strom
+  Heizbetrieb“, „Strom Warmwasserbetrieb“ und „Strom Kühlbetrieb“ und im Community-Vergleich. Bisher galt: ein Zähler
+  schaltet das ganze Gerät auf „nur gemessen“. Jetzt gilt: **der Zähler ersetzt seine Betriebsart, die übrigen bleiben aus
+  dem Betriebsmodus.** Kühlen ist dein Zähler, wie Home Assistant ihn zeigt; Heizen und Warmwasser sind dieselben Zahlen wie
+  ohne den Zähler, zusammen höchstens der Strom des Geräts minus deine Zähler; der Rest steht unter „nicht aufgeteilt“.
+  Liegt die Ableitung darüber, kürzt eedc die abgeleiteten Betriebsarten anteilig, nie deine Zähler. Übersteigen deine
+  Zähler allein den Strom des Geräts, zeigt ein Monat nur die Zähler; ein Tag, an dem sie ihn um mehr als 0,5 kWh
+  übersteigen, zeigt sie nicht und stattdessen – wie bisher – die Aufteilung aus dem Betriebsmodus. Lüften und Entfeuchten erscheinen
+  weiter nur mit eigenem Zähler. Gespeicherte Werte ändern sich nicht. **Die Herkunft steht jetzt je Betriebsart:** unter
+  dem Balken der Strom-Aufteilung – in *Cockpit → Tag*, *Monat* und *Jahr* „Strom-Aufteilung nach Betriebsart“ bzw.
+  „Strom-Aufteilung Heizen/Kühlen“, im Komponenten-Hub „Aufteilung Heizen/Kühlen“ – etwa
+  „Gemessen: Kühlen“ und „Aus dem Betriebsmodus: Heizen, Warmwasser · 161 Stunden erfasst“ (über mehrere Monate kann eine
+  Betriebsart „Teils gemessen, teils aus dem Betriebsmodus“ sein), im Monatsbericht „Gemessen: Kühlen. Aus dem
+  Betriebsmodus: Heizen, Warmwasser.“, in der Tabelle „Kosten je Funktion“ je Zeile, und die HA-Sensoren „Strom
+  Heizbetrieb“, „Strom Warmwasserbetrieb“ und „Strom Kühlbetrieb“ tragen das neue Attribut „herkunft“ („gemessen“, „aus
+  dem Betriebsmodus abgeleitet“ oder „teils gemessen, teils abgeleitet“). Eine Aufteilung aus Zähler und Betriebsmodus
+  heißt nirgends mehr nur „gemessen“; wo alles gemessen oder alles abgeleitet ist, bleibt die Anzeige, wie sie war. Der
+  Daten-Checker sagt bei einem Gerät mit einem Teil der Zähler und Betriebsmodus „Heiz- und Kühlstrom werden getrennt“
+  (Betriebsarten mit eigenem Zähler aus dem Zähler, die übrigen aus dem Betriebsmodus) statt „Betriebsmodus ist
+  zugeordnet“, ohne Betriebsmodus nennt er, welche Betriebsart ohne Zähler „nicht aufgeteilt“ bleibt (statt „Heiz- und
+  Kühlstrom bleiben zusammen“), und „Kühlanteil wird geschätzt“ erscheint auch, wenn neben der getrennten Strommessung
+  ein anderer Betriebsart-Zähler (etwa „Strom Lüftungsbetrieb“) zugeordnet ist; sein Text sagt jetzt richtig, was der
+  geschätzte Kühlanteil mit der Arbeitszahl macht (rechnet sie mit dem Gesamtzähler „Stromverbrauch“, zählt eedc ihn dabei
+  nicht zum Strom – bisher hieß es, er kürze sie nicht). Mit getrennter Strommessung, einem
+  solchen Zähler und Kühlen aus dem Betriebsmodus nehmen jetzt alle Sichten denselben Kühlstrom – auch die Ersparnis im
+  Komponenten-Hub, die Jahres-Ersparnis gegen die Vergleichsheizung (Aussichten, Amortisation, HA-Export), die Prüfung
+  der Arbeitszahl im Daten-Checker und das Warmwasser-Fenster; das aus dem Betriebsmodus abgeleitete Kühlen steht im
+  Balken als „Kühlen“ mit der Herkunft „Aus dem Betriebsmodus“ und in „Kosten je Funktion“ unter „System/Standby“ – dort
+  teilen „Strom Heizen“ und „Strom Warmwasser“ den Strom, und eine eigene Zeile „Kühlen“ daneben zählte ihn doppelt. eedc schreibt den Strom je Betriebsart aus dem
+  Betriebsmodus jetzt auch für Geräte mit Betriebsart-Zählern mit; nach dem Update holt der erste Stundenlauf die Stunden
+  seit dem letzten Mitschreiben nach, ohne Home Assistant – Tage im laufenden Monat zeigen die Aufteilung dann von selbst.
+  Stellst du einen Betriebsart-Zähler mit „Bisherige Werte bleiben“ auf „Keine“, zählt er ab dann nicht mehr, und die
+  Betriebsart kommt wieder aus dem Betriebsmodus. Ein abgeschlossener Monat zeigt die Aufteilung, die sein Abschluss
+  gespeichert hat; hat er neben deinem Zähler keine gespeichert (Monate, die vor 4.3.7 neben einem Betriebsart-Zähler
+  abgeschlossen wurden), zeigen *Cockpit → Monat* und *Jahr* sie sofort, der Komponenten-Hub und „Kosten je Funktion“ erst,
+  nachdem der Monat einmal neu abgeschlossen ist: *Einstellungen → Daten → Monatsdaten*, in der Zeile des Monats das
+  Stift-Symbol, nichts ändern, „Speichern & abschließen“. Das speichert die Aufteilung und – ohne Heizen-Zähler und ohne
+  gemessene Heizwärme, wenn eine Arbeitszahl gepflegt ist – die Heizwärme aus dem Betriebsmodus, bildet Überschuss, Defizit,
+  Vollzyklen, Performance Ratio und Spitzen-Netzbezug neu, und die Werte im Formular gelten danach als von Hand eingetragen
+  (sie ändern sich nicht). Der HA-Sensor „Strom Kühlbetrieb“ kann im laufenden Monat neben einem Kühl-Zähler um wenige
+  Hundertstel kWh vom Cockpit abweichen (das Cockpit zeigt den Zähler). Der Daten-Checker fragt
+  nach dem Betriebsmodus („Klimaanlage – Betriebsmodus“), bis jede Betriebsart des Geräts einen Zähler hat – ein einzelner
+  Zähler genügt dafür nicht mehr. **Grenzen:** Ein Tag, für den eedc den Strom je Betriebsart nicht mitgeschrieben hat
+  (der Zähler stand schon, bevor eedc für das Gerät damit begann), zeigt neben dem Zähler die Aufteilung aus den
+  gespeicherten Stundenwerten – wie bei einem Gerät ohne Zähler. Ein solcher Monat vor dem laufenden Monat zeigt auch ohne
+  Abschluss beides nebeneinander, mit derselben Aufteilung wie seine Tage; schließt du ihn ab, speichert eedc genau diese
+  Aufteilung neben deinem Zähler – Werte gehen dabei keine verloren, und die Aufteilung bleibt so gespeichert, bis du den
+  Monat erneut abschließt. Melden Modus und Zähler in derselben Stunde verschiedene Betriebsarten (etwa eine Abtauung, die
+  das Gerät als Kühlen bucht), steht die Energie dieser Stunde in beiden Betriebsarten, solange der Tag noch Rest hat – der
+  Tag übersteigt den Strom nie. Greift die Kürzung nur an einzelnen Tagen, kann der Monat um die gekürzte Menge über der
+  Summe seiner Tage liegen. Im Monat, in dem ein Zähler beginnt oder mit „Bisherige Werte bleiben“ endet, zeigt der Monat für diese Betriebsart nur den Zähler. Fehlt
+  einem Innengerät der Zähler einer Betriebsart, fehlt sein Anteil dort.
+- **Geräte-Connector erneut einrichten: Zählerstände, Zuordnung und Cloud-Quellen bleiben.** Wer einen Geräte-Connector
+  ein zweites Mal einrichtete – etwa nach einem neuen Passwort am Wechselrichter –, verlor die gespeicherten Tageszählerstände
+  des Connectors, aus denen eedc den Monatswert vorschlägt, die Zuordnung der Mess-Kategorien zu den Komponenten und die
+  Quellen des Cloud-Imports samt Zugangsdaten. Jetzt bleibt beim selben Gerät (gleicher Connector, gleiche Adresse, gleiche
+  Seriennummer) alles erhalten, neu sind nur Gerätedaten und Passwort; bei einem anderen Gerät – auch einem getauschten unter
+  derselben Adresse – beginnen Zählerstände und Zuordnung neu, die Quellen des Cloud-Imports bleiben auch dann.
+- **„Aus Home Assistant neu übernehmen“ und „Tag neu aufbauen“ löschten Zählerstände, die Home Assistant nicht mehr
+  führt.** Führte Home Assistant die Stunden eines Tages nicht mehr – Sensor dort gelöscht oder umbenannt, Statistik für
+  eine Zeit gelöscht, neues Home Assistant nach einem Umzug –, löschten „Aus Home Assistant neu übernehmen“, „Tag neu
+  aufbauen“ / „Tage neu aufbauen“, „Tag nachrechnen“ und „Tag neu aggregieren“ mit frischem Laden die gespeicherten
+  Zählerstände dieses Tages. Bei einem Verbrauchszähler unter *Sonstiges* (Gas, Wasser, Öl) verschob sich danach der
+  „Verbrauch am Tag“ im Block „Zählerstände“ (an einer Anlage am 30.11. von 8,61 auf 8,93 m³), der Tagesverlauf verlor
+  seine Punkte, und aus Home Assistant ließen sich die Stände nicht zurückholen. Jetzt bleibt ein gespeicherter Stand,
+  wenn Home Assistant die Stunde nicht führt; gelöscht wird er nur noch, wenn Home Assistant die Stunde führt, aber keinen
+  Zählerstand für sie hat. Monat und Energie-Zahlen waren nicht betroffen.
+- **„PV-Prognose heute (nachgeführt)“ lag tagsüber um ein bis zwei Stunden Erzeugung zu niedrig.** Home Assistant schreibt
+  eine Stunde erst nach ihrem Ende, eedc übernimmt sie im Stundenlauf – gemessen ist der Tag deshalb meist eine, manchmal
+  zwei Stunden hinter der Uhr. Die Zahl zählte das Gemessene bis zu dieser letzten Stunde, die Prognose aber erst ab der
+  Uhr; die Stunden dazwischen fehlten (an einer Anlage am 24.11. um 13 Uhr 27,1 kWh, jetzt 41,8 kWh – der Tag endete bei 48,5 kWh). Jetzt zählen die
+  noch nicht gemessenen Stunden mit ihrer nachgeführten Prognose. Das gilt für den HA-Sensor „PV-Prognose heute
+  (nachgeführt)“, für „Tag läuft auf ~X kWh hinaus“ in *Cockpit → Live* (auch mit Solcast oder SFML als Quelle), für
+  „Verbleibend“ in *Auswertungen → Prognose* und für den Stand „Mittag“ im Genauigkeits-Tracking. „Rest heute“ zählt
+  weiter ab der Uhr; „bisher erzeugt + Rest heute“ ergibt die Kopfzahl deshalb erst, wenn die Messung die Uhr eingeholt hat.
+  Die bisher gespeicherten Mittagsstände von eedc lagen aus demselben Grund zu niedrig; sie werden beim Update einmalig
+  geleert – im Genauigkeits-Tracking zeigt der Zeitpunkt „Mittag“ für ältere Tage in der eedc-Spalte „nicht erhoben“, die
+  Werte von Open-Meteo, Solcast und SFML bleiben stehen.
+- **Cockpit → Monat riet „Den Zähler dieser Größe zuordnen“ auch bei zugeordnetem Zähler.** Blieb eine Kachel (PV-Erzeugung,
+  Einspeisung, Netzbezug) leer, während andere Größen Werte hatten, stand darunter immer derselbe Rat – auch wenn der
+  Zähler dieser Größe längst zugeordnet war und dem Monat nur der Abschluss fehlte (etwa bei einer MQTT-Anlage in einem
+  vergangenen Monat). Jetzt sieht eedc je Größe nach: ist der Zähler zugeordnet, steht in einem vergangenen Monat „Der
+  Zähler dieser Größe ist zugeordnet, für diesen Monat liegt aber kein vollständiger Wert vor“ mit dem Weg zum
+  Monatsabschluss, im laufenden Monat „… hat in diesem Monat aber noch keinen Wert geliefert“ mit dem Verweis auf den
+  Daten-Checker.
+- **Daten-Checker: „MQTT-Export – Sensoren gelöschter Anlagen“ bei mehreren eedc-Installationen an einem Broker.** Hängen zwei
+  eedc-Installationen am selben MQTT-Broker, meldet jede die Anlagen-Nummern der anderen. Der Hinweis und die Vorschau des
+  Knopfs nennen jetzt je Nummer den Gerätenamen, unter dem Home Assistant die Sensoren führt (im Hinweis z. B. „Nummer 2
+  (eedc - Prüfstand Wärme/Klima)“, in der Vorschau „(Nummer 2: eedc - Prüfstand Wärme/Klima)“), und der Hinweis sagt, dass die Nummer auch einer anderen Installation gehören kann – deren
+  Sensoren werden laufend aktualisiert, und der Knopf würde sie samt ihrem gespeicherten Monatsabschluss entfernen. Bisher
+  hieß es, die Sensoren gehörten zu keiner Anlage mehr und bestehende Anlagen blieben unberührt. Das Handbuch
+  *Einstellungen* (MQTT-Export) sagt dazu: mehrere Installationen an einem Broker überschreiben sich bei gleicher
+  Anlagen-Nummer gegenseitig die Sensoren.
+- **Börsenpreise nach einem großen Import fehlten an vielen Tagen und kamen nie zurück.** eedc holt den Börsenpreis
+  (aWATTar/EPEX) für jeden Tag einzeln, wenn es den Tag bildet. Lehnt der Preisdienst Anfragen ab, weil zu viele in kurzer
+  Zeit kommen (etwa beim Vollbackfill oder beim Rückspielen einer Sicherung), fragte eedc für jeden weiteren Tag sofort
+  wieder – im Test 440-mal in einem Lauf – und die Tage blieben ohne Börsenpreis, ohne negative Preisstunden und ohne die
+  Einspeisung bei negativem Preis (§51 EEG). Jetzt wartet eedc nach einer Ablehnung, so lange der Dienst es verlangt
+  (sonst fünf Minuten), bevor es wieder fragt; und jede Nacht um 02:15 holt eedc für bis zu 30 Tage ohne Börsenpreis die
+  Preise nach, die jüngsten zuerst. Dabei schreibt es nur in Felder, die bisher leer waren – ein Tag mit Börsenpreis
+  bleibt, wie er ist; Tage, für die der Dienst keine Preise hat, bleiben leer, und an Tagen, deren Stundenwerte vor dem
+  4. Juni 2026 gespeichert wurden, bleibt die Einspeisung bei negativem Preis leer.
+- **Daten-Checker: „Wetterreihe nachziehen“ meldete ohne Koordinaten „ausgeführt“.** Ohne Breiten- und Längengrad kann eedc
+  keinen Wetterdienst fragen; der Knopf schrieb nichts, die Rückmeldung war trotzdem grün. Jetzt sagt sie: „Wetterreihe
+  nachziehen: nichts geschrieben — der Anlage fehlen die Koordinaten (Breitengrad und Längengrad), ohne sie kann eedc
+  keinen Wetterdienst fragen. Trage sie unter „Anlage bearbeiten“ ein und drücke den Knopf danach noch einmal.“ Auch die
+  Zeile im Aktivitätsprotokoll („Reparatur: Wetterreihe nachziehen“) zählt dann nicht mehr als Erfolg und nennt den Grund.
+- **„Gespeicherte Stundenwerte jetzt abgleichen“: übersprungene Abschnitte zählten als „stimmen überein“.** Konnte eedc
+  einen Abschnitt nicht mit Home Assistant vergleichen (Home Assistant kennt den Sensor nicht, der Sensor führt keine
+  Energie-Summe, Home Assistant hat für den Zeitraum keine Stundenwerte), hieß es trotzdem „Alle 12 geprüften
+  Abschnitt(e) … stimmen mit der HA-Statistik überein“. Jetzt nennt der Satz, wie viele übereinstimmen und wie viele
+  nicht verglichen wurden, mit Grund – etwa „8 von 12 Abschnitt(en) in 8 Kanal/Kanälen stimmen mit der HA-Statistik
+  überein — nichts zu übernehmen. 4 Abschnitt(e) nicht verglichen: Home Assistant kennt den Sensor nicht (3); der Sensor
+  führt in Home Assistant keine Energie-Summe (1).“ Dasselbe gilt für die Zeile, die der nächtliche Abgleich um 02:45 ins
+  Aktivitätsprotokoll schreibt: statt „alle Abschnitte stimmen mit HA überein“ steht dort dann „8 von 12 Abschnitten stimmen
+  mit HA überein“, und die Details nennen die nicht verglichenen mit Grund.
+- **„Demo-Anlage löschen“ konnte eine echte Anlage löschen.** eedc erkannte die Demo-Anlage nur an ihrem Namen. Hieß eine
+  eigene Anlage „Demo-Anlage“ – etwa nach dem Umbenennen –, löschte „Demo-Anlage löschen“ sie samt Monatsdaten und Geräten,
+  obwohl der Dialog „Echte Anlagen bleiben unberührt.“ versprach; gab es zwei Anlagen dieses Namens, endete das Löschen
+  mit einem Fehler. Jetzt gilt als Demo-Anlage nur, was „Demo-Anlage“ heißt und die Monatsdaten der Demo trägt. Eine
+  eigene Anlage dieses Namens bleibt stehen („Demo-Anlage nicht gefunden“); um Demo-Daten anzulegen, benenne sie zuerst
+  um. Gibt es mehrere Demo-Anlagen, löscht der Knopf alle.
+- **Daten-Checker: ein fallender Kilometer- oder Zählerstand über MQTT blieb unbemerkt.** Meldete ein Auto über MQTT
+  zwischendurch einen falschen Kilometerstand – etwa weil ein anderes Gerät auf demselben Topic sendete oder ein Stand
+  einen Ziffernfehler trug –, zeigte eedc an einem Tag rund +10 000 km, Tage später rund −10 000 km, und der
+  Monatsabschluss schlug die Summe als „Gefahrene km“ vor; kein Befund nannte es. Jetzt meldet „Zählerstand springt
+  (MQTT)“ jede Stunde, in der ein Stand in km, m³ oder Liter fällt: „… Zählerstand fällt am 02.11.2026 in der Stunde ab
+  08:00 Uhr“, mit dem Stand davor und danach und dem Handgriff – im Monatsabschluss „Gefahrene km“ (bzw. beim Gas-,
+  Wasser- oder Ölzähler „Zählerstand“) von Hand eintragen. eedc berichtigt den gemeldeten Stand nicht; der Vorschlag des
+  Monatsabschlusses bleibt die Summe der gespeicherten Werte.
+- **Zeittarif ohne Stundenwerte: der Verweis auf „Ø Strompreis“ stimmte nur beim dynamischen Tarif.** Der Daten-Checker
+  („Zeittarif hinterlegt, aber keine Stundenwerte vorhanden“) und der Hinweis unter den Zeitfenstern in
+  *Einstellungen → Strompreise* schickten jeden Anwender zum Feld „Ø Strompreis“ im Monatsabschluss – das Feld
+  „Ø Strompreis (dynamisch)“ erscheint aber nur bei der Vertragsart „Dynamischer Tarif“. Beide Texte sagen das jetzt; der
+  Weg für alle ist, den Netzbezug als Sensor zuzuordnen.
+- **Handbuch: das Aktivitätsprotokoll räumt sich nicht von selbst auf.** Das Handbuch *Einstellungen* (Protokolle) sprach
+  von einer „Bereinigung nach 90 Tagen / max. 1000 Einträge“. eedc löscht daraus nichts von selbst; das tut der Knopf
+  „Alte Einträge bereinigen“ (Papierkorb) – er entfernt Einträge, die älter als 90 Tage sind, und behält höchstens die
+  neuesten 1000.
+- **Auswertungen → Tabelle: ein Monat ohne PV-Wert zeigte 0 kWh und 0 kWh/kWp.** Trug ein abgeschlossener Monat keine
+  PV-Erzeugung (weder Modul- noch Balkonkraftwerk-Wert noch Tageswerte), standen in den Spalten „PV-Erzeugung“ und
+  „Spez. Ertrag“ 0 – neben „—“ bei Einspeisung, Eigenverbrauch und Autarkie desselben Monats. Jetzt steht dort ebenfalls
+  „—“; eine gemessene 0 bleibt 0, die Summenzeile ändert sich nicht. Den spezifischen Ertrag des Monats rechnet jetzt
+  eedc selbst (PV-Erzeugung ÷ kWp der am Monatsende aktiven Module und Balkonkraftwerke, ohne gepflegte Leistung die kWp
+  der Anlage – wie bisher), nicht mehr die Oberfläche; alle übrigen Zahlen der Tabelle bleiben gleich.
+- **Import „Eigene Datei“: die vorgeschlagene Spalten-Zuordnung war teils falsch und hieß „automatisch erkannt“.** Der
+  Assistent schlug eine Spalte „Batterie Entladung“ (auch „Battery Discharge“) als Batterie-Ladung vor, Preis- und
+  Kosten-Spalten wie „Netzbezug-Kosten (€)“ oder „netzbezug_durchschnittspreis_cent“ als Netzbezug in kWh, und in einer
+  eedc-CSV-Vorlage ohne gewählte Anlage Geräte-Spalten wie „E_Auto_Ladung_PV_kWh“ oder
+  „Balkonkraftwerk_Eigenverbrauch_kWh“ als PV-Erzeugung bzw. Eigenverbrauch der Anlage; wer den Vorschlag übernahm,
+  importierte falsche Monatswerte. Jetzt gewinnt je Spalte die genaueste Übereinstimmung („Entladung“ vor „Ladung“,
+  „Discharge“ vor „Charge“), Spalten mit Geld, Preis, Anteil oder einer Einheit wie „ct/kWh“ oder „kWh/100 km“ bekommen
+  keine Menge vorgeschlagen, und die Geräte-Spalten einer eedc-Vorlage bleiben ohne gewählte Anlage frei. Die Oberfläche
+  nennt die Zuordnung einen Vorschlag: „eedc schlägt eine Zuordnung vor – prüfe jede Spalte, bevor du importierst.“ Bereits
+  importierte Werte ändern sich nicht.
+- **Neustart über *Einstellungen → System → Protokolle → Neustart* im Add-on: eedc wurde hart beendet.** eedc wartete auf die
+  Antwort des Supervisors, der erst nach dem Neustart antwortet; so hielt die offene Anfrage das Herunterfahren auf, und der
+  Supervisor beendete eedc nach zehn Sekunden mit einer Fehlerzeile in seinem Protokoll. Jetzt wartet eedc nur noch zwei
+  Sekunden auf eine Ablehnung und hält das Herunterfahren nicht mehr auf.
+- **Werkbank „Lücken aus HA-LTS nachfüllen“: Zähler mit deutschen Namen.** Vorschau und Ergebnis zeigten rohe Schlüssel wie
+  „tage_im_zeitraum“ oder „uebersprungen_existiert“; jetzt stehen dort „Tage im Zeitraum“, „Tage verarbeitet“, „Tage
+  geschrieben“, „Tage ohne Werte in Home Assistant“ und „Tage schon vorhanden (bleiben)“. Bricht der Lauf ab, bevor er einen Tag
+  anfasst – etwa weil die Langzeitstatistik von Home Assistant für den Zeitraum keine Werte hat –, sagt das Ergebnis jetzt warum
+  („Nichts nachgefüllt: …“), und schon vorhandene Tage zählen dabei mit. Auch „Tag neu aggregieren“ nennt seine Zähler auf Deutsch.
+
+### Changed
+
+- **Vor dem Löschen und Verwerfen: das Vollbackup statt des JSON-Exports.** Der Dialog vor dem Löschen einer Anlage, einer
+  Komponente oder der Demo-Anlage bietet „Vorher ein Vollbackup herunterladen?“ an und sagt „Diese Aktion kann nicht rückgängig
+  gemacht werden — außer aus einem Vollbackup.“ Hat die Installation mehrere Anlagen, sagt er dazu, dass sich das Vollbackup dieser
+  einen Anlage später womöglich nicht mehr einspielen lässt, weil die anderen Anlagen weiterschreiben, und wählt „Alle Anlagen“ vor
+  (umschaltbar auf „Diese Anlage“). Die Wahl „Daten vor der Änderung löschen“ im Dialog „Was soll mit den bisherigen Werten
+  geschehen?“ und die Werkbank-Operationen „Werte eines Felds vor einem Zeitpunkt verwerfen“ und „Werte vor dem Sensorbeginn
+  verwerfen“ sagen jetzt, dass sich der Schritt nur aus einem
+  Vollbackup von vorher zurückholen lässt, und bieten „Vorher Vollbackup herunterladen“ an. Der Knopf an jeder Anlage in der
+  Anlagenliste lädt ein Vollbackup dieser Anlage statt der JSON-Datei. Der Willkommens-Schritt spricht „du“ wie der Rest von eedc.
+
+- **Monatsabschluss: ein nicht gemessener Vorschlag steht nicht mehr als Wert im Feld.** Bisher trug das Formular in
+  „Monat einfügen“, „Erfassen“ und „Bearbeiten“ in jedes leere Feld den Vorschlag mit dem höchsten Rang ein – fehlte eine
+  Messung, auch den Wert des Vormonats, des Vorjahres, den Durchschnitt oder eine Schätzung; ohne Eingriff wurde er wie
+  ein eingetragener Wert gespeichert. Jetzt kommt in ein leeres Feld nur noch, was gemessen ist oder sich allein aus
+  Messungen dieses Monats ergibt: Zähler- und Statistikwerte aus Home Assistant, MQTT und Connector, die gespeicherten
+  Werte des Monats, die Kilometer aus dem Tachostand, der Gesamtstrom der Wärmepumpe als Summe, der Ø-Strompreis aus den
+  Stundenpreisen, der Benzinpreis aus der Monatsreihe und der Ladepreis des Speichers aus Netzladung und
+  Strompreis-Mitschrift. Jeder andere Vorschlag steht grau im leeren Feld („Vorschlag: 180,7“, darunter „Quelle: Vormonat“) und wird erst
+  übernommen, wenn du ihn unter „andere Quelle“ auswählst; das Feld trägt dann das Etikett seiner Quelle (etwa
+  „geschätzt (Vorjahr)“); ein vorbelegter gerechneter Wert heißt „berechnet“ statt „geschätzt (Berechnet)“. Das gilt für
+  alle Felder, auch die Preise. Einspeisung und Netzbezug bleiben Pflichtfelder: ohne
+  Messung musst du dort einen Wert eintragen oder einen Vorschlag auswählen; leere Felder mit Zähler oder zugeordnetem
+  Sensor zählt die Kopf-Ampel als „offen“ statt als „prüfen“. Gespeicherte Werte bleiben, wie sie sind.
+- **Handbuch: die eedc-Karte unter Home Assistant 2026.12.** Home Assistant 2026.12 hat geändert, wie eine Dashboard-Karte
+  die Verbindung zu einer App aufbaut. Ein Benutzer ohne Administrator-Rechte – etwa ein eigener Benutzer für das
+  Wandtablet – braucht seitdem die eedc-Karte 0.1.1 oder neuer; die ältere Fassung meldet „Home Assistant hat die
+  Verbindung zu eedc abgelehnt … Unauthorized“. Das Handbuch *Bedienung* nennt das jetzt im Abschnitt zur eedc-Karte.
+  An eedc selbst ändert sich nichts (gemeldet von **MartyBr** im simon42-Forum).
+- **Daten-Checker: „Mehr als dreimal so viel wie im Vorjahr“, wenn die Werte stimmen.** Der Lösungsweg des Befunds sagt
+  jetzt, was gilt, wenn beide Werte stimmen und der Anstieg einen Grund ohne neues Gerät hat – etwa ein Tarifwechsel, nach
+  dem der Speicher aus dem Netz lädt, oder ein Zähler, der seither mehr erfasst: Die Warnung bleibt stehen, zu tun ist
+  nichts, eedc rechnet mit den erfassten Werten. An der Prüfung ändert sich nichts.
+- **Wärmepumpe: der Vergleich heißt „Vergleichsheizung“.** Im Formular der Wärmepumpe (*Einstellungen → Komponenten*)
+  heißt der Abschnitt jetzt „Vergleichsheizung (ROI)“, die Felder „Energieträger der Vergleichsheizung“, „Preis der
+  Vergleichsheizung (ct/kWh)“ und „Zusatzkosten der Vergleichsheizung (€/Jahr)“; die Option „Nichts ersetzt (Neubau)“
+  heißt „Kein Vergleich“. Verglichen wird mit der Heizung, die statt der Wärmepumpe angeschafft worden wäre – bei einem
+  Tausch mit dem neuen Kessel, nicht mit dem alten; „alte Heizung“ sagte das nicht. Dieselben Wörter stehen im
+  Daten-Checker („Preis der Vergleichsheizung nicht gesetzt“), im Hinweis „Nicht bewertet“ der Wirtschaftlichkeit, in der
+  Formel des HA-Sensors „WP Ersparnis“ („Kosten Vergleichsheizung - WP-Kosten“) und in den Handbüchern. Gespeicherte
+  Angaben und alle Zahlen bleiben, wie sie sind.
+- **Handbücher: „MAPE“ und „Bias (MPE)“ statt „MAE“ und „MBE“.** Glossar, Handbuch *Prognosen*, Handbuch *Bedienung*,
+  Übersicht, *Berechnungen* und die Sensor-Referenz nannten die Kennzahlen des Genauigkeits-Trackings teils „MAE“ und
+  „MBE“. Gerechnet wird die mittlere Abweichung in Prozent vom IST (MAPE) und die mittlere Abweichung mit Vorzeichen in
+  Prozent (Bias, MPE) – so heißen sie jetzt auch dort; in *Auswertungen → Prognose* heißt die Kachel „Bias“, ihr Tooltip
+  nennt „MPE“. Die Namen der Attribute am HA-Sensor bleiben.
+- **E-Auto: „Heim: gesamt“, „Heim: PV“ und „Heim: Netz“ nur noch, wo sie gebraucht werden.** Die drei Felder stammen
+  aus der Zeit, bevor die Wallbox die Quelle der Heimladung wurde – ein Auto misst seine Heimladung nicht selbst. Ein
+  privates E-Auto, an dem in keinem Monat ein Heim-Wert steht (auch keine 0) und dem kein Zähler für diese Felder
+  zugeordnet ist, bekommt sie im Monatsabschluss und im CSV-Template („Template herunterladen“) nicht mehr angeboten,
+  sobald eine private Wallbox, die in Betrieb ist, Lade-Daten trägt oder einen zugeordneten Zähler hat. Ein Dienstwagen,
+  ein Auto neben nur einer dienstlichen Wallbox und ein Auto ohne Wallbox behalten die Felder, ebenso jedes Auto mit Heim-Werten oder
+  Zähler. Eine CSV-Datei, die die Spalten trotzdem trägt, wird weiter übernommen; die Zuordnung unter *Einstellungen →
+  Datenquellen*, der eigene Import und der Export bleiben, wie sie sind. Gespeicherte Werte und alle Zahlen bleiben.
+- **Neustart aus eedc heraus: keine Reparatur-Meldung mehr in Home Assistant.** Den Neustart (*Einstellungen → System → Protokolle →
+  Neustart* und beim Zurückspielen aus einem Vollbackup) bittet eedc im Add-on jetzt über den eigenen
+  Zugang an, den Home Assistant seit Supervisor 2026.11.1 jeder App gibt. Home Assistant meldet dafür nicht mehr „… called the
+  Supervisor API over TCP“. Mit älteren Versionen von Home Assistant bleibt es beim bisherigen Weg.
+
+- **Text am Schalter „Anlage unterliegt §51 EEG“ berichtigt.** Der Hinweis im Anlagen-Formular nannte ein falsches Gesetz
+  („Solarpaket I“) und ließ aus, dass die Regel für Anlagen unter 100 kW erst nach Ablauf des Jahres gilt, in dem ein
+  intelligentes Messsystem eingebaut wurde; das Glossar sprach noch von „ab 4 Stunden negativer Preise“. Beide sagen jetzt,
+  was der Schalter tut: eedc zieht die Einspeisung der Stunden mit negativem Börsenpreis vom Erlös ab und weist sie als
+  „§51-Verlust“ aus, gerechnet mit Stundenpreisen. An der Rechnung ändert sich nichts.
+
+### Removed
+
+- **Breaking Change: das JSON-Backup entfällt.** „Backup als JSON herunterladen“ und das Einspielen einer JSON-Sicherung (Backup-Seite,
+  Willkommens-Schritt, Dialog vor dem Löschen, Knopf der Anlagenliste) gibt es nicht mehr; alte JSON-Backups lassen sich ab 4.3.7
+  nicht mehr einspielen. **Zieh nach dem Update einmal ein Vollbackup.** Sicherst du vor dem Update wie gewohnt – im Add-on mit der
+  Sicherung von Home Assistant, im Standalone mit einer Kopie des Datenverzeichnisses –, geht nichts verloren. Wer nur noch eine
+  JSON-Datei hat, spielt sie mit eedc 4.3.6 ein und aktualisiert danach. Das Zusammenlegen zweier Installationen, deren
+  Anlagen-Nummern belegt sind, geht damit nicht mehr.
+
+### Intern
+
+- **Monatsabschluss: Kennzeichen `vorgabe` am Vorschlag (N-843).** Welcher Vorschlag ins leere Feld kommt, steht an einem
+  Ort (`services/vorschlag_vorgabe.py::VORGABE_IM_FELD`, Schlüssel Quelle bzw. `berechnung:<rechnung>` und
+  `local_connector:zerlegt`); `VorschlagResponse.vorgabe` trägt es, der Client liest es (`erfassungZustand.ts::istVorgabe`).
+  Jeder `berechnung`-Vorschlag nennt seine Rechnung (`Vorschlag.rechnung`). Backend-Kommentare nennen die Werkzeug-Orte
+  unter `~/claude/eedc-werkzeug/` bzw. `~/claude/eedc-werkzeug-daten/` statt der alten Pfade.
+- **Päckchen Auswertungen (6.12.2026): der spezifische Ertrag des Monats aus dem Backend.** `GET /monatsdaten/aggregiert`
+  trägt je Zeile `spezifischer_ertrag_kwh_kwp` (Layer `kennzahlen.spezifischer_ertrag_kwh_kwp` auf `pv_erzeugung_kwh` der
+  Zeile und dem Nenner `anlagen_kwp(mit_bkw=True, referenzwert=Anlage.leistung_kwp)`, ungerundet, nicht aufs Jahr
+  normiert); die Werte-Tabelle liest das Feld, `lib/calculations.ts::calcSpezifischerErtrag` ist entfernt. Probe an fünf
+  Datenbank-Kopien (240 Monatszeilen): alte Client-Formel = neues Feld in 237 Zeilen, in 3 „—“ statt 0 (Monate ohne PV),
+  übrige Felder der Antwort unverändert.
+
+---
+
 ## [4.3.6] - 2026-12-04
 
 Nach dem Öffnen von eedc und nach der Rückkehr aus einem anderen Dashboard warten die Sichten nicht mehr auf eine neue Berechnung, eedc öffnet die zuletzt gezeigte Sicht, und gelöschte Anlagen hinterlassen keine Sensoren mehr in Home Assistant.
