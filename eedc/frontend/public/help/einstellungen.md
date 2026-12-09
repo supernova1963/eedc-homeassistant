@@ -92,7 +92,7 @@ Bei fester Modellwahl versucht eedc zuerst das gewählte Modell und fällt bei f
 
 Die Sperre ist für Haushalte gedacht, in denen mehrere Personen auf eedc schauen: Familie und Besucher sollen die Auswertungen ansehen können, aber nichts verstellen. Du findest sie unter *Einstellungen → Anlage*, unterhalb der Anlagen-Tabelle.
 
-**Was sie tut:** Ist eine PIN gesetzt, wird sie **einmal je Browser-Sitzung** abgefragt, sobald du etwas ändern willst. Das gilt für alles Schreibende — Stammdaten, Strompreise, Monatsabschluss, Import, Reparaturen. **Ansehen ist nie gesperrt**, und auch die Umschaltung zwischen heller und dunkler Darstellung bleibt immer frei.
+**Was sie tut:** Ist eine PIN gesetzt, wird sie **einmal je Browser-Sitzung** abgefragt, sobald du etwas ändern willst. Das gilt für alles Schreibende — Stammdaten, Strompreise, Monatsabschluss, Import, Reparaturen. **Ansehen ist nie gesperrt** — mit einer Ausnahme: ein Vollbackup (und eine Sicherung vor dem Zurückspielen) stellt eedc erst nach der PIN zusammen, weil die Datei deine Kennwörter enthält. Auch die Umschaltung zwischen heller und dunkler Darstellung bleibt immer frei.
 
 **Was sie nicht ist:** kein Benutzerkonto, keine Rollen, kein Login. eedc weiß nicht, wer davorsitzt — es gibt genau einen Schlüssel. Das Wort „PIN" ist bewusst gewählt: eine Hürde gegen versehentliches oder neugieriges Verstellen, keine Absicherung gegen jemanden, der es darauf anlegt.
 
@@ -712,7 +712,7 @@ eedc exportiert berechnete Kennzahlen an einen Broker (HA-Discovery-Konvention).
 
 > **„Sensoren entfernen" nimmt alles zurück.** Der rote Knopf entfernt sämtliche eedc-Sensoren dieser Anlage von Home Assistant und vom Broker — die anlagenweiten **und** die je Komponente, jeweils mit Wert und Attributen. Auch hier wird vorher gefragt. Mit **Sensoren publizieren** oder beim nächsten automatischen Lauf kommen sie neu — ohne ihre alte Historie. **Was liegen bleibt:** die Monatsabschluss-Nachrichten (`eedc/anlage/…/monatsdaten/…`), die eedc beim Abschluss eines Monats einmalig auf den Broker legt — sie sind keine Sensoren, und ein Abschluss wiederholt sich nicht.
 >
-> **Beim Löschen einer Anlage gehen ihre Sensoren mit.** Ist ein MQTT-Broker eingerichtet, nimmt *Anlage löschen* vorher dieselben Sensoren zurück wie dieser Knopf und dazu die Monatsabschluss-Nachrichten der Anlage – danach gibt es die Anlage nicht mehr, und der Knopf wäre nicht mehr erreichbar. Ebenso *Demo-Anlage löschen* und der JSON-Import mit *Überschreiben*, wenn die ersetzte Anlage dabei eine neue Nummer bekommt; behält sie ihre Nummer (das ist der Fall, wenn sie die zuletzt angelegte Anlage war), bleiben ihre Sensoren stehen und werden mit den neuen Werten weitergeführt. Ist der Broker in dem Moment nicht erreichbar, wird die Anlage trotzdem gelöscht; das Aktivitätsprotokoll (Kategorie HA-Export) sagt dann, dass die Sensoren in Home Assistant stehen geblieben sind. Solche Reste – auch von Anlagen, die mit einer älteren Version gelöscht wurden – nennt der Daten-Checker mit dem Knopf [„MQTT-Sensoren gelöschter Anlagen entfernen“](HANDBUCH_DATEN_CHECKER.md#mqtt_export_reste); eedc prüft das einmal in der Nacht und einmal kurz nach dem Start.
+> **Beim Löschen einer Anlage gehen ihre Sensoren mit.** Ist ein MQTT-Broker eingerichtet, nimmt *Anlage löschen* vorher dieselben Sensoren zurück wie dieser Knopf und dazu die Monatsabschluss-Nachrichten der Anlage – danach gibt es die Anlage nicht mehr, und der Knopf wäre nicht mehr erreichbar. Ebenso *Demo-Anlage löschen*. Ist der Broker in dem Moment nicht erreichbar, wird die Anlage trotzdem gelöscht; das Aktivitätsprotokoll (Kategorie HA-Export) sagt dann, dass die Sensoren in Home Assistant stehen geblieben sind. Solche Reste – auch von Anlagen, die mit einer älteren Version gelöscht wurden – nennt der Daten-Checker mit dem Knopf [„MQTT-Sensoren gelöschter Anlagen entfernen“](HANDBUCH_DATEN_CHECKER.md#mqtt_export_reste); eedc prüft das einmal in der Nacht und einmal kurz nach dem Start.
 >
 > ⚠ **Bis August 2026 räumte dieser Knopf unvollständig:** Er entfernte 34 der 44 anlagenweiten Sensoren und keinen einzigen der gerätebezogenen — meldete aber Erfolg. Wer aufgeräumt hatte, behielt den Rest und hielt ihn für gelöscht.
 >
@@ -787,7 +787,7 @@ Ein Sammel-Einstieg für die einmaligen und wiederkehrenden Importe. Jeder Assis
 
 > **Importierst du den laufenden Monat:** Ein Import des laufenden Monats (Portal, Cloud, eigene Datei) gilt für die importierten Gruppen als Monatsabschluss; Netzbezug und Einspeisung kommen weiter aus der HA-Statistik.
 
-> **Ganze Anlage sichern/wiederherstellen:** Der JSON-Export/-Import ganzer Anlagen läuft über den Backup-Block (siehe [§8.3](#83-backup)), nicht über die Import-Assistenten.
+> **Ganze Anlage sichern/wiederherstellen:** mit dem Vollbackup im Backup-Block (siehe [§8.3](#83-backup)), nicht über die Import-Assistenten.
 
 ---
 
@@ -964,7 +964,7 @@ Je Fall: was eedc danach zeigt · was Home Assistant zeigt · was du tun kannst.
 **… du „Daten vor der Änderung löschen" wählst**
 - *eedc:* gelöscht werden nur die Daten **dieses Felds** aus der Zeit vor der Änderung — Stunden- und Tageswerte und Zählerstände, auch in Monaten mit Monatsabschluss; jedes andere Feld bleibt — an den Tagen, die eedc danach neu bildet, ändert sich an ihm nur, was dort auch „Tag neu aggregieren“ ändern würde. Danach übernimmt eedc für das Feld, was Home Assistant für den neuen Sensor führt — auch für die Zeit vor der Änderung, wenn seine Statistik weiter zurückreicht —, und bildet die betroffenen Tage im Hintergrund neu. Für die Zeit davor zeigt das Feld „—“. Bei einer MQTT-Quelle zählt eedc ab dem ersten Zählerstand, den es von ihr speichert (die Minuten bis zur nächsten vollen Stunde nach dem Wechsel zählen nicht — wie bei jeder neuen MQTT-Zuordnung). Der Daten-Checker nennt danach je Feld, was gilt ([Daten-Checker §4.8l](HANDBUCH_DATEN_CHECKER.md#48l-zaehlerstaende--daten-vor-der-aenderung-geloescht)).
 - *Home Assistant:* unverändert — eedc löscht nur in eedc. Den bisherigen und den neuen Sensor führt Home Assistant weiter.
-- *Du kannst:* gespeicherte Monatswerte angleichen (Fall „Monatswerte“ unten). Das Löschen lässt sich nicht rückgängig machen; der Rückweg ist eine Sicherung der eedc-Datenbank von vorher.
+- *Du kannst:* gespeicherte Monatswerte angleichen (Fall „Monatswerte“ unten). Das Löschen lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher (Knopf „Vorher Vollbackup herunterladen“ im Dialog).
 
 **… Home Assistant den neuen Sensor erst ab einer Stunde mitten am Tag führt (der erste Tag seiner Statistik)**
 - *eedc:* zeigt für dieses Feld an diesem Tag, was Home Assistant liefert: die Stunden ab der ersten Stunde der Statistik, gezählt ab dem Stand 0 wie in Home Assistant. Die Stunden davor fehlen — der Tag ist für dieses Feld nicht vollständig, und eedc ergänzt nichts. Monat und Jahr zählen diesen Tag genauso. Nach „Daten vor der Änderung löschen" sagt es die Auskunft im Daten-Checker: „Der … ist für dieses Feld deshalb nicht vollständig: eedc zählt ihn, wie Home Assistant, erst ab … Uhr.“ Bei einer ersten Zuordnung ohne „löschen“ gibt es diese Auskunft nicht; es gilt dasselbe. Das gilt auch für eine Wallbox: seit Version 4.3.3 zählt eedc am ersten Tag ihrer Statistik auch die erste Stunde, wie Home Assistant (bis 4.3.2 fehlte sie dort). **Daten-Checker an diesem Tag:** „Abweichung zu Home Assistant an einem Tag (PV)“ kann den Tag nennen, obwohl eedc und Home Assistant dieselbe Zahl zeigen — der Vergleichswert dieser Prüfung reicht an diesem Tag nur bis 23 Uhr; das trifft nur eine PV, die zwischen 23 und 24 Uhr erzeugt. Dann ist nichts zu tun; „Aus Home Assistant neu übernehmen“ ändert daran nichts. Die Prüfung sieht nur die letzten 90 Tage an. Geräte (Wallbox, E-Auto, Wärmepumpe, Sonstiges) vergleicht „Ein Gerät weicht an Tagen von Home Assistant ab“ an Tagen aus den gespeicherten Stundenwerten aus Home Assistant am Kalendertag von Home Assistant, sonst im selben Fenster wie eedc — in beiden Fällen nennt der Befund einen solchen Tag nicht.
@@ -1004,7 +1004,7 @@ Je Fall: was eedc danach zeigt · was Home Assistant zeigt · was du tun kannst.
 **… du nach „Bisherige Werte bleiben“ die behaltenen Werte doch loswerden willst**
 - *eedc:* die Operation **„Werte vor dem Sensorbeginn verwerfen"** in der Reparatur-Werkbank ([Energieprofil §4](HANDBUCH_ENERGIEPROFIL.md#4-reparatur--pflege)) löscht die behaltenen Werte dieses Felds wie „Daten vor der Änderung löschen“ im Dialog (die Vorschau nennt das „Behaltene Werte löschen“); danach gilt der zugeordnete Sensor, und führt Home Assistant für ihn ältere Statistik, übernimmt eedc sie im Hintergrund. Der Daten-Checker bietet den Weg an der Zeile „dieselben Werte zählen auch in …“ mit **„Zur Werkbank“** an.
 - *Home Assistant:* unverändert.
-- *Du kannst:* in der Werkbank die Operation und das Feld wählen, **„Plan erstellen“**, die Vorschau lesen, dann **„Operation ausführen“** bzw. **„Diese … Änderungen anwenden“**. Das Löschen lässt sich in eedc nicht rückgängig machen — der Rückweg ist eine Sicherung der eedc-Datenbank.
+- *Du kannst:* in der Werkbank die Operation und das Feld wählen, **„Plan erstellen“**, die Vorschau lesen, dann **„Operation ausführen“** bzw. **„Diese … Änderungen anwenden“**. Das Löschen lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher („Vorher Vollbackup herunterladen“ steht neben „Operation ausführen“).
 
 **… du „Daten vor der Änderung löschen“ am Stromzähler einer Wärmepumpe wählst**
 - *eedc:* gelöscht wird nur der Strom; die Wärme ist ein anderes Feld und bleibt. Am ersten Tag des neuen Stromzählers zählt der Strom erst ab seiner ersten Stunde, die Wärme den ganzen Tag; die Arbeitszahl dieses Tags rechnet nur mit der Wärme der Stunden, in denen auch Strom gemessen ist (gemessen: 6,0 = 38,4 kWh ÷ 6,4 kWh, Strom ab 08:00), die Tagesansicht sagt dazu „gemessen ab 08:00 Uhr“. An den Tagen davor steht die Wärme ohne Strom: keine Arbeitszahl, „für diesen Tag keine Zählerstände“ — ohne Handgriff, denn die Stromdaten dieser Tage sind gelöscht und die Reparatur-Werkbank hätte nichts nachzurechnen.
@@ -1259,13 +1259,121 @@ Zum Ausprobieren ohne echte Daten: generiert eine „Demo-Anlage" mit realistisc
 
 ### 8.3 Backup
 
-Vollständiger **JSON-Export** einer Anlage und **Drag-&-Drop-Restore** — inline im Block (kein separater Assistent):
+Unter *Einstellungen → System → Backup* lädst du ein **Vollbackup** herunter und spielst es wieder ein.
 
-- **Enthalten:** Anlage-Stammdaten (inkl. MaStR-ID, Versorger), Datenquellen-Zuordnungen (mit ihnen der Solcast-API-Schlüssel), alle Komponenten mit Monatsdaten, Strompreise, PVGIS-Prognosen, Monatsdaten inkl. Wetter und sonstige Positionen. Die Zugangsdaten der Cloud-Importe sind nicht enthalten.
-- **Für eine Analyse durch uns** schick das [Diagnose-Paket](HANDBUCH_DATEN_CHECKER.md#diagnose-paket), nicht den JSON-Export oder ein Backup: die sind zum Sichern und Wiederherstellen da und enthalten dafür auch Zugangsdaten wie den Solcast-Schlüssel.
-- **Restore:** optional „Überschreiben" (sonst wird bei gleichem Namen ein Suffix ergänzt).
+- **Was drin ist:** alles, was eedc zu einer Anlage speichert — Stammdaten und Geräte, Monatswerte, Tages- und Stundenwerte,
+  Zählerstände, die Infothek mit allen Anhängen und Notizen, das Foto der Anlage, die Datenquellen-Zuordnungen, die Sicherungen der
+  Sensor-Übernahme und die Einstellungen der Installation (MQTT-Broker, Verbindung zu Home Assistant, Vorlagen des eigenen Imports,
+  MQTT-Export, PIN). **Auch Kennwörter und Zugangsschlüssel** (Broker, Geräte-Connector, Cloud-Importe, Solcast) und deine
+  Kundennummern sind enthalten — bewahre die Datei geschützt auf und gib sie nicht weiter.
+- **Diese Anlage oder alle Anlagen:** „Diese Anlage“ sichert die gewählte Anlage, „Alle Anlagen“ alle Anlagen der Installation in
+  einer Datei. Ein Vollbackup aller Anlagen lässt sich nur in eine Installation ohne Anlage zurückspielen.
+- **Herunterladen:** „Vollbackup erstellen“ stellt die Datei zusammen und nennt ihre Größe; danach „Herunterladen“. Die Datei steht
+  15 Minuten bereit. Ist eine PIN gesetzt, fragt eedc beim Erstellen danach (siehe [§2.1b](#21b-einstellungen-mit-einer-pin-schützen)).
+  Viele Infothek-Anhänge machen die Datei groß; geprüft ist das Hochladen bis etwa 21 MB.
+  Derselbe Knopf steht vor dem Löschen einer Anlage oder Komponente, im Dialog „Daten vor der Änderung löschen“ und in der Werkbank
+  vor dem Verwerfen von Werten („Vorher Vollbackup herunterladen“), außerdem an jeder Anlage in der Anlagenliste.
+- **Wiederherstellen:** „Aus Vollbackup wiederherstellen“, Datei wählen. eedc prüft die Datei und zeigt, was sich ändern würde, bevor
+  sich etwas ändert: wie alt das Backup ist, was verloren geht (Geräte, Monate und Tage, die es nur in dieser Installation gibt), welche
+  Felder heute anders zugeordnet sind, was die Quellen für die Zeit seit dem Backup nachliefern und was leer bleibt. Liefert eine Quelle
+  nichts nach (MQTT, Geräte-Connector) und ist das Backup älter als einen Tag, musst du das eigens bestätigen.
+  - **Ganzes zurückspielen:** in eine leere Installation (auch aus dem Willkommens-Schritt einer neuen Installation) oder als Ersatz
+    derselben Anlage. Ersetzt es eine Anlage, sichert eedc vorher deren heutigen Stand. Nach der Bestätigung startet eedc neu und
+    übernimmt das Backup beim Start — die Seite lädt von selbst und zeigt das Ergebnis. Im Standalone ohne automatischen Neustart
+    startest du eedc innerhalb von 15 Minuten selbst; sonst verfällt der Auftrag, und eedc ersetzt nichts. Die Einstellungen der
+    Installation (MQTT-Broker, Verbindung zu Home Assistant, PIN) bleiben beim Ersetzen, wie sie sind. Community-Share und MQTT-Export
+    kommen in eine leere Installation ausgeschaltet zurück — schalte sie erst ein, wenn die gesicherte Installation nicht mehr läuft.
+    Führt die Anlage Felder aus Home Assistant, bietet das Ergebnis „Lücken aus HA-LTS nachfüllen“ mit dem Zeitraum seit dem Backup an.
+  - **Einzelne Teile zurückholen** (im laufenden Betrieb, nur in die Anlage, aus der das Vollbackup stammt):
+    **Monatswerte** — nur die Monate des Backups, die du wählst; spätere Monate und Geräte, die es nur hier gibt, bleiben. Die Werte,
+    die eedc aus den Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug, Strom je Betriebsart),
+    behalten immer den Wert dieser Installation. Die Vorschau zeigt je Monat und Feld „heute … / im Vollbackup …“.
+    **Infothek mit Foto** — Einträge des Backups ersetzen denselben Eintrag, fehlende kommen hinzu, später angelegte bleiben.
+    Erkennt eedc einen Infothek-Eintrag nicht sicher wieder, legt es den Eintrag aus dem Vollbackup zusätzlich an, statt einen
+    vorhandenen zu überschreiben.
+    **Einstellungen** — MQTT-Broker (das Passwort dieser Installation bleibt bei gleichem Broker und Benutzer), Vorlagen des eigenen
+    Imports (zusammengeführt), Auswahl des MQTT-Exports (ob der Export läuft, ändert sich nie); danach startet eedc neu.
+    **Zuordnungen** zeigt eedc nur an — „Zuordnen“ springt zu *Einstellungen → Datenquellen*.
+    Vor jedem Teil sichert eedc den heutigen Stand. Lässt sich das Ganze nicht zurückspielen (etwa weil Nummern belegt sind),
+    stehen die Teile trotzdem bereit, soweit sie gehen: Fehlt die Anlage in dieser Installation oder ist sie eine andere mit
+    derselben Nummer, lehnen Monatswerte und Infothek ab — die Einstellungen gehen trotzdem. Stammt das Vollbackup aus einem
+    anderen Stand der Daten-Anpassungen, aus einer anderen Zeitzone oder einer neueren eedc-Version, lehnen alle Teile ab. Die
+    Vorschau sagt es je Teil.
+  - Nach dem Zurückholen von Monatswerten aus einem älteren Backup nennt der Daten-Checker bis zu 30 Tage lang mehr Felder unter
+    „Werte aus mehreren Quellen“; zu tun ist nichts.
+- **Sicherungen vor dem Zurückspielen:** bevor das Zurückspielen eine Anlage ersetzt und vor jedem Teil sichert eedc den heutigen
+  Stand (nicht beim Zurückspielen in eine leere Installation und nicht, wenn die Anlage als weitere hinzukommt — dann wird nichts
+  ersetzt). Die letzten drei stehen auf der Backup-Seite mit „Herunterladen“; das Ergebnis eines Zurückspielens zeigt die Sicherung
+  dieses Laufs.
+- **Schneller Weg:** Im Add-on enthält die Sicherung von Home Assistant die App eedc mit der ganzen Datenbank — wähle beim Sichern bzw.
+  Wiederherstellen die App eedc aus. Im Standalone liegen die Daten von eedc in dem Ordner, den du als `/data` einbindest (mit der
+  mitgelieferten `docker-compose.yml` im Volume `eedc-data`); eine Kopie davon setzt eedc auf einen früheren Stand zurück. Stoppe
+  eedc vorher, damit die Kopie vollständig ist.
+- **Für eine Analyse durch uns** schick das [Diagnose-Paket](HANDBUCH_DATEN_CHECKER.md#diagnose-paket), nicht das Vollbackup — das
+  enthält deine Kennwörter.
+- **Ältere JSON-Backups** (eedc bis 4.3.6) lassen sich ab eedc 4.3.7 nicht mehr einspielen. Zieh nach dem Update einmal ein Vollbackup.
 
-> **Nach dem Restore:** Komponenten-IDs ändern sich beim Import — prüfe die Datenquellen-Zuordnungen (und den MQTT-Export) und speichere sie bei Bedarf erneut. Die MQTT-Topic-Abdeckung im [Daten-Checker](HANDBUCH_DATEN_CHECKER.md) zeigt sofort, ob deine Publisher noch zu den Topic-Pfaden passen.
+### 8.3a Umzug — wann welcher Weg
+
+| Was du willst | Add-on (Home Assistant) | Standalone |
+| --- | --- | --- |
+| eine Anlage auf einen früheren Stand zurücksetzen | Vollbackup „Diese Anlage“, ganz zurückspielen | Vollbackup „Diese Anlage“, ganz zurückspielen |
+| die ganze Installation zurücksetzen | Sicherung von Home Assistant mit der App eedc | Kopie des Datenverzeichnisses — oder Vollbackup „Alle Anlagen“ in eine leere Installation |
+| Umzug auf einen neuen Rechner, gleiche Art | Sicherung des **ganzen** Home Assistant auf dem neuen Rechner zurückspielen (dann ist auch die Statistik von Home Assistant da) | Datenverzeichnis kopieren — oder Vollbackup „Alle Anlagen“ |
+| Umzug Add-on ↔ Standalone | Vollbackup „Alle Anlagen“ in die leere neue Installation | Vollbackup „Alle Anlagen“ in die leere neue Installation |
+| einen Teil zurückholen (Monatswerte, Infothek mit Foto, Einstellungen) | Vollbackup, „Einzelne Teile zurückholen“ | Vollbackup, „Einzelne Teile zurückholen“ |
+| Anlagen zweier Installationen zusammenlegen, deren Nummern belegt sind | geht nicht | geht nicht |
+
+**Was nach dem Zurückspielen je Quelle gilt:**
+
+- **Home Assistant:** Die Stundenwerte seit dem Backup holt eedc beim nächsten stündlichen Abruf aus Home Assistant nach. Für die
+  Tageswerte dieser Zeit öffnet „Lücken aus HA-LTS nachfüllen“ im Ergebnis die *Energieprofil-Pflege* mit dem Zeitraum. Monate, die du
+  seit dem Backup abgeschlossen hattest, schließt du im Monatsabschluss erneut ab — die Werte aus Home Assistant stehen dort als Vorgabe.
+  Die Prognosen dieser Zeit kommen nicht wieder.
+- **Neues Home Assistant:** Ziehst du auf einen neuen Home-Assistant-Rechner um, spiele dort die Sicherung des ganzen Home Assistant
+  zurück — sie enthält eedc und die Statistik. Führt das Home Assistant am neuen Ort die gesicherten Stunden nicht, warnt die Vorschau:
+  heißen die Sensoren dort gleich, hinge eedc die neue Statistik an die alte, und am ersten Tag erschiene ein großer Minus-Wert. Heißen
+  sie anders, ordne sie unter *Einstellungen → Datenquellen* neu zu.
+- **MQTT:** Für die Zeit zwischen Backup und Zurückspielen hat eedc keine Werte — MQTT liefert nur den jetzigen Stand. Ein Gesamtzähler
+  bringt die Menge dieser Zeit in der ersten Stunde danach mit, ein Tageszähler nicht; Tage ganz in dieser Zeit zeigen 0. Monate in
+  dieser Zeit trägst du im Monatsabschluss von Hand nach.
+- **Geräte-Connector** *(am Code gelesen, nicht gemessen)*: Für die Zeit zwischen Backup und Zurückspielen fehlen eedc die täglichen
+  Zählerstände des Geräts; Monate, die in diese Zeit fallen, kann eedc deshalb nicht selbst bilden — prüfe sie im Monatsabschluss.
+- **Cloud-Import** *(am Code gelesen, nicht gemessen)*: Viele Cloud-Importe können Monatswerte vergangener Monate abrufen; prüfe im
+  Monatsabschluss, ob die Monate dieser Zeit vollständig sind.
+- **Standalone mit Home Assistant:** Trage die Verbindung zu Home Assistant (*Einstellungen → Integration → HA-Verbindung*) vor dem
+  Zurückspielen ein — erst dann kann eedc prüfen, ob Home Assistant die gesicherten Stunden führt, und sie nachholen.
+- **Zeitzone:** Die neue Installation muss dieselbe Zeitzone haben wie die gesicherte, sonst zeigten dieselben Werte andere Tageswerte —
+  eedc lehnt das Vollbackup dann ab und nennt den Weg zur Einstellung.
+
+### 8.3b Was das Vollbackup nicht kann
+
+- **Keine Statistik von Home Assistant.** Das Vollbackup enthält, was eedc speichert, nicht die Statistik von Home Assistant. Stunden,
+  die Home Assistant führt, holt eedc nach; was Home Assistant nicht mehr führt, bleibt leer. Die Statistik sichert die Sicherung von
+  Home Assistant.
+- **Kein nahtloser Umzug auf ein frisches Home Assistant mit gleichen Sensor-Namen.** Beginnt dort für einen Sensor eine neue
+  Statistik, zeigt eedc am ersten Tag einen Minus-Wert in Höhe des alten Zählerstands. Spiele beim Umzug die Sicherung des ganzen Home
+  Assistant zurück.
+- **Teile nur in dieselbe Anlage.** Monatswerte und Infothek holst du nur in die Anlage zurück, aus der das Vollbackup stammt — nicht in
+  eine andere Anlage, auch nicht in eine mit derselben Nummer. Dafür gibt es das ganze Vollbackup.
+- **Kein Zusammenlegen bei belegten Nummern.** eedc vergibt beim Zurückspielen keine neuen Nummern; sind Nummern des Backups in dieser
+  Installation schon vergeben, lässt sich das Ganze nicht zurückspielen. Das kann auch die eigene Anlage treffen: hat nach dem Löschen
+  eines Geräts oder einer Anlage eine andere Anlage dieser Installation die frei gewordene Nummer bekommen, ist sie belegt. Monatswerte
+  und Infothek holst du dann einzeln zurück, solange die Anlage hier noch dieselbe ist; sonst bekommst du den Stand nur mit der ganzen
+  Installation zurück — über ein Vollbackup „Alle Anlagen“ in eine leere Installation oder über die Sicherung von Home Assistant bzw.
+  die Kopie des Datenverzeichnisses.
+- **Eine gelöschte Anlage oder Komponente neben anderen Anlagen zurückholen**, nachdem die anderen Anlagen weitergeschrieben haben:
+  dann sind ihre Nummern oft schon vergeben, und das Vollbackup dieser einen Anlage lässt sich nicht mehr einspielen. Es bleibt das
+  Vollbackup „Alle Anlagen“ in eine leere Installation — es setzt die ganze Installation auf seinen Stand zurück — oder die Sicherung
+  von Home Assistant bzw. die Kopie des Datenverzeichnisses. Deshalb ist im Dialog vor dem Löschen bei mehreren Anlagen „Alle
+  Anlagen“ vorgewählt.
+- **Keine andere Zeitzone, keine neuere Version.** Das Vollbackup geht nur in eine Installation mit derselben Zeitzone und derselben
+  oder einer neueren eedc-Version.
+- **Zuordnungen nicht einzeln.** Die Zuordnungen des Backups zeigt eedc nur an; ändern lassen sie sich unter *Einstellungen → Datenquellen*.
+- **MQTT und Geräte-Connector liefern nicht nach.** Für die Zeit zwischen Backup und Zurückspielen fehlen ihre Werte.
+- **Keine zeitgesteuerte Sicherung.** eedc legt Vollbackups nur auf Knopfdruck an — und eine Sicherung, bevor das Zurückspielen eine
+  Anlage ersetzt oder ein Teil zurückkommt.
+- **Keine alten JSON-Backups.** Dateien aus „Backup als JSON herunterladen“ (eedc bis 4.3.6) lassen sich nicht einspielen.
 
 ### 8.4 Protokolle
 

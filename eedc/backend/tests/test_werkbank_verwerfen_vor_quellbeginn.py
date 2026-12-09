@@ -169,8 +169,11 @@ async def test_vorschau_schreibt_nichts_und_nennt_quellen_tage_und_abschluss(db)
     assert vor["tage_mit_bestand"] == ["2026-03-31", "2026-04-21"]
     text_ = " ".join(p.warnings)
     for teil in ("sensor.einsp_alt", "sensor.einsp_neu", "21.04.2026 00:00", "01.04.2026 00:00", "03/2026",
-                 "lässt sich in eedc nicht rückgängig machen", "Sicherung der eedc-Datenbank", "Wetter, Prognose, Preise"):
+                 "lässt sich nicht rückgängig machen", "außer aus einem Vollbackup", "Wetter, Prognose, Preise"):
         assert teil in text_, teil
+    from backend.services.verwerfen_vor_quellbeginn import SATZ_RUECKWEG
+
+    assert p.warnings.count(SATZ_RUECKWEG) == 1, p.warnings                      # der Rückweg genau einmal (K4)
 
 
 async def test_vorschau_nennt_die_tage_nur_aus_dem_kanal_getrennt(db):

@@ -1,13 +1,16 @@
 /**
  * WelcomeStep - Willkommens-Bildschirm des Setup-Wizards
  *
- * v2.0.0 - Mit JSON-Import Option für Backup-Wiederherstellung
+ * Vollbackup S6 (Entscheide Gernot 8.12.2026): «Aus Vollbackup wiederherstellen» (nur das Ganze, auch ein Vollbackup aller
+ * Anlagen) statt des entfallenen JSON-Imports; der Schritt spricht «du» wie der Rest von eedc und wie die Sätze im Dialog.
+ * Nach dem Zurückspielen startet eedc neu und lädt *Einstellungen → System → Backup* mit dem Ergebnis — `onImportComplete`
+ * bleibt für den Wizard bestehen, wird hier aber nicht mehr gebraucht.
  */
 
-import { useState, useRef } from 'react'
+import { useState } from 'react'
 import { Sun, TrendingUp, PiggyBank, BarChart3, ArrowRight, Play, Upload } from 'lucide-react'
 import { Button } from '../../ui'
-import { importApi } from '../../../api'
+import WiederherstellenDialog from '../../backup/WiederherstellenDialog'
 
 interface WelcomeStepProps {
   onNext: () => void
@@ -15,13 +18,10 @@ interface WelcomeStepProps {
   onImportComplete?: () => void
 }
 
-export default function WelcomeStep({ onNext, onLoadDemo, onImportComplete }: WelcomeStepProps) {
+export default function WelcomeStep({ onNext, onLoadDemo }: WelcomeStepProps) {
   const [demoLoading, setDemoLoading] = useState(false)
   const [demoError, setDemoError] = useState<string | null>(null)
-  const [importLoading, setImportLoading] = useState(false)
-  const [importError, setImportError] = useState<string | null>(null)
-  const [importSuccess, setImportSuccess] = useState<string | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [wiederherstellen, setWiederherstellen] = useState(false)
 
   const handleLoadDemo = async () => {
     if (!onLoadDemo) return
@@ -35,36 +35,6 @@ export default function WelcomeStep({ onNext, onLoadDemo, onImportComplete }: We
     }
   }
 
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
-    setImportLoading(true)
-    setImportError(null)
-    setImportSuccess(null)
-
-    try {
-      const result = await importApi.importJSON(file, false)
-      setImportSuccess(`Anlage "${result.anlage_name}" erfolgreich importiert!`)
-      // Nach kurzer Verzögerung zur App navigieren
-      setTimeout(() => {
-        onImportComplete?.()
-      }, 1500)
-    } catch (e) {
-      setImportError(e instanceof Error ? e.message : 'Fehler beim Importieren')
-    } finally {
-      setImportLoading(false)
-      // Input zurücksetzen für erneuten Upload
-      if (fileInputRef.current) {
-        fileInputRef.current.value = ''
-      }
-    }
-  }
-
-  const handleImportClick = () => {
-    fileInputRef.current?.click()
-  }
-
   return (
     <div className="p-5 sm:p-8 md:p-12">
       {/* Hero */}
@@ -76,8 +46,8 @@ export default function WelcomeStep({ onNext, onLoadDemo, onImportComplete }: We
           Willkommen bei eedc
         </h1>
         <p className="text-sm sm:text-base md:text-lg text-gray-600 dark:text-gray-300 max-w-2xl mx-auto">
-          Ihr persönliches Energie Effizienz Data Center für die Analyse
-          und Optimierung Ihrer PV-Anlage.
+          Dein persönliches Energie Effizienz Data Center für die Analyse
+          und Optimierung deiner PV-Anlage.
         </p>
       </div>
 
@@ -91,7 +61,7 @@ export default function WelcomeStep({ onNext, onLoadDemo, onImportComplete }: We
         <FeatureCard
           icon={<PiggyBank className="w-6 h-6" />}
           title="Wirtschaftlichkeit"
-          description="ROI-Berechnungen für alle Ihre Energie-Investitionen"
+          description="ROI-Berechnungen für alle deine Energie-Investitionen"
         />
         <FeatureCard
           icon={<TrendingUp className="w-6 h-6" />}
@@ -123,44 +93,27 @@ export default function WelcomeStep({ onNext, onLoadDemo, onImportComplete }: We
           Die Einrichtung dauert etwa 2-3 Minuten
         </p>
 
-        {/* JSON-Backup wiederherstellen */}
+        {/* Vollbackup wiederherstellen (nur das Ganze) */}
         <div className="pt-6 border-t border-gray-200 dark:border-gray-700 mt-6">
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
-            Haben Sie eine JSON-Sicherung? Stellen Sie Ihre Daten wieder her:
+            Hast du ein Vollbackup von eedc? Stelle deine Anlagen daraus wieder her:
           </p>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json"
-            onChange={handleFileSelect}
-            className="hidden"
-          />
-          <Button variant="secondary" onClick={handleImportClick} loading={importLoading}>
-            {importLoading ? (
-              'Importiere...'
-            ) : (
-              <>
-                <Upload className="w-4 h-4 mr-2 max-sm:hidden" />
-                JSON-Backup importieren
-              </>
-            )}
+          <Button variant="secondary" onClick={() => setWiederherstellen(true)}>
+            <Upload className="w-4 h-4 mr-2 max-sm:hidden" />
+            Aus Vollbackup wiederherstellen
           </Button>
-          {importError && (
-            <p className="mt-2 text-sm text-red-500">{importError}</p>
-          )}
-          {importSuccess && (
-            <p className="mt-2 text-sm text-green-600 dark:text-green-400">{importSuccess}</p>
-          )}
           <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
-            Importiert Anlage, Strompreise, Investitionen, Monatsdaten und die Datenquellen-Zuordnung
+            Spielt Anlagen, Geräte, Monats-, Tages- und Stundenwerte, Infothek und Einstellungen aus der Vollbackup-Datei (.zip)
+            zurück — auch ein Vollbackup aller Anlagen.
           </p>
+          <WiederherstellenDialog isOpen={wiederherstellen} onClose={() => setWiederherstellen(false)} nurGanzes />
         </div>
 
         {/* Demo-Daten Option */}
         {onLoadDemo && (
           <div className="pt-4">
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
-              Oder erkunden Sie die App mit vorbereiteten Demo-Daten:
+              Oder erkunde die App mit vorbereiteten Demo-Daten:
             </p>
             <Button variant="secondary" onClick={handleLoadDemo} loading={demoLoading}>
               {demoLoading ? (

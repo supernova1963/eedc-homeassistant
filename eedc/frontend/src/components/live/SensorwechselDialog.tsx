@@ -21,6 +21,7 @@ import type { GrundAngabe, QuellePruefung, WechselGrund } from '../../api/datenq
 import { formatDatum } from '../../lib/datum'
 import { fmtZahl } from '../../lib/einheiten'
 import { plural } from '../../lib/plural'
+import VorherVollbackup from '../backup/VorherVollbackup'
 
 export const DIALOG_TITEL = 'Was soll mit den bisherigen Werten geschehen?'
 /** Bestätigung ohne Frage (keine Werte vor dem ersten Wert des neuen Sensors). */
@@ -141,6 +142,7 @@ export default function SensorwechselDialog({ isOpen, fragen, onBestaetigen, onA
               {wahl[key] === 'loeschen' && f.loeschen && (
                 <Vorschau attr={{ 'data-loeschen-vorschau': key }} saetze={f.loeschen.saetze} eingerueckt />
               )}
+              {wahl[key] === 'loeschen' && <div className="ml-6"><VorherVollbackup /></div>}
             </div>
           )
         })}

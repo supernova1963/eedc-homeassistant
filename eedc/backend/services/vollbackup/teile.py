@@ -301,7 +301,7 @@ def _kopf_der_antwort(lg: _Lage) -> dict:
 
 def _sicherheits_text(lg: _Lage) -> str:
     if lg.teil != "einstellungen":
-        return "Vorher sichert eedc den heutigen Stand der Anlage (die letzten drei Sicherungen bleiben)."
+        return vorschau.SATZ_SICHERUNG_ANLAGE
     if lg.ziel_anlagen:
         return "Vorher sichert eedc den heutigen Stand aller Anlagen mit den Einstellungen (die letzten drei Sicherungen bleiben)."
     return "Diese Installation hat noch keine Anlage — eedc legt vorher keine Sicherung an."

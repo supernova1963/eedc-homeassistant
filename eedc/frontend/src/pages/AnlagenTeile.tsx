@@ -18,14 +18,16 @@ import DokumentationsDialog from '../components/DokumentationsDialog'
 import { useAnlagen, useSelectedAnlage } from '../hooks'
 import { useSprungParameter } from '../hooks/useSprungParameter'
 import { SprungFeldKontext, feldSelektor, useAufFeldSpringen } from '../lib/sprungFeld'
-import { importApi } from '../api/import'
-import { downloadFile, fmtZahl } from '../lib'
+import { fmtZahl } from '../lib'
+import VollbackupHerunterladen from '../components/backup/VollbackupHerunterladen'
 import type { Anlage, AnlageCreate } from '../types'
 
 /** Aktions-Leiste einer Anlage — EINE Wahrheit für Tabellen-Zeile und Kachel. */
-function AnlageAktionen({ anlage, onDokumente, onEdit, onDelete }: {
+function AnlageAktionen({ anlage, onDokumente, onVollbackup, onEdit, onDelete }: {
   anlage: Anlage
   onDokumente: (a: Anlage) => void
+  /** Vollbackup S6 (Frage 4): der frühere Export-Knopf öffnet «Vollbackup herunterladen» für diese Anlage. */
+  onVollbackup: (a: Anlage) => void
   onEdit: (a: Anlage) => void
   onDelete: (a: Anlage) => void
 }) {
@@ -42,15 +44,8 @@ function AnlageAktionen({ anlage, onDokumente, onEdit, onDelete }: {
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => {
-          const safeName = anlage.anlagenname.replace(/\s+/g, '_')
-          const datum = new Date().toISOString().slice(0, 10)
-          downloadFile(
-            importApi.getFullExportUrl(anlage.id),
-            `eedc_backup_${safeName}_${datum}.json`, /* de-de-allow: Download-Dateiname, ISO bleibt (sortierbar) */
-          ).catch(() => {/* still better than 401 in Safari */})
-        }}
-        title="Export (JSON)"
+        onClick={() => onVollbackup(anlage)}
+        title="Vollbackup herunterladen"
       >
         <Download className="h-4 w-4 text-blue-500" />
       </Button>
@@ -77,6 +72,7 @@ export function AnlagenVerwaltung() {
   const [editingAnlage, setEditingAnlage] = useState<Anlage | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<Anlage | null>(null)
   const [dokumenteAnlage, setDokumenteAnlage] = useState<Anlage | null>(null)
+  const [vollbackupAnlage, setVollbackupAnlage] = useState<Anlage | null>(null)
   // E4 (Daten-Checker «Sprung aufs Feld»): `?block=anlage&feld=<spalte>` öffnet die gewählte Anlage zum Bearbeiten und
   // springt auf das Feld. Eine Lesestelle; der Parameter verschwindet danach.
   const { selectedAnlageId } = useSelectedAnlage()
@@ -162,6 +158,7 @@ export function AnlagenVerwaltung() {
                 <AnlageAktionen
                   anlage={anlage}
                   onDokumente={setDokumenteAnlage}
+                  onVollbackup={setVollbackupAnlage}
                   onEdit={setEditingAnlage}
                   onDelete={setDeleteConfirm}
                 />
@@ -217,6 +214,7 @@ export function AnlagenVerwaltung() {
                     <AnlageAktionen
                       anlage={anlage}
                       onDokumente={setDokumenteAnlage}
+                      onVollbackup={setVollbackupAnlage}
                       onEdit={setEditingAnlage}
                       onDelete={setDeleteConfirm}
                     />
@@ -271,6 +269,10 @@ export function AnlagenVerwaltung() {
         anlageId={deleteConfirm?.id}
         anlageName={deleteConfirm?.anlagenname || ''}
       />
+
+      <Modal isOpen={!!vollbackupAnlage} onClose={() => setVollbackupAnlage(null)} title="Vollbackup herunterladen" size="md">
+        {vollbackupAnlage && <VollbackupHerunterladen anlageId={vollbackupAnlage.id} anlagenname={vollbackupAnlage.anlagenname} nurDieseAnlage />}
+      </Modal>
 
       {/* Dokumente-Dialog (Phase 4 Beta) */}
       <DokumentationsDialog

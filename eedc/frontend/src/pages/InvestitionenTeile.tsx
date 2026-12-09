@@ -259,7 +259,7 @@ export function useInvestitionenVerwaltung(anlageId?: number, anlagenname?: stri
         anlageId={anlageId ?? undefined}
         anlageName={anlagenname || ''}
         backupHint={
-          <>Lädt einen vollständigen JSON-Export der gesamten Anlage <strong>„{anlagenname}"</strong> herunter — daraus lässt sich die Komponente später wiederherstellen.</>
+          <>Lädt ein Vollbackup der Anlage <strong>„{anlagenname}"</strong> herunter. Damit spielst du die Anlage samt Komponente später zurück; alles andere der Anlage geht dabei ebenfalls auf den Stand des Vollbackups.</>
         }
       />
     </>

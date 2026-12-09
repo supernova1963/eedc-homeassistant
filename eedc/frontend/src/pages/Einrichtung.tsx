@@ -80,8 +80,8 @@ const datenquellen: DatenquelleCard[] = [
     bgColor: 'bg-rose-50 dark:bg-rose-900/20',
   },
   {
-    title: 'CSV/JSON Import/Export',
-    description: 'Monatsdaten per CSV importieren, Komplett-Backup als JSON erstellen oder wiederherstellen. Demo-Daten laden.',
+    title: 'CSV-Import',
+    description: 'Monatsdaten per CSV importieren.',
     icon: Upload,
     href: '/einstellungen/import',
     wizard: 'csv-import',

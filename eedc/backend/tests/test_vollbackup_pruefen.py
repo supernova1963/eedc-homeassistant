@@ -280,6 +280,7 @@ async def test_datei_pruefung(voll_backup_welt, tmp_path, monkeypatch):
         "format_neuer": _umbau(daten, kopf=lambda k: k.update(format_version=2)),
         "diagnose_paket": _umbau(daten, kopf=lambda k: k.update(format="eedc-diagnose"), dazu=[("lage.json", b"{}")]),
         "kein_zip": daten[: len(daten) // 2],
+        "json_backup_alt": json.dumps({"anlage": {"anlagenname": "Haus"}, "monatsdaten": []}).encode(),   # S6: entfallenes JSON-Backup
         "neuer_als_installation": _umbau(daten, kopf=lambda k: k["migrationen"].append("zukunft_x")),
         "unvollstaendig": _umbau(daten, kopf=lambda k: k.update(vollstaendig=False)),
         "kopf_nicht_zuletzt": _umbau(daten, kopf_zuerst=True),
@@ -304,7 +305,7 @@ async def test_datei_pruefung(voll_backup_welt, tmp_path, monkeypatch):
         "migrationen_objekte": _umbau(daten, kopf=lambda k: k.update(migrationen=[{}])),
         "einstellung_doppelt": _umbau(daten, ersetze={"einstellungen.json": _einstellungen_dazu({"key": "mqtt_inbound", "value": "{}"})}),
     }
-    erwartet = {"kopf_nicht_zuletzt": "unvollstaendig", "pruefsumme": "beschaedigt", "zlib": "beschaedigt", "zeilenzahl": "beschaedigt",
+    erwartet = {"json_backup_alt": "kein_zip", "kopf_nicht_zuletzt": "unvollstaendig", "pruefsumme": "beschaedigt", "zlib": "beschaedigt", "zeilenzahl": "beschaedigt",
                 "tabelle_ohne_kopf": "kein_backup", "einstellung_ohne_zeit": "beschaedigt", "zeile_zu_kurz": "beschaedigt",
                 "objekt_in_zelle": "beschaedigt", "muell_zeile": "beschaedigt", "einstellungen_kein_json": "beschaedigt",
                 "einstellungen_liste": "beschaedigt", "zeitzone_text": "kein_backup", "anlagen_zahlen": "kein_backup",
@@ -315,6 +316,8 @@ async def test_datei_pruefung(voll_backup_welt, tmp_path, monkeypatch):
         antwort = await _hochladen(datei, welt.pfad, verz)
         assert antwort["status"] == "abgelehnt" and _codes(antwort) == [erwartet.get(fall, fall)], (fall, antwort)
         texte += _texte(antwort)
+        if fall == "json_backup_alt":                           # S6: der Satz nennt das entfallene JSON-Backup, keinen Knopf
+            assert pruefen.SATZ_JSON_ALT in antwort["gruende"][0]["text"] and "herunterladen»" not in antwort["gruende"][0]["text"]
     assert list((verz / "vollbackup").iterdir()) == []          # jede Ablehnung räumt ihren Ordner
     with zipfile.ZipFile(io.BytesIO(faelle["zlib"])) as z:      # der Fall ist wirklich ein Entpack-Fehler
         with pytest.raises(zlib.error):
@@ -603,6 +606,18 @@ async def test_vorschau_lagen_und_listen(voll_backup_welt, tmp_path):
     assert "weniger als eine Stunde alt" in vorschau.alter_text(120, GESICHERT)
     assert e["sonst"]["text"].startswith(vorschau.SATZ_ERSETZEN) and "In 1 Monat, die beide tragen" in e["sonst"]["text"]
     assert "2 Infothek-Einträge gibt es nur in dieser Installation" in e["sonst"]["text"]
+    # S6 (U-3): ein Eintrag, der nach dem Backup unter der Nummer eines gelöschten neu angelegt wurde (anderes Anlegedatum), gibt es
+    # nur hier — derselbe ist ein Eintrag nur bei gleicher Nummer und gleichem Anlegedatum. Gegenprobe: nach der Nummer allein 0.
+    wieder = _ziel_kopie(welt, tmp_path / "wieder.db", "UPDATE infothek_eintraege SET created_at = '2026-12-01 10:00:00.000000', "
+                         "bezeichnung = 'neu unter alter Nummer' WHERE id = (SELECT MAX(id) FROM infothek_eintraege WHERE anlage_id = 1 "
+                         "AND id IN (SELECT id FROM infothek_eintraege WHERE id <> 100))")
+    zw, bw = sqlite3.connect(wieder), sqlite3.connect(buehne.pfade(verz, k1).db)
+    assert vorschau._nach_dem_backup(zw, bw, 1)["sonst"]["infothek_nur_hier"] == 2       # Eintrag 100 (Verweis ohne Ziel) und der neue
+    sql = "SELECT id FROM infothek_eintraege WHERE anlage_id = 1"
+    assert len({r[0] for r in zw.execute(sql)} - {r[0] for r in bw.execute(sql)}) == 1   # Gegenprobe: die Nummer allein sieht ihn nicht
+    zw.close()
+    bw.close()
+    assert v["sicherheits_backup_text"] == vorschau.SATZ_SICHERUNG_ANLAGE
     assert [(f["key"], f["backup"], f["ziel"]) for f in e["felder_andere_zuordnung"]] == [("basis:pv", "sensor.pv", "sensor.pv_neu")]
     assert [(m["jahr"], m["monat"]) for m in e["monate"]] == [(2026, 11)] and e["tage"]["zahl"] == 1
     # Beim Ersetzen kommen die Zugänge der Anlage aus dem Vollbackup, die der Installation bleiben.
@@ -641,6 +656,26 @@ async def test_vorschau_lagen_und_listen(voll_backup_welt, tmp_path):
                          ("infothek_dateien", 201, {"id": 102}))
     vk = await _vorschau(k1, belegt, verz)
     assert not vk["moeglich"] and [a["code"] for a in vk["ablehnungen"]] == ["nummern_belegt"]
+    # S6 K3 (Nachmessung N6-1): die Anlage fehlt hier ⇒ auch die Teile lehnen ab ⇒ kein Satz zu den Teilen, der Weg, der bleibt.
+    assert not vk["teile_moeglich"] and vk["ablehnungen"][0]["text"].endswith(pruefen.WEG_GANZE_INSTALLATION)
+    assert "Einzelne Teile zurückholen" not in vk["ablehnungen"][0]["text"] and "JSON" not in vk["ablehnungen"][0]["text"]
+    assert vn["sicherheits_backup_text"] is None and vn["teile_moeglich"] is False     # neue Anlage: nichts ersetzt, keine Teile
+    assert vk["ein_teil_moeglich"] is True                                # K2-M2: der Teil «Einstellungen» geht ohne die Anlage
+    # «alle» in eine Installation, der Anlage 2 fehlt: Anlage 1 geht ⇒ die Teile gehen (für mindestens eine Anlage, nicht alle).
+    ohne2 = _ziel_kopie(welt, tmp_path / "ohne2.db", "DELETE FROM anlagen WHERE id = 2")
+    va2 = await _vorschau(ka, ohne2, verz)
+    assert [a["code"] for a in va2["ablehnungen"]] == ["alle_in_belegte"] and va2["teile_moeglich"] is True
+    # Gegenstück: dieselbe Anlage, eine Nummer der Monatszeile von der anderen Anlage belegt ⇒ das Ganze lehnt ab, die Teile gehen
+    # (dieselbe Prüfung wie der Teil selbst) ⇒ der Satz nennt sie.
+    teile_ok = _ziel_kopie(welt, tmp_path / "belegt-teile.db", "DELETE FROM monatsdaten WHERE id = 100",
+                           ("monatsdaten", 200, {"id": 100, "monat": 9}))
+    vt = await _vorschau(k1, teile_ok, verz)
+    assert vt["lage"]["code"] == "ersetzen_bei_weiteren" and [a["code"] for a in vt["ablehnungen"]] == ["nummern_belegt"], vt["ablehnungen"]
+    assert vt["teile_moeglich"] and "Monatswerte und Infothek holst du trotzdem einzeln zurück" in vt["ablehnungen"][0]["text"]
+    from backend.services.vollbackup import teile
+
+    tv = await teile.vorschau_teil("monatswerte", k1, anlage_id=1, daten_verz=verz, ziel_db_pfad=str(teile_ok), ziel_zeitzone=BERLIN)
+    assert tv["moeglich"], tv["ablehnungen"]                                                  # das Versprechen hält
     assert vk["kollisionen"] == [{"tabelle": "infothek_dateien", "zahl": 1}, {"tabelle": "monatsdaten", "zahl": 1},
                                  {"tabelle": "strompreis_zeitfenster", "zahl": 1}]
     assert "3 Einträge" in vk["ablehnungen"][0]["text"] and "monatsdaten" not in vk["ablehnungen"][0]["text"]

@@ -1,10 +1,20 @@
 import { useState, useEffect, ReactNode } from 'react'
-import { AlertTriangle, Download, Check, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, Check, ShieldCheck } from 'lucide-react'
 import Modal from './Modal'
 import Button from './Button'
 import Alert from './Alert'
-import { importApi } from '../../api/import'
-import { downloadFile } from '../../lib'
+import VollbackupHerunterladen from '../backup/VollbackupHerunterladen'
+import { useAnlagen } from '../../hooks'
+
+/** Vollbackup S6 (Entscheide Gernot 8.12.2026): vorher ein Vollbackup der Anlage statt des entfallenen JSON-Exports. */
+export const WARNSATZ = 'Diese Aktion kann nicht rückgängig gemacht werden — außer aus einem Vollbackup.'
+/** Bei mehr als einer Anlage (Entscheid Gernot 9.12.2026, N6-1): die anderen Anlagen schreiben weiter und können die Nummern der
+ *  gelöschten belegen — sicher ist ein Vollbackup «Alle Anlagen»; die Auswahl steht darauf vorgewählt. */
+export const WARNSATZ_MEHRERE =
+  'Diese Aktion kann nicht rückgängig gemacht werden — außer aus einem Vollbackup. Bei mehreren Anlagen: Das Vollbackup dieser ' +
+  'einen Anlage lässt sich später womöglich nicht mehr einspielen, weil die anderen Anlagen weiterschreiben. Sicher ist ein ' +
+  'Vollbackup „Alle Anlagen“ — beim Einspielen setzt es aber die ganze Installation auf diesen Stand zurück.'
+export const FRAGE_VOLLBACKUP = 'Vorher ein Vollbackup herunterladen?'
 
 interface DestructiveActionDialogProps {
   isOpen: boolean
@@ -32,41 +42,20 @@ export default function DestructiveActionDialog({
   backupHint,
 }: DestructiveActionDialogProps) {
   const [backupCreated, setBackupCreated] = useState(false)
-  const [backupRunning, setBackupRunning] = useState(false)
-  const [backupError, setBackupError] = useState<string | null>(null)
   const [skipBackup, setSkipBackup] = useState(false)
+  const { anlagen } = useAnlagen()
+  const mehrere = anlagen.length > 1
   const [deleting, setDeleting] = useState(false)
   const [confirmError, setConfirmError] = useState<string | null>(null)
 
   useEffect(() => {
     if (isOpen) {
       setBackupCreated(false)
-      setBackupRunning(false)
-      setBackupError(null)
       setSkipBackup(false)
       setDeleting(false)
       setConfirmError(null)
     }
   }, [isOpen])
-
-  const handleBackup = async () => {
-    if (!anlageId) return
-    setBackupError(null)
-    setBackupRunning(true)
-    try {
-      const safeName = (anlageName || 'anlage').replace(/\s+/g, '_')
-      const datum = new Date().toISOString().slice(0, 10)
-      await downloadFile(
-        importApi.getFullExportUrl(anlageId),
-        `eedc_backup_${safeName}_${datum}.json`, /* de-de-allow: Dateiname (ISO sortierbar) */
-      )
-      setBackupCreated(true)
-    } catch (e) {
-      setBackupError(e instanceof Error ? e.message : 'Backup fehlgeschlagen')
-    } finally {
-      setBackupRunning(false)
-    }
-  }
 
   const handleConfirm = async () => {
     setConfirmError(null)
@@ -92,7 +81,7 @@ export default function DestructiveActionDialog({
           <div className="text-sm text-red-800 dark:text-red-200 space-y-1">
             <p className="font-medium">{itemLabel}</p>
             <p>{warningMessage}</p>
-            <p className="text-xs opacity-80 mt-1">Diese Aktion kann nicht rückgängig gemacht werden.</p>
+            <p className="text-xs opacity-80 mt-1">{mehrere ? WARNSATZ_MEHRERE : WARNSATZ}</p>
           </div>
         </div>
 
@@ -102,35 +91,26 @@ export default function DestructiveActionDialog({
             <div className="flex items-start gap-3 mb-3">
               <ShieldCheck className="h-5 w-5 text-blue-500 flex-shrink-0 mt-0.5" />
               <div className="text-sm text-blue-900 dark:text-blue-100">
-                <p className="font-medium">Vorher ein Backup herunterladen?</p>
+                <p className="font-medium">{FRAGE_VOLLBACKUP}</p>
                 <p className="opacity-90 mt-0.5">
-                  {backupHint ?? (
-                    <>Lädt einen vollständigen JSON-Export der Anlage <strong>„{anlageName}"</strong> herunter. So lässt sich der Zustand jederzeit wiederherstellen.</>
+                  {mehrere ? (
+                    <>Vorgewählt ist „Alle Anlagen“ (siehe oben); „Diese Anlage“ lädt nur <strong>„{anlageName}"</strong>.</>
+                  ) : backupHint ?? (
+                    <>Lädt ein Vollbackup der Anlage <strong>„{anlageName}"</strong> herunter. Damit spielst du die Anlage später zurück (Einstellungen → System → Backup).</>
                   )}
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                onClick={handleBackup}
-                disabled={backupRunning || !anlageId}
-                loading={backupRunning}
-                size="sm"
-              >
-                <Download className="h-4 w-4 mr-2" />
-                {backupRunning ? 'Backup wird erstellt…' : 'Backup erstellen & herunterladen'}
-              </Button>
-              <button
-                type="button"
-                onClick={() => setSkipBackup(true)}
-                className="text-xs text-gray-500 dark:text-gray-400 hover:underline self-center"
-              >
-                Ohne Backup fortfahren
-              </button>
-            </div>
-            {backupError && (
-              <Alert type="error" className="mt-3">{backupError}</Alert>
-            )}
+            {mehrere
+              ? <VollbackupHerunterladen anlageId={anlageId} anlagenname={anlageName} vorwahl="alle" onHeruntergeladen={() => setBackupCreated(true)} />
+              : <VollbackupHerunterladen anlageId={anlageId} nurDieseAnlage onHeruntergeladen={() => setBackupCreated(true)} />}
+            <button
+              type="button"
+              onClick={() => setSkipBackup(true)}
+              className="mt-2 text-xs text-gray-500 dark:text-gray-400 hover:underline"
+            >
+              Ohne Backup fortfahren
+            </button>
           </div>
         )}
 

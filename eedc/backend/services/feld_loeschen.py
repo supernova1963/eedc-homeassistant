@@ -395,7 +395,9 @@ SATZ_MONATE_WEG_HA = ("Soll ein Monat zum neuen Sensor passen, ändere den Wert 
                       "Assistant den neuen Sensor nur für einen Teil des Monats, schlägt «Aus HA laden» nur diesen Teil vor.")
 SATZ_MONATE_WEG = ("Soll ein Monat zur neuen Quelle passen, ändere den Wert unter Einstellungen → «Daten» → «Monatsdaten» von Hand; "
                    "ein geleertes Feld löscht den gespeicherten Wert.")
-SATZ_ENDGUELTIG = "Das lässt sich nicht rückgängig machen."
+#: Vollbackup S6 (Entscheid Gernot 8.12.2026, GF-6): der Rückweg aus einem Vollbackup «Ganzes zurückspielen» (die ganze Anlage geht
+#: dabei auf den Stand des Vollbackups) — derselbe Satz in der Werkbank (``verwerfen_vor_zeitpunkt.py``).
+SATZ_ENDGUELTIG = "Das lässt sich nicht rückgängig machen — außer aus einem Vollbackup, das vor der Änderung entstanden ist."
 
 
 async def gespeicherte_monate(db: AsyncSession, anlage_id: int, von: Optional[datetime], bis: datetime) -> list[tuple[int, int]]:

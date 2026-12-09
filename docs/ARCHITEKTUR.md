@@ -1652,16 +1652,21 @@ frisch über `get_aktueller_monat` — keine eigene Faltung, keine Formel. Der C
 und Bild sehen dieselbe Zahl). Die Farben der Karte spiegeln `lib/colors.ts`, die Bundesländer `REGION_NAMEN`; beides prüft
 `npm run check:spiegel-backend`.
 
-### Vollbackup (im Bau, nicht ausgeliefert)
+### Vollbackup (ab 4.3.7)
 
 Module `backend/services/vollbackup/` (`sichern.py`, `ablage.py`, `pruefen.py`, `buehne.py`, `vorschau.py`, `auftrag.py`, `rueckspiel.py`,
-`sicherheit.py`) und `backend/api/routes/vollbackup.py`; Profil «Backup» im Spalten-Register `backend/services/diagnose_paket/register.py`.
+`sicherheit.py`, `teile.py`, `teile_infothek.py`, `teile_zuordnungen.py`) und `backend/api/routes/vollbackup.py` (seit S6 immer
+eingehängt); Profil «Backup» im Spalten-Register `backend/services/diagnose_paket/register.py`. Oberfläche: Block «Backup»
+`frontend/src/pages/BackupTeile.tsx`, Komponenten `frontend/src/components/backup/` («Vollbackup herunterladen» als eine Komponente für
+Backup-Seite, Lösch-Dialoge, Dialog «Daten vor der Änderung löschen», Werkbank und Anlagenzeile; ein Wiederherstellen-Dialog für
+Backup-Seite und Willkommens-Schritt), Aufrufe `frontend/src/api/vollbackup.ts`.
 Zurückgespielt wird beim Start: der erste Schritt von `core/database.py::init_db` übernimmt eine bestätigte, geprüfte Zwischen-Datenbank in
 einer Transaktion (ohne Auftrag tut er nichts an der Datenbank), danach laufen Schema-Schritte und Daten-Migrationen über den
-zurückgespielten Bestand. Das Vollbackup enthält die Zugangsdaten; die Datei herausgeben (`bereitstellen`) steht bei gesetzter
-PIN unter der Einstellungs-Sperre (`core/sperre.py::LESEND_GESPERRT`). Tests: `test_vollbackup_sichern.py`,
-`test_vollbackup_pruefen.py`, `test_vollbackup_rueckspiel.py`. Für Anwender noch nicht erreichbar; beschrieben wird es mit der
-Oberflächen-Stufe.
+zurückgespielten Bestand. Teile (Monatswerte, Infothek mit Foto, Einstellungen) laufen im Betrieb; vor dem Ersetzen und vor jedem Teil
+legt `sicherheit.py` ein Sicherheits-Backup an (die letzten drei bleiben, herunterladbar). Das Vollbackup enthält die Zugangsdaten; die
+Datei herausgeben (`bereitstellen`, `sicherung/bereitstellen`) steht bei gesetzter PIN unter der Einstellungs-Sperre
+(`core/sperre.py::LESEND_GESPERRT`). Tests: `test_vollbackup_sichern.py`, `test_vollbackup_pruefen.py`, `test_vollbackup_rueckspiel.py`,
+`test_vollbackup_teile.py`; Vitest `components/backup/*.test.tsx`. Handbuch: Einstellungen §8.3–§8.3b.
 
 ### Kraftstoffpreis Service (v3.16.16)
 

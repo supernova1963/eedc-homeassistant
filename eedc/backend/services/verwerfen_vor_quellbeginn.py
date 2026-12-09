@@ -26,7 +26,7 @@ in **beiden Schichten, feldgenau, ohne eine Zeile zu löschen** (außer den Kana
   «Zähler getauscht» (dieselbe Quelle) mit ``ab_ts`` nach ``t`` — sein Sprung zählte sonst wieder als Menge.
 
 **Ein Lauf, idempotent:** der zweite Lauf findet keine Kanalzeile und keinen Schlüssel mehr und sagt «nichts zu
-verwerfen». **Kein Rückweg in eedc:** die Vorschau nennt die Sicherung der eedc-Datenbank. Aktivität in derselben Sitzung
+verwerfen». **Rückweg nur aus einem Vollbackup** (seit S6 des Vollbackups; die Vorschau nennt es). Aktivität in derselben Sitzung
 (N-532). Seit dem Rückbau des Korrektur-Kerns (Sensorwechsel Weg B, Sitzung B3a) wieder der Weg von v4.3.1; die Bestands-Bausteine
 (``bestand_ziele``, ``leere_bestand``, ``abschluss_monate``, ``_tz_zeilen``) teilt sie mit «Daten vor der Änderung löschen»
 (``services/feld_loeschen.py``).
@@ -581,7 +581,8 @@ def _saetze_danach(la: Lage) -> list[str]:
 
 
 #: Der Rückweg (Sensorwechsel Weg B, B3a; B3b: «Das Verwerfen» statt «Die Korrektur» — die Korrektur gibt es nicht mehr).
-SATZ_RUECKWEG = "Das Verwerfen lässt sich in eedc nicht rückgängig machen — der Rückweg ist eine Sicherung der eedc-Datenbank."
+SATZ_RUECKWEG = ("Das Verwerfen lässt sich nicht rückgängig machen — außer aus einem Vollbackup, das vorher entstanden ist "
+                 "(Einstellungen → System → Backup).")
 
 
 SATZ_BEHALTENE = ("«Behaltene Werte löschen»: «{label}» trägt Werte aus der Zeit vor {t1}, als ein anderer Sensor bzw. eine "
@@ -591,7 +592,7 @@ SATZ_BEHALTENE = ("«Behaltene Werte löschen»: «{label}» trägt Werte aus de
 
 def klartext(la: Lage) -> list[str]:
     if la.behaltene:
-        return [SATZ_BEHALTENE.format(label=la.label, t1=_zeit(la.t))] + _saetze_kanal(la) + _saetze_bestand(la)
+        return [SATZ_BEHALTENE.format(label=la.label, t1=_zeit(la.t))] + _saetze_kanal(la) + _saetze_bestand(la) + [SATZ_RUECKWEG]
     if la.nichts_zu_tun:
         return [f"Nichts zu verwerfen — vor {_zeit(la.t)} tragen weder der Kanal noch der Bestand (außerhalb von Monaten "
                 f"mit Abschluss) Werte von «{la.label}»."]

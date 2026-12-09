@@ -12,7 +12,7 @@ import type { CheckZiel } from '../api/datenChecker'
 
 /** Reihenfolge der Parameter im Pfad (`kategorien.ZIEL_PARAMETER`). */
 export const ZIEL_PARAMETER = ['erfassen', 'bearbeiten', 'neu', 'tarif', 'art', 'ab', 'geraet', 'feld', 'karte', 'plan',
-  'operation', 'kanal', 'zeitpunkt', 'wizard', 'befund', 'getauscht']
+  'operation', 'kanal', 'zeitpunkt', 'wizard', 'befund', 'getauscht', 'von', 'bis']
 
 export function zielPfad(ziel: CheckZiel | null | undefined): string | null {
   if (!ziel) return null

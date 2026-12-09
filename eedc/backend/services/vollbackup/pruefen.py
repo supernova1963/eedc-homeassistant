@@ -23,8 +23,8 @@
 Lagen (B-7, GE-6: Nummer **und** ``created_at``; «alle» nur in eine leere Installation), Nummern (B-3, GE-5; Protokolle und ``migrations``
 ausgenommen), Migrationsstand im Ziel (M-1).
 
-**Bezeichnungen der Oberfläche** stehen wörtlich wie in ``eedc/frontend/src``; was erst mit der Oberflächen-Stufe entsteht, sammelt
-``KUENFTIGE_BEZEICHNUNGEN`` (an einer Stelle, damit S6 sie abgleicht).
+**Bezeichnungen der Oberfläche** stehen wörtlich wie in ``eedc/frontend/src`` (``VOLLBACKUP_EINE``: die Auswahl «Diese Anlage» in
+``components/backup/VollbackupHerunterladen.tsx``, seit S6).
 
 Schwesterdateien: ``buehne.py`` (lädt die geprüfte Datei), ``vorschau.py`` (Vorschau gegen das Ziel), ``sichern.py`` (Format).
 """
@@ -66,10 +66,12 @@ OHNE_NUMMERN_PRUEFUNG = frozenset({"activity_log", "data_provenance_log", "migra
 #: Wege und Bezeichnungen der Oberfläche (wörtlich, ``eedc/frontend/src``).
 WEG_ZEITZONE = ("Home Assistant: Einstellungen → System → Allgemein → Zeitzone; Standalone: die Umgebungsvariable TZ in der "
                 "docker-compose.yml")
-WEG_BACKUP = "Einstellungen → System → Backup"
-KNOPF_JSON = "Backup als JSON herunterladen"          # pages/BackupTeile.tsx
-#: Bezeichnungen, die es erst mit der Oberflächen-Stufe (S6) gibt — hier gesammelt, S6 gleicht sie mit der Oberfläche ab.
-KUENFTIGE_BEZEICHNUNGEN = {"vollbackup_eine": "Vollbackup „diese Anlage“"}
+#: Ein Vollbackup einer Anlage — Auswahl «Diese Anlage» unter «Vollbackup herunterladen» (``components/backup/VollbackupHerunterladen.tsx``).
+VOLLBACKUP_EINE = "Vollbackup „diese Anlage“"
+#: Das JSON-Backup entfällt mit 4.3.7 (Entscheid Gernot 8.12.2026); eine solche Datei landet beim Prüfen als «keine ZIP-Datei».
+SATZ_JSON_ALT = "Ein JSON-Backup aus eedc bis 4.3.6 lässt sich ab eedc 4.3.7 nicht mehr einspielen."
+#: Die Wahl im Wiederherstellen-Dialog (``components/backup/WiederherstellenDialog.tsx``), die bei belegten Nummern bleibt (S6, Frage 2).
+KNOPF_TEILE = "Einzelne Teile zurückholen"
 
 
 class Abgelehnt(Exception):
@@ -407,7 +409,7 @@ def _oeffne(pfad) -> zipfile.ZipFile:
         return zipfile.ZipFile(pfad)
     except (zipfile.BadZipFile, OSError, EOFError, ValueError) as e:
         raise _ab("kein_zip", f"Die Datei ist kein vollständiges eedc-Vollbackup (keine lesbare ZIP-Datei) — vermutlich wurde sie "
-                              f"abgeschnitten. Ein Backup, das mit «{KNOPF_JSON}» entstanden ist, spielst du unter {WEG_BACKUP} ein.",
+                              f"beim Herunterladen oder Kopieren abgeschnitten. {SATZ_JSON_ALT}",
                   technisch={"grund": type(e).__name__}) from e
 
 
@@ -445,7 +447,7 @@ def _alle(kopf: dict, weitere: int) -> dict:
                 "ablehnung": grund("alle_in_belegte", f"Ein Vollbackup aller Anlagen lässt sich nur in eine Installation ohne Anlage "
                                                       f"zurückspielen; diese Installation hat {anzahl(weitere, 'Anlage', 'Anlagen')}. "
                                                       f"Einzelne Anlagen spielst du aus einem "
-                                                      f"{KUENFTIGE_BEZEICHNUNGEN['vollbackup_eine']} zurück.")}
+                                                      f"{VOLLBACKUP_EINE} zurück.")}
     n = len(kopf["anlagen"])
     return {"code": "leer", "anlage_id": None, "ersetzt": None, "weitere": 0, "bestaetigung": False,
             "text": f"Diese Installation hat noch keine Anlage — das Vollbackup wird mit {anzahl(n, 'Anlage', 'Anlagen')} übernommen."}
@@ -521,12 +523,21 @@ def kollisionen(buehne: sqlite3.Connection, ziel: sqlite3.Connection, ersetzt_an
     return out
 
 
-def kollisions_ablehnung(liste: list[dict]) -> dict:
+#: Der Weg, der bei belegten Nummern bleibt, wenn auch die Teile ablehnen (S6 K3, Wortlaut Master 8.12.2026).
+WEG_GANZE_INSTALLATION = ("Zurück bekommst du den Stand dann nur mit der ganzen Installation — über ein Vollbackup „Alle Anlagen“ "
+                          "in eine leere Installation oder über die Sicherung von Home Assistant bzw. die Kopie des Datenverzeichnisses.")
+
+
+def kollisions_ablehnung(liste: list[dict], teile_moeglich: bool = False) -> dict:
+    """B-3: belegte Nummern. S6 K3 (Nachmessung N6-1): der Satz zu den Teilen steht nur, wenn die Teile in dieser Lage wirklich
+    gehen (``teile_moeglich`` aus derselben Prüfung wie die Teile, ``teile._lage``); sonst endet er mit dem Weg, der bleibt."""
     zahl = sum(k["zahl"] for k in liste)
+    weg = (f"Monatswerte und Infothek holst du trotzdem einzeln zurück («{KNOPF_TEILE}»)." if teile_moeglich
+           else WEG_GANZE_INSTALLATION)
     return grund("nummern_belegt", f"{anzahl(zahl, 'Eintrag', 'Einträge')} des Vollbackups {'trägt' if zahl == 1 else 'tragen'} "
                                    f"Nummern, die in dieser Installation schon vergeben sind; eedc vergibt beim Zurückspielen keine "
-                                   f"neuen Nummern. Um die Anlage trotzdem hinzuzufügen, nutze «{KNOPF_JSON}» und spiele dieses "
-                                   f"Backup unter {WEG_BACKUP} ein — es legt die Anlage mit neuen Nummern an.",
+                                   f"neuen Nummern. Ganz zurückspielen lässt sich dieses Vollbackup deshalb nur in eine Installation, "
+                                   f"in der diese Nummern frei sind. {weg}",
                  technisch={"kollisionen": liste}, kollisionen=liste)
 
 

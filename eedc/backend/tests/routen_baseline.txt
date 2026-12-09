@@ -200,6 +200,13 @@ GET /api/system/diagnose-paket/{anlage_id}/bereitstellen
 GET /api/system/log-level
 GET /api/system/logs
 GET /api/updates/check
+GET /api/vollbackup/bereitstellen
+GET /api/vollbackup/ergebnis
+GET /api/vollbackup/herunterladen
+GET /api/vollbackup/sicherung/bereitstellen
+GET /api/vollbackup/teil/{teil}/{kennung}
+GET /api/vollbackup/vorschau/{kennung}
+GET /api/vollbackup/zuordnungen/{kennung}
 GET /api/wetter/monat/koordinaten/{latitude}/{longitude}/{jahr}/{monat}
 GET /api/wetter/monat/{anlage_id}/{jahr}/{monat}
 GET /api/wetter/provider/{anlage_id}
@@ -287,6 +294,9 @@ POST /api/sperre/sperren
 POST /api/strompreise/
 POST /api/system/activities/cleanup
 POST /api/system/restart
+POST /api/vollbackup/bestaetigen
+POST /api/vollbackup/pruefen
+POST /api/vollbackup/teil/{teil}
 PUT /api/anlagen/{anlage_id}
 PUT /api/connectors/mapping/{anlage_id}
 PUT /api/infothek/sortierung/batch

@@ -63,6 +63,11 @@ TEXTE = {
                  "eedc hat nichts ersetzt.",
     "kaputt": "Der Auftrag zum Zurückspielen war unlesbar — eedc hat nichts ersetzt. Lade die Datei erneut hoch.",
 }
+#: S6 K2-M1: das Zurückspielen ist übernommen, beim Nachholen der Schritte danach fehlte die Zwischendatei (Bühne).
+SATZ_OHNE_BUEHNE = ("Beim Nachholen der Schritte danach fehlte die Zwischendatei des Vollbackups — die Sicherungen der "
+                    "Sensor-Übernahme daraus sind deshalb nicht geschrieben worden; alles andere ist zurückgespielt.")
+#: Felder eines Ergebnisses, die beim Nachholen neu gelten; alle übrigen behält das Ergebnis vom ersten Start (S6 K2-M4).
+_NEU_BEIM_NACHHOLEN = frozenset({"zustand", "text", "unvollstaendig", "technisch", "zeit"})
 
 
 def _pfade(daten_verz: Path) -> tuple[Path, Path, Path]:
@@ -128,10 +133,19 @@ def _abschluss(daten_verz: Path, auftrag: dict, zustand: str, jetzt: datetime, *
     """Ergebnis schreiben, Auftrag und seine Bühne löschen (Regel 9). Ist das Zurückspielen übernommen, aber ein Schritt danach
     unvollständig (``unvollstaendig``), bleiben Auftrag und Bühne — der nächste Start holt die Schritte nach (Nachmessung S3 Nr. 1)."""
     wurzel, pfad_auftrag, pfad_ergebnis = _pfade(daten_verz)
+    zusatz = mehr.pop("zusatz", [])
     offen = mehr.get("unvollstaendig") or []
-    text = " ".join([TEXTE[zustand], *(u["text"] for u in offen)])
+    text = " ".join([TEXTE[zustand], *(u["text"] for u in offen), *zusatz])
     erg = {"auftrag": auftrag.get("auftrag"), "zustand": zustand, "text": text, "zeit": jetzt.isoformat(timespec="seconds"),
            "bestaetigt": auftrag.get("bestaetigt"), **mehr}
+    vorher = lies_ergebnis(daten_verz)
+    if zustand == "uebernommen" and isinstance(vorher, dict) and vorher.get("auftrag") == auftrag.get("auftrag") \
+            and vorher.get("zustand") == "uebernommen":
+        # S6 K2-M4: ein nachgeholter Start behält Sicherung, Lage, Zahlen und die Zeit des ersten Starts.
+        for k, v in vorher.items():
+            if k == "zeit" or (k not in _NEU_BEIM_NACHHOLEN and erg.get(k) in (None, [], {})):
+                erg[k] = v
+        erg["nachgeholt"] = jetzt.isoformat(timespec="seconds")
     _schreibe_json(pfad_ergebnis, erg)
     if offen:
         return erg
@@ -174,6 +188,10 @@ def start(db_pfad: str, daten_verz: Path, jetzt: datetime, *, ziel_zeitzone: Opt
     except rueckspiel.RueckspielAbgelehnt as e:
         return _abschluss(daten_verz, a, "abgelehnt", jetzt, gruende=e.gruende)
     except buehne.BuehneNichtGefunden:
+        if rueckspiel.bereits_uebernommen(db_pfad, a["auftrag"]):     # S6 K2-M1: übernommen ist übernommen — nie «nichts ersetzt»
+            offen = [x for x in [rueckspiel.checkpoint(db_pfad)] if x]
+            return _abschluss(daten_verz, a, "uebernommen", jetzt, schon_uebernommen=True,
+                              zusatz=[SATZ_OHNE_BUEHNE, *(u["text"] for u in offen)], technisch={"grund": "buehne_fehlt"})
         return _abschluss(daten_verz, a, "gescheitert", jetzt, technisch={"grund": "buehne_fehlt"})
     except Exception as e:  # noqa: BLE001 — Regel 2: jeder Fehler ⇒ Rollback (in ``rueckspiel``), Start mit dem alten Stand
         logger.warning("Vollbackup: Zurückspielen gescheitert (%s)", type(e).__name__, exc_info=True)
@@ -285,15 +303,19 @@ async def _bestaetigen(kennung: str, bestaetigt: list[str], *, daten_verz: Path,
             "text": "eedc startet neu und spielt das Vollbackup dabei zurück — die Seite lädt danach von selbst."}
 
 
-def ergebnis(*, daten_verz: Optional[Path] = None) -> dict:
+def ergebnis(*, daten_verz: Optional[Path] = None, db_pfad: Optional[str] = None) -> dict:
     """B-1a (7): Zustand und Startzeit des antwortenden Prozesses (die Oberfläche lädt erst neu, wenn sie jünger ist als die
-    Bestätigung)."""
+    Bestätigung); dazu die letzten drei Sicherungen vor dem Zurückspielen (S6, ``sicherheit.uebersicht``)."""
     from backend.core.config import settings
     from backend.core.laufzeit import gestartet_am
 
-    daten_verz = Path(daten_verz) if daten_verz is not None else Path(settings.database_path).parent
+    from backend.services.vollbackup import sicherheit
+
+    db_pfad = str(db_pfad or settings.database_path)
+    daten_verz = Path(daten_verz) if daten_verz is not None else Path(db_pfad).parent
     start_prozess = gestartet_am()
     a = lies_auftrag(daten_verz)
     return {"gestartet_am": start_prozess.isoformat() if start_prozess else None,
-            "auftrag_offen": bool(a) and not a.get("kaputt"), "ergebnis": lies_ergebnis(daten_verz)}
+            "auftrag_offen": bool(a) and not a.get("kaputt"), "ergebnis": lies_ergebnis(daten_verz),
+            "sicherungen": sicherheit.uebersicht(daten_verz)}
 

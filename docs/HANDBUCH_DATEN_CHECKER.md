@@ -158,8 +158,8 @@ dabei nichts — weder in seinen Daten noch in Home Assistant. Ist Home Assistan
 
 eedc verschickt die Datei nicht — den Weg zu uns wählst du. Die Datei ist nicht verschlüsselt. Wer sie zusätzlich
 schützen möchte, packt sie vorher in ein kennwortgeschütztes Archiv und nennt uns das Kennwort auf einem anderen Weg.
-Für eine Analyse durch uns schick das Diagnose-Paket, nicht den JSON-Export oder ein Backup: die sind zum Sichern und
-Wiederherstellen da und enthalten dafür auch Zugangsdaten wie den Solcast-Schlüssel.
+Für eine Analyse durch uns schick das Diagnose-Paket, nicht das Vollbackup: das ist zum Sichern und Wiederherstellen da und
+enthält dafür auch deine Kennwörter und Zugangsschlüssel.
 
 ### Wann sollte ich den Daten-Checker nutzen?
 
@@ -3741,10 +3741,14 @@ sie sind.
    oder leeren (ein geleertes Feld löscht den gespeicherten Wert), oder den Monat mit **«Aus HA laden»** aus Home Assistant
    holen. Führt Home Assistant den neuen Sensor nur für einen Teil des
    Monats, schlägt «Aus HA laden» nur diesen Teil vor.
-3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile bleibt; sie sagt, was für dieses Feld gilt.
+3. Hast du vor der Änderung ein Vollbackup gezogen und willst die alten Werte zurück: unter
+   [«Backup»](eedc:/einstellungen/system?block=backup) **«Aus Vollbackup wiederherstellen»**, Datei wählen, **«Ganzes
+   zurückspielen»**. Dabei geht alles an der Anlage auf den Stand des Vollbackups zurück, nicht nur dieses Feld — die Vorschau
+   nennt, was verloren geht.
+4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile bleibt; sie sagt, was für dieses Feld gilt.
 
 **Was ohne Handlung gilt**
-Die gelöschten Daten kommen nicht zurück. Was Home Assistant für den neuen Sensor führt, zeigt eedc wie Home Assistant; davor
+Die gelöschten Daten kommen nicht von selbst zurück — nur aus einem Vollbackup von vor der Änderung (Schritt 3). Was Home Assistant für den neuen Sensor führt, zeigt eedc wie Home Assistant; davor
 zeigt das Feld «—». eedc schätzt, verteilt und überbrückt nichts. Eingetragene Monatswerte bleiben, wie sie sind; was eedc aus den
 Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug), bildet es aus den neuen Tagen neu.
 
@@ -3781,7 +3785,7 @@ Zwei Wege — je nachdem, ob das Feld wieder eine Quelle haben soll: Weg 1 sind 
    Tage, die eedc danach neu bildet. Gelöscht wird nur, was allein dieses Feld schreibt: teilt es sich einen Tageswert mit
    einem anderen Feld desselben Geräts (etwa Netz- und PV-Ladung eines E-Autos), bleibt der Wert des anderen Felds stehen,
    und eedc bildet solche Tage danach neu, wenn sich dabei kein anderer Wert ändert.
-5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen.
+5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher (**«Vorher Vollbackup herunterladen»** steht daneben).
 6. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — nach Weg 1 oder Weg 2 ist der Befund aus der Liste verschwunden.
 
 **Was ohne Handlung gilt**
@@ -3848,7 +3852,7 @@ Statistik des Sensors, vergleicht eedc diesen Monat nicht.
    und „Uhrzeit“ sind mit dem Zeitpunkt des Übergangs vorbelegt.
 4. **«Plan erstellen»** und die Vorschau lesen: sie nennt die Operation «Behaltene Werte löschen», was gelöscht wird und welche
    Monatswerte gespeichert sind.
-5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen. Danach übernimmt eedc für das Feld die Statistik des
+5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher (**«Vorher Vollbackup herunterladen»** steht daneben). Danach übernimmt eedc für das Feld die Statistik des
    zugeordneten Sensors, soweit Home Assistant sie führt — auch die ältere; davor zeigt das Feld «—».
 6. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — nach Schritt 5 steht die Zeile «Quelle gewechselt» nicht mehr da.
 
@@ -3873,7 +3877,7 @@ bis 7.
    (*Einstellungen → Daten → Energieprofil-Pflege*).
 2. Die Operation **«Werte vor dem Sensorbeginn verwerfen»** wählen und unter „Feld“ das **erste** in der Meldung genannte Feld.
 3. **«Plan erstellen»** und die Vorschau lesen: sie nennt die Operation «Behaltene Werte löschen» und was gelöscht wird.
-4. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen. Weiter mit Schritt 8.
+4. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher (**«Vorher Vollbackup herunterladen»** steht daneben). Weiter mit Schritt 8.
 5. **Weg 2, das erste Feld behält sie:** in Home Assistant unter *Einstellungen → Geräte & Dienste → Helfer* einen
    Template-Sensor anlegen, der erst ab dem in den Details genannten Ende zählt, und ihm eine Statistik geben
    (`state_class: total_increasing`).
@@ -3905,7 +3909,7 @@ und die Zahl der Tage, die Details bis zu 31 Tage und den Grund.
 3. Die Operation **«Werte vor dem Sensorbeginn verwerfen»** wählen und unter „Feld“ das genannte Feld.
 4. **«Plan erstellen»** und die Vorschau lesen: sie nennt die Operation «Behaltene Werte löschen», was gelöscht wird und die
    Tage, die eedc danach neu bildet.
-5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen; die behaltenen Werte des Felds sind danach weg, für die Zeit
+5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher (**«Vorher Vollbackup herunterladen»** steht daneben); die behaltenen Werte des Felds sind danach weg, für die Zeit
    davor zeigt das Feld, was Home Assistant für den zugeordneten Sensor führt, sonst «—».
 6. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden, sobald eedc die Tage neu gebildet hat.
 

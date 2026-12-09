@@ -758,10 +758,9 @@ app.include_router(repair.router, prefix="/api/repair", tags=["Reparatur-Werkban
 app.include_router(
     zaehlerstaende.router, prefix="/api/zaehlerstaende", tags=["Zählerstände"]
 )
-# Vollbackup (Bauplan 7.12.2026, B-8): bis zur Oberfläche (S6) nur mit EEDC_VOLLBACKUP_BAU=1 — im Add-on nicht setzbar.
-if os.environ.get("EEDC_VOLLBACKUP_BAU") == "1":
-    from backend.api.routes import vollbackup as _vollbackup
-    app.include_router(_vollbackup.router, prefix="/api/vollbackup", tags=["Vollbackup"])
+# Vollbackup (Bauplan 7.12.2026; seit S6 mit Oberfläche immer eingehängt — der Schalter B-8 ist entfallen).
+from backend.api.routes import vollbackup as _vollbackup  # noqa: E402
+app.include_router(_vollbackup.router, prefix="/api/vollbackup", tags=["Vollbackup"])
 
 # =============================================================================
 # API Routes - MQTT-Export (IMMER — auch Standalone)

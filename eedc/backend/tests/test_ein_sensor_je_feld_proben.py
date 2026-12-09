@@ -543,6 +543,15 @@ async def test_l8_behaltene_werte_loeschen(db, monkeypatch, stehende_uhr, tmp_pa
     (ohne Zeitpunkt): keine Zeile mehr, keine eingefrorene Quelle, danach zeigt der 28.10. keinen Wert (HA führt den
     zugeordneten Sensor erst ab T1), der 30.10. 26,4 wie vorher."""
     w = await welt(db, monkeypatch, "kanal", tmp_path)
+    # Vollbackup S6 K4 (Nachmessung N6-4): auch die Vorschau «Behaltene Werte löschen» nennt den Rückweg aus einem Vollbackup.
+    from backend.services.repair_orchestrator import RepairOperationRequest, RepairOperationType, plan
+    from backend.services.verwerfen_vor_quellbeginn import SATZ_RUECKWEG
+
+    P.frisch(w)
+    vp = await plan(RepairOperationRequest(anlage_id=w.a.id, operation=RepairOperationType("verwerfen_vor_quellbeginn"),
+                                           params={"kanal": KEY}), w.db)
+    await w.db.rollback()
+    assert any("Behaltene Werte löschen" in s for s in vp.warnings) and SATZ_RUECKWEG in vp.warnings, vp.warnings
     r = await werkbank(w, "verwerfen_vor_quellbeginn", {"kanal": KEY})
     assert r.get("behaltene_geloescht") is True, r
     zeilen = (await w.db.execute(text("select count(*) from zuordnung_wechsel where sensor_key=:k"), {"k": KEY})).scalar_one()

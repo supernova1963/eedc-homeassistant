@@ -206,8 +206,7 @@ function ImportBuendelInhalt({ ctx }: { ctx: InhaltCtx }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-gray-600 dark:text-gray-300">
-        Cloud- und Datei-Importe. Jeder Assistent öffnet im Overlay; die eigene Vorlage ist auch aus System/Backup erreichbar.
-        JSON-Restore ganzer Anlagen läuft über den Backup-Block.
+        Cloud- und Datei-Importe. Jeder Assistent öffnet im Overlay. Ganze Anlagen sicherst du mit dem Vollbackup unter System → Backup.
       </p>
       <div className="flex flex-wrap gap-2">
         {assistenten.map((x) => (
@@ -299,22 +298,11 @@ function SolarprognoseInhalt() {
   return <SolarprognoseVerwaltung anlageId={selectedAnlageId} anlage={selectedAnlage} />
 }
 
-/** Backup: voller JSON-Export + Drag-&-Drop-Restore inline im Block (kein navigate/
- *  Wizard). Gernot 2026-07-01: die Restore-Funktion ist jetzt nativ inline — der
- *  frühere Cross-Link „Aus Datei wiederherstellen → custom-import" (Entsch. 7,
- *  navigate-Stub-Zeit) entfällt damit, weil der JSON-Restore hier direkt liegt. */
+/** Backup: Vollbackup inline im Block (Vollbackup S6). Ohne Anlage steht «Aus Vollbackup wiederherstellen» trotzdem da
+ *  (Entscheid Gernot 8.12.2026, Frage 3); «Vollbackup herunterladen» braucht eine Anlage. */
 function BackupInhalt() {
-  const { selectedAnlage, selectedAnlageId, refresh } = useSelectedAnlage()
-  if (selectedAnlageId == null) {
-    return <p className="text-sm text-gray-500 dark:text-gray-400">Keine Anlage ausgewählt.</p>
-  }
-  return (
-    <BackupVerwaltung
-      anlageId={selectedAnlageId}
-      anlagenname={selectedAnlage?.anlagenname}
-      onRestored={refresh}
-    />
-  )
+  const { selectedAnlage, selectedAnlageId } = useSelectedAnlage()
+  return <BackupVerwaltung anlageId={selectedAnlageId ?? undefined} anlagenname={selectedAnlage?.anlagenname} />
 }
 
 /** F2 (2026-07-11): Demo-Daten erstellen/löschen im V4-Block (Onboarding-Parität
@@ -601,9 +589,8 @@ export const EINSTELLUNGEN_KATALOG: EinstellungEintrag[] = [
   {
     id: 'backup', name: 'Backup', icon: DatabaseBackup, kategorie: 'system',
     route: 'einstellungen/backup',
-    schlagworte: ['sicherung', 'wiederherstellen', 'restore', 'datenbank', 'json', 'export'],
-    // Gernot 2026-07-01: voller JSON-Export + Restore inline IM Block (kein
-    // navigate/Wizard). Voll-Blick über Fokus/Vollbild des Blocks.
+    schlagworte: ['sicherung', 'wiederherstellen', 'restore', 'datenbank', 'vollbackup', 'export'],
+    // Vollbackup S6: Herunterladen und Wiederherstellen inline IM Block (kein navigate/Wizard).
     inhalt: () => <BackupInhalt />,
   },
   {

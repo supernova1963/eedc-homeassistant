@@ -177,15 +177,18 @@ def ziel_anlage(feld: str) -> Ziel:
 
 
 def ziel_werkbank(karte: str = "werkbank", plan: Optional[str] = None, *, operation: Optional[str] = None,
-                  kanal: Optional[str] = None, zeitpunkt: Optional[str] = None) -> Ziel:
+                  kanal: Optional[str] = None, zeitpunkt: Optional[str] = None, von: Optional[str] = None,
+                  bis: Optional[str] = None) -> Ziel:
     """Energieprofil-Pflege, zur Reparatur-Werkbank gesprungen (`karte=werkbank`); `plan=<id>` liest die Werkbank ab E3.
     Fix 4.3.3 (F2): `operation` + `kanal` + `zeitpunkt` (``JJJJ-MM-TTTHH:MM``) belegen das Formular der Operation vor — kein
-    Plan, nichts ausgeführt (Client ``hooks/useWerkbankPlanAusUrl.ts``); nur «Werte eines Felds vor einem Zeitpunkt
-    verwerfen»."""
-    if operation is not None and operation != "verwerfen_vor_zeitpunkt":
+    Plan, nichts ausgeführt (Client ``hooks/useWerkbankPlanAusUrl.ts``) — für «Werte eines Felds vor einem Zeitpunkt
+    verwerfen». Vollbackup S6 (G-7): `operation="vollbackfill"` mit `von`/`bis` (``JJJJ-MM-TT``) belegt «Lücken aus HA-LTS
+    nachfüllen» vor (Ergebnis des Zurückspielens; kein Befund)."""
+    if operation is not None and operation not in ("verwerfen_vor_zeitpunkt", "vollbackfill"):
         raise ValueError(f"Werkbank-Ziel: Vorbelegung für {operation!r} kennt die Werkbank nicht")
     return Ziel("daten", "energieprofil",
-                _ohne_none(karte=karte, plan=plan, operation=operation, kanal=kanal, zeitpunkt=zeitpunkt), anker=karte)
+                _ohne_none(karte=karte, plan=plan, operation=operation, kanal=kanal, zeitpunkt=zeitpunkt, von=von, bis=bis),
+                anker=karte)
 
 
 def ziel_befund(code: str) -> Ziel:

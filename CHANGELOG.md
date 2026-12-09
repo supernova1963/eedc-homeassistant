@@ -9,9 +9,25 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [4.3.7] - 2026-12-07
 
-Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn daneben ein einzelner Betriebsart-Zähler zugeordnet ist – der Zähler ersetzt nur noch seine Betriebsart. „PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0. Neu ist „Teilen“ in *Cockpit → Monat*: ein fertiger Monatstext zum Kopieren und die Monatskarte als Bild für jeden abgeschlossenen Monat.
+Neu ist das Vollbackup: eine Datei mit allem, was eedc zu deinen Anlagen speichert, zum Herunterladen und Wiedereinspielen – ganz oder in Teilen. Das bisherige JSON-Backup entfällt; alte JSON-Backups lassen sich nicht mehr einspielen, zieh nach dem Update einmal ein Vollbackup. Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn daneben ein einzelner Betriebsart-Zähler zugeordnet ist – der Zähler ersetzt nur noch seine Betriebsart. „PV-Prognose heute (nachgeführt)“ und „Tag läuft auf ~X kWh hinaus“ liegen tagsüber nicht mehr um ein bis zwei Stunden Erzeugung zu niedrig, fehlende Börsenpreise holt eedc nachts nach, und „Demo-Anlage löschen“ kann keine eigene Anlage mehr löschen. Dazu nennt der Daten-Checker einen fallenden Kilometer- oder Zählerstand über MQTT und andere eedc-Installationen am selben Broker, die Wärmepumpe spricht von der „Vergleichsheizung“, und ein Monat ohne PV-Wert zeigt in *Auswertungen → Tabelle* „—“ statt 0. Neu ist „Teilen“ in *Cockpit → Monat*: ein fertiger Monatstext zum Kopieren und die Monatskarte als Bild für jeden abgeschlossenen Monat.
 
 ### Added
+
+- **Vollbackup.** Unter *Einstellungen → System → Backup* lädst du ein Vollbackup herunter – für die gewählte Anlage oder alle
+  Anlagen. Es enthält alles, was eedc speichert: Stammdaten und Geräte, Monatswerte, Tages- und Stundenwerte, Zählerstände, die
+  Infothek mit allen Anhängen, das Foto der Anlage, die Datenquellen-Zuordnungen und die Einstellungen der Installation, auch
+  Kennwörter und Zugangsschlüssel (der Dialog weist darauf hin; bewahre die Datei geschützt auf). Ist eine PIN gesetzt, fragt eedc
+  beim Erstellen danach. Mit „Aus Vollbackup wiederherstellen“ spielst du eine Anlage ganz zurück – in eine leere Installation, auch
+  aus dem Willkommens-Schritt einer neuen Installation, oder als Ersatz derselben Anlage – oder holst einzelne Teile zurück:
+  Monatswerte (nur die gewählten Monate des Backups), die Infothek mit dem Foto (zusammengeführt) und die Einstellungen der
+  Installation; die gesicherten Zuordnungen zeigt eedc an und springt zum Feld. Vor jeder Änderung zeigt eine Vorschau, was verloren
+  geht, was Home Assistant nachholt und was leer bleibt; bevor das Zurückspielen eine Anlage ersetzt und vor jedem Teil sichert eedc den
+  heutigen Stand (die letzten drei Sicherungen bleiben und lassen sich auf der Backup-Seite herunterladen). Das Ganze übernimmt eedc beim Neustart; danach zeigt die
+  Backup-Seite das Ergebnis und bietet für Anlagen mit Feldern aus Home Assistant „Lücken aus HA-LTS nachfüllen“ mit dem Zeitraum
+  seit dem Backup an. Teile gehen nur in die Anlage, aus der das Vollbackup stammt; ein Vollbackup aus einer anderen Zeitzone oder
+  einer neueren eedc-Version lehnt eedc mit dem Weg ab. Die Backup-Seite nennt dazu den schnellen Weg: im Add-on die Sicherung von
+  Home Assistant, im Standalone die Kopie des Datenverzeichnisses. Was das Vollbackup nicht kann – etwa die Statistik von Home
+  Assistant sichern –, steht im Handbuch (Einstellungen §8.3b).
 
 - **Monat teilen: Monatstext und Monatskarte.** In *Cockpit → Monat* steht in jedem vergangenen Monat im Kopf der Knopf
   „Teilen“. Er öffnet den Dialog „Monat teilen – Oktober 2026“ mit einem fertigen Text zum Kopieren und der Monatskarte
@@ -231,6 +247,15 @@ Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn dane
 
 ### Changed
 
+- **Vor dem Löschen und Verwerfen: das Vollbackup statt des JSON-Exports.** Der Dialog vor dem Löschen einer Anlage, einer
+  Komponente oder der Demo-Anlage bietet „Vorher ein Vollbackup herunterladen?“ an und sagt „Diese Aktion kann nicht rückgängig
+  gemacht werden — außer aus einem Vollbackup.“ Hat die Installation mehrere Anlagen, sagt er dazu, dass sich das Vollbackup dieser
+  einen Anlage später womöglich nicht mehr einspielen lässt, weil die anderen Anlagen weiterschreiben, und wählt „Alle Anlagen“ vor
+  (umschaltbar auf „Diese Anlage“). Der Dialog „Daten vor der Änderung löschen“ und die Werkbank-Operationen „Werte eines
+  Felds vor einem Zeitpunkt verwerfen“ und „Werte vor dem Sensorbeginn verwerfen“ sagen jetzt, dass sich der Schritt nur aus einem
+  Vollbackup von vorher zurückholen lässt, und bieten „Vorher Vollbackup herunterladen“ an. Der Knopf an jeder Anlage in der
+  Anlagenliste lädt ein Vollbackup dieser Anlage statt der JSON-Datei. Der Willkommens-Schritt spricht „du“ wie der Rest von eedc.
+
 - **Monatsabschluss: ein nicht gemessener Vorschlag steht nicht mehr als Wert im Feld.** Bisher trug das Formular in
   „Monat einfügen“, „Erfassen“ und „Bearbeiten“ in jedes leere Feld den Vorschlag mit dem höchsten Rang ein – fehlte eine
   Messung, auch den Wert des Vormonats, des Vorjahres, den Durchschnitt oder eine Schätzung; ohne Eingriff wurde er wie
@@ -274,6 +299,15 @@ Eine Wärmepumpe mit Betriebsmodus zeigt Heizen und Warmwasser wieder, wenn dane
   ein Auto neben nur einer dienstlichen Wallbox und ein Auto ohne Wallbox behalten die Felder, ebenso jedes Auto mit Heim-Werten oder
   Zähler. Eine CSV-Datei, die die Spalten trotzdem trägt, wird weiter übernommen; die Zuordnung unter *Einstellungen →
   Datenquellen*, der eigene Import und der Export bleiben, wie sie sind. Gespeicherte Werte und alle Zahlen bleiben.
+
+### Removed
+
+- **Breaking Change: das JSON-Backup entfällt.** „Backup als JSON herunterladen“ und das Einspielen einer JSON-Sicherung (Backup-Seite,
+  Willkommens-Schritt, Dialog vor dem Löschen, Knopf der Anlagenliste) gibt es nicht mehr; alte JSON-Backups lassen sich ab 4.3.7
+  nicht mehr einspielen. **Zieh nach dem Update einmal ein Vollbackup.** Sicherst du vor dem Update wie gewohnt – im Add-on mit der
+  Sicherung von Home Assistant, im Standalone mit einer Kopie des Datenverzeichnisses –, geht nichts verloren. Wer nur noch eine
+  JSON-Datei hat, spielt sie mit eedc 4.3.6 ein und aktualisiert danach. Das Zusammenlegen zweier Installationen, deren
+  Anlagen-Nummern belegt sind, geht damit nicht mehr.
 
 ### Intern
 

@@ -27,7 +27,8 @@ nicht ein — niemand wird für einen Schutz bestraft, den er nicht braucht.
 
 **Lesend gesperrt — genau eine Liste, ``LESEND_GESPERRT``.** Lesen bleibt frei, mit einer Ausnahme: ein Aufruf, der eine Datei
 mit Zugangsdaten herausgibt. Das Vollbackup trägt Kennwörter und Zugangsschlüssel (Entscheid Gernot 7.12.2026); sein
-``bereitstellen`` verlangt deshalb die Entsperrung, wenn eine PIN gesetzt ist — ohne PIN fragt niemand. Das Herunterladen
+``bereitstellen`` und das Bereitstellen einer Sicherung vor dem Zurückspielen (S6, dieselbe Art Datei) verlangen deshalb die
+Entsperrung, wenn eine PIN gesetzt ist — ohne PIN fragt niemand. Das Herunterladen
 selbst braucht die Marke, die nur ein entsperrtes ``bereitstellen`` liefert (ein Download-Link kann keinen Kopf mitschicken).
 """
 
@@ -68,7 +69,7 @@ GUELTIG_SEKUNDEN = 12 * 60 * 60
 MIN_LAENGE = 4
 
 #: Lesende Pfade, die die Sperre trotzdem erfasst (sonst gilt sie nur für schreibende Methoden; ``main.py`` liest diese Liste).
-LESEND_GESPERRT = frozenset({"/api/vollbackup/bereitstellen"})
+LESEND_GESPERRT = frozenset({"/api/vollbackup/bereitstellen", "/api/vollbackup/sicherung/bereitstellen"})
 
 # PBKDF2 ist hier ausreichend und überall verfügbar. Es geht um eine PIN gegen
 # Mitbewohner, nicht um einen Passwort-Tresor.

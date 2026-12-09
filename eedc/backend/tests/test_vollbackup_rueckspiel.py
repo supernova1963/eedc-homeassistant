@@ -507,8 +507,86 @@ async def test_ersetzen_auftrag_und_zweiter_start(voll_backup_welt, tmp_path, mo
         with pytest.raises(OSError):
             sicherheit.sichere(str(ziel), verz, 1, START)
     assert modus == ["0o600"] and not list(sicherheit.ordner(verz).glob("*.teil"))
+    await _s6_sicherungen_und_nachfuellen(erg, ziel, verz, tmp_path, monkeypatch)
 
     await _gegenproben_ersetzen(eine1, welt, tmp_path, monkeypatch)
+
+
+async def _s6_sicherungen_und_nachfuellen(erg: dict, ziel: Path, verz: Path, tmp_path: Path, monkeypatch) -> None:
+    """S6 (Entscheide Gernot 8.12.2026): das Ergebnis bietet «Lücken aus HA-LTS nachfüllen» ab dem Tag des Backups bis gestern an
+    (Anlage 1 trägt Felder aus Home Assistant), und die drei Sicherungen vor dem Zurückspielen lassen sich herunterladen — nur
+    Namen nach Muster aus dem Ordner, unter der Ablage-Marke wie das Vollbackup."""
+    from backend.api.routes import vollbackup as route
+    from backend.services.diagnose_paket import ablage as diagnose_ablage
+    from backend.services.vollbackup import ablage
+
+    assert [(n["anlage_id"], n["von"], n["bis"]) for n in erg["nachfuellen"]] == [(1, "2026-11-10", "2026-12-06")]
+    assert erg["nachfuellen"][0]["link"] == ("/einstellungen/daten?block=energieprofil&karte=werkbank&operation=vollbackfill"
+                                             "&von=2026-11-10&bis=2026-12-06")
+    assert "Haus 1 Süd" in erg["nachfuellen"][0]["text"] and erg["nachfuellen"][0]["knopf"] == "Lücken aus HA-LTS nachfüllen"
+    assert rueckspiel.nachfuellen_angebot(str(ziel), {"erstellt": "2026-12-07T08:00:00+01:00", "anlagen": [{"id": 1}]}, START) == []
+    # Gegenprobe: ohne Quelle aus Home Assistant (alle Quellen der Anlage als MQTT-Mitschrift) kein Angebot.
+    ohne_ha = tmp_path / "ohne-ha.db"
+    shutil.copy(ziel, ohne_ha)
+    con = sqlite3.connect(ohne_ha)
+    con.execute("UPDATE kanal_quelle SET familie = 'mitschrift' WHERE kanal_id IN (SELECT id FROM kanal WHERE anlage_id = 1)")
+    con.commit()
+    con.close()
+    kopf_1 = {"erstellt": "2026-11-10T03:00:00+01:00", "anlagen": [{"id": 1}]}
+    assert len(rueckspiel.nachfuellen_angebot(str(ziel), kopf_1, START)) == 1
+    assert rueckspiel.nachfuellen_angebot(str(ohne_ha), kopf_1, START) == []
+    verworfen = tmp_path / "verworfen.db"                       # eine verworfene Spiegel-Quelle zählt nicht
+    shutil.copy(ziel, verworfen)
+    con = sqlite3.connect(verworfen)
+    con.execute("UPDATE kanal_quelle SET verworfen_ts = 1 WHERE kanal_id IN (SELECT id FROM kanal WHERE anlage_id = 1)")
+    con.commit()
+    con.close()
+    assert rueckspiel.nachfuellen_angebot(str(verworfen), kopf_1, START) == []
+    # K1 (Nachmessung N6-2): ein Fehler im Angebot nach dem Commit ⇒ leere Liste, kein «gescheitert».
+    with monkeypatch.context() as m:
+        def _wirft(*a, **k):
+            raise RuntimeError("eingebaut")
+        m.setattr("backend.services.daten_checker.ziele.ziel_werkbank", _wirft)
+        assert rueckspiel.nachfuellen_sicher(str(ziel), kopf_1, START) == []
+
+    liste = sicherheit.uebersicht(verz)
+    assert [x["name"] for x in liste] == list(reversed([p.name for p in sicherheit.liste(verz)]))
+    assert liste[0]["text"].endswith("· Anlage «Haus 1 Süd»") and liste[0]["text"][:10].count(".") == 2
+    assert all(x["megabyte"] == x["bytes"] / 1_000_000 for x in liste)
+    # K2 (Nachmessung N6-3): Name und Zeit aus der Datei, nicht aus der heutigen Datenbank (Gegenprobe: Anlage umbenannt).
+    con = sqlite3.connect(ziel)
+    con.execute("UPDATE anlagen SET anlagenname = 'Heute anders' WHERE id = 1")
+    con.commit()
+    con.close()
+    assert sicherheit.uebersicht(verz)[0]["text"] == liste[0]["text"]
+    assert [x["text"].split(" · ", 1)[1] for x in sicherheit.uebersicht(verz)[1:]] == ["Inhalt nicht lesbar"] * 2   # die zwei «alt»-Dateien
+    alle = sicherheit.sichere(str(ziel), verz, None, START + timedelta(minutes=5))
+    assert sicherheit.uebersicht(verz)[0]["name"] == alle["name"] and sicherheit.uebersicht(verz)[0]["text"].endswith("· alle Anlagen")
+    liste = sicherheit.uebersicht(verz)
+    assert auftrag.ergebnis(daten_verz=verz, db_pfad=str(ziel))["sicherungen"] == liste
+    # K2: Zeit aus dem Kopf der Datei (nicht aus dem Namen); eine Anlage ohne Namen heißt so.
+    fremd = tmp_path / "beschriftung"
+    sicherheit.ordner(fremd).mkdir(parents=True)
+    with zipfile.ZipFile(sicherheit.ordner(fremd) / "1-20261130-000000.zip", "w") as zf:
+        zf.writestr("inhalt.json", json.dumps({"erstellt": "2026-11-29T10:15:00+01:00", "umfang": "anlage", "anlagen": [{"id": 1, "name": None}]}))
+    assert [x["text"] for x in sicherheit.uebersicht(fremd)] == ["29.11.2026 10:15 · eine Anlage ohne Namen"]
+    monkeypatch.setattr(diagnose_ablage, "VERZEICHNIS", tmp_path / "ablage-s6")
+    monkeypatch.setattr(diagnose_ablage, "_RAEUME", {})
+    felder = await sicherheit.bereitstellen(liste[0]["name"], daten_verz=verz, db_pfad=str(ziel))
+    eintrag = ablage.gueltig(sicherheit.SICHERUNG, felder["marke"])
+    assert eintrag is not None and felder["dateiname"] == f"eedc_sicherung_{liste[0]['name']}" and felder["hinweis"] == sichern.HINWEIS_ZUGANG
+    assert eintrag.pfad.read_bytes() == (sicherheit.ordner(verz) / liste[0]["name"]).read_bytes()
+    assert await route.vollbackup_herunterladen("sicherung", marke=felder["marke"], pruefen=True) == {"ausgeliefert": 0}
+    # Gegenproben: ein Name außerhalb des Ordners oder ohne Muster, eine Datei, die es nicht gibt ⇒ nichts bereitgestellt.
+    (sicherheit.ordner(verz) / "fremd.zip").write_bytes(b"x")
+    for name in ("../eedc.db", "fremd.zip", "1-20991231-000000.zip", f"../{sicherheit.ORDNER_NAME}/{liste[0]['name']}"):
+        with pytest.raises(LookupError):
+            await sicherheit.bereitstellen(name, daten_verz=verz, db_pfad=str(ziel))
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as fehler:
+        await route.vollbackup_herunterladen("sicherung", marke="falsch", pruefen=True)
+    assert fehler.value.status_code == 404
 
 
 async def _gegenproben_ersetzen(eine1: bytes, welt: BackupWelt, tmp_path: Path, monkeypatch) -> None:
@@ -523,8 +601,32 @@ async def _gegenproben_ersetzen(eine1: bytes, welt: BackupWelt, tmp_path: Path, 
         m.setattr(rueckspiel, "_geraete", lambda lauf: sorted({r[0] for r in lauf.con.execute(
             "SELECT id FROM main.investitionen WHERE anlage_id = ?", (lauf.n,))}))
         assert (await _bestaetige(eine1, z, v, monkeypatch=monkeypatch))["status"] == "neustart"
-        assert _start(z, v)["zustand"] == "uebernommen"
+
+        def _wirft(*a, **k):                             # S6 K1: ein Fehler im Angebot nach dem Commit ändert «übernommen» nicht
+            raise RuntimeError("eingebaut")
+        m.setattr("backend.services.daten_checker.ziele.ziel_werkbank", _wirft)
+        # S6 K1/K2-M1/M4: dazu ein unerwarteter Fehler in den Schritten nach dem Commit (Sicherungen der Sensor-Übernahme).
+        m.setattr(rueckspiel, "sicherungen_schreiben", _wirft)
+        erg = _start(z, v)
+        assert erg["zustand"] == "uebernommen" and erg["nachfuellen"] == [], erg
+        assert [u["code"] for u in erg["unvollstaendig"]] == ["nach_dem_commit"] and auftrag.lies_auftrag(v) is not None
+        assert "Ein Schritt nach dem Zurückspielen ist nicht gelungen" in erg["text"] and erg["sicherheits_backup"]["name"]
         assert len(_zeilen(z, "SELECT id FROM data_provenance_log WHERE json_extract(row_pk_json, '$.investition_id') = 13")) == 2
+        # M1 (1): das Aufräumen alter Bühnen beim nächsten Hochladen lässt die Bühne des wartenden Auftrags stehen — nur sie.
+        kennung = auftrag.lies_auftrag(v)["buehne"]
+        fremd = buehne.ordner(v) / ("x" * len(kennung))
+        fremd.mkdir()
+        weg = buehne.raeume_alte(v, jetzt_s=START.timestamp() + 10 * 86400)
+        assert (buehne.ordner(v) / kennung).is_dir() and kennung not in weg and fremd.name in weg
+        # M1 (2): fehlt die Bühne trotzdem, ist das Übernommene übernommen — Ergebnis «übernommen» mit dem Satz, Auftrag abgeschlossen;
+        # M4: Sicherung, Lage und Zeit des ersten Starts bleiben im Ergebnis.
+        shutil.rmtree(buehne.ordner(v) / kennung)
+        nach = _start(z, v, START + timedelta(minutes=30))
+        assert nach["zustand"] == "uebernommen" and auftrag.SATZ_OHNE_BUEHNE in nach["text"] and "nichts ersetzt" not in nach["text"]
+        assert auftrag.lies_auftrag(v) is None and nach["sicherheits_backup"] == erg["sicherheits_backup"]
+        assert nach["zeit"] == erg["zeit"] and nach["lage"] == erg["lage"] and nach["nachgeholt"] != erg["zeit"]
+        # Gegenprobe: ohne übernommene Kennung bleibt eine fehlende Bühne «gescheitert».
+        assert rueckspiel.bereits_uebernommen(str(z), "fremder-auftrag") is False
 
     # «einzige Anlage ersetzen»: Protokolle des Ziels geleert und ID-treu aus dem Backup (M-2), Einstellungen der Installation bleiben.
     z, v = _ziel("einzige", "DELETE FROM anlagen WHERE id = 2", "DELETE FROM data_provenance_log WHERE id = 900")

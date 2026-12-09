@@ -10,29 +10,36 @@
  * (`operation=verwerfen_vor_zeitpunkt&kanal=<Schlüssel>&zeitpunkt=JJJJ-MM-TTTHH:MM`, Backend
  * `daten_checker/ziele.py::ziel_werkbank`). Der Hook reicht Operation und Werte einmal an `onVorbelegung` — das Formular ist
  * gefüllt, es entsteht kein Plan und nichts wird ausgeführt — und entfernt die Parameter danach.
+ *
+ * Vollbackup S6 (G-7): das Ergebnis des Zurückspielens öffnet «Lücken aus HA-LTS nachfüllen» vorbelegt
+ * (`operation=vollbackfill&von=JJJJ-MM-TT&bis=JJJJ-MM-TT`, Backend `ziele.ziel_werkbank`).
  */
 import { useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { repairApi, type RepairPlan } from '../api/repair'
 
 /** Operationen, die ein Sprung vorbelegen darf. */
-const VORBELEGBAR = ['verwerfen_vor_zeitpunkt'] as const
+const VORBELEGBAR = ['verwerfen_vor_zeitpunkt', 'vollbackfill'] as const
 export type VorbelegbareOperation = typeof VORBELEGBAR[number]
 
-export interface WerkbankVorbelegung {
-  operation: VorbelegbareOperation
-  kanal: string
-  datum: string
-  stunde: string
-}
+export type WerkbankVorbelegung =
+  | { operation: 'verwerfen_vor_zeitpunkt'; kanal: string; datum: string; stunde: string }
+  | { operation: 'vollbackfill'; von: string; bis: string }
+
+const TAG = /^\d{4}-\d{2}-\d{2}$/
 
 /** Die Vorbelegung aus der Adresse — `null`, wenn sie fehlt oder nicht lesbar ist. */
 export function vorbelegungAusAdresse(p: URLSearchParams): WerkbankVorbelegung | null {
   const operation = p.get('operation')
+  if (operation === 'vollbackfill') {
+    const von = p.get('von') ?? ''
+    const bis = p.get('bis') ?? ''
+    return TAG.test(von) && TAG.test(bis) ? { operation, von, bis } : null
+  }
   const kanal = p.get('kanal')
   const treffer = /^(\d{4}-\d{2}-\d{2})T(\d{2}):\d{2}$/.exec(p.get('zeitpunkt') ?? '')
-  if (!operation || !(VORBELEGBAR as readonly string[]).includes(operation) || !kanal || !treffer) return null
-  return { operation: operation as VorbelegbareOperation, kanal, datum: treffer[1], stunde: treffer[2] }
+  if (operation !== 'verwerfen_vor_zeitpunkt' || !kanal || !treffer) return null
+  return { operation, kanal, datum: treffer[1], stunde: treffer[2] }
 }
 
 export function useWerkbankPlanAusUrl(
@@ -49,7 +56,7 @@ export function useWerkbankPlanAusUrl(
     const v = vorbelegungAusAdresse(searchParams)
     if (v && onVorbelegung) onVorbelegung(v)
     const naechste = new URLSearchParams(searchParams)
-    for (const k of ['operation', 'kanal', 'zeitpunkt']) naechste.delete(k)
+    for (const k of ['operation', 'kanal', 'zeitpunkt', 'von', 'bis']) naechste.delete(k)
     setSearchParams(naechste, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vorbelegung, anlageId])

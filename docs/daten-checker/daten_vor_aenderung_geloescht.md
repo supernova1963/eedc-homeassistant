@@ -19,9 +19,13 @@ sie sind.
    oder leeren (ein geleertes Feld löscht den gespeicherten Wert), oder den Monat mit **«Aus HA laden»** aus Home Assistant
    holen. Führt Home Assistant den neuen Sensor nur für einen Teil des
    Monats, schlägt «Aus HA laden» nur diesen Teil vor.
-3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile bleibt; sie sagt, was für dieses Feld gilt.
+3. Hast du vor der Änderung ein Vollbackup gezogen und willst die alten Werte zurück: unter
+   [«Backup»](eedc:/einstellungen/system?block=backup) **«Aus Vollbackup wiederherstellen»**, Datei wählen, **«Ganzes
+   zurückspielen»**. Dabei geht alles an der Anlage auf den Stand des Vollbackups zurück, nicht nur dieses Feld — die Vorschau
+   nennt, was verloren geht.
+4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile bleibt; sie sagt, was für dieses Feld gilt.
 
 ## Was ohne Handlung gilt
-Die gelöschten Daten kommen nicht zurück. Was Home Assistant für den neuen Sensor führt, zeigt eedc wie Home Assistant; davor
+Die gelöschten Daten kommen nicht von selbst zurück — nur aus einem Vollbackup von vor der Änderung (Schritt 3). Was Home Assistant für den neuen Sensor führt, zeigt eedc wie Home Assistant; davor
 zeigt das Feld «—». eedc schätzt, verteilt und überbrückt nichts. Eingetragene Monatswerte bleiben, wie sie sind; was eedc aus den
 Tagen bildet (Überschuss, Defizit, Vollzyklen, Performance Ratio, Spitzen-Netzbezug), bildet es aus den neuen Tagen neu.

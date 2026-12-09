@@ -68,6 +68,8 @@ ZUGANG_NAMEN = {
     "settings.sperre_secret": None,
 }
 ZUGANG_SONST = "weitere Zugangsdaten"
+#: Sicherheits-Backup vor dem Ersetzen einer Anlage (GF-2) — derselbe Satz vor einem Teil (``teile.py``); S6: Feld der Vorschau.
+SATZ_SICHERUNG_ANLAGE = "Vorher sichert eedc den heutigen Stand der Anlage (die letzten drei Sicherungen bleiben)."
 SATZ_ERSETZEN = ("Alles, was seit dem Vollbackup an dieser Anlage geändert wurde — Stammdaten, Monatswerte, Infothek, Protokoll, "
                  "gelernte Korrekturfaktoren —, geht auf den Stand des Vollbackups zurück.")
 
@@ -329,8 +331,10 @@ def _nach_dem_backup(z: sqlite3.Connection, b: sqlite3.Connection, n: int) -> di
                         f"nennt die Vorschau je Feld.")
     vergleich = _monate_anders(z, b, n)
     anders = vergleich["monate"]
-    infothek = len({r[0] for r in z.execute("SELECT id FROM infothek_eintraege WHERE anlage_id = ?", (n,))}
-                   - {r[0] for r in b.execute("SELECT id FROM infothek_eintraege WHERE anlage_id = ?", (n,))})
+    # S6 (U-3): ein Eintrag ist derselbe bei gleicher Nummer UND gleichem Anlegedatum (B-7) — ein nach dem Backup angelegter Eintrag,
+    # der die Nummer eines gelöschten wieder bekam, gibt es nur hier (vorher nach der Nummer allein gezählt: 0 statt 1).
+    sql = "SELECT id, created_at FROM infothek_eintraege WHERE anlage_id = ?"
+    infothek = len(set(z.execute(sql, (n,)).fetchall()) - set(b.execute(sql, (n,)).fetchall()))
     zahlen = [f"In {anzahl(anders, 'Monat', 'Monaten')}, die beide tragen, unterscheiden sich gespeicherte Monatswerte."] if anders else []
     if infothek:
         zahlen.append(f"{anzahl(infothek, 'Infothek-Eintrag', 'Infothek-Einträge')} gibt es nur in dieser Installation.")
@@ -690,12 +694,28 @@ def _nachfrage(felder: list[dict], alter_s: float, erstellt: datetime) -> dict:
 
 # ─── Vorschau ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _ablehnungen(gelesen: dict, zeitzone: dict) -> list[dict]:
+def teile_moeglich(kennung: str, kopf: dict, daten_verz: Path, ziel_db_pfad: str, ziel_zeitzone: dict) -> bool:
+    """S6 K3: gehen Monatswerte und Infothek für mindestens eine Anlage des Vollbackups — dieselbe Prüfung wie die Teile selbst
+    (``teile._lage``: Zeitzone, Version, Daten-Anpassungen, wartender Auftrag, dieselbe Anlage), kein zweiter Maßstab."""
+    from backend.services.vollbackup import teile
+
+    return any(not teile._lage("monatswerte", kennung, a["id"], daten_verz, ziel_db_pfad, ziel_zeitzone).ablehnungen
+               for a in kopf["anlagen"])
+
+
+def einstellungen_moeglich(kennung: str, daten_verz: Path, ziel_db_pfad: str, ziel_zeitzone: dict) -> bool:
+    """S6 K2-M2: geht der Teil «Einstellungen» (ohne Anlage) — dieselbe Prüfung wie der Teil selbst."""
+    from backend.services.vollbackup import teile
+
+    return not teile._lage("einstellungen", kennung, None, daten_verz, ziel_db_pfad, ziel_zeitzone).ablehnungen
+
+
+def _ablehnungen(gelesen: dict, zeitzone: dict, teile_gehen: bool = False) -> list[dict]:
     out = []
     if gelesen["lage"].get("ablehnung"):
         out.append(gelesen["lage"]["ablehnung"])
     if gelesen["kollisionen"]:
-        out.append(pruefen.kollisions_ablehnung(gelesen["kollisionen"]))
+        out.append(pruefen.kollisions_ablehnung(gelesen["kollisionen"], teile_gehen))
     if gelesen["migrationen"] and gelesen["migrationen"].get("ablehnung"):
         out.append(gelesen["migrationen"]["ablehnung"])
     if not zeitzone["gleich"]:
@@ -765,7 +785,10 @@ async def vorschau(kennung: str, *, daten_verz: Optional[Path] = None, ziel_db_p
     alter_s = (jetzt - erstellt).total_seconds()
     zz = pruefen.pruefe_zeitzone(kopf.get("zeitzone"), ziel_zeitzone if ziel_zeitzone is not None else prozess_zeitzone(),
                                  pruefen.jahre_des_backups(kopf))
-    ablehnungen = _ablehnungen(gelesen, zz)
+    zz_ziel = ziel_zeitzone if ziel_zeitzone is not None else prozess_zeitzone()
+    teile_gehen = await asyncio.to_thread(teile_moeglich, kennung, kopf, daten_verz, ziel_db_pfad, zz_ziel)
+    einstellungen_gehen = await asyncio.to_thread(einstellungen_moeglich, kennung, daten_verz, ziel_db_pfad, zz_ziel)
+    ablehnungen = _ablehnungen(gelesen, zz, teile_gehen)
     nachfrage = _nachfrage(felder, alter_s, erstellt)
     bestaetigungen = [pruefen.grund("andere_anlage", gelesen["lage"]["text"])] if gelesen["lage"]["bestaetigung"] else []
     if nachfrage["pflicht"]:
@@ -779,6 +802,9 @@ async def vorschau(kennung: str, *, daten_verz: Optional[Path] = None, ziel_db_p
                    "anlagen": [{k: a.get(k) for k in ("id", "name", "created_at", "erster_tag", "letzter_tag")}
                                for a in kopf["anlagen"]]},
         "lage": {k: v for k, v in gelesen["lage"].items() if k != "ablehnung"}, "zeitzone": zz,
+        "sicherheits_backup_text": SATZ_SICHERUNG_ANLAGE if gelesen["lage"]["code"] in pruefen.ERSETZEN else None,
+        "teile_moeglich": teile_gehen,
+        "ein_teil_moeglich": teile_gehen or einstellungen_gehen,
         "migrationen": gelesen["migrationen"], "kollisionen": gelesen["kollisionen"], "ha_abgleich": g1,
         "seit_dem_backup": {"felder": felder, "nachfrage": nachfrage},
         "monate_ohne_monatszeile": gelesen["monate_ohne_monatszeile"], "ersetzen": gelesen["ersetzen"],

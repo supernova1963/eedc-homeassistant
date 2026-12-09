@@ -35,6 +35,12 @@ vi.mock('../../api/repair', async (importOriginal) => {
 
 import RepairWorkbench from './RepairWorkbench'
 import { renderMitProvidern, stubMatchMedia } from '../../test/render'
+import { useLocation } from 'react-router-dom'
+
+function AdressProbe() {
+  const ort = useLocation()
+  return <span data-testid="adresse">{ort.search}</span>
+}
 
 const antwort = (over: Partial<KanalAbgleichErgebnis> = {}): KanalAbgleichErgebnis => ({
   anlage_id: 7, hat_spiegel: true, kanaele: 3, abschnitte: 3, gleich: 2,
@@ -249,6 +255,16 @@ describe('RepairWorkbench — Werte eines Felds vor einem Zeitpunkt verwerfen (F
     for (const satz of SAETZE_ZEIT) expect(await screen.findByText(satz)).toBeInTheDocument()
     // Der Knopf, den der Lösungsweg nennt (kein Diff ⇒ «Operation ausführen»).
     expect(screen.getByRole('button', { name: /Operation ausführen/ })).toBeInTheDocument()
+    // Vollbackup S6 (Frage 7): neben einem Plan «… verwerfen» der Knopf «Vorher Vollbackup herunterladen».
+    expect(screen.getByRole('button', { name: /Vorher Vollbackup herunterladen/ })).toBeInTheDocument()
+  })
+
+  it('Vollbackup S6 (G-7): «Lücken aus HA-LTS nachfüllen» vorbelegt aus der Adresse — von/bis an ihrem Platz, Adresse aufgeräumt', async () => {
+    renderMitProvidern(<><RepairWorkbench anlageId={7} /><AdressProbe /></>,
+      { route: '/einstellungen/daten?block=energieprofil&karte=werkbank&operation=vollbackfill&von=2026-11-29&bis=2026-12-07' })
+    expect((await screen.findByLabelText('Von (optional)')).textContent).toContain('29. November 2026')
+    expect(screen.getByLabelText('Bis (optional)').textContent).toContain('7. Dezember 2026')
+    await waitFor(() => expect(screen.getByTestId('adresse').textContent).not.toMatch(/von=|bis=|operation=/))
   })
 
   it('eine geteilte Quelle: der Vermerk sagt, dass die Werte dieser Quelle verworfen sind', async () => {

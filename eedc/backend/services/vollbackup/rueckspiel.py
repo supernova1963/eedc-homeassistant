@@ -43,7 +43,7 @@ import sqlite3
 import time
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
@@ -438,7 +438,7 @@ def _transaktion(db_pfad: str, p: buehne.Pfade, meta: dict, lage: dict, auftrag:
     finally:
         con.close()
     return {"geloescht": geloescht, "eingefuegt": {t: z for t, z in lauf.zeilen.items() if z}, "verwaist": lauf.verwaist,
-            "verweis_ohne_ziel": meta["zusammenfassung"].get("fremdschluessel_offen") or {}}
+            "verweis_ohne_ziel": (meta.get("zusammenfassung") or {}).get("fremdschluessel_offen") or {}}
 
 
 # ─── Dateien nach dem Commit (wiederholbar) ──────────────────────────────────────────────────────────────────────
@@ -534,16 +534,74 @@ def uebernehmen(db_pfad: str, daten_verz: Path, auftrag: dict, jetzt: datetime, 
         if lage["code"] in pruefen.ERSETZEN:
             out["sicherheits_backup"] = sicherheit.sichere(db_pfad, Path(daten_verz), lage["anlage_id"], jetzt)
         out.update(lage=lage["code"], anlage_id=lage["anlage_id"], **_transaktion(db_pfad, p, meta, lage, auftrag, jetzt))
-    out.update(nach_dem_commit(db_pfad, Path(daten_verz), p, meta))
+    # S6 K1 (Nachmessung N6-2): alles nach dem Commit steht unter Schutz — ein Fehler dort macht aus «übernommen» nie «gescheitert».
+    try:
+        out.update(nach_dem_commit(db_pfad, Path(daten_verz), p, meta))
+    except Exception as e:  # noqa: BLE001 — der Stand ist geschrieben; der Schritt ist wiederholbar (Auftrag und Bühne bleiben)
+        logger.warning("Vollbackup: Schritt nach dem Zurückspielen gescheitert (%s)", type(e).__name__, exc_info=True)
+        out["unvollstaendig"] = [{"code": "nach_dem_commit", "technisch": type(e).__name__, "text": SATZ_NACH_DEM_COMMIT}]
+    out["nachfuellen"] = nachfuellen_sicher(db_pfad, meta["kopf"], jetzt)
     out["dauer_s"] = round(time.monotonic() - t0, 2)
     return out
 
 
-def nach_dem_commit(db_pfad: str, daten_verz: Path, p: buehne.Pfade, meta: dict) -> dict:
-    """Die wiederholbaren Schritte nach dem Commit (Nachmessung S3 Nr. 1): Checkpoint und Sicherungs-ZIPs. Sie heben das
-    Zurückspielen nie auf — ein Fehler steht in ``unvollstaendig`` (Code und Satz), und der nächste Start holt ihn nach,
-    solange Auftrag und Bühne da sind."""
-    out: dict[str, Any] = {"unvollstaendig": []}
+#: Ein unerwarteter Fehler in den wiederholbaren Schritten nach dem Commit (Checkpoint, Sicherungen der Sensor-Übernahme).
+SATZ_NACH_DEM_COMMIT = ("Ein Schritt nach dem Zurückspielen ist nicht gelungen (Aufräumen der Datenbank-Datei bzw. Sicherungen der "
+                        "Sensor-Übernahme) — eedc holt ihn beim nächsten Start nach.")
+
+
+def nachfuellen_sicher(db_pfad: str, kopf: dict, jetzt: datetime) -> list[dict]:
+    """Das Angebot «Lücken aus HA-LTS nachfüllen» nach dem Commit — jeder Fehler (Importe, Ziel, Link, Text) ergibt eine leere Liste
+    und eine Protokollzeile; am Ergebnis «übernommen» ändert er nichts (S6 K1)."""
+    try:
+        return nachfuellen_angebot(db_pfad, kopf, jetzt)
+    except Exception as e:  # noqa: BLE001 — nur ein Angebot; der Stand ist geschrieben
+        logger.warning("Vollbackup: Angebot «Lücken nachfüllen» nicht gebildet (%s)", type(e).__name__, exc_info=True)
+        return []
+
+
+def nachfuellen_angebot(db_pfad: str, kopf: dict, jetzt: datetime) -> list[dict]:
+    """G-7 (Bauplan S6, Nachtrag S3 9c): je zurückgespielter Anlage mit Feldern aus Home Assistant (Spiegel-Quelle) das Angebot
+    «Lücken aus HA-LTS nachfüllen» für die Tage ab dem Tag des Backups bis gestern — nur ein Sprung in die Werkbank mit
+    vorbelegtem Zeitraum, eedc füllt nichts von selbst. Ein Fehler hier ändert am Zurückspielen nichts (leere Liste)."""
+    from backend.services.daten_checker.kategorien import link_aus_ziel
+    from backend.services.daten_checker.ziele import ziel_werkbank
+
+    try:
+        von = datetime.fromisoformat(kopf["erstellt"]).date()
+        bis = (jetzt.date() if isinstance(jetzt, datetime) else jetzt) - timedelta(days=1)
+        if von > bis:
+            return []
+        ids = [a["id"] for a in kopf["anlagen"]]
+        con = sqlite3.connect(Path(db_pfad).resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            mit_ha = {r[0]: r[1] for r in con.execute(
+                f"SELECT DISTINCT a.id, a.anlagenname FROM kanal k JOIN kanal_quelle q ON q.kanal_id = k.id JOIN anlagen a "
+                f"ON a.id = k.anlage_id WHERE q.familie = 'spiegel' AND q.verworfen_ts IS NULL AND k.anlage_id IN "
+                f"({', '.join('?' * len(ids))})", ids)}
+        finally:
+            con.close()
+    except (KeyError, TypeError, ValueError, sqlite3.Error):
+        return []
+    out = []
+    for i in ids:
+        if i not in mit_ha:
+            continue
+        ziel = ziel_werkbank(operation="vollbackfill", von=von.isoformat(), bis=bis.isoformat())
+        out.append({"anlage_id": i, "von": von.isoformat(), "bis": bis.isoformat(), "link": link_aus_ziel(ziel),
+                    "knopf": KNOPF_NACHFUELLEN,
+                    "text": f"{mit_ha[i]}: die Tageswerte seit dem Vollbackup holst du aus Home Assistant — «{KNOPF_NACHFUELLEN}» "
+                            f"öffnet die Energieprofil-Pflege mit dem Zeitraum {von.strftime('%d.%m.%Y')} bis "
+                            f"{bis.strftime('%d.%m.%Y')}."})
+    return out
+
+
+#: Knopf der Werkbank-Operation «vollbackfill» (``frontend/src/api/repair.ts``, ``services/repair_protokoll.py``).
+KNOPF_NACHFUELLEN = "Lücken aus HA-LTS nachfüllen"
+
+
+def checkpoint(db_pfad: str) -> Optional[dict]:
+    """``wal_checkpoint(TRUNCATE)`` nach dem Commit; ein Fehler ⇒ der Eintrag für ``unvollstaendig`` (sonst ``None``)."""
     try:
         con = sqlite3.connect(Path(db_pfad).resolve().as_uri(), uri=True, timeout=30)
         try:
@@ -551,9 +609,17 @@ def nach_dem_commit(db_pfad: str, daten_verz: Path, p: buehne.Pfade, meta: dict)
         finally:
             con.close()
     except sqlite3.Error as e:
-        out["unvollstaendig"].append({"code": "checkpoint", "technisch": type(e).__name__,
-                                      "text": "Die Datenbank-Datei ist noch nicht aufgeräumt (eine Zwischendatei bleibt groß) — "
-                                              "eedc holt das beim nächsten Start nach."})
+        return {"code": "checkpoint", "technisch": type(e).__name__,
+                "text": "Die Datenbank-Datei ist noch nicht aufgeräumt (eine Zwischendatei bleibt groß) — eedc holt das beim "
+                        "nächsten Start nach."}
+    return None
+
+
+def nach_dem_commit(db_pfad: str, daten_verz: Path, p: buehne.Pfade, meta: dict) -> dict:
+    """Die wiederholbaren Schritte nach dem Commit (Nachmessung S3 Nr. 1): Checkpoint und Sicherungs-ZIPs. Sie heben das
+    Zurückspielen nie auf — ein Fehler steht in ``unvollstaendig`` (Code und Satz), und der nächste Start holt ihn nach,
+    solange Auftrag und Bühne da sind."""
+    out: dict[str, Any] = {"unvollstaendig": [x for x in [checkpoint(db_pfad)] if x]}
     try:
         out["sicherungen"] = sicherungen_schreiben(daten_verz, p, meta)
     except (OSError, zipfile.BadZipFile) as e:

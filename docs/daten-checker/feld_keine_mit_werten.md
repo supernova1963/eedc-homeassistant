@@ -22,7 +22,7 @@ Zwei Wege — je nachdem, ob das Feld wieder eine Quelle haben soll: Weg 1 sind 
    Tage, die eedc danach neu bildet. Gelöscht wird nur, was allein dieses Feld schreibt: teilt es sich einen Tageswert mit
    einem anderen Feld desselben Geräts (etwa Netz- und PV-Ladung eines E-Autos), bleibt der Wert des anderen Felds stehen,
    und eedc bildet solche Tage danach neu, wenn sich dabei kein anderer Wert ändert.
-5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen.
+5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher (**«Vorher Vollbackup herunterladen»** steht daneben).
 6. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — nach Weg 1 oder Weg 2 ist der Befund aus der Liste verschwunden.
 
 ## Was ohne Handlung gilt

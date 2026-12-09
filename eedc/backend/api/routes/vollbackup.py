@@ -2,11 +2,11 @@
 bestätigen und Ergebnis (Stufe S3: das Zurückspielen selbst läuft beim nächsten Start, ``services/vollbackup/auftrag.py``), einzelne
 Teile zurückholen und die gesicherten Zuordnungen anzeigen (Stufe S4, ``services/vollbackup/teile.py``).
 
-**Bis S6 hinter dem Schalter (B-8):** ``main.py`` hängt diesen Router nur ein, wenn ``EEDC_VOLLBACKUP_BAU=1`` gesetzt ist (im
-Add-on nicht setzbar); die Routen-Tafel ``tests/routen_baseline.txt`` kennt ihn deshalb nicht. Die Datei enthält die
-Zugangsdaten (Entscheid Gernot 7.12.2026); ``GET /bereitstellen`` steht deshalb unter der Einstellungs-Sperre, wenn eine PIN
-gesetzt ist (``core/sperre.py::LESEND_GESPERRT``) — Herunterladen nur mit der Marke daraus. ``POST /pruefen`` und
-``POST /bestaetigen`` schreiben und stehen ohnehin darunter. Kein Zugangswert steht je in einer Antwort.
+**Seit S6 (Oberfläche) immer eingehängt** — der Bau-Schalter B-8 ist entfallen. Die Datei enthält die Zugangsdaten (Entscheid
+Gernot 7.12.2026); ``GET /bereitstellen`` und ``GET /sicherung/bereitstellen`` (eine der drei Sicherungen vor dem Zurückspielen,
+S6) stehen deshalb unter der Einstellungs-Sperre, wenn eine PIN gesetzt ist (``core/sperre.py::LESEND_GESPERRT``) — Herunterladen
+nur mit der Marke daraus. ``POST /pruefen`` und ``POST /bestaetigen`` schreiben und stehen ohnehin darunter. Kein Zugangswert steht
+je in einer Antwort.
 """
 
 import logging
@@ -51,9 +51,31 @@ async def vollbackup_bereitstellen(anlage: str = Query(..., description="Nummer 
         raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {bereinige_log(str(e))}")
 
 
+@router.get("/sicherung/bereitstellen")
+async def vollbackup_sicherung_bereitstellen(name: str = Query(..., description="Name aus `GET /ergebnis` → `sicherungen`")):
+    """
+    Eine der letzten drei Sicherungen vor dem Zurückspielen (``services/vollbackup/sicherheit.py``) zum Herunterladen bereitstellen —
+    nur lesend; Antwort wie `GET /bereitstellen` (Marke, Dateiname, Größe, `gueltig_s`, `hinweis`), heruntergeladen wird mit
+    `GET /herunterladen?anlage=sicherung&marke=…`. Bei gesetzter PIN nur entsperrt. Unbekannter Name ⇒ 404.
+    """
+    from backend.services.vollbackup import sicherheit
+
+    try:
+        return await sicherheit.bereitstellen(name)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+def _schluessel(anlage: str) -> Union[int, str]:
+    """Schlüssel der Ablage beim Herunterladen: Nummer, «alle» oder «sicherung» (S6)."""
+    from backend.services.vollbackup.sicherheit import SICHERUNG
+
+    return SICHERUNG if anlage == SICHERUNG else _umfang(anlage)
+
+
 @router.get("/herunterladen")
 async def vollbackup_herunterladen(
-    anlage: str = Query(..., description="Nummer der Anlage oder `alle` — wie beim Bereitstellen"),
+    anlage: str = Query(..., description="Nummer der Anlage, `alle` oder `sicherung` — wie beim Bereitstellen"),
     marke: str = Query("", description="Marke aus `…/bereitstellen`"),
     pruefen: bool = Query(False, description="nur prüfen: 200 `{ausgeliefert}` gültig, 404 sonst"),
 ):
@@ -65,7 +87,7 @@ async def vollbackup_herunterladen(
     from backend.api.routes.daten_checker import _DateiMitAbschluss
     from backend.services.vollbackup import ablage
 
-    schluessel = _umfang(anlage)
+    schluessel = _schluessel(anlage)
     eintrag = ablage.gueltig(schluessel, marke)
     if eintrag is None:
         raise HTTPException(status_code=404, detail="Vollbackup nicht (mehr) bereit")
@@ -139,6 +161,7 @@ async def vollbackup_ergebnis():
     """
     Ergebnis des letzten Zurückspielens und `gestartet_am` des antwortenden Prozesses — die Oberfläche wartet nach dem
     Bestätigen, bis diese Startzeit jünger ist als `bestaetigt`. `auftrag_offen`: ein Auftrag wartet noch auf den Neustart.
+    `sicherungen`: die letzten drei Sicherungen vor dem Zurückspielen (Name, Größe, `text`; S6).
     """
     from backend.services.vollbackup import auftrag
 

@@ -16,7 +16,7 @@ und die Zahl der Tage, die Details bis zu 31 Tage und den Grund.
 3. Die Operation **«Werte vor dem Sensorbeginn verwerfen»** wählen und unter „Feld“ das genannte Feld.
 4. **«Plan erstellen»** und die Vorschau lesen: sie nennt die Operation «Behaltene Werte löschen», was gelöscht wird und die
    Tage, die eedc danach neu bildet.
-5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen; die behaltenen Werte des Felds sind danach weg, für die Zeit
+5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher (**«Vorher Vollbackup herunterladen»** steht daneben); die behaltenen Werte des Felds sind danach weg, für die Zeit
    davor zeigt das Feld, was Home Assistant für den zugeordneten Sensor führt, sonst «—».
 6. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden, sobald eedc die Tage neu gebildet hat.
 

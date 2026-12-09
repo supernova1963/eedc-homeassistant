@@ -15,7 +15,7 @@ bis 7.
    (*Einstellungen → Daten → Energieprofil-Pflege*).
 2. Die Operation **«Werte vor dem Sensorbeginn verwerfen»** wählen und unter „Feld“ das **erste** in der Meldung genannte Feld.
 3. **«Plan erstellen»** und die Vorschau lesen: sie nennt die Operation «Behaltene Werte löschen» und was gelöscht wird.
-4. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen. Weiter mit Schritt 8.
+4. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher (**«Vorher Vollbackup herunterladen»** steht daneben). Weiter mit Schritt 8.
 5. **Weg 2, das erste Feld behält sie:** in Home Assistant unter *Einstellungen → Geräte & Dienste → Helfer* einen
    Template-Sensor anlegen, der erst ab dem in den Details genannten Ende zählt, und ihm eine Statistik geben
    (`state_class: total_increasing`).

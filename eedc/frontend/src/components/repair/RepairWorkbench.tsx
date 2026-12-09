@@ -50,6 +50,7 @@ import {
 } from '../../pages/datenCheckerMeldungen'
 import { mitAnzahl, plural } from '../../lib/plural'
 import { useWerkbankPlanAusUrl } from '../../hooks/useWerkbankPlanAusUrl'
+import VorherVollbackup from '../backup/VorherVollbackup'
 import { VERWERFEN_LEER, VerwerfenParams, verwerfenParams, zeitpunktInZukunft, type VerwerfenWerte } from './VerwerfenParams'
 
 /** Deutscher Name eines Vorschau-/Ergebnis-Zählers; unbekannte Schlüssel
@@ -164,7 +165,8 @@ export default function RepairWorkbench({ anlageId, anlagenname }: Props) {
   // Fix 4.3.3 (F2): ein Befund öffnet die Werkbank mit vorbelegter Operation — Formular gefüllt, kein Plan.
   useWerkbankPlanAusUrl(anlageId, (p) => { setSelectedOp(p.operation); setExecuteResult(null); setPlan(p) }, (v) => {
     handleOpChange(v.operation)
-    setParams((p) => ({ ...p, verwerfenZeit: { kanal: v.kanal, datum: v.datum, stunde: v.stunde } }))
+    if (v.operation === 'vollbackfill') setParams((p) => ({ ...p, von: v.von, bis: v.bis }))      // Vollbackup S6 (G-7)
+    else setParams((p) => ({ ...p, verwerfenZeit: { kanal: v.kanal, datum: v.datum, stunde: v.stunde } }))
   })
 
   // #235 detLAN: Bei Parameter-Änderung Execute-Result-Banner verwerfen,
@@ -781,6 +783,7 @@ function PlanPreviewBlock({
         <Button variant="ghost" size="sm" onClick={onDiscard} disabled={executeRunning}>
           Plan verwerfen
         </Button>
+        {!nichtsZuTun && plan.operation.startsWith('verwerfen_') && <VorherVollbackup anlageId={plan.anlage_id ?? undefined} />}
         {executeRunning && showCancelHint && (
           <Button variant="secondary" size="sm" className="ml-auto" onClick={onCancel}>
             Abbrechen

@@ -118,14 +118,20 @@ def _platz_fehlt(benoetigt: int, frei: int) -> pruefen.Abgelehnt:
 
 
 def raeume_alte(daten_verz: Path, jetzt_s: Optional[float] = None) -> list[str]:
-    """Bühnen, deren Ordner länger als ``UNBESTAETIGT_S`` unverändert ist, löschen (S2: es gibt noch keinen Auftrag)."""
+    """Bühnen, deren Ordner länger als ``UNBESTAETIGT_S`` unverändert ist, löschen (S2: es gibt noch keinen Auftrag). S6 K2-M1
+    (Nachmessung 2): die Bühne eines wartenden Auftrags bleibt — der nächste Start braucht sie (auch, um Schritte nach dem Commit
+    nachzuholen)."""
+    from backend.services.vollbackup import auftrag as _auftrag
+
     wurzel = ordner(daten_verz)
     if not wurzel.is_dir():
         return []
+    wartet = _auftrag.lies_auftrag(Path(daten_verz)) or {}
+    behalte = wartet.get("buehne") if not wartet.get("kaputt") else None
     grenze = (time.time() if jetzt_s is None else jetzt_s) - UNBESTAETIGT_S
     weg = []
     for p in wurzel.iterdir():
-        if p.is_dir() and KENNUNG.match(p.name) and p.stat().st_mtime < grenze:
+        if p.is_dir() and KENNUNG.match(p.name) and p.name != behalte and p.stat().st_mtime < grenze:
             shutil.rmtree(p, ignore_errors=True)
             weg.append(p.name)
     return weg

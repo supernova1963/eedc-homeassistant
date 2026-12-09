@@ -5,7 +5,7 @@ Ein Test, eine Welt (Testkosten-Regel 2 und 3): **Rundreise** «alle Anlagen» u
 aus dem Register) **mitgenommen** (Entscheid Gernot 7.12.2026: das Vollbackup enthält die Zugangsdaten); ``settings``; Foto, Infothek-Anhänge und Sicherungen als Bytes; Kopf (Format, Anlagen mit
 ``created_at``, Zeitzone, Migrationsnamen des Codes, Prüfsummen, ``zugang_entfernt`` leer, ``teile``), ``inhalt.json`` zuletzt; die
 Route mit Marke und dem Hinweis, keine Antwort und keine Log-Zeile mit einem Zugangswert; bei gesetzter PIN ist «bereitstellen» gesperrt
-(``core/sperre.py::LESEND_GESPERRT``); ohne Schalter keine Route in der App. Danach die **Sprengsätze** auf derselben Welt: neuer
+(``core/sperre.py::LESEND_GESPERRT``, seit S6 auch das Bereitstellen einer Sicherung); seit S6 hängt der Router immer in der App. Danach die **Sprengsätze** auf derselben Welt: neuer
 JSON-Schlüssel ``secret_x`` ⇒ bleibt (keine Laufzeit-Regel mehr); Binärwert in einer Spalte ohne Datei-Klasse ⇒ keine Datei; eine
 Tabelle ohne Filterspalte ⇒ keine Datei; ein geänderter Wert im Nachbau ⇒ der Vergleich wird rot. Nacharbeit nach der Nachmessung
 (7.12.2026): Alt-Form ``cloud_import`` als ein Objekt (Nr. 9), ``korrektur_lauf:`` ohne lesbare Anlage im Kopf statt still weg
@@ -198,11 +198,13 @@ async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, 
     assert inhalt["einstellungen_ohne_anlage"] == {"zahl": 0, "schluessel": []}
     nb.close()
 
-    # ── Route mit Marke (Ablage im Namensraum «vollbackup»); ohne Schalter hängt der Router nicht in der App ──
+    # ── Route mit Marke (Ablage im Namensraum «vollbackup»); seit S6 hängt der Router immer in der App (Schalter B-8 entfallen) ──
     from backend.api.routes import vollbackup as route
     from backend.main import app
 
-    assert not [r.path for r in app.routes if r.path.startswith("/api/vollbackup")]
+    assert {r.path for r in app.routes if r.path.startswith("/api/vollbackup")} >= {
+        "/api/vollbackup/bereitstellen", "/api/vollbackup/herunterladen", "/api/vollbackup/sicherung/bereitstellen",
+        "/api/vollbackup/pruefen", "/api/vollbackup/bestaetigen", "/api/vollbackup/ergebnis"}
     monkeypatch.setattr(diagnose_ablage, "VERZEICHNIS", tmp_path / "ablage")
     monkeypatch.setattr(diagnose_ablage, "_RAEUME", {})
     monkeypatch.setattr(sichern, "bereitstellen", functools.partial(sichern.bereitstellen, db_pfad=str(welt.pfad),
@@ -290,8 +292,7 @@ async def test_rundreise_eine_und_alle_sprengsaetze(voll_backup_welt, tmp_path, 
 
 
 async def _sperre_probe(monkeypatch) -> None:
-    """``core/sperre.py::LESEND_GESPERRT`` über die echte Middleware (ohne Datenbank, Router nicht eingehängt — die Sperre greift
-    vor dem Routing): PIN gesetzt und nicht entsperrt ⇒ 423 für ``bereitstellen``; ohne PIN fragt niemand; andere GET frei."""
+    """``core/sperre.py::LESEND_GESPERRT`` über die echte Middleware (ohne Datenbank — die Sperre greift vor dem Routing): PIN gesetzt und nicht entsperrt ⇒ 423 für ``bereitstellen``; ohne PIN fragt niemand; andere GET frei."""
     import contextlib
 
     import httpx
@@ -316,13 +317,18 @@ async def _sperre_probe(monkeypatch) -> None:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
             return (await c.get(pfad)).status_code
 
+    async def _bereit(*_a, **_k):                       # seit S6 hängt der Router: ohne Sperre liefe die Route sonst wirklich
+        return {"stub": True}
+
     with monkeypatch.context() as m:
+        m.setattr(sichern, "bereitstellen", _bereit)
         m.setattr(db_modul, "async_session_maker", _keine_sitzung)
         m.setattr(sperre_core, "ist_gesetzt", _ist_gesetzt)
         m.setattr(sperre_core, "nachweis_gueltig", _ungueltig)
-        assert sperre_core.LESEND_GESPERRT == {"/api/vollbackup/bereitstellen"}
+        assert sperre_core.LESEND_GESPERRT == {"/api/vollbackup/bereitstellen", "/api/vollbackup/sicherung/bereitstellen"}
         assert await _ruf("/api/vollbackup/bereitstellen?anlage=1") == 423
+        assert await _ruf("/api/vollbackup/sicherung/bereitstellen?name=1-20261208-213620.zip") == 423
         assert await _ruf("/api/vollbackup/herunterladen?anlage=1&marke=x") != 423
         assert await _ruf("/api/health") == 200
         gesetzt["pin"] = False
-        assert await _ruf("/api/vollbackup/bereitstellen?anlage=1") != 423
+        assert await _ruf("/api/vollbackup/bereitstellen?anlage=1") == 200

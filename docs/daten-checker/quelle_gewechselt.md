@@ -23,7 +23,7 @@ Statistik des Sensors, vergleicht eedc diesen Monat nicht.
    und „Uhrzeit“ sind mit dem Zeitpunkt des Übergangs vorbelegt.
 4. **«Plan erstellen»** und die Vorschau lesen: sie nennt die Operation «Behaltene Werte löschen», was gelöscht wird und welche
    Monatswerte gespeichert sind.
-5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen. Danach übernimmt eedc für das Feld die Statistik des
+5. **«Operation ausführen»**. Das lässt sich nicht rückgängig machen — außer aus einem Vollbackup von vorher (**«Vorher Vollbackup herunterladen»** steht daneben). Danach übernimmt eedc für das Feld die Statistik des
    zugeordneten Sensors, soweit Home Assistant sie führt — auch die ältere; davor zeigt das Feld «—».
 6. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — nach Schritt 5 steht die Zeile «Quelle gewechselt» nicht mehr da.
 
