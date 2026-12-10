@@ -134,14 +134,16 @@ class _Zaehler:
 
 async def test_gleicher_spiegel_kostet_vier_abfragen_je_abschnitt(ha, datei):
     """Gleich ⇒ keine Halbierung: Einheit (eine Zeile), Kennzahlen des Abschnitts, Prüfstelle am Ende
-    (Kennzahlen + letzte Zeile) — vier HA-Abfragen, auch mit der Vorsumme (Nachmessung E2 Punkt 2a)."""
+    (Kennzahlen + letzte Zeile) — vier HA-Abfragen, auch mit der Vorsumme (Nachmessung E2 Punkt 2a). Dazu seit N-865
+    (Entscheid Gernot 10.12.2026 «Ja, Zahl anpassen») je Mengen-Kanal mit «Anfangsstand 0» EINE Abfrage, ob Home Assistant
+    vor seiner ersten Zeile Zeilen führt (Einspeisung, Netzbezug; der Gaszähler ist ein Stand)."""
     svc, _ = ha
     sitzungen, _pfad, aid, _ = datei
     await nachfuellen_spiegel(sitzungen, aid, jetzt=JETZT, ha_svc=svc)
     gezaehlt = _Zaehler(svc)
     erg = await konsistenz_anlage(sitzungen, aid, ha_svc=gezaehlt)
     assert (erg.korrigiert, erg.gleich) == ([], 3)        # Einspeisung, Netzbezug, Gaszähler (mean nicht)
-    assert gezaehlt.abrufe == 3 * 4
+    assert gezaehlt.abrufe == 3 * 4 + 2
 
 
 async def test_nachgereichte_stunde_wird_eingefuegt(ha, datei):
@@ -221,6 +223,82 @@ async def test_berichtigung_des_frueheren_sensors_vor_t1_aendert_nach_dem_einzug
         assert await delta(s, kanal, t_naht - 3600, t_naht) == pytest.approx(2.0)
         assert await delta(s, kanal, t_naht, _ts(JETZT.replace(minute=0)) - 3600) == pytest.approx(2.0 * (len(neu) - 1))
     assert neu  # die neue Reihe ist gesät
+    # N-865 (Entscheid Gernot 10.12.2026): nach dem Einzug — wie nach einem Wechsel «Bisherige Werte bleiben» — holt der
+    # Abgleich keine früheren Zeilen nach, auch wenn Home Assistant für den alten und den neuen Sensor inzwischen Zeilen vor
+    # deren Beginn führt. «Anfangsstand 0» gilt an der ersten Zeile (die Marke trägt den Beginn weiter); die erste Quelle ist
+    # eingefroren — der Lauf fragt nicht.
+    from backend.services.kanal.bilanz_leser import ha_statistik_beginn
+
+    for sid, m, vor, s0 in (("sensor.einsp", _EINSP_MID, ZEIT, 501.25), ("sensor.einsp_neu", mid, t1, 2.0)):
+        for h in range(1, 25):
+            ha_lts_helfer.zeile(svc, m, vor - timedelta(hours=h), sum_wert=s0 - 1.25 * h)
+    async with sitzungen() as s:
+        assert "basis:einspeisung" in await ha_statistik_beginn(s, aid)
+    zweit = await konsistenz_anlage(sitzungen, aid, ha_svc=svc)
+    assert (zweit.fehler, zweit.nachgeholt) == (0, [])
+    assert _roh(await _zeilen(sitzungen, aid, "basis:einspeisung")) == zeilen_vorher
+
+
+async def test_n865_fruehere_ha_zeilen_holt_der_abgleich_nach(ha, datei, monkeypatch):
+    """N-865 (#452, Entscheid Gernot 10.12.2026): Home Assistant führt später Zeilen VOR dem gespiegelten Beginn (importierte
+    Historie ohne ``state``, Summe läuft lückenlos weiter). Bis dahin zählte die erste Zeile mit «Anfangsstand 0» ihr ganzes
+    ``sum`` (501,25 statt 1,25 kWh), und der Abgleich sah die Zeilen davor nie. Jetzt holt er sie wie bei der ersten Zuordnung:
+    der Kanal beginnt an HAs erster Zeile (dort zählt «Anfangsstand 0» wie in HA), die Stunde des alten Beginns zählt 1,25,
+    die Marke trägt die Spur (``NACHGEHOLT``), eine Protokoll-Zeile je Feld. Gegenprobe ohne die Lage im selben Test: nichts
+    nachgeholt, keine Zeile bewegt; der zweite Lauf holt nichts mehr."""
+    from backend.models.activity_log import ActivityLog
+    from backend.models.kanal import KanalNachfuellung
+    from backend.models.tages_energie_profil import TagesZusammenfassung
+    from backend.services.kanal.konsistenz import NACHGEHOLT
+    from backend.services.zuordnung_wechsel import korrektur_lauf
+
+    gebildet: list = []
+    echt = korrektur_lauf._ein_tag
+
+    async def _ein_tag(sitzungen_, anlage_id, tag, **k):
+        gebildet.append(tag)
+        return await echt(sitzungen_, anlage_id, tag, **k)
+
+    monkeypatch.setattr(korrektur_lauf, "_ein_tag", _ein_tag)
+    svc, _ = ha
+    sitzungen, _pfad, aid, _ = datei
+    await nachfuellen_spiegel(sitzungen, aid, jetzt=JETZT, ha_svc=svc)
+    kanal = await _kanal(sitzungen, aid, "basis:einspeisung")
+    t0, n = _ts(ZEIT), 48
+    vorher = _roh(await _zeilen(sitzungen, aid, "basis:einspeisung"))
+    netz_vorher = _roh(await _zeilen(sitzungen, aid, "basis:netzbezug"))
+    erg0 = await konsistenz_anlage(sitzungen, aid, ha_svc=svc)                  # Gegenprobe: ohne die Lage
+    assert (erg0.nachgeholt, erg0.korrigiert, erg0.fehler) == ([], [], 0)
+    assert _roh(await _zeilen(sitzungen, aid, "basis:einspeisung")) == vorher
+    async with sitzungen() as s:
+        assert await delta(s, kanal, t0 - 3600, t0) == pytest.approx(501.25)    # «Anfangsstand 0» am alten Beginn
+    async with sitzungen() as s:          # eine Tageszeile vor dem alten Beginn (etwa aus «Tage neu aufbauen»), mit altem Stand
+        s.add(TagesZusammenfassung(anlage_id=aid, datum=(ZEIT - timedelta(days=1)).date()))
+    for h in range(1, n + 1):                                                    # Import: nur ``sum``, lückenlos davor
+        ha_lts_helfer.zeile(svc, _EINSP_MID, ZEIT - timedelta(hours=h), sum_wert=501.25 - 1.25 * h)
+
+    erg = await konsistenz_anlage(sitzungen, aid, ha_svc=svc)
+    assert (erg.fehler, erg.korrigiert) == (0, [])
+    assert erg.nachgeholt == [{"key": "basis:einspeisung", "ab_ts": t0 - n * 3600, "alter_beginn_ts": t0, "zeilen": n,
+                               "tage": 2}]
+    assert gebildet == [(ZEIT - timedelta(days=1)).date(), ZEIT.date()]   # der Tag mit Tageszeile davor, der Tag des alten Beginns
+    nachher = _roh(await _zeilen(sitzungen, aid, "basis:einspeisung"))
+    assert {ts: w for ts, w in nachher.items() if ts >= t0} == vorher
+    assert len(nachher) == len(vorher) + n and nachher[t0 - 3600] == (500.0, None, FAMILIE_SPIEGEL)
+    assert _roh(await _zeilen(sitzungen, aid, "basis:netzbezug")) == netz_vorher
+    assert [(q.gueltig_ab, q.statistic_id) for q in await _quellen(sitzungen, aid, "basis:einspeisung")] == [
+        (t0 - n * 3600, "sensor.einsp")]
+    async with sitzungen() as s:
+        assert await delta(s, kanal, t0 - 3600, t0) == pytest.approx(1.25)      # wie HAs ``change``
+        assert await delta(s, kanal, t0 - (n + 1) * 3600, t0 - n * 3600) == pytest.approx(441.25)
+        m = (await s.execute(select(KanalNachfuellung).where(KanalNachfuellung.kanal_id == kanal.id))).scalar_one()
+        log = [(x.kategorie, x.aktion, x.details_json["zeilen"]) for x in (await s.execute(select(ActivityLog).where(
+            ActivityLog.aktion.like("Frühere Werte%")))).scalars().all()]
+    assert m.statistic_id == "sensor.einsp" and "grund" not in m.ergebnis
+    assert {k: m.ergebnis[NACHGEHOLT][k] for k in ("ab", "bis", "zeilen")} == {"ab": t0 - n * 3600, "bis": t0, "zeilen": n}
+    assert log == [("ha_statistics", "Frühere Werte aus Home Assistant nachgeholt: Einspeisung", n)]
+    zweit = await konsistenz_anlage(sitzungen, aid, ha_svc=svc)
+    assert (zweit.nachgeholt, zweit.korrigiert, zweit.gleich) == ([], [], 3)
 
 
 async def test_ha_ohne_zeilen_loescht_nichts(ha, datei):

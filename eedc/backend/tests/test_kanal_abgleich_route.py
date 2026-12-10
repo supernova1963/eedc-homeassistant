@@ -148,3 +148,45 @@ def test_k13_uebersprungene_abschnitte_zaehlen_nicht_als_gleich():
                                       "überein — nichts zu übernehmen.")
     assert _protokoll_aktion(erg) == "Kanalstatistik: Konsistenzlauf — alle Abschnitte stimmen mit HA überein"
     assert _protokoll_details(erg) == "3 Abschnitte in 2 Kanälen geprüft · gleich 3 · korrigiert 0 · gekürzt 0 · Fehler 0"
+
+
+def test_n865_nachholen_steht_in_den_meldungen_und_zaehlt_kanaele():
+    """N-865 (Entscheid Gernot 10.12.2026): der Knopf «Aus Home Assistant neu übernehmen» nennt das Nachholen früherer Zeilen
+    und zählt Kanäle (Felder), nicht Einträge — gemessen in der Probe: «4 Kanäle ab 26.09. 20:00 korrigiert» für zwei Felder
+    (je ein Eintrag Neu-Spiegeln und Nachholen). Dieselbe Lage in «HA-Spiegel jetzt abgleichen» und in der Zeile des
+    Nachtlaufs. Gegenprobe im selben Test: ohne Nachholen die Sätze wie bisher; zwei Abschnitte EINES Kanals zählen einmal."""
+    from datetime import date, datetime
+
+    from backend.api.routes.energie_profil.repair import _abgleich_meldung, _abgleich_tag_meldung
+    from backend.services.kanal.konsistenz import _protokoll_aktion, _protokoll_details
+
+    def ts(*a) -> int:
+        return int(datetime(*a).timestamp())
+
+    korr = [{"key": k, "ab_ts": ts(2026, 10, 26, 19), "zeilen": 55} for k in ("basis:einspeisung", "basis:netzbezug")]
+    nach = [{"key": k, "ab_ts": ts(2026, 9, 26, 20), "alter_beginn_ts": ts(2026, 10, 26, 19), "zeilen": 720, "tage": 1}
+            for k in ("basis:einspeisung", "basis:netzbezug")]
+    tag = date(2026, 10, 26)
+    abgleich = {"hat_spiegel": True, "korrigiert": korr, "gekuerzt": [], "fehler": 0, "nachgeholt": nach}
+    assert _abgleich_tag_meldung(abgleich, tag) == (
+        "Statistik aus Home Assistant neu übernommen, 2 Kanäle ab 26.10. 19:00 korrigiert und für 2 Kanäle frühere Werte "
+        "ab 26.09.2026 20:00 nachgeholt; Tag 26.10.2026 neu aufgebaut.")
+    assert _abgleich_tag_meldung({**abgleich, "korrigiert": []}, tag) == (
+        "Statistik aus Home Assistant neu übernommen, für 2 Kanäle frühere Werte ab 26.09.2026 20:00 nachgeholt; "
+        "Tag 26.10.2026 neu aufgebaut.")
+    # Gegenprobe: ohne Nachholen wie bisher; zwei Abschnitte eines Kanals zählen einmal.
+    zwei = [{"key": "basis:einspeisung", "ab_ts": ts(2026, 10, 26, 19), "zeilen": 3},
+            {"key": "basis:einspeisung", "ab_ts": ts(2026, 10, 28, 7), "zeilen": 2}]
+    assert _abgleich_tag_meldung({**abgleich, "korrigiert": zwei, "nachgeholt": []}, tag) == (
+        "Statistik aus Home Assistant neu übernommen, 1 Kanal ab 26.10. 19:00 korrigiert; Tag 26.10.2026 neu aufgebaut.")
+
+    erg = KonsistenzErgebnis(1, kanaele=3, abschnitte=3, gleich=3, nachgeholt=nach)
+    assert _abgleich_meldung(erg) == (
+        "3 von 3 Abschnitt(en) in 3 Kanal/Kanälen stimmen mit der HA-Statistik überein. Frühere Werte aus Home Assistant "
+        "nachgeholt: basis:einspeisung ab 26.09.2026 20:00 (720 Stundenzeile(n)); basis:netzbezug ab 26.09.2026 20:00 "
+        "(720 Stundenzeile(n)).")
+    assert _protokoll_aktion(erg) == "Gespeicherte Stundenwerte an Home Assistant angeglichen"
+    assert _protokoll_details(erg) == "für 2 Kanal/Kanäle frühere Werte aus Home Assistant nachgeholt"
+    erg.korrigiert = korr
+    assert _protokoll_details(erg) == ("2 Abschnitt(e) ab der ersten Abweichung neu gespiegelt, für 2 Kanal/Kanäle frühere "
+                                       "Werte aus Home Assistant nachgeholt")

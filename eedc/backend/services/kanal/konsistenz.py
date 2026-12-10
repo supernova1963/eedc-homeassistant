@@ -33,9 +33,19 @@ wird nichts nachgezogen — der Lauf übernimmt Korrekturen, er wirft keine Hist
 bleiben stehen (Neu-Laden löscht nie unter HAs erster gelieferter Zeile). **HA unterwegs unerreichbar** ⇒ der
 Abschnitt bricht als Fehler ab, nichts wird geändert.
 
+**Frühere Zeilen nachholen (N-865, Melder #452, Entscheid Gernot 10.12.2026):** die erste Zeile eines Mengen-Kanals zählt
+mit ihrem ganzen ``sum``, wenn Home Assistant davor keine Zeile führt (Regel «Anfangsstand 0», ``lesen._ha_beginn_sql``) — die
+Voraussetzung entnimmt eedc der Marke des Nachfüllens, die nur einmal entsteht. Bekommt HA später Zeilen davor (importierte
+Historie, Folgesummen angehoben), fragt der Lauf (``fruehere_zeilen_nachholen``) je Kanal mit «Anfangsstand 0», dessen erste
+Quelle die Spiegel-Quelle der Marke ist, HA nach einer Zeile vor der ersten Kanal-Zeile (eine Abfrage je solchem Kanal) und
+holt die Zeilen wie bei der ersten Zuordnung (``nachfuellen._fuelle_kanal``); die Tage mit Tageszeile ab dem neuen Beginn bis
+zum Tag des alten Beginns bildet er neu, die abgeleiteten Kanäle folgen. Nach einem Wechsel «Bisherige Werte bleiben» (erste
+Quelle eingefroren bzw. Marke mit weitergetragenem Beginn) fragt er nicht. Gespeicherte Monate bleiben; die Spur in der Marke
+(``NACHGEHOLT``) lässt den Daten-Checker sie nennen (``monatswert_ueberholt``).
+
 Ersetzt nichts am Bestand: der heutige Tages-Nachlauf (``aggregate_yesterday_all``) läuft unverändert.
 
-Schwesterdateien: ``nachfuellen.py``, ``schreiber.py``, ``lesen.py``.
+Schwesterdateien: ``nachfuellen.py``, ``schreiber.py``, ``lesen.py``, ``bilanz_leser.py`` (``ha_statistik_beginn``).
 """
 
 from __future__ import annotations
@@ -44,10 +54,10 @@ import asyncio
 import bisect
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 
 from backend.models.kanal import ART_STAND, ART_SUM, FAMILIE_SPIEGEL, Kanal, KanalQuelle, KanalStatistik
 from backend.services.kanal.nachfuellen import Sitzungen, abschnitte, neu_spiegeln
@@ -72,6 +82,9 @@ class KonsistenzErgebnis:
     korrigiert: list[dict] = field(default_factory=list)   # {key, ab_ts, zeilen}
     #: HA hält den Anfang eines Abschnitts nicht mehr: {key, ha_erste_ts, behalten} (eigene Klasse, Punkt 2b).
     gekuerzt: list[dict] = field(default_factory=list)
+    #: N-865: Kanäle, vor deren Beginn HA inzwischen Zeilen führt und die der Lauf nachgeholt hat — je Kanal ein Eintrag
+    #: {key, ab_ts (neuer Beginn), alter_beginn_ts, zeilen, tage}.
+    nachgeholt: list[dict] = field(default_factory=list)
     uebersprungen: dict = field(default_factory=dict)
     fehler: int = 0
 
@@ -265,15 +278,146 @@ async def konsistenz_anlage(sitzungen: Sitzungen, anlage_id: int, *, ha_svc=None
                 erg.fehler += 1
                 logger.warning("Kanal-Konsistenzlauf %s (Anlage %s): %s: %s",
                                kanal.key, anlage_id, type(e).__name__, e)
-    if erg.korrigiert:
+    try:
+        await fruehere_zeilen_nachholen(sitzungen, anlage_id, ha_svc, erg)
+    except Exception as e:  # noqa: BLE001 — ein Fehler des Nachholens hält den Abgleich nicht auf; der nächste fragt erneut
+        erg.fehler += 1
+        logger.warning("Kanal-Konsistenzlauf (Anlage %s): frühere HA-Zeilen nicht nachgeholt: %s: %s",
+                       anlage_id, type(e).__name__, e)
+    ab = [int(k["ab_ts"]) for k in (*erg.korrigiert, *erg.nachgeholt)]
+    if ab:
         # HA-Bauform E4c: der abgeleitete Kanal rechnet aus dem Spiegel — ab der ersten korrigierten Stunde neu
         # (nie vor seinem `aufbaubar_ab`); der nächste Stundenlauf schreibt ihn aus dem neuen Spiegel fort. Die beiden
         # Knöpfe der Oberfläche warten darauf nicht: sie rufen danach ``abgeleitete_nachziehen`` (N-814).
         from backend.services.kanal.abgeleitet import verwerfe_ab
 
         async with sitzungen() as db:
-            await verwerfe_ab(db, anlage_id, min(int(k["ab_ts"]) for k in erg.korrigiert))
+            await verwerfe_ab(db, anlage_id, min(ab))
     return erg
+
+
+#: Schlüssel der Spur des Nachholens in ``KanalNachfuellung.ergebnis`` (N-865): ``{ab, bis, zeilen, eingetragen}`` — der neue
+#: Beginn, der alte Beginn, die Zahl der geholten Zeilen und wann eedc nachgeholt hat. Leser: der Daten-Checker
+#: ``monatswert_ueberholt`` (Anlass «Nachholen»).
+NACHGEHOLT = "nachgeholt"
+
+
+async def _kandidaten_nachholen(sitzungen: Sitzungen, anlage_id: int) -> list[tuple[int, str, str, str, str, int]]:
+    """``[(kanal_id, key, art, einheit, Entity, alter Beginn)]`` der Mengen-Kanäle, an deren erster Zeile «Anfangsstand 0» gilt
+    (``bilanz_leser.ha_statistik_beginn`` — dieselbe Bedingung wie ``lesen._ha_beginn_sql``), deren erste Quelle (ohne
+    Platzhalter) eine unverworfene Spiegel-Quelle ist und deren Marke diese Entity ohne Grund und ohne weitergetragenen
+    Beginn nennt. Eine eingefrorene erste Quelle oder ein weitergetragener Beginn heißt: ein Wechsel «Bisherige Werte
+    bleiben» — dort fragt der Lauf nicht. Nur Datenbank, kein HA-Aufruf."""
+    from backend.models.kanal import KanalNachfuellung
+    from backend.services.kanal.bilanz_leser import ha_statistik_beginn
+    from backend.services.kanal.nachfuellen import _erste_ohne_platzhalter
+
+    out = []
+    async with sitzungen() as db:
+        beginn = await ha_statistik_beginn(db, anlage_id)
+        if not beginn:
+            return []
+        for kanal in (await db.execute(select(Kanal).where(and_(
+                Kanal.anlage_id == anlage_id, Kanal.key.in_(list(beginn)))).order_by(Kanal.key))).scalars().all():
+            q = await _erste_ohne_platzhalter(db, kanal.id)
+            m = (await db.execute(select(KanalNachfuellung).where(
+                KanalNachfuellung.kanal_id == kanal.id))).scalar_one_or_none()
+            ergebnis = (m.ergebnis or {}) if m is not None else {}
+            if (q is not None and q.familie == FAMILIE_SPIEGEL and q.statistic_id and q.verworfen_ts is None
+                    and m is not None and m.statistic_id == q.statistic_id
+                    and not ergebnis.get("grund") and not ergebnis.get("beginn")):
+                out.append((kanal.id, kanal.key, kanal.art, kanal.einheit, q.statistic_id, beginn[kanal.key]))
+    return out
+
+
+async def fruehere_zeilen_nachholen(sitzungen: Sitzungen, anlage_id: int, ha_svc, erg: KonsistenzErgebnis) -> None:
+    """N-865 (R1/R2, Entscheid Gernot 10.12.2026): je Kandidat (``_kandidaten_nachholen``) EINE HA-Abfrage — die erste,
+    die das Nachfüllen ohnehin stellt (``get_stundenzeile_bis`` vor der ersten Kanal-Zeile). Führt HA davor Zeilen, holt
+    ``nachfuellen._fuelle_kanal`` sie wie bei der ersten Zuordnung (senkt ``gueltig_ab`` der Quelle; die Marke bleibt und
+    bestätigt den neuen Beginn). Danach: die Tage neu bilden (``_tage_neu_bilden``), Spur und Protokoll-Zeile je Feld
+    (``_nachholen_vermerken``). Ergebnis in ``erg.nachgeholt``; der Aufrufer verwirft die abgeleiteten Kanäle ab dem neuen
+    Beginn wie nach jeder Korrektur."""
+    from backend.services.kanal.nachfuellen import BLOCK_STUNDEN, NachfuellErgebnis, _fuelle_kanal, _Ziel
+
+    if not ha_svc.is_available:          # HA unterwegs weggefallen: die Abschnitte zählen schon als Fehler, der nächste fragt
+        return
+    kandidaten = await _kandidaten_nachholen(sitzungen, anlage_id)
+    jetzt = datetime.now()
+    neu: list[dict] = []
+    for kid, key, art, einheit, eid, alt in kandidaten:
+        try:
+            _kid, _grund, n = await _fuelle_kanal(sitzungen, anlage_id, _Ziel(key, eid, art, einheit),
+                                                  ha_svc, alt - 1, NachfuellErgebnis(anlage_id), BLOCK_STUNDEN)
+        except Exception as e:  # noqa: BLE001 — ein Kanal hält die übrigen nicht auf; der nächste Lauf fragt erneut
+            erg.fehler += 1
+            logger.warning("Kanal-Konsistenzlauf %s (Anlage %s): frühere HA-Zeilen nicht nachgeholt: %s: %s",
+                           key, anlage_id, type(e).__name__, e)
+            continue
+        async with sitzungen() as db:
+            erste = (await db.execute(select(func.min(KanalStatistik.start_ts)).where(
+                KanalStatistik.kanal_id == kid))).scalar_one() if n else None
+        if erste is not None and int(erste) < alt:
+            neu.append({"key": key, "ab_ts": int(erste), "alter_beginn_ts": alt, "zeilen": n, "eid": eid, "kanal_id": kid})
+    if not neu:
+        return
+    tage = await _tage_neu_bilden(sitzungen, anlage_id, min(k["ab_ts"] for k in neu),
+                                  max(k["alter_beginn_ts"] for k in neu), jetzt.date())
+    await _nachholen_vermerken(sitzungen, anlage_id, neu, tage, jetzt)
+    erg.nachgeholt.extend({k: e[k] for k in ("key", "ab_ts", "alter_beginn_ts", "zeilen")} | {"tage": tage} for e in neu)
+
+
+async def _tage_neu_bilden(sitzungen: Sitzungen, anlage_id: int, von_ts: int, bis_ts: int, heute) -> int:
+    """Die Tage mit Tageszeile vom Tag des neuen Beginns bis zum Tag des alten Beginns und den Tag des alten Beginns neu
+    bilden (``korrektur_lauf._ein_tag``, der Neu-Aufbau von «Tag neu aggregieren»), nur abgeschlossene Tage. Tage ohne
+    Tageszeile zeigen die Sichten aus dem Kanal. Ein Tag, der nicht gebildet werden kann, hält die übrigen nicht auf.
+    Returns: Zahl der neu gebildeten Tage."""
+    from sqlalchemy import text
+
+    from backend.services.zuordnung_wechsel.korrektur_lauf import _ein_tag
+
+    von, bis = datetime.fromtimestamp(von_ts).date(), datetime.fromtimestamp(bis_ts).date()
+    async with sitzungen() as db:
+        tage = {date.fromisoformat(str(d)[:10]) for (d,) in (await db.execute(text(
+            "SELECT datum FROM tages_zusammenfassung WHERE anlage_id = :a AND datum >= :v AND datum <= :b"),
+            {"a": anlage_id, "v": von.isoformat(), "b": bis.isoformat()})).all()}
+    tage.add(bis)
+    n = 0
+    for tag in sorted(t for t in tage if t < heute):
+        try:
+            await _ein_tag(sitzungen, anlage_id, tag)
+            n += 1
+        except Exception as e:  # noqa: BLE001 — ein Tag hält die übrigen nicht auf («Tag neu aggregieren» bleibt der Weg)
+            logger.warning("Kanal-Konsistenzlauf (Anlage %s): Tag %s nach dem Nachholen nicht neu gebildet: %s: %s",
+                           anlage_id, tag, type(e).__name__, e)
+    return n
+
+
+async def _nachholen_vermerken(sitzungen: Sitzungen, anlage_id: int, neu: list[dict], tage: int, jetzt: datetime) -> None:
+    """Je nachgeholtem Feld die Spur in der Marke (``NACHGEHOLT``) und eine Zeile im Aktivitätsprotokoll — in einer
+    Sitzung (N-532)."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.models.investition import Investition
+    from backend.models.kanal import KanalNachfuellung
+    from backend.services.activity_service import log_activity
+    from backend.services.daten_checker.datenquelle.geloescht import feld_name
+
+    async with sitzungen() as db:
+        invs = {str(i.id): i for i in (await db.execute(
+            select(Investition).where(Investition.anlage_id == anlage_id))).scalars().all()}
+        for e in neu:          # die Marke gibt es: ohne sie gilt «Anfangsstand 0» nicht (``_kandidaten_nachholen``)
+            m = (await db.execute(select(KanalNachfuellung).where(KanalNachfuellung.kanal_id == e["kanal_id"]))).scalar_one()
+            m.ergebnis = {**(m.ergebnis or {}), NACHGEHOLT: {"ab": e["ab_ts"], "bis": e["alter_beginn_ts"], "zeilen": e["zeilen"],
+                                                             "eingetragen": jetzt.isoformat(timespec="minutes")}}
+            flag_modified(m, "ergebnis")
+            ab, alt = (datetime.fromtimestamp(e[k]).strftime("%d.%m.%Y %H:%M") for k in ("ab_ts", "alter_beginn_ts"))
+            await log_activity(
+                "ha_statistics", f"Frühere Werte aus Home Assistant nachgeholt: {feld_name(invs, e['key'])}",
+                details=(f"Home Assistant führt für {e['eid']} inzwischen Statistik vor dem bisherigen Beginn ({alt} Uhr). "
+                         f"eedc hat {e['zeilen']} Stundenwerte ab {ab} Uhr übernommen und {tage} Tag(e) neu gebildet. "
+                         "Gespeicherte Monatswerte bleiben, bis du sie neu übernimmst."),
+                details_json={**{k: e[k] for k in ("key", "eid", "ab_ts", "alter_beginn_ts", "zeilen")}, "tage": tage},
+                anlage_id=anlage_id, db=db)
 
 
 async def abgeleitete_nachziehen(sitzungen: Sitzungen, anlage_id: int, *, jetzt: Optional[datetime] = None) -> Optional[int]:
@@ -361,7 +505,7 @@ def _protokoll_aktion(erg: KonsistenzErgebnis) -> str:
     nur, wenn jeder Abschnitt verglichen wurde und gleich ist (K13, 6.12.2026)."""
     if erg.fehler:
         return "Kanalstatistik: Konsistenzlauf unvollständig"
-    if erg.korrigiert:
+    if erg.korrigiert or erg.nachgeholt:
         return "Gespeicherte Stundenwerte an Home Assistant angeglichen"
     if erg.gekuerzt:
         return "Gespeicherte Stundenwerte: Home Assistant führt nicht mehr alle"
@@ -373,10 +517,13 @@ def _protokoll_aktion(erg: KonsistenzErgebnis) -> str:
 def _protokoll_details(erg: KonsistenzErgebnis) -> str:
     """Ein Satz zur Zeile: bei Abweichung wie bisher (neu gespiegelt · gekürzt · Fehler), im stillen Fall die Zähler; dazu die
     nicht verglichenen Abschnitte mit Grund (``satz_nicht_verglichen``)."""
-    if not (erg.korrigiert or erg.fehler or erg.gekuerzt):
+    if not (erg.korrigiert or erg.nachgeholt or erg.fehler or erg.gekuerzt):
         return (f"{erg.abschnitte} Abschnitte in {erg.kanaele} Kanälen geprüft · gleich {erg.gleich} · korrigiert 0 · "
                 f"gekürzt 0 · Fehler 0" + satz_nicht_verglichen(erg))
-    return (f"{len(erg.korrigiert)} Abschnitt(e) ab der ersten Abweichung neu gespiegelt"
+    teile = [f"{len(erg.korrigiert)} Abschnitt(e) ab der ersten Abweichung neu gespiegelt"] if erg.korrigiert or not erg.nachgeholt else []
+    if erg.nachgeholt:                 # N-865
+        teile.append(f"für {len({k['key'] for k in erg.nachgeholt})} Kanal/Kanäle frühere Werte aus Home Assistant nachgeholt")
+    return (", ".join(teile)
             + (f", {len(erg.gekuerzt)} Abschnitt(e) ohne den Anfang in Home Assistant (die älteren gespeicherten Stundenwerte bleiben)" if erg.gekuerzt else "")
             + (f", {erg.fehler} Fehler" if erg.fehler else "") + satz_nicht_verglichen(erg))
 
@@ -397,14 +544,14 @@ async def konsistenz_alle(sitzungen: Sitzungen, *, ha_svc=None) -> list[Konsiste
     for aid in ids:
         erg = await konsistenz_anlage(sitzungen, aid, ha_svc=ha_svc)
         out.append(erg)
-        if erg.abschnitte > 0 or erg.korrigiert or erg.fehler or erg.gekuerzt:
+        if erg.abschnitte > 0 or erg.korrigiert or erg.nachgeholt or erg.fehler or erg.gekuerzt:
             async with sitzungen() as db:
                 await log_activity(
                     kategorie="scheduler",
                     aktion=_protokoll_aktion(erg),
                     erfolg=erg.fehler == 0,
                     details=_protokoll_details(erg),
-                    details_json={"korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt,
+                    details_json={"korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt, "nachgeholt": erg.nachgeholt,
                                   "uebersprungen": erg.uebersprungen, "kanaele": erg.kanaele,
                                   "abschnitte": erg.abschnitte, "gleich": erg.gleich, "fehler": erg.fehler},
                     anlage_id=aid, db=db,

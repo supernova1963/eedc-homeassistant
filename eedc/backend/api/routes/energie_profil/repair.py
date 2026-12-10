@@ -601,6 +601,9 @@ def _abgleich_meldung(erg) -> str:
         )
         satz = (f"{len(erg.korrigiert)} von {erg.abschnitte} Abschnitt(en) wichen von der HA-Statistik ab und "
                 f"wurden ab der ersten Abweichung neu gespiegelt: {teile}.")
+    elif erg.nachgeholt:
+        satz = (f"{erg.gleich} von {erg.abschnitte} Abschnitt(en) in {erg.kanaele} Kanal/Kanälen stimmen mit der "
+                "HA-Statistik überein.")
     elif erg.gleich == erg.abschnitte:
         satz = (f"Alle {erg.abschnitte} geprüften Abschnitt(e) in {erg.kanaele} Kanal/Kanälen stimmen mit der "
                 "HA-Statistik überein — nichts zu übernehmen.")
@@ -611,6 +614,10 @@ def _abgleich_meldung(erg) -> str:
     from backend.services.kanal.konsistenz import satz_nicht_verglichen
 
     satz += satz_nicht_verglichen(erg)       # Prüfrunde K13: dieselbe Fassung wie die Nachtlauf-Zeile
+    if erg.nachgeholt:                        # N-865: Home Assistant führt inzwischen Zeilen vor dem bisherigen Beginn
+        satz += " Frühere Werte aus Home Assistant nachgeholt: " + "; ".join(
+            f"{k['key']} ab {_dt.fromtimestamp(int(k['ab_ts'])).strftime('%d.%m.%Y %H:%M')} ({k['zeilen']} Stundenzeile(n))"
+            for k in erg.nachgeholt) + "."
     if erg.gekuerzt:
         satz += (f" {len(erg.gekuerzt)} Abschnitt(e): Home Assistant führt den Anfang nicht mehr, die älteren "
                  "gespeicherten Stundenwerte bleiben stehen.")
@@ -638,7 +645,7 @@ async def _kanal_abgleich_lauf(db: AsyncSession, anlage_id: int) -> tuple[dict, 
     if not await spiegel_quellen_anzahl(db, anlage_id):
         return {
             "anlage_id": anlage_id, "hat_spiegel": False, "kanaele": 0, "abschnitte": 0, "gleich": 0,
-            "korrigiert": [], "gekuerzt": [], "uebersprungen": {}, "fehler": 0,
+            "korrigiert": [], "gekuerzt": [], "nachgeholt": [], "uebersprungen": {}, "fehler": 0,
             "meldung": ("Für diese Anlage speichert eedc keine Stundenwerte aus Home Assistant — ohne Zähler aus der "
                         "Home-Assistant-Statistik gibt es nichts abzugleichen."),
         }, None
@@ -649,7 +656,7 @@ async def _kanal_abgleich_lauf(db: AsyncSession, anlage_id: int) -> tuple[dict, 
             status_code=503,
             detail="Home Assistant ist nicht erreichbar — der Abgleich braucht die HA-Langzeitstatistik.",
         )
-    if erg.korrigiert:
+    if erg.korrigiert or erg.nachgeholt:
         # N-814: die verworfenen abgeleiteten Kanäle sofort nachziehen, nicht erst im nächsten Stundenlauf — sonst
         # zeigt die E-Mobilität nach dem Knopf an den Tagen ab der Korrektur «—».
         from backend.services.kanal.konsistenz import abgeleitete_nachziehen
@@ -658,7 +665,7 @@ async def _kanal_abgleich_lauf(db: AsyncSession, anlage_id: int) -> tuple[dict, 
     return {
         "anlage_id": anlage_id, "hat_spiegel": True,
         "kanaele": erg.kanaele, "abschnitte": erg.abschnitte, "gleich": erg.gleich,
-        "korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt,
+        "korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt, "nachgeholt": erg.nachgeholt,
         "uebersprungen": erg.uebersprungen, "fehler": erg.fehler,
         "meldung": _abgleich_meldung(erg),
     }, erg
@@ -690,11 +697,12 @@ async def kanal_abgleich(
     await log_activity(
         kategorie="ha_statistics",
         aktion=("Gespeicherte Stundenwerte von Hand abgeglichen: unvollständig" if erg.fehler
-                else "Gespeicherte Stundenwerte von Hand abgeglichen: an Home Assistant angeglichen" if erg.korrigiert
+                else "Gespeicherte Stundenwerte von Hand abgeglichen: an Home Assistant angeglichen"
+                if erg.korrigiert or erg.nachgeholt
                 else "Gespeicherte Stundenwerte von Hand abgeglichen: keine Abweichung"),
         erfolg=erg.fehler == 0,
         details=antwort["meldung"],
-        details_json={"korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt,
+        details_json={"korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt, "nachgeholt": erg.nachgeholt,
                       "uebersprungen": erg.uebersprungen, "fehler": erg.fehler},
         anlage_id=anlage_id,
         db=db,
@@ -717,11 +725,16 @@ def _abgleich_tag_meldung(abgleich: dict, datum: date, reaggregation_fehler: Opt
     quelle = f" {quelle_text}" if quelle_text else ""
     if not abgleich["hat_spiegel"]:
         return f"Für diese Anlage übernimmt eedc keine Statistik aus Home Assistant — {tag}.{quelle}"
-    korrigiert = abgleich["korrigiert"]
-    if korrigiert:
+    korrigiert, nachgeholt = abgleich["korrigiert"], abgleich.get("nachgeholt") or []
+    teile = []
+    if korrigiert:      # N-865: gezählt werden Kanäle (Felder), nicht Einträge — ein Kanal kann mehrere Abschnitte tragen
         ab = _dt.fromtimestamp(min(int(k["ab_ts"]) for k in korrigiert)).strftime("%d.%m. %H:%M")
-        satz = (f"Statistik aus Home Assistant neu übernommen, {_anzahl_kanaele(len(korrigiert))} ab {ab} "
-                f"korrigiert; {tag}.")
+        teile.append(f"{_anzahl_kanaele(len({k['key'] for k in korrigiert}))} ab {ab} korrigiert")
+    if nachgeholt:
+        ab = _dt.fromtimestamp(min(int(k["ab_ts"]) for k in nachgeholt)).strftime("%d.%m.%Y %H:%M")
+        teile.append(f"für {_anzahl_kanaele(len({k['key'] for k in nachgeholt}))} frühere Werte ab {ab} nachgeholt")
+    if teile:
+        satz = f"Statistik aus Home Assistant neu übernommen, {' und '.join(teile)}; {tag}."
     else:
         satz = f"Statistik aus Home Assistant geprüft — nichts zu korrigieren, {tag}."
     if abgleich["gekuerzt"]:
@@ -770,12 +783,12 @@ async def spiegel_abgleich_tag(
         kategorie="ha_statistics",
         aktion=("Aus Home Assistant neu übernommen: ohne gespeicherte Stundenwerte" if erg is None
                 else "Aus Home Assistant neu übernommen: unvollständig" if erg.fehler
-                else "Aus Home Assistant neu übernommen: an HA angeglichen" if erg.korrigiert
+                else "Aus Home Assistant neu übernommen: an HA angeglichen" if erg.korrigiert or erg.nachgeholt
                 else "Aus Home Assistant neu übernommen: keine Abweichung"),
         erfolg=(erg is None or erg.fehler == 0) and reaggregation_fehler is None,
         details=meldung,
         details_json={"datum": datum.isoformat(), "korrigiert": abgleich["korrigiert"],
-                      "gekuerzt": abgleich["gekuerzt"], "uebersprungen": abgleich["uebersprungen"],
+                      "gekuerzt": abgleich["gekuerzt"], "nachgeholt": abgleich.get("nachgeholt", []), "uebersprungen": abgleich["uebersprungen"],
                       "fehler": abgleich["fehler"], "reaggregation_fehler": reaggregation_fehler},
         anlage_id=anlage_id,
         db=db,

@@ -148,6 +148,29 @@ async def test_g2_keine_zeile(db, fall):
     assert await _ueberholt(db, await _g2_saat(db, gespeichert=365.0, **kw)) == []
 
 
+async def test_n865_nachholen_nennt_den_gespeicherten_monat(db):
+    """N-865 (Entscheid Gernot 10.12.2026 «Ja, Befund gehört zum Bau»): holt der Abgleich Zeilen, die Home Assistant inzwischen
+    vor dem bisherigen Beginn führt, bleibt ein gespeicherter Monatswert; die Spur des Nachholens in der Marke
+    (``konsistenz.NACHGEHOLT``) berührt die Monate ab dem neuen Beginn bis zum Monat des Nachholens wie eine Zeile — der Befund
+    nennt den Juni mit dem Anlass «Nachholen». Gegenprobe im selben Test: ohne Spur (der Wechsel ohne Grund berührt nichts)
+    keine Zeile — so stand es vor dem Bau auch mit Spur (gemessen in der Probe 10.12.2026)."""
+    from backend.models.kanal import Kanal, KanalNachfuellung
+    from backend.services.kanal.konsistenz import NACHGEHOLT
+
+    a = await _g2_saat(db, gespeichert=365.0, grund=None)
+    assert await _ueberholt(db, a) == []
+    k = (await db.execute(select(Kanal).where(Kanal.anlage_id == a.id, Kanal.key == NETZ))).scalar_one()
+    db.add(KanalNachfuellung(kanal_id=k.id, statistic_id="sensor.netz", abgeschlossen_ts=0, ergebnis={"zeilen": 4, NACHGEHOLT: {
+        "ab": int(JUNI.timestamp()) - 2 * 3600, "bis": int(datetime(2026, 6, 20).timestamp()), "zeilen": 460,
+        "eingetragen": "2026-07-02T02:45"}}))
+    await db.commit()
+    (e,) = await _ueberholt(db, a)
+    assert (e.code, e.knopf, e.werte["anlass"], e.werte["monat"]) == ("monatswert_ueberholt", "Monat öffnen", "nachgeholt", 6)
+    assert e.details == ("Gespeichert sind 365,0 kWh. Seit dem Nachholen früherer Werte aus Home Assistant am 02.07.2026 ergibt "
+                         "die Quelle für diesen Monat 360,0 kWh. Alles, was eedc für diesen Monat zeigt, rechnet mit dem "
+                         "gespeicherten Wert; er bleibt, bis du ihn änderst.")
+
+
 # ═══ G3 — SATZ_TAG_FEST nur mit Tag und Wert ═════════════════════════════════════════════════════════════════════════
 
 @pytest.mark.parametrize("traegt", [True, False], ids=["tageszeile_traegt_den_schluessel", "ohne"])

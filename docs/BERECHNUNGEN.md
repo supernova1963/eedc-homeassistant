@@ -82,6 +82,22 @@ Felder erfasst.
 >   (importierte Statistik) zählt ganz — Home Assistant zeigt denselben Sprung; über der Grenze «mehr, als eine Anlage in einer
 >   Stunde leisten kann» nennt ihn «Zählerstand springt» (Fall «Beginn nicht bei 0», Fund-Päckchen B), der Drift-Vergleich
 >   nennt den Tag an PV (benannte Grenzen 1–3 im Abschnitt «Benannte Grenzen des Sensorwechsels»).
+>   **Die Voraussetzung prüft der nächtliche Abgleich** (N-865, Melder #452, Entscheid Gernot 10.12.2026): ob Home Assistant
+>   vor der ersten Zeile keine Zeile führt, entnimmt eedc der Nachfüll-Marke — sie entsteht einmal, beim ersten Füllen. Der
+>   Konsistenzlauf (02:45, ebenso «Aus Home Assistant neu übernehmen») fragt deshalb je Mengen-Kanal, an dessen erster Zeile
+>   die Regel gilt (`kanal/bilanz_leser.ha_statistik_beginn`) und dessen erste Quelle die Spiegel-Quelle der Marke ist, einmal
+>   Home Assistant nach einer Zeile davor (`kanal/konsistenz.fruehere_zeilen_nachholen`). Führt Home Assistant inzwischen
+>   Zeilen davor (importierte Historie, Folgesummen angehoben), holt eedc sie wie bei der ersten Zuordnung
+>   (`nachfuellen._fuelle_kanal`): der Kanal beginnt an der ersten Zeile, die Home Assistant heute führt, die Stunde des alten
+>   Beginns zählt ihren Zuwachs, die Tage mit Tageszeile ab dem neuen Beginn bis zum Tag des alten Beginns werden neu
+>   gebildet, die abgeleiteten Kanäle folgen. Schließen die importierten Summen nicht an (sie enden unter der bisherigen ersten
+>   Summe), zeigt eedc danach wie Home Assistant eine negative erste Stunde — benannte Grenze (10.12.2026): kein Befund nennt
+>   diesen negativen Anfang; `ha_zaehler_rueckgang` sucht eine fallende Summe zwischen zwei Zeilen, «Beginn nicht bei 0»
+>   (`ha_zaehlerstand_springt`) nur einen Anfang über der Grenze. Gespeicherte Monate bleiben; die Spur in der
+>   Marke (`konsistenz.NACHGEHOLT`) lässt `monatswert_ueberholt` abgeschlossene Monate nennen (Anlass «Nachholen»), einen
+>   gespeicherten laufenden Monat nicht. Nach einem Wechsel «Bisherige Werte bleiben» (erste Quelle eingefroren bzw. Beginn
+>   in der Marke weitergetragen) fragt der Lauf nicht. Die Regel selbst bleibt: führt Home Assistant davor wirklich nichts
+>   (N-812), zählt die erste Stunde wie in Home Assistant. Bis zum nächsten Abgleich zählt die alte erste Zeile ihr ganzes `sum`.
 >   Sind an einem Tag **alle** Felder der Bilanz-Gruppe bewusst leer (vor ihrer ersten Zeile gelöscht), heißt die Wahl
 >   `bewusst_leer` (`kanal/bilanz_leser`): Zahlen «—», kein Tag «ohne Kanal-Deckung». Benannte Grenzen: der Drift-Vergleich
 >   der PV mit Home Assistant liest für den ersten Tag einer Statistik das Fenster `[Vortag 23:00, 23:00)` und kann den Tag
@@ -6689,6 +6705,7 @@ Geschätzt, verteilt oder überbrückt wird nichts. Eine Regel für jede Zuordnu
 | der Monat dieses Tags | Summe ab der ersten Stunde | ebenso in Monatssicht, «Aus HA laden» und Vorschlag | — |
 | vor der ersten Zeile | kein Wert | «—»; ein Feld, dessen Quellen dort alle verworfen sind (Platzhalter von «löschen», Marke der Werkbank), nimmt der Anlage die Kanal-Deckung nicht (`kanal/bilanz_leser.GRUND_BEWUSST_LEER`, `bilanz_adapter.BewusstLeer`) | — |
 | erste Zeile einer späteren Quelle derselben Entity (A → B → A mit «bleiben», danach Werkbank «Werte vor dem Sensorbeginn verwerfen») | die Statistik von A beginnt früher; die Stunde zählt gegen die Zeile davor | kein Beginn: die erste Stunde nach dem Verwerfen zeigt «—», Tag und Monat ohne sie (wie v4.3.1); nie der laufende `sum` von A als Menge | `test_sensorwechsel_wegb_k_proben.py` (R1, Lagen-Tabelle) |
+| Home Assistant führt später Zeilen vor der ersten Zeile (importierte Historie) | die Statistik beginnt früher; die Stunde des alten Beginns zählt ihren Zuwachs | ebenso nach dem nächtlichen Abgleich bzw. «Aus Home Assistant neu übernehmen» (Nachholen, N-865, Entscheid Gernot 10.12.2026); bis dahin zählt die alte erste Zeile ihr ganzes `sum`. Gespeicherte Monate bleiben (`monatswert_ueberholt`, Anlass «Nachholen»); nach «bleiben» kein Nachholen | `kanal/konsistenz.fruehere_zeilen_nachholen`; `test_kanal_konsistenz.py::test_n865_fruehere_ha_zeilen_holt_der_abgleich_nach` |
 | Lücke mitten in der Statistik | die Zeile nach der Lücke trägt die Menge der Lücke | Zählerlücke wie HA — gegen die Zeile vor der Lücke, kein Anfangsstand 0 | `test_kanal_lesen.py::test_anfangsstand_null_nur_am_beginn_der_statistik_luecke_mitten_drin_bleibt_zaehlerluecke` |
 | erste Zeile mit großem `sum` (importierte Statistik) | zählt ganz | zählt ganz (Tag, Monat, «Aus HA laden» = HA); über der Grenze (b) nennt `ha_zaehlerstand_springt` die erste Stunde an jedem Feld (Fund-Päckchen B; gemessen PV 1 000,4, Wallbox 5 000,7, Wärmepumpe 3 000,5); an einem PV-Feld nennt zusätzlich `drift_tag` den Tag (sein Tagesweg verwirft die Stunde als unplausibel); seit 4.3.3 auch an einer Wallbox (bis 4.3.2 ohne die erste Stunde, Grenze 4) | Bericht B1, Lage (a): 1 006,4 bzw. 1 007,6 ×3 = HA; Wallbox: Nachmessung N10 (erster Tag 5 000,0 wie HA) |
 | der erste Wert eines neuen Zählers springt | zählt ganz | zählt ganz; nach «Summe anpassen» in HA nennt `drift_komponente` den Tag, «Aus Home Assistant neu übernehmen» übernimmt ihn; «Tag neu aggregieren» nicht | `test_n791_reparatur_zaehler_ohne_leistungskurve.py` (123 923,3 → 13,7) |

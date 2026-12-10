@@ -194,16 +194,24 @@ SATZ_WAS = ("In diesen Stunden ist der Zählerstand eines Sensors gesprungen —
             "Stunde; beginnt ein neuer Zähler nicht bei 0, zählt es seinen ganzen Stand. eedc übernimmt die Statistik so, wie "
             "das Energie-Dashboard von Home Assistant sie zeigt, und berichtigt nichts — der Sprung steht deshalb in Tag, Monat "
             "und Jahr.")
+#: N-865 (Entscheid Gernot 10.12.2026): im Fall «Beginn nicht bei 0» zuerst der Knopf — hat Home Assistant inzwischen frühere
+#: Zeilen, holt eedc sie (``kanal/konsistenz.fruehere_zeilen_nachholen``), und der Befund verschwindet.
 SATZ_BEGINN = ("Beginnt die Statistik eines Sensors in Home Assistant mit einem großen Stand statt bei 0 — etwa, weil sie "
-               "importiert wurde —, zählt Home Assistant diesen Stand als Menge der ersten Stunde, eedc ebenso.")
-SATZ_MENGE = ("Gefunden: {namen}. Erster Schritt, in Home Assistant (der Knopf „Aus Home Assistant neu übernehmen“ wirkt "
-              "erst danach): Einstellungen → Werkzeuge → Statistik (in älteren "
+               "importiert wurde —, zuerst „Aus Home Assistant neu übernehmen“: hat Home Assistant inzwischen frühere Werte "
+               "(etwa eine importierte Historie), holt eedc sie, und der Befund verschwindet. Bleibt er, beginnt die "
+               "Statistik in Home Assistant wirklich mit diesem Stand: dann zählt Home Assistant ihn als Menge der ersten "
+               "Stunde, eedc ebenso.")
+_MENGE_WEG = ("Einstellungen → Werkzeuge → Statistik (in älteren "
               "Home-Assistant-Versionen: Entwicklerwerkzeuge → Statistik) → den Sensor suchen → beim Symbol „Summe anpassen“ "
               "unter „Zeitpunkt auswählen“ die Zeit des Sprungs in der genannten Stunde wählen, bei „Neuer Wert“ die echte "
               "Menge eintragen und „Anpassen“ drücken. eedc gleicht die "
               "korrigierte Statistik beim nächsten nächtlichen Abgleich von selbst ab — oder sofort hier mit „Aus Home "
               "Assistant neu übernehmen“. Hast du den Monat schon mit dem Sprung gespeichert („Aus HA laden“ oder Import), "
               "übernimm ihn danach im Monatsabschluss neu.")
+SATZ_MENGE = ("Gefunden: {namen}. Erster Schritt, in Home Assistant (der Knopf „Aus Home Assistant neu übernehmen“ wirkt "
+              "erst danach): " + _MENGE_WEG)
+#: Nur Funde «Beginn nicht bei 0»: der Schritt in Home Assistant folgt erst, wenn der Befund nach dem Knopf bleibt (N-865).
+SATZ_MENGE_BEGINN = "Gefunden: {namen}. Bleibt der Befund danach, in Home Assistant: " + _MENGE_WEG
 SATZ_STAND = ("Bei Zählerständen (Gas, Wasser, Öl, Kilometerstand) rechnen Tag und Tabelle mit dem Stand, den der Sensor "
               "anzeigt, nicht mit der Summe der Statistik — „Summe anpassen“ in Home Assistant ändert daran nichts. Bei "
               "gefahrenen Kilometern liest der Monatswert die Summe. Gefunden: {namen}. Wurde der "
@@ -252,7 +260,8 @@ class ZaehlerstandSpringtChecks:
         teile = ([SATZ_WAS] if mengen or staende else []) + (
             [SATZ_BEGINN] if any(f.sprung.art == BEGINN for f in funde) else [])
         if mengen:
-            teile.append(SATZ_MENGE.format(namen=_aufzaehlung(mengen, namen)))
+            vorlage = SATZ_MENGE_BEGINN if all(f.sprung.art == BEGINN for f in mengen) else SATZ_MENGE
+            teile.append(vorlage.format(namen=_aufzaehlung(mengen, namen)))
         if staende:
             teile.append(SATZ_STAND.format(namen=_aufzaehlung(staende, namen)))
         if summe_neu:

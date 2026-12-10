@@ -11,6 +11,20 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Importierte Historie vor dem Beginn eines Zählers: eedc zählte die ganze Summe als Menge einer Stunde.** Bekam Home
+  Assistant für einen Zähler, den eedc schon übernahm, später ältere Statistik dazu (etwa eine importierte Historie, deren
+  Folgesummen Home Assistant anhebt), holte eedc diese Werte nie: Die erste übernommene Stunde zählte die ganze
+  aufgelaufene Summe (an einer Testanlage 721 statt 1 kWh in einer Stunde, im Oktober 776 statt 676 kWh Einspeisung,
+  Autarkie 0 statt 51 %), die Tage davor zeigten „—“, und der Daten-Checker riet zu „Summe anpassen“ in Home Assistant, wo
+  nichts zu berichtigen war. Jetzt fragt der nächtliche Abgleich je Mengen-Zähler, ob Home Assistant vor seiner ersten
+  Stunde Werte führt, und holt sie nach; Stunden, Tage, Monat und Jahr zeigen danach, was Home Assistant zeigt. Sofort
+  geht es mit „Aus Home Assistant neu übernehmen“ (Knopf des Befunds „Zählerstand springt“). Das Aktivitäts-Protokoll
+  nennt je Feld, wie viele Stundenwerte ab wann nachgeholt wurden. Einen schon gespeicherten Monat ändert eedc nicht: den
+  nennt der Daten-Checker mit „Gespeicherter Monatswert passt nicht mehr zur Quelle“ (Knopf „Monat öffnen“), dort übernimmst
+  du ihn neu; einen gespeicherten laufenden Monat nennt er nicht. Schließen die importierten Summen nicht an die bisherigen
+  an, zeigt eedc wie Home Assistant eine negative erste Stunde. Nach einem Sensorwechsel mit „Bisherige Werte bleiben“
+  holt eedc nichts nach. Die Meldung von „Aus Home Assistant neu übernehmen“ zählt jetzt Felder statt Einträge (vorher
+  etwa „4 Kanäle“ für zwei Felder).
 - **HA-Export: die Sensoren aus gemessenen Stunden standen bis zu einer Stunde hinter der Messung.** eedc veröffentlicht
   zur vollen Stunde, übernimmt die abgelaufene Stunde aber erst um fünf nach. „PV-Prognose heute (nachgeführt)“,
   „PV-Prognose Rest heute“, „Prognose-Abweichung heute“ und „Prognose-Abweichung auffällig“, „Speicher voll um“, „Speicher

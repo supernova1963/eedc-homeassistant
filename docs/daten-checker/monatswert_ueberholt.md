@@ -4,11 +4,14 @@
 Für diesen Monat ist ein Monatswert gespeichert, und ein Wechsel der Quelle («Bisherige Werte bleiben») oder ein eingetragener
 Zählertausch hat seither geändert, was die Quelle für diesen Monat ergibt — um mindestens 1 kWh. Dazu zählt auch die Übernahme
 der Werte des zugeordneten Sensors ab dem Beginn seiner Statistik in Home Assistant, die eedc nach «Bisherige Werte bleiben»
-und einmal beim Update macht: ab diesem Beginn zeigt eedc für den Monat die Werte dieses Sensors. eedc prüft
+und einmal beim Update macht: ab diesem Beginn zeigt eedc für den Monat die Werte dieses Sensors. Ebenso das Nachholen
+früherer Werte: führt Home Assistant für den zugeordneten Sensor inzwischen Werte vor dem bisherigen Beginn (etwa eine
+importierte Historie), holt eedc sie beim nächtlichen Abgleich oder mit «Aus Home Assistant neu übernehmen» nach und bildet
+die Monate ab dort neu. eedc prüft
 nur Monate bis zu dem Monat, in dem der Wechsel eingetragen wurde; einen späteren Monat hast du schon mit dem Wechsel gespeichert.
 Fehlt Home Assistant am Monatsende die Statistik des Sensors, vergleicht eedc diesen Monat nicht. Die
 Meldung nennt Feld und Monat, die Details den gespeicherten Wert, den Wert der Quelle und seit wann er gilt (Wechsel,
-Zählertausch oder Übernahme). Alles, was eedc für
+Zählertausch, Übernahme oder Nachholen). Einen gespeicherten laufenden Monat nennt eedc nicht. Alles, was eedc für
 diesen Monat zeigt, rechnet mit dem gespeicherten Wert.
 
 ## Lösungsweg

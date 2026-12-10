@@ -26,6 +26,12 @@ Spur (``zuordnung_wechsel/uebernahme.py``); sie berührt die Monate ab T1 bis zu
 (Anlass «Übernahme»). Gemessen vorher an der Produktiv-Kopie: Wallbox 05/2026 gespeichert 147,7 gegen die Quelle 153,20, 11/2025
 115,0 gegen 164,86 — kein Befund.
 
+**Nachholen (N-865, Entscheid Gernot 10.12.2026):** holt der nächtliche Abgleich (oder «Aus Home Assistant neu übernehmen»)
+Zeilen, die Home Assistant inzwischen vor dem bisherigen Beginn eines Felds führt (``kanal/konsistenz.fruehere_zeilen_nachholen``),
+bildet eedc die Monate ab dem neuen Beginn neu; ein gespeicherter Monatswert bleibt. Die Spur in der Marke
+(``konsistenz.NACHGEHOLT``) berührt die Monate ab dem neuen Beginn bis zum Monat des Nachholens wie eine Zeile (Anlass
+«Nachholen», ``_nachholungen``) — sonst nannte kein Befund den gespeicherten Monat (gemessen in der Probe 10.12.2026).
+
 Handgriff «Monat öffnen» (Sprung ins Formular des Monats beim Feld). **Benannt:** der Anlagen-PV-Zähler (``basis:pv_gesamt``,
 ADR-002/P7 — der gespeicherte Wert ist die Summe je Modul) und Felder ohne Kanal werden nicht geprüft.
 
@@ -55,6 +61,8 @@ ANLASS_WECHSEL = "dem Wechsel der Quelle am {datum}"
 #: «Ein Sensor je Feld», L10 (Abschnitt 4a): die Zeile des Einzugs (Art davor ``eingefroren``) — nach «Bisherige Werte bleiben»
 #: wie nach dem Update übernimmt eedc an diesem Tag die Werte des zugeordneten Sensors ab dem Beginn seiner Statistik.
 ANLASS_EINZUG = "der Übernahme der Werte des zugeordneten Sensors am {datum}"
+#: N-865: eedc hat Zeilen nachgeholt, die Home Assistant inzwischen vor dem bisherigen Beginn des Felds führt.
+ANLASS_NACHGEHOLT = "dem Nachholen früherer Werte aus Home Assistant am {datum}"
 
 
 @dataclass(frozen=True)
@@ -96,8 +104,8 @@ def beruehrte_monate(wechsel, heute: date) -> dict[tuple[int, int], Anlass]:
         zeit = w.erklaert_ts or w.ab_ts
         eingetragen = getattr(w, "eingetragen_ts", None)
         bis = letzter if eingetragen is None else min(letzter, (eingetragen.year, eingetragen.month))
-        art = ("einzug" if (w.vorher or {}).get("art") == ART_EINGEFROREN
-               else "tausch" if gleiche_quelle(w.vorher, w.nachher) else GRUND_FORTSETZUNG)
+        art = getattr(w, "anlass", None) or ("einzug" if (w.vorher or {}).get("art") == ART_EINGEFROREN
+                                             else "tausch" if gleiche_quelle(w.vorher, w.nachher) else GRUND_FORTSETZUNG)
         monate, anlass = _monate((w.ab_ts.year, w.ab_ts.month), bis), Anlass(art, zeit)
         for m in monate:
             if m not in aus or aus[m].zeit < anlass.zeit:
@@ -175,6 +183,8 @@ class MonatswertUeberholtChecks:
         for key, u in (await uebernahmen(self.db, anlage.id)).items():
             if not any(w.aufgehoben_durch is None for w in je_key.get(key, ())):
                 je_key[key] = [*je_key.get(key, ()), u.als_wechsel()]     # N6 (P1): die Spur ohne Zeile
+        for key, n in (await _nachholungen(self.db, anlage.id)).items():
+            je_key[key] = [*je_key.get(key, ()), n]                      # N-865: die Spur des Nachholens
         if not je_key:
             return []
         heute = heute or date.today()
@@ -187,8 +197,30 @@ class MonatswertUeberholtChecks:
         return [_befund(feld_name(invs, key), key, m, g, q, anlass) for key, m, g, q, anlass in funde]
 
 
+async def _nachholungen(db, anlage_id: int) -> dict:
+    """Je Feld die Spur des Nachholens (``konsistenz.NACHGEHOLT`` in der Marke) wie eine Zeile «bleiben» für
+    ``beruehrte_monate``: ab dem neuen Beginn bis zum Monat des Nachholens, Anlass «nachgeholt» — nur dort, nicht gespeichert."""
+    from types import SimpleNamespace
+
+    from backend.models.kanal import Kanal, KanalNachfuellung
+    from backend.models.zuordnung_wechsel import GRUND_FORTSETZUNG
+    from backend.services.kanal.konsistenz import NACHGEHOLT
+
+    out = {}
+    for key, ergebnis in (await db.execute(select(Kanal.key, KanalNachfuellung.ergebnis).join(
+            KanalNachfuellung, KanalNachfuellung.kanal_id == Kanal.id).where(Kanal.anlage_id == anlage_id))).all():
+        n = (ergebnis or {}).get(NACHGEHOLT) if isinstance(ergebnis, dict) else None
+        try:
+            ab, eingetragen = datetime.fromtimestamp(int(n["ab"])), datetime.fromisoformat(str(n["eingetragen"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        out[key] = SimpleNamespace(aufgehoben_durch=None, grund=GRUND_FORTSETZUNG, erklaert_ts=eingetragen, ab_ts=ab,
+                                   eingetragen_ts=eingetragen, vorher={}, nachher={}, anlass="nachgeholt")
+    return out
+
+
 def _anlass_text(anlass: Anlass) -> str:
-    vorlage = {"tausch": ANLASS_TAUSCH, "einzug": ANLASS_EINZUG}.get(anlass.art, ANLASS_WECHSEL)
+    vorlage = {"tausch": ANLASS_TAUSCH, "einzug": ANLASS_EINZUG, "nachgeholt": ANLASS_NACHGEHOLT}.get(anlass.art, ANLASS_WECHSEL)
     return vorlage.format(datum=anlass.zeit.strftime("%d.%m.%Y"))
 
 

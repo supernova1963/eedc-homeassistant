@@ -117,6 +117,10 @@ async def test_b2_importierte_statistik_nennt_der_befund_an_jeder_feldart(db, mo
     assert name + ", die Statistik beginnt mit diesem Stand statt bei 0)" in e.details
     assert "Beginnt die Statistik eines Sensors in Home Assistant mit einem großen Stand statt bei 0" in e.details
     assert "„Summe anpassen“" in e.details
+    # N-865 (Entscheid Gernot 10.12.2026): zuerst der Knopf — der Schritt in Home Assistant folgt, wenn der Befund bleibt.
+    assert "zuerst „Aus Home Assistant neu übernehmen“: hat Home Assistant inzwischen frühere Werte" in e.details
+    assert "Bleibt der Befund danach, in Home Assistant: Einstellungen → Werkzeuge → Statistik" in e.details
+    assert "Erster Schritt, in Home Assistant" not in e.details
     assert (befund_op(e), befund_params(e)) == ("spiegel_abgleich_tag", {"datum": "2026-10-26"})
     assert e.werte["funde"][0]["art"] == BEGINN and e.werte["funde"][0]["menge"] == menge
 
