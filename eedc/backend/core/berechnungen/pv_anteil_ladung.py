@@ -316,7 +316,7 @@ def bezug_pv_anteil_prozent(bezug_pv_kwh: Optional[float], bezug_netz_kwh: Optio
     """PV-Anteil eines Verbrauchers = PV-Bezug ÷ (PV-Bezug + Netz-Bezug) × 100 (Päckchen Z-Client, 9.11.2026).
 
     Die Kachel «PV-Anteil» je Sonstiges-Verbraucher (Cockpit Monat/Jahr) und — seit Päckchen DD (10.11.2026) — das
-    HA-Attribut ``pv_anteil_prozent`` am Sensor ``sonstiges_verbrauch_monat_kwh`` (``ha_export/investition_sensoren.py``;
+    HA-Attribut ``pv_anteil_prozent`` am Sensor ``sonstiges_verbrauch_monat_kwh`` (``ha_export/geraete_fenster.py``;
     bis dahin teilte es durch den Verbrauch). Ein fehlender Teil zählt 0; ohne Bezug (Summe ≤ 0) ``None``. Über
     ``pv_anteil_prozent`` — dieselbe Quote, der Nenner ist hier die Summe der zwei Teile.
     """

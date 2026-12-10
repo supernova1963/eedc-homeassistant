@@ -1,7 +1,7 @@
 """Passt die gespeicherte PVGIS-Prognose noch zur Anlage? (#363)
 
 **Der SoT für genau eine Frage.** Sowohl der automatische Neuabruf
-(`services/scheduler.py::pvgis_aktualitaet_job`) als auch die Statusanzeige der
+(`services/scheduler_tagesjobs.py::pvgis_aktualitaet_job`) als auch die Statusanzeige der
 Einstellungs-Kachel lesen hier — zwei Sichten, eine Regel. Wer die Prüfung an
 einer der beiden Stellen nachbaut, erzeugt genau die Drift, die dieses Projekt
 schon zehnmal aus Aggregaten holen musste.

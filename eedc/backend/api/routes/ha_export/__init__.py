@@ -7,7 +7,8 @@ Unterstützt zwei Methoden:
 2. MQTT Discovery - Native HA-Entitäten via MQTT Auto-Discovery
 
 Seit 18.09.2026 ein Paket (Vorlage 8 des Refactorings grosser Dateien, reiner Umzug): ``schemas`` · ``emob`` ·
-``anlage_sensoren`` · ``investition_sensoren`` (die zwei Rechenkerne) · ``konfig`` · ``sensoren`` · ``mqtt`` (die Router,
+``anlage_sensoren`` · ``investition_sensoren`` (die zwei Rechenkerne; Fenster und Steuerung je Gerät seit
+10.12.2026 in ``geraete_fenster``) · ``konfig`` · ``sensoren`` · ``mqtt`` (die Router,
 in dieser Reihenfolge eingehaengt, damit /api/openapi.json die Routen wie bisher ordnet). Diese Fassade exportiert die
 bisherigen Namen weiter (main.py, `services/ha_mqtt_sync.py`, Tests).
 """

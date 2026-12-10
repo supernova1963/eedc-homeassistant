@@ -2462,7 +2462,7 @@ P10_BASELINE_AUSNAHMEN: frozenset[str] = (
 # gelisteten Lader. Aber ADR-002 verspricht für P10 einen **baumweiten**
 # Wächter, und ein Versprechen, das eine ganze Bauform nicht sieht, ist keines.
 # Bis hierher stand die Blindstelle als Docstring in
-# `ha_export/investition_sensoren.py::_wp_steuerung_und_plan` — und ein
+# `ha_export/geraete_fenster.py::_wp_steuerung_und_plan` (bis C1: `investition_sensoren.py`) — und ein
 # Docstring ist keine Messung: er beschreibt eine Stelle, er fängt keine neue.
 #
 # **Sichtfeld: `backend/api/` und `backend/services/` — nicht `backend/core/`.**
@@ -2538,7 +2538,7 @@ P10_PER_INVESTITION_PHASE: dict[str, str] = {
     # der letzten drei Monate über `imd_typ_beitrag`/`modus_strom_zeile` aus `.verbrauch_daten` der übergebenen
     # Zeilen — dieselben Zeilen wie bisher); E2 `_warmwasser_betrieb`, P7 `_heizfenster` und P8 `_kuehlfenster`
     # tragen keinen (P8 reicht die Zeilen an `hat_kuehl_zaehler` weiter, s. unten).
-    "backend/api/routes/ha_export/investition_sensoren.py::_warmwasser_fenster":
+    "backend/api/routes/ha_export/geraete_fenster.py::_warmwasser_fenster":
         "backend/api/routes/ha_export/investition_sensoren.py::calculate_investition_sensors",
     # RF-8 (Serie „Funktion vor Datei"): Phasen des Geraete-Rechners — Faltung der WP-Monatszeilen (Strom, Waerme,
     # Modus-Teilmengen) und die WP-Ersparnis je Monat. Die Zeilen laedt der Orchestrator selbst.

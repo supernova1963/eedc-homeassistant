@@ -1558,11 +1558,11 @@ POST /api/ha-statistics/import/{anlage_id}                         # Import mit 
 
 ### Scheduler Service
 
-**Datei:** `backend/services/scheduler.py`
+**Datei:** `backend/services/scheduler.py` (Tages- und Abruf-Jobs seit 10.12.2026 in `backend/services/scheduler_tagesjobs.py`)
 
 **Funktion:** APScheduler-basierte Cron-Jobs für automatische Aufgaben.
 
-**Jobs** (vollständig aus `scheduler.py` erhoben, 2026-08-07 — die Job-`id` ist der Name, unter dem
+**Jobs** (vollständig aus `scheduler.py` erhoben, 2026-08-07; registriert werden alle weiter in `EEDCScheduler.start` — die Job-`id` ist der Name, unter dem
 `GET /api/scheduler` sie ausweist):
 
 | Job-ID | Takt | Aufgabe |
