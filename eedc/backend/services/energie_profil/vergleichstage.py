@@ -83,17 +83,25 @@ async def _kanal_tage_unter(db: AsyncSession, anlage_id: int, von: date, bis: da
 
 
 async def _stunden_der_kanal_tage(
-    db: AsyncSession, anlage_id: int, kanal: set[date], spalte, rows_je_tag: dict[date, list],
+    db: AsyncSession, anlage_id: int, kanal: set[date], spalte, rows_je_tag: dict[date, list], *,
+    ohne_sonstige: bool = False,
 ) -> set[date]:
     """Die Stunden je Kanal-Tag aus ``kanal_stunden.stunden_der_tage`` des einen Tags (Mischzeilen, Lade-Hinweis wie
-    E-S5-1) in ``rows_je_tag`` — nur Zeilen mit Spanne. Rückgabe: die Tage mit Mischzeilen (dort mischt ``verworfen``)."""
+    E-S5-1) in ``rows_je_tag`` — nur Zeilen mit Spanne. Rückgabe: die Tage mit Mischzeilen (dort mischt ``verworfen``).
+
+    ``ohne_sonstige`` (Fund N-861, PV-Achse): die PV-Stunden ohne sonstige Erzeuger (``pv_ist_heute.pv_stunden_der_tage``)
+    — an einem Tag mit lieferndem Erzeuger Wert und Spanne der PV-Zähler und die Marke eines Stillstands, den der
+    weiterliefernde Erzeuger in den Mischzeilen verdeckt; sonst dieselben Mischzeilen."""
     from backend.core.berechnungen.slot_konvention import ist_beginn_raster
     from backend.services.energie_profil.kanal_stunden import stunden_der_tage
+    from backend.services.energie_profil.pv_ist_heute import pv_stunden_der_tage
 
     gemischt: set[date] = set()
     felder = (spalte.key,) if spalte is not None else ()
     for d in sorted(kanal):
-        for z in await stunden_der_tage(db, anlage_id, d, d, felder=felder):
+        zeilen = ((await pv_stunden_der_tage(db, anlage_id, d, d, felder=felder)).zeilen if ohne_sonstige
+                  else await stunden_der_tage(db, anlage_id, d, d, felder=felder))
+        for z in zeilen:
             if z.datum != d:
                 continue
             if ist_beginn_raster(z):
@@ -124,9 +132,13 @@ async def tage_ohne_tagesvergleich(
         tage_mit_kanal_luecke_ueber_mitternacht,
         verworfen_der_tage,
     )
+    from backend.services.energie_profil.pv_ist_heute import KATEGORIE_SONSTIGE_ERZEUGUNG
     from backend.services.kanal.bilanz_leser import mische_verworfen
     from backend.services.kanal.stillstand import erster_tag_der_fenster_ueber_mitternacht
 
+    # Fund N-861 (Gernot 10.12.2026): die PV-Achse ohne die Zähler sonstiger Erzeuger (BHKW, Windrad) — das Ist der Leser
+    # zählt sie nicht (``pv_ist_je_tag``); dieselbe Abgrenzung wie Lernen und Nachführung (``pv_ist_heute``, N-853).
+    ohne = frozenset({KATEGORIE_SONSTIGE_ERZEUGUNG}) if achse == "pv" else frozenset()
     folgetag = bis + timedelta(days=1) if bis is not None else None
     spalte = _SPALTE.get(achse)
     q = select(
@@ -146,13 +158,14 @@ async def tage_ohne_tagesvergleich(
     stillstand: dict[date, date] = {}
     bereich = await _bereich(db, anlage_id, von, folgetag)
     if bereich is not None:
-        luecken = (await tage_mit_kanal_luecke_ueber_mitternacht(db, anlage_id, *bereich, achse)
+        luecken = (await tage_mit_kanal_luecke_ueber_mitternacht(db, anlage_id, *bereich, achse, ohne_kategorien=ohne)
                    if spalte is not None else set())
         # N-799 (E-8): dazu die Tage, an denen ein vor 00:00 begonnener Erfassungs-Stillstand endet — ihre Nachtragszeile
         # trägt die Marke n = k + 1 erst beim Mischen, die Stundenzeile kennt sie nicht.
         # N-799 S3: auch ein Fenster, das erst nach dem Bereich endet (Bereich endet mitten im Fenster) — sein Nachtragstag
         # wird dafür mitgelesen, die Ausschlüsse unten schneiden auf den Bereich.
-        stillstand = await erster_tag_der_fenster_ueber_mitternacht(db, anlage_id, *bereich, ueber_bis=True)
+        stillstand = await erster_tag_der_fenster_ueber_mitternacht(db, anlage_id, *bereich, ueber_bis=True,
+                                                                    ohne_kategorien=ohne)
         fraglich = ({t for z in zeilen for t in (z.datum, z.datum - timedelta(days=1))} | set(marken) | luecken
                     | set(stillstand))
         kanal = await _kanal_tage_unter(db, anlage_id, bereich[0], max([bereich[1], *stillstand]), fraglich)
@@ -160,7 +173,7 @@ async def tage_ohne_tagesvergleich(
     for row in zeilen:
         if row.datum not in kanal:
             rows_je_tag[row.datum].append(row)
-    gemischt = await _stunden_der_kanal_tage(db, anlage_id, kanal, spalte, rows_je_tag)
+    gemischt = await _stunden_der_kanal_tage(db, anlage_id, kanal, spalte, rows_je_tag, ohne_sonstige=bool(ohne))
     tage = tage_um_mitternachtsbuendel(rows_je_tag, achse)
     # N-799 S2: fällt der Nachtragstag eines Stillstands über Mitternacht heraus (Energie auf der Achse), dann jeder Tag,
     # den das Fenster berührt — ein Drei-Tage-Lauf hat zwei Nulltage, die D − 1 allein nicht nennt.

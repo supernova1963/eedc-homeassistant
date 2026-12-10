@@ -763,6 +763,47 @@ async def _n853_verdeckte_luecke(ds, monkeypatch) -> dict:
     return {"misch": misch, "lesestelle": lesestelle, "lern_slot_14": lern.get(14), "ohne_regel": ohne_regel}
 
 
+async def _n861_vergleichstage(ds, monkeypatch) -> dict:
+    """N-861 auf derselben Lage (nach ``_n853_verdeckte_luecke``, die Zähler fein gestellt): die Tage, die der
+    Tagesvergleich der PV (``tage_ohne_tagesvergleich``, Leser der Prognose-Güte) auslässt — vor und nach zwei Stellungen:
+    eine Lücke über Mitternacht nur am BHKW-Zähler (Zeile 21.06. 23:00 fehlt) und ein Erfassungs-Stillstand aller Zähler
+    außer dem BHKW über Mitternacht (27.06. 14:00 … 28.06. 09:00 unverändert, Nachtrag 10:00). Je mit der Regel und ohne
+    sie (Gegenprobe: die Kategorie zeigt ins Leere)."""
+    from sqlalchemy import text
+
+    from backend.services.energie_profil import pv_ist_heute as pih
+    from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
+
+    async def _messen() -> tuple[set, set]:
+        merken.leeren()
+        mit = await tage_ohne_tagesvergleich(ds.db, ds.aid, "pv", von=date(2026, 6, 18), bis=date(2026, 6, 30))
+        with monkeypatch.context() as m:
+            m.setattr(pih, "KATEGORIE_SONSTIGE_ERZEUGUNG", "keine_kategorie")
+            merken.leeren()
+            ohne = await tage_ohne_tagesvergleich(ds.db, ds.aid, "pv", von=date(2026, 6, 18), bis=date(2026, 6, 30))
+        return mit, ohne
+
+    vorher, vorher_ohne_regel = await _messen()
+    bhkw = (await ds.db.execute(text("SELECT id FROM kanal WHERE anlage_id = :a AND art = 'sum' AND key LIKE :bhkw"),
+                                {"a": ds.aid, "bhkw": "inv:%:erzeugung_kwh"})).scalars().all()
+    await ds.db.execute(text("DELETE FROM kanal_statistik WHERE kanal_id = :k AND start_ts = :t"),
+                        {"k": bhkw[0], "t": int(datetime(2026, 6, 21, 23).timestamp())})
+    beginn = int(datetime(2026, 6, 27, 14).timestamp())
+    kanaele = (await ds.db.execute(text(
+        "SELECT id FROM kanal WHERE anlage_id = :a AND art = 'sum' AND key NOT LIKE :abg AND key NOT LIKE :bhkw"),
+        {"a": ds.aid, "abg": "abgeleitet:%", "bhkw": "inv:%:erzeugung_kwh"})).scalars().all()
+    for kid in kanaele:
+        await ds.db.execute(text(
+            "UPDATE kanal_statistik SET sum = (SELECT s2.sum FROM kanal_statistik s2 WHERE s2.kanal_id = :k "
+            "AND s2.start_ts = :vor) WHERE kanal_id = :k AND start_ts >= :a AND start_ts < :b"),
+            {"k": kid, "vor": beginn - 3600, "a": beginn, "b": beginn + 20 * 3600})
+    await ds.db.commit()
+    merken.invalidiere(ds.aid)
+    nachher, nachher_ohne_regel = await _messen()
+    return {"bhkw_kanaele": len(bhkw), "vorher": vorher, "vorher_ohne_regel": vorher_ohne_regel, "nachher": nachher,
+            "nachher_ohne_regel": nachher_ohne_regel}
+
+
 async def _n854_tag(ds, heute: date, monkeypatch) -> dict:
     """N-854 auf derselben Lage: Tageswerte (spez. Ertrag) und Tagesdetail (SOLL-Erreichung; PV-SOLL gestellt 20 kWh,
     ohne Lernfaktor) — mit der Regel und ohne sie (Gegenprobe: der Layer gibt die Bilanz-Erzeugung durch)."""
@@ -814,6 +855,7 @@ async def test_n852_pv_ist_heute_ohne_sonstige_erzeuger(uhr, monkeypatch):
     async with kg.datenstand("achsen", "M10", "HA", teilen=True) as ds:
         kanal = await _n852_lage(ds, heute, jetzt, monkeypatch)
         luecke = await _n853_verdeckte_luecke(ds, monkeypatch)
+        vergleich = await _n861_vergleichstage(ds, monkeypatch)
         await _kanal_loeschen(ds)
         bestand = await _n852_lage(ds, heute, jetzt, monkeypatch)
     assert all(ist_beginn_raster(z) for z in kanal["roh"]) and kanal["pi"].summe_kwh is None
@@ -846,6 +888,14 @@ async def test_n852_pv_ist_heute_ohne_sonstige_erzeuger(uhr, monkeypatch):
     assert luecke["lesestelle"] == {10: 0, 11: 0, 12: 0, 13: 4} and luecke["lern_slot_14"] == {"pv": 4} | {
         a: n for a, n in (luecke["lern_slot_14"] or {}).items() if a != "pv"}
     assert all(v is None for v in luecke["ohne_regel"].values())                         # Gegenprobe: Regel weg ⇒ verdeckt
+    # N-861: der Tagesvergleich der PV bestimmt seine Tage ohne den BHKW-Zähler — ohne Lücke über Mitternacht dieselben
+    # Tage mit und ohne Regel; die Lücke nur am BHKW-Zähler nimmt keinen Tag heraus, der Stillstand der übrigen Zähler
+    # über Mitternacht beide Tage, die er berührt. Gegenprobe: ohne die Regel genau umgekehrt.
+    v = vergleich
+    assert v["bhkw_kanaele"] == 1 and v["vorher"] == v["vorher_ohne_regel"]
+    assert v["nachher"] - v["vorher"] == {date(2026, 6, 27), date(2026, 6, 28)}
+    assert v["nachher_ohne_regel"] - v["vorher"] == {date(2026, 6, 21), date(2026, 6, 22)}
+    assert v["vorher"] <= v["nachher"] and v["vorher"] <= v["nachher_ohne_regel"]
     # Ohne Lieferung (0 oder kein Gerät) bleibt die Bilanz-Erzeugung — auch die Rundung der Komponenten bewegt nichts.
     from backend.core.berechnungen import pv_erzeugung_ohne_sonstige_kwh as pv_ohne
     assert pv_ohne(9.825, 9.42, 0.41, 0.0) == 9.825 and pv_ohne(9.825, 9.42, 0.41, None) == 9.825

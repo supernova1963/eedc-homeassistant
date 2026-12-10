@@ -11,6 +11,17 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Prognose-Güte: ein BHKW entscheidet nicht mehr mit, welche Tage in den Vergleich gehen.** Hast du ein Gerät
+  „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW oder ein Windrad), wählte eedc die Tage für den Vergleich Prognose gegen
+  Ist auch nach dessen Zähler aus, obwohl das Ist nur deine PV-Module und Balkonkraftwerke zählt: Fehlte nur dem Zähler
+  des Erzeugers um Mitternacht ein Stundenwert, fielen zwei Tage mit richtiger PV aus dem Vergleich; stand die übrige
+  Erfassung über Mitternacht still, während der Erzeuger weiterlieferte, blieben zwei Tage mit verschobenem Ist drin (an
+  einer Testanlage mit 1,5 kW BHKW: MAPE eedc 49,6 statt 49,0 % bzw. 49,0 statt 50,9 %). Jetzt entscheiden darüber nur
+  die PV-Zähler und die übrigen Zähler ohne den Erzeuger. Das betrifft in *Auswertungen → Prognose* MAPE, Bias und die
+  Quellen-Empfehlung des Genauigkeits-Trackings und alles, was dieselbe Tagesauswahl liest: das Attribut
+  `mae_30_tage_prozent` von „Prognose-Abweichung heute“ und damit „Prognose-Abweichung auffällig“, die Prüfung „Korrektur
+  ausgesetzt“, den Lernfaktor der eedc-Prognose und die Daten-Checker-Prüfung „Verdacht auf PV-Doppelerfassung“. Ohne
+  sonstigen Erzeuger ändert sich nichts.
 - **HA-Export: mehrere Geräte-Fenster teilen sich den erwarteten Überschuss.** Hatte eine Anlage mehrere Geräte-Fenster
   (`wp_warmwasser_fenster_ab`, `wp_heizfenster_stunden`, `wp_kuehlfenster_ab`, `sonstiges_fenster_ab`), verplante jedes
   denselben Überschuss: mehrere Fenster zeigten dieselben Stunden als kostenlos, und wer nach dem zweiten schaltete, bezog
