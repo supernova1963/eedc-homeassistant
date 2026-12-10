@@ -816,7 +816,7 @@ sensor:
     hinweis: "Investitions-KPIs — Nenner ist der **Kapitaleinsatz** (siehe Hinweis unten)"
   "sonstiges_fenster_ab":
     abschnitt: "SENSOR-REFERENZ.md#stufe-3-je-gerät--fenster-mit-betrag"
-    hinweis: "Günstigstes 2-Stunden-Fenster für den **Ø-Tagesverbrauch** dieses Geräts. Attribute: `bis`, `kosten_cent_kwh`, `menge_kwh`, `ersparnis_cent_vs_jetzt`"
+    hinweis: "Günstigstes 2-Stunden-Fenster für den **Ø-Tagesverbrauch** dieses Geräts. Attribute: `bis`, `kosten_cent_kwh`, `menge_kwh`, `ersparnis_cent_vs_jetzt`. Hat die Anlage mehrere Geräte-Fenster, teilen sie sich den erwarteten Überschuss in fester Reihenfolge (seit 10.12.2026, [Stufe 3 je Gerät](SENSOR-REFERENZ.md#stufe-3-je-gerät--fenster-mit-betrag)): ein sonstiger Verbraucher rechnet nach den Wärmepumpen und nimmt, was sie übrig lassen"
   "sonstiges_verbrauch_monat_kwh":
     abschnitt: "SENSOR-REFERENZ.md#stufe-3-je-gerät--fenster-mit-betrag"
     test: "backend/tests/test_s3_geraete_fenster.py"
@@ -848,14 +848,14 @@ sensor:
   "wp_heizfenster_stunden":
     abschnitt: "BERECHNUNGEN.md#35g-steuerungs-sensoren-der-wärmepumpe-ha-export-e2p4p7p8"
     test: "backend/tests/test_rf75_ha_export_phasen.py"
-    hinweis: "Anzahl der Stunden innerhalb der erwarteten **Heizzeit**, in die sich das Heizprofil günstiger verschieben ließe. Attribute: `heizstrom_stundenprofil_kwh` (so lang wie die Fenster-Achse, 25 bzw. 48 Slots, aus dem gelernten WP-Profil mit Heizgradtag-Korrektur), `guenstige_heizstunden`, `ersparnis_cent_vs_profil`, `heizzeit_stunden`. ⚠ **Was eedc nicht kennt und nicht erfindet:** Heizkurve, Vorlauftemperatur, Speichervermögen des Gebäudes. Wie weit eine Anhebung trägt, entscheidet deine Wärmepumpen-Regelung — eedc nennt Fenster und Preisvorteil, nicht die Gradzahl"
+    hinweis: "Anzahl der Stunden innerhalb der erwarteten **Heizzeit**, in die sich das Heizprofil günstiger verschieben ließe. Attribute: `heizstrom_stundenprofil_kwh` (so lang wie die Fenster-Achse, 25 bzw. 48 Slots, aus dem gelernten WP-Profil mit Heizgradtag-Korrektur), `guenstige_heizstunden`, `ersparnis_cent_vs_profil` (gegen das unverschobene Profil, gerechnet auf dem Überschuss, der nach dem Warmwasser-Fenster der ersten Wärmepumpe bleibt), `heizzeit_stunden`. Hat die Anlage mehrere Geräte-Fenster, teilen sie sich den erwarteten Überschuss in fester Reihenfolge (seit 10.12.2026, [Stufe 3 je Gerät](SENSOR-REFERENZ.md#stufe-3-je-gerät--fenster-mit-betrag)): das Heizfenster entsteht einmal je Anlage und nimmt nur die Menge, die über dem erwarteten Profil der Stunde liegt; bei mehreren Wärmepumpen, auch Wärmepumpe und Klimagerät, zeigt jedes Gerät dasselbe Heizfenster (eedc kennt den Heizstrom nur als Summe). ⚠ **Was eedc nicht kennt und nicht erfindet:** Heizkurve, Vorlauftemperatur, Speichervermögen des Gebäudes. Wie weit eine Anhebung trägt, entscheidet deine Wärmepumpen-Regelung — eedc nennt Fenster und Preisvorteil, nicht die Gradzahl"
   "wp_kompressor_starts":
     abschnitt: "BERECHNUNGEN.md#tageszusammenfassung-tageszusammenfassung"
     test: "backend/tests/test_betriebsstunden_sichtbarkeit_238.py"
   "wp_kuehlfenster_ab":
     abschnitt: "BERECHNUNGEN.md#35g-steuerungs-sensoren-der-wärmepumpe-ha-export-e2p4p7p8"
     test: "backend/tests/test_s3_geraete_fenster.py"
-    hinweis: "Beginn des günstigsten 2-Stunden-Fensters **vor** der Stunde der Tageshöchsttemperatur (Vorkühlen). Attribute: `bis`, `temperatur_max_um`, `temperatur_max_c`, `ueberschuss_kwh_im_fenster`, `menge_kwh`, `leistung_kuehlen_zugeordnet`. ⚠ **Zwei Bedingungen, beide nötig:** Der Kühlbetrieb muss einen **eigenen Stromzähler** haben (eine Kältemenge oder eine gepflegte Kühl-Leistung reicht nicht), und es muss in den letzten drei Monaten Kühlstrom geflossen sein. Kühlen bleibt dabei **keine Wärme-Achse** — das hier ist Strom-Timing, keine Effizienz-Kennzahl"
+    hinweis: "Beginn des günstigsten 2-Stunden-Fensters **vor** der Stunde der Tageshöchsttemperatur (Vorkühlen). Attribute: `bis`, `temperatur_max_um`, `temperatur_max_c`, `ueberschuss_kwh_im_fenster` (der Überschuss, der dem Kühlfenster nach den vorrangigen Fenstern bleibt), `menge_kwh`, `leistung_kuehlen_zugeordnet`. Hat die Anlage mehrere Geräte-Fenster, teilen sie sich den erwarteten Überschuss in fester Reihenfolge (seit 10.12.2026, [Stufe 3 je Gerät](SENSOR-REFERENZ.md#stufe-3-je-gerät--fenster-mit-betrag)). ⚠ **Zwei Bedingungen, beide nötig:** Der Kühlbetrieb muss einen **eigenen Stromzähler** haben (eine Kältemenge oder eine gepflegte Kühl-Leistung reicht nicht), und es muss in den letzten drei Monaten Kühlstrom geflossen sein. Kühlen bleibt dabei **keine Wärme-Achse** — das hier ist Strom-Timing, keine Effizienz-Kennzahl"
   "wp_strom_heizen_modus_kwh":
     abschnitt: "BERECHNUNGEN.md#35b-modus-split-heizen-und-kühlen-trennen-263-k-2"
     test: "backend/tests/test_ha_export_betriebsart_gemessen_f56.py"
@@ -871,7 +871,7 @@ sensor:
   "wp_warmwasser_fenster_ab":
     abschnitt: "BERECHNUNGEN.md#35g-steuerungs-sensoren-der-wärmepumpe-ha-export-e2p4p7p8"
     test: "backend/tests/test_s3_geraete_fenster.py"
-    hinweis: "Beginn des günstigsten 2-Stunden-Fensters heute für den **Ø-Warmwasserstrom je Tag** (letzte drei abgeschlossene Monate). Attribute: `bis`, `kosten_cent_kwh`, `kosten_cent`, `ersparnis_cent_vs_jetzt`, `menge_kwh`, **`herkunft`**. ⭐ `herkunft` sagt, woher die Menge stammt: `gemessen` (eigener Warmwasser-Zähler) oder `abgeleitet` (aus dem mitgeschriebenen Betriebsmodus gerechnet). **Beides reicht** — ohne Warmwasser-Zähler gibt es das Fenster trotzdem. Deckt auch den in der Wärmepumpe verbauten **Heizstab**: sein Strom läuft über denselben Zähler"
+    hinweis: "Beginn des günstigsten 2-Stunden-Fensters heute für den **Ø-Warmwasserstrom je Tag** (letzte drei abgeschlossene Monate). Attribute: `bis`, `kosten_cent_kwh`, `kosten_cent`, `ersparnis_cent_vs_jetzt`, `menge_kwh`, **`herkunft`**. ⭐ `herkunft` sagt, woher die Menge stammt: `gemessen` (eigener Warmwasser-Zähler) oder `abgeleitet` (aus dem mitgeschriebenen Betriebsmodus gerechnet). **Beides reicht** — ohne Warmwasser-Zähler gibt es das Fenster trotzdem. Deckt auch den in der Wärmepumpe verbauten **Heizstab**: sein Strom läuft über denselben Zähler. Hat die Anlage mehrere Geräte-Fenster, teilen sie sich den erwarteten Überschuss in fester Reihenfolge (seit 10.12.2026, [Stufe 3 je Gerät](SENSOR-REFERENZ.md#stufe-3-je-gerät--fenster-mit-betrag)); das Warmwasser rechnet je Wärmepumpe zuerst"
   "wp_warmwasserbetrieb":
     abschnitt: "BERECHNUNGEN.md#35g-steuerungs-sensoren-der-wärmepumpe-ha-export-e2p4p7p8"
     test: "backend/tests/test_s3_geraete_fenster.py"

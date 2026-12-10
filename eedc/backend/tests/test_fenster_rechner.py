@@ -363,3 +363,84 @@ def test_arbitrage_gleiche_spanne_frueherer_bedarf_zuerst_und_unrentables_paar_b
     a = arbitrage_vorschlag(*eingang)
     assert (a.menge_kwh, a.ersparnis_cent, a.lade_stunden) == (1.0, 24.4, (10,))
     assert _paarung_gegenprobe(*eingang, lesart="alt") == (0.0, 0.0)
+
+
+# ── Die Geräte-Fenster teilen den Überschuss (10.12.2026) ───────────────────
+
+def test_verteilung_nennt_die_zugeteilte_menge_und_das_heizfenster_nimmt_nur_die_mehrmenge():
+    """Handrechnung: Profil 1,5/1,5/1,0 kWh um Slot 5–7 und 0,2 kWh in Slot 10/11; Slot 10/11 kosten 0 (Überschuss).
+
+    Σ 4,4 kWh, höchstens 1,5 je Stunde ⇒ 1,5 in Slot 10, 1,5 in Slot 11, der Rest 1,4 in Slot 5 (25 ct).
+    Das Heizfenster nimmt vom Überschuss nur, was über dem Profil der Stunde liegt — das Profil steckt schon im
+    Verbrauch, aus dem der Überschuss entstand: Slot 10 min(3,0; 1,5 − 0,2) = 1,3 ⇒ Rest 1,7; Slot 11 min(1,0; 1,3)
+    = 1,0 ⇒ Rest 0; Slot 5 hat keinen Überschuss. Gegenprobe im selben Test: die volle Menge abzuziehen gäbe in
+    Slot 10 einen Rest von 1,5 — die Zusicherung 1,7 wäre rot."""
+    from backend.core.berechnungen.fenster import ueberschuss_nach_verteilung
+
+    kosten = _reihe({5: 25.0, 6: 25.0, 7: 25.0, 10: 0.0, 11: 0.0}, default=None)
+    profil = _reihe({5: 1.5, 6: 1.5, 7: 1.0, 10: 0.2, 11: 0.2})
+    v = verteile_auf_guenstigste(kosten, profil, [5, 6, 7, 10, 11])
+    assert v.stunden == (5, 10, 11)
+    assert v.mengen == pytest.approx((1.4, 1.5, 1.5))
+    assert sum(v.mengen) == pytest.approx(4.4)
+
+    ueberschuss = _reihe({10: 3.0, 11: 1.0})
+    rest = ueberschuss_nach_verteilung(ueberschuss, profil, v)
+    assert rest[10] == pytest.approx(1.7) and rest[11] == 0.0 and rest[5] == 0.0
+    assert ueberschuss == _reihe({10: 3.0, 11: 1.0}), "die übergebene Reihe bleibt unverändert"
+    # Gegenprobe: ohne das Profil (= die volle zugeteilte Menge abgezogen) bliebe in Slot 10 nur 1,5.
+    voll = ueberschuss_nach_verteilung(ueberschuss, [0.0] * 24, v)
+    assert voll[10] == pytest.approx(1.5) and voll[10] != pytest.approx(rest[10])
+
+
+def test_ein_fenster_mit_dauer_nimmt_je_slot_menge_durch_dauer_und_die_schwelle_greift_nur_beim_abzug():
+    """3 kWh in 2 Stunden ⇒ 1,5 je Slot: Slot 9 (0,5) wird 0, Slot 10 (3,5) wird 2,0; Slots außerhalb bleiben —
+    auch ein winziger Rest von 0,00004 kWh, den kein Fenster berührt (die Schwelle gilt nur, wo eben abgezogen wurde).
+
+    Schwelle (Gernot 10.12.2026): aus 3,5 − 1,3 − 0,7 − 1,5 bleibt in Gleitkomma 2,2e-16 — ohne Schwelle zählte die
+    Stunde ohne Preis noch als Überschuss. Gegenprobe im selben Test: die reine Subtraktion lässt den Rest stehen."""
+    from backend.core.berechnungen.fenster import Fenster, REST_SCHWELLE_KWH, ueberschuss_nach_fenster
+
+    ueberschuss = _reihe({9: 0.5, 10: 3.5, 12: 3.5, 20: 0.00004})
+    rest = ueberschuss_nach_fenster(ueberschuss, Fenster(ab=9, bis=11, kosten_cent_kwh=0.0), 3.0, 2)
+    assert rest[9] == 0.0 and rest[10] == pytest.approx(2.0)
+    assert rest[12] == 3.5 and rest[20] == 0.00004
+    assert ueberschuss[10] == 3.5, "die übergebene Reihe bleibt unverändert"
+
+    for menge in (1.3, 0.7, 1.5):
+        rest = ueberschuss_nach_fenster(rest, Fenster(ab=12, bis=13, kosten_cent_kwh=0.0), menge, 1)
+    assert rest[12] == 0.0
+    assert 0 < 3.5 - 1.3 - 0.7 - 1.5 < REST_SCHWELLE_KWH, "ohne Schwelle bliebe ein Gleitkomma-Rest stehen"
+
+
+def test_erhaltung_an_einer_festen_reihe():
+    """Lage der Golden-Master-Fälle «ganz» (Überschuss 0,5 · 1,5 · 3,5 · 4,5 · 4,5 · 3,5 · 2,5 · 0,5 in Slot 8 … 15):
+    Warmwasser 3 kWh/2 h ab Slot 9, Heizfenster mit fünf Stunden zu je 1,5 kWh über einem Profil von 0,2 kWh, zwei
+    Verbraucher je 5 kWh/2 h. Je Slot ist die Summe der Entnahmen nie größer als der Überschuss, und jede Entnahme ist
+    ``min(Rest vorher; Bedarf)``."""
+    from backend.core.berechnungen.fenster import Fenster, Verteilung, ueberschuss_nach_fenster, ueberschuss_nach_verteilung
+
+    ueberschuss = _reihe({8: 0.5, 9: 1.5, 10: 3.5, 11: 4.5, 12: 4.5, 13: 3.5, 14: 2.5, 15: 0.5})
+    profil = _reihe({h: 0.2 for h in range(5, 24)})
+    entnahme = [0.0] * 24
+    rest = list(ueberschuss)
+
+    def _fenster(ab, menge):
+        nonlocal rest
+        neu = ueberschuss_nach_fenster(rest, Fenster(ab=ab, bis=ab + 2, kosten_cent_kwh=0.0), menge, 2)
+        for h in (ab, ab + 1):
+            entnahme[h] += min(rest[h], menge / 2)
+        rest = neu
+
+    _fenster(9, 3.0)
+    heiz = Verteilung(stunden=(10, 11, 12, 13, 14), kosten_alt_cent=0.0, kosten_neu_cent=0.0, ersparnis_cent=0.0,
+                      mengen=(1.5,) * 5)
+    neu = ueberschuss_nach_verteilung(rest, profil, heiz)
+    for h in heiz.stunden:
+        entnahme[h] += min(rest[h], 1.5 - 0.2)
+    rest = neu
+    _fenster(11, 5.0)
+    _fenster(12, 5.0)
+    assert all(entnahme[h] <= ueberschuss[h] + 1e-9 for h in range(24))
+    assert sum(entnahme) == pytest.approx(sum(ueberschuss) - sum(rest))
+    assert min(rest) >= 0.0

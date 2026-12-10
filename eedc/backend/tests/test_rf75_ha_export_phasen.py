@@ -315,7 +315,9 @@ async def test_p7_beginn_ist_die_vorstunde_des_slots(db, monkeypatch):
 
     def _verteilung(kosten, reihe, stunden):
         gefragt.append(stunden)
-        return SimpleNamespace(stunden=[1, 7, 24], ersparnis_cent=12.4)
+        # Seit 10.12.2026 trägt die Verteilung die zugeteilte Menge je Stunde (`Verteilung.mengen`) — aus ihr rechnet
+        # das Heizfenster, was es vom Überschuss nimmt.
+        return SimpleNamespace(stunden=[1, 7, 24], ersparnis_cent=12.4, mengen=(1.5, 1.5, 1.0))
     monkeypatch.setattr(geraete_fenster, "verteile_auf_guenstigste", _verteilung)
 
     werte = await _rechne(db, inv, ctx)

@@ -384,7 +384,7 @@ async def publish_anlage_sensors(
     from sqlalchemy import select
 
     inv_result = await db.execute(
-        select(Investition).where(Investition.anlage_id == anlage.id)
+        select(Investition).where(Investition.anlage_id == anlage.id).order_by(Investition.id)
     )
     investitionen = list(inv_result.scalars().all())
     if investitionen:
@@ -399,11 +399,20 @@ async def publish_anlage_sensors(
         from backend.services.betriebsmodus_live import lade_betriebsmodus_live
         modus_map = await lade_betriebsmodus_live(db, anlage)
 
-        for inv in investitionen:
-            inv_values = _behalten(await calculate_investition_sensors(
-                db, inv, strompreis, emob_ctx, modus_map,
-                fenster_ctx=_kontext.get("fenster"),
-            ))
+        # Die Geräte-Fenster teilen sich den Überschuss (10.12.2026), wie im REST-Export: erst alle Geräte rechnen, dann
+        # verteilen, dann abwählen und senden — die Abwahl wirkt nicht auf die Verteilung.
+        from backend.services.ha_export_fenster import FensterVerteilung
+
+        verteilung = FensterVerteilung(_kontext.get("fenster"))
+        gerechnet = [(inv, await calculate_investition_sensors(
+            db, inv, strompreis, emob_ctx, modus_map,
+            fenster_ctx=_kontext.get("fenster"),
+            verteilung=verteilung,
+        )) for inv in investitionen]
+        verteilung.aufloesen()
+
+        for inv, inv_werte in gerechnet:
+            inv_values = _behalten(inv_werte)
             if not inv_values:
                 await _nachziehen(inv.id, [])
                 continue

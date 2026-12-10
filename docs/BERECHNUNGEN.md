@@ -3190,6 +3190,9 @@ Heizgradtage. **Eine normierte Arbeitszahl gibt es nicht** — sie ist bereits e
 `ha_export_fenster.fenster_fuer_menge` · **Anwender-Referenz:** `docs/SENSOR-REFERENZ.md`, «Stufe 3 je Gerät — Fenster mit
 Betrag». Hier wird **kein** Fenster gerechnet — die Phasen sagen nur, welche Menge, welche Dauer und welche Frist für
 dieses Gerät gilt. Slots liegen auf der backward-Achse (Slot `h` deckt `[h−1, h)`, s. «Backward-Slot-Konvention»).
+**Verteilung (seit 10.12.2026):** die Geräte-Fenster einer Anlage teilen sich den Überschuss —
+`services/ha_export_fenster.py::FensterVerteilung` (Träger des Rests, je Anlage und Rechenlauf), Abzüge im Layer
+`fenster.py::ueberschuss_nach_fenster` / `ueberschuss_nach_verteilung`; Regel im Block «Verteilung» unten.
 
 | Phase (Code-Ort) | Sensor | Regel |
 |---|---|---|
@@ -3220,8 +3223,31 @@ P8  Bedingung  = kuehl_je_monat nicht leer  ∧  hat_kuehl_zaehler(Gerät, Zeile
     Spitze     = Slot der höchsten Temperatur in ctx.temperatur_c[0 … 24]
     Fenster    = fenster_fuer_menge(ctx, je_Tag, dauer_h = 2, frist_slot = Spitze, verwendung = "waermepumpe")  # N-851
                  nur wenn je_Tag > 0 und Spitze ≥ ctx.jetzt_slot                                    # N-544: Frist = Spitze
-    temperatur_max_um = "Spitze % 24 : 00" (Zeitpunkt, kein Slot-Beginn); ueberschuss_kwh_im_fenster = Σ Überschuss[ab … bis)
+    temperatur_max_um = "Spitze % 24 : 00" (Zeitpunkt, kein Slot-Beginn); ueberschuss_kwh_im_fenster = Σ Rest[ab … bis)
+                 (Rest vor dem eigenen Abzug, s. «Verteilung»)
+
+Verteilung  (je Anlage und Rechenlauf, REST get_all_sensors und MQTT publish_anlage_sensors gleich; seit 10.12.2026)
+    Reihenfolge = Wärmepumpen nach id (je Gerät P4, P7, P8), dann sonstige Verbraucher (P9) nach id
+                  — die Antwort behält ihre Reihenfolge (Platzhalter, aufgelöst nach allen Geräten)
+    Rest        = Kopie von ctx.ueberschuss_kwh; jedes Fenster rechnet auf dem Kontext mit Rest
+                  (kontext_mit_rest: Kostenreihen aus dem Rest, Preise, Frist und Achse wie ctx)
+    P4/P8/P9    Abzug je Slot des Fensters = min(Rest; Menge ÷ Dauer)                 # ueberschuss_nach_fenster
+    P7          einmal je Anlage, bei der ersten Wärmepumpe der Reihenfolge (nach ihrem Warmwasser);
+                jede weitere trägt dasselbe Fenster, ohne Abzug
+                Abzug je gewählter Stunde = min(Rest; max(0; zugeteilt − WP-Profil der Stunde))   # nur die Mehrmenge
+                (zugeteilt = Verteilung.mengen; das Profil steckt schon im Verbrauch, aus dem der Überschuss entsteht)
+    Schwelle    Rest < 0,00005 kWh nach einem Abzug ⇒ 0; sonst ungerundet; unberührte Slots bleiben, wie sie sind
+    nicht aktiv Gerät mit ist_aktiv_an(heute) = falsch ⇒ kein Fenster, kein Abzug
+    Abwahl      wirkt nicht auf die Verteilung (MQTT wählt nach der Rechnung ab)
 ```
+
+Der Kontext selbst bleibt unverändert: «bestes Fenster», Arbitrage-Vorschlag, «Überschuss-Prognose heute» und
+«Einspeisung unerwünscht» rechnen auf dem ganzen Überschuss. Eine Anlage mit höchstens einem Fenster rechnet wie vorher;
+ein allein gerechnetes Gerät teilt den Überschuss zwischen seinen eigenen Fenstern. **Benannte Grenzen:** Speicher und
+Wallbox nehmen nicht teil · bei mehreren Wärmepumpen gibt es ein gemeinsames Heizfenster aus der gemeinsamen Reihe · die
+Reihenfolge ist fest (keine Rangfolge an der Anlage) · jedes Fenster wird bei jedem Lauf ab jetzt neu gesucht, verteilt
+wird der Rest des Tages · die Menge eines Geräts steckt weiter auch im Verbrauchsprofil · ein sonstiger Erzeuger ist im
+Überschuss nicht enthalten.
 
 **Warum je Gerät und nicht aus den Monats-Fakten:** `WpFakten.strom_warmwasser_kwh` ist eine anlagenweite Summe über
 alle Wärmepumpen; P4 liest deshalb die Gerätezeilen über `imd_typ_beitrag`, dieselbe Lesetür, die die Monats-Fakten

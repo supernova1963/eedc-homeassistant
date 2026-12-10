@@ -92,6 +92,17 @@ Diese Sensoren entstehen **je Gerät** und nur, wenn eedc alle drei Fragen aus v
 >
 > ⚠ **In einer Stunde mit Überschuss sinkt der Preis anteilig:** Wer dort zusätzlich verbraucht, verdrängt Einspeisung und keinen Netzbezug — bei 3 kWh Überschuss kostet die erste kWh nichts. Deshalb liegt ein Fenster mittags oft **vor** dem Preistal in der Nacht. Liegt gar kein Preis vor (kein Tarif hinterlegt), entstehen Fenster **nur innerhalb** der Überschuss-Stunden, und `preisquelle` sagt `keine`.
 >
+> **Mehrere Fenster teilen sich den Überschuss** (seit 10.12.2026). Hat deine Anlage mehrere Fenster, teilen sie sich den erwarteten Überschuss: zuerst die Wärmepumpen (Warmwasser, dann Heizen, dann Kühlen), danach die sonstigen Verbraucher, jeweils in der Reihenfolge, in der du die Geräte angelegt hast. Was ein Fenster vom Überschuss verplant, steht dem nächsten nicht mehr zur Verfügung — ein späteres Fenster liegt deshalb später oder kostet mehr. Bis dahin rechnete jedes Fenster gegen den vollen Überschuss; mehrere Fenster zeigten dieselben Stunden als kostenlos, und wer nach dem zweiten schaltete, bezog aus dem Netz.
+>
+> - Ein Fenster mit Dauer (Warmwasser, Kühlen, sonstiger Verbraucher) nimmt in jeder seiner Stunden die Menge je Stunde, höchstens den Überschuss, der dort noch übrig ist. Das Heizfenster nimmt nur die Menge, die über dem erwarteten Heizprofil der Stunde liegt — das Profil selbst steckt schon im Verbrauch, aus dem der Überschuss entsteht.
+> - Bei mehreren Wärmepumpen, auch Wärmepumpe und Klimagerät, zeigt jedes Gerät dasselbe Heizfenster: eedc kennt den Heizstrom nur als Summe. Es wird einmal gerechnet, bei der ersten Wärmepumpe.
+> - Ein Gerät, das stillgelegt oder ausgeschaltet ist, bekommt kein Fenster und nimmt nichts vom Überschuss.
+> - Speicher und Wallbox sind in dieser Verteilung nicht enthalten.
+> - Wählst du den Sensor eines Fensters ab, rechnen die anderen trotzdem mit ihm.
+> - Jedes Fenster wird bei jeder Rechnung ab jetzt neu gesucht — auch das eines Geräts, das heute schon gelaufen ist. Das Fenster eines nachrangigen Geräts kann deshalb im Lauf des Tages später oder teurer werden.
+> - Zwei Attribute sagen damit etwas anderes als vorher: `ueberschuss_kwh_im_fenster` (Kühlfenster) nennt den Überschuss, der dem Kühlfenster nach den vorrangigen Fenstern bleibt; `ersparnis_cent_vs_profil` (Heizfenster) vergleicht mit dem unverschobenen Profil auf dem Überschuss, der nach dem Warmwasser-Fenster der ersten Wärmepumpe bleibt.
+> - Die anlagenweiten Sensoren — `eedc_bestes_fenster_ab`, der Arbitrage-Vorschlag, die Überschuss-Prognose und «Einspeisung unerwünscht» — rechnen weiter mit dem ganzen Überschuss.
+>
 > ⛔ **Bis v4.0.49 stand hier der Börsenpreis für alle** — auch für einen Haushalt mit festem Arbeitspreis, der den Börsenpreis nie zu Gesicht bekommt. Die damalige Begründung („ein fester Aufschlag verschiebt jede Stunde um denselben Betrag und ist deshalb für die Fensterwahl neutral") hält nicht, sobald Überschuss im Spiel ist: der Überschussanteil mindert den Preis **anteilig**, ein Aufschlag verschiebt die Überschuss-Stunden also weniger als die übrigen — und die Reihenfolge der Fenster kann kippen.
 
 > **Wie eedc eine Stunde beschriftet.** Jede Stundenangabe in diesen Sensoren sagt, ob sie einen **Beginn** oder ein **Ende** meint. Das ist nötig, weil eedc in Stunden-*Intervallen* rechnet: Der Slot „14" ist die Stunde von 13:00 bis 14:00 (dieselbe Konvention wie im HA-Energie-Dashboard und bei jedem Stromzähler — ein Zählerstand um 14:00 gehört zur Stunde davor).

@@ -65,10 +65,18 @@ __all__ = [
     "Verteilung",
     "arbitrage_vorschlag",
     "bestes_fenster",
+    "REST_SCHWELLE_KWH",
     "kosten_profil",
     "ueberschuss_bloecke",
+    "ueberschuss_nach_fenster",
+    "ueberschuss_nach_verteilung",
     "verteile_auf_guenstigste",
 ]
+
+#: Ein Rest-Überschuss unter dieser Menge gilt nach einem Abzug als 0 (Gernot 10.12.2026). Ohne die Schwelle bliebe aus
+#: 3,5 − 1,3 − 0,7 − 1,5 ein Gleitkomma-Rest von 2,2e-16, und eine Stunde ohne Preis zählte damit als «kostenlos».
+#: Gerundet wird der Rest nicht: eine Rundung nach oben ließe den nächsten Abzug mehr nehmen, als da ist.
+REST_SCHWELLE_KWH = 0.00005
 
 
 @dataclass(frozen=True)
@@ -106,12 +114,16 @@ class Verteilung:
     ``stunden`` sind die gewählten Slots, ``ersparnis_cent`` die Differenz
     zwischen dem ungeschobenen Profil und der verschobenen Menge. ``None``
     kommt hier nicht vor: ist nichts zu holen, ist die Ersparnis 0.
+    ``mengen`` ist die zugeteilte Menge je gewählter Stunde, in der Reihenfolge
+    von ``stunden`` — daraus rechnet :func:`ueberschuss_nach_verteilung`, was
+    das Heizfenster vom Überschuss nimmt.
     """
 
     stunden: tuple[int, ...]
     kosten_alt_cent: float
     kosten_neu_cent: float
     ersparnis_cent: float
+    mengen: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -324,21 +336,67 @@ def verteile_auf_guenstigste(
 
     rest = menge_gesamt
     kosten_neu = 0.0
-    gewaehlt: list[int] = []
+    gewaehlt: dict[int, float] = {}
     for h in sorted(erlaubt, key=lambda x: (float(kosten[x]), x)):
         if rest <= 1e-9:
             break
         nimm = min(rest, max_je_stunde)
         kosten_neu += nimm * float(kosten[h])
         rest -= nimm
-        gewaehlt.append(h)
+        gewaehlt[h] = nimm
 
     return Verteilung(
         stunden=tuple(sorted(gewaehlt)),
         kosten_alt_cent=round(kosten_alt, 2),
         kosten_neu_cent=round(kosten_neu, 2),
         ersparnis_cent=round(max(0.0, kosten_alt - kosten_neu), 2),
+        mengen=tuple(gewaehlt[h] for h in sorted(gewaehlt)),
     )
+
+
+def _abziehen(rest_kwh: list[float], h: int, abzug: float) -> None:
+    """Slot ``h`` des Rests um ``abzug`` mindern; ein Rest unter :data:`REST_SCHWELLE_KWH` wird 0.
+
+    Die Schwelle greift nur dort, wo eben etwas abgezogen wurde — ein unberührter Slot behält seinen Wert, auch einen
+    kleinen (sonst bewegte sich das erste Fenster einer Anlage, das noch auf dem vollen Überschuss rechnet)."""
+    if abzug <= 0:
+        return
+    neu = rest_kwh[h] - abzug
+    rest_kwh[h] = 0.0 if neu < REST_SCHWELLE_KWH else neu
+
+
+def ueberschuss_nach_fenster(
+    ueberschuss_kwh: Sequence[float], fenster: Fenster, menge_kwh: float, dauer_h: int,
+) -> list[float]:
+    """Der Rest-Überschuss, nachdem ein Fenster mit Dauer (Warmwasser, Kühlen, sonstiger Verbraucher) seinen Teil
+    genommen hat: in jedem Slot des Fensters ``min(Rest; Menge ÷ Dauer)`` weniger.
+
+    Mehrere Geräte-Fenster einer Anlage teilen sich so den erwarteten Überschuss (seit 10.12.2026): was ein Fenster
+    verplant, steht dem nächsten nicht mehr zur Verfügung. Eine neue Liste; die übergebene bleibt unverändert.
+    """
+    out = [_als_float(v) for v in ueberschuss_kwh]
+    je_slot = max(0.0, float(menge_kwh)) / dauer_h if dauer_h >= 1 else 0.0
+    for h in range(max(0, fenster.ab), min(fenster.bis, len(out))):
+        _abziehen(out, h, min(out[h], je_slot))
+    return out
+
+
+def ueberschuss_nach_verteilung(
+    ueberschuss_kwh: Sequence[float], profil_kwh: Sequence[float], verteilung: Verteilung,
+) -> list[float]:
+    """Der Rest-Überschuss nach dem Heizfenster: je gewählter Stunde nur die **Mehrmenge**
+    ``min(Rest; max(0; zugeteilte Menge − Profil der Stunde))``.
+
+    Was das Profil in der Stunde ohnehin trägt, steckt schon im Verbrauch, aus dem der Überschuss entstand — es noch
+    einmal abzuziehen, zählte dieselbe Menge doppelt. Eine neue Liste; die übergebene bleibt unverändert.
+    """
+    out = [_als_float(v) for v in ueberschuss_kwh]
+    for h, zugeteilt in zip(verteilung.stunden, verteilung.mengen):
+        if not 0 <= h < len(out):
+            continue
+        profil = _als_float(profil_kwh[h]) if h < len(profil_kwh) else 0.0
+        _abziehen(out, h, min(out[h], max(0.0, _als_float(zugeteilt) - profil)))
+    return out
 
 
 def arbitrage_vorschlag(

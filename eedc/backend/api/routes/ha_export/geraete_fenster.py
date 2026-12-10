@@ -4,8 +4,11 @@
 # Reiner Umzug aus `api/routes/ha_export/investition_sensoren.py` (C1 «Prognose-Darstellung» Sitzung 1, 10.12.2026):
 # Code 1:1 übernommen, kein Verhaltenswechsel. Einstiege `_wp_steuerung_und_plan` und `_sonstiges_sensoren`; der
 # Aufrufer `calculate_investition_sensors` bleibt dort und importiert sie.
+# Seit 10.12.2026 teilen sich die Geräte-Fenster einer Anlage den erwarteten Überschuss: jede Phase sammelt hier ihre
+# Menge und meldet die Fenster-Rechnung (`*_plan`) bei der `FensterVerteilung` der Anlage an
+# (`services/ha_export_fenster.py`); gerechnet wird in fester Reihenfolge, nachdem alle Geräte gesammelt sind.
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from backend.core.zahlenformat import fmt_zahl
@@ -86,6 +89,24 @@ class _WpSteuerKontext:
         ))
 
 
+#: Rang der Fenster-Rechnung (Reihenfolge, in der die Geräte-Fenster einer Anlage den Überschuss teilen, seit
+#: 10.12.2026): erst die Wärmepumpen nach `id` — je Gerät Warmwasser, Heizen, Kühlen —, dann die sonstigen Verbraucher.
+_RANG_WP, _RANG_VERBRAUCHER = 0, 1
+_PHASE_WARMWASSER, _PHASE_HEIZEN, _PHASE_KUEHLEN = 0, 1, 2
+
+
+def _anmelden(k: _WpSteuerKontext, verteilung, phase: int, plan, *, mit_rest: bool = True) -> None:
+    """Die Fenster-Rechnung einer Wärmepumpen-Phase bei der Verteilung der Anlage anmelden.
+
+    ``plan(k, verteilung)`` läuft erst in ``FensterVerteilung.aufloesen`` — mit einem ``k``, dessen ``an`` an die Stelle
+    der Antwort schreibt, an der der Sensor bisher stand, und (``mit_rest``) dessen Kontext den Rest-Überschuss trägt.
+    Das Heizfenster holt sich den Rest selbst, nur bei der Wärmepumpe, die es rechnet."""
+    verteilung.melde(
+        (_RANG_WP, k.investition.id, phase), k.sensor_values,
+        lambda neu, v: plan(replace(k, sensor_values=neu, fenster_ctx=v.kontext() if mit_rest else k.fenster_ctx), v),
+    )
+
+
 def _wp_sensor_def(key):
     """Die Definition zu ``key`` aus `WAERMEPUMPE_SENSOREN` (``KeyError``, wenn es sie nicht gibt)."""
     from backend.services.ha_sensors_export import WAERMEPUMPE_SENSOREN
@@ -113,16 +134,14 @@ def _warmwasser_betrieb(k: _WpSteuerKontext, modus_map) -> None:
             {"modus": BETRIEBSMODUS_LABEL[_modus]})
 
 
-def _warmwasser_fenster(k: _WpSteuerKontext, heute: date) -> None:
+def _warmwasser_fenster(k: _WpSteuerKontext, heute: date, verteilung) -> None:
     """P4-Phase (RF-76): Warmwasser-Fenster — Ø-Warmwasserstrom je Tag der letzten drei abgeschlossenen Monate
     (der gemessene Warmwasser-Strom vor dem abgeleiteten, F-56), 2-Stunden-Fenster mit Frist ≤ Slot 24 (N-544).
 
     ⚠ Faltet die übergebenen Monatszeilen (`verbrauch_daten`, `imd_typ_beitrag`, `modus_strom_zeile`) — Eintrag in
     `P10_PER_INVESTITION_PHASE` mit dem Lader `calculate_investition_sensors` (Begründung im Docstring von
-    `_wp_steuerung_und_plan`)."""
-    from backend.services.ha_export_fenster import SLOTS_JE_TAG, fenster_fuer_menge
-
-    investition, fenster_ctx, monatsdaten, _an = k.investition, k.fenster_ctx, k.monatsdaten, k.an
+    `_wp_steuerung_und_plan`). Das Fenster selbst rechnet `_warmwasser_plan` in der Reihenfolge der Verteilung."""
+    investition, monatsdaten = k.investition, k.monatsdaten
 
     # ── P4 · Warmwasser-Fenster ─────────────────────────────────────────────
     #
@@ -161,38 +180,52 @@ def _warmwasser_fenster(k: _WpSteuerKontext, heute: date) -> None:
     herkunft = "gemessen" if (ist_gemessen and menge_gemessen > 0) else "abgeleitet"
     je_tag = (menge / tage) if tage else None
     if je_tag and je_tag > 0:
-        f = fenster_fuer_menge(
-            fenster_ctx, je_tag, dauer_h=_WW_FENSTER_DAUER_H, verwendung=_WP_TARIF,
-            # N-544: „heute" endet backward mit Slot `SLOTS_JE_TAG` (= 24 =
-            # 23–24 Uhr), nicht mit 23 (= 22–23 Uhr). Der Deckel 23 haette die
-            # letzte Stunde des Tages ausgeschlossen, in der ein
-            # Warmwasser-Fenster durchaus liegen kann.
-            frist_slot=min(
-                SLOTS_JE_TAG,
-                fenster_ctx.frist_slot if fenster_ctx.frist_slot is not None else SLOTS_JE_TAG,
-            ),
-        )
-        if f is not None:
-            _an("wp_warmwasser_fenster_ab", fenster_ctx.slot_iso(f.ab), {
-                **fenster_ctx.fenster_attribute(f),
-                "menge_kwh": round(je_tag, 1),
-                "herkunft": herkunft,
-                "kosten_cent": round(f.kosten_cent_kwh * je_tag),
-                "ersparnis_cent_vs_jetzt": (
-                    None if f.delta_vs_jetzt is None
-                    else round(-f.delta_vs_jetzt * je_tag)
-                ),
-                "preisquelle": fenster_ctx.preisquelle_fuer(_WP_TARIF),
-            }, berechnung=(
-                f"Ø {fmt_zahl(je_tag, 1)} kWh Warmwasserstrom je Tag aus {tage} Tagen "
-                f"({'gemessen' if herkunft == 'gemessen' else 'aus dem Betriebsmodus abgeleitet'})"
-            ))
+        _anmelden(k, verteilung, _PHASE_WARMWASSER,
+                  lambda kk, v: _warmwasser_plan(kk, v, je_tag=je_tag, tage=tage, herkunft=herkunft))
 
 
-def _heizfenster(k: _WpSteuerKontext) -> None:
-    """P7-Phase (RF-76): Heizfenster — die günstigsten Stunden der erwarteten Heizzeit (WP-Stundenprofil, N-332),
-    Beginn je Slot ``(h−1) % 24`` (N-544)."""
+def _warmwasser_plan(k: _WpSteuerKontext, verteilung, *, je_tag: float, tage: int, herkunft: str) -> None:
+    """P4-Fenster auf dem Rest-Überschuss (``k.fenster_ctx``); ein entstandenes Fenster nimmt seinen Teil."""
+    from backend.services.ha_export_fenster import SLOTS_JE_TAG, fenster_fuer_menge
+
     fenster_ctx, _an = k.fenster_ctx, k.an
+    f = fenster_fuer_menge(
+        fenster_ctx, je_tag, dauer_h=_WW_FENSTER_DAUER_H, verwendung=_WP_TARIF,
+        # N-544: „heute" endet backward mit Slot `SLOTS_JE_TAG` (= 24 =
+        # 23–24 Uhr), nicht mit 23 (= 22–23 Uhr). Der Deckel 23 haette die
+        # letzte Stunde des Tages ausgeschlossen, in der ein
+        # Warmwasser-Fenster durchaus liegen kann.
+        frist_slot=min(
+            SLOTS_JE_TAG,
+            fenster_ctx.frist_slot if fenster_ctx.frist_slot is not None else SLOTS_JE_TAG,
+        ),
+    )
+    if f is None:
+        return
+    verteilung.nach_fenster(f, je_tag, _WW_FENSTER_DAUER_H)
+    _an("wp_warmwasser_fenster_ab", fenster_ctx.slot_iso(f.ab), {
+        **fenster_ctx.fenster_attribute(f),
+        "menge_kwh": round(je_tag, 1),
+        "herkunft": herkunft,
+        "kosten_cent": round(f.kosten_cent_kwh * je_tag),
+        "ersparnis_cent_vs_jetzt": (
+            None if f.delta_vs_jetzt is None
+            else round(-f.delta_vs_jetzt * je_tag)
+        ),
+        "preisquelle": fenster_ctx.preisquelle_fuer(_WP_TARIF),
+    }, berechnung=(
+        f"Ø {fmt_zahl(je_tag, 1)} kWh Warmwasserstrom je Tag aus {tage} Tagen "
+        f"({'gemessen' if herkunft == 'gemessen' else 'aus dem Betriebsmodus abgeleitet'})"
+    ))
+
+
+def _heizfenster(k: _WpSteuerKontext, verteilung) -> None:
+    """P7-Phase (RF-76): Heizfenster — die günstigsten Stunden der erwarteten Heizzeit (WP-Stundenprofil, N-332),
+    Beginn je Slot ``(h−1) % 24`` (N-544).
+
+    Seit 10.12.2026 einmal je Anlage und Lauf auf dem Rest-Überschuss (`FensterVerteilung.heizfenster`): die Reihe ist
+    die der ganzen Wärmepumpen-Gruppe, jede weitere Wärmepumpe trägt dasselbe Fenster."""
+    fenster_ctx = k.fenster_ctx
 
     # ── P7 · Heizfenster ────────────────────────────────────────────────────
     #
@@ -203,34 +236,46 @@ def _heizfenster(k: _WpSteuerKontext) -> None:
     wp_reihe = fenster_ctx.wp_stundenprofil_kwh
     if wp_reihe and any(v > 0 for v in wp_reihe):
         heizstunden = [i for i, v in enumerate(wp_reihe) if v > 0 and i >= fenster_ctx.jetzt_slot]
-        verteilung = verteile_auf_guenstigste(fenster_ctx.kosten_fuer(_WP_TARIF), wp_reihe, heizstunden)
-        if verteilung is not None and verteilung.stunden:
-            _an("wp_heizfenster_stunden", len(verteilung.stunden), {
-                "heizstrom_stundenprofil_kwh": [round(v, 2) for v in wp_reihe],
-                # N-544: Beginn-Angabe — Slot `h` beginnt `(h-1):00`. Bis
-                # 22.09.2026 stand hier `h % 24`, also das ENDE: eine Automation
-                # heizte eine Stunde zu spat.
-                "guenstige_heizstunden": [
-                    f"{(h - 1) % 24:02d}:00" for h in verteilung.stunden
-                ],
-                "ersparnis_cent_vs_profil": round(verteilung.ersparnis_cent),
-                "heizzeit_stunden": len(heizstunden),
-                "preisquelle": fenster_ctx.preisquelle_fuer(_WP_TARIF),
-                **fenster_ctx.profil_attribute,
-            }, berechnung=(
-                f"{len(verteilung.stunden)} von {len(heizstunden)} Stunden der "
-                f"erwarteten Heizzeit — Verschiebung der gleichen Menge in die "
-                f"günstigsten davon"
-            ))
+        _anmelden(k, verteilung, _PHASE_HEIZEN,
+                  lambda kk, v: _heiz_plan(kk, v, wp_reihe=wp_reihe, heizstunden=heizstunden), mit_rest=False)
 
 
-def _kuehlfenster(k: _WpSteuerKontext, heute: date) -> None:
+def _heiz_plan(k: _WpSteuerKontext, v, *, wp_reihe: list, heizstunden: list) -> None:
+    """P7-Fenster: die Kostenreihe des Rest-Überschusses (``v.kontext()``), einmal je Anlage gerechnet; die Attribute
+    kommen aus dem Kontext der Anlage (Preisquelle und Profil sind dieselben)."""
+    def _rechne():
+        fenster_ctx = v.kontext()
+        return verteile_auf_guenstigste(fenster_ctx.kosten_fuer(_WP_TARIF), wp_reihe, heizstunden)
+
+    verteilung = v.heizfenster(_rechne, wp_reihe)
+    fenster_ctx, _an = k.fenster_ctx, k.an
+    if verteilung is not None and verteilung.stunden:
+        _an("wp_heizfenster_stunden", len(verteilung.stunden), {
+            "heizstrom_stundenprofil_kwh": [round(v, 2) for v in wp_reihe],
+            # N-544: Beginn-Angabe — Slot `h` beginnt `(h-1):00`. Bis
+            # 22.09.2026 stand hier `h % 24`, also das ENDE: eine Automation
+            # heizte eine Stunde zu spat.
+            "guenstige_heizstunden": [
+                f"{(h - 1) % 24:02d}:00" for h in verteilung.stunden
+            ],
+            "ersparnis_cent_vs_profil": round(verteilung.ersparnis_cent),
+            "heizzeit_stunden": len(heizstunden),
+            "preisquelle": fenster_ctx.preisquelle_fuer(_WP_TARIF),
+            **fenster_ctx.profil_attribute,
+        }, berechnung=(
+            f"{len(verteilung.stunden)} von {len(heizstunden)} Stunden der "
+            f"erwarteten Heizzeit — Verschiebung der gleichen Menge in die "
+            f"günstigsten davon"
+        ))
+
+
+def _kuehlfenster(k: _WpSteuerKontext, heute: date, verteilung) -> None:
     """P8-Phase (RF-76): Kühlfenster — nur mit Kühl-Zähler UND gemessener Kühlstrom-Menge der letzten drei Monate;
     2-Stunden-Fenster mit Frist = Spitzen-Slot der Temperatur (N-544)."""
-    from backend.services.ha_export_fenster import SLOTS_JE_TAG, fenster_fuer_menge
+    from backend.services.ha_export_fenster import SLOTS_JE_TAG
 
-    investition, fenster_ctx, monatsdaten, kuehl_je_monat, _an = (
-        k.investition, k.fenster_ctx, k.monatsdaten, k.kuehl_je_monat, k.an,
+    investition, fenster_ctx, monatsdaten, kuehl_je_monat = (
+        k.investition, k.fenster_ctx, k.monatsdaten, k.kuehl_je_monat,
     )
 
     # ── P8 · Kühlfenster ────────────────────────────────────────────────────
@@ -283,36 +328,49 @@ def _kuehlfenster(k: _WpSteuerKontext, heute: date) -> None:
         # zaehlt noch, wenn sie in der laufenden Stunde liegt: `>=` statt `>`.
         # Auf der frueheren forward-Achse war `spitze - 1` / `>` dasselbe.
         if je_tag > 0 and spitze is not None and spitze >= fenster_ctx.jetzt_slot:
-            f = fenster_fuer_menge(
-                fenster_ctx, je_tag, dauer_h=2, frist_slot=spitze, verwendung=_WP_TARIF,
-            )
-            if f is not None:
-                im_fenster = sum(fenster_ctx.ueberschuss_kwh[f.ab:f.bis])
-                _an("wp_kuehlfenster_ab", fenster_ctx.slot_iso(f.ab), {
-                    **fenster_ctx.fenster_attribute(f),
-                    # Die Forecast-Temperatur ist ein MOMENTANWERT um `i:00`
-                    # (nicht ein Stundenmittel) — die Angabe bleibt damit
-                    # unveraendert `spitze:00` und ist eine Zeitpunkt-Angabe,
-                    # keine Slot-Beschriftung.
-                    "temperatur_max_um": f"{spitze % 24:02d}:00",
-                    "temperatur_max_c": round(max(t for _i, t in temperaturen), 1),
-                    "ueberschuss_kwh_im_fenster": round(im_fenster, 2),
-                    "menge_kwh": round(je_tag, 1),
-                    "leistung_kuehlen_zugeordnet": bool(
-                        (_mapping_der_anlage(investition)
-                         .get(str(investition.id), {}) or {})
-                        .get("live", {}).get("leistung_kuehlen_w")
-                    ),
-                    "preisquelle": fenster_ctx.preisquelle_fuer(_WP_TARIF),
-                }, berechnung=(
-                    f"Ø {fmt_zahl(je_tag, 1)} kWh gemessener Kühlstrom je Tag — günstigstes "
-                    f"2-Stunden-Fenster vor der Tageshöchsttemperatur um {spitze:02d}:00"
-                ))
+            temperatur_max_c = round(max(t for _i, t in temperaturen), 1)
+            _anmelden(k, verteilung, _PHASE_KUEHLEN,
+                      lambda kk, v: _kuehl_plan(kk, v, je_tag=je_tag, spitze=spitze, temperatur_max_c=temperatur_max_c))
+
+
+def _kuehl_plan(k: _WpSteuerKontext, verteilung, *, je_tag: float, spitze: int, temperatur_max_c: float) -> None:
+    """P8-Fenster auf dem Rest-Überschuss (``k.fenster_ctx``); ``ueberschuss_kwh_im_fenster`` ist der Rest im Fenster
+    vor dem eigenen Abzug."""
+    from backend.services.ha_export_fenster import fenster_fuer_menge
+
+    investition, fenster_ctx, _an = k.investition, k.fenster_ctx, k.an
+    f = fenster_fuer_menge(
+        fenster_ctx, je_tag, dauer_h=2, frist_slot=spitze, verwendung=_WP_TARIF,
+    )
+    if f is None:
+        return
+    im_fenster = sum(fenster_ctx.ueberschuss_kwh[f.ab:f.bis])
+    verteilung.nach_fenster(f, je_tag, 2)
+    _an("wp_kuehlfenster_ab", fenster_ctx.slot_iso(f.ab), {
+        **fenster_ctx.fenster_attribute(f),
+        # Die Forecast-Temperatur ist ein MOMENTANWERT um `i:00`
+        # (nicht ein Stundenmittel) — die Angabe bleibt damit
+        # unveraendert `spitze:00` und ist eine Zeitpunkt-Angabe,
+        # keine Slot-Beschriftung.
+        "temperatur_max_um": f"{spitze % 24:02d}:00",
+        "temperatur_max_c": temperatur_max_c,
+        "ueberschuss_kwh_im_fenster": round(im_fenster, 2),
+        "menge_kwh": round(je_tag, 1),
+        "leistung_kuehlen_zugeordnet": bool(
+            (_mapping_der_anlage(investition)
+             .get(str(investition.id), {}) or {})
+            .get("live", {}).get("leistung_kuehlen_w")
+        ),
+        "preisquelle": fenster_ctx.preisquelle_fuer(_WP_TARIF),
+    }, berechnung=(
+        f"Ø {fmt_zahl(je_tag, 1)} kWh gemessener Kühlstrom je Tag — günstigstes "
+        f"2-Stunden-Fenster vor der Tageshöchsttemperatur um {spitze:02d}:00"
+    ))
 
 
 async def _wp_steuerung_und_plan(
     *, db, investition, sensor_values, fenster_ctx, modus_map,
-    monatsdaten, kuehl_je_monat: dict,
+    monatsdaten, kuehl_je_monat: dict, verteilung=None,
 ):
     """E2 (Warmwasserbetrieb) sowie P4 · P7 · P8 dieser Wärmepumpe.
 
@@ -341,6 +399,12 @@ async def _wp_steuerung_und_plan(
     Monatszeilen, Kühlstrom je Monat; `an` hängt einen Sensor an), dann in dieser Reihenfolge die Phasen
     `_warmwasser_betrieb` (E2), ohne Fenster-Kontext Schluss, `_warmwasser_fenster` (P4), `_heizfenster` (P7),
     `_kuehlfenster` (P8). Die Sensoren entstehen wortgleich und in derselben Reihenfolge wie vorher.
+
+    **Verteilung (seit 10.12.2026):** die drei Fenster melden ihre Rechnung bei ``verteilung`` an (die der Anlage, von
+    `get_all_sensors` bzw. `publish_anlage_sensors`); der Aufrufer löst sie nach allen Geräten auf. Ohne ``verteilung``
+    (ein Gerät allein, Tests) legt diese Funktion eine eigene an und löst sie selbst auf — dann teilen sich nur die
+    Fenster dieses Geräts den Überschuss. Ein heute nicht aktives Gerät (`ist_aktiv_an`) bekommt kein Fenster und nimmt
+    nichts; seine übrigen Sensoren bleiben.
     """
     k = _WpSteuerKontext(
         investition=investition,
@@ -355,10 +419,21 @@ async def _wp_steuerung_und_plan(
         return
 
     heute = fenster_ctx.heute
+    if not investition.ist_aktiv_an(heute):
+        return
+    v = verteilung if verteilung is not None else _eigene_verteilung(fenster_ctx)
 
-    _warmwasser_fenster(k, heute)
-    _heizfenster(k)
-    _kuehlfenster(k, heute)
+    _warmwasser_fenster(k, heute, v)
+    _heizfenster(k, v)
+    _kuehlfenster(k, heute, v)
+    if verteilung is None:
+        v.aufloesen()
+
+
+def _eigene_verteilung(fenster_ctx):
+    from backend.services.ha_export_fenster import FensterVerteilung
+
+    return FensterVerteilung(fenster_ctx)
 
 
 def _mapping_der_anlage(investition) -> dict:
@@ -378,7 +453,7 @@ def _quellen_der_anlage(investition) -> dict:
     return ((getattr(anlage, "sensor_mapping", None) or {}).get("quellen") or {})
 
 
-async def _sonstiges_sensoren(*, db, investition, sensor_values, fenster_ctx):
+async def _sonstiges_sensoren(*, db, investition, verteilung=None, sensor_values, fenster_ctx):
     """P9 — Monatsverbrauch und bestes Fenster eines sonstigen Verbrauchers.
 
     ⭐ **Das ist auch Stufe 1.** Bis zum 21.09.2026 exportierte eedc für ein
@@ -391,28 +466,19 @@ async def _sonstiges_sensoren(*, db, investition, sensor_values, fenster_ctx):
     trägt seit C1d `je_geraet` mit genau diesen drei Größen, inklusive
     Laufzeit-Filter. Eine eigene Faltung über `InvestitionMonatsdaten` wäre die
     Klasse hinter der Drift-Inventur vom 31.07.2026.
+
+    **Fenster (seit 10.12.2026):** es teilt sich den Überschuss mit den anderen Geräte-Fenstern der Anlage
+    (``verteilung``, wie bei `_wp_steuerung_und_plan`; ohne sie eine eigene). Ein heute nicht aktives Gerät bekommt
+    kein Fenster; der Monatsverbrauch bleibt.
     """
     from backend.core.berechnungen.pv_anteil_ladung import bezug_pv_anteil_prozent
-    from backend.services.ha_export_fenster import fenster_fuer_menge
     from backend.services.monats_fakten import lade_monats_fakten
-    from backend.services.ha_sensors_export import SONSTIGES_SENSOREN
 
     if (investition.parameter or {}).get("kategorie") != "verbraucher":
         return
 
-    def _def(key):
-        for d in SONSTIGES_SENSOREN:
-            if d.key == key:
-                return d
-        raise KeyError(key)
-
     def _an(key, wert, zusatz=None, berechnung=None):
-        if wert is None:
-            return
-        sensor_values.append(SensorValue(
-            definition=_def(key), value=wert, berechnung=berechnung,
-            zusatz_attribute={k: v for k, v in (zusatz or {}).items() if v is not None},
-        ))
+        _sonstiges_an(sensor_values, key, wert, zusatz, berechnung)
 
     heute = fenster_ctx.heute if fenster_ctx is not None else date.today()
     monate = _monatsschluessel(heute, _MENGE_MONATE)
@@ -444,7 +510,7 @@ async def _sonstiges_sensoren(*, db, investition, sensor_values, fenster_ctx):
             "bezug_netz_kwh": round(geraet.bezug_netz_kwh, 1),
         }, berechnung=f"Stromverbrauch im laufenden Monat ({heute.month}/{heute.year})")
 
-    if fenster_ctx is None:
+    if fenster_ctx is None or not investition.ist_aktiv_an(fenster_ctx.heute):
         return
 
     # Ø-Tagesverbrauch aus den abgeschlossenen Monaten — der laufende Monat
@@ -462,10 +528,39 @@ async def _sonstiges_sensoren(*, db, investition, sensor_values, fenster_ctx):
     if not je_tag or je_tag <= 0:
         return
 
+    v = verteilung if verteilung is not None else _eigene_verteilung(fenster_ctx)
+    v.melde((_RANG_VERBRAUCHER, investition.id, 0), sensor_values,
+            lambda neu, vt: _sonstiges_plan(vt.kontext(), neu, vt, je_tag=je_tag, tage=tage))
+    if verteilung is None:
+        v.aufloesen()
+
+
+def _sonstiges_an(ziel: list, key, wert, zusatz=None, berechnung=None) -> None:
+    """Einen Sensor aus `SONSTIGES_SENSOREN` an ``ziel`` hängen — ohne Wert keiner; `None`-Attribute fallen weg."""
+    from backend.services.ha_sensors_export import SONSTIGES_SENSOREN
+
+    if wert is None:
+        return
+    for d in SONSTIGES_SENSOREN:
+        if d.key == key:
+            break
+    else:
+        raise KeyError(key)
+    ziel.append(SensorValue(
+        definition=d, value=wert, berechnung=berechnung,
+        zusatz_attribute={k: v for k, v in (zusatz or {}).items() if v is not None},
+    ))
+
+
+def _sonstiges_plan(fenster_ctx, neu: list, verteilung, *, je_tag: float, tage: int) -> None:
+    """P9-Fenster auf dem Rest-Überschuss (``fenster_ctx``); ein entstandenes Fenster nimmt seinen Teil."""
+    from backend.services.ha_export_fenster import fenster_fuer_menge
+
     fenster = fenster_fuer_menge(fenster_ctx, je_tag, dauer_h=2)
     if fenster is None:
         return
-    _an("sonstiges_fenster_ab", fenster_ctx.slot_iso(fenster.ab), {
+    verteilung.nach_fenster(fenster, je_tag, 2)
+    _sonstiges_an(neu, "sonstiges_fenster_ab", fenster_ctx.slot_iso(fenster.ab), {
         **fenster_ctx.fenster_attribute(fenster),
         "menge_kwh": round(je_tag, 1),
         "ersparnis_cent_vs_jetzt": (

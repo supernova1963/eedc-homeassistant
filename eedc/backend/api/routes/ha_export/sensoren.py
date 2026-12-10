@@ -15,6 +15,7 @@ from backend.api.deps import get_db
 from backend.api.routes.strompreise import lade_tarife_fuer_anlage
 from backend.models.anlage import Anlage
 from backend.models.investition import Investition
+from backend.services.ha_export_fenster import FensterVerteilung
 from backend.services.ha_sensors_export import get_all_sensor_definitions
 from backend.services.mqtt_client import MQTTClient
 from backend.api.routes.ha_export.anlage_sensoren import calculate_anlage_sensors
@@ -66,7 +67,7 @@ async def get_all_sensors(db: AsyncSession = Depends(get_db)):
 
         # Investitionen dieser Anlage laden
         result = await db.execute(
-            select(Investition).where(Investition.anlage_id == anlage.id)
+            select(Investition).where(Investition.anlage_id == anlage.id).order_by(Investition.id)
         )
         investitionen = result.scalars().all()
 
@@ -87,11 +88,17 @@ async def get_all_sensors(db: AsyncSession = Depends(get_db)):
         from backend.services.betriebsmodus_live import lade_betriebsmodus_live
         modus_map = await lade_betriebsmodus_live(db, anlage)
 
-        for inv in investitionen:
-            inv_sensors = await calculate_investition_sensors(
-                db, inv, strompreis, emob_ctx, modus_map,
-                fenster_ctx=_kontext.get("fenster"),
-            )
+        # Die Geräte-Fenster teilen sich den Überschuss (10.12.2026): erst alle Geräte rechnen, dann die Fenster in
+        # fester Reihenfolge verteilen (`FensterVerteilung.aufloesen`), dann antworten — in der Reihenfolge der Geräte.
+        verteilung = FensterVerteilung(_kontext.get("fenster"))
+        gerechnet = [(inv, await calculate_investition_sensors(
+            db, inv, strompreis, emob_ctx, modus_map,
+            fenster_ctx=_kontext.get("fenster"),
+            verteilung=verteilung,
+        )) for inv in investitionen]
+        verteilung.aufloesen()
+
+        for inv, inv_sensors in gerechnet:
             inv_sensor_items = [
                 SensorExportItem.von_sensorwert(sv)
                 for sv in inv_sensors

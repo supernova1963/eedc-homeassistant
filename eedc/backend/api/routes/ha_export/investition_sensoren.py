@@ -131,6 +131,7 @@ async def calculate_investition_sensors(
     emob_ctx: Optional[_EmobPoolCtx] = None,
     modus_map: Optional[dict[int, str]] = None,
     fenster_ctx=None,
+    verteilung=None,
 ) -> list[SensorValue]:
     """Berechnet Sensor-Werte für eine Investition basierend auf Typ.
 
@@ -143,6 +144,10 @@ async def calculate_investition_sensors(
     (`services/ha_export_fenster.py::FensterKontext`), **einmal je Publish-Lauf**
     gebildet und hier nur benutzt. Ohne ihn entstehen die Plan-Sensoren P4/P7/P8/P9
     schlicht nicht — sie sind eine Zugabe, kein Bestandteil der bisherigen Antwort.
+
+    `verteilung` (10.12.2026): die `FensterVerteilung` der Anlage — die Geräte-Fenster melden dort ihre Rechnung an und
+    behalten in der Liste einen Platzhalter, bis der Aufrufer sie nach allen Geräten auflöst (`aufloesen`). Ohne sie
+    löst jedes Gerät seine Fenster selbst auf (ein Gerät allein, Tests).
 
     `strompreis` (N-693, 12.10.2026): wird nicht mehr gelesen. Jeder Monat löst seinen Tarif je Stichtag auf (P8),
     und für Monate ohne Tarif gilt der Ersatzpreis der Monats-Fakten — nicht der Arbeitspreis einer übergebenen Zeile.
@@ -190,6 +195,7 @@ async def calculate_investition_sensors(
             investition=investition,
             sensor_values=sensor_values,
             fenster_ctx=fenster_ctx,
+            verteilung=verteilung,
             modus_map=modus_map,
             monatsdaten=monatsdaten,
             netzbezug_preis=netzbezug_preis,
@@ -200,6 +206,7 @@ async def calculate_investition_sensors(
         await _sonstiges_sensoren(
             db=db,
             investition=investition,
+            verteilung=verteilung,
             sensor_values=sensor_values,
             fenster_ctx=fenster_ctx,
         )
@@ -543,7 +550,7 @@ class _WpSummen:
 
 
 async def _wp_sensoren(
-    *, db, investition, sensor_values, fenster_ctx, modus_map, monatsdaten, netzbezug_preis,
+    *, db, investition, sensor_values, fenster_ctx, verteilung=None, modus_map, monatsdaten, netzbezug_preis,
 ):
     """Wärmepumpe: Faltung, Nachtrag ohne Abschluss, Zähler, je Definition aus `WAERMEPUMPE_SENSOREN` ein Wert, dann S2/S3."""
     s = _wp_monatsfaltung(investition, monatsdaten)
@@ -570,6 +577,7 @@ async def _wp_sensoren(
         investition=investition,
         sensor_values=sensor_values,
         fenster_ctx=fenster_ctx,
+        verteilung=verteilung,
         modus_map=modus_map,
         monatsdaten=monatsdaten,
         kuehl_je_monat=s.kuehl_je_monat,

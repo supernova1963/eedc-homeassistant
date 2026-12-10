@@ -297,6 +297,19 @@ def _reihe_nach_label(
     return out
 
 
+def _kosten_reihe(preis_cent: Sequence[Optional[float]], ueberschuss: Sequence[float]) -> list[Optional[float]]:
+    """Die mengenneutrale Kostenreihe (1 kWh je Slot) aus Preis und Überschuss — EINE Bildung für den Kontext und den
+    Rest-Überschuss der Geräte-Fenster (`FensterVerteilung`).
+
+    Ohne Preisreihe ist nur die Überschuss-Seite bekannt: eine Überschuss-Stunde kostet 0, jede andere ist unbekannt —
+    nicht teuer."""
+    from backend.core.berechnungen.fenster import kosten_profil
+
+    if any(p is not None for p in preis_cent):
+        return kosten_profil(preis_cent, ueberschuss, 1.0)
+    return [0.0 if u > 0 else None for u in ueberschuss]
+
+
 def baue_fenster_kontext(
     prognose: Optional[dict],
     preis: Optional[dict],
@@ -389,17 +402,14 @@ def baue_fenster_kontext(
 
     from backend.core.berechnungen.fenster import kosten_profil
 
+    kosten = _kosten_reihe(preis_cent, ueberschuss)
     if hat_preis:
-        kosten = kosten_profil(preis_cent, ueberschuss, 1.0)
         preisquelle = (
             bezugspreise.allgemein.quelle
             if bezugspreise is not None and bezugspreise.allgemein.hat_preis
             else "boersenpreis"
         )
     else:
-        # Ohne Preisreihe ist nur die Überschuss-Seite bekannt: eine
-        # Überschuss-Stunde kostet 0, jede andere ist unbekannt — nicht teuer.
-        kosten = [0.0 if ueberschuss[i] > 0 else None for i in range(laenge)]
         preisquelle = "keine"
 
     # ── Der Tarif der VERWENDUNG (Frage 1, entschieden 22.09.) ──────────────
@@ -489,3 +499,87 @@ def fenster_fuer_menge(
         ab_h=ctx.jetzt_slot if ab_slot is None else ab_slot,
         frist_h=frist_slot,
     )
+
+
+def kontext_mit_rest(ctx: FensterKontext, rest_kwh: Sequence[float]) -> FensterKontext:
+    """Der Kontext, wie ihn das nächste Geräte-Fenster sieht: derselbe, nur mit dem Rest-Überschuss statt des vollen
+    und den daraus gebildeten Kostenreihen. Preise, Frist, Achse, Temperatur und Profil bleiben; der übergebene Kontext
+    bleibt unverändert (die Anlagen-Sensoren lesen den unverteilten Überschuss)."""
+    from dataclasses import replace
+
+    from backend.core.berechnungen.fenster import kosten_profil
+
+    rest = list(rest_kwh)
+    return replace(
+        ctx,
+        ueberschuss_kwh=rest,
+        kosten=_kosten_reihe(ctx.preis_cent, rest),
+        kosten_je_verwendung={v: kosten_profil(ctx.preis_je_verwendung[v], rest, 1.0) for v in ctx.kosten_je_verwendung},
+    )
+
+
+class FensterVerteilung:
+    """Die Geräte-Fenster einer Anlage teilen sich den erwarteten Überschuss (seit 10.12.2026).
+
+    **Einmal je Anlage und Rechenlauf**, in beiden Aufrufern (REST `get_all_sensors`, MQTT `publish_anlage_sensors`)
+    gleich. Der Rest-Überschuss beginnt als Kopie von ``FensterKontext.ueberschuss_kwh``; jedes entstandene Fenster
+    nimmt seinen Teil (Layer `ueberschuss_nach_fenster` bzw. `ueberschuss_nach_verteilung`), das nächste rechnet mit dem
+    Rest. Die Geräte melden ihre Fenster-Rechnung mit einem Rang an (``melde``) und behalten an der Stelle der Antwort
+    einen Platzhalter; ``aufloesen`` rechnet in der Reihenfolge der Ränge — Wärmepumpen nach ``id`` (Warmwasser, Heizen,
+    Kühlen), danach sonstige Verbraucher nach ``id`` — und setzt die Sensoren an die Platzhalter. So bleibt die
+    Reihenfolge der Antwort, wie sie war. Der Kontext selbst bleibt unverändert.
+
+    Ohne Kontext (``ctx=None``) meldet niemand etwas an; ``aufloesen`` tut dann nichts.
+    """
+
+    def __init__(self, ctx: Optional[FensterKontext]):
+        self._ctx = ctx
+        self.rest: list[float] = list(ctx.ueberschuss_kwh) if ctx is not None else []
+        self._rest_ctx: Optional[FensterKontext] = ctx
+        self._heiz_gerechnet = False
+        self._heiz = None
+        self._auftraege: list = []
+
+    def kontext(self) -> Optional[FensterKontext]:
+        """Der Kontext mit dem Rest — solange nichts abgezogen ist, der Kontext selbst."""
+        if self._rest_ctx is None and self._ctx is not None:
+            self._rest_ctx = kontext_mit_rest(self._ctx, self.rest)
+        return self._rest_ctx
+
+    def _setze(self, rest: list[float]) -> None:
+        self.rest = rest
+        self._rest_ctx = None
+
+    def nach_fenster(self, fenster, menge_kwh: float, dauer_h: int) -> None:
+        """Ein Fenster mit Dauer ist entstanden — es nimmt je Slot ``min(Rest; Menge ÷ Dauer)``."""
+        from backend.core.berechnungen.fenster import ueberschuss_nach_fenster
+
+        self._setze(ueberschuss_nach_fenster(self.rest, fenster, menge_kwh, dauer_h))
+
+    def heizfenster(self, rechne, profil_kwh: Sequence[float]):
+        """Das Heizfenster — **einmal je Anlage und Lauf**, bei der ersten Wärmepumpe der Reihenfolge; jede weitere
+        bekommt dasselbe Ergebnis, ohne Abzug. Es nimmt nur die Mehrmenge über dem Profil der Stunde."""
+        from backend.core.berechnungen.fenster import ueberschuss_nach_verteilung
+
+        if not self._heiz_gerechnet:
+            self._heiz_gerechnet = True
+            self._heiz = rechne()
+            if self._heiz is not None and self._heiz.stunden:
+                self._setze(ueberschuss_nach_verteilung(self.rest, profil_kwh, self._heiz))
+        return self._heiz
+
+    def melde(self, rang: tuple, sensor_values: list, rechne) -> None:
+        """Eine Fenster-Rechnung anmelden; ``rechne(neu, verteilung)`` hängt ihre Sensoren an ``neu`` und holt sich den
+        Kontext mit dem Rest über ``verteilung.kontext()`` — nur, wenn sie rechnet."""
+        platz = object()
+        sensor_values.append(platz)
+        self._auftraege.append((rang, platz, sensor_values, rechne))
+
+    def aufloesen(self) -> None:
+        """Die angemeldeten Rechnungen in der Reihenfolge der Ränge rechnen und an ihre Plätze setzen."""
+        auftraege, self._auftraege = sorted(self._auftraege, key=lambda a: a[0]), []
+        for _rang, platz, liste, rechne in auftraege:
+            neu: list = []
+            rechne(neu, self)
+            i = next(j for j, x in enumerate(liste) if x is platz)
+            liste[i:i + 1] = neu

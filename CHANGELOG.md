@@ -11,6 +11,17 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **HA-Export: mehrere Geräte-Fenster teilen sich den erwarteten Überschuss.** Hatte eine Anlage mehrere Geräte-Fenster
+  (`wp_warmwasser_fenster_ab`, `wp_heizfenster_stunden`, `wp_kuehlfenster_ab`, `sonstiges_fenster_ab`), verplante jedes
+  denselben Überschuss: mehrere Fenster zeigten dieselben Stunden als kostenlos, und wer nach dem zweiten schaltete, bezog
+  aus dem Netz. Die Fenster teilen ihn jetzt in fester Reihenfolge — zuerst die Wärmepumpen (Warmwasser, Heizen, Kühlen),
+  danach die sonstigen Verbraucher, jeweils in der Reihenfolge, in der du die Geräte angelegt hast; ein späteres Fenster
+  liegt deshalb später oder kostet mehr. Das Heizfenster nimmt nur, was über dem erwarteten Heizprofil liegt, und steht bei
+  mehreren Wärmepumpen an jedem Gerät gleich. Ein stillgelegtes oder ausgeschaltetes Gerät bekommt kein Fenster mehr.
+  `ueberschuss_kwh_im_fenster` (Kühlfenster) nennt jetzt den Überschuss, der nach den vorrangigen Fenstern bleibt,
+  `ersparnis_cent_vs_profil` (Heizfenster) rechnet auf dem Überschuss nach dem Warmwasser-Fenster. Eine Anlage mit nur einem
+  Fenster und die anlagenweiten Sensoren („Bestes Fenster“, Arbitrage-Vorschlag, Überschuss-Prognose, „Einspeisung
+  unerwünscht“) ändern sich nicht.
 - **HA-Export: die Fenster der Wärmepumpe nehmen den Wärmepumpen-Tarif.** Hast du einen eigenen Wärmepumpen-Tarif
   gepflegt, rechneten Warmwasser-Fenster, Heizfenster und Kühlfenster (`wp_warmwasser_fenster_ab`,
   `wp_heizfenster_stunden`, `wp_kuehlfenster_ab`) trotzdem mit dem allgemeinen Tarif. Jetzt nehmen Lage des Fensters,
