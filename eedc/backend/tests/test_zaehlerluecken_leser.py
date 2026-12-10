@@ -250,16 +250,28 @@ async def test_checker_pv_ueber_erfassung_laesst_d_plus_1_aus(db):
 # ── Spike-Checker: Schwelle × Spanne (R3) ────────────────────────────────
 
 
-async def test_spike_checker_schwelle_mal_spanne(db):
+async def test_spike_checker_schwelle_mal_spanne(db, monkeypatch):
     from backend.services.daten_checker import DatenChecker
+    from backend.services.energie_profil import pv_ist_heute as pih
 
     a = await _anlage(db)
     d = date(2026, 5, 10)
     db.add(_tep(a.id, d, 12, pv_kw=30.0, spannen={"pv": 3}))      # 30 ≤ 15 × 3
-    db.add(_tep(a.id, d, 14, pv_kw=30.0))                          # 30 > 15
+    db.add(_tep(a.id, d, 14, pv_kw=30.0, einspeisung_kw=20.0))     # 30 > 15, 20 > 15
+    db.add(_tz(a.id, d, komponenten_kwh={"pv_1": 12.0, "sonstige_9": 25.0}))
     await db.commit()
     spikes = await DatenChecker(db)._spike_tage(a, d, d, 10.0)
-    assert spikes == {d: [(14, "pv_kw", 30.0)]}
+    assert spikes == {d: [(14, "einspeisung_kw", 20.0), (14, "pv_kw", 30.0)]}
+
+    # N-858 (Gernot 10.12.2026, «Nur PV prüfen»): hat ein sonstiger Erzeuger mit Zähler an dem Bestandstag geliefert, trägt
+    # `pv_kw` ihn mit und eine PV-Stundenmenge gibt es nicht (`pv_ist_heute.pv_stunden_der_tage`) — die PV-Achse bekommt
+    # keinen Befund, die Einspeisung wie bisher. Gegenprobe oben: ohne Erzeuger-Ziel derselbe Tag mit PV-Befund.
+    async def _ziele(_db, _aid, _stichtag):
+        return frozenset({"sonstige_9"})
+
+    monkeypatch.setattr(pih, "_ziele_sonstiger_erzeuger", _ziele)
+    spikes = await DatenChecker(db)._spike_tage(a, d, d, 10.0)
+    assert spikes == {d: [(14, "einspeisung_kw", 20.0)]}
 
 
 # ── Monats-Spitzen, Profil, Grundbedarf (monat.py) ───────────────────────

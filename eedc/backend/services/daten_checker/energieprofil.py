@@ -738,8 +738,14 @@ class EnergieprofilChecks:
         )
 
         spike_tage: dict = {}
-        for tag, rows in (await self._spike_stundenzeilen(anlage, von, bis)).items():
+        stunden, ohne_pv_stunden = await self._spike_stundenzeilen(anlage, von, bis)
+        for tag, rows in stunden.items():
             for feld_name, achse in (("pv_kw", "pv"), ("einspeisung_kw", "einspeisung")):
+                if achse == "pv" and tag in ohne_pv_stunden:
+                    # N-858 (Gernot 10.12.2026): geprüft wird die PV ohne sonstige Erzeuger, wie der Deckel. An einem
+                    # Bestandstag, an dem einer geliefert hat, trägt die Stundenzeile ihn mit, eine PV-Stundenmenge gibt
+                    # es nicht (`pv_ist_heute.pv_stunden_der_tage`) — der Tag bekommt auf der PV-Achse keinen Befund.
+                    continue
                 # Zählerlücken wie HA (R3, Nachträge II): dieselbe Schwelle wie der
                 # Aggregator — mal dem Fenster „Zeit seit der letzten Änderung"
                 # (Spanne der Zeile plus vorangehende Nullzeilen des Tages). Eine
@@ -761,8 +767,9 @@ class EnergieprofilChecks:
 
     # ─── Kanal-Tage (HA-Bauform S3, Etappe E-S3-3; Bauplan §5) ────────────
 
-    async def _spike_stundenzeilen(self, anlage: Anlage, von: date, bis: date) -> dict:
-        """Die Stundenzeilen ``{Tag: [Zeilen]}`` für ``_spike_tage`` — nur **Bestandstage** (Weiche HA-Bauform S3, E-S3-3,
+    async def _spike_stundenzeilen(self, anlage: Anlage, von: date, bis: date) -> tuple[dict, frozenset]:
+        """Die Stundenzeilen ``{Tag: [Zeilen]}`` für ``_spike_tage`` und die Bestandstage mit lieferndem sonstigem Erzeuger
+        (``PvStunden.ohne_pv_stunden``, N-858) — nur **Bestandstage** (Weiche HA-Bauform S3, E-S3-3,
         Entscheid Master H-1 → A). An einem Kanal-Tag (Bilanz-Gruppe Wahl ``kanal``, ``_bilanz_kanal_tage``) kommen
         ``pv_kw`` und ``einspeisung_kw`` aus HAs Statistik: ein Sprung in HAs ``sum`` ist dort HAs Zahl (S3-R9 «HA-konform
         bleibt HA-konform», Soll N-586 «Tag = Monat = HA»), keine eigene Spitzen-Erkennung auf HA-Kanälen. Das
@@ -772,19 +779,20 @@ class EnergieprofilChecks:
         ⚠ **Benannte Grenze:** ein reiner Sprung ohne Reset-Muster (Form N3 der Achsen-Matrix) bekommt an einem Kanal-Tag
         keinen Befund — wie vor dem Umbau, als der Schreiber die Stunde klemmte und die Stundenzeile leer blieb.
 
-        **Über die Lesestelle** (HA-Bauform S5, E-S5-2, Wächter S5-R6): ``kanal_stunden.stunden_der_tage`` (EIN Aufruf);
-        ein Kanal-Tag kommt dort als Mischzeilen im Beginn-Raster und fällt über ``ist_beginn_raster`` heraus — dieselbe
-        Tageswahl wie ``_bilanz_kanal_tage`` (``bilanz_leser.kanal_tage``)."""
+        **Über die Lesestelle** (HA-Bauform S5, E-S5-2, Wächter S5-R6): ``kanal_stunden.stunden_der_tage`` (EIN Aufruf,
+        über ``pv_ist_heute.pv_stunden_der_tage``, N-858); ein Kanal-Tag kommt dort als Mischzeilen im Beginn-Raster und
+        fällt über ``ist_beginn_raster`` heraus — dieselbe Tageswahl wie ``_bilanz_kanal_tage`` (``bilanz_leser.kanal_tage``)."""
         from backend.core.berechnungen.slot_konvention import ist_beginn_raster
-        from backend.services.energie_profil.kanal_stunden import stunden_der_tage
+        from backend.services.energie_profil.pv_ist_heute import pv_stunden_der_tage
 
         rows_je_tag: dict = {}
         kanal: set = set()
-        for row in await stunden_der_tage(self.db, anlage.id, von, bis, felder=self._SPIKE_FELDER):
+        pv = await pv_stunden_der_tage(self.db, anlage.id, von, bis, felder=self._SPIKE_FELDER)
+        for row in pv.zeilen:
             if ist_beginn_raster(row):
                 kanal.add(row.datum)
             rows_je_tag.setdefault(row.datum, []).append(row)
-        return {t: rows for t, rows in rows_je_tag.items() if t not in kanal}
+        return {t: rows for t, rows in rows_je_tag.items() if t not in kanal}, pv.ohne_pv_stunden
 
     #: Die Spalten der Spitzen-Erkennung — Lade-Hinweis für ``stunden_der_tage`` (``spannen`` lädt sie immer).
     _SPIKE_FELDER = ("pv_kw", "einspeisung_kw")

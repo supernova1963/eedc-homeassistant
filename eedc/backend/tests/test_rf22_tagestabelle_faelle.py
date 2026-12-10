@@ -44,16 +44,26 @@ E_EINSP = E("s.einsp", "einspeisung", None, "basis:einspeisung", "einspeisung", 
 E_NETZ = E("s.netz", "netzbezug", None, "basis:netzbezug", "netzbezug", 1)
 
 
-def test_achsensumme_ueber_dem_deckel_faellt_mit_allen_kategorien():
-    """R3 auf die Achsensumme: je Zähler unter dem Deckel (kWp 2 × 1,5 = 3), zusammen darüber ⇒ die PV-Achse der Stunde
-    fällt ganz — Module UND Sonstiges-Erzeuger, in der Stunde und im Tageswert; die Menge steht in `verworfen`."""
-    slots = {"s.m1": {11: (1.0, 1), 12: (1.8, 1)}, "s.m2": {11: (0.5, 1), 12: (0.9, 1)},
-             "s.se": {11: (0.1, 1), 12: (0.4, 1)}}
+def test_achsensumme_ueber_dem_deckel_faellt_der_sonstige_erzeuger_bleibt():
+    """R3 auf die Achsensumme, N-858 (Gernot 10.12.2026, «Nur PV prüfen»): der Deckel (kWp 2 × 1,5 = 3) prüft nur die
+    PV-Zähler. Stunde 12: je Modul unter dem Deckel, die Module zusammen darüber ⇒ die PV der Stunde fällt, in der Stunde
+    und im Tageswert, die Menge steht in `verworfen`; der Sonstiges-Erzeuger bleibt. Stunde 13: Module 2,7 + Erzeuger
+    0,5 = 3,2 über dem Deckel — die PV allein passiert, nichts fällt (bis 10.12.2026 fiel die ganze Achse). Stunde 14: der
+    Erzeuger allein liefert 5,0 über dem Deckel — er hat keinen Deckel, weder je Slot noch in der Summe."""
+    slots = {"s.m1": {11: (1.0, 1), 12: (2.1, 1), 13: (1.8, 1), 14: (0.6, 1)},
+             "s.m2": {11: (0.5, 1), 12: (1.2, 1), 13: (0.9, 1), 14: (0.3, 1)},
+             "s.se": {11: (0.1, 1), 12: (0.4, 1), 13: (0.5, 1), 14: (5.0, 1)}}
     t = baue_tagestabelle(NS(id=1, leistung_kwp=2.0), {"1": M1, "2": M2}, TAG, [E_M1, E_M2, E_SE], slots)
-    assert t.stunden[12]["pv"] is None and t.stunden[12]["erzeugung_sonstiges"] is None
+    assert t.stunden[12]["pv"] == pytest.approx(0.4) and t.stunden[12]["erzeugung_sonstiges"] == pytest.approx(0.4)
+    assert t.stunden[13]["pv"] == pytest.approx(3.2) and t.stunden[13]["erzeugung_sonstiges"] == pytest.approx(0.5)
+    assert t.stunden[14]["pv"] == pytest.approx(5.9) and t.stunden[14]["erzeugung_sonstiges"] == pytest.approx(5.0)
     assert t.stunden[11]["pv"] == pytest.approx(1.6)
-    assert t.verworfen == {"pv": pytest.approx(3.1)}
-    assert t.komponenten_kwh == {"pv_1": pytest.approx(1.0), "pv_2": pytest.approx(0.5), "sonstige_9": pytest.approx(0.1)}
+    assert t.verworfen == {"pv": pytest.approx(3.3)}
+    assert t.komponenten_kwh == {"pv_1": pytest.approx(3.4), "pv_2": pytest.approx(1.7), "sonstige_9": pytest.approx(6.0)}
+    # Ohne sonstigen Erzeuger fällt die ganze Achse wie bisher (die Weiche selbst bleibt).
+    ohne = baue_tagestabelle(NS(id=1, leistung_kwp=2.0), {"1": M1, "2": M2}, TAG, [E_M1, E_M2],
+                             {k: v for k, v in slots.items() if k != "s.se"})
+    assert ohne.stunden[12]["pv"] is None and ohne.verworfen == {"pv": pytest.approx(3.3)}
 
 
 def test_slot_ausserhalb_des_tages_zaehlt_nicht():

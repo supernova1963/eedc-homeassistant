@@ -5,7 +5,8 @@ Dieser Tag enthält mindestens eine Stunde, in der PV oder Einspeisung über der
 Stunde; trägt die Stunde die Energie einer Lücke von n Stunden, gilt die n-fache Schwelle) — so viel erzeugt keine Anlage
 in dieser Zeit. Häufige Ursache ist ein Neustart während des Tages, bei dem ein verzerrter
 Zählerstand gespeichert wurde. Die Details nennen Stunde und Wert. Geprüft werden die letzten 30 Tage, und nur Tage aus
-eigenen Stundenwerten.
+eigenen Stundenwerten. Die Schwelle gilt der PV: ein BHKW oder Windrad (Gerät „Sonstiges“ mit Erzeugungszähler) hat keine,
+und an einem Tag, an dem es geliefert hat, prüft eedc die PV-Stunden nicht (die Stundenwerte tragen beide zusammen).
 
 ## Lösungsweg
 1. Am Befund **«Tag neu aufbauen»** klicken, die Vorschau lesen und **«Anwenden»** — eedc holt die Zählerstände des Tages

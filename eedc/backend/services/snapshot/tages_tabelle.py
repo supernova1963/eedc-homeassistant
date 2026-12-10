@@ -6,7 +6,8 @@ Aggregatoren — HA-Langzeitstatistik (`lts_aggregator`) und Snapshot/MQTT
 Slots ``{h: (delta, n)}``; **ab hier ist die Rechnung dieselbe**:
 
 * Either-Or je Tag, R4 (negatives Delta ⇒ verworfen), R3 (Deckel × Spanne je
-  Sensor-Slot und auf die Achsensumme der Stunde),
+  Sensor-Slot und auf die Achsensumme der Stunde; auf der PV-Achse nur die
+  PV-Zähler — ein sonstiger Erzeuger hat keinen Deckel, N-858),
 * PV-Präzedenz je Tag und BKW-Rest je Slot (#406, N-536),
 * Achsen-Spanne (max n der verwendeten Sensor-Slots) und R6-Verbrauch,
 * `komponenten_kwh` = Σ der in den Stunden verwendeten Gerätewerte (R5b),
@@ -65,8 +66,10 @@ from backend.services.snapshot.plausibility import (
 
 logger = logging.getLogger(__name__)
 
-#: Energie-Kategorien je Achse, die ein gemessener Wert auf dieser Achse trägt.
-_PV_KATEGORIEN = ("pv", "erzeugung_sonstiges")
+#: N-858 (Gernot 10.12.2026, «Nur PV prüfen»): Kategorien auf einer Achse mit Deckel, die der Deckel (R3) NICHT prüft —
+#: der sonstige Erzeuger (BHKW, Windrad) auf der PV-Achse. Die Schwelle 1,5 × kWp gilt der PV; seine Menge bleibt, wie die
+#: Quelle sie liefert, weder je Zähler-Slot noch in der Achsensumme geprüft, und fällt nicht mit, wenn die PV fällt.
+_OHNE_DECKEL = frozenset({"erzeugung_sonstiges"})
 
 
 @dataclass(frozen=True)
@@ -166,9 +169,13 @@ class _Stunde:
     je_achse: dict[str, list[tuple[str, float, int]]] = field(default_factory=dict)
     kat_summe: dict[str, float] = field(default_factory=dict)
     fenster_achse: dict[str, int] = field(default_factory=dict)
+    #: N-858: die Ziel-Keys der Beiträge, die der Deckel nicht prüft (``_OHNE_DECKEL``).
+    ohne_deckel: set[str] = field(default_factory=set)
 
     def nimm(self, achse: str, kat: str, target: str, wert: float, n: int, fenster: int) -> None:
         je_achse, kat_summe, fenster_achse = self.je_achse, self.kat_summe, self.fenster_achse
+        if kat in _OHNE_DECKEL:
+            self.ohne_deckel.add(target)
         je_achse.setdefault(achse, []).append((target, wert, n))
         kat_summe[kat] = kat_summe.get(kat, 0.0) + wert
         fenster_achse[achse] = max(fenster_achse.get(achse, 1), fenster)
@@ -294,7 +301,7 @@ def _brauchbare_slots(
                 _verwerfe(achse, delta)
                 verworfene_schluessel.add(e.schluessel)
                 continue
-            if achse in ACHSEN_MIT_DECKEL:
+            if achse in ACHSEN_MIT_DECKEL and e.kategorie not in _OHNE_DECKEL:   # N-858
                 schwelle = schwelle_pv_einspeisung_stunde_kwh(
                     kwp, spanne=fenster_je[(e.schluessel, h)],
                 )
@@ -383,14 +390,16 @@ def _einzel_pv_der_stunde(st: _Stunde, h: int, einzel_eintraege: dict, fenster_j
 
 
 def _deckel_der_achsen(st: _Stunde, h: int, tag: _Tag) -> None:
-    """Schritt 5: R3 auf die Achsensumme der Stunde; fällt sie, fallen alle Beiträge der
-    Achse (``tag.verworfen``). Passiert sie nur dank des Fensters: ``tag.nachtrag`` (N-567)."""
+    """Schritt 5: R3 auf die Achsensumme der Stunde — ohne die Beiträge, die der Deckel nicht
+    prüft (``_OHNE_DECKEL``, N-858); fällt sie, fallen die geprüften Beiträge der Achse
+    (``tag.verworfen``), die übrigen bleiben. Passiert sie nur dank des Fensters: ``tag.nachtrag`` (N-567)."""
     je_achse, kat_summe, fenster_achse = st.je_achse, st.kat_summe, st.fenster_achse
     anlage, datum, kwp = tag.anlage, tag.datum, tag.kwp
     _verwerfe, nachtrag = tag.verwerfe, tag.nachtrag
     # ── 5. Deckel auf die Achsensumme (R3) ────────────────────────────
     for achse in ACHSEN_MIT_DECKEL:
-        beitraege = je_achse.get(achse)
+        alle = je_achse.get(achse)
+        beitraege = [b for b in alle if b[0] not in st.ohne_deckel] if alle and st.ohne_deckel else alle
         if not beitraege:
             continue
         summe = sum(w for _t, w, _n in beitraege)
@@ -400,9 +409,12 @@ def _deckel_der_achsen(st: _Stunde, h: int, tag: _Tag) -> None:
             summe, schwelle, anlage_id=anlage.id, datum=datum, stunde=h, kategorie=achse,
         ) is None:
             _verwerfe(achse, summe)
-            je_achse.pop(achse)
-            for kat in ((_PV_KATEGORIEN) if achse == "pv" else (achse,)):
-                kat_summe.pop(kat, None)
+            rest = [b for b in alle if b[0] in st.ohne_deckel]
+            if rest:
+                je_achse[achse] = rest
+            else:
+                je_achse.pop(achse)
+            kat_summe.pop(achse, None)   # die geprüfte Kategorie trägt den Namen der Achse (pv, einspeisung)
             continue
         # N-567: passiert, aber nur dank des Fensters? Dann ist es ein Nachtrag nach
         # Nullstunden (eingefrorener Zähler — oder ein Sprung nach einer Nacht mit echten

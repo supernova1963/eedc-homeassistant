@@ -68,6 +68,17 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   nächtlichen Lauf 9,9 kWh); den Lauf kannst du in *Auswertungen → Prognose* in der Karte „Korrekturprofil — Sonnenstand ×
   Wetter“ mit „Neu aggregieren“ auch selbst anstoßen. Messwerte, Tages- und Stundenwerte bleiben unberührt. Ohne sonstigen
   Erzeuger ändert sich nichts.
+- **Tage aus eigenen Stundenwerten: ein BHKW wirft die PV nicht mehr aus der Stunde.** Rechnet eedc einen Tag aus seinen
+  eigenen Stundenwerten (nicht aus der Langzeitstatistik von Home Assistant), prüft es jede Stunde gegen eine Schwelle von
+  Anlagenleistung × 1,5. Bisher zählte dabei ein Gerät „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW) mit: lag es allein
+  über der Schwelle, verwarf eedc seine Stunden; lagen PV und BHKW zusammen darüber, fiel die ganze Stunde samt PV. Bei
+  einer kleinen PV neben einem BHKW fehlten dann in *Cockpit → Tag* Erzeugung und Verbrauch, die SOLL-Erreichung, das Ist
+  in *Auswertungen → Prognose*, „PV-Prognose heute (nachgeführt)“ und die Prognose-Güte lagen zu niedrig, und der Tag fiel
+  aus dem Güte-Vergleich (an einer Testanlage mit 2,8 kWp und 2,5 kW BHKW: Ist 4,1 statt 9,6 kWh, SOLL-Erreichung 23 statt
+  55 %). Jetzt gilt die Schwelle nur der PV; die Erzeugung des BHKW zählt, wie der Zähler sie liefert. Der Daten-Checker
+  prüft an Tagen, an denen das BHKW geliefert hat, die PV nicht mehr auf unmögliche Stundenwerte, weil eedc sie dort je
+  Stunde nicht von der Erzeugung des BHKW trennen kann; die Einspeisung prüft er weiter. Schon gespeicherte Tage ändern sich erst mit „Tag neu aufbauen“ bzw. „Mehrere Tage neu
+  aggregieren“. Ohne sonstigen Erzeuger ändert sich nichts.
 - **HA-Export: der Arbitrage-Vorschlag nennt das Verbrauchsprofil, mit dem er rechnet.** Die Attribute von
   `eedc_arbitrage_vorschlag_kwh` nannten die Verbrauchsannahme der Speicher-Simulation hinter „Speicher voll um“
   (`profil_typ: gewichtet_8_wochen`, `profil_wochen`, `profil_halbwertszeit_tage`, `profil_stufe`, `profil_tage`,
