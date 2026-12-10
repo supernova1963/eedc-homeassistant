@@ -57,6 +57,12 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   nächtlichen Lauf 9,9 kWh); den Lauf kannst du in *Auswertungen → Prognose* in der Karte „Korrekturprofil — Sonnenstand ×
   Wetter“ mit „Neu aggregieren“ auch selbst anstoßen. Messwerte, Tages- und Stundenwerte bleiben unberührt. Ohne sonstigen
   Erzeuger ändert sich nichts.
+- **HA-Export: der Arbitrage-Vorschlag nennt das Verbrauchsprofil, mit dem er rechnet.** Die Attribute von
+  `eedc_arbitrage_vorschlag_kwh` nannten die Verbrauchsannahme der Speicher-Simulation hinter „Speicher voll um“
+  (`profil_typ: gewichtet_8_wochen`, `profil_wochen`, `profil_halbwertszeit_tage`, `profil_stufe`, `profil_tage`,
+  `verbrauch_annahme_kwh`), gerechnet hat der Vorschlag aber mit dem Verbrauchsprofil der Überschuss-Prognose. Jetzt stehen dort
+  `profil_typ` und `profil_tage` dieses Profils, wie an „Überschuss-Prognose heute“; die vier übrigen Attribute entfallen. Der
+  Vorschlag selbst ändert sich dadurch nicht.
 
 ## [4.3.7] - 2026-12-09
 

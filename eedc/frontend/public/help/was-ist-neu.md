@@ -21,6 +21,8 @@
 
 **eedc-Prognose: das Korrekturprofil lernt ein BHKW nicht mehr als PV mit.** Mit einem Gerät „Sonstiges“ mit Erzeugungszähler – etwa einem BHKW – lernte das Korrekturprofil dessen Erzeugung als PV mit, und jede eedc-Prognose der Anlage lag zu hoch (an einer Testanlage mit 1,5 kW BHKW 14,4 statt 9,9 kWh). Jetzt lernt eedc nur aus deinen PV-Modulen und Balkonkraftwerken. **Mit dem Update löscht eedc einmal das gelernte Korrekturprofil jeder Anlage mit einem solchen Erzeuger** und lernt es in der Nacht danach (02:30 Uhr) neu; bis dahin rechnet die eedc-Prognose nur mit dem Lernfaktor – oder du stößt den Lauf in *Auswertungen → Prognose* mit „Neu aggregieren“ selbst an. Ohne sonstigen Erzeuger ändert sich nichts. → [Prognosen §5.3](HANDBUCH_PROGNOSEN.md#woraus-eedc-lernt--nur-die-pv)
 
+**HA-Export: der Arbitrage-Vorschlag nennt sein Verbrauchsprofil.** Die Attribute `profil_typ` und `profil_tage` von „Arbitrage-Vorschlag“ (`eedc_arbitrage_vorschlag_kwh`) nennen jetzt das Verbrauchsprofil, mit dem der Vorschlag rechnet – dasselbe wie an „Überschuss-Prognose heute“. Bisher stand dort die Annahme der Speicher-Simulation hinter „Speicher voll um“; `profil_wochen`, `profil_halbwertszeit_tage`, `profil_stufe` und `verbrauch_annahme_kwh` entfallen an diesem Sensor. Der Vorschlag selbst ändert sich nicht. → [Sensor-Referenz: Steuerungshilfen](SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu)
+
 ---
 
 ## v4.3.7 — 9. Dezember 2026

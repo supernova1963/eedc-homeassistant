@@ -469,6 +469,28 @@ async def test_p3_entsteht_mit_laedt_aus_netz_auch_ohne_arbitrage_haken(db, monk
     # physischen Stunden.
     assert ergebnis.lade_stunden in ((3, 4), (3,))
 
+    # N-856: der Sensor nennt das Profil, mit dem sein Defizit gerechnet ist — Modell A des Fenster-Kontexts
+    # (`verbrauch_profil_typ`/`_tage` der Prognose), nicht die Verbrauchsannahme der Speicher-Simulation (Modell B).
+    from types import SimpleNamespace
+    from backend.api.routes.ha_export.anlage_steuerung import _arbitrage_sensor
+
+    speicher = await _speicher(db, anlage.id, laedt_aus_netz=True, arbitrage_faehig=True)
+    prognose = _prognose(speicher_soc_prozent=10.0)
+    werte = []
+    await _arbitrage_sensor(
+        anlage=anlage, db=db, sensor_values=werte, prognose=prognose, fenster_ctx=ctx, heute=HEUTE,
+        speicher_eta={speicher.id: SimpleNamespace(wirkungsgrad=90.0, quelle="gepflegt", messung=None)},
+        speicher=[speicher],
+    )
+    (sv,) = werte
+    assert sv.definition.key == "eedc_arbitrage_vorschlag_kwh"
+    assert ctx.profil_attribute == {"profil_typ": "individuell_werktag", "profil_tage": 7}
+    assert {k: sv.zusatz_attribute.get(k) for k in ("profil_typ", "profil_tage")} == ctx.profil_attribute
+    # Gegenprobe: die Annahme der Simulation (Modell B) steht in der Prognose und darf hier nicht erscheinen.
+    assert prognose["speicher_verbrauch_profil"]["profil_typ"] != ctx.profil_attribute["profil_typ"]
+    assert not {"profil_wochen", "profil_stufe", "profil_halbwertszeit_tage", "verbrauch_annahme_kwh"} & set(
+        sv.zusatz_attribute)
+
 
 # ── 5 · P6 — Abweichungs-Ampel ──────────────────────────────────────────────
 

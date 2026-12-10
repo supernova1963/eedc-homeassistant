@@ -597,10 +597,12 @@ async def _arbitrage_sensor(*, anlage, db, sensor_values, prognose, fenster_ctx,
             "wirkungsgrad_messung": _messungen.pop() if len(_messungen) == 1 else None,
             "arbitrage_faehig": arbitrage_faehig,
             "preisquelle": fenster_ctx.preisquelle,
-            # N-392: die Simulation hinter „Speicher voll um" rechnet mit
-            # Modell B — dieser Vorschlag sitzt auf denselben Eingängen und
-            # nennt deshalb dasselbe Modell.
-            **(prognose.get("speicher_verbrauch_profil") or {}),
+            # N-856: das Defizit oben kommt aus `fenster_ctx.verbrauch_kwh` —
+            # Modell A, dieselbe Reihe wie P2 —, also nennt der Vorschlag auch
+            # dessen Profil. Bis 10.12.2026 stand hier die Verbrauchsannahme der
+            # Speicher-Simulation (Modell B, N-392) samt `verbrauch_annahme_kwh`:
+            # ein Modell, mit dem dieser Vorschlag nie gerechnet hat.
+            **fenster_ctx.profil_attribute,
         },
         berechnung=(
             f"Laden in {len(ergebnis.lade_stunden)} günstigen Stunden, Entladung "

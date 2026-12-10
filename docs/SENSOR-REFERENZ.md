@@ -804,7 +804,7 @@ Diese Sensoren entstehen **je Gerät** und nur, wenn eedc alle drei Fragen aus v
 >
 > ⛔ **Bis v4.0.49 lagen fünf dieser Angaben eine Stunde daneben** (vier zu spät, `stand` eine voraus): die Fenster-Achse folgte der Börse, die stundenweise vorwärts beschriftet ist, während alle anderen Reihen rückwärts liegen. Wer eine Automation auf die alten Zeiten gebaut hat, verschiebt sie um eine Stunde.
 
-> **Attribute je Verbrauchs-Sensor: `profil_typ` und `profil_tage`.** eedc führt **zwei** Verbrauchsmodelle, und das bleibt so: die Stundenreihen für heute stammen aus dem 7-Tage-Profil der Live-Kachel, die Speicher-Simulation hinter „Speicher voll um" und der Arbitrage-Vorschlag aus einem gewichteten 8-Wochen-Profil. Sie beantworten verschiedene Fragen. **Jeder Sensor nennt sein Modell** — wer zwei Zahlen verrechnet, sieht damit, ob sie aus derselben Annahme stammen.
+> **Attribute je Verbrauchs-Sensor: `profil_typ` und `profil_tage`.** eedc führt **zwei** Verbrauchsmodelle, und das bleibt so: die Stundenreihen für heute und der Arbitrage-Vorschlag stammen aus dem 7-Tage-Profil der Live-Kachel, die Speicher-Simulation hinter „Speicher voll um" aus einem gewichteten 8-Wochen-Profil. (Bis 4.3.7 nannte der Arbitrage-Vorschlag in seinen Attributen das 8-Wochen-Profil, gerechnet hat er mit dem 7-Tage-Profil.) Sie beantworten verschiedene Fragen. **Jeder Sensor nennt sein Modell** — wer zwei Zahlen verrechnet, sieht damit, ob sie aus derselben Annahme stammen.
 
 ### Wann ein Sensor `entity_category: diagnostic` trägt
 

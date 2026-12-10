@@ -1607,6 +1607,13 @@ Einspeisung unerwünscht (§51) = Börsenpreis_Stunde < 0  UND  PV-Prognose_Slot
 * **Abgrenzung zum Spread oben:** der Spread bewertet die **Ersparnis** einer entladenen kWh über einen Monat
   (Bezug − Vergütung bzw. Bezug − Ladepreis). Die Speicherstrom-Kosten sind der **Preis** einer entnommenen kWh jetzt
   (Vergütung ÷ η) — eine andere Größe für eine andere Frage (lohnt es, jetzt aus dem Speicher zu verbrauchen?).
+* **Nachbar: der Arbitrage-Vorschlag** (`eedc_arbitrage_vorschlag_kwh`, Steuerungs-Phase
+  `api/routes/ha_export/anlage_steuerung.py::_arbitrage_sensor`, Formel `core/berechnungen/fenster.py::arbitrage_vorschlag`)
+  nimmt dasselbe Gate («lädt aus dem Netz») und dasselbe η Anlage, rechnet aber auf der Achse des Fenster-Kontexts. Sein
+  Defizit je Slot ist `max(0, Verbrauch_Slot − PV-Prognose_Slot)` mit dem Verbrauch des Fenster-Kontexts (**Modell A**, dieselbe
+  Reihe wie «Überschuss-Prognose heute»; für morgen 0, Modell A kennt morgen nicht); die Paarung mit den günstig markierten Slots
+  (`ctx.guenstig`) steht im Docstring der Formel. Die Attribute `profil_typ`/`profil_tage` nennen Modell A (bis 4.3.7 stand dort
+  die Annahme der Speicher-Simulation, Modell B, samt `verbrauch_annahme_kwh`; N-856).
 * **Code-Ort je Phase (RF-51):** `_bezugspreis_jetzt` (Bezugspreis, Vergütung; Formeltext `_bezug_berechnung`) ·
   `_eigenverbrauchswert` · `_speicher_kosten` (η Anlage, Speicherstrom, Netzladen) · `_speicher_reichweite` (leer um,
   reicht bis Mitternacht) · `_abregelung_und_51`. Anwender-Wortlaut und Attribute:

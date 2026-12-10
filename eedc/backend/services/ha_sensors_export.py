@@ -1068,11 +1068,12 @@ PREIS_SENSOREN = [
 # die Ampel „Prognose-Abweichung auffaellig" und nicht „Anlage defekt".
 #
 # ⚠ **Zwei Verbrauchsmodelle stehen nebeneinander** (N-392, entschieden 18.09.):
-# alles hier rechnet mit dem 7-Tage-Profil der Live-Kachel (**Modell A**), nur
-# der Arbitrage-Vorschlag mit dem 8-Wochen-Profil der Speicher-Simulation
-# (**Modell B**) — weil er auf derselben Simulation sitzt wie
-# `eedc_speicher_voll_um`. Jeder betroffene Sensor nennt sein Modell im Attribut
-# `profil_typ`; zusammengefuehrt wird hier nichts.
+# alles hier rechnet mit dem 7-Tage-Profil der Live-Kachel (**Modell A**), auch
+# der Arbitrage-Vorschlag (sein Defizit kommt aus dem Fenster-Kontext); nur die
+# Speicher-Simulation hinter `eedc_speicher_voll_um` rechnet mit dem
+# 8-Wochen-Profil (**Modell B**). Jeder betroffene Sensor nennt sein Modell im
+# Attribut `profil_typ`; zusammengefuehrt wird hier nichts. (N-856: bis 10.12.2026
+# nannte der Arbitrage-Vorschlag Modell B, gerechnet hat er mit Modell A.)
 STEUERUNG_SENSOREN = [
     # ── E1 · Ueberschuss ────────────────────────────────────────────────────
     SensorDefinition(
