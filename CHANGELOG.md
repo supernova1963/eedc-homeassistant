@@ -11,6 +11,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **HA-Export: für die Stunden von morgen rechneten die Fenster ohne Überschuss.** Liegen die Börsenpreise für morgen vor
+  (ab etwa 13 Uhr), suchen „Bestes Fenster“ (`eedc_bestes_fenster_ab`) und das Fenster eines sonstigen Verbrauchers
+  (`sonstiges_fenster_ab`) auch in den Stunden von morgen — dort rechnete eedc bisher ohne Überschuss, jede Stunde von
+  morgen erschien zum vollen Preis, und ein Fenster blieb heute, obwohl morgen Überschuss erwartet wurde. Jetzt rechnet
+  eedc dort mit dem für morgen erwarteten Überschuss (PV-Prognose minus Verbrauchsprognose von morgen); am Nachmittag
+  liegt das Fenster deshalb oft morgen früh, und ein nach morgen gewandertes Fenster nimmt vom Überschuss von morgen.
+  Ohne Börsenpreise für morgen oder ohne gelerntes Verbrauchsprofil für heute und für den Tagestyp von morgen bleibt es
+  bei heute. Die Fenster der Wärmepumpe und der Arbitrage-Vorschlag ändern sich nicht.
 - **Prognose-Güte: ein BHKW entscheidet nicht mehr mit, welche Tage in den Vergleich gehen.** Hast du ein Gerät
   „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW oder ein Windrad), wählte eedc die Tage für den Vergleich Prognose gegen
   Ist auch nach dessen Zähler aus, obwohl das Ist nur deine PV-Module und Balkonkraftwerke zählt: Fehlte nur dem Zähler

@@ -492,6 +492,55 @@ async def test_p3_entsteht_mit_laedt_aus_netz_auch_ohne_arbitrage_haken(db, monk
         sv.zusatz_attribute)
 
 
+async def test_p3_bleibt_gleich_mit_dem_ueberschuss_von_morgen(db):
+    """Seit dem 10.12.2026 rechnet der Fenster-Kontext bei 48 Slots auch den Überschuss von morgen — der
+    Arbitrage-Vorschlag bleibt dabei gleich (Menge, Stunden, Ersparnis, alle Attribute): er paart je Defizitstunde nur
+    günstige Stunden davor, und für morgen führt der Kontext kein Defizit (``verbrauch_kwh`` ab Slot 25 leer).
+
+    Lage: 01:00, Preistal heute 02–04 Uhr (10 ct), morgen günstig 10–12 Uhr (3 ct), 9 kWh frei, heute 5,5 kWh Defizit —
+    der Vorschlag lädt 5,5 kWh ab 02:00 Uhr (96 ct), es bleibt Platz für morgen. Gegenprobe am Kontext im selben Test:
+    trägt er die Verbrauchsreihe von morgen, entsteht ein Defizit morgen, und der Vorschlag bewegt sich (9 kWh, zweite
+    Ladestunde morgen 10:00 Uhr, 189 ct)."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from backend.api.routes.ha_export.anlage_steuerung import _arbitrage_sensor
+    from backend.services.ha_export_fenster import baue_fenster_kontext
+
+    anlage = await _anlage(db)
+    speicher = await _speicher(db, anlage.id, laedt_aus_netz=True, arbitrage_faehig=True)
+    pv = _prognose()["stundenprofil_heute"]
+    morgen = {"stundenprofil_day_plus_1": pv, "verbrauch_morgen_stundenprofil_kwh": [0.5] * 24,
+              "verbrauch_morgen_stunden_label": list(range(24)), "verbrauch_morgen_datum": "2026-09-22"}
+    preis = _preis(rang_profil_morgen=[
+        {"stunde": h, "rang": 1 if h in (10, 11) else 99, "preis_cent": 3.0 if h in (10, 11) else 25.0,
+         "unter_schwelle": h in (10, 11)} for h in range(24)])
+    jetzt = datetime(2026, 9, 21, 1, 0)
+
+    async def _vorschlag(prognose, ctx):
+        werte = []
+        await _arbitrage_sensor(
+            anlage=anlage, db=db, sensor_values=werte, prognose=prognose, fenster_ctx=ctx, heute=HEUTE,
+            speicher_eta={speicher.id: SimpleNamespace(wirkungsgrad=90.0, quelle="gepflegt", messung=None)},
+            speicher=[speicher],
+        )
+        (sv,) = werte
+        return sv.value, sv.zusatz_attribute
+
+    p_ohne, p_mit = _prognose(speicher_soc_prozent=10.0), _prognose(speicher_soc_prozent=10.0, **morgen)
+    ctx_ohne, ctx_mit = baue_fenster_kontext(p_ohne, preis, jetzt=jetzt), baue_fenster_kontext(p_mit, preis, jetzt=jetzt)
+    assert len(ctx_mit.kosten) == 48 and sum(ctx_mit.ueberschuss_kwh[25:]) > 0, "der Überschuss von morgen ist da"
+    assert ctx_mit.kosten[36] < ctx_ohne.kosten[36], "er senkt die Kosten der günstigen Stunde von morgen"
+    assert ctx_mit.verbrauch_kwh[25:] == [0.0] * 23 == ctx_ohne.verbrauch_kwh[25:]
+    ohne = await _vorschlag(p_ohne, ctx_ohne)
+    assert await _vorschlag(p_mit, ctx_mit) == ohne
+    assert (ohne[0], ohne[1]["stunden"], ohne[1]["ersparnis_cent"]) == (5.5, ["02:00"], 96)
+
+    # Gegenprobe: der Kontext trägt den Verbrauch von morgen (der naheliegende Baufehler) ⇒ der Vorschlag bewegt sich.
+    mit_verbrauch = replace(ctx_mit, verbrauch_kwh=ctx_mit.verbrauch_kwh[:25] + [0.5] * 23)
+    x = await _vorschlag(p_mit, mit_verbrauch)
+    assert (x[0], x[1]["stunden"], x[1]["ersparnis_cent"]) == (9.0, ["02:00", "10:00"], 189)
+
+
 # ── 5 · P6 — Abweichungs-Ampel ──────────────────────────────────────────────
 
 async def test_p6_ohne_genauigkeits_tracking_gibt_es_keine_ampel(db, monkeypatch):

@@ -248,6 +248,62 @@ def test_temperatur_folgt_demselben_label():
     assert ctx.temperatur_c[3] == 3.0
 
 
+# ── 4b · Der Überschuss für morgen (10.12.2026) ─────────────────────────────
+
+def test_ueberschuss_fuer_morgen_nach_label_und_nur_unter_den_drei_bedingungen():
+    """Hat die Achse 48 Slots, gilt für die Slots 25 … 47 ``max(0; PV morgen − Verbrauch morgen)`` — Slot ``24 + i`` ←
+    Index ``i`` für ``i ≥ 1``, der Verbrauch nach seinem Stunden-Label. Gefüllt nur, wenn (a) für heute ein
+    Verbrauchsprofil vorliegt, (b) beide Morgen-Reihen vorliegen, (c) ``verbrauch_morgen_datum`` der Tag nach dem Tag der
+    Achse ist. Slot 24 bleibt die letzte Stunde von heute; der Verbrauch des Kontexts bleibt ab Slot 25 leer.
+
+    Die Morgen-Reihe des Verbrauchs hat 23 Einträge ohne das Label 2, damit Position und Label ab Index 2 auseinander
+    liegen — die Gegenprobe ohne Label (Rückfall auf die Position) liegt dort um eine Stunde daneben. Index 0 der
+    PV-Reihe von morgen ist groß, damit ein Wert von morgen in Slot 24 auffiele."""
+    jetzt = datetime(2026, 9, 22, 14, 0)
+    pv_heute = [0.0] * 14 + [5.0] + [0.0] * 9
+    pv_morgen = [9.0] + [float(i) for i in range(1, 24)]
+    labels_morgen = [h for h in range(24) if h != 2]
+    verbrauch_morgen = [0.5 * h for h in labels_morgen]
+
+    def _p(**morgen) -> dict:
+        p = _prognose(pv=pv_heute, verbrauch=[1.0] * 24)
+        p.update({"stundenprofil_day_plus_1": pv_morgen, "verbrauch_morgen_stundenprofil_kwh": verbrauch_morgen,
+                  "verbrauch_morgen_stunden_label": labels_morgen, "verbrauch_morgen_datum": "2026-09-23"})
+        p.update(morgen)
+        return p
+
+    def _ctx(prognose, morgen=True):
+        return baue_fenster_kontext(prognose, _preis({3: 5.0}, morgen=morgen), jetzt=jetzt)
+
+    ohne = _ctx(_p(stundenprofil_day_plus_1=None, verbrauch_morgen_stundenprofil_kwh=None))
+    mit = _ctx(_p())
+    assert len(mit.ueberschuss_kwh) == 48
+    nach_label = {2: 2.0}   # Label 2 fehlt ⇒ Verbrauch 0 ⇒ der ganze PV-Wert
+    erwartet = [nach_label.get(i, 0.5 * i) for i in range(1, 24)]
+    assert mit.ueberschuss_kwh[25:] == pytest.approx(erwartet)
+    assert mit.ueberschuss_kwh[24] == 0.0, "Slot 24 gehört zu heute — Index 0 von morgen landet nicht dort"
+    assert mit.ueberschuss_kwh[:25] == ohne.ueberschuss_kwh[:25] and ohne.ueberschuss_kwh[25:] == [0.0] * 23
+    assert mit.verbrauch_kwh == ohne.verbrauch_kwh and mit.verbrauch_kwh[25:] == [0.0] * 23
+    assert mit.kosten[:25] == ohne.kosten[:25]
+    assert all(m < o for m, o, u in zip(mit.kosten[25:], ohne.kosten[25:], erwartet) if u > 0)
+
+    # Gegenprobe nach Position: ohne Label rückt die Verbrauchsreihe ab Index 2 eine Stunde nach vorn.
+    nach_position = _ctx(_p(verbrauch_morgen_stunden_label=None))
+    assert nach_position.ueberschuss_kwh[27] == pytest.approx(3.0 - 0.5 * 4) != mit.ueberschuss_kwh[27]
+
+    # (c) Datum: heute oder übermorgen ⇒ 0 — mit dem richtigen Datum füllt dieselbe Reihe (oben).
+    for datum in ("2026-09-22", "2026-09-24", None):
+        assert _ctx(_p(verbrauch_morgen_datum=datum)).ueberschuss_kwh[25:] == [0.0] * 23, datum
+    # (b) eine Reihe fehlt ⇒ 0.
+    for fehlt in ("stundenprofil_day_plus_1", "verbrauch_morgen_stundenprofil_kwh"):
+        assert _ctx(_p(**{fehlt: None})).ueberschuss_kwh[25:] == [0.0] * 23, fehlt
+    # (a) ohne Verbrauchsprofil für heute bleibt auch morgen 0 (heute «unbekannt», nicht «kein Überschuss»).
+    assert _ctx(_p(verbrauch_stundenprofil_kwh=None)).ueberschuss_kwh == [0.0] * 48
+    # 25 Slots (keine Börse für morgen): die Morgen-Reihen ändern nichts.
+    assert _ctx(_p(), morgen=False) == _ctx(
+        _p(stundenprofil_day_plus_1=None, verbrauch_morgen_stundenprofil_kwh=None), morgen=False)
+
+
 # ── 5 · Die Teilzeile der laufenden Stunde (W9) ─────────────────────────────
 
 async def _anlage_mit_teilzeile(db, *, bis_slot: int, teilzeile_slot: int):

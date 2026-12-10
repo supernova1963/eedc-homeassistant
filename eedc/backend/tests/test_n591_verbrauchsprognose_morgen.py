@@ -350,11 +350,27 @@ async def _export_sensoren(db, anlage, monkeypatch, profil):
 
 
 async def test_p7_sensor_zustand_ist_die_summe_und_traegt_das_datum(db, monkeypatch):
+    import backend.api.routes.ha_export.anlage_sensorwerte as asw
+
+    # Das Prognose-Dict trägt das Stunden-Label der Morgen-Reihe (10.12.2026) — der Fenster-Kontext ordnet den Verbrauch
+    # von morgen danach auf seine Achse.
+    dicts: list = []
+    echt = asw.berechne_prognose_export
+
+    async def _spion(*a, **kw):
+        dicts.append(await echt(*a, **kw))
+        return dicts[-1]
+    monkeypatch.setattr(asw, "berechne_prognose_export", _spion)
+
     anlage = await _anlage(db)
     wp = {h: 0.1 for h in range(24)}
     by_key = await _export_sensoren(
         db, anlage, monkeypatch, _profil(wp_werktag=wp, referenz_hdd_kd=5.0),
     )
+    (p,) = dicts
+    assert p["verbrauch_morgen_stunden_label"] == list(range(24))
+    assert len(p["verbrauch_morgen_stunden_label"]) == len(p["verbrauch_morgen_stundenprofil_kwh"])
+    assert p["verbrauch_morgen_datum"] == "2026-03-19"
 
     assert "eedc_verbrauchsprognose_morgen_kwh" in by_key
     sv = by_key["eedc_verbrauchsprognose_morgen_kwh"]

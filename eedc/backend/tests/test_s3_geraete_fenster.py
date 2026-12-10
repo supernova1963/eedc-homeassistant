@@ -871,6 +871,107 @@ async def test_rest_und_mqtt_verteilen_gleich_und_die_abwahl_wirkt_nicht(db, mon
     assert abgewaehlt == {k: w for k, w in mqtt.items() if k[1] != "wp_warmwasser_fenster_ab"}
 
 
+async def test_ein_fenster_wandert_nach_morgen_nimmt_vom_ueberschuss_von_morgen_rest_gleich_mqtt(db, monkeypatch):
+    """Der Überschuss für morgen (10.12.2026): um 14:00 mit Börse und beiden Reihen für morgen (dieselbe PV-Glocke,
+    0,5 kWh Verbrauch je Stunde, Datum = morgen) liegt der Überschuss von morgen in Slot 32 … 39 (0,5 · 1,5 · 3,5 · 4,5 ·
+    4,5 · 3,5 · 2,5 · 0,5 kWh). Zwei Verbraucher mit je 7 kWh/Tag (3,5 kWh je Slot): der erste wandert nach morgen
+    09:00 (Slot 34/35, kostenlos) und nimmt dort 3,5 + 3,5 ⇒ Rest 0 und 1,0; der zweite rechnet mit dem Rest und liegt
+    morgen 11:00 (Slot 36/37, 4,5 + 3,5, kostenlos) — allein läge er wie der erste um 09:00. Je Slot nimmt die
+    Verteilung nie mehr, als da ist.
+
+    Im selben Test, auf derselben Welt: beide Aufrufer — REST `get_all_sensors` und MQTT `publish_anlage_sensors` — geben
+    für die nach morgen gewanderten Fenster dieselben Zahlen, Wert und Attribut für Attribut. Gegenprobe: ist
+    ``verbrauch_morgen_datum`` nicht der Tag nach heute, bleibt der Überschuss von morgen 0, und der erste Verbraucher
+    bleibt heute (14:00, Slot 15/16 mit dem halben Überschuss von Slot 15)."""
+    from backend.api.routes.ha_export import anlage_sensoren, anlage_sensorwerte, calculate_investition_sensors
+    from backend.api.routes.ha_export.sensoren import get_all_sensors
+    from backend.services import ha_export_fenster, ha_mqtt_sync
+    from backend.services.ha_export_fenster import FensterVerteilung
+
+    morgen = HEUTE + timedelta(days=1)
+    reihen_morgen = {"stundenprofil_day_plus_1": _prognose()["stundenprofil_heute"],
+                     "verbrauch_morgen_stundenprofil_kwh": [0.5] * 24,
+                     "verbrauch_morgen_stunden_label": list(range(24)), "verbrauch_morgen_datum": morgen.isoformat()}
+    preis = _preis(rang_profil_morgen=[{"stunde": h, "rang": 99, "preis_cent": 25.0, "unter_schwelle": False}
+                                       for h in range(24)], morgen_verfuegbar=True)
+    vierzehn = datetime.combine(HEUTE, datetime.min.time()).replace(hour=14)
+
+    def _kontext(**prognose):
+        return baue_fenster_kontext(_prognose(**prognose), preis, jetzt=vierzehn)
+
+    anlage = await _anlage(db)
+    je_tag = {"bezug_pv_kwh": 0.0, "bezug_netz_kwh": 0.0}
+    v1 = await _geraet(db, anlage, "sonstiges", {"kategorie": "verbraucher"},
+                       _monate_je_tag(7.0, "verbrauch_sonstig_kwh", je_tag))
+    v2 = await _geraet(db, anlage, "sonstiges", {"kategorie": "verbraucher"},
+                       _monate_je_tag(7.0, "verbrauch_sonstig_kwh", je_tag))
+
+    ctx = _kontext(**reihen_morgen)
+    assert ctx.ueberschuss_kwh[32:40] == pytest.approx([0.5, 1.5, 3.5, 4.5, 4.5, 3.5, 2.5, 0.5])
+    verteilung = FensterVerteilung(ctx)
+    werte = {}
+    for inv in (v1, v2):
+        werte[inv.id] = await calculate_investition_sensors(db, inv, None, None, None, fenster_ctx=ctx,
+                                                            verteilung=verteilung)
+    verteilung.aufloesen()
+    f1, f2 = _sv(werte[v1.id], "sonstiges_fenster_ab"), _sv(werte[v2.id], "sonstiges_fenster_ab")
+    assert f1.value[:16] == f"{morgen.isoformat()}T09:00" and f1.zusatz_attribute["kosten_cent_kwh"] == 0.0
+    assert f2.value[:16] == f"{morgen.isoformat()}T11:00" and f2.zusatz_attribute["kosten_cent_kwh"] == 0.0
+    assert verteilung.rest[34:38] == pytest.approx([0.0, 1.0, 1.0, 0.0])
+    assert all(0.0 <= r <= u + 1e-9 for r, u in zip(verteilung.rest, ctx.ueberschuss_kwh)), "nie mehr, als da ist"
+    allein = _sv(await _rechne(db, v2, ctx), "sonstiges_fenster_ab")
+    assert allein.value == f1.value and f2.value != allein.value
+
+    # Gegenprobe: falsches Datum der Morgen-Reihe ⇒ kein Überschuss morgen ⇒ das Fenster bleibt heute.
+    ctx_falsch = _kontext(**{**reihen_morgen, "verbrauch_morgen_datum": HEUTE.isoformat()})
+    assert ctx_falsch.ueberschuss_kwh[25:] == [0.0] * 23
+    heute_14 = _sv(await _rechne(db, v1, ctx_falsch), "sonstiges_fenster_ab")
+    assert heute_14.value[:16] == f"{HEUTE.isoformat()}T14:00"
+
+    # REST = MQTT für die nach morgen gewanderten Fenster.
+    async def _p(db_, anlage_, *, skip_jitter=False):
+        return _prognose(**reihen_morgen)
+
+    async def _q(db_, anlage_):
+        return preis
+    monkeypatch.setattr(anlage_sensorwerte, "berechne_prognose_export", _p)
+    monkeypatch.setattr(anlage_sensorwerte, "berechne_preis_export", _q)
+    echt = ha_export_fenster.baue_fenster_kontext
+    monkeypatch.setattr(anlage_sensoren, "baue_fenster_kontext",
+                        lambda p, q, b=None, *, jetzt: echt(p, q, b, jetzt=vierzehn))
+    rest = {(i.investition_id, s.key): (s.value, s.attribute)
+            for i in (await get_all_sensors(db=db)).investitionen for s in i.sensors if s.key == "sonstiges_fenster_ab"}
+
+    class _Klient:
+        is_available = True
+
+        def __init__(self):
+            self.werte: dict = {}
+
+        async def publish_all_sensors(self, svs, anlage_id, anlage_name, investition_id=None, investition_name=None):
+            for sv in svs:
+                if sv.definition.key == "sonstiges_fenster_ab":
+                    self.werte[(investition_id, sv.definition.key)] = (sv.value, dict(sv.zusatz_attribute))
+            return {"total": len(svs), "success": len(svs), "failed": 0, "errors": []}
+
+        async def publish_sensor_value(self, *a, **k):
+            return True
+
+    async def _broker(_db):
+        return None
+
+    async def _keine_abwahl(_db):
+        return set()
+    klient = _Klient()
+    monkeypatch.setattr(ha_mqtt_sync, "resolve_broker_config", _broker)
+    monkeypatch.setattr(ha_mqtt_sync, "MQTTClient", lambda *a, **k: klient)
+    monkeypatch.setattr(ha_mqtt_sync, "abgewaehlte_sensoren", _keine_abwahl)
+    await ha_mqtt_sync.publish_anlage_sensors(db, anlage, skip_jitter=True)
+    assert rest == klient.werte, (rest, klient.werte)
+    assert rest[(v1.id, "sonstiges_fenster_ab")] == (f1.value, f1.zusatz_attribute)
+    assert rest[(v2.id, "sonstiges_fenster_ab")] == (f2.value, f2.zusatz_attribute)
+
+
 def _kontext_ohne_preis(ueberschuss: list[float]):
     """Ein Kontext ohne Preis (nur Überschuss): Verbrauch 0, PV = der gewünschte Überschuss je Slot."""
     return baue_fenster_kontext(

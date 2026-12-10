@@ -103,6 +103,14 @@ Diese Sensoren entstehen **je Gerät** und nur, wenn eedc alle drei Fragen aus v
 > - Zwei Attribute sagen damit etwas anderes als vorher: `ueberschuss_kwh_im_fenster` (Kühlfenster) nennt den Überschuss, der dem Kühlfenster nach den vorrangigen Fenstern bleibt; `ersparnis_cent_vs_profil` (Heizfenster) vergleicht mit dem unverschobenen Profil auf dem Überschuss, der nach dem Warmwasser-Fenster der ersten Wärmepumpe bleibt.
 > - Die anlagenweiten Sensoren — `eedc_bestes_fenster_ab`, der Arbitrage-Vorschlag, die Überschuss-Prognose und «Einspeisung unerwünscht» — rechnen weiter mit dem ganzen Überschuss.
 >
+> **Der Überschuss für morgen** (seit 10.12.2026). Liegen die Börsenpreise für morgen vor (ab etwa 13 Uhr, gleich welchen Tarif du hast), sucht eedc das Fenster eines sonstigen Verbrauchers (`sonstiges_fenster_ab`) und das «beste Fenster» (`eedc_bestes_fenster_ab`) auch in den Stunden von morgen und rechnet dort mit dem für morgen erwarteten Überschuss — PV-Prognose von morgen minus Verbrauchsprognose von morgen, Stunde für Stunde. Ein Fenster, das du am Nachmittag abfragst, liegt deshalb oft morgen früh; wandert das Fenster eines Verbrauchers nach morgen, nimmt es dort vom Überschuss von morgen, und das nächste Fenster rechnet mit dem Rest. Bis dahin rechnete eedc für morgen ohne Überschuss: jede Stunde von morgen erschien zum vollen Preis.
+>
+> - Ohne Börsenpreise für morgen bleibt es bei heute.
+> - Ohne gelerntes Verbrauchsprofil für heute **oder** für den Tagestyp von morgen rechnet eedc für morgen weiter ohne Überschuss. Für heute deshalb, weil der Überschuss von heute dann unbekannt ist — sonst läge das Fenster an einem solchen Tag immer morgen.
+> - Die letzte Stunde von morgen (23–24 Uhr) liegt nicht auf der Achse.
+> - Die Fenster der Wärmepumpe (Warmwasser, Heizen, Kühlen) planen nicht nach morgen.
+> - Der Arbitrage-Vorschlag ändert sich dadurch nicht: er kennt für morgen keinen Bedarf.
+>
 > ⛔ **Bis v4.0.49 stand hier der Börsenpreis für alle** — auch für einen Haushalt mit festem Arbeitspreis, der den Börsenpreis nie zu Gesicht bekommt. Die damalige Begründung („ein fester Aufschlag verschiebt jede Stunde um denselben Betrag und ist deshalb für die Fensterwahl neutral") hält nicht, sobald Überschuss im Spiel ist: der Überschussanteil mindert den Preis **anteilig**, ein Aufschlag verschiebt die Überschuss-Stunden also weniger als die übrigen — und die Reihenfolge der Fenster kann kippen.
 
 > **Wie eedc eine Stunde beschriftet.** Jede Stundenangabe in diesen Sensoren sagt, ob sie einen **Beginn** oder ein **Ende** meint. Das ist nötig, weil eedc in Stunden-*Intervallen* rechnet: Der Slot „14" ist die Stunde von 13:00 bis 14:00 (dieselbe Konvention wie im HA-Energie-Dashboard und bei jedem Stromzähler — ein Zählerstand um 14:00 gehört zur Stunde davor).

@@ -272,6 +272,9 @@ async def berechne_prognose_export(db, anlage, *, skip_jitter: bool = False) -> 
                 verbrauch_morgen.wp_stunden_kwh if verbrauch_morgen else None
             ),
             "verbrauch_morgen_datum": verbrauch_morgen.datum if verbrauch_morgen else None,
+            # Das Stunden-Label der Morgen-Reihe (wie `verbrauch_stunden_label` für heute) — der
+            # Fenster-Kontext ordnet den Verbrauch von morgen danach auf seine Achse (10.12.2026).
+            "verbrauch_morgen_stunden_label": verbrauch_morgen.stunden_label if verbrauch_morgen else None,
             # ── S2: was die Steuerungs-Sensoren aus derselben Rechnung brauchen ──
             "speicher_voll_um_slot": speicher_voll_um_slot,
             # ── S3b: derselbe Sim-Lauf, zwei weitere Groessen ───────────────

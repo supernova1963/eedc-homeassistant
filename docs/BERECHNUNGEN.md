@@ -1611,7 +1611,8 @@ Einspeisung unerwünscht (§51) = Börsenpreis_Stunde < 0  UND  PV-Prognose_Slot
   `api/routes/ha_export/anlage_steuerung.py::_arbitrage_sensor`, Formel `core/berechnungen/fenster.py::arbitrage_vorschlag`)
   nimmt dasselbe Gate («lädt aus dem Netz») und dasselbe η Anlage, rechnet aber auf der Achse des Fenster-Kontexts. Sein
   Defizit je Slot ist `max(0, Verbrauch_Slot − PV-Prognose_Slot)` mit dem Verbrauch des Fenster-Kontexts (**Modell A**, dieselbe
-  Reihe wie «Überschuss-Prognose heute»; für morgen 0, Modell A kennt morgen nicht). Die Attribute `profil_typ`/`profil_tage`
+  Reihe wie «Überschuss-Prognose heute»; für morgen 0 — der Kontext führt den Verbrauch nur für heute, die
+  Verbrauchsprognose von morgen nimmt allein der Überschuss für morgen, s. §3.5g). Die Attribute `profil_typ`/`profil_tage`
   nennen Modell A (bis 4.3.7 stand dort die Annahme der Speicher-Simulation, Modell B, samt `verbrauch_annahme_kwh`; N-856).
   ```
   Ladestunden  = Slots ab jetzt mit ctx.guenstig, Kosten = Bezugspreis-Reihe (kosten_profil)
@@ -3229,7 +3230,8 @@ P8  Bedingung  = kuehl_je_monat nicht leer  ∧  hat_kuehl_zaehler(Gerät, Zeile
 Verteilung  (je Anlage und Rechenlauf, REST get_all_sensors und MQTT publish_anlage_sensors gleich; seit 10.12.2026)
     Reihenfolge = Wärmepumpen nach id (je Gerät P4, P7, P8), dann sonstige Verbraucher (P9) nach id
                   — die Antwort behält ihre Reihenfolge (Platzhalter, aufgelöst nach allen Geräten)
-    Rest        = Kopie von ctx.ueberschuss_kwh; jedes Fenster rechnet auf dem Kontext mit Rest
+    Rest        = Kopie von ctx.ueberschuss_kwh (bei 48 Slots ab Slot 25 der Überschuss für morgen, s. unten);
+                  jedes Fenster rechnet auf dem Kontext mit Rest
                   (kontext_mit_rest: Kostenreihen aus dem Rest, Preise, Frist und Achse wie ctx)
     P4/P8/P9    Abzug je Slot des Fensters = min(Rest; Menge ÷ Dauer)                 # ueberschuss_nach_fenster
     P7          einmal je Anlage, bei der ersten Wärmepumpe der Reihenfolge (nach ihrem Warmwasser);
@@ -3246,8 +3248,36 @@ Der Kontext selbst bleibt unverändert: «bestes Fenster», Arbitrage-Vorschlag,
 ein allein gerechnetes Gerät teilt den Überschuss zwischen seinen eigenen Fenstern. **Benannte Grenzen:** Speicher und
 Wallbox nehmen nicht teil · bei mehreren Wärmepumpen gibt es ein gemeinsames Heizfenster aus der gemeinsamen Reihe · die
 Reihenfolge ist fest (keine Rangfolge an der Anlage) · jedes Fenster wird bei jedem Lauf ab jetzt neu gesucht, verteilt
-wird der Rest des Tages · die Menge eines Geräts steckt weiter auch im Verbrauchsprofil · ein sonstiger Erzeuger ist im
+wird der Rest der Achse (heute; liegt die Börse für morgen vor, auch morgen) · die Menge eines Geräts steckt weiter auch im Verbrauchsprofil · ein sonstiger Erzeuger ist im
 Überschuss nicht enthalten.
+
+**Überschuss für morgen (seit 10.12.2026).** Hat die Achse 48 Slots (die Börsenreihe für morgen liegt vor, ab etwa 13 Uhr;
+der Tarif kommt in der Bedingung nicht vor), rechnet der Kontext-Bau (`ha_export_fenster.py::baue_fenster_kontext`, Reihen
+aus `_reihen_von_morgen`) für die Slots 25 … 47 dieselbe Formel wie für heute:
+
+```
+Überschuss[24 + i] = max(0; PV_morgen[i] − Verbrauch_morgen[i])        für i = 1 … 23
+    PV_morgen         = stundenprofil_day_plus_1 (24 Backward-Slots von morgen, nach Position)
+    Verbrauch_morgen  = verbrauch_morgen_stundenprofil_kwh nach verbrauch_morgen_stunden_label (wie heute nach Label)
+    nur wenn  (a) für heute ein Verbrauchsprofil vorliegt (derselbe Zweig, in dem der Überschuss von heute entsteht)
+              (b) beide Reihen für morgen vorliegen
+              (c) verbrauch_morgen_datum = Tag der Achse + 1 (Achse: Uhr des Prozesses; Verbrauchsreihe: Berliner Uhr)
+    sonst     Überschuss[25 … 47] = 0 (volle Slot-Preise für morgen)
+    Slot 24   bleibt die letzte Stunde von heute; Slot 48 (morgen 23–24 Uhr) liegt nicht auf der Achse
+    ctx.verbrauch_kwh bleibt ab Slot 25 leer
+```
+
+Die Kostenreihen (`kosten`, `kosten_je_verwendung`) und der Rest der Verteilung folgen ohne eigene Änderung. *Folge:*
+`sonstiges_fenster_ab` (das einzige Geräte-Fenster ohne Frist) und `eedc_bestes_fenster_ab` können am Nachmittag morgen
+liegen; ein nach morgen gewandertes Fenster nimmt vom Überschuss von morgen. **Bewegt sich nicht:** die Fenster der
+Wärmepumpe (P4/P8 enden mit Slot 24 bzw. der Temperatur-Spitze von heute, P7 liegt in der Heizzeit von heute) · «Überschuss-Prognose
+heute» · der Arbitrage-Vorschlag — er paart je Defizitstunde nur günstige Stunden davor (N-860), und für morgen führt
+der Kontext kein Defizit; der Überschuss von morgen senkt nur Kosten ab Slot 25, die er dann nicht liest. *Grund für (a):*
+ohne Profil für heute ist der Überschuss von heute unbekannt und als 0 geführt (N-332); füllte eedc morgen trotzdem, läge
+das «beste Fenster» an einem solchen Tag immer morgen. **Benannte Grenzen:** ohne Börsenpreise für morgen bleibt die Achse
+bei heute · ohne gelerntes Verbrauchsprofil für heute oder für den Tagestyp von morgen bleibt der Überschuss morgen 0 · die
+letzte Stunde von morgen liegt nicht auf der Achse · die Fenster der Wärmepumpe planen nicht nach morgen · der
+Arbitrage-Vorschlag kennt für morgen keinen Bedarf.
 
 **Warum je Gerät und nicht aus den Monats-Fakten:** `WpFakten.strom_warmwasser_kwh` ist eine anlagenweite Summe über
 alle Wärmepumpen; P4 liest deshalb die Gerätezeilen über `imd_typ_beitrag`, dieselbe Lesetür, die die Monats-Fakten
