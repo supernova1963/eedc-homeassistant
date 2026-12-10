@@ -1215,7 +1215,7 @@ STEUERUNG_SENSOREN = [
         # ⚠ Ein Vorschlag ist keine gemessene Menge und auch keine Prognose —
         # deshalb weder device_class noch state_class. Er entsteht nur, wenn
         # sich etwas lohnt; sonst gibt es ihn nicht (ADR-002/P4).
-        formel="Empfohlene Netzladung heute — laden in günstigen Stunden, entladen gegen das teuerste Defizit danach; Ersparnis als Attribut",
+        formel="Empfohlene Netzladung heute — laden in günstigen Stunden, entladen gegen spätere Defizitstunden, größte Ersparnis zuerst; Ersparnis als Attribut",
     ),
     # ── P5 · bestes Fenster ─────────────────────────────────────────────────
     SensorDefinition(

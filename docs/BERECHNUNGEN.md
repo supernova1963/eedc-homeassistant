@@ -1611,9 +1611,23 @@ Einspeisung unerwünscht (§51) = Börsenpreis_Stunde < 0  UND  PV-Prognose_Slot
   `api/routes/ha_export/anlage_steuerung.py::_arbitrage_sensor`, Formel `core/berechnungen/fenster.py::arbitrage_vorschlag`)
   nimmt dasselbe Gate («lädt aus dem Netz») und dasselbe η Anlage, rechnet aber auf der Achse des Fenster-Kontexts. Sein
   Defizit je Slot ist `max(0, Verbrauch_Slot − PV-Prognose_Slot)` mit dem Verbrauch des Fenster-Kontexts (**Modell A**, dieselbe
-  Reihe wie «Überschuss-Prognose heute»; für morgen 0, Modell A kennt morgen nicht); die Paarung mit den günstig markierten Slots
-  (`ctx.guenstig`) steht im Docstring der Formel. Die Attribute `profil_typ`/`profil_tage` nennen Modell A (bis 4.3.7 stand dort
-  die Annahme der Speicher-Simulation, Modell B, samt `verbrauch_annahme_kwh`; N-856).
+  Reihe wie «Überschuss-Prognose heute»; für morgen 0, Modell A kennt morgen nicht). Die Attribute `profil_typ`/`profil_tage`
+  nennen Modell A (bis 4.3.7 stand dort die Annahme der Speicher-Simulation, Modell B, samt `verbrauch_annahme_kwh`; N-856).
+  ```
+  Ladestunden  = Slots ab jetzt mit ctx.guenstig, Kosten = Bezugspreis-Reihe (kosten_profil)
+  je Defizit-Slot h:  Ladestunde = die billigste Ladestunde VOR h (gleich teure: die frühere)          # N-860, Regel C
+                      Spanne_h   = Kosten_h − Kosten_Lade ÷ η                 Paar nur, wenn Spanne_h > 0
+  Paare absteigend nach Spanne (gleiche Spanne: früherer Defizit-Slot zuerst), bis der freie Platz erschöpft ist:
+                      Menge_h    = min(Defizit_h, frei − schon geladen)
+  Vorschlag = Σ Menge_h (kWh, 2 Stellen) · Ersparnis = Σ Menge_h × Spanne_h     ohne Paar kein Sensor (keine 0)
+  ```
+  **Welche Slots günstig sind** (`ctx.guenstig`, gebildet in `preis_reihe.bezugspreis_reihe` bzw. ohne Tarif im Fenster-Kontext):
+  ohne Tarif und bei **dynamischem** Tarif die Börsen-Markierung von `eedc_preis_rang` (bei dynamischem Tarif seit N-862 —
+  vorher keiner, der Vorschlag entstand nie), bei einem Zeitfenster-Tarif die Slots unter dem Stammpreis, bei einem
+  **Festpreis** keiner — dort entsteht kein Vorschlag. Die Kosten sind immer die der Bezugspreis-Reihe (dynamisch: Börse plus
+  Aufschlag). Bis 4.3.7 übersprang die Paarung einen Bedarf, sobald die billigste günstige Stunde — etwa morgen früh — nach
+  ihm lag (N-860). **Benannte Grenze:** der freie Platz zählt als eine Summe über den ganzen Horizont; Laden, Entladen und
+  erneutes Laden im Verlauf werden nicht nachgerechnet.
 * **Code-Ort je Phase (RF-51):** `_bezugspreis_jetzt` (Bezugspreis, Vergütung; Formeltext `_bezug_berechnung`) ·
   `_eigenverbrauchswert` · `_speicher_kosten` (η Anlage, Speicherstrom, Netzladen) · `_speicher_reichweite` (leer um,
   reicht bis Mitternacht) · `_abregelung_und_51`. Anwender-Wortlaut und Attribute:

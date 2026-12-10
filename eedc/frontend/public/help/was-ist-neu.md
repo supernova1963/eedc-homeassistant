@@ -23,6 +23,8 @@
 
 **HA-Export: der Arbitrage-Vorschlag nennt sein Verbrauchsprofil.** Die Attribute `profil_typ` und `profil_tage` von „Arbitrage-Vorschlag“ (`eedc_arbitrage_vorschlag_kwh`) nennen jetzt das Verbrauchsprofil, mit dem der Vorschlag rechnet – dasselbe wie an „Überschuss-Prognose heute“. Bisher stand dort die Annahme der Speicher-Simulation hinter „Speicher voll um“; `profil_wochen`, `profil_halbwertszeit_tage`, `profil_stufe` und `verbrauch_annahme_kwh` entfallen an diesem Sensor. Der Vorschlag selbst ändert sich nicht. → [Sensor-Referenz: Steuerungshilfen](SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu)
 
+**HA-Export: der Arbitrage-Vorschlag mit dynamischem Tarif – und wenn morgen billiger ist.** Mit einem dynamischen Stromtarif entstand „Arbitrage-Vorschlag“ (`eedc_arbitrage_vorschlag_kwh`) bisher nie; jetzt gelten dort die günstigen Stunden der Börse, gerechnet wird mit deinem Preis (Börse plus Aufschlag). Lagen die günstigsten Stunden erst morgen, fiel der Vorschlag außerdem zu klein aus (an einer Testanlage 11 statt 12 kWh); jetzt lädt jede Bedarfsstunde in der billigsten günstigen Stunde vor ihr, und reicht der Platz im Speicher nicht für alles, kommt die größte Ersparnis zuerst. Mit einem Festpreis gibt es weiterhin keinen Vorschlag. → [Sensor-Referenz: Steuerungshilfen](SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu)
+
 ---
 
 ## v4.3.7 — 9. Dezember 2026

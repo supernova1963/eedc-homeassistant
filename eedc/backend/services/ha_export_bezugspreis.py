@@ -144,11 +144,12 @@ def _ust_prozent(anlage) -> float:
     return wert if 0.0 <= wert < 100.0 else UST_DEFAULT_PROZENT
 
 
-def _boerse_backward(preis: Optional[dict], laenge: int) -> list[Optional[float]]:
+def _boerse_backward(preis: Optional[dict], laenge: int, feld: str = "preis_cent") -> list:
     """Die Börsenreihen von heute und morgen auf die backward-Achse legen.
 
     Dieselbe Verschiebung wie im Fenster-Kontext — über **dieselbe** benannte
-    Funktion, nicht über ein zweites `h + 1`.
+    Funktion, nicht über ein zweites `h + 1`. ``feld="unter_schwelle"`` legt
+    statt des Preises die Börsen-Markierung «günstig» auf die Achse (N-862).
     """
     preis = preis or {}
     out: list[Optional[float]] = [None] * laenge
@@ -159,7 +160,7 @@ def _boerse_backward(preis: Optional[dict], laenge: int) -> list[Optional[float]
                 continue
             slot = versatz + forward_stunde_zu_backward_slot(h)
             if 0 <= slot < laenge:
-                out[slot] = eintrag.get("preis_cent")
+                out[slot] = eintrag.get(feld)
     return out
 
 
@@ -432,6 +433,8 @@ async def lade_bezugspreise(
     aufschlag = await lade_aufschlag(db, anlage, allgemein_heute, heute=heute)
 
     boerse = _boerse_backward(preis, laenge)
+    # N-862: bei dynamischem Tarif gilt die Börsen-Markierung «günstig» weiter.
+    boerse_guenstig = [bool(g) for g in _boerse_backward(preis, laenge, feld="unter_schwelle")]
     if ist_dynamisch(allgemein_heute) and boerse and boerse[0] is None:
         boerse[0] = await _boerse_slot_null(db, anlage.id, heute)
 
@@ -441,7 +444,7 @@ async def lade_bezugspreise(
         t_morgen = tarife_morgen.get(verwendung)
         reihe_h = bezugspreis_reihe(
             tarif=t_heute, heute=heute, laenge=laenge,
-            boerse_backward=boerse,
+            boerse_backward=boerse, boerse_guenstig_backward=boerse_guenstig,
             aufschlag_cent=(aufschlag.cent if aufschlag else None), ust_prozent=ust,
         )
         if t_morgen is t_heute or laenge <= 25:
@@ -451,7 +454,7 @@ async def lade_bezugspreise(
         # am Slot 25 (morgen 00:00).
         reihe_m = bezugspreis_reihe(
             tarif=t_morgen, heute=heute, laenge=laenge,
-            boerse_backward=boerse,
+            boerse_backward=boerse, boerse_guenstig_backward=boerse_guenstig,
             aufschlag_cent=(aufschlag.cent if aufschlag else None), ust_prozent=ust,
         )
         preise = reihe_h.preis_cent[:25] + reihe_m.preis_cent[25:]

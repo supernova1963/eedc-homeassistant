@@ -63,6 +63,18 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   `verbrauch_annahme_kwh`), gerechnet hat der Vorschlag aber mit dem Verbrauchsprofil der Überschuss-Prognose. Jetzt stehen dort
   `profil_typ` und `profil_tage` dieses Profils, wie an „Überschuss-Prognose heute“; die vier übrigen Attribute entfallen. Der
   Vorschlag selbst ändert sich dadurch nicht.
+- **HA-Export: der Arbitrage-Vorschlag fällt nicht mehr zu klein aus, wenn die günstigsten Stunden erst morgen kommen.**
+  Lagen die günstigen Stunden von morgen unter denen von heute, ließ `eedc_arbitrage_vorschlag_kwh` die teuersten
+  Abendstunden von heute aus — Menge und Ersparnis lagen zu niedrig (an einer Testanlage: 11 statt 12 kWh und 270 statt
+  357 ct, mit dem echten Verbrauchsprofil 5 statt 9 kWh und 94 statt 195 ct). Jetzt lädt jede Bedarfsstunde in der
+  billigsten günstigen Stunde vor ihr; reicht der freie Platz im Speicher nicht für alle, kommen die Paare mit der größten
+  Ersparnis zuerst. Liegen die günstigsten Stunden vor dem Bedarf, ändert sich nichts.
+- **HA-Export: der Arbitrage-Vorschlag entsteht jetzt auch mit einem dynamischen Tarif.** Mit einem dynamischen Stromtarif
+  galt bisher keine Stunde als günstig, und `eedc_arbitrage_vorschlag_kwh` entstand nie. Jetzt gelten dort die günstigen
+  Stunden der Börse (dieselben wie bei „Günstige Stunde“), gerechnet wird mit deinem Preis, also Börse plus Aufschlag (an einer
+  Testanlage: 12 kWh mit 486 ct Ersparnis bzw. 9 kWh mit 214 ct, bisher kein Vorschlag). Ohne Tarif und mit Zeitfenster-Tarif
+  ändert sich nichts; mit einem Festpreis entsteht der Vorschlag weiterhin nicht, weil keine Stunde billiger ist als die
+  andere.
 
 ## [4.3.7] - 2026-12-09
 

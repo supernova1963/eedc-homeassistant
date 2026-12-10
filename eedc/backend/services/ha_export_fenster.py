@@ -369,7 +369,9 @@ def baue_fenster_kontext(
     # ⭐ **S3b: der Preis, den der Haushalt zahlt — nicht die Börse für alle.**
     # Liegt eine Bezugspreis-Reihe vor, ersetzt sie die Börsenreihe VOLLSTÄNDIG
     # (auch ihre `guenstig`-Markierung: „ich zahle jetzt weniger als sonst" ist
-    # eine andere Frage als „die Stunde ist am Markt billig"). Ohne Reihe bleibt
+    # eine andere Frage als „die Stunde ist am Markt billig"; bei einem
+    # dynamischen Tarif trägt die Reihe selbst die Börsen-Markierung, N-862 —
+    # `preis_reihe.bezugspreis_reihe`). Ohne Reihe bleibt
     # es bei der Börse — der Stand vor S3b, und der Weg für jeden, der noch
     # keinen Tarif gepflegt hat.
     preis_je_verwendung: dict[str, list[Optional[float]]] = {}

@@ -216,6 +216,27 @@ def test_dynamisch_mit_aufschlag_ist_das_chat_beispiel():
     assert reihe.preis_cent[1] == 24.09      # 1,19 × 5,00 + 18,14
     assert reihe.ist_vollstaendig
 
+    # N-862: bei dynamischem Tarif trägt die Reihe die Börsen-Markierung «günstig» (beide Fälle, mit und ohne Aufschlag);
+    # der Preis bleibt der Endpreis. Gegenprobe: ohne übergebene Markierung ist kein Slot günstig (der Stand bis 10.12.2026).
+    markierung = [False, False, True, True] + [False] * 21
+    for aufschlag_cent in (aufschlag, None):
+        mit = bezugspreis_reihe(
+            tarif=_Tarif(vertragsart="dynamisch"), heute=HEUTE, laenge=25,
+            boerse_backward=[None] + [5.0] * 24, boerse_guenstig_backward=markierung,
+            aufschlag_cent=aufschlag_cent, ust_prozent=19.0,
+        )
+        assert mit.guenstig == markierung
+        assert mit.preis_cent[2] == (24.09 if aufschlag_cent else 5.0)
+    ohne = bezugspreis_reihe(
+        tarif=_Tarif(vertragsart="dynamisch"), heute=HEUTE, laenge=25,
+        boerse_backward=[None] + [5.0] * 24, aufschlag_cent=aufschlag, ust_prozent=19.0,
+    )
+    assert not any(ohne.guenstig)
+    # Festpreis bleibt ohne günstige Stunde, auch wenn eine Börsen-Markierung daneben läge.
+    fest = bezugspreis_reihe(tarif=_Tarif(netzbezug_arbeitspreis_cent_kwh=30.0, vertragsart="fest"), heute=HEUTE,
+                             laenge=25, boerse_guenstig_backward=markierung)
+    assert not any(fest.guenstig)
+
 
 def test_dynamisch_gewinnt_gegen_gepflegte_zeitfenster():
     """Mischform: der Marktpreis ist die Wirklichkeit, die Fenster sind Altlast.

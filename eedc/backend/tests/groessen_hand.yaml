@@ -593,7 +593,7 @@ sensor:
   "eedc_arbitrage_vorschlag_kwh":
     abschnitt: "SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu"
     test: "backend/tests/test_fenster_rechner.py"
-    hinweis: "Empfohlene **Netzladung** des Speichers heute — laden in günstigen Stunden, entladen gegen das teuerste Defizit danach. Attribute: `stunden`, `ersparnis_cent`, `soc_prozent`, `frei_kwh`, `wirkungsgrad_prozent`, `arbitrage_faehig`. ⚠ Er entsteht **nur**, wenn mindestens ein Speicher „lädt aus dem Netz\" gesetzt hat **und** sich etwas lohnt — sonst gibt es ihn nicht (eine 0 hieße „geprüft und lohnt nicht\", und das ist eine andere Aussage)"
+    hinweis: "Empfohlene **Netzladung** des Speichers heute — laden in günstigen Stunden, entladen gegen spätere Defizitstunden, größte Ersparnis zuerst. Attribute: `stunden`, `ersparnis_cent`, `soc_prozent`, `frei_kwh`, `wirkungsgrad_prozent`, `arbitrage_faehig`. ⚠ Er entsteht **nur**, wenn mindestens ein Speicher „lädt aus dem Netz\" gesetzt hat **und** sich etwas lohnt — sonst gibt es ihn nicht (eine 0 hieße „geprüft und lohnt nicht\", und das ist eine andere Aussage)"
   "eedc_bestes_fenster_ab":
     abschnitt: "SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu"
     test: "backend/tests/test_fenster_rechner.py"

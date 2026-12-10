@@ -269,3 +269,97 @@ def test_arbitrage_laedt_nicht_nach_dem_bedarf():
     a = arbitrage_vorschlag(kosten, _reihe({8: 4.0}), 5.0, 90.0,
                             _reihe({20: True}, default=False))
     assert a is None
+
+
+def _paarung_gegenprobe(kosten, defizit, frei_kwh, eta_prozent, guenstig, ab_h, *, lesart):
+    """Gegenprobe zu N-860: zwei Paarungen, die NICHT die Regel sind — nur Menge und Ersparnis (gerundet wie das Produkt).
+
+    ``"alt"``: die Schleife bis 10.12.2026 (ein gemeinsamer Zeiger über die Ladestunden; lag die billigste nach dem Bedarf,
+    fiel der Bedarf aus). ``"A"``: je Bedarf die billigste günstige Stunde davor, aber nach Bedarfs-PREIS gefüllt statt nach
+    Spanne (die zurückgenommene Lesart)."""
+    eta = eta_prozent / 100.0
+    lade = sorted((h for h in range(ab_h, len(kosten)) if kosten[h] is not None and guenstig[h]),
+                  key=lambda h: (kosten[h], h))
+    entlade = sorted((h for h in range(min(lade) + 1, len(kosten)) if kosten[h] is not None and defizit[h] > 0),
+                     key=lambda h: (-kosten[h], h))
+    geladen = ersparnis = 0.0
+    i = 0
+    for h in entlade:
+        if frei_kwh - geladen <= 1e-9:
+            break
+        if lesart == "alt":
+            if i >= len(lade):
+                break
+            if lade[i] >= h:
+                i += 1
+                continue
+            lade_h = lade[i]
+        else:
+            lade_h = next((k for k in lade if k < h), None)
+            if lade_h is None:
+                continue
+        spanne = kosten[h] - kosten[lade_h] / eta
+        if spanne <= 0:
+            if lesart == "alt":
+                break
+            continue
+        menge = min(defizit[h], frei_kwh - geladen)
+        geladen += menge
+        ersparnis += menge * spanne
+    return round(geladen, 2), round(ersparnis, 1)
+
+
+def test_arbitrage_n860_je_bedarf_die_billigste_stunde_davor_gefuellt_nach_spanne():
+    """N-860, Regel C (Gernot 10.12.2026). Register-Lage: 48 Slots zu 30 ct; günstig heute Slots 15–16 zu 10 ct; Defizit je
+    2 kWh in den Slots 19/20/21 zu 40/38/36 ct; frei 10 kWh, η 90 %, ab Slot 15; günstig morgen Slots 36–37 zu 12 bzw. 8 ct.
+    Handrechnung: die Slots von morgen liegen NACH den Abend-Slots und helfen ihnen nicht; jeder lädt bei 10 ct ⇒ 11,11 ct je
+    kWh; 2 × (28,89 + 26,89 + 24,89) = 161,33 ct, 6,0 kWh — gleich, ob morgen 12 oder 8 ct kostet.
+
+    Kapazitäts-Lage (frei 2 kWh, η 100 %): günstig Slot 2 zu 30 ct, Slots 5/6 zu 10 ct; Bedarf Slot 4 (1 kWh, 40 ct) und
+    Slot 10 (2 kWh, 30 ct). Spannen: Slot 4 mit Slot 2 = 10 ct, Slot 10 mit Slot 5 = 20 ct ⇒ Slot 10 zuerst, 2 kWh × 20 =
+    40 ct. Gegenproben im selben Test: die alte Schleife fällt in der Register-Lage auf 2,0 kWh / 49,8 ct, die Lesart A
+    (nach Bedarfs-Preis gefüllt) in der Kapazitäts-Lage auf 30 ct."""
+    def register(morgen_cent):
+        k = [30.0] * 48
+        k[15] = k[16] = 10.0
+        k[19], k[20], k[21] = 40.0, 38.0, 36.0
+        k[36] = k[37] = morgen_cent
+        d = [0.0] * 48
+        d[19] = d[20] = d[21] = 2.0
+        return k, d, 10.0, 90.0, [h in (15, 16, 36, 37) for h in range(48)], 15
+
+    for morgen_cent in (12.0, 8.0):
+        a = arbitrage_vorschlag(*register(morgen_cent))
+        assert (a.menge_kwh, a.ersparnis_cent, a.lade_stunden) == (6.0, 161.3, (15,)), morgen_cent
+
+    k = [30.0] * 12
+    k[4], k[5], k[6] = 40.0, 10.0, 10.0
+    kapazitaet = (k, _reihe({4: 1.0, 10: 2.0}, n=12), 2.0, 100.0, _reihe({2: True, 5: True, 6: True}, n=12, default=False), 0)
+    a = arbitrage_vorschlag(*kapazitaet)
+    assert (a.menge_kwh, a.ersparnis_cent, a.lade_stunden) == (2.0, 40.0, (5,))
+
+    # Gegenproben: alte Schleife und Lesart A — beide fielen an diesen Proben durch.
+    assert _paarung_gegenprobe(*register(12.0), lesart="alt") == (6.0, 161.3)
+    assert _paarung_gegenprobe(*register(8.0), lesart="alt") == (2.0, 49.8)
+    assert _paarung_gegenprobe(*register(8.0), lesart="A") == (6.0, 161.3)
+    assert _paarung_gegenprobe(*kapazitaet, lesart="A") == (2.0, 30.0)
+
+
+def test_arbitrage_gleiche_spanne_frueherer_bedarf_zuerst_und_unrentables_paar_beendet_nichts():
+    """Reihenfolge bei gleicher Spanne (Docstring): die frühere Defizitstunde zuerst — Slot 8 (40 ct) lädt bei Slot 3
+    (10 ct), Slot 12 (35 ct) bei Slot 10 (5 ct), η 100 %: beide Spannen 30 ct; frei 1 kWh ⇒ Slot 8 bekommt den Platz,
+    geladen wird bei Slot 3 (umgekehrt stünde dort Slot 10). Ein Paar mit Spanne ≤ 0 wird nicht
+    gebildet und hält die übrigen nicht auf: günstig Slot 5 zu 39 ct und Slot 10 zu 5 ct, η 90 %; Bedarf Slot 8 zu 40 ct (nur
+    Slot 5 davor: 40 − 43,33 < 0) und Slot 12 zu 30 ct (Slot 10 davor: 30 − 5,56 = 24,44 ct). Gegenprobe: die alte Schleife
+    brach am ersten unrentablen Paar ab — kein Vorschlag."""
+    k = [20.0] * 24
+    k[3], k[8], k[10], k[12] = 10.0, 40.0, 5.0, 35.0
+    a = arbitrage_vorschlag(k, _reihe({8: 1.0, 12: 1.0}), 1.0, 100.0, _reihe({3: True, 10: True}, default=False))
+    assert (a.menge_kwh, a.ersparnis_cent, a.lade_stunden) == (1.0, 30.0, (3,))
+
+    k = [30.0] * 24
+    k[5], k[10], k[8], k[12] = 39.0, 5.0, 40.0, 30.0
+    eingang = (k, _reihe({8: 1.0, 12: 1.0}), 5.0, 90.0, _reihe({5: True, 10: True}, default=False), 0)
+    a = arbitrage_vorschlag(*eingang)
+    assert (a.menge_kwh, a.ersparnis_cent, a.lade_stunden) == (1.0, 24.4, (10,))
+    assert _paarung_gegenprobe(*eingang, lesart="alt") == (0.0, 0.0)

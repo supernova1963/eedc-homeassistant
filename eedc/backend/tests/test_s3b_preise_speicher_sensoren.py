@@ -268,6 +268,30 @@ async def test_dynamisch_mit_abrechnung_traegt_den_endpreis(db, monkeypatch):
     # …und jetzt IST der Preis vollständig ⇒ der Eigenverbrauchs-Wert entsteht.
     assert sv["eedc_eigenverbrauch_wert_cent"].value == 16.09    # 24,09 − 8,00
 
+    # N-862 (Gernot 10.12.2026), dieselbe Welt: mit Speicher «lädt aus dem Netz» entsteht bei dynamischem Tarif der
+    # Arbitrage-Vorschlag — die Markierung «günstig» kommt von der Börse, gerechnet wird mit dem Endpreis.
+    await _speicher(db, anlage.id, eta=95.0)
+    arbitrage_preis = _preis(preise={2: 3.0, 3: 3.0, 18: 45.0, 19: 45.0})
+    _stelle(monkeypatch, _prognose(speicher_soc_prozent=10.0), arbitrage_preis)
+    nachts = datetime(2026, 9, 22, 1, 0)
+    sv = await _rechne(db, anlage, jetzt=nachts)
+    arb = sv["eedc_arbitrage_vorschlag_kwh"]
+    assert arb.zusatz_attribute["preisquelle"] == "boerse_plus_aufschlag"
+    assert arb.zusatz_attribute["stunden"] == ["02:00"]
+    # Handrechnung, Endpreis = 1,19 × Börse + 18,14: laden in Slot 3 (02–03 Uhr, 3 ct ⇒ 21,71 ct ÷ η 0,95 = 22,853 ct);
+    # Bedarf 0,5 kWh in jedem Slot ohne PV nach Slot 3 — Slot 4 selbst kostet 21,71 ct (Spanne < 0, kein Paar), bleiben 11
+    # Slots: 19/20 (18/19 Uhr, 45 ct ⇒ 71,69 ct, Spanne 48,837) und 9 zu 20 ct (⇒ 41,94 ct, Spanne 19,087).
+    # 11 × 0,5 = 5,5 kWh; 0,5 × (2 × 48,837 + 9 × 19,087) = 134,73 ⇒ 135 ct. Mit der nackten Börse wären es 118 ct.
+    assert arb.value == 5.5
+    assert arb.zusatz_attribute["ersparnis_cent"] == 135
+    # Gegenprobe im selben Test: ohne die Börsen-Markierung (der Stand bis 10.12.2026) entsteht kein Vorschlag.
+    from backend.services import ha_export_bezugspreis as hb
+
+    ohne_markierung = hb.bezugspreis_reihe
+    monkeypatch.setattr(hb, "bezugspreis_reihe", lambda **kw: ohne_markierung(
+        **{k: v for k, v in kw.items() if k != "boerse_guenstig_backward"}))
+    assert "eedc_arbitrage_vorschlag_kwh" not in await _rechne(db, anlage, jetzt=nachts)
+
 
 async def test_dynamisch_mit_sensorpaaren_wenn_keine_abrechnung_da_ist(db, monkeypatch):
     """Stufe 2 der Kaskade — Median über gemessene Stunden, ≥ 24 Paare."""

@@ -98,10 +98,11 @@ class PreisReihe:
 
     preis_cent: list[Optional[float]]
     #: Ist dieser Slot der **günstige** Teil des Tarifs? Für einen Zeittarif die
-    #: Slots unter dem Stammpreis (Niedertarif); sonst überall `False`.
-    #: ⛔ **Nicht** die Börsen-Günstig-Markierung von `eedc_preis_rang` — die
-    #: beantwortet „ist die Stunde am Markt billig", diese hier „zahle ich in
-    #: dieser Stunde weniger als sonst".
+    #: Slots unter dem Stammpreis (Niedertarif); bei einem **dynamischen** Tarif
+    #: die Börsen-Markierung von `eedc_preis_rang` (N-862: dort ist der Preis
+    #: Börse plus fester Aufschlag, die am Markt günstigen Stunden sind auch die
+    #: des Haushalts); bei einem Festpreis überall `False`. Die Frage ist immer
+    #: „zahle ich in dieser Stunde weniger als sonst".
     guenstig: list[bool]
     #: `vertrag` · `zeitfenster` · `boerse_plus_aufschlag` · `boersenpreis` · `keine`
     quelle: str
@@ -136,6 +137,7 @@ def bezugspreis_reihe(
     boerse_backward: Optional[Sequence[Optional[float]]] = None,
     aufschlag_cent: Optional[float] = None,
     ust_prozent: Optional[float] = None,
+    boerse_guenstig_backward: Optional[Sequence[bool]] = None,
 ) -> PreisReihe:
     """Der Bezugspreis je Slot der Achse — die EINE Kaskade.
 
@@ -149,6 +151,10 @@ def bezugspreis_reihe(
             über `slot_konvention.forward_stunde_zu_backward_slot`.
         aufschlag_cent: der abgeleitete Aufschlag (brutto) oder `None`.
         ust_prozent: aus `Anlage.ust_satz_prozent`; `None` ⇒ 19.
+        boerse_guenstig_backward: die Börsen-Markierung «günstig»
+            (`unter_schwelle` von `eedc_preis_rang`), **schon auf der
+            backward-Achse**. Nur für den dynamischen Fall (N-862); fehlt sie,
+            ist dort kein Slot günstig.
 
     ⭐ **Für den ableitbaren Fall gibt es hier keinen zweiten Endpreis-Rechner.**
     Jeder Slot geht einzeln durch `zeittarif.preis_je_slot` — dieselbe Funktion,
@@ -161,12 +167,15 @@ def bezugspreis_reihe(
     if ist_dynamisch(tarif):
         boerse = list(boerse_backward or [])
         boerse = (boerse + [None] * laenge)[:laenge]
+        # N-862: die Markierung folgt der Börse — bis 10.12.2026 stand hier
+        # `[False] * laenge`, und ein Arbitrage-Vorschlag entstand nie.
+        guenstig = ([bool(g) for g in (boerse_guenstig_backward or [])] + [False] * laenge)[:laenge]
         if aufschlag_cent is None:
             # Nackte Börse — ausdrücklich als Näherung beschriftet.
-            return PreisReihe(boerse, [False] * laenge, "boersenpreis")
+            return PreisReihe(boerse, guenstig, "boersenpreis")
         return PreisReihe(
             endpreis_reihe(boerse, aufschlag_cent, ust_prozent),
-            [False] * laenge,
+            guenstig,
             "boerse_plus_aufschlag",
         )
 

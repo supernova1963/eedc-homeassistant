@@ -349,7 +349,7 @@ def arbitrage_vorschlag(
     guenstig: Sequence[bool],
     ab_h: int = 0,
 ) -> Optional[Arbitrage]:
-    """Netzladung in günstigen Stunden, Entladung gegen das teuerste Defizit (P3).
+    """Netzladung in günstigen Stunden, Entladung gegen ein späteres Defizit (P3).
 
     Args:
         kosten: Slot-Kosten je kWh; ``None`` = unbenutzbar.
@@ -357,8 +357,11 @@ def arbitrage_vorschlag(
             Menge, die eine Entladung ersetzen kann.
         frei_kwh: freie Speicherkapazität jetzt (kWh).
         wirkungsgrad_prozent: Round-Trip-Wirkungsgrad des Speichers.
-        guenstig: je Slot, ob er als günstig gilt (dieselbe Markierung, die
-            `eedc_preis_rang` trägt — **nicht** hier neu gebildet).
+        guenstig: je Slot, ob er als günstig gilt — die Markierung des
+            Fenster-Kontexts, **nicht** hier neu gebildet: ohne Tarif und bei
+            dynamischem Tarif die Börsen-Markierung (die von `eedc_preis_rang`,
+            N-862), bei einem Zeitfenster-Tarif die Slots unter dem Stammpreis,
+            bei einem Festpreis keiner (dann gibt es keinen Vorschlag).
         ab_h: frühester Slot.
 
     Returns:
@@ -368,11 +371,26 @@ def arbitrage_vorschlag(
         Anwender als „geprüft und lohnt nicht" liest, und genau das ist der
         Fall, den ADR-002/P4 als fehlenden Sensor abbildet.
 
-    **Die Rechnung.** Jede geladene kWh kostet ``preis_guenstig ÷ η`` (es muss
-    mehr hinein, als herauskommt) und ersetzt später eine kWh zum Preis der
-    teuersten Defizitstunde **nach** dem Laden. Die Ersparnis ist die Summe
-    der positiven Differenzen; Paare, bei denen sie negativ wäre, kommen nicht
-    vor — sie werden schlicht nicht gebildet.
+    **Die Rechnung (N-860, Regel C, Gernot 10.12.2026).** Jede geladene kWh
+    kostet ``Kosten_Laden ÷ η`` (es muss mehr hinein, als herauskommt) und
+    ersetzt später eine kWh Defizit zu dessen Kosten. Was nicht geladen ist,
+    kann nicht entladen werden: jede Defizitstunde bekommt als Partner die
+    **billigste günstige Stunde VOR ihr** (gleich teure: die frühere) — eine
+    günstige Stunde danach hilft ihr nicht, lässt sie aber auch nicht
+    ausfallen. ``Spanne = Kosten_Defizit − Kosten_Laden ÷ η``; Paare mit
+    Spanne ≤ 0 werden nicht gebildet. Die Paare füllen den freien Platz
+    **absteigend nach Spanne**, bei gleicher Spanne die **frühere
+    Defizitstunde zuerst**; je Paar ``Menge = min(Defizit, Platz − geladen)``.
+    Die Ersparnis ist die Summe ``Menge × Spanne``. Bei fester Kapazität ist
+    das die größte Ersparnis aus solchen Paaren. Liegt die billigste günstige
+    Stunde vor jedem Defizit, ist die Spanne-Ordnung die Preis-Ordnung der
+    Defizitstunden (Rechnung bis 10.12.2026, bitgleich); bis dahin übersprang
+    die Schleife eine Defizitstunde, sobald die billigste günstige Stunde —
+    etwa morgen früh — nach ihr lag.
+
+    **Benannte Grenze:** der freie Speicherplatz zählt als **eine Summe über
+    den ganzen Horizont** — Laden, Entladen und erneutes Laden im Verlauf
+    (abends leeren, morgen früh wieder laden) rechnet die Funktion nicht nach.
     """
     eta = max(0.01, float(wirkungsgrad_prozent or 0.0) / 100.0)
     platz = max(0.0, float(frei_kwh or 0.0))
@@ -390,42 +408,36 @@ def arbitrage_vorschlag(
     if not lade_kandidaten:
         return None
 
-    # Entlade-Kandidaten: Defizitstunden nach der FRÜHESTEN Ladestunde,
-    # absteigend nach Preis. Die Reihenfolge ist die physikalische Bedingung —
-    # was nicht geladen ist, kann nicht entladen werden.
+    # Entlade-Kandidaten: Defizitstunden nach der FRÜHESTEN Ladestunde — was
+    # nicht geladen ist, kann nicht entladen werden.
     frueheste_ladung = min(lade_kandidaten)
-    entlade_kandidaten = sorted(
-        (
-            h for h in range(frueheste_ladung + 1, len(kosten))
-            if kosten[h] is not None
-            and h < len(defizit_kwh) and _als_float(defizit_kwh[h]) > 0
-        ),
-        key=lambda h: (-float(kosten[h]), h),
-    )
-    if not entlade_kandidaten:
+    paare: list[tuple[float, int, int]] = []
+    for h in range(frueheste_ladung + 1, len(kosten)):
+        if kosten[h] is None or h >= len(defizit_kwh) or _als_float(defizit_kwh[h]) <= 0:
+            continue
+        # die billigste günstige Stunde VOR diesem Bedarf (N-860)
+        lade_h = next((k for k in lade_kandidaten if k < h), None)
+        if lade_h is None:
+            continue
+        preis_ein = float(kosten[lade_h]) / eta
+        preis_aus = float(kosten[h])
+        if preis_aus - preis_ein > 0:
+            paare.append((preis_aus - preis_ein, h, lade_h))
+    if not paare:
         return None
+    paare.sort(key=lambda p: (-p[0], p[1]))
 
     geladen = 0.0
     ersparnis = 0.0
     lade_stunden: list[int] = []
-    lade_index = 0
-    for h in entlade_kandidaten:
-        if platz - geladen <= 1e-9 or lade_index >= len(lade_kandidaten):
+    for spanne, h, lade_h in paare:
+        if platz - geladen <= 1e-9:
             break
-        lade_h = lade_kandidaten[lade_index]
-        if lade_h >= h:
-            # Diese günstige Stunde liegt nach dem Bedarf — sie hilft ihm nicht.
-            lade_index += 1
-            continue
-        preis_ein = float(kosten[lade_h]) / eta
-        preis_aus = float(kosten[h])
-        if preis_aus - preis_ein <= 0:
-            break   # der nächste Ladepreis ist nicht billiger, der nächste Bedarf nicht teurer
         menge = min(_als_float(defizit_kwh[h]), platz - geladen)
         if menge <= 1e-9:
             continue
         geladen += menge
-        ersparnis += menge * (preis_aus - preis_ein)
+        ersparnis += menge * spanne
         if lade_h not in lade_stunden:
             lade_stunden.append(lade_h)
 

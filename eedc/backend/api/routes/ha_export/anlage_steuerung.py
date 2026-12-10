@@ -606,7 +606,7 @@ async def _arbitrage_sensor(*, anlage, db, sensor_values, prognose, fenster_ctx,
         },
         berechnung=(
             f"Laden in {len(ergebnis.lade_stunden)} günstigen Stunden, Entladung "
-            f"gegen das teuerste Defizit danach (Wirkungsgrad {fmt_zahl(eta, 0)} %)"
+            f"gegen spätere Defizitstunden, größte Ersparnis zuerst (Wirkungsgrad {fmt_zahl(eta, 0)} %)"
         ),
     )
 

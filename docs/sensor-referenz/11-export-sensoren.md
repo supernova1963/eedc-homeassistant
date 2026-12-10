@@ -429,7 +429,17 @@ actions:
 
 Wer stattdessen der **Menge** folgen will, nimmt `eedc_arbitrage_vorschlag_kwh` (empfohlene
 Netzladung heute, mit `stunden` als Liste der günstigen Stunden) — er entsteht nur, wenn sich
-Laden und späteres Entladen nach Abzug der Verluste lohnt.
+Laden und späteres Entladen nach Abzug der Verluste lohnt. Welche Stunden als günstig gelten,
+hängt an deinem Tarif: **ohne Tarif** und bei einem **dynamischen Tarif** die günstigen Stunden
+der Börse (dieselben wie bei `eedc_guenstige_stunde`), bei einem **Zeitfenster-Tarif** die
+Stunden unter deinem normalen Arbeitspreis. Bei einem **Festpreis** ist keine Stunde billiger
+als die andere — dann entsteht der Vorschlag nicht. Gerechnet wird mit dem Preis, den du zahlst
+(dynamisch: Börse plus Aufschlag). Jede Bedarfsstunde lädt in der billigsten günstigen Stunde
+**vor** ihr; reicht der freie Platz nicht für alle, kommen die Paare mit der größten Ersparnis
+zuerst. Der freie Platz zählt dabei einmal für den ganzen Zeitraum — dass der Speicher abends
+leer und morgen früh wieder geladen werden könnte, rechnet eedc nicht nach. (Bis 4.3.7 entstand
+der Vorschlag bei einem dynamischen Tarif nie, und er fiel zu klein aus, wenn die günstigsten
+Stunden erst morgen lagen.)
 
 **3) Einen Verbraucher in die Abregelung legen**
 
