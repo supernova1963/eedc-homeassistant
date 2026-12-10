@@ -5,6 +5,7 @@ Background-Scheduler für periodische Tasks.
 Verwendet APScheduler für Cron-basierte Job-Ausführung.
 """
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
 from typing import Optional
@@ -69,6 +70,59 @@ def publish_takt_trigger(interval_minuten: int):
         stunden_ausdruck = "0" if stunden >= 24 else f"*/{stunden}"
         return CronTrigger(hour=stunden_ausdruck, minute=0, second=5)
     return IntervalTrigger(minutes=interval_minuten)
+
+
+def zweiter_publish_faellig(takt_minuten: int, stunde: int) -> bool:
+    """Stößt der Stundenlauf (H:05) einen zweiten Publish an? (Entscheid Gernot 9./10.12.2026)
+
+    Der Publish zur vollen Stunde läuft fünf Minuten, bevor der Stundenlauf die abgelaufene Stunde schreibt; jeder Sensor
+    aus gemessenen Stunden stünde sonst bis zum nächsten Publish eine Stunde zurück. Deckungsgleich mit
+    ``publish_takt_trigger``: es gibt den zweiten Publish nur in einer Stunde, in der eedc zur vollen Stunde veröffentlicht hat.
+
+    * Takt ≤ 5 ⇒ nein (der nächste Takt-Publish kommt spätestens um H:10:05).
+    * Takt teilt 60 (6 · 10 · 12 · 15 · 20 · 30 · 60) ⇒ ja.
+    * Takt ist ein voller Stundenschritt, der den Tag teilt (120 … 1440) ⇒ ja genau in den Stunden des Rasters
+      (``stunde % (takt // 60) == 0``; bei 1440 nur Stunde 0).
+    * jeder andere Takt (etwa 25 oder 90: freier Abstand ohne Uhr) ⇒ nein.
+
+    ``takt_minuten`` ist derselbe Wert, mit dem der Job registriert wird (``max(5, mqtt_publish_interval)``).
+    """
+    if takt_minuten <= 5:
+        return False
+    if 60 % takt_minuten == 0:
+        return True
+    if takt_minuten % 60 == 0 and 1440 % takt_minuten == 0:
+        return stunde % (takt_minuten // 60) == 0
+    return False
+
+
+#: Die Aufgabe des zweiten Publish nach dem Stundenlauf (Referenz gehalten, damit sie nicht eingesammelt wird; höchstens eine).
+_ZWEITER_PUBLISH: Optional[asyncio.Task] = None
+#: Riegel: höchstens ein Lauf von ``mqtt_auto_publish_job`` zur Zeit (Takt-Lauf und zweiter Lauf) — beide schrieben sonst
+#: nebeneinander das Gedächtnis der zuletzt gesendeten Werte.
+_PUBLISH_LAEUFT = False
+
+
+def zweiter_publish_anstossen() -> Optional[asyncio.Task]:
+    """Vom Stundenlauf NACH seiner Sitzung gerufen: den Publish-Job als eigene Aufgabe anstoßen, nicht abwarten — weder
+    Dauer noch Fehler des Publish erreichen den Stundenlauf (antwortet der Broker nicht, kostet jede Nachricht bis zu
+    10 s). Ohne Zeile im Aktivitäts-Protokoll, wenn kein Sensor fehlschlägt.
+
+    Returns die Aufgabe (Proben warten darauf) oder ``None``, wenn die vorige noch läuft.
+    """
+    global _ZWEITER_PUBLISH
+    if _ZWEITER_PUBLISH is not None and not _ZWEITER_PUBLISH.done():
+        return None
+    _ZWEITER_PUBLISH = asyncio.get_running_loop().create_task(mqtt_auto_publish_job(protokoll_bei_erfolg=False))
+    _ZWEITER_PUBLISH.add_done_callback(_zweiter_publish_ende)
+    return _ZWEITER_PUBLISH
+
+
+def _zweiter_publish_ende(aufgabe: asyncio.Task) -> None:
+    """Fehler der angestoßenen Aufgabe protokollieren (der Job fängt seine eigenen; das hier fängt den Rest)."""
+    if not aufgabe.cancelled() and aufgabe.exception() is not None:
+        e = aufgabe.exception()
+        logger.warning(f"Zweiter Publish nach dem Stundenlauf fehlgeschlagen: {type(e).__name__}: {e}")
 
 
 class EEDCScheduler:
@@ -686,6 +740,14 @@ async def sensor_snapshot_job() -> None:
             offene_anstossen()
         except Exception as e:
             logger.debug(f"Korrektur-Läufe nicht angestoßen: {type(e).__name__}: {e}")
+        # Zweiter Publish (Entscheid Gernot 9./10.12.2026): hat eedc zur vollen Stunde veröffentlicht, jetzt — nach der
+        # Sitzung oben, die Stunde ist geschrieben — noch einmal; angestoßen, nicht abgewartet.
+        try:
+            from backend.core.config import settings as app_settings
+            if zweiter_publish_faellig(max(5, app_settings.mqtt_publish_interval), zeitpunkt.hour):
+                zweiter_publish_anstossen()
+        except Exception as e:
+            logger.debug(f"Zweiter Publish nach dem Stundenlauf nicht angestoßen: {type(e).__name__}: {e}")
 
         if total_snapshots > 0:
             logger.info(
@@ -1033,7 +1095,23 @@ async def api_cache_cleanup_job() -> None:
         logger.warning(f"API-Cache Cleanup fehlgeschlagen: {type(e).__name__}: {e}")
 
 
-async def mqtt_auto_publish_job() -> None:
+async def mqtt_auto_publish_job(protokoll_bei_erfolg: bool = True) -> None:
+    """Riegel um den Publish-Lauf: läuft schon ein Lauf (Takt-Lauf oder zweiter Lauf nach dem Stundenlauf), entfällt
+    dieser. ``protokoll_bei_erfolg=False`` (der zweite Lauf, Entscheid Gernot 10.12.2026): keine Zeile «MQTT
+    Auto-Publish» im Aktivitäts-Protokoll, wenn kein Sensor fehlschlug; sonst die Zeile wie beim Takt-Lauf.
+    Der Zeitplaner ruft den Job ohne Argument."""
+    global _PUBLISH_LAEUFT
+    if _PUBLISH_LAEUFT:
+        logger.debug("MQTT Auto-Publish entfällt: ein Lauf ist noch nicht fertig")
+        return
+    _PUBLISH_LAEUFT = True
+    try:
+        await _mqtt_auto_publish_lauf(protokoll_bei_erfolg)
+    finally:
+        _PUBLISH_LAEUFT = False
+
+
+async def _mqtt_auto_publish_lauf(protokoll_bei_erfolg: bool) -> None:
     """
     Publiziert EEDC-KPIs für alle Anlagen via MQTT nach Home Assistant.
 
@@ -1084,12 +1162,13 @@ async def mqtt_auto_publish_job() -> None:
         # Fehlergründe mitloggen — sonst ist „X fehlgeschlagen" wieder nichtssagend (#655).
         grund = f" — z. B. {'; '.join(fehler_beispiele)}" if fehler_beispiele else ""
         logger.info(f"MQTT Auto-Publish: {published_total} Sensoren für {anlagen_count} Anlagen{fehl}{grund}")
-        await log_activity(
-            kategorie="ha_export",
-            aktion="MQTT Auto-Publish",
-            erfolg=failed_total == 0,
-            details=f"{published_total} Sensoren für {anlagen_count} Anlagen{fehl}{grund}",
-        )
+        if protokoll_bei_erfolg or failed_total:
+            await log_activity(
+                kategorie="ha_export",
+                aktion="MQTT Auto-Publish",
+                erfolg=failed_total == 0,
+                details=f"{published_total} Sensoren für {anlagen_count} Anlagen{fehl}{grund}",
+            )
     except Exception as e:
         logger.error(f"MQTT Auto-Publish fehlgeschlagen: {type(e).__name__}: {e}")
         await log_activity(

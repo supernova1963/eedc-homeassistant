@@ -275,3 +275,120 @@ async def test_job_publiziert_bei_beiden_an(db, monkeypatch):
     await _setze(db, MQTT_EXPORT_SETTINGS_KEY, {"enabled": True})
 
     assert await _job_laeuft(db, monkeypatch) is True
+
+
+# ── Zweiter Publish nach dem Stundenlauf (Entscheid Gernot 9./10.12.2026) ───
+# Der Publish zur vollen Stunde läuft um H:00:05, der Stundenlauf schreibt die abgelaufene Stunde um H:05 — der
+# Stundenlauf stößt den Job deshalb noch einmal an, wenn eedc in dieser Stunde zur vollen Stunde veröffentlicht hat.
+
+#: Takt (Minuten) → Stunden je Tag mit zweitem Publish (= zusätzliche Veröffentlichungen je Tag).
+_ZWEITE_JE_TAG = {5: 0, 6: 24, 10: 24, 12: 24, 15: 24, 20: 24, 25: 0, 30: 24, 60: 24, 90: 0, 120: 12, 180: 8,
+                  240: 6, 480: 3, 720: 2, 1440: 1}
+
+
+def test_zweiter_publish_faellig_takt_mal_stunde():
+    """Tabelle Takt × Stunde; deckungsgleich mit ``publish_takt_trigger``: ein zweiter Publish genau in den Stunden, in
+    denen der Takt-Publish um H:00:05 feuert — außer bei Takt 5 (der nächste Takt-Publish kommt um H:10:05)."""
+    from datetime import datetime, timedelta
+
+    from apscheduler.triggers.cron import CronTrigger
+
+    from backend.services.scheduler import publish_takt_trigger, zweiter_publish_faellig
+
+    for takt, erwartet in _ZWEITE_JE_TAG.items():
+        stunden = [h for h in range(24) if zweiter_publish_faellig(takt, h)]
+        assert len(stunden) == erwartet, f"Takt {takt}: {stunden}"
+        trig = publish_takt_trigger(takt)
+        zur_vollen = []
+        for h in range(24 if isinstance(trig, CronTrigger) else 0):     # ein IntervalTrigger hat keine Uhr
+            punkt = datetime(2026, 12, 10, h, 0, 5, tzinfo=trig.timezone)
+            if trig.get_next_fire_time(None, punkt - timedelta(seconds=10)) == punkt:
+                zur_vollen.append(h)
+        assert stunden == ([] if takt <= 5 else zur_vollen), f"Takt {takt}: {stunden} gegen Trigger {zur_vollen}"
+    assert [h for h in range(24) if zweiter_publish_faellig(120, h)] == list(range(0, 24, 2))
+    assert [h for h in range(24) if zweiter_publish_faellig(720, h)] == [0, 12]
+    assert [h for h in range(24) if zweiter_publish_faellig(1440, h)] == [0]
+
+
+async def _welt_fuer_den_job(db, monkeypatch, publish) -> list:
+    """Anlage, Export an, Sitzung des Jobs auf die Test-DB, ``publish_anlage_sensors`` ersetzt; die Zeilen, die der Job
+    ins Aktivitäts-Protokoll schreiben will, landen in der zurückgegebenen Liste."""
+    from backend.services import scheduler as sched_mod
+
+    monkeypatch.setattr(app_settings, "mqtt_auto_publish", False, raising=False)
+    monkeypatch.setattr(app_settings, "mqtt_enabled", False, raising=False)
+    await _setze(db, MQTT_SETTINGS_KEY, {"enabled": False, "host": "h", "port": 1883})
+    await _setze(db, MQTT_EXPORT_SETTINGS_KEY, {"enabled": True})
+    db.add(Anlage(anlagenname="Test", leistung_kwp=10.0))
+    await db.commit()
+
+    @asynccontextmanager
+    async def fake_session():
+        yield db
+
+    protokoll: list = []
+
+    async def fake_log(**kw):
+        protokoll.append((kw["aktion"], kw["erfolg"]))
+
+    monkeypatch.setattr("backend.core.database.get_session", fake_session, raising=False)
+    monkeypatch.setattr("backend.services.ha_mqtt_sync.publish_anlage_sensors", publish, raising=False)
+    monkeypatch.setattr(sched_mod, "log_activity", fake_log)
+    monkeypatch.setattr(sched_mod, "_PUBLISH_LAEUFT", False)
+    return protokoll
+
+
+async def test_zweiter_lauf_schreibt_nur_bei_fehler_ins_protokoll(db, monkeypatch):
+    """F-3: der zweite Lauf (``protokoll_bei_erfolg=False``) schreibt keine Zeile, wenn kein Sensor fehlschlug, sonst die
+    Zeile wie der Takt-Lauf; der Takt-Lauf (Aufruf des Zeitplaners ohne Argument) schreibt sie immer."""
+    from backend.services import scheduler as sched_mod
+
+    fehl = {"n": 0}
+
+    async def publish(_db, anlage):
+        return {"available": True, "no_data": False, "success": 3, "failed": fehl["n"],
+                "errors": ["x: Zeitüberschreitung"] if fehl["n"] else []}
+
+    protokoll = await _welt_fuer_den_job(db, monkeypatch, publish)
+    await sched_mod.mqtt_auto_publish_job(protokoll_bei_erfolg=False)
+    assert protokoll == []
+    await sched_mod.mqtt_auto_publish_job()                       # Gegenprobe: der Takt-Lauf schreibt sie
+    assert protokoll == [("MQTT Auto-Publish", True)]
+    fehl["n"] = 1
+    await sched_mod.mqtt_auto_publish_job(protokoll_bei_erfolg=False)
+    assert protokoll == [("MQTT Auto-Publish", True), ("MQTT Auto-Publish", False)]
+
+
+async def test_riegel_hoechstens_ein_publish_lauf(db, monkeypatch):
+    """Läuft ein Lauf des Jobs, entfällt der nächste ganz (0 Aufrufe von ``publish_anlage_sensors``); danach — auch nach
+    einem Abbruch — ist der Riegel wieder frei."""
+    import asyncio
+
+    from backend.services import scheduler as sched_mod
+
+    drin, halt, aufrufe = asyncio.Event(), asyncio.Event(), []
+
+    async def publish(_db, anlage):
+        aufrufe.append(anlage.id)
+        drin.set()
+        await halt.wait()
+        return {"available": True, "no_data": False, "success": 1, "failed": 0, "errors": []}
+
+    await _welt_fuer_den_job(db, monkeypatch, publish)
+    erster = asyncio.get_running_loop().create_task(sched_mod.mqtt_auto_publish_job())
+    await asyncio.wait_for(drin.wait(), 5)
+    await asyncio.wait_for(sched_mod.mqtt_auto_publish_job(protokoll_bei_erfolg=False), 5)
+    assert aufrufe == [aufrufe[0]], "der zweite Lauf darf nicht publizieren, solange der erste läuft"
+    halt.set()
+    await erster
+    await sched_mod.mqtt_auto_publish_job(protokoll_bei_erfolg=False)
+    assert len(aufrufe) == 2, "nach dem Ende des ersten Laufs ist der Riegel frei"
+
+    halt.clear()
+    drin.clear()
+    abgebrochen = asyncio.get_running_loop().create_task(sched_mod.mqtt_auto_publish_job())
+    await asyncio.wait_for(drin.wait(), 5)
+    abgebrochen.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await abgebrochen
+    assert sched_mod._PUBLISH_LAEUFT is False, "nach einem Abbruch ist der Riegel frei"

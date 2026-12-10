@@ -11,6 +11,17 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **HA-Export: die Sensoren aus gemessenen Stunden standen bis zu einer Stunde hinter der Messung.** eedc veröffentlicht
+  zur vollen Stunde, übernimmt die abgelaufene Stunde aber erst um fünf nach. „PV-Prognose heute (nachgeführt)“,
+  „PV-Prognose Rest heute“, „Prognose-Abweichung heute“ und „Prognose-Abweichung auffällig“, „Speicher voll um“, „Speicher
+  reicht bis Mitternacht“, „Überschuss heute“, „Überschuss jetzt“, „Überschuss verfügbar“, „Grundlast“ und die Attribute von
+  „Netzbezugs-Spitze heute“ trugen deshalb bis zum nächsten Versand den Stand der Stunde davor (an einer Testanlage um 11 Uhr:
+  nachgeführt 18,7 statt 6,0 kWh). Jetzt veröffentlicht eedc nach der abgeschlossenen Stunde kurz nach fünf nach noch einmal,
+  wenn es zur vollen Stunde veröffentlicht hat; eine Automation, die auf eine Änderung dieser Sensoren reagiert, kann dadurch
+  zweimal je Stunde auslösen. Keinen zweiten Versand gibt es beim Takt von 5 Minuten und bei einem Takt, der nicht auf die Uhr
+  passt (etwa 90 Minuten); bei Takten über einer Stunde nur in den Stunden mit Versand zur vollen Stunde. Im
+  Aktivitäts-Protokoll steht der zweite Versand nur, wenn ein Sensor fehlschlug. Die Rechenregeln der Sensoren ändern sich
+  nicht; den Ladestand, mit dem die Speicher-Vorschau beginnt, liest eedc weiter alle 15 Minuten.
 - **HA-Export: für die Stunden von morgen rechneten die Fenster ohne Überschuss.** Liegen die Börsenpreise für morgen vor
   (ab etwa 13 Uhr), suchen „Bestes Fenster“ (`eedc_bestes_fenster_ab`) und das Fenster eines sonstigen Verbrauchers
   (`sonstiges_fenster_ab`) auch in den Stunden von morgen — dort rechnete eedc bisher ohne Überschuss, jede Stunde von
@@ -19,17 +30,6 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   liegt das Fenster deshalb oft morgen früh, und ein nach morgen gewandertes Fenster nimmt vom Überschuss von morgen.
   Ohne Börsenpreise für morgen oder ohne gelerntes Verbrauchsprofil für heute und für den Tagestyp von morgen bleibt es
   bei heute. Die Fenster der Wärmepumpe und der Arbitrage-Vorschlag ändern sich nicht.
-- **Prognose-Güte: ein BHKW entscheidet nicht mehr mit, welche Tage in den Vergleich gehen.** Hast du ein Gerät
-  „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW oder ein Windrad), wählte eedc die Tage für den Vergleich Prognose gegen
-  Ist auch nach dessen Zähler aus, obwohl das Ist nur deine PV-Module und Balkonkraftwerke zählt: Fehlte nur dem Zähler
-  des Erzeugers um Mitternacht ein Stundenwert, fielen zwei Tage mit richtiger PV aus dem Vergleich; stand die übrige
-  Erfassung über Mitternacht still, während der Erzeuger weiterlieferte, blieben zwei Tage mit verschobenem Ist drin (an
-  einer Testanlage mit 1,5 kW BHKW: MAPE eedc 49,6 statt 49,0 % bzw. 49,0 statt 50,9 %). Jetzt entscheiden darüber nur
-  die PV-Zähler und die übrigen Zähler ohne den Erzeuger. Das betrifft in *Auswertungen → Prognose* MAPE, Bias und die
-  Quellen-Empfehlung des Genauigkeits-Trackings und alles, was dieselbe Tagesauswahl liest: das Attribut
-  `mae_30_tage_prozent` von „Prognose-Abweichung heute“ und damit „Prognose-Abweichung auffällig“, die Prüfung „Korrektur
-  ausgesetzt“, den Lernfaktor der eedc-Prognose und die Daten-Checker-Prüfung „Verdacht auf PV-Doppelerfassung“. Ohne
-  sonstigen Erzeuger ändert sich nichts.
 - **HA-Export: mehrere Geräte-Fenster teilen sich den erwarteten Überschuss.** Hatte eine Anlage mehrere Geräte-Fenster
   (`wp_warmwasser_fenster_ab`, `wp_heizfenster_stunden`, `wp_kuehlfenster_ab`, `sonstiges_fenster_ab`), verplante jedes
   denselben Überschuss: mehrere Fenster zeigten dieselben Stunden als kostenlos, und wer nach dem zweiten schaltete, bezog
@@ -41,6 +41,17 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   `ersparnis_cent_vs_profil` (Heizfenster) rechnet auf dem Überschuss nach dem Warmwasser-Fenster. Eine Anlage mit nur einem
   Fenster und die anlagenweiten Sensoren („Bestes Fenster“, Arbitrage-Vorschlag, Überschuss-Prognose, „Einspeisung
   unerwünscht“) ändern sich nicht.
+- **Prognose-Güte: ein BHKW entscheidet nicht mehr mit, welche Tage in den Vergleich gehen.** Hast du ein Gerät
+  „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW oder ein Windrad), wählte eedc die Tage für den Vergleich Prognose gegen
+  Ist auch nach dessen Zähler aus, obwohl das Ist nur deine PV-Module und Balkonkraftwerke zählt: Fehlte nur dem Zähler
+  des Erzeugers um Mitternacht ein Stundenwert, fielen zwei Tage mit richtiger PV aus dem Vergleich; stand die übrige
+  Erfassung über Mitternacht still, während der Erzeuger weiterlieferte, blieben zwei Tage mit verschobenem Ist drin (an
+  einer Testanlage mit 1,5 kW BHKW: MAPE eedc 49,6 statt 49,0 % bzw. 49,0 statt 50,9 %). Jetzt entscheiden darüber nur
+  die PV-Zähler und die übrigen Zähler ohne den Erzeuger. Das betrifft in *Auswertungen → Prognose* MAPE, Bias und die
+  Quellen-Empfehlung des Genauigkeits-Trackings und alles, was dieselbe Tagesauswahl liest: das Attribut
+  `mae_30_tage_prozent` von „Prognose-Abweichung heute“ und damit „Prognose-Abweichung auffällig“, die Prüfung „Korrektur
+  ausgesetzt“, den Lernfaktor der eedc-Prognose und die Daten-Checker-Prüfung „Verdacht auf PV-Doppelerfassung“. Ohne
+  sonstigen Erzeuger ändert sich nichts.
 - **HA-Export: die Fenster der Wärmepumpe nehmen den Wärmepumpen-Tarif.** Hast du einen eigenen Wärmepumpen-Tarif
   gepflegt, rechneten Warmwasser-Fenster, Heizfenster und Kühlfenster (`wp_warmwasser_fenster_ab`,
   `wp_heizfenster_stunden`, `wp_kuehlfenster_ab`) trotzdem mit dem allgemeinen Tarif. Jetzt nehmen Lage des Fensters,
@@ -116,6 +127,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Testanlage: 12 kWh mit 486 ct Ersparnis bzw. 9 kWh mit 214 ct, bisher kein Vorschlag). Ohne Tarif und mit Zeitfenster-Tarif
   ändert sich nichts; mit einem Festpreis entsteht der Vorschlag weiterhin nicht, weil keine Stunde billiger ist als die
   andere.
+- **Handbuch: Solcast mit eigenem API-Schlüssel.** Handbuch *Prognosen*, Sensor-Referenz und Berechnungs-Referenz sagten,
+  Solcast führe seinen Tageswert tagsüber per Satellit nach – das gilt über die Home-Assistant-Integration –, und für den
+  eigenen API-Schlüssel, eedc halte das Kontingent von 10 Abrufen am Tag ein und der Zwischenspeicher überlebe einen
+  Neustart. Mit eigenem API-Schlüssel ist der Solcast-Wert für heute nach Sonnenaufgang der Rest des Tages ab dem Abruf – die Zeitpunkte „Mittag“ und „Abend“
+  des Genauigkeits-Trackings sind für Solcast dort nicht belastbar, „Day-Ahead“ schon –, eedc fragt im freien Zugang 11- bis
+  12-mal am Tag, und nach einem Neustart fragt es neu. Die Texte sagen das jetzt (benannte Grenze); an eedc selbst ändert
+  sich nichts.
 
 ## [4.3.7] - 2026-12-09
 

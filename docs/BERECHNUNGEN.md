@@ -4231,6 +4231,33 @@ Monatsabschluss, Nachsende-Lauf).
 > und für «Verbleibend» in *Auswertungen → Prognose* (`routes/prognosen._tagesprojektion`: IST bis zur Grenze + Slots der
 > Quelle danach, ohne Faktor).
 >
+> **Veröffentlicht nach dem Stundenlauf (Entscheid Gernot 9./10.12.2026).** Der Publish-Takt läuft um H:00:05, der
+> Stundenlauf schreibt die abgelaufene Stunde um H:05 — die HA-Sensoren aus gemessenen Stunden (der Kasten hier: «heute
+> (nachgeführt)», «Rest heute» mit `nachfuehr_faktor`, «Speicher voll um» und End-SoC; dazu die Prognose-Abweichung samt
+> «auffällig», «Überschuss heute/jetzt/verfügbar», Grundlast und das Stundenmittel der Netzbezugs-Spitze) standen bis zum
+> nächsten Takt eine Stunde hinter der Messung (Lab-Kopie 4.12.2026, Anlage 4, 11 Uhr: nachgeführt 18,7 statt 6,0 kWh,
+> Faktor 1,0 statt 0,444; Prognose-Abweichung `bis_stunde` 10:00 statt 11:00). Seit 10.12.2026 stößt
+> `services/scheduler.py::sensor_snapshot_job` nach dem Commit seiner Sitzung (nach `offene_anstossen`) den vorhandenen Job
+> `mqtt_auto_publish_job(protokoll_bei_erfolg=False)` als eigene Aufgabe an (`zweiter_publish_anstossen`, Referenz
+> `_ZWEITER_PUBLISH`, nicht abgewartet — antwortet der Broker nicht, kostet jede Nachricht bis zu 10 s), wenn
+>
+>     zweiter_publish_faellig(takt = max(5, MQTT_PUBLISH_INTERVAL), H):
+>       takt ≤ 5 ⇒ nein · 60 mod takt = 0 ⇒ ja · takt mod 60 = 0 und 1440 mod takt = 0 ⇒ H mod (takt ÷ 60) = 0 · sonst nein
+>
+> — deckungsgleich mit `publish_takt_trigger`: ein zweiter Publish nur in einer Stunde, in der der Takt-Publish zur vollen
+> Stunde lief (Veröffentlichungen je Tag: Takt 5 288 · 10 144 + 24 · 15 96 + 24 · 30 48 + 24 · 60 24 + 24 · 90 16 ·
+> 120 12 + 12 · 180 8 + 8 · 720 2 + 2 · 1440 1 + 1). **Riegel** `_PUBLISH_LAEUFT`: höchstens ein Lauf des Jobs zur Zeit
+> (Takt-Lauf und zweiter Lauf); läuft einer, kehrt der neue sofort zurück. Der zweite Lauf schreibt die Zeile «MQTT
+> Auto-Publish» ins Aktivitäts-Protokoll nur bei `failed_total > 0`. `sensor_snapshot_startup_recovery` stößt keinen
+> Publish an. Keine Rechenregel ändert sich; Preis-, Fenster-, Abregelungs- und Tagesprognose-Sensoren tragen denselben
+> Wert wie um H:00:05. **Benannte Grenzen:** der Ladestand, mit dem die Speicher-Vorschau beginnt, kommt aus dem
+> 15-Minuten-Lauf `energie_profil_heute` (der zweite Publish bringt den neuen Faktor, nicht den neuen Ladestand) · an
+> einem Tag der älteren Tagesart (kein Kanal-Tag) schreibt erst der 15-Minuten-Lauf die Stunde (`aggregate_today_all`),
+> der Stundenlauf bewegt die Sensoren dort nicht · läuft beim Anstoß noch der Takt- oder Start-Lauf, entfällt der zweite
+> Publish dieser Stunde; der Publish-Knopf der Oberfläche liegt außerhalb des Riegels · freier Takt (etwa 90 Minuten):
+> kein zweiter Publish · die laufende Stunde bleibt Prognose. Tests: `test_mqtt_export_toggle_b7_5b.py` (Takt × Stunde,
+> Protokoll, Riegel), `test_n656_snapshot_rollback_je_anlage.py` (Anstoß nach dem Commit, nicht abgewartet).
+>
 > **Fällt der Kanon aus** (kein OpenMeteo-Ergebnis, keine kWp, Zieltag jenseits des Abruf-Horizonts),
 > springt ein Ersatz-Weg ein — er **fächert ebenfalls je Orientierungsgruppe auf** (ADR-002/P1: kein
 > Anlagen-Kennwert aus EINER Investition). Liefert eine Gruppe nichts, trägt die **Antwort** den
@@ -4390,6 +4417,23 @@ Pfad keine Prognose. `period_start` ohne Zeitzone
 gilt als Europe/Berlin. Code-Orte (RF-77): Phasen `_lese_states`, `_tageswerte_aus_states`, `_stundenprofil_aus_detail`,
 `_heute_morgen`.
 
+**Solcast über die API mit eigenem Schlüssel** (`solcast_service.py::_fetch_solcast_api`; benannte Grenze N-863,
+Entscheid Gernot 10.12.2026 «Grenze benennen, Doku berichtigen»): eedc ruft je Dachfläche (`resource_id`) nur
+`/rooftop_sites/<id>/forecasts` ab — laut Solcast-Dokumentation die Vorhersage «from the present time» — und summiert je
+Tag die gelieferten Perioden; `estimated_actuals` ruft es nicht ab. **Der Tageswert für heute ist nach Sonnenaufgang
+deshalb der Rest des Tages ab dem Abruf**, nicht der ganze Tag: `solcast_prognose_kwh` (überschreibend) und
+`solcast_mittag_kwh` (first-write) tragen diesen Rest, ebenso Solcast heute, verbleibend und die Tageshälften der
+Prognose-Route (`solcast_heute_kwh`, `verbleibend_solcast_kwh`); die Güte «Mittag» und «Abend» für Solcast ist dort nicht
+belastbar. Day-Ahead (`solcast_prognose_stundenprofil`, first-write des ersten Laufs nach Mitternacht) und die Tage ab
+morgen sind ganz. Gemessen mit einer nach der Dokumentation gestellten Antwort (Produktiv-Kopie 6.12.2026, Uhr 13:00):
+`daily_kwh` 2,2 statt 8,0 kWh, `solcast_prognose_kwh` 28,1 → 2,2, `solcast_mittag_kwh` 2,2, das Day-Ahead-Profil bleibt;
+eine echte Antwort von Solcast ist nicht gesehen. **Kontingent:** der Zwischenspeicher hält den Abruf im freien Zugang
+2 h (`CACHE_TTL_FREE`), der Prefetch läuft alle 45 min — gemessen 11 Abrufe je Tag und Dachfläche, mit dauernd offener
+Live-Sicht 12, bei erlaubten 10 je UTC-Tag. **Zwischenspeicher:** der Solcast-Eintrag überlebt keinen Neustart — er
+landet nicht in `api_cache` (L2; `SolcastForecast` ist eine dataclass, die JSON-Spalte nimmt sie nicht,
+`wetter/cache.py::_persist_to_l2` meldet den Fehler nur im Debug-Log; gemessen 0 Zeilen). Über die HA-Integration gilt
+nichts davon.
+
 #### Abweichung und Σ-Zeile im Stundenvergleich (ab v4.0.6)
 
 Die Tabelle „Stundenvergleich heute" annotiert jeden Prognosewert mit seiner Abweichung zum IST **derselben** Stunde. Zwei Regeln, beide client-seitig in `components/prognose/PrognoseVergleichTeile.tsx` (`DevBadge` bzw. `stundenSummeVon`), gepinnt in `PrognoseVergleichTeile.stundenvergleich.test.tsx`:
@@ -4539,7 +4583,7 @@ festen **Zeitpunkts** (Query `zeitpunkt`, Standard `day_ahead`; Auswahl in
 | --- | --- | --- | --- |
 | eedc | `pv_prognose_stundenprofil` — die angezeigte Kanon-Reihe | `pv_prognose_eedc_mittag_kwh` = `heute_rollend_kwh` (IST bis zur Messgrenze + nachgeführte Slots danach, N-835) | `pv_prognose_eedc_final_kwh` (ab N-782, älter NULL) |
 | OpenMeteo | `lern_soll_stundenprofil_kwh` — roh, **gekappt** | `pv_prognose_om_mittag_kwh` = `KanonTag.om_kwh` des Laufs — roh, **gekappt** | `pv_prognose_final_kwh`, Fallback `pv_prognose_kwh` — roh, **ungekappt** |
-| Solcast | `solcast_prognose_stundenprofil` | `solcast_mittag_kwh` (per Satellit nachgeführt) | `solcast_prognose_kwh` (letzter Schreiber, per Satellit nachgeführt) |
+| Solcast | `solcast_prognose_stundenprofil` | `solcast_mittag_kwh` (HA-Integration: per Satellit nachgeführt; eigener API-Schlüssel: Rest des Tages ab dem Abruf, N-863) | `solcast_prognose_kwh` (letzter Schreiber; HA-Integration: per Satellit nachgeführt; eigener API-Schlüssel: Rest des Tages ab dem letzten Abruf, N-863) |
 | SFML (nur Wert, keine Kennzahl) | `sfml_prognose_stundenprofil` | `sfml_mittag_kwh` (nur die Live-Sicht schreibt) | `sfml_prognose_kwh` |
 
 **Mittag** ist der Stand des ersten Laufs im Fenster 12:00 bis vor 14:00 lokal (`live_wetter._mittag_einfrieren`,
@@ -4550,7 +4594,7 @@ geschrieben, und ein gespeicherter Wert ≤ 0 liest sich als `None` (bis v4.3.6 
 nach Sonnenuntergang 0,0; seit N-835 ist es ohne Messung die ganze Tagesprognose). Er
 vergleicht, was die Quellen um die Tagesmitte wissen — eedc das gemessene IST des Vormittags bis zur Messgrenze plus die
 nachgeführte Prognose der Stunden danach, Solcast
-seine Satelliten-Nachführung, OpenMeteo den Modelllauf. Rückwärts leer («nicht erhoben»). Die bis v4.3.6 gespeicherten
+über die HA-Integration seine Satelliten-Nachführung (mit eigenem API-Schlüssel nur den Rest des Tages, N-863 unten), OpenMeteo den Modelllauf. Rückwärts leer («nicht erhoben»). Die bis v4.3.6 gespeicherten
 eedc-Mittagsstände (alte Regel «IST + Rest ab der Uhr», zu niedrig) leert das Update einmalig (Daten-Migration
 `n835_eedc_mittag_zuruecksetzen`, `services/migrations/migrate_n835_eedc_mittag.py`); die übrigen Mittag-Spalten bleiben.
 

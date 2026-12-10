@@ -489,8 +489,11 @@ async def test_stundenlauf_stoesst_die_korrektur_laeufe_an(ha, datei, monkeypatc
     monkeypatch.setattr(hss, "_ha_statistics_service", svc)
     monkeypatch.setattr(nf, "nachfuellen_anstossen", lambda: None)
     monkeypatch.setattr(kl, "offene_anstossen", lambda: gerufen.append(1))
+    monkeypatch.setattr(scheduler, "_ZWEITER_PUBLISH", None)
     await scheduler.sensor_snapshot_job()
     assert gerufen == [1]
+    if scheduler._ZWEITER_PUBLISH is not None:     # den angestoßenen zweiten Publish vor dem Abbau abwarten
+        await scheduler._ZWEITER_PUBLISH
 
 
 async def test_fuellen_fehler_je_lauf_einmal(datei, monkeypatch):
