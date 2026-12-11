@@ -33,16 +33,18 @@ const wetter = (over: Record<string, unknown> = {}) => ({
   pv_prognose_heute_rollend_kwh: 19.2, spanne_heute: spanne(), spanne_morgen: null, lage_satz: lage(), ...over,
 } as unknown as LiveWetterResponse)
 
-const zeigeTipp = (testId: string) => {
-  fireEvent.mouseEnter(screen.getByTestId(testId).parentElement as HTMLElement)
-  return document.body.textContent ?? ''
+// Entschlackt (11.12.2026): Spanne und Lage-Satz von «Heute» stehen im Tooltip an «Heute ⓘ» — öffnen per Antippen/Klick.
+const oeffneHeute = () => {
+  fireEvent.click(screen.getByTestId('aussicht-heute-info'))
+  return screen.getByTestId('aussicht-heute-tipp').textContent ?? ''
 }
 
 describe('O-9 · Spanne in der Live-Kachel', () => {
   it('eedc: «Spanne a–b kWh» unter «Heute», der Text nach «Weg 1» — Gegenprobe «vergleichbar» wäre rot', () => {
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={wetter()} heutePvKwh={15.0} />)
+    expect(screen.queryByTestId('aussicht-spanne-heute')).not.toBeInTheDocument()  // nicht mehr sichtbar unter der Zahl
+    const text = oeffneHeute()
     expect(screen.getByTestId('aussicht-spanne-heute')).toHaveTextContent('Spanne 10,1–23,6 kWh')
-    const text = zeigeTipp('aussicht-spanne-heute')
     expect(text).toContain('Spanne: so weit lag der Ertrag an vier von fünf der letzten 90 Tage um die Prognose.')
     expect(text).toContain('Gezählt sind 90 Tage mit Prognose und gemessenem Ertrag.')
     expect(text).toContain('Sie beschreibt die vergangenen Tage und ist keine Zusage für heute.')
@@ -58,8 +60,8 @@ describe('O-9 · Spanne in der Live-Kachel', () => {
       lage_satz: null,
     })
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={w} heutePvKwh={15.0} />)
+    const text = oeffneHeute()
     expect(screen.getByTestId('aussicht-spanne-heute')).toHaveTextContent('Spanne 14,2–21,9 kWh')
-    const text = zeigeTipp('aussicht-spanne-heute')
     expect(text).toContain('Die Spanne liefert die Quelle (Solcast).')
     expect(text).not.toMatch(/90 Tage|vier von fünf/)
   })
@@ -95,6 +97,8 @@ describe('O-9 · Spanne in der Live-Kachel', () => {
 describe('O-9 · Lage-Satz in der Live-Kachel', () => {
   it('der Satz aus dem Feld, mit Messgrenze und Morgen-Stand — Wortlaut wie im Kopf «Heute»', () => {
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={wetter()} heutePvKwh={15.0} />)
+    expect(screen.getByTestId('aussicht-lage-kurz')).toHaveTextContent(/^Wie vorhergesagt$/)  // sichtbar: das Lage-Wort
+    oeffneHeute()
     expect(screen.getByTestId('aussicht-lage-satz')).toHaveTextContent(
       'Wie vorhergesagt — gemessen bis 13 Uhr, verglichen mit der Prognose von 7 Uhr für dieselben Stunden')
   })
@@ -102,14 +106,17 @@ describe('O-9 · Lage-Satz in der Live-Kachel', () => {
   it('ohne Satz (Grund statt Satz) und ohne die neuen Felder: keine Zeile, die übrigen Zeilen wie vorher', () => {
     const ohne = wetter({ lage_satz: lage({ satz: null, grund: 'ohne_pv_stunden' }), spanne_heute: null })
     const { unmount } = render(<SolarAussicht3Tage prognose3Tage={drei} wetter={ohne} heutePvKwh={15.0} />)
+    expect(screen.queryByTestId('aussicht-lage-kurz')).not.toBeInTheDocument()
+    oeffneHeute()
     expect(screen.queryByTestId('aussicht-lage-satz')).not.toBeInTheDocument()
     unmount()
     const alt = wetter({ lage_satz: undefined, spanne_heute: undefined })
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={alt} heutePvKwh={15.0} />)
+    expect(screen.getByText('19,2')).toBeInTheDocument()            // nachgeführt, oben
+    oeffneHeute()
     expect(screen.queryByTestId('aussicht-lage-satz')).not.toBeInTheDocument()
     expect(screen.queryByText(/Spanne/)).not.toBeInTheDocument()
-    expect(screen.getByText('19,2')).toBeInTheDocument()            // nachgeführt, oben
-    expect(screen.getByText(/Prognose 20,1 kWh/)).toBeInTheDocument() // Ursprung, klein
+    expect(screen.getByText(/Prognose 20,1 kWh/)).toBeInTheDocument() // Ursprung, im Tooltip
     expect(screen.getByText(/~4,2 verbl\./)).toBeInTheDocument()
   })
 

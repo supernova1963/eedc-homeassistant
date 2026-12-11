@@ -3,7 +3,7 @@
  * (IA-V4 A.3) — sichern die geteilte Code-Wahrheit (IST-Live + Cockpit/Live).
  */
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import LiveHeuteKacheln from './LiveHeuteKacheln'
 import LiveSocBalken from './LiveSocBalken'
 import LiveTemperaturen from './LiveTemperaturen'
@@ -102,6 +102,8 @@ describe('SolarAussicht3Tage', () => {
   // Zeile behauptete die volle Tagesprognose als ausstehend (60,4 kWh Prognose →
   // „~60,4 verbl."), obwohl die Anlage längst lieferte.
   describe('„verbleibend" ist der gemessene Rest, nicht die Differenz', () => {
+    // Entschlackt (11.12.2026): die Zeile «~x verbl. (± % ggü. Prognose)» steht im Tooltip an «Heute ⓘ».
+    const oeffneHeute = () => fireEvent.click(screen.getByTestId('aussicht-heute-info'))
     const drei = [tag('2026-07-28', 60.4), tag('2026-07-29', 52.9), tag('2026-07-30', 40.6)]
     // sunset spät genug, damit der Nach-Sonnenuntergang-Zweig nicht greift.
     const basis = { pv_prognose_kwh: 60.4, sunset: '23:59', verbrauchsprofil: [] }
@@ -124,6 +126,7 @@ describe('SolarAussicht3Tage', () => {
           heutePvKwh={29.8}
         />,
       )
+      oeffneHeute()
       expect(screen.getByText(/~12,0 verbl\./)).toBeInTheDocument()
       expect(screen.queryByText(/~5,9 verbl\./)).not.toBeInTheDocument()
     })
@@ -137,6 +140,7 @@ describe('SolarAussicht3Tage', () => {
         pv_prognose_heute_rollend_kwh: 41.8,
       } as unknown as LiveWetterResponse
       render(<SolarAussicht3Tage prognose3Tage={drei} wetter={seins} heutePvKwh={29.8} />)
+      oeffneHeute()
       // ⚑ Diese Zusicherung stand bis 2026-08-30 auf dem Wortlaut `(+17 %)`.
       // Sie ist NICHT gestrichen, sondern auf ihre AUSSAGE umgestellt: der
       // Prozentwert wird weiterhin gezeigt — er nennt jetzt zusätzlich seinen
@@ -153,6 +157,7 @@ describe('SolarAussicht3Tage', () => {
         pv_prognose_heute_rollend_kwh: 62.2,   // +3 %
       } as unknown as LiveWetterResponse
       render(<SolarAussicht3Tage prognose3Tage={drei} wetter={knapp} heutePvKwh={54.2} />)
+      oeffneHeute()
       expect(screen.getByText(/~8,0 verbl\./)).toBeInTheDocument()
       expect(screen.queryByText(/%\)/)).not.toBeInTheDocument()
     })
@@ -170,6 +175,7 @@ describe('SolarAussicht3Tage', () => {
         pv_prognose_heute_rollend_kwh: 20.0,   // = nur der Rest, IST fehlt
       } as unknown as LiveWetterResponse
       render(<SolarAussicht3Tage prognose3Tage={drei} wetter={ohneIst} heutePvKwh={null} />)
+      oeffneHeute()
       expect(screen.queryByText(/%\)/)).not.toBeInTheDocument()
       // Der Rest selbst bleibt sichtbar — er ist reine Prognose.
       expect(screen.getByText(/~20,0 verbl\./)).toBeInTheDocument()
@@ -183,11 +189,14 @@ describe('SolarAussicht3Tage', () => {
         pv_prognose_heute_rollend_kwh: 60.4,
       } as unknown as LiveWetterResponse
       render(<SolarAussicht3Tage prognose3Tage={drei} wetter={frueh} heutePvKwh={0} />)
+      oeffneHeute()
       expect(screen.getByText('~60,4 verbl.')).toBeInTheDocument()
     })
 
     it('sagt nichts, wenn die Route keinen Rest liefert', () => {
       render(<SolarAussicht3Tage prognose3Tage={drei} wetter={wetter} heutePvKwh={10} />)
+      // Nichts umgezogen, also auch kein «Heute ⓘ» (kein leerer Tooltip).
+      expect(screen.queryByTestId('aussicht-heute-info')).not.toBeInTheDocument()
       expect(screen.queryByText(/verbl\./)).not.toBeInTheDocument()
     })
   })

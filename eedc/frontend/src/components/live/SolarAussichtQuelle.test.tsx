@@ -9,7 +9,7 @@
  * Tagesprognose war und die Zahlen darunter etwas anderes meinten.
  */
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import SolarAussicht3Tage from './SolarAussicht3Tage'
 import type { LiveWetterResponse } from '../../api/liveDashboard'
 import type { SolarPrognoseTag } from '../../api/wetter'
@@ -18,6 +18,8 @@ const tag = (datum: string, kwh: number): SolarPrognoseTag =>
   ({ datum, pv_ertrag_kwh: kwh } as SolarPrognoseTag)
 const drei = [tag('2026-08-30', 17.6), tag('2026-08-31', 25), tag('2026-09-01', 28)]
 const basis = { sunset: '23:59', verbrauchsprofil: [] }
+// Entschlackt (11.12.2026): Prognose, verbleibend und Nachführung stehen im Tooltip an «Heute ⓘ».
+const oeffneHeute = () => fireEvent.click(screen.getByTestId('aussicht-heute-info'))
 
 describe('Kopfzahl „Heute" ist der nachgeführte Wert', () => {
   it('zeigt rollend oben und die Tagesprognose klein daneben — rapahls Fall', () => {
@@ -29,7 +31,8 @@ describe('Kopfzahl „Heute" ist der nachgeführte Wert', () => {
     } as unknown as LiveWetterResponse
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={seins} heutePvKwh={23.5} />)
     expect(screen.getByText('25,2')).toBeInTheDocument()          // nachgeführt, oben
-    expect(screen.getByText(/Prognose 17,6 kWh/)).toBeInTheDocument()  // Ursprung, klein
+    oeffneHeute()
+    expect(screen.getByText(/Prognose 17,6 kWh/)).toBeInTheDocument()  // Ursprung, im Tooltip
   })
 
   it('zeigt die Tagesprognose oben, solange die Erzeugung unbekannt ist', () => {
@@ -42,6 +45,8 @@ describe('Kopfzahl „Heute" ist der nachgeführte Wert', () => {
     } as unknown as LiveWetterResponse
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={ohneIst} heutePvKwh={null} />)
     expect(screen.getByText('17,6')).toBeInTheDocument()
+    oeffneHeute()  // der Tooltip trägt den Rest — die Prognose fehlt darin
+    expect(screen.getByText(/~1,7 verbl\./)).toBeInTheDocument()
     expect(screen.queryByText(/Prognose 17,6 kWh/)).not.toBeInTheDocument()
   })
 })
@@ -103,16 +108,19 @@ describe('Nachführung «Rest heute» (Päckchen CC)', () => {
 
   it('nennt den gesenkten Rest, wenn das Backend eine Prozentzahl liefert', () => {
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={mitRest({ pv_prognose_nachfuehr_prozent: -23 })} heutePvKwh={12} />)
+    oeffneHeute()
     expect(screen.getByText('Rest nach dem bisherigen Tag um 23 % gesenkt')).toBeInTheDocument()
   })
 
   it('nennt den angehobenen Rest', () => {
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={mitRest({ pv_prognose_nachfuehr_prozent: 18 })} heutePvKwh={12} />)
+    oeffneHeute()
     expect(screen.getByText('Rest nach dem bisherigen Tag um 18 % angehoben')).toBeInTheDocument()
   })
 
   it('schweigt ohne Prozentzahl (unter ±5 % oder fremde Quelle)', () => {
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={mitRest({ pv_prognose_nachfuehr_prozent: null })} heutePvKwh={12} />)
+    oeffneHeute()
     expect(screen.queryByText(/Rest nach dem bisherigen Tag/)).not.toBeInTheDocument()
   })
 })
