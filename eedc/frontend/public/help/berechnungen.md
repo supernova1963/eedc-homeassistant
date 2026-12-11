@@ -4895,7 +4895,9 @@ ein Tag ohne Komponenten (`core/berechnungen/energie.py::pv_ist_gemessen_kwh`). 
 ein gemessenes Ist von 0 — an einem Kanal-Tag trägt die Bilanz jeden PV-Träger mit gedecktem Δ, an einem Tag der älteren
 Tagesart schreibt der Tagesabschluss den Schlüssel. **Zählerlücken wie Home Assistant:** gezählt wird der Ertrag, den
 Home Assistant führt — an den Tagen einer Lücke des PV-Zählers sind das 0 kWh; kein Baustein lässt solche Tage aus,
-markiert sie oder ersetzt die 0. Den Ausfall nennt der Daten-Checker. «Kein Ist» gilt nur für den Tag ohne PV-Schlüssel.
+markiert sie oder ersetzt die 0. Den Ausfall nennt der Daten-Checker: «PV-Zähler liefert keine Stundenwerte»
+(`pv_zaehler_ohne_stundenwerte`, `services/daten_checker/pv_zaehler_luecke.py`) für jeden ganzen Tag der letzten 90 Tage,
+an dem der Zähler für keine Stunde mit Sonne einen Wert hatte. «Kein Ist» gilt nur für den Tag ohne PV-Schlüssel.
 Dasselbe gilt für das Ist des Vortags («wie gestern»), den Nutzen der
 Korrektur und die Spanne (§4.1g). Die alten Felder, der Lernfaktor, der Daten-Checker und die Reparatur lesen weiter
 `pv_ist_je_tag` (dort ist ein solcher Tag 0,0 und fällt an der Mindestmenge 0,5 kWh heraus).

@@ -62,4 +62,11 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > prüfen die MQTT-Topic-Abdeckung ([§4.8](#48-mqtt-topic-abdeckung)) bzw. Sensor-Mapping – HA-Statistics
 > ([§4.9](#49-sensor-mapping--ha-statistics)). Unmögliche Stundenwerte erfasst [§4.7](#47-energieprofil--plausibilitaet).
 
+> **Ausnahme PV-Zähler: liefert er Stundenwerte?** Für die PV-Zähler (PV-Module, Balkonkraftwerk, Anlagenzähler «PV
+> gesamt») prüft diese Kategorie zusätzlich, ob sie Stundenwerte liefern. Hatte ein zugeordneter PV-Zähler, der schon Werte
+> geliefert hat, an einem ganzen Tag der letzten 90 Tage für keine Stunde mit Sonne einen Wert, steht der Hinweis «PV-Zähler
+> «…» liefert seit … keine Stundenwerte» (bzw. «… hat an … Tagen keine Stundenwerte geliefert») mit dem Knopf **«Zur
+> Zuordnung»**. Nachtstunden ohne Wert und gemessene 0 kWh sind kein Ausfall. eedc füllt die Lücke nicht: wie in Home
+> Assistant steht ihre Menge in der ersten Stunde danach, die Tage der Lücke tragen 0 kWh — auch in der Prognosegüte.
+
 ---

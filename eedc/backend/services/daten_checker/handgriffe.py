@@ -30,7 +30,8 @@ Werkbank», `feld_wartet_auf_statistik` und `keine_geraet_zaehlt_weiter` «Senso
 `stundenwerte_ha_fuehrt_teil_nicht`, Auskunft 22). **Seit N-846 199** (`klima_modus_ohne_leistung` «Sensor zuordnen»: Stunden mit Betriebsart ohne
 gespeicherte Leistung, Sprung zum Feld «Leistung gesamt»). **Seit «App: Prognose-Seiten» C3 200** (`prognosequelle_liefert_nicht`
 «Anlage bearbeiten»: die gewählte fremde Prognosequelle liefert für heute keinen Tageswert, Sprung zum Feld
-«PV-Prognose-Quelle für diese Anlage»; Sprung 126).
+«PV-Prognose-Quelle für diese Anlage»; Sprung 126). **Seit «App: Prognose-Seiten» C4 201** (`pv_zaehler_ohne_stundenwerte` «Zur Zuordnung»: ein PV-Zähler hat an
+ganzen Tagen mit Sonne keine Stundenwerte geliefert, Sprung an sein Feld in den Datenquellen; Sprung 127).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -136,6 +137,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'komponenten_ohne_zusatzzaehler': Handgriff(SPRUNG, 'Sensor zuordnen', '46-energieprofil--zaehler-abdeckung'),  # Nr 60
     'tage_vor_umbau_ohne_regelmarke': Handgriff(AKTION, 'Tage neu aufbauen', '46-energieprofil--zaehler-abdeckung', knopf_sprung='Sensor zuordnen'),  # Nr 61
     'tage_ohne_kanal_deckung': Handgriff(AUSKUNFT, 'Was gilt', '46-energieprofil--zaehler-abdeckung'),  # Nr 62
+    'pv_zaehler_ohne_stundenwerte': Handgriff(SPRUNG, 'Zur Zuordnung', '46-energieprofil--zaehler-abdeckung'),  # «App: Prognose-Seiten» C4: PV-Zähler ohne Stundenwerte an ganzen Tagen mit Sonne
     'einspeisung_groesser_erzeugung_tage': Handgriff(AKTION, 'Tage neu aufbauen', '47-energieprofil--plausibilitaet'),  # Nr 63
     'nachtrag_nach_eingefrorenem_zaehler': Handgriff(AUSKUNFT, 'Was gilt', '47-energieprofil--plausibilitaet'),  # Nr 64
     'erfassung_stillstand': Handgriff(AUSKUNFT, 'Was gilt', '47-energieprofil--plausibilitaet'),  # N-799 S3 (16.11.2026); ohne Fund OK-Zeile desselben Codes (Ziel des Links befund=)

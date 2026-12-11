@@ -166,3 +166,89 @@ async def test_normaler_stand_meldet_nichts(db, monkeypatch):
     assert await _befunde(db, monkeypatch, a.id) == []
 
 
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# «App: Prognose-Seiten» C4 — derselbe Datenstand für ``pv_zaehler_ohne_stundenwerte``: ein PV-Zähler, der an Tagen mit
+# Sonne keine Stundenwerte liefert (Regel im Kopf von ``services/daten_checker/pv_zaehler_luecke.py``). Ein Test, eine
+# Anlage je Lage; die Gegenprobe (vor dem Löschen) im selben Test.
+# ─────────────────────────────────────────────────────────────────────────────
+
+MUENCHEN = {"latitude": 48.14, "longitude": 11.58}
+
+
+async def _loeschen(db, anlage_id: int, key: str, weg: Callable[[datetime], bool]) -> None:
+    """Die Zeilen des Kanals ``key`` löschen, deren Beginn ``weg`` erfüllt — die nächste Zeile trägt die Menge (Bündel)."""
+    k = (await db.execute(select(Kanal).where(Kanal.anlage_id == anlage_id, Kanal.key == key))).scalar_one()
+    for z in (await db.execute(select(KanalStatistik).where(KanalStatistik.kanal_id == k.id))).scalars().all():
+        if weg(datetime.fromtimestamp(z.start_ts)):
+            await db.delete(z)
+    await db.flush()
+
+
+def _zuordnung(einsp: str, inv_id: Optional[int] = None, pv: Optional[str] = None) -> dict:
+    """Die Zuordnung der Anlage (``sensor_mapping``) — aus ihr wählt die Bilanz ihre Zähler."""
+    m: dict = {"basis": {"einspeisung": {"strategie": "sensor", "sensor_id": einsp}}, "investitionen": {}}
+    if pv is not None:
+        m["investitionen"][str(inv_id)] = {"felder": {"pv_erzeugung_kwh": {"strategie": "sensor", "sensor_id": pv}}}
+    return m
+
+
+async def _luecken_befunde(db, monkeypatch, anlage_id: int, *, ha: bool = True):
+    from backend.services.daten_checker import DatenChecker
+    from backend.services.ha_statistics_service import get_ha_statistics_service
+
+    monkeypatch.setattr("backend.services.kanal.bilanz_leser.uhr", lambda: int(JETZT.timestamp()))
+    monkeypatch.setattr("backend.services.daten_checker.pv_zaehler_luecke.uhr", lambda: JETZT)
+    monkeypatch.setattr(type(get_ha_statistics_service()), "is_available", property(lambda _s: ha))
+    await db.commit()
+    anlage = (await db.execute(select(Anlage).options(selectinload(Anlage.investitionen))
+                               .where(Anlage.id == anlage_id))).scalar_one()
+    checker = DatenChecker(db)
+    befunde = await checker._check_pv_zaehler_ohne_stundenwerte(anlage)
+    return befunde, checker._nicht_ausfuehrbar
+
+
+async def test_pv_zaehler_ohne_stundenwerte(db, monkeypatch):
+    # Lage 1 — Modul-Zähler fällt aus: zurückliegend 5.–7.1. (Bündel am 8.1. 0 Uhr) und laufend seit 17.1. 0 Uhr.
+    a = await factories.anlage(db, **MUENCHEN)
+    sued = await factories.investition(db, a.id, "pv-module", bezeichnung="Süd", leistung_kwp=6.0)
+    key = f"inv:{sued.id}:pv_erzeugung_kwh"
+    a.sensor_mapping = _zuordnung("sensor.einsp", sued.id, "sensor.sued")
+    await _kanal(db, a.id, key, _pv(0.4), entitaet="sensor.sued")
+    await _kanal(db, a.id, "basis:einspeisung", lambda t: 0.2 if _tag(t.hour) else 0.0, entitaet="sensor.einsp")
+    assert (await _luecken_befunde(db, monkeypatch, a.id)) == ([], [])          # Gegenprobe: lückenlos ⇒ nichts
+    await _loeschen(db, a.id, key, lambda t: datetime(2026, 1, 5) <= t < datetime(2026, 1, 8) or t >= datetime(2026, 1, 17))
+
+    befunde, nicht = await _luecken_befunde(db, monkeypatch, a.id)
+    assert nicht == []
+    assert [(b.code, b.schwere, b.investition_id) for b in befunde] == [
+        ("pv_zaehler_ohne_stundenwerte", CheckSeverity.INFO, sued.id)]
+    b = befunde[0]
+    assert b.meldung == "PV-Zähler «Süd – PV-Erzeugung» liefert seit 17.01.2026, 0 Uhr keine Stundenwerte"
+    # heute (20.1., 12 Uhr) zählt nicht — die Sonne steht noch; 17.–19.1. und 5.–7.1. sind Ausfall-Tage
+    assert b.werte["tage"] == 6 and b.werte["laufend"] is True
+    assert [(z["von"], z["bis"], z["tage"]) for z in b.werte["zeitraeume"]] == [
+        ("2026-01-05T00:00", "2026-01-08T00:00", 3), ("2026-01-17T00:00", None, 3)]
+    assert "(Sensor sensor.sued)" in b.details and "steht in der Stunde ab 08.01.2026, 0 Uhr" in b.details
+    assert b.ziel is not None
+
+    # Lage 2 — dieselben Zeilen, Home Assistant nicht erreichbar ⇒ kein Befund, die Prüfung ist «nicht ausführbar».
+    befunde, nicht = await _luecken_befunde(db, monkeypatch, a.id, ha=False)
+    assert befunde == [] and [n["grund"] for n in nicht] == ["Home Assistant nicht erreichbar"]
+
+    # Lage 3 — kein Ausfall: gemessene 0 kWh (Schnee ab 15.1.), Wechselrichter nachts ohne Zeilen, ein Zähler, der nur
+    # einmal am Abend meldet. Und eine Anlage ohne PV-Zähler. Je ⇒ kein Befund, nichts «nicht ausführbar».
+    for wie in ("null", "nacht", "abends", "ohne_pv"):
+        a = await factories.anlage(db, **MUENCHEN)
+        inv = await factories.investition(db, a.id, "pv-module", bezeichnung=wie, leistung_kwp=6.0)
+        key = f"inv:{inv.id}:pv_erzeugung_kwh"
+        a.sensor_mapping = _zuordnung(f"sensor.e_{wie}", *(() if wie == "ohne_pv" else (inv.id, f"sensor.{wie}")))
+        if wie != "ohne_pv":
+            await _kanal(db, a.id, key, _pv(0.4, steht_ab=STAND_AB if wie == "null" else None), entitaet=f"sensor.{wie}")
+        await _kanal(db, a.id, "basis:einspeisung", lambda t: 0.2 if _tag(t.hour) else 0.0, entitaet=f"sensor.e_{wie}")
+        if wie == "nacht":
+            await _loeschen(db, a.id, key, lambda t: not 7 <= t.hour < 18)
+        elif wie == "abends":
+            await _loeschen(db, a.id, key, lambda t: t.hour != 22)
+        assert (await _luecken_befunde(db, monkeypatch, a.id)) == ([], []), wie

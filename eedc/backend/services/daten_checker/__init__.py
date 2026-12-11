@@ -47,6 +47,7 @@ from .wp_tarif import WpTarifChecks
 from .erfassung_stillstand import ErfassungStillstandChecks
 from .mqtt_export import MqttExportChecks
 from .prognosequelle import PrognosequelleChecks
+from .pv_zaehler_luecke import PvZaehlerLueckeChecks
 
 
 # ─── Service ─────────────────────────────────────────────────────────────────
@@ -65,6 +66,7 @@ class DatenChecker(
     ErfassungStillstandChecks,
     MqttExportChecks,
     PrognosequelleChecks,
+    PvZaehlerLueckeChecks,
     _CheckHelpers,
 ):
     """Prüft alle Daten einer Anlage auf Vollständigkeit und Plausibilität."""
@@ -157,6 +159,8 @@ class DatenChecker(
         ergebnisse.extend(await self._check_einspeisung_ueber_erzeugung(anlage))
         # N-799 S3: Stunden ohne Stundenwerte (Erfassungs-Stillstand, Lücke) — vor N-567, das dessen Tage auslässt.
         ergebnisse.extend(await self._check_erfassung_stillstand(anlage))
+        # «App: Prognose-Seiten» C4: ein PV-Zähler hat an ganzen Tagen mit Sonne keine Stundenwerte geliefert (Lücke wie HA).
+        ergebnisse.extend(await self._check_pv_zaehler_ohne_stundenwerte(anlage))
         # N-567: Nachtrag nach eingefrorenem Zähler — nur benannt (eedc folgt HA).
         ergebnisse.extend(await self._check_nachtrag_nach_eingefrorenem_zaehler(anlage))
         # #425: dieselbe Menge für die Wallbox-Regel der Topic-Erwartung.

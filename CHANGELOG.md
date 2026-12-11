@@ -19,6 +19,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Lösungsweg führt zuerst zur Integration in Home Assistant. Bis die Quelle wieder liefert, rechnet eedc wie bisher mit der
   eigenen Prognose. Ist Home Assistant nicht erreichbar, steht die Prüfung unter „nicht ausführbar“; Solcast mit eigenem
   API-Schlüssel prüft der Daten-Checker nicht, weil jeder Abruf gegen das Kontingent zählt.
+- **Daten-Checker: neuer Hinweis „PV-Zähler liefert keine Stundenwerte“.** Hatte ein PV-Zähler (PV-Modul,
+  Balkonkraftwerk oder Anlagenzähler „PV gesamt“) an einem ganzen Tag der letzten 90 Tage für keine Stunde mit Sonne
+  einen Wert, nennt der Daten-Checker unter „Energieprofil – Zähler-Abdeckung“ den Zähler und seit wann er nichts liefert,
+  bzw. von wann bis wann eine Lücke ging. Bisher nannte ihn kein Hinweis; die Tage der Lücke stehen in der Prognosegüte
+  mit 0 kWh, wie in Home Assistant. Nachtstunden ohne Wert und gemessene 0 kWh (Schnee, Winter) zählen nicht als Ausfall.
+  Der Knopf „Zur Zuordnung“ öffnet die Datenquellen am Feld des Zählers; der Lösungsweg führt zur Quelle in Home Assistant
+  bzw. zum MQTT-Publisher. eedc füllt die Lücke nicht. Ist Home Assistant nicht erreichbar bzw. der MQTT-Empfang nicht
+  verbunden, steht die Prüfung unter „nicht ausführbar“.
 
 ### Changed
 
