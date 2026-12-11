@@ -479,6 +479,7 @@ async def test_offene_laeufe_stuendlich_angestossen_nie_doppelt(datei, monkeypat
 async def test_stundenlauf_stoesst_die_korrektur_laeufe_an(ha, datei, monkeypatch):
     import backend.core.database as dbmod
     import backend.services.ha_statistics_service as hss
+    from backend.services import prognose_staende as ps
     from backend.services import scheduler
     from backend.services.kanal import nachfuellen as nf
 
@@ -490,10 +491,13 @@ async def test_stundenlauf_stoesst_die_korrektur_laeufe_an(ha, datei, monkeypatc
     monkeypatch.setattr(nf, "nachfuellen_anstossen", lambda: None)
     monkeypatch.setattr(kl, "offene_anstossen", lambda: gerufen.append(1))
     monkeypatch.setattr(scheduler, "_ZWEITER_PUBLISH", None)
+    monkeypatch.setattr(ps, "_ANSTOSS", None)
+    monkeypatch.setattr(ps, "WARTE_SPANNE_S", (0.0, 0.0))
     await scheduler.sensor_snapshot_job()
     assert gerufen == [1]
     if scheduler._ZWEITER_PUBLISH is not None:     # den angestoßenen zweiten Publish vor dem Abbau abwarten
         await scheduler._ZWEITER_PUBLISH
+    await ps._ANSTOSS                               # ebenso die angestoßene Prognose-Mitschrift
 
 
 async def test_fuellen_fehler_je_lauf_einmal(datei, monkeypatch):

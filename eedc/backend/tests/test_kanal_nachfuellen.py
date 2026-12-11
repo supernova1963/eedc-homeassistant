@@ -590,6 +590,7 @@ async def test_stundenlauf_stoesst_das_nachfuellen_an(ha, datei, monkeypatch):
     an und stößt danach (außerhalb seiner Sitzung) das Nachfüllen an — dessen Historie kommt. Uhr gestellt."""
     import backend.core.database as dbmod
     import backend.services.ha_statistics_service as hss
+    from backend.services import prognose_staende as ps
     from backend.services import scheduler
     from backend.services.kanal import nachfuellen as nf
 
@@ -618,11 +619,15 @@ async def test_stundenlauf_stoesst_das_nachfuellen_an(ha, datei, monkeypatch):
     monkeypatch.setattr(nf, "datetime", _Uhr)
     monkeypatch.setattr(nf, "_ANSTOSS", None)
     monkeypatch.setattr(scheduler, "_ZWEITER_PUBLISH", None)
+    monkeypatch.setattr(ps, "datetime", _Uhr)
+    monkeypatch.setattr(ps, "_ANSTOSS", None)
+    monkeypatch.setattr(ps, "WARTE_SPANNE_S", (0.0, 0.0))
     await scheduler.sensor_snapshot_job()
     assert nf._ANSTOSS is not None
     await nf._ANSTOSS
     if scheduler._ZWEITER_PUBLISH is not None:     # den angestoßenen zweiten Publish vor dem Abbau abwarten
         await scheduler._ZWEITER_PUBLISH
+    await ps._ANSTOSS                               # ebenso die angestoßene Prognose-Mitschrift
     ladung = await _zeilen(sitzungen, aid, f"inv:{sp_id}:ladung_kwh")
     assert {t: r.sum for t, r in ladung.items()} == {t: w["sum"] for t, w in _bis_jetzt(neu).items()}
 

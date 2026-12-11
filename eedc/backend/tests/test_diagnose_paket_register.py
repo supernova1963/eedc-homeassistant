@@ -78,13 +78,14 @@ def _schluesselwort_verstoesse(register: dict) -> list[str]:
 
 def test_w7a_jede_tabelle_und_spalte_hat_eine_klasse():
     assert _abweichungen(_tabellen_der_metadata(), reg.REGISTER) == []
-    assert len(reg.REGISTER) == 24 and len(reg.NIE) == 6
+    assert len(reg.REGISTER) == 25 and len(reg.NIE) == 6
     gesamt = sum(len(c) for c in _tabellen_der_metadata().values()) + 2
     # 28 Modell-Tabellen, 373 Spalten + migrations (Bauplan §3.2); + `zuordnung_wechsel` (12 Spalten, Sensorwechsel B-1;
     # + 3 Rand-Werte ansatz, stand_alt_ende, stand_neu_null, Sensorwechsel U2 a1 F1; + eingetragen_ts, U3-K B5;
     # − falsch_seit_ts, lauf mit dem Korrektur-Kern, Weg B B3a; + kanal_quelle.teilung, Ein Sensor je Feld 2t-N;
-    # + anlagen.community_hash_ausstehend, N-833)
-    assert gesamt == 391, gesamt
+    # + anlagen.community_hash_ausstehend, N-833; + `prognose_staende` (14 Spalten, Mitschrift der Prognose-Stände,
+    # «App: Prognose-Seiten» C2)
+    assert gesamt == 405, gesamt
 
 
 def test_w7a_sprengsatz_neue_spalte():
@@ -139,10 +140,10 @@ def test_w7a_sprengsatz_api_token_rein():
 def test_w7b_jede_json_spalte_hat_eine_blattregel():
     schema = _tabellen_der_metadata()
     json_spalten = [(t, s) for t, tab in reg.REGISTER.items() if t != "migrations" for s in tab.spalten if schema[t][s]]
-    assert len(json_spalten) == 37        # + `zuordnung_wechsel.vorher`/`nachher` (Sensorwechsel B-1)
+    assert len(json_spalten) == 38        # + `zuordnung_wechsel.vorher`/`nachher` (Sensorwechsel B-1); + `prognose_staende.stundenprofil` («App: Prognose-Seiten» C2)
     klassen = [reg.REGISTER[t].spalten[s].klasse for t, s in json_spalten]
     assert {k: klassen.count(k) for k in set(klassen)} == {
-        "allowlist": 5, "raus": 1, "bereinigt:struktur": 1, "bereinigt:email": 4, "rein": 26}
+        "allowlist": 5, "raus": 1, "bereinigt:struktur": 1, "bereinigt:email": 4, "rein": 27}
     for t, s in json_spalten:
         sp = reg.REGISTER[t].spalten[s]
         assert sp.json and isinstance(sp.text_schluessel, frozenset) and isinstance(sp.text_unter, frozenset), (t, s)

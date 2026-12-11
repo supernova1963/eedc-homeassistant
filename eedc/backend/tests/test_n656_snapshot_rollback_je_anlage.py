@@ -95,6 +95,7 @@ async def _snapshots_je_anlage(sitzungen) -> dict[int, int]:
 async def test_stundenlauf_zweite_anlage_wirft_die_anderen_behalten_ihren_snapshot(drei_anlagen, monkeypatch):
     import backend.core.database as dbmod
     import backend.services.sensor_snapshot_service as sss
+    from backend.services import prognose_staende as ps
     from backend.services import scheduler
     from backend.services.kanal import nachfuellen as nf
 
@@ -102,6 +103,8 @@ async def test_stundenlauf_zweite_anlage_wirft_die_anderen_behalten_ihren_snapsh
     monkeypatch.setattr(dbmod, "get_session", sitzungen)
     monkeypatch.setattr(sss, "snapshot_anlage", _falscher_schreiber(a2))
     monkeypatch.setattr(nf, "nachfuellen_anstossen", lambda: None)
+    monkeypatch.setattr(ps, "_ANSTOSS", None)                   # Prognose-Mitschrift: angestoßen, Wartezeit gestellt
+    monkeypatch.setattr(ps, "WARTE_SPANNE_S", (0.0, 0.0))
 
     await scheduler.sensor_snapshot_job()
 
@@ -113,13 +116,14 @@ async def test_stundenlauf_zweite_anlage_wirft_die_anderen_behalten_ihren_snapsh
             )
         )).scalars().all()
     assert a2 in fehler
-    await hintergrund_abwarten()          # den gestarteten Hintergrund-Lauf vor dem Abbau abwarten (H-A1)
+    await hintergrund_abwarten()          # die gestarteten Hintergrund-Läufe (auch die Mitschrift) vor dem Abbau abwarten (H-A1)
 
 
 async def test_startlauf_zweite_anlage_wirft_die_anderen_behalten_ihre_stunden(drei_anlagen, monkeypatch):
     import backend.core.database as dbmod
     import backend.services.energie_profil_service as eps
     import backend.services.sensor_snapshot_service as sss
+    from backend.services import prognose_staende as ps
     from backend.services import scheduler
 
     async def null(*_a, **_k):
@@ -128,6 +132,7 @@ async def test_startlauf_zweite_anlage_wirft_die_anderen_behalten_ihre_stunden(d
     sitzungen, (a1, a2, a3) = drei_anlagen
     angestossen: list = []
     monkeypatch.setattr(scheduler, "zweiter_publish_anstossen", lambda: angestossen.append(1))
+    monkeypatch.setattr(ps, "staende_anstossen", lambda z: angestossen.append(("mitschrift", z)))
     monkeypatch.setattr(scheduler, "mqtt_auto_publish_job", lambda **kw: angestossen.append(kw))
     monkeypatch.setattr(dbmod, "get_session", sitzungen)
     monkeypatch.setattr(sss, "snapshot_anlage", _falscher_schreiber(a2))
@@ -138,24 +143,28 @@ async def test_startlauf_zweite_anlage_wirft_die_anderen_behalten_ihre_stunden(d
     await scheduler.sensor_snapshot_startup_recovery()
 
     assert await _snapshots_je_anlage(sitzungen) == {a1: 7, a3: 7}
-    assert angestossen == [], "der Startlauf stößt keinen Publish an"
+    assert angestossen == [], "der Startlauf stößt weder Publish noch Prognose-Mitschrift an"
 
 
 async def test_stundenlauf_stoesst_den_zweiten_publish_nach_dem_commit_an(drei_anlagen, monkeypatch):
     """Takt 60: der Stundenlauf stößt den Publish-Job genau einmal an (``protokoll_bei_erfolg=False``), NACH dem Commit
     seiner Sitzung, und endet, bevor der Publish endet; läuft der vorige noch, entfällt der zweite. Gegenproben im selben
     Test: Anstoß in der Sitzung ⇒ die Reihenfolge zeigt ihn vor dem Commit · ein abgewarteter Publish hinge (die Aufgabe
-    endet nicht ohne ``halt``) · Takt 5 und Takt 120 in einer ungeraden Stunde ⇒ kein Anstoß."""
+    endet nicht ohne ``halt``) · Takt 5 und Takt 120 in einer ungeraden Stunde ⇒ kein Anstoß.
+    Dazu die Prognose-Mitschrift («App: Prognose-Seiten» C2, F-7): jeder Lauf stößt sie genau einmal an, mit der eben
+    geschriebenen Stunde, nach dem Commit seiner Sitzung (gestellt — ihre Aufgabe prüft ``test_prognose_staende.py``)."""
     import backend.core.database as dbmod
     import backend.services.kanal.schreiber as ksch
     import backend.services.sensor_snapshot_service as sss
     from backend.core.config import settings as app_settings
+    from backend.services import prognose_staende as ps
     from backend.services import scheduler
     from backend.services.kanal import nachfuellen as nf
     from backend.services.zuordnung_wechsel import korrektur_lauf as kl
 
     sitzungen, ids = drei_anlagen
     reihenfolge: list = []
+    mitschrift: list = []
     gesehen: list = []
     halt = asyncio.Event()
     uhr = {"jetzt": datetime(2026, 12, 10, 12, 5)}
@@ -187,11 +196,13 @@ async def test_stundenlauf_stoesst_den_zweiten_publish_nach_dem_commit_an(drei_a
     monkeypatch.setattr(scheduler, "mqtt_auto_publish_job", spion)
     monkeypatch.setattr(scheduler, "_ZWEITER_PUBLISH", None)
     monkeypatch.setattr(app_settings, "mqtt_publish_interval", 60)
+    monkeypatch.setattr(ps, "staende_anstossen", lambda z: mitschrift.append((z, list(reihenfolge))))
 
     anstoss = ("anstoss", {"protokoll_bei_erfolg": False})
     await asyncio.wait_for(scheduler.sensor_snapshot_job(), 10)
     aufgabe = scheduler._ZWEITER_PUBLISH
     assert reihenfolge == ["commit", anstoss]
+    assert mitschrift == [(datetime(2026, 12, 10, 12), ["commit", anstoss])], "Mitschrift: einmal, nach dem Commit"
     assert aufgabe is not None and not aufgabe.done(), "der Stundenlauf endet, bevor der Publish endet"
     with pytest.raises(asyncio.TimeoutError):           # Gegenprobe: abgewartet hinge der Stundenlauf hier
         await asyncio.wait_for(asyncio.shield(aufgabe), 0.05)
@@ -224,3 +235,4 @@ async def test_stundenlauf_stoesst_den_zweiten_publish_nach_dem_commit_an(drei_a
     await scheduler.sensor_snapshot_job()
     assert reihenfolge[0] == anstoss and reihenfolge != ["commit", anstoss]
     await scheduler._ZWEITER_PUBLISH
+    assert [z.hour for z, _ in mitschrift] == [12, 13, 14, 15, 16] and all("commit" in r for _, r in mitschrift)

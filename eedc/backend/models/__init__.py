@@ -21,6 +21,8 @@ from backend.models.emob_ladeblock import EmobLadeblock
 from backend.models.kanal import Kanal, KanalNachfuellung, KanalQuelle, KanalStatistik
 # Sensorwechsel mit Grund (B-1): die Zuordnungs-Wechsel je Zählerschlüssel.
 from backend.models.zuordnung_wechsel import ZuordnungWechsel
+# «App: Prognose-Seiten» C2 (K2-1): die Mitschrift der Prognose-Stände.
+from backend.models.prognose_stand import PrognoseStand
 
 __all__ = [
     "Anlage",
@@ -50,4 +52,5 @@ __all__ = [
     "KanalStatistik",
     "KanalNachfuellung",
     "ZuordnungWechsel",
+    "PrognoseStand",
 ]

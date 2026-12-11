@@ -4705,6 +4705,61 @@ Tageshälften (Vormittag/Nachmittag) werden nicht hart bei 12:00 Uhr Clockzeit g
 - **Echte Lücken (>1 h alt)** werden mit ⚠ markiert. Klick auf das Symbol öffnet einen Reparatur-Popover mit „Tag neu berechnen" (`POST /api/energie-profil/{anlage_id}/reaggregate-tag`) und einem Fallback-Link zur [Datenquellen-Zuordnung](HANDBUCH_EINSTELLUNGEN.md#7-datenquellen--feld-zentrische-zuordnung).
 - **Gebündelte Stunde (ab v4.0.51, Zählerlücken wie HA):** trägt eine IST-Stunde die Energie mehrerer realer Stunden (HA hatte davor keine Zeile), steht sie im Stundenvergleich **nicht** als Stichprobe (Slot leer, Stunde in `buendel_stunden`); ihre Energie zählt in der Tagessumme. Als unvollständig gilt der Tag nur bei einem **Mitternachtsbündel** der PV (Energie aus dem Vortag) oder bei verworfener PV, nicht bei jeder fehlenden Stunde.
 
+### 4.1d Mitschrift der Prognose-Stände
+
+**Service:** `services/prognose_staende.py` · **Tabelle:** `prognose_staende` (`models/prognose_stand.py`) · **Anstoß:**
+`services/scheduler.py::sensor_snapshot_job` · **Aufräumen:** `services/scheduler.py::api_cache_cleanup_job`
+
+eedc hält jede Stunde fest, was die eedc-Prognose und Open-Meteo in dieser Stunde als Ertrag des ganzen Tages für heute und
+für morgen nennen. Eine Vorhersage lässt sich nur an dem messen, was sie damals gesagt hat; ein Stand lässt sich nicht
+nachträglich herstellen. Deshalb wird ein Stand nie geändert und nie nachgefüllt — fehlt eine Stunde (eedc lief nicht, vor
+dem Update), fehlt ihr Stand. Bisher liest noch keine Sicht die Mitschrift.
+
+**Wann ein Stand entsteht.** Nachdem der Stundenlauf (`:05`) die abgelaufene Stunde geschrieben hat, stößt er den Schreiber
+an und wartet nicht auf ihn; es läuft höchstens ein Schreiber zur Zeit. Der Schreiber wartet einmal 1–30 s (wie vor einem
+Wetter-Abruf) und ruft dann je Anlage mit Koordinaten und aktiver PV (dieselbe Bedingung wie der Prefetch) **einen**
+Kanon-Lauf (`kanon_tagesprognose(…, days=4, skip_jitter=True, heute=stand_tag)`). `stand_tag` und `stunde` sind Tag und volle
+Stunde des Anstoßes, `zieltag` ist `stand_tag` oder der Tag danach, `erstellt_am` der Zeitpunkt des Schreibens. Liegt die
+Uhr nach der Wartezeit nicht mehr in der Stunde des Anstoßes, entsteht kein Stand. Ein zweiter Schreibversuch für denselben
+Schlüssel `(Anlage, Quelle, stand_tag, stunde, zieltag)` wird verworfen — der erste Stand gilt. Der Neustart-Lauf stößt nichts an.
+
+**Was eine Zeile trägt** (alle Werte sind Felder desselben Kanon-Laufs, keine eigene Rechnung):
+
+| Zeile | `kwh` | Zusatzfelder | `stundenprofil` (24 Backward-Slots, kWh) |
+| --- | --- | --- | --- |
+| `eedc`, heute | «PV-Prognose heute (nachgeführt)» `heute_rollend_kwh` | `grenze_slot` ← `ist_bisher_bis_slot` · `ist_bis_grenze_kwh` ← `ist_bisher_kwh` · `soll_bis_grenze_kwh` ← `soll_bisher_kwh` · `modell_tag_kwh` = Σ `tage[0].profil.stunden_kwh` (2 Stellen) · `rest_modell_kwh` · `faktor` ← `nachfuehr_faktor` | korrigiertes Profil, nicht nachgeführt (`stundenprofil_export_kwh`) |
+| `eedc`, morgen | `tage[1].eedc_kwh` | leer | — |
+| `openmeteo`, heute | `tage[0].om_kwh` (gekappt, ohne gelernte Korrektur) | leer | `tage[0].om_stundenprofil_kwh` |
+| `openmeteo`, morgen | `tage[1].om_kwh` | leer | — |
+
+- **Kein Wert ⇒ keine Zeile; 0,0 ist ein Wert.** Gibt der Kanon für einen Tag nichts (kein Wetter, alle Stunden 0, kein
+  Profil für `eedc` heute), entsteht die Zeile nicht; nichts wird ersetzt. Eine Tagessumme unter 0,05 kWh mit Stundenreihe
+  rundet der Kanon auf 0,0 — die wird geschrieben. `openmeteo` nur, wenn der Kanon den Tag als vollständig führt und eine
+  Stundenreihe trägt (dieselbe Bedingung, unter der der Prefetch `lern_soll_kwh` schreibt).
+- **Lese-Regel zu `ist_bis_grenze_kwh`.** `grenze_slot`, `ist_bis_grenze_kwh` und `soll_bis_grenze_kwh` sind gemeinsam
+  gesetzt oder gemeinsam leer. Ohne Messung am Tag nennt der Kanon ein Ist von 0,0 ohne Grenze — die Mitschrift schreibt
+  dann `NULL`, keine 0,0. Seit N-835 beginnt «heute (nachgeführt)» an der Grenze: Modell-Rest **nach der Grenze** =
+  `modell_tag_kwh − soll_bis_grenze_kwh`, ohne Grenze `modell_tag_kwh`. `rest_modell_kwh` ist dagegen der Modell-Rest **ab
+  der Minute des Schreibens** (`erstellt_am`), nicht ab `grenze_slot`.
+- **Profil** nur an Zeilen `zieltag = stand_tag`, und dort nur am **ersten Stand des Tages** je Quelle und an **jedem Stand der
+  Stunden 6, 7, 8**; sonst `NULL`.
+
+**«Morgen» und «Vortag»** (Lesestellen `stand_morgen`, `stand_vortag`):
+
+```
+Morgen(Anlage, Quelle, Tag)  = die Zeile mit stand_tag = Tag, zieltag = Tag und der größten stunde ∈ {6, 7, 8}
+Vortag(Anlage, Quelle, T)    = die Zeile mit stand_tag = T − 1, zieltag = T und der größten stunde
+```
+
+«Morgen» ist der letzte Stand zwischen 06:00 und 08:59 Uhr. Kein Stand im Fenster bzw. am Vortag ⇒ kein Wert (nichts ersetzt).
+
+**Was die Mitschrift stehen lässt.** Kein Weg, der Messwerte neu bildet, verwirft oder löscht, fasst sie an —
+`aggregate_day`, «Daten vor der Änderung löschen», Werkbank «Werte verwerfen», «Rohdaten löschen». Die Zeilen fallen nur mit
+der Anlage (Fremdschlüssel) und nach **400 Tagen**: der Job «API-Cache Cleanup» (04:00) löscht Stände mit `stand_tag` älter
+als 400 Tage (der Tag genau 400 Tage zurück bleibt), mit einer Log-Zeile, ohne Eintrag im Aktivitäts-Protokoll. Ein Fehler
+des Schreibers erreicht den Stundenlauf nicht; er steht als Warnung im Log und höchstens einmal je Tag im
+Aktivitäts-Protokoll («Prognose-Mitschrift fehlgeschlagen», Kategorie `scheduler`).
+
 ### 4.2 Langfrist-Prognose (12 Monate)
 
 **Endpoint:** `GET /api/aussichten/langfristig/{anlage_id}`

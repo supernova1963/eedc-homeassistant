@@ -1632,6 +1632,8 @@ async def init_db():
     from backend.models import kanal  # noqa: F401
     # Sensorwechsel mit Grund (B-1): `zuordnung_wechsel` — neue Tabelle, gleiche Mechanik.
     from backend.models import zuordnung_wechsel  # noqa: F401
+    # «App: Prognose-Seiten» C2 (K2-1): `prognose_staende` — neue Tabelle, gleiche Mechanik.
+    from backend.models import prognose_stand  # noqa: F401
 
     # Vollbackup (B-1): ein bestätigtes Zurückspielen vor dem Schema-Lauf übernehmen; ohne Auftrag ohne Wirkung.
     from backend.services.vollbackup.auftrag import beim_start as _vollbackup_beim_start

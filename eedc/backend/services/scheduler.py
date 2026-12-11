@@ -748,6 +748,12 @@ async def sensor_snapshot_job() -> None:
                 zweiter_publish_anstossen()
         except Exception as e:
             logger.debug(f"Zweiter Publish nach dem Stundenlauf nicht angestoßen: {type(e).__name__}: {e}")
+        # Prognose-Mitschrift («App: Prognose-Seiten» C2, F-7): nach der Sitzung oben anstoßen, nicht abwarten.
+        try:
+            from backend.services.prognose_staende import staende_anstossen
+            staende_anstossen(zeitpunkt)
+        except Exception as e:
+            logger.debug(f"Prognose-Mitschrift nicht angestoßen: {type(e).__name__}: {e}")
 
         if total_snapshots > 0:
             logger.info(
@@ -1093,6 +1099,12 @@ async def api_cache_cleanup_job() -> None:
             )
     except Exception as e:
         logger.warning(f"API-Cache Cleanup fehlgeschlagen: {type(e).__name__}: {e}")
+    # Prognose-Mitschrift (C2, F-11): Stände älter als 400 Tage — derselbe Job, eigener Fehler-Fang, kein Protokoll-Eintrag.
+    try:
+        from backend.services.prognose_staende import aufraeumen_lauf
+        await aufraeumen_lauf()
+    except Exception as e:
+        logger.warning(f"Prognose-Mitschrift aufräumen fehlgeschlagen: {type(e).__name__}: {e}")
 
 
 async def mqtt_auto_publish_job(protokoll_bei_erfolg: bool = True) -> None:

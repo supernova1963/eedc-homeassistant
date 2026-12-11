@@ -273,6 +273,11 @@ REGISTER: dict[str, Tabelle] = {
                   "beschreibung preset_id erstellt_am",
         beschreibung=_FREI),
     "mqtt_live_snapshots": _tab("anlage", "id anlage_id timestamp component_key value_w ts_unix min max"),
+    # «App: Prognose-Seiten» C2 (K2-1): Mitschrift der Prognose-Stände (Primärschlüssel über fünf Spalten, keine `id`).
+    "prognose_staende": _tab(
+        "anlage", "anlage_id quelle stand_tag stunde zieltag kwh ist_bis_grenze_kwh grenze_slot soll_bis_grenze_kwh "
+                  "modell_tag_kwh rest_modell_kwh faktor stundenprofil erstellt_am",
+        stundenprofil=_LEER),
     "pvgis_monatsprognosen": _tab("ueber:pvgis_prognosen.prognose_id",
                                   "id prognose_id monat ertrag_kwh einstrahlung_kwh_m2 standardabweichung_kwh"),
     "pvgis_prognosen": _tab(
@@ -398,7 +403,7 @@ BACKUP_TEILE: dict[str, tuple] = {
     **{t: ("MW",) for t in ("monatsdaten", "investition_monatsdaten")},
     **{t: ("M",) for t in ("kanal", "kanal_quelle", "kanal_statistik", "kanal_nachfuellung", "sensor_snapshots",
                            "mqtt_energy_snapshots", "mqtt_live_snapshots", "tages_zusammenfassung", "tages_energie_profil",
-                           "emob_ladebloecke", "korrekturprofile", "zuordnung_wechsel")},
+                           "emob_ladebloecke", "korrekturprofile", "zuordnung_wechsel", "prognose_staende")},
     "mqtt_gateway_mappings": ("E", "M"),
     **{t: ("I",) for t in BACKUP_ZUSATZ},
     **{t: ("P",) for t in ("activity_log", "data_provenance_log")},
