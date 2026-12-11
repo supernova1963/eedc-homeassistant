@@ -18,3 +18,5 @@ export { AussichtHeuteKopf } from './AussichtHeuteKopf'
 export { AussichtTagesverlauf } from './AussichtTagesverlauf'
 export { AussichtNaechsteTage } from './AussichtNaechsteTage'
 export { tagesverlaufDaten, tagesverlaufSpalten } from './aussichtTagesverlaufDaten'
+// O-4 «Heute steuern».
+export { HeuteSteuern } from './HeuteSteuern'

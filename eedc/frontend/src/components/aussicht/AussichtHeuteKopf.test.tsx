@@ -2,10 +2,10 @@
  * AussichtHeuteKopf (Stufe C4, O-1): jede Zahl ist ein Feld der Antwort, ein fehlendes Feld lässt die Unterzeile bzw.
  * den Satz entfallen, die Spanne trägt die Beschriftung «Weg 1» (Gernot 11.12.2026).
  */
-import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { AussichtHeuteKopf } from './AussichtHeuteKopf'
-import { amMorgenErklaerung, amMorgenSatz, spanneErklaerung, spanneFuss } from './aussichtHeuteTexte'
+import { LUECKE_ERKLAERUNG, amMorgenErklaerung, amMorgenSatz, spanneErklaerung, spanneFuss } from './aussichtHeuteTexte'
 import { heuteAntwort } from '../../test/heuteAntwort'
 
 /** «Weg 1»: der Text nennt die letzten 90 Tage und verspricht nichts für den Tag. */
@@ -13,6 +13,10 @@ const weg1 = (t: string) =>
   t.includes('vier von fünf der letzten 90 Tage') && !/vergleichbar|Wahrscheinlichkeit|liegt heute zwischen|mit 80/.test(t)
 
 describe('AussichtHeuteKopf', () => {
+  // Feste Uhr (Wächter N7): die Fälle tragen Zeitpunkte vom 05.12.2026; die Uhr steht auf dem Stand der Probe-Antwort.
+  beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 11, 5, 13, 20), shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers() })
+
   it('vier Zahlen, Unterzeilen und Lage-Satz — jede Zahl aus einem Feld der Antwort', () => {
     render(<AussichtHeuteKopf antwort={heuteAntwort()} />)
     // Erwartet heute ← erwartet_heute_kwh; darunter die Spanne heute; die Zeile «am Morgen» ← morgen_stand_kwh/-stunde.
@@ -81,6 +85,41 @@ describe('AussichtHeuteKopf', () => {
     // Die übrigen Zahlen stehen weiter.
     expect(screen.getByText('18,4')).toBeInTheDocument()
     expect(screen.getByText('8,6')).toBeInTheDocument()
+    // Ohne Messgrenze kein Satz zur Stunde; «Rest heute» trägt weiter die Uhr aus `stand`.
+    expect(screen.queryByTestId('heute-zeitgrenzen')).not.toBeInTheDocument()
+    expect(screen.queryByText(/gemessen bis/)).not.toBeInTheDocument()
+    expect(screen.getByText('ab jetzt (13:20 Uhr)')).toBeInTheDocument()
+  })
+
+  it('die drei Zahlen gehen nicht auf (20,1 ≠ 15,0 + 4,2): Messgrenze und Uhr aus den Feldern, die Tooltips erklären die Lücke', () => {
+    // Die Zahlen des Beispiels (Produktiv-Kopie, Uhr 05.12.2026 13:20, Bericht der Sitzung 2).
+    render(<AussichtHeuteKopf antwort={heuteAntwort({ stand: '2026-12-05T13:20' }, {
+      erwartet_heute_kwh: 20.1, bis_jetzt_gemessen_kwh: 15.0, bis_jetzt_kwh: 15.0, messgrenze_slot: 13, rest_heute_kwh: 4.2,
+      lage_satz: { quelle: 'eedc', satz: 'wie_vorhergesagt', grund: null, ist_kwh: 15.0, soll_kwh: 12.7, bis_slot: 13, morgen_stand_kwh: 20.1, morgen_stand_stunde: 7 },
+    })} />)
+    expect(screen.getByText('20,1')).toBeInTheDocument()
+    expect(screen.getByText('15,0')).toBeInTheDocument()
+    expect(screen.getByText('4,2')).toBeInTheDocument()
+    // «Bis jetzt»: die Stunde der Messgrenze (`messgrenze_slot`), sichtbar in einer eigenen Zeile; das Soll bleibt Unterzeile.
+    expect(screen.getByTestId('heute-zeitgrenzen')).toHaveTextContent(
+      '«Bis jetzt» ist gemessen bis 13 Uhr. «Rest heute» zählt ab jetzt (13:20 Uhr). Was die Prognose für die Zeit'
+      + ' dazwischen erwartet, steckt nur in «Erwartet heute».')
+    expect(screen.getByText('die Prognose sah dafür 12,7 kWh')).toBeInTheDocument()
+    // «Rest heute»: «ab jetzt» mit der Uhr aus `stand`.
+    expect(screen.getByText('ab jetzt (13:20 Uhr)')).toBeInTheDocument()
+    // Die Lücke von 0,9 kWh bildet die Seite nicht (der Client rechnet nichts).
+    expect(screen.queryByText(/0,9/)).not.toBeInTheDocument()
+    // Die Tooltips der drei Zahlen tragen den Satz zur Lücke.
+    for (const z of ['20,1', '15,0', '4,2']) {
+      fireEvent.mouseEnter(screen.getByText(z))
+      expect(screen.getAllByText(new RegExp(LUECKE_ERKLAERUNG.slice(0, 40))).length).toBeGreaterThan(0)
+      fireEvent.mouseLeave(screen.getByText(z))
+    }
+    expect(LUECKE_ERKLAERUNG).toContain('steckt in «Erwartet heute», aber weder in «Bis jetzt» noch in «Rest heute»')
+    // Die Messgrenze kommt aus dem Feld: Slot 11 ⇒ «bis 11 Uhr» (keine Ableitung aus der Uhr).
+    cleanup()
+    render(<AussichtHeuteKopf antwort={heuteAntwort({ stand: '2026-12-05T13:20' }, { messgrenze_slot: 11 })} />)
+    expect(screen.getByTestId('heute-zeitgrenzen')).toHaveTextContent('«Bis jetzt» ist gemessen bis 11 Uhr.')
   })
 
   it('Satz «soll zu klein»: kein Lage-Satz, das Soll steht als Unterzeile', () => {

@@ -1,0 +1,161 @@
+/**
+ * HeuteSteuern (Stufe C4, O-4): jede Zahl ist ein Feld der Antwort, je Wert Sensor und «geht / geht nicht an Home
+ * Assistant», kein Betrag ohne Sensor (das Kühlfenster trägt keinen), «nichts zu verschieben» und die fehlende Grundlage
+ * aus dem Feld der Antwort, die drei Grenz-Sätze an der Stelle, nach Mitternacht die Stunde aus der Antwort.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import { HeuteSteuern } from './HeuteSteuern'
+import {
+  EXPORT_AUS_SATZ, GEMEINSAMES_HEIZFENSTER_SATZ, MQTT_EXPORT_HREF, NUR_SONNE_SATZ, OHNE_GRUNDLAGE_SATZ, ZWEI_ANNAHMEN_SATZ,
+} from './heuteSteuernTexte'
+import { steuernAntwort } from '../../test/steuernAntwort'
+
+/** Die Zeile eines Werts: das Element, das Name, Wert und Fuß trägt. */
+function zeile(name: string): HTMLElement {
+  const el = screen.getAllByText(name).map((n) => n.closest('.py-1\\.5')).find(Boolean)
+  if (!el) throw new Error(`keine Zeile «${name}»`)
+  return el as HTMLElement
+}
+
+describe('HeuteSteuern', () => {
+  // Feste Uhr (Wächter N7): die Fälle tragen Zeitpunkte vom 05.12.2026; die Uhr steht auf dem Stand der Probe-Antwort.
+  beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 11, 5, 13, 20), shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('Werte = Felder: Sensor-Wert, Stunde aus dem Attribut, Sensor-Name und «an Home Assistant» je Wert', () => {
+    render(<HeuteSteuern antwort={steuernAntwort()} />)
+    // Speicher.
+    expect(within(zeile('Ladestand')).getByText('41,5 %')).toBeInTheDocument()
+    expect(within(zeile('Speicher reicht bis Mitternacht')).getByText('aus')).toBeInTheDocument()
+    // Überschuss: gemessen mit der Stunde aus der Antwort.
+    const heute = zeile('Überschuss heute')
+    expect(heute).toHaveTextContent('· bis 13:00 Uhr')
+    expect(within(heute).getByText('9 kWh')).toBeInTheDocument()
+    expect(heute).toHaveTextContent('gemessen · Sensor eedc_ueberschuss_heute_kwh · geht an Home Assistant')
+    const letzte = zeile('Überschuss letzte Stunde')
+    expect(letzte).toHaveTextContent('Stunde 12:00–13:00 Uhr')
+    expect(within(letzte).getByText('3,18 kW')).toBeInTheDocument()
+    expect(letzte).toHaveTextContent('Sensor eedc_ueberschuss_jetzt_kw · geht nicht an Home Assistant')
+    expect(zeile('Überschuss-Prognose heute')).toHaveTextContent('Modell A · Sensor eedc_ueberschuss_prognose_heute_kwh')
+    // Ein Zeitpunkt an einem anderen Tag als dem des Laufs trägt den Tag.
+    expect(within(zeile('Bestes Fenster ab')).getByText('So., 06.12., 09:00 Uhr')).toBeInTheDocument()
+    // «Überschuss vor dem Auto»: Feld ohne Sensor — und so beschriftet.
+    const auto = zeile('Überschuss vor dem Auto')
+    expect(within(auto).getByText('10,4 kWh')).toBeInTheDocument()
+    expect(auto).toHaveTextContent('Modell A · kein Sensor — nur auf dieser Seite')
+    expect(auto).not.toHaveTextContent('Home Assistant')
+    // Die Gruppe «Prognose-Abweichung» der Antwort steht nicht im Block (O-4 nennt sie nicht; der Kopf trägt den Lage-Satz).
+    expect(screen.queryByText('Prognose-Abweichung heute')).not.toBeInTheDocument()
+    expect(screen.queryByText('18,3 %')).not.toBeInTheDocument()
+    // Jeder Sprung führt zu Einstellungen → Integration → MQTT-Export.
+    const spruenge = screen.getAllByRole('link', { name: /an Home Assistant/ })
+    expect(spruenge.length).toBe(11) // 3 Speicher + 4 Überschuss + 4 Fenster
+    for (const a of spruenge) expect(a).toHaveAttribute('href', MQTT_EXPORT_HREF)
+    expect(screen.getAllByText('geht an Home Assistant')).toHaveLength(2)
+    // Gegenprobe: keine Zahl, die der Client bildete (6 + 10,4 = 16,4; 9 − 5,575 = 3,4) und kein Euro-Betrag.
+    expect(screen.queryByText(/16,4|3,4 kWh/)).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/€/)
+    // Stand und Modelle aus der Antwort.
+    expect(screen.getByText(/^Stand 13:20 Uhr · Modell A: 7-Tage-Profil/)).toBeInTheDocument()
+  })
+
+  it('Karten aus genau diesen Werten, höchstens drei, in der Reihenfolge der Antwort; Beträge nur, wo ein Sensor sie trägt', () => {
+    render(<HeuteSteuern antwort={steuernAntwort()} />)
+    const karten = screen.getByTestId('steuern-karten')
+    const k = within(karten)
+    expect(karten.children).toHaveLength(3)
+    expect(k.getByText('Speicher lädt aus Überschuss')).toBeInTheDocument()
+    expect(k.getByText('voll um 15:00 Uhr')).toBeInTheDocument()
+    expect(k.getAllByText('Gerät ins günstigste Fenster')).toHaveLength(2)
+    expect(k.getByText('Wärmepumpe Keller · Warmwasser-Fenster ab')).toBeInTheDocument()
+    expect(k.getByText('14:00–16:00 Uhr')).toBeInTheDocument()
+    expect(k.getByText('Kosten 41 ct · Ersparnis 12 ct gegenüber jetzt')).toBeInTheDocument()
+    expect(k.getByText('günstige Stunden: 14:00, 15:00, 22:00 Uhr')).toBeInTheDocument()
+    expect(k.getByText('Ersparnis 7 ct gegenüber dem Heizprofil')).toBeInTheDocument()
+    // Kühlfenster und Trockner haben keine Karte mehr (drei sind voll), stehen aber in der Liste.
+    expect(k.queryByText(/Kühlfenster/)).not.toBeInTheDocument()
+    expect(screen.getByText('Trockner')).toBeInTheDocument()
+    expect(screen.queryByTestId('steuern-nichts-zu-verschieben')).not.toBeInTheDocument()
+  })
+
+  it('Kühlfenster ohne Betrag — auch keine 0; ein Sensor mit Ersparnis 0 zeigt seine 0 (Gegenprobe)', () => {
+    render(<HeuteSteuern antwort={steuernAntwort()} />)
+    const kuehl = zeile('Kühlfenster ab')
+    expect(kuehl).toHaveTextContent('13:00–15:00 Uhr')
+    expect(kuehl).not.toHaveTextContent(/ct|€|Kosten|Ersparnis|0,00/)
+    expect(zeile('Fenster ab')).toHaveTextContent('Ersparnis 0 ct gegenüber jetzt')
+    // Ein Fenster an einem anderen Tag nennt den Tag einmal; über Mitternacht beide Tage.
+    const morgen = steuernAntwort({ nichts_zu_verschieben: true })
+    morgen.fenster[1].fenster[0].wert.sensor.attribute = { ab: '2026-12-06T09:00:00+01:00', bis: '2026-12-06T11:00:00+01:00' }
+    morgen.fenster[0].fenster[0].wert.sensor.attribute = { ab: '2026-12-05T23:00:00+01:00', bis: '2026-12-06T01:00:00+01:00' }
+    const m = render(<HeuteSteuern antwort={morgen} />)
+    expect(m.getByText('So., 06.12., 09:00–11:00 Uhr')).toBeInTheDocument()
+    expect(m.getByText('23:00–So., 06.12., 01:00 Uhr')).toBeInTheDocument()
+    // Auch eine Kühlfenster-Antwort MIT Kosten-Feld zeigt keinen Betrag (das Fenster trägt kein Ersparnis-Attribut).
+    const a = steuernAntwort()
+    a.fenster[0].fenster[2].kosten_cent = 5
+    a.nichts_zu_verschieben = true
+    const { container } = render(<HeuteSteuern antwort={a} />)
+    const zweite = within(container).getAllByText('Kühlfenster ab')[0].closest('.py-1\\.5') as HTMLElement
+    expect(zweite).not.toHaveTextContent(/ct|Kosten/)
+  })
+
+  it('«Heute gibt es nichts zu verschieben» aus dem Feld — statt der Karten, mit der Schwelle aus der Antwort', () => {
+    render(<HeuteSteuern antwort={steuernAntwort({ nichts_zu_verschieben: true, nichts_zu_verschieben_schwelle_kwh: 3 })} />)
+    expect(screen.getByTestId('steuern-nichts-zu-verschieben')).toHaveTextContent(
+      'Heute gibt es nichts zu verschieben: es wird kaum Überschuss erwartet (unter 3,0 kWh), und kein Zeitfenster ist günstiger als jetzt.')
+    expect(screen.queryByTestId('steuern-karten')).not.toBeInTheDocument()
+    expect(screen.queryByText(OHNE_GRUNDLAGE_SATZ)).not.toBeInTheDocument()
+    // Die Werte stehen weiter.
+    expect(screen.getByText('41,5 %')).toBeInTheDocument()
+  })
+
+  it('ohne Verbrauchsprofil: der Satz zur fehlenden Grundlage, nicht «nichts zu verschieben», keine Karten', () => {
+    render(<HeuteSteuern antwort={steuernAntwort({
+      nichts_zu_verschieben: null, erwarteter_ueberschuss_aus: null, ueberschuss_vor_dem_auto_kwh: null,
+      ueberschuss: [], fenster: [],
+    })} />)
+    expect(screen.getByTestId('steuern-ohne-grundlage')).toHaveTextContent(OHNE_GRUNDLAGE_SATZ)
+    expect(screen.queryByTestId('steuern-nichts-zu-verschieben')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('steuern-karten')).not.toBeInTheDocument()
+    expect(screen.queryByText('Überschuss vor dem Auto')).not.toBeInTheDocument()
+  })
+
+  it('MQTT-Export aus: kein Wert geht an Home Assistant, ein Satz sagt warum', () => {
+    const a = steuernAntwort({ export_aktiviert: false })
+    for (const g of [a.speicher, a.ueberschuss]) for (const w of g) w.an_home_assistant = false
+    for (const g of a.fenster) for (const f of g.fenster) f.wert.an_home_assistant = false
+    render(<HeuteSteuern antwort={a} />)
+    expect(screen.getByTestId('steuern-export-aus')).toHaveTextContent(EXPORT_AUS_SATZ)
+    expect(screen.queryByText('geht an Home Assistant')).not.toBeInTheDocument()
+  })
+
+  it('die drei Grenz-Sätze an der Stelle; das Heizfenster-Satz nur mit Heizfenster', () => {
+    render(<HeuteSteuern antwort={steuernAntwort()} />)
+    const g = screen.getByTestId('steuern-grenzen')
+    expect(g).toHaveTextContent(ZWEI_ANNAHMEN_SATZ)
+    expect(g).toHaveTextContent(NUR_SONNE_SATZ)
+    expect(g).toHaveTextContent(GEMEINSAMES_HEIZFENSTER_SATZ)
+    const ohneHeiz = steuernAntwort()
+    ohneHeiz.fenster[0].fenster.splice(1, 1)
+    const { container } = render(<HeuteSteuern antwort={ohneHeiz} />)
+    expect(within(container).getByTestId('steuern-grenzen')).not.toHaveTextContent(GEMEINSAMES_HEIZFENSTER_SATZ)
+  })
+
+  it('nach Mitternacht: die Sicht zeigt, was die Antwort trägt — 0 bis 00:00 Uhr und die letzte Stunde des Vortags', () => {
+    const a = steuernAntwort({ stand: '2026-12-06T00:20:00', fenster: [], nichts_zu_verschieben: true })
+    a.ueberschuss = [
+      { ...a.ueberschuss[0], sensor: { ...a.ueberschuss[0].sensor, value: 0, attribute: { stand: '00:00' } } },
+      { ...a.ueberschuss[1], sensor: { ...a.ueberschuss[1].sensor, value: 1.07, attribute: { stunde_von: '23:00', stunde_bis: '00:00' } } },
+    ]
+    render(<HeuteSteuern antwort={a} />)
+    const heute = zeile('Überschuss heute')
+    expect(heute).toHaveTextContent('· bis 00:00 Uhr')
+    expect(within(heute).getByText('0 kWh')).toBeInTheDocument()
+    expect(zeile('Überschuss letzte Stunde')).toHaveTextContent('Stunde 23:00–00:00 Uhr1,07 kW')
+    expect(screen.getByText(/^Stand 00:20 Uhr/)).toBeInTheDocument()
+    // Der Speicher-Zeitpunkt vom Vortag trägt seinen Tag.
+    expect(zeile('Speicher voll um (Zeitstempel)')).toHaveTextContent('Sa., 05.12., 15:00 Uhr')
+  })
+})

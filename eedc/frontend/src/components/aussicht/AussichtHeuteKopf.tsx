@@ -8,6 +8,8 @@
  * **Jede Zahl ist ein Feld der Route** `GET /aussichten/heute/{id}` (`kopf.*`); der Baustein formatiert nur.
  * Fehlt ein Feld (kein Morgen-Stand, unter 60 Tage, keine Messgrenze), entfällt die Unterzeile bzw. der Satz —
  * nichts wird ersetzt; «Bis jetzt» zeigt ohne Messgrenze «—».
+ * «Bis jetzt» endet an der Messgrenze, «Rest heute» beginnt bei der Uhr: eine eigene Zeile unter den Kacheln nennt beide
+ * (`messgrenze_slot`, `stand`), «Rest heute» trägt «ab jetzt (Uhr)», die Tooltips der drei Zahlen erklären die Lücke.
  *
  * Reine Darstellung, kein Daten-Laden; die Sicht rahmt ihn in eine `<Parkbar>` (eine Anzeige: der Kopf).
  */
@@ -19,7 +21,7 @@ import type { HeuteAntwort } from '../../api/aussichten'
 import {
   ERWARTET_HEUTE_ERKLAERUNG, BIS_JETZT_ERKLAERUNG, REST_HEUTE_ERKLAERUNG, MORGEN_ERKLAERUNG, LAGE_ERKLAERUNG,
   OHNE_PV_STUNDEN_SATZ, amMorgenSatz, amMorgenErklaerung, sollKurz, spanneKurz, spanneErklaerung, spanneFuss, lageText, lageBezug,
-  quelleName, rueckfallErklaerung,
+  quelleName, rueckfallErklaerung, LUECKE_ERKLAERUNG, uhrAusIso, restAbJetzt, zeitgrenzenSatz,
 } from './aussichtHeuteTexte'
 
 const wert = (v: number | null | undefined) => (v != null ? fmtZahl(v, 1) : LEER_TOKEN)
@@ -34,21 +36,25 @@ export function AussichtHeuteKopf({ antwort }: { antwort: HeuteAntwort }) {
   const morgenRueckfall = k.morgen_quelle != null && k.quelle != null && k.morgen_quelle !== k.quelle
   const lage = antwort.ohne_pv_stunden ? null : k.lage_satz
   const satz = lageText(lage)
+  // Nacharbeit Kopf (Nebenfund 1 der Sitzung 2): die Grenzen der drei Zahlen aus den Feldern — Messgrenze und Uhr.
+  const uhr = uhrAusIso(antwort.stand)
+  const messgrenze = k.bis_jetzt_gemessen_kwh != null ? k.messgrenze_slot : null
 
   const kpis: KpiStripItem[] = [
     {
       title: 'Erwartet heute', value: wert(k.erwartet_heute_kwh), unit: 'kWh', color: 'yellow', icon: Sun,
       subtitle: sh ? `Spanne ${spanneKurz(sh)}` : undefined,
-      hinweis: saetze(ERWARTET_HEUTE_ERKLAERUNG, sh && spanneErklaerung(sh, k.spanne_bezug, 'heute')),
+      hinweis: saetze(ERWARTET_HEUTE_ERKLAERUNG, LUECKE_ERKLAERUNG, sh && spanneErklaerung(sh, k.spanne_bezug, 'heute')),
     },
     {
       title: 'Bis jetzt', value: wert(k.bis_jetzt_gemessen_kwh), unit: 'kWh', color: 'green', icon: Activity,
       subtitle: k.bis_jetzt_gemessen_kwh != null && lage?.soll_kwh != null ? sollKurz(lage.soll_kwh) : undefined,
-      hinweis: BIS_JETZT_ERKLAERUNG,
+      hinweis: saetze(BIS_JETZT_ERKLAERUNG, LUECKE_ERKLAERUNG),
     },
     {
       title: 'Rest heute', value: wert(k.rest_heute_kwh), unit: 'kWh', color: 'gray', icon: Hourglass,
-      hinweis: REST_HEUTE_ERKLAERUNG,
+      subtitle: k.rest_heute_kwh != null && uhr ? restAbJetzt(uhr) : undefined,
+      hinweis: saetze(REST_HEUTE_ERKLAERUNG, LUECKE_ERKLAERUNG),
     },
     {
       title: morgenRueckfall ? 'Morgen (eedc)' : 'Morgen', value: wert(k.morgen_kwh), unit: 'kWh', color: 'gray',
@@ -66,6 +72,14 @@ export function AussichtHeuteKopf({ antwort }: { antwort: HeuteAntwort }) {
     <div className="space-y-2">
       {k.quelle_hinweis && <p className="text-xs text-amber-600 dark:text-amber-400">{k.quelle_hinweis}</p>}
       <KpiStrip kpis={kpis} />
+      {messgrenze != null && (
+        <p className="text-sm text-gray-600 dark:text-gray-300" data-testid="heute-zeitgrenzen">
+          {zeitgrenzenSatz(messgrenze, k.rest_heute_kwh != null ? uhr : null)}
+          <SimpleTooltip text={LUECKE_ERKLAERUNG}>
+            <Info className="inline w-3.5 h-3.5 ml-1 text-gray-400 dark:text-gray-500 cursor-help" />
+          </SimpleTooltip>
+        </p>
+      )}
       {k.morgen_stand_kwh != null && (
         <p className="text-sm text-gray-600 dark:text-gray-300" data-testid="heute-am-morgen">
           {amMorgenSatz(k.quelle, k.morgen_stand_kwh, k.morgen_stand_stunde)}

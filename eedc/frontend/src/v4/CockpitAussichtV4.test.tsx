@@ -87,6 +87,7 @@ vi.mock('../api/aussichten', () => ({
     getTrendAnalyse: vi.fn(() => Promise.resolve(trend)),
     getFinanzPrognose: vi.fn(() => Promise.resolve(finanz)),
     getHeute: vi.fn(async () => (await import('../test/heuteAntwort')).heuteAntwort()),
+    getHeuteSteuern: vi.fn(async () => (await import('../test/steuernAntwort')).steuernAntwort()),
   },
 }))
 
@@ -132,6 +133,8 @@ describe('CockpitAussichtV4 — Vorwärts-Teleskop', () => {
     const { wetterApi } = await import('../api/wetter')
     vi.mocked(aussichtenApi.getFinanzPrognose).mockClear()
     vi.mocked(wetterApi.getSolarPrognose).mockClear()
+    vi.mocked(aussichtenApi.getHeuteSteuern).mockClear()
+    vi.mocked(aussichtenApi.getHeute).mockClear()
     renderView('/v4/cockpit/aussicht')
     expect(await screen.findByText('Erwartet heute')).toBeInTheDocument()
     expect(screen.getByText('Tagesverlauf')).toBeInTheDocument()
@@ -141,10 +144,35 @@ describe('CockpitAussichtV4 — Vorwärts-Teleskop', () => {
     expect(screen.queryByText('Finanzen')).not.toBeInTheDocument()
     expect(wetterApi.getSolarPrognose).not.toHaveBeenCalled()
     expect(aussichtenApi.getFinanzPrognose).not.toHaveBeenCalled()
-    // Wechsel auf Kurzfristig: dort bleibt alles beim Alten.
+    // «Heute steuern» (O-4): eigener Abruf, einmal beim Öffnen des Horizonts.
+    expect(screen.getByText('Heute steuern')).toBeInTheDocument()
+    expect(await screen.findByText('Speicher lädt aus Überschuss')).toBeInTheDocument()
+    expect(aussichtenApi.getHeuteSteuern).toHaveBeenCalledTimes(1)
+    // Wechsel auf Kurzfristig: dort bleibt alles beim Alten, kein Abruf von «steuern».
+    vi.mocked(aussichtenApi.getHeuteSteuern).mockClear()
     fireEvent.click(screen.getByRole('button', { name: 'Kurzfristig' }))
     await waitFor(() => expect(screen.getByText('Tages-Prognose')).toBeInTheDocument())
     expect(screen.queryByText('Erwartet heute')).not.toBeInTheDocument()
+    expect(screen.queryByText('Heute steuern')).not.toBeInTheDocument()
+    expect(aussichtenApi.getHeuteSteuern).not.toHaveBeenCalled()
+  })
+
+  it('«Heute steuern» hält Kopf, Tagesverlauf und «Nächste Tage» nicht auf — eigener Lade-Zustand, Fehler im Block', async () => {
+    const { aussichtenApi } = await import('../api/aussichten')
+    let fertig: (v: unknown) => void = () => {}
+    vi.mocked(aussichtenApi.getHeuteSteuern).mockImplementationOnce(() => new Promise((r) => { fertig = r as never }))
+    renderView('/v4/cockpit/aussicht')
+    expect(await screen.findByText('Erwartet heute')).toBeInTheDocument()
+    expect(screen.getByText('Nächste Tage')).toBeInTheDocument()
+    expect(screen.getByTestId('steuern-laedt')).toHaveTextContent('Lade «Heute steuern»…')
+    fertig((await import('../test/steuernAntwort')).steuernAntwort({ nichts_zu_verschieben: true }))
+    expect(await screen.findByTestId('steuern-nichts-zu-verschieben')).toBeInTheDocument()
+    cleanup()
+    _clearSwrCacheForTests()
+    vi.mocked(aussichtenApi.getHeuteSteuern).mockImplementationOnce(() => Promise.reject(new Error('HTTP 500')))
+    renderView('/v4/cockpit/aussicht')
+    expect(await screen.findByText('«Heute steuern» ließ sich nicht laden: HTTP 500')).toBeInTheDocument()
+    expect(screen.getByText('Erwartet heute')).toBeInTheDocument()
   })
 
   it('Kurzfristig: Kopf (Kennzahlen + gemergte Tages-Prognose) + Stunden-Chart + Teaser, KEIN Quellen-Vergleich', async () => {

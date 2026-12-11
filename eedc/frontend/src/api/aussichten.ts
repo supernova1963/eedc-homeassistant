@@ -5,6 +5,7 @@
  */
 
 import { api } from './client'
+import type { SensorExportItem } from './ha'
 
 // =============================================================================
 // Tages-Prognose Types (Prognosen → Vergleich, `openmeteo_tage`)
@@ -493,12 +494,70 @@ export interface HeuteAntwort {
   grundmenge: Record<string, string>
 }
 
+// «Heute steuern» (Horizont «Heute», Stufe C4, O-4) — Route K3-9 `GET /aussichten/heute/{id}/steuern`.
+// Jeder Wert ist ein Export-Sensor desselben Sensor-Laufs wie REST und MQTT (gerundet wie dort); der Client rechnet nichts.
+
+/** Ein Export-Sensor mit seinen Attributen (`attribute`: wie MQTT sie publiziert). */
+export interface SteuerSensor extends SensorExportItem {
+  attribute: Record<string, unknown>
+}
+
+/** Ein Wert des Sensor-Laufs: Sensor, Verbrauchsmodell (`null` = gemessen) und ob er an Home Assistant geht. */
+export interface SteuerWert {
+  sensor: SteuerSensor
+  modell: 'A' | 'B' | null
+  an_home_assistant: boolean
+}
+
+/** Ein Geräte-Fenster: Kosten und Ersparnis aus seinen Attributen; ohne `ersparnis_attribut` (Kühlfenster) kein Betrag. */
+export interface SteuerFenster {
+  wert: SteuerWert
+  kosten_cent: number | null
+  ersparnis_cent: number | null
+  ersparnis_attribut: 'ersparnis_cent_vs_jetzt' | 'ersparnis_cent_vs_profil' | null
+}
+
+export interface SteuerGeraet {
+  investition_id: number
+  bezeichnung: string | null
+  typ: string | null
+  fenster: SteuerFenster[]
+}
+
+export interface SteuernAntwort {
+  anlage_id: number
+  /** Die Uhr des Sensor-Laufs (ISO, Ortszeit der Installation). */
+  stand: string
+  /** Der MQTT-Export ist an — sonst geht kein Wert an Home Assistant. */
+  export_aktiviert: boolean
+  speicher: SteuerWert[]
+  ueberschuss: SteuerWert[]
+  abweichung: SteuerWert[]
+  /** K3-6 (Modell A, kein Sensor): der erwartete Überschuss, wenn das Auto heute nicht lädt. */
+  ueberschuss_vor_dem_auto_kwh: number | null
+  erwarteter_ueberschuss_aus: string | null
+  /** K3-11: `null` ohne erwarteten Überschuss (keine Grundlage). */
+  nichts_zu_verschieben: boolean | null
+  nichts_zu_verschieben_schwelle_kwh: number
+  fenster: SteuerGeraet[]
+  /** Modell → Beschreibung (N-392): A = Überschuss und Fenster, B = Speicher-Simulation. */
+  modelle: Record<string, string>
+}
+
 export const aussichtenApi = {
   /**
    * «Heute» (K3-9): Kopf, Tagesverlauf, weitere Quellen, nächste Tage.
    */
   async getHeute(anlageId: number): Promise<HeuteAntwort> {
     return api.get<HeuteAntwort>(`/aussichten/heute/${anlageId}`)
+  },
+
+  /**
+   * «Heute steuern» (K3-9): Speicher, Überschuss, Fenster je Gerät, «nichts zu verschieben». Die Route rechnet je Aufruf
+   * einen vollen Sensor-Lauf — beim Öffnen abrufen, nicht im Takt.
+   */
+  async getHeuteSteuern(anlageId: number): Promise<SteuernAntwort> {
+    return api.get<SteuernAntwort>(`/aussichten/heute/${anlageId}/steuern`)
   },
 
   /**

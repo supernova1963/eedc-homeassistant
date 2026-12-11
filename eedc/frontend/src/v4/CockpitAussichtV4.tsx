@@ -35,13 +35,13 @@ import {
 import {
   TagesPrognose, KurzfristDetails, LangfristVerlaufChart, LangfristMonatswerte,
   SaisonMuster, DegradationsPrognose, WpAussicht, AussichtFinanzTeaser, euroVz,
-  AussichtHeuteKopf, AussichtTagesverlauf, AussichtNaechsteTage, tagesverlaufDaten, tagesverlaufSpalten,
+  AussichtHeuteKopf, AussichtTagesverlauf, AussichtNaechsteTage, tagesverlaufDaten, tagesverlaufSpalten, HeuteSteuern,
 } from '../components/aussicht'
 import { investitionenApi, type WaermepumpeDashboardResponse } from '../api/investitionen'
 import { PrognoseChartKarte, PrognoseTabelle, morgenISO, heuteISO, maxPrognoseDatum } from '../pages/auswertung/EnergieprofilPrognose'
 import { useApiData, useSelectedAnlage } from '../hooks'
 import { wetterApi, type SolarPrognose } from '../api/wetter'
-import { aussichtenApi, type FinanzPrognose, type HeuteAntwort, type LangfristPrognose, type TrendAnalyseResponse } from '../api/aussichten'
+import { aussichtenApi, type FinanzPrognose, type HeuteAntwort, type SteuernAntwort, type LangfristPrognose, type TrendAnalyseResponse } from '../api/aussichten'
 import { energieProfilApi, type TagesPrognose as TagesprognoseDaten } from '../api/energie_profil'
 import { mitAnzahl } from '../lib/plural'
 
@@ -231,6 +231,16 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
     [anlageId],
     { enabled: !!anlageId && hatKoordinaten && horizontHeute, swrKey: `v4-aussicht-heute:${anlageId}` },
   )
+  // «Heute steuern» (O-4): eigener Abruf mit eigenem Lade-Zustand — die Route rechnet je Aufruf einen vollen Sensor-Lauf
+  // (C3-S6: warm rund 0,6 s). Abruf beim Öffnen des Horizonts, kein Takt; er hält Kopf, Tagesverlauf und «Nächste Tage»
+  // nicht auf (nicht Teil von `aktivQ`).
+  const steuernQ = useApiData<SteuernAntwort>(
+    () => aussichtenApi.getHeuteSteuern(anlageId!),
+    [anlageId],
+    { enabled: !!anlageId && hatKoordinaten && horizontHeute, swrKey: `v4-aussicht-steuern:${anlageId}` },
+  )
+  const steuern = steuernQ.data ?? null
+  const steuernFehler = steuernQ.data == null ? steuernQ.error : null
   const heute = heuteQ.data ?? null
   const kurz = kurzQ.data?.kurz ?? null
   const eedcHeute = kurzQ.data?.eedcHeute ?? null
@@ -320,6 +330,14 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
           summary: `${mitAnzahl(heute.naechste_tage.length, 'Tag', 'Tage')} · Quelle ${quelleName}`,
           defaultOpen: true,
           render: () => <Parkbar id="el:aussicht-heute-tage" titel="Nächste Tage"><AussichtNaechsteTage antwort={heute} /></Parkbar>,
+        }]),
+        ...(park.istGeparkt('el:aussicht-heute-steuern') ? [] : [{
+          id: 'heute-steuern', title: 'Heute steuern', ...BLOCK_IDENTITAET.werte,
+          summary: 'Speicher, Überschuss und Fenster — die Werte der Export-Sensoren',
+          defaultOpen: true,
+          render: () => (steuern
+            ? <Parkbar id="el:aussicht-heute-steuern" titel="Heute steuern"><HeuteSteuern antwort={steuern} /></Parkbar>
+            : <p className="text-sm text-gray-500 dark:text-gray-400" data-testid="steuern-laedt">{steuernFehler ? `«Heute steuern» ließ sich nicht laden: ${steuernFehler}` : 'Lade «Heute steuern»…'}</p>),
         }]),
       ]
     }
@@ -441,7 +459,7 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
     }
     if (finanzTeaser) list.push(finanzTeaser)
     return list
-  }, [horizontHeute, heute, istKurz, kurz, eedcHeute, istHeute, kurzQ.data?.aktuelleStunde, lang, trend, wp, finanz, pDatum, pDaten, pError, park])
+  }, [horizontHeute, heute, steuern, steuernFehler, istKurz, kurz, eedcHeute, istHeute, kurzQ.data?.aktuelleStunde, lang, trend, wp, finanz, pDatum, pDaten, pError, park])
 
   if (!anlageId) {
     return (

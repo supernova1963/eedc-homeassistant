@@ -88,6 +88,38 @@ export const REST_HEUTE_ERKLAERUNG = 'Rest heute: was die Prognose ab jetzt bis 
 
 export const MORGEN_ERKLAERUNG = 'Morgen: die Prognose für morgen.'
 
+/**
+ * Warum «Bis jetzt» + «Rest heute» nicht «Erwartet heute» ergibt (Nebenfund 1 der Sitzung 2, gesetzt nach Empfehlung):
+ * «Bis jetzt» endet an der letzten Stunde mit Messwert, «Rest heute» beginnt bei der Uhr; was die Prognose für die Zeit
+ * dazwischen erwartet, steckt nur in «Erwartet heute». Die Rechner bleiben; die Seite sagt es (Tooltip der drei Zahlen).
+ * «Zeit seit der letzten Stunde mit Messwert» statt «laufende Stunde»: die Messgrenze kann mehr als eine Stunde hinter
+ * der Uhr liegen.
+ */
+export const LUECKE_ERKLAERUNG =
+  'Die Zeit seit der letzten Stunde mit Messwert ist noch nicht gemessen. Was die Prognose für sie bis jetzt erwartet,'
+  + ' steckt in «Erwartet heute», aber weder in «Bis jetzt» noch in «Rest heute».'
+
+/** «13:20» — die Uhr aus einem ISO-Feld der Antwort (`stand`; Ortszeit der Installation), nur ausgeschnitten. */
+export function uhrAusIso(iso: string | null | undefined): string | null {
+  return iso && iso.length >= 16 && iso[10] === 'T' ? iso.slice(11, 16) : null
+}
+
+/** Unterzeile von «Rest heute»: «ab jetzt (13:20 Uhr)» — die Uhr aus `stand`. */
+export function restAbJetzt(uhr: string): string {
+  return `ab jetzt (${uhr} Uhr)`
+}
+
+/**
+ * Die Zeile unter den Kacheln, die die Grenzen von «Bis jetzt» und «Rest heute» sichtbar nennt (die einzeilige
+ * Unterzeile der KPICard trägt bei «Bis jetzt» schon das Soll und kürzt). Messgrenze aus `messgrenze_slot` (Slot 13 =
+ * die Stunde 12–13 Uhr, gemessen bis 13 Uhr), Uhr aus `stand`.
+ */
+export function zeitgrenzenSatz(messgrenzeSlot: number, uhr: string | null): string {
+  const rest = uhr ? ` «Rest heute» zählt ab jetzt (${uhr} Uhr).` : ''
+  return `«Bis jetzt» ist gemessen bis ${messgrenzeSlot} Uhr.${rest} Was die Prognose für die Zeit dazwischen erwartet,`
+    + ' steckt nur in «Erwartet heute».'
+}
+
 /** Vermerk, wenn die Quelle der Seite den Tag nicht liefert und die eedc-Prognose dort steht (wie die Live-Kachel). */
 export function rueckfallErklaerung(quelle: string | null): string {
   return `${quelleName(quelle)} liefert für diesen Tag keinen Wert — hier steht die eedc-Prognose.`
