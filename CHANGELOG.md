@@ -9,10 +9,31 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
+
 ### Added
 
-- **Daten-Checker: neuer Hinweis „Die gewählte Prognosequelle liefert keine Werte“.** Ist an einer Anlage Solar Forecast ML
-  oder Solcast über Home Assistant als „PV-Prognose-Quelle für diese Anlage“ gewählt und liefert diese Quelle für heute keinen
+- **Cockpit → Aussicht: neuer Horizont „Heute“.** Die Aussicht öffnet jetzt mit dem laufenden Tag, gerechnet mit der
+  Prognosequelle der Anlage: der Block „Heute“ mit „Erwartet heute“, „Bis jetzt“, „Rest heute“ und „Morgen“, dem Stand der
+  Prognose am Morgen und – sobald es genug Messung gibt – einem Satz, ob der Tag heller, wie vorhergesagt oder trüber
+  läuft; „Tagesverlauf“ mit Ist, Erwartung und Prognose am Morgen je Stunde; „Nächste Tage“; und „Heute steuern“ mit den
+  Werten der Export-Sensoren für Speicher, Überschuss und die Fenster je Gerät, je mit dem Vermerk, ob der Wert an Home
+  Assistant geht. Für die eedc-Prognose zeigt eedc für heute und morgen eine Spanne aus den letzten 90 Tagen der Anlage
+  (ab 60 Tagen); sie beschreibt die vergangenen Tage und ist keine Zusage – am Tag selbst trifft sie seltener. Solcast und
+  NoxCast bringen ihre eigene Spanne mit.
+- **Auswertungen → Prognose: „Prognosegüte“ in kWh.** Der neue Block zeigt je Quelle Tagesfehler, Schieflage, Fehler ÷
+  Ertrag und Treffer über 14, 30 oder 90 Tage, zum Stand „Vortag“, „Morgen“, „Mittag“ oder „Abend“, dazu die Tage des
+  Zeitraums und den Nutzen der Korrektur. Neu sind außerdem der „Quellen-Vergleich“ (jede gezählte Quelle mit denselben
+  Kennzahlen), der „Fehlerkalender“, „Nach Wetterlage und Monat“ und „Stände eines Tages“. Jede Tabelle zählt über die
+  Tage, an denen jede ihrer Zeilen einen Wert hat, und nennt deren Zahl. Grundlage ist die Mitschrift: eedc schreibt ab
+  diesem Update jede Stunde mit, was jede Quelle für heute, morgen und übermorgen erwartet (an Anlagen mit Koordinaten und
+  einem PV-Modul oder Balkonkraftwerk mit kWp); Solar Forecast ML und NoxCast werden nur an diesen Ständen gemessen.
+- **NoxCast als Prognosequelle.** Im Anlagen-Formular steht „NoxCast (pur, aus Home Assistant)“ als vierte Wahl im Feld
+  „PV-Prognose-Quelle für diese Anlage“ – wählbar, wenn Home Assistant verbunden ist und eedc die NoxCast-Sensoren
+  erkennt; sonst nennt die Option den Grund. NoxCast steht dann in *Cockpit → Live*, auf *Cockpit → Aussicht* und in der
+  Prognosegüte.
+- **Daten-Checker: neuer Hinweis „Die gewählte Prognosequelle liefert keine Werte“.** Ist an einer Anlage Solar Forecast ML,
+  NoxCast oder Solcast über Home Assistant als „PV-Prognose-Quelle für diese Anlage“ gewählt und liefert diese Quelle für heute keinen
   Wert – eedc findet die Integration in Home Assistant nicht, oder sie hat für heute keinen Wert –, nennt der
   Daten-Checker unter „Stammdaten“ die Quelle und den Grund. Bisher stand das nur als Satz in der Kachel „Wetter heute“
   der Live-Sicht. Der Knopf „Anlage bearbeiten“ öffnet das Anlagen-Formular am Feld „PV-Prognose-Quelle für diese Anlage“; der
@@ -30,6 +51,16 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Changed
 
+- **Auswertungen → Prognose: Solar Forecast ML zählt wie jede Quelle.** SFML stand bisher sichtbar, aber nicht bewertet
+  neben den übrigen Quellen. Jetzt steht es in der Prognosegüte mit denselben Kennzahlen, und ist SFML die Prognosequelle
+  der Anlage, bekommt es im „Stundenvergleich heute“ und im „7-Tage-Vergleich“ wie die übrigen Quellen die Spalte Δ.
+- **Auswertungen → Prognose, „7-Tage-Vergleich“: die zurückliegenden Tage zeigen den Stand „Vortag“.** Es sind dieselben
+  Werte, mit denen die Prognosegüte rechnet; der Kopf sagt es. Hat ein Tag keinen PV-Messwert, steht beim Ertrag „—“ statt
+  „0,0“; gemessene 0 kWh stehen weiter als 0,0. Der Hinweis zum Lernfaktor nennt, wie viele Tage er schon hat.
+- **Cockpit → Live, Kachel „Solar-Aussicht“: die Zeile „Heute“ ist kurz, der Rest steht im Tooltip.** Sichtbar bleiben die
+  Zahl mit Vormittag/Nachmittag und darunter ein Wort zur Lage des Tages („Heller als vorhergesagt“, „Wie vorhergesagt“,
+  „Trüber als vorhergesagt“). Prognose, Verbleibendes, Spanne und der ganze Satz zur Lage stehen im Tooltip am ⓘ – mit
+  der Maus beim Darüberfahren, am Telefon beim Antippen.
 - **Daten-Checker: „Gespeicherter Monatswert passt nicht mehr zur Quelle“ bleibt auch nach „gespeicherten behalten“
   stehen.** Hattest du im Monatsabschluss bei einem solchen Monat „gespeicherten behalten“ gewählt, nannte der
   Daten-Checker den Monat danach nicht mehr – auch dann nicht, wenn sich die Quelle später noch einmal änderte. Jetzt bleibt
@@ -58,6 +89,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   das sie eingerichtet ist. Jetzt steht Solcast aus Home Assistant dort nur an der Anlage, deren Prognosequelle Solcast
   ist, oder an der einzigen Anlage – nach derselben Regel wie die Prognosegüte; an den übrigen Anlagen nennt der Block
   den Grund im selben Satz wie die Prognosegüte. Solcast mit eigenem API-Schlüssel an einer Anlage bleibt dort sichtbar.
+  Dieselbe Regel gilt für Solar Forecast ML und NoxCast: an einer Installation mit mehreren Anlagen zeigt jede Anlage
+  höchstens eine Quelle aus Home Assistant – die, die dort als Prognosequelle gewählt ist. Mit einer Anlage (auch neben
+  der Demo-Anlage) ändert sich nichts.
 - **HA-Export: „Überschuss heute“ fehlte nachts und an manchen Tagen ganz; „Überschuss letzte Stunde“, „Überschuss
   verfügbar“ und „Netzbezugs-Spitze heute“ waren nach Mitternacht leer.** Beim Versand um Mitternacht setzte eedc
   „Überschuss heute“, „Überschuss letzte Stunde“ und „Netzbezugs-Spitze heute“ auf unbekannt und meldete „Überschuss
@@ -74,7 +108,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   da ist — wenn der Vortag eine Spitze hatte; liefert die Leistungsmessung an einem Tag keinen Wert, bleibt die 0 stehen.
   „Prognose-Abweichung auffällig“ war von Mitternacht bis zur ersten Sonnenstunde nicht verfügbar; jetzt steht der
   Schalter in dieser Zeit auf „aus“ mit dem Grund „noch keine 3 vollen Sonnenstunden (0)“, wie danach bis zur dritten
-  Sonnenstunde (ohne Genauigkeits-Tracking gibt es ihn wie bisher nicht). Unbekannt bis zum ersten Wert bleiben
+  Sonnenstunde (ohne gespeicherte Prognosen vom Vortag gibt es ihn wie bisher nicht). Unbekannt bis zum ersten Wert bleiben
   „Prognose-Abweichung heute“ (vor der ersten Sonnenstunde gibt es keine Prozentzahl) und „PV-Prognose in 3 Tagen“; die
   Sensor-Referenz nennt je Sensor, wann und warum.
 - **Importierte Historie vor dem Beginn eines Zählers: eedc zählte die ganze Summe als Menge einer Stunde.** Bekam Home
@@ -123,14 +157,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   `ersparnis_cent_vs_profil` (Heizfenster) rechnet auf dem Überschuss nach dem Warmwasser-Fenster. Eine Anlage mit nur einem
   Fenster und die anlagenweiten Sensoren („Bestes Fenster ab“, Arbitrage-Vorschlag, Überschuss-Prognose, „Einspeisung
   unerwünscht“) ändern sich nicht.
-- **Prognose-Güte: ein BHKW entscheidet nicht mehr mit, welche Tage in den Vergleich gehen.** Hast du ein Gerät
+- **Prognosegüte: ein BHKW entscheidet nicht mehr mit, welche Tage in den Vergleich gehen.** Hast du ein Gerät
   „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW oder ein Windrad), wählte eedc die Tage für den Vergleich Prognose gegen
   Ist auch nach dessen Zähler aus, obwohl das Ist nur deine PV-Module und Balkonkraftwerke zählt: Fehlte nur dem Zähler
   des Erzeugers um Mitternacht ein Stundenwert, fielen zwei Tage mit richtiger PV aus dem Vergleich; stand die übrige
   Erfassung über Mitternacht still, während der Erzeuger weiterlieferte, blieben zwei Tage mit verschobenem Ist drin (an
-  einer Testanlage mit 1,5 kW BHKW: MAPE eedc 49,6 statt 49,0 % bzw. 49,0 statt 50,9 %). Jetzt entscheiden darüber nur
-  die PV-Zähler und die übrigen Zähler ohne den Erzeuger. Das betrifft in *Auswertungen → Prognose* MAPE, Bias und die
-  Quellen-Empfehlung des Genauigkeits-Trackings und alles, was dieselbe Tagesauswahl liest: das Attribut
+  einer Testanlage mit 1,5 kW BHKW, gemessen am früheren Genauigkeits-Tracking: MAPE eedc 49,6 statt 49,0 % bzw. 49,0
+  statt 50,9 %). Jetzt entscheiden darüber nur die PV-Zähler und die übrigen Zähler ohne den Erzeuger. Das betrifft in
+  *Auswertungen → Prognose* die Tage der Prognosegüte und alles, was dieselbe Tagesauswahl liest: das Attribut
   `mae_30_tage_prozent` von „Prognose-Abweichung heute“ und damit „Prognose-Abweichung auffällig“, die Prüfung „Korrektur
   ausgesetzt“, den Lernfaktor der eedc-Prognose und die Daten-Checker-Prüfung „Verdacht auf PV-Doppelerfassung“. Ohne
   sonstigen Erzeuger ändert sich nichts.
@@ -185,7 +219,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Anlagenleistung × 1,5. Bisher zählte dabei ein Gerät „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW) mit: lag es allein
   über der Schwelle, verwarf eedc seine Stunden; lagen PV und BHKW zusammen darüber, fiel die ganze Stunde samt PV. Bei
   einer kleinen PV neben einem BHKW fehlten dann in *Cockpit → Tag* Erzeugung und Verbrauch, die SOLL-Erreichung, das Ist
-  in *Auswertungen → Prognose*, „PV-Prognose heute (nachgeführt)“ und die Prognose-Güte lagen zu niedrig, und der Tag fiel
+  in *Auswertungen → Prognose*, „PV-Prognose heute (nachgeführt)“ und die Prognosegüte lagen zu niedrig, und der Tag fiel
   aus dem Güte-Vergleich (an einer Testanlage mit 2,8 kWp und 2,5 kW BHKW: Ist 4,1 statt 9,6 kWh, SOLL-Erreichung 23 statt
   55 %). Jetzt gilt die Schwelle nur der PV; die Erzeugung des BHKW zählt, wie der Zähler sie liefert. Der Daten-Checker
   prüft an Tagen, an denen das BHKW geliefert hat, die PV nicht mehr auf unmögliche Stundenwerte, weil eedc sie dort je
@@ -213,8 +247,8 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **Handbuch: Solcast mit eigenem API-Schlüssel.** Handbuch *Prognosen*, Sensor-Referenz und Berechnungs-Referenz sagten,
   Solcast führe seinen Tageswert tagsüber per Satellit nach – das gilt über die Home-Assistant-Integration –, und für den
   eigenen API-Schlüssel, eedc halte das Kontingent von 10 Abrufen am Tag ein und der Zwischenspeicher überlebe einen
-  Neustart. Mit eigenem API-Schlüssel ist der Solcast-Wert für heute nach Sonnenaufgang der Rest des Tages ab dem Abruf – die Zeitpunkte „Mittag“ und „Abend“
-  des Genauigkeits-Trackings sind für Solcast dort nicht belastbar, „Day-Ahead“ schon –, eedc fragt im freien Zugang je Dachfläche 11- bis
+  Neustart. Mit eigenem API-Schlüssel ist der Solcast-Wert für heute nach Sonnenaufgang der Rest des Tages ab dem Abruf – die Stände „Mittag“ und „Abend“
+  der Prognosegüte sind für Solcast dort nicht belastbar, „Vortag“ schon –, eedc fragt im freien Zugang je Dachfläche 11- bis
   12-mal am Tag, und nach einem Neustart fragt es neu. Die Texte sagen das jetzt (benannte Grenze); an eedc selbst ändert
   sich nichts.
 - **Community-Share: lange Namen von Geräten „Sonstiges“ ließen das Teilen scheitern.** eedc schickt die Namen von bis zu
@@ -240,6 +274,16 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   hat, die derselbe Daten-Checker als „PV-Zähler … liefert keine Stundenwerte“ meldet. Jetzt unterscheidet er: Tage vor dem
   ersten gespeicherten Zählerstand sind kein Fehler; Tage danach sind eine Lücke der Quelle, und der Lösungsweg führt zur
   Quelle bzw. zum Hinweis „PV-Zähler … liefert keine Stundenwerte“.
+
+### Removed
+
+- **Auswertungen → Prognose: das „Genauigkeits-Tracking“ entfällt** – an seine Stelle treten „Prognosegüte“ und
+  „Quellen-Vergleich“ (siehe „Added“). Mit ihm entfallen die Kennzahlen MAPE und Bias je Quelle, die Ansicht
+  „Diagnostisch“ mit der Asymmetrie, der Schalter „Ausreißer ausblenden“, der Satz, welche Quelle an der Anlage am
+  besten trifft, und der Umschalter „Zeitpunkt: Day-Ahead | Mittag | Abend“ (er geht im „Stand“ der Prognosegüte auf).
+  Die Antwort der Schnittstelle `/genauigkeit` trägt die bisherigen Felder dazu nicht mehr; die HA-Sensoren
+  „Prognose-Abweichung heute“ und „Prognose-Abweichung auffällig“ mit dem Attribut `mae_30_tage_prozent` bleiben. MAPE
+  und MPE je Stunde und Wetterklasse zeigt weiter die Karte „Wetter-Stratifizierung“.
 
 ## [4.3.7] - 2026-12-09
 

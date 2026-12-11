@@ -9,13 +9,14 @@
 ## Inhaltsverzeichnis
 
 1. [Was sind die Prognosen?](#1-was-sind-die-prognosen)
-2. [Die vier Quellen — und woher sie kommen](#2-die-vier-quellen--und-woher-sie-kommen)
+2. [Die fünf Quellen — und woher sie kommen](#2-die-fünf-quellen--und-woher-sie-kommen)
 3. [Wo die Prognosen in der App erscheinen](#3-wo-die-prognosen-in-der-app-erscheinen)
 4. [Die Physik dahinter — GTI, Ausrichtung, Wettermodell](#4-die-physik-dahinter--gti-ausrichtung-wettermodell)
 5. [Lernfaktor & Korrekturprofil — wie eedc dazulernt](#5-lernfaktor--korrekturprofil--wie-eedc-dazulernt)
-6. [Genauigkeits-Tracking (MAPE & Bias)](#6-genauigkeits-tracking-mape--bias)
+6. [Prognosegüte — wie gut die Prognosen getroffen haben](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben)
 7. [Was du konfigurieren musst (Abhängigkeiten)](#7-was-du-konfigurieren-musst-abhängigkeiten)
 8. [Bekannte Probleme & Fehlerbilder](#8-bekannte-probleme--fehlerbilder)
+9. [Grenzen — was eedc nicht vorhersagt oder nicht misst](#9-grenzen--was-eedc-nicht-vorhersagt-oder-nicht-misst)
 
 ---
 
@@ -23,24 +24,26 @@
 
 Die Prognosen schätzen, **wie viel PV-Strom deine Anlage erzeugen wird** — für heute, morgen, übermorgen und auf längere Sicht. eedc verlässt sich dabei nicht auf eine einzige Quelle, sondern **vergleicht mehrere nebeneinander** und misst laufend, welche bei *deiner* Anlage am besten trifft.
 
-Der Kern-Gedanke: Eine Prognose ist nur so gut, wie sie zur Realität passt. Deshalb stellt eedc jeder Prognose den **tatsächlich gemessenen Ertrag (IST)** gegenüber, lernt aus der Abweichung (**Lernfaktor / Korrekturprofil**) und macht die verbleibende Ungenauigkeit transparent sichtbar (**Genauigkeits-Tracking**).
+Der Kern-Gedanke: Eine Prognose ist nur so gut, wie sie zur Realität passt. Deshalb stellt eedc jeder Prognose den **tatsächlich gemessenen Ertrag (IST)** gegenüber, lernt aus der Abweichung (**Lernfaktor / Korrekturprofil**) und macht die verbleibende Ungenauigkeit transparent sichtbar (**Prognosegüte**).
 
-> **Wichtigste Abhängigkeit vorweg:** Ohne **zugeordnete PV-Zähler** gibt es kein IST — und ohne IST kann eedc weder lernen noch die Genauigkeit zeigen. Die Prognosen hängen also direkt am [Energieprofil](HANDBUCH_ENERGIEPROFIL.md). Die Feld-Zuordnung pflegst du unter [Einstellungen → Datenquellen](HANDBUCH_EINSTELLUNGEN.md#7-datenquellen--feld-zentrische-zuordnung).
+> **Wichtigste Abhängigkeit vorweg:** Ohne **zugeordnete PV-Zähler** gibt es kein IST — und ohne IST kann eedc weder lernen noch die Prognosegüte zeigen. Die Prognosen hängen also direkt am [Energieprofil](HANDBUCH_ENERGIEPROFIL.md). Die Feld-Zuordnung pflegst du unter [Einstellungen → Datenquellen](HANDBUCH_EINSTELLUNGEN.md#7-datenquellen--feld-zentrische-zuordnung).
 
 ---
 
-## 2. Die vier Quellen — und woher sie kommen
+## 2. Die fünf Quellen — und woher sie kommen
 
-Im Prognosen-Vergleich stehen vier Quellen nebeneinander — jede mit ihrem Wert und, direkt daneben unter **Δ**, ihrer Abweichung zum IST:
+eedc kennt fünf Prognosequellen. Jede wird gleich behandelt: gegen den gemessenen Ertrag (IST) gestellt und mit denselben Kennzahlen gemessen ([§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben)).
 
 | Quelle | Herkunft | API-Key nötig? | Besonderheit |
 |--------|----------|----------------|--------------|
 | **OpenMeteo** | Wetter-API Open-Meteo (Globalstrahlung auf die geneigte Modulfläche, GTI) | nein | immer verfügbar, die Basis aller eigenen Berechnungen |
 | **eedc** | OpenMeteo **× Lernfaktor** deiner Anlage | nein | die kalibrierte Default-Quelle (siehe [§5](#5-lernfaktor--korrekturprofil--wie-eedc-dazulernt)) |
 | **Solcast** | Solcast-Forecast (optional) | ja, im Standalone | liefert Konfidenzband p10–p90 |
+| **SFML** | Solar Forecast ML, Integration in Home Assistant (optional) | nein, braucht ein verbundenes Home Assistant | eigenes Stundenprofil für drei Tage |
+| **NoxCast** | NoxCast, Integration in Home Assistant (optional) | nein, braucht ein verbundenes Home Assistant | eigenes Stundenprofil für drei Tage, eigene Spanne (p10–p90) für heute und morgen |
 | **IST** | dein gemessener Ertrag aus dem Energieprofil | — | die Referenz, an der sich alles misst |
 
-Dazu kommt **SFML**, wenn du es als Quelle gewählt hast — als Wert **ohne** Δ-Spalte, siehe [§2.5](#25-sfml-solar-forecast-ml--sichtbar-aber-bewusst-nicht-bewertet).
+Im Block **„Tages-/Stundenprofil"** unter *Auswertungen → Prognose* stehen OpenMeteo, eedc und Solcast nebeneinander — jede mit ihrem Wert und, direkt daneben unter **Δ**, ihrer Abweichung zum IST. SFML steht dort mit Wert und **Δ**, wenn es die Prognosequelle der Anlage ist; NoxCast hat dort keine eigene Spalte. In der **Prognosegüte**, im **Fehlerkalender** und in **„Stände eines Tages"** stehen alle fünf ([§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben)). Für SFML, NoxCast und Solcast über Home Assistant gilt bei mehreren Anlagen eine eigene Regel ([§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)).
 
 ### 2.1 OpenMeteo (roh) — die Basis
 
@@ -54,7 +57,7 @@ Die „eedc"-Spalte ist **kein eigenes Wettermodell**, sondern die OpenMeteo-Pro
 
 > **Ein Wert überall.** Die „PV-Tagesprognose heute" (und Rest heute, morgen/übermorgen, Vor-/Nachmittag, Stundenprofil) wird über **einen** kanonischen Rechenweg gebildet und ist deshalb auf **allen** Sichten identisch — Cockpit/Live, Aussicht, Auswertungen, die „eedc"-Spalte im Prognosen-Vergleich, der gespeicherte Tageswert **und** die MQTT-Sensoren. Bei mehreren Dachflächen (z. B. Ost/West) wird jede Orientierung getrennt gerechnet und dann summiert (Multi-String); die Korrektur sitzt **pro Stunden-Slot auf der Energie** (Tageswert = Summe der Stunden-Slots). Der Wert **rollt** über den Tag mit OpenMeteo mit — aber überall **synchron**, nicht mehr je Seite anders.
 >
-> ⚠ **Das gilt für die eedc-Quelle — sie ist der Standard.** Hast du **Solcast oder SFML** eingestellt, folgen die Sichten deiner Wahl (siehe [§2.3](#23-solcast--optional-dritte-meinung) und [§2.5](#25-sfml-solar-forecast-ml--sichtbar-aber-bewusst-nicht-bewertet)), die **HA-/MQTT-Sensoren dagegen tragen weiterhin immer die eedc-eigene Prognose**. Beides ist beabsichtigt: Solcast und SFML liegen über ihre eigene HA-Integration ohnehin nativ in Home Assistant — ein zweiter Export wäre eine zweite Driftstelle. Bildschirm und Sensor zeigen dann also **bewusst** verschiedene Zahlen; die [Sensor-Referenz](SENSOR-REFERENZ.md) sagt es an der Stelle noch einmal.
+> ⚠ **Das gilt für die eedc-Quelle — sie ist der Standard.** Hast du **Solcast, SFML oder NoxCast** eingestellt, folgen die Sichten deiner Wahl (siehe [§2.3](#23-solcast--optional-dritte-meinung) und [§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)), die **HA-/MQTT-Sensoren dagegen tragen weiterhin immer die eedc-eigene Prognose**. Beides ist beabsichtigt: Solcast, SFML und NoxCast liegen über ihre eigene HA-Integration ohnehin nativ in Home Assistant — ein zweiter Export wäre eine zweite Driftstelle. Bildschirm und Sensor zeigen dann also **bewusst** verschiedene Zahlen; die [Sensor-Referenz](SENSOR-REFERENZ.md) sagt es an der Stelle noch einmal.
 
 ### 2.3 Solcast — optional, dritte Meinung
 
@@ -62,7 +65,7 @@ Solcast ist ein spezialisierter PV-Forecast-Dienst und liefert ein Konfidenzband
 
 - **HA-Add-on:** über die Solcast-HACS-Integration (BJReplay), automatisch erkannt. **Kein** eigener Key in eedc nötig. Die beiden Einschränkungen des eigenen Schlüssels unten gelten hier nicht.
 - **Standalone:** über die Solcast-REST-API mit eigenem `api_key` + `resource_ids`, hinterlegt in den Anlagenstammdaten ([Einstellungen → Stammdaten → Solarprognose](HANDBUCH_EINSTELLUNGEN.md#23-solarprognose)). Zwei Einschränkungen:
-  - **Der Wert für heute ist nach Sonnenaufgang der Rest des Tages.** Solcast liefert über diesen Zugang die Vorhersage ab dem Zeitpunkt des Abrufs; den schon vergangenen Teil des Tages holt eedc nicht dazu. Nach Sonnenaufgang zeigt eedc als Solcast-Wert für heute deshalb nur den Rest des Tages ab dem letzten Abruf (an einer Testanlage um 13 Uhr 2,2 statt 8,0 kWh), und die Zeitpunkte **Mittag** und **Abend** des Genauigkeits-Trackings sind für Solcast hier nicht belastbar — **Day-Ahead** schon ([§6](#6-genauigkeits-tracking-mape--bias)). Morgen und die Tage danach kommen ganz.
+  - **Der Wert für heute ist nach Sonnenaufgang der Rest des Tages.** Solcast liefert über diesen Zugang die Vorhersage ab dem Zeitpunkt des Abrufs; den schon vergangenen Teil des Tages holt eedc nicht dazu. Nach Sonnenaufgang zeigt eedc als Solcast-Wert für heute deshalb nur den Rest des Tages ab dem letzten Abruf (an einer Testanlage um 13 Uhr 2,2 statt 8,0 kWh), und die Stände **Mittag** und **Abend** der Prognosegüte sind für Solcast hier nicht belastbar — der Stand **Vortag** schon ([§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben)). Morgen und die Tage danach kommen ganz.
   - **Abrufe:** der freie Zugang erlaubt 10 Abrufe je Tag. eedc fragt je Solcast-Dachfläche etwa alle zwei Stunden, das sind 11 Abrufe am Tag, mit dauernd offener Live-Sicht 12 — die letzten kann Solcast ablehnen. Den Solcast-Wert hält eedc nur im Arbeitsspeicher; nach einem Neustart fragt es neu.
 
 Solcast läuft **ohne** Lernfaktor (es ist bereits ein fertig kalibrierter Dienst). Fehlt der Key, ist HA nicht erreichbar oder liefert Solcast für heute keine Daten, fällt eedc still auf die eedc-Quelle zurück und zeigt einen Hinweistext.
@@ -79,25 +82,33 @@ Solcast läuft **ohne** Lernfaktor (es ist bereits ein fertig kalibrierter Diens
 
 Der tatsächliche Ertrag kommt aus dem [Energieprofil](HANDBUCH_ENERGIEPROFIL.md): stündlich aus den PV-Stundenwerten, als Tagessumme über alle Komponenten mit Präfix `pv_`/`bkw_`. Fehlt der PV-Zähler, ist IST unvollständig (eedc markiert betroffene Stunden als Lücke) — und damit fällt die Lerngrundlage weg.
 
-### 2.5 SFML (Solar Forecast ML) — sichtbar, aber bewusst nicht bewertet
+### 2.5 SFML und NoxCast — Prognosen aus Home Assistant <a name="25-sfml-solar-forecast-ml--sichtbar-aber-bewusst-nicht-bewertet"></a>
 
-> **Zwei verschiedene Dinge nicht verwechseln:** Die **Δ-Spalten** sind die *Beurteilung* (welche Quelle wie weit danebenlag). Davon getrennt gibt es die **operative Prognosequelle** — die *eine* Quelle, die deine Tagesprognose, Batteriesimulation und den HA-Export tatsächlich speist. Diese wählst du unter **Einstellungen → Stammdaten → Anlage** im Feld **„PV-Prognose-Quelle für diese Anlage"**.
+> **Zwei verschiedene Dinge nicht verwechseln:** Die **Prognosegüte** ist die *Beurteilung* (welche Quelle wie weit danebenlag, [§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben)). Davon getrennt gibt es die **operative Prognosequelle** — die *eine* Quelle, die deine Tagesprognose, Batteriesimulation und die Anzeige in *Cockpit → Live* und *Cockpit → Aussicht* tatsächlich speist. Diese wählst du unter **Einstellungen → Stammdaten → Anlage** im Feld **„PV-Prognose-Quelle für diese Anlage"**.
 
 Als operative Prognosequelle stehen zur Wahl:
 
-- **eedc-optimiert** (Default) — OpenMeteo × Lernfaktor.
-- **Solcast** (pur, ohne eedc-Korrektur).
-- **Solar Forecast ML (SFML)** — die HA-Integration von Tom-HA, pur und ohne eedc-Korrektur (das ML-Modell kalibriert sich selbst). **Auswählbar, sobald Home Assistant verbunden ist** — als Add-on oder über einen langlebigen Zugriffstoken; ohne Verbindung ist die Option deaktiviert. Ist SFML gewählt, aber kein HA erreichbar, fällt eedc neutral auf die eedc-Quelle zurück.
+- **eedc-optimiert (Standard)** — OpenMeteo × Lernfaktor.
+- **Solcast (pur, ohne Korrektur)**.
+- **SFML (pur, aus Home Assistant)** — Solar Forecast ML, die HA-Integration von Tom-HA, pur und ohne eedc-Korrektur (das ML-Modell kalibriert sich selbst). **Auswählbar, sobald Home Assistant verbunden ist** — als Add-on oder über einen langlebigen Zugriffstoken; ohne Verbindung steht die Option als „SFML (pur) — nur mit verbundenem Home Assistant" und lässt sich nicht wählen.
+- **NoxCast (pur, aus Home Assistant)** — die Prognose der NoxCast-Integration in Home Assistant, ohne eedc-Korrektur. **Auswählbar, wenn Home Assistant verbunden ist und eedc die NoxCast-Sensoren erkennt**; sonst ist die Option gesperrt und nennt den Grund (etwa: kein verbundenes Home Assistant, NoxCast in Home Assistant nicht erkannt). Eine schon gespeicherte Wahl bleibt stehen.
 
-Liefert die gewählte Quelle aus Home Assistant (SFML oder Solcast über die Integration) für heute keinen Wert, nennt der [Daten-Checker](HANDBUCH_DATEN_CHECKER.md#prognosequelle_liefert_nicht) das als Hinweis «Die gewählte Prognosequelle … liefert keine Werte», mit dem Grund und dem Knopf **«Anlage bearbeiten»** zu diesem Feld. Bis die Quelle wieder liefert, rechnet eedc mit der eigenen Prognose.
+Liefert die gewählte Quelle aus Home Assistant (SFML, NoxCast oder Solcast über die Integration) für heute keinen Wert — etwa weil Home Assistant nicht erreichbar ist —, rechnet eedc mit der eigenen Prognose und sagt es an der Stelle. Der [Daten-Checker](HANDBUCH_DATEN_CHECKER.md#prognosequelle_liefert_nicht) nennt das als Hinweis «Die gewählte Prognosequelle … liefert keine Werte», mit dem Grund und dem Knopf **«Anlage bearbeiten»** zu diesem Feld.
 
-**Ist SFML deine gewählte Quelle, siehst du sie im Vergleich — als Wert, nicht als Note.** Der Stundenvergleich, der 7-Tage-Vergleich und der Tagesverlauf zeigen dann eine zusätzliche **SFML**-Spalte bzw. -Kurve: sonst fehlte dir in dieser Sicht ausgerechnet die Zahl, mit der eedc bei dir tatsächlich rechnet.
+**SFML und NoxCast zählen wie jede Quelle.** Sie stehen in der Prognosegüte, im Fehlerkalender, in „Nach Wetterlage und Monat" und in „Stände eines Tages" mit denselben Kennzahlen wie die übrigen Quellen ([§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben)). Ist SFML die Prognosequelle der Anlage, zeigen der Stundenvergleich, der 7-Tage-Vergleich und der Tagesverlauf im Block „Tages-/Stundenprofil" zusätzlich eine **SFML**-Spalte bzw. -Kurve, mit Wert und **Δ** wie die übrigen Quellen.
 
-**Was SFML *nicht* bekommt, ist eine Abweichungs-Spalte** — im **Genauigkeits-Tracking** steht SFML seit #401 nur als Wertspalte, ohne MAPE/Bias und ohne Ausreißer-Markierung; sein Day-Ahead-Stand ist der erste Aufruf der Live-Sicht an dem Tag (§6). eedc positioniert sich bewusst nicht bewertend gegen eine spezialisierte Prognosequelle; für einen zurückliegenden Tag gibt es einen SFML-Wert nur, wenn die Live-Sicht an dem Tag aufgerufen wurde — sonst zeigt die SFML-Spalte im 7-Tage-Vergleich „—". Das ist so gewollt — kein Fehler.
+**Woher die Werte zurückliegender Tage kommen.** Home Assistant hält von SFML und NoxCast keine früheren Prognosen vor. eedc schreibt deshalb jede Stunde mit, was jede Quelle für heute, morgen und übermorgen erwartet (die *Mitschrift*), und misst die Prognosegüte von SFML und NoxCast nur an diesen mitgeschriebenen Ständen. Es gibt sie erst ab dem Update auf v4.4.0, nur für Stunden, in denen eedc lief und Home Assistant erreichbar war, und nur an Anlagen mit Koordinaten und einem aktiven PV-Modul oder Balkonkraftwerk mit eingetragener Leistung (kWp). Für den Stand „Vortag" nimmt eedc bei SFML und NoxCast den letzten Stand des Vortags; SFML legt den Wert für morgen am Morgen fest und ändert ihn danach nicht mehr.
 
-> Bis v4.0.8 blieb SFML in diesen Sichten **ganz** außen vor. Das war eine gröbere Regel als nötig: Wert und Bewertung standen damals in derselben Tabellenzelle, „anzeigen ohne zu bewerten" gab es also nicht. Seit Wert und **Δ** getrennte Spalten haben, geht beides.
+**NoxCast und „heute" — zwei Werte.** NoxCast führt für heute zwei Werte: die **„Prognose heute"**, die NoxCast am frühen Morgen festschreibt — sie steht in *Cockpit → Live* —, und die **„Erwartung heute"**, in die NoxCast das bis dahin Gemessene schon einrechnet. In der Mitschrift — und damit in der Prognosegüte und in der Zeile „am Morgen" auf *Cockpit → Aussicht* — steht für heute die „Erwartung heute"; die Zeile „am Morgen" nennt sie beim Namen. Die beiden Zahlen können deshalb voneinander abweichen.
 
-**Wie eedc die Sensoren findet — und was zu tun ist, wenn es sie nicht findet.** eedc fragt Home Assistant, **welche Entitäten zu der Integration gehören**, und erkennt ihre Rolle an der internen Kennung, die die Integration selbst vergibt. Beides ist unabhängig davon, wie deine Entitäten heißen, in welcher Sprache du Home Assistant eingerichtet hast und ob du sie später umbenannt hast. Antwortet deine Home-Assistant-Version darauf nicht, fällt eedc auf die frühere Erkennung über den Namen der Entity-ID zurück — dann, und nur dann, kann eine abweichend benannte Entität unentdeckt bleiben. **Was eedc gefunden hat, steht unter *Einstellungen → Stammdaten* direkt unter der Quellenwahl**, Rolle für Rolle; dort steht auch, auf welchem der beiden Wege gesucht wurde.
+**Quellen aus Home Assistant bei mehreren Anlagen.** SFML, NoxCast und Solcast über die Home-Assistant-Integration sagen den Ertrag *eines* Dachs voraus, gehören in eedc aber zu keiner bestimmten Anlage. eedc zeigt und zählt eine solche Quelle an einer Anlage deshalb nur,
+
+- wenn diese Anlage die einzige ist, für die eedc Stände mitschreibt (eine Demo-Anlage daneben zählt nicht mit), oder
+- wenn die Quelle an dieser Anlage als „PV-Prognose-Quelle" gewählt ist.
+
+Mit nur einer Anlage ändert sich dadurch nichts. Bei mehreren Anlagen steht eine nicht gezählte Quelle mit einem Satz darunter, z. B. „Solcast kommt aus Home Assistant und gehört zu keiner bestimmten Anlage. eedc zeigt sie nur an der Anlage, deren Prognosequelle sie ist." Das gilt in der Prognosegüte, im Fehlerkalender, in „Stände eines Tages", auf *Cockpit → Aussicht* und im Block „Tages-/Stundenprofil" (dort ohne Solcast-Spalte). Solcast mit eigenem API-Schlüssel gehört zur Anlage und zählt immer.
+
+**Wie eedc die Sensoren findet — und was zu tun ist, wenn es sie nicht findet.** eedc fragt Home Assistant, **welche Entitäten zu der Integration gehören**, und erkennt ihre Rolle an der internen Kennung, die die Integration selbst vergibt. Beides ist unabhängig davon, wie deine Entitäten heißen, in welcher Sprache du Home Assistant eingerichtet hast und ob du sie später umbenannt hast. Antwortet deine Home-Assistant-Version darauf nicht, fällt eedc auf die frühere Erkennung über den Namen der Entity-ID zurück — dann, und nur dann, kann eine abweichend benannte Entität unentdeckt bleiben. **Was eedc gefunden hat, steht unter *Einstellungen → Stammdaten* direkt unter der Quellenwahl**, Rolle für Rolle; dort steht auch, auf welchem der beiden Wege gesucht wurde. **NoxCast** erkennt eedc nur über die interne Kennung, ohne Rückfall auf den Namen. NoxCast gilt als „nicht erkannt", wenn Home Assistant die Zuordnung der Sensoren nicht mitteilt, wenn es mehr als ein NoxCast-System führt oder wenn NoxCast seine Werte in einer Form liefert, die eedc nicht lesen kann; den Grund nennt die Zeile unter der Quellenwahl.
 
 > **Echte Stundenauflösung:** Ist SFML als Quelle gewählt, nutzt eedc SFMLs **eigenes Stundenprofil** (bis zu 3 Tage, stündlich — aus dem evcc-Prognose-Sensor, bei dir meist `…_evcc_solar_prognose`). Die SFML-Kurve im Tagesverlauf zeigt also SFMLs eigene Form, nicht die über die OpenMeteo-Strahlungskurve „verschmierte" Tagessumme. Fehlt dieser Sensor, fällt eedc auf das Tagesprofil `prognose_heute` (24 h) und notfalls auf die alte GTI-Verteilung zurück. (Das ist reine Treue zur selbstgewählten Quelle, **kein** Genauigkeits-Vergleich.)
 
@@ -118,7 +129,7 @@ Wer nur eine Prognose gespeichert hat oder nie eine Sicherung eingelesen hat, me
 <!-- [T20-Review] Cross-Doc-Konsistenz war hier offen und ist mit F-28 (August 2026) eingelöst:
      HANDBUCH_EINSTELLUNGEN.md §2.1 beschrieb dasselbe Feld (`prognose_quelle`) noch als
      „Prognose-Basis (OpenMeteo/Solcast); SFML als künftige Erweiterung vorbereitet" — es bietet
-     real die drei operativen Optionen eedc / solcast / sfml. Beide Stellen nennen jetzt dieselbe
+     real die operativen Optionen eedc / solcast / sfml (seit v4.4.0 dazu noxcast). Beide Stellen nennen jetzt dieselbe
      Bedingung: die HA-**Verbindung** (Add-on oder Token), nicht die Betriebsart. Der SoT der
      Bedingung ist `bauePrognoseQuelleOptionen` in AnlageForm.tsx, geprüft von
      AnlageForm.prognoseQuelle.test.ts. -->
@@ -130,7 +141,7 @@ Wer nur eine Prognose gespeichert hat oder nie eine Sicherung eingelesen hat, me
 In der neuen Oberfläche sind die Prognose-Sichten nach dem Grundsatz **„Vorschau vorwärts / Bewertung gegen IST"** getrennt:
 
 - **Cockpit → Aussicht** — die *vorwärtsgerichtete* Sicht (heute bis Jahresprognose).
-- **Auswertungen → Prognose** — die *Vergleichs- und Genauigkeits-Fläche* (mehrere Quellen gegen IST).
+- **Auswertungen → Prognose** — die *Vergleichs- und Bewertungs-Fläche* (mehrere Quellen gegen IST, Prognosegüte).
 
 > **Wie eine Stunde zu lesen ist.** In allen Stunden-Grafiken und -Tabellen steht eine Stunde für die
 > Zeit **davor**: der Punkt bei **11** trägt, was zwischen **10:00 und 11:00** passiert ist — so wie
@@ -149,7 +160,8 @@ In der neuen Oberfläche sind die Prognose-Sichten nach dem Grundsatz **„Vorsc
 
 Die [Aussicht](HANDBUCH_BEDIENUNG.md#25-aussicht) bündelt alle vorwärtsgerichteten Analysen auf einer Seite; über einen **Horizont-Selektor** wählst du, wie weit du blickst:
 
-- **Kurzfristig (7–14 Tage):** tägliche Erzeugungsschätzung aus OpenMeteo, kalibriert mit dem eedc-Lernfaktor, mit Wettersymbolen und Datenquelle-Kürzel je Tag (MS/D2/EU/EC/BM). SFML erscheint hier **nicht** als zweite Linie: Die Kurzfrist-Aussicht blickt 7–14 Tage voraus, SFML liefert drei. Wo SFML wirkt, steht es dabei — im Live-Cockpit (Solar-Aussicht, dort auch „verbleibend") und unter *Auswertungen → Prognose* mit eigener Spalte.
+- **Heute** (Standard beim Öffnen): der laufende Tag und die nächsten Tage, mit der Prognosequelle der Anlage — die Blöcke „Heute", „Tagesverlauf", „Nächste Tage" und „Heute steuern" (siehe [unten](#horizont-heute--der-laufende-tag)).
+- **Kurzfristig (7–14 Tage):** tägliche Erzeugungsschätzung aus OpenMeteo, kalibriert mit dem eedc-Lernfaktor, mit Wettersymbolen und Datenquelle-Kürzel je Tag (MS/D2/EU/EC/BM). SFML und NoxCast erscheinen hier **nicht** als zweite Linie: Die Kurzfrist-Aussicht blickt 7–14 Tage voraus, SFML und NoxCast liefern drei. Die Prognosequelle der Anlage steht im Horizont **Heute** (Block „Nächste Tage") und im Live-Cockpit (Solar-Aussicht).
   - Balken, Tabelle und die Kacheln „Morgen"/„Summe"/„Ø_Tag" zeigen seit v4.0.1 die **kalibrierte** eedc-Prognose — dieselbe Zahl wie im Prognosen-Vergleich und in den HA-Sensoren. Vorher stand hier die **unkorrigierte** Wetterdienst-Zahl, während die Stundenwerte darunter schon kalibriert rechneten: zwei Zahlen für denselben Tag auf einer Seite. Liegt für deine Anlage noch keine Korrektur vor, bleibt der Wetterdienst-Wert stehen und die Kopfzeile sagt es („Quelle: Open-Meteo (ohne Korrektur)").
   - Die Spalte **„GTI Modulfläche"** ist das **kWp-gewichtete** Mittel über deine Ausrichtungen — also die Einstrahlung auf *deine* Modulflächen, passend zur Ertragssumme derselben Zeile. Bis v4.0.0 wurde ungewichtet gemittelt; ein 0,8-kWp-Balkonmodul zählte damit so viel wie ein 12-kWp-Süddach.
   - **Rückbauten und Erweiterungen wirken je Prognosetag:** ein String mit Stilllegungsdatum in der Zukunft zählt nur bis dahin mit, ein später angeschaffter erst ab seinem Datum. Betrifft nur Anlagen mit einem solchen Datum in der Zukunft — dort ändern sich auch die HA-Sensorwerte ab dem betreffenden Tag.
@@ -174,20 +186,46 @@ Die [Aussicht](HANDBUCH_BEDIENUNG.md#25-aussicht) bündelt alle vorwärtsgericht
 > Ost/West-Anlage (5 + 5 kWp) sind das 14,0 statt 17,0 kWh Tagessumme, oder 20,0, je nachdem, welche
 > Zeile die Datenbank zuerst lieferte. Der Ersatz-Weg fächert jetzt wie der reguläre auf.
 
+#### Horizont „Heute" — der laufende Tag
+
+Alle Zahlen des Horizonts kommen von der **Prognosequelle der Anlage** (Feld „PV-Prognose-Quelle für diese Anlage", [§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)); welche es ist, steht im Kopf jedes Blocks („Quelle …"). Liefert sie für einen Tag keinen Wert, steht dort die eedc-Prognose mit dem Vermerk „(eedc)".
+
+**Block „Heute"** — vier Kacheln:
+
+- **Erwartet heute:** was heute bereits erzeugt wurde plus die Prognose für den Rest des Tages; darunter die Spanne, wenn es eine gibt.
+- **Bis jetzt:** was die PV heute bis zur letzten Stunde mit Messwert erzeugt hat, darunter, was die Prognose vom Morgen für dieselben Stunden sah. „—", solange es heute noch keinen Messwert gibt.
+- **Rest heute:** was die Prognose ab jetzt bis zum Ende des Tages noch erwartet, angepasst an den bisherigen Tag ([§5.3](#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag)).
+- **Morgen:** die Prognose für morgen, mit Spanne, wenn es eine gibt.
+
+„Bis jetzt" und „Rest heute" ergeben zusammen nicht „Erwartet heute": „Bis jetzt" endet an der letzten Stunde mit Messwert (sie liegt meist ein bis zwei Stunden hinter der Uhr), „Rest heute" beginnt bei der Uhr. Was die Prognose für die Zeit dazwischen erwartet, steckt nur in „Erwartet heute"; die Zeile unter den Kacheln nennt beide Grenzen. Eine zweite Zeile nennt den Stand **am Morgen** — die Prognose von heute früh (letzter Stand bis 8 Uhr), unverändert. Bei NoxCast heißt dieser Wert „Erwartung heute" ([§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)).
+
+**Der Lage-Satz** — „Heller als vorhergesagt", „Wie vorhergesagt" oder „Trüber als vorhergesagt" — vergleicht, was bis jetzt gemessen ist, mit dem, was die Prognose vom Morgen für dieselben Stunden vorhergesagt hat, und nennt beide Zeitpunkte („gemessen bis 13 Uhr, verglichen mit der Prognose von 7 Uhr für dieselben Stunden"). „Heller" heißt mindestens 20 % mehr als vorhergesagt, „trüber" mindestens 20 % weniger. Der Satz fehlt, solange die Prognose für die gemessenen Stunden unter 1 kWh oder unter einem Fünftel des Tages liegt, und wenn es keinen Stand vom Morgen gibt.
+
+**Die Spanne** zeigt, wie weit der Ertrag an vier von fünf der letzten 90 Tage um die Prognose lag, übertragen auf die Tagesprognose von heute bzw. morgen — sie liegt um die Tagesprognose, nicht um die an den bisherigen Tag angepasste Zahl „Erwartet heute". eedc bildet sie aus den Tagen deiner Anlage mit Prognose und gemessenem Ertrag — gezählt werden die jüngsten 90 solcher Tage — und zeigt sie, sobald 60 vorliegen. Sie beschreibt die vergangenen Tage und ist **keine Zusage** für heute: am Tag selbst trifft sie seltener als an vier von fünf Tagen — an der Anlage, an der eedc das gemessen hat, an rund sieben von zehn Tagen, im Herbst seltener. Die Spanne gibt es nur für heute und morgen. Für **Solcast** und **NoxCast** zeigt eedc die Spanne, die die Quelle selbst liefert („Die Spanne liefert die Quelle"); SFML liefert keine.
+
+**Block „Tagesverlauf"** — je Stunde **Ist (gemessen)**, die **Erwartung** der Quelle für die Stunden nach der letzten Messung und die **Prognose am Morgen** als Linie; bei der eedc-Prognose für heute dazu die Spanne je Stunde als Band („Spanne (eedc)"). Die übrigen Quellen sind zunächst ausgeblendet: ein Klick auf ihren Namen in der Legende blendet sie ein. Eine Quelle aus Home Assistant, die an dieser Anlage nicht gezählt wird, bekommt keine Linie und einen Satz ([§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)).
+
+**Block „Nächste Tage"** — je Tag der Wert der Prognosequelle dieser Anlage; eine Spanne gibt es nur für morgen.
+
+**Block „Heute steuern"** — die Werte der Export-Sensoren für den Tag, in drei Gruppen: **Speicher**, **Überschuss** und **Fenster je Gerät**. An jedem Wert steht, ob er als Sensor an Home Assistant geht („geht an Home Assistant" / „geht nicht an Home Assistant" — anwählen kannst du ihn unter [Einstellungen → Integration → MQTT-Export](HANDBUCH_EINSTELLUNGEN.md#63-mqtt-export)). Zwei Karten fassen zusammen, was sich heute lohnt: **„Speicher lädt aus Überschuss"** und **„Gerät ins günstigste Fenster"**; wird kaum Überschuss erwartet und bringt kein Fenster eine Ersparnis, sagt die Seite, dass es heute nichts zu verschieben gibt. Ohne Verbrauchsprofil fehlt die Grundlage, und eedc sagt nichts dazu. Hat die Anlage eine Wallbox mit Stundenwerten, steht zusätzlich **„Überschuss vor dem Auto"** — der erwartete Überschuss, wenn das Auto heute nicht lädt. Die Speicher-Vorschau und der Überschuss rechnen mit zwei verschiedenen Verbrauchsannahmen; die Zahlen passen deshalb nicht auf die Kilowattstunde zusammen. Was der Block nicht kann, steht in [§9](#9-grenzen--was-eedc-nicht-vorhersagt-oder-nicht-misst).
+
 ### Auswertungen → Prognose — die Vergleichssicht
 
 Die [Prognose-Auswertung](HANDBUCH_BEDIENUNG.md#43-prognose-genauigkeit-gegen-ist) ist das Herzstück der Bewertung. Von oben nach unten:
 
-- **Kennzahl-Matrix:** Quellen (Spalten) × Zeiträume (Zeilen: Heute, ↳ Verbleibend, Vormittag/Nachmittag, Morgen, Übermorgen).
-  - **„Verbleibend"** = bereits gemessener IST + beste Prognose für die Stunden nach der letzten gemessenen Stunde.
-  - **„Vormittag / Nachmittag"** wird am **Sonnenhöchststand** (Solar Noon) getrennt, nicht stur um 12:00 Uhr.
-- **Lernfaktor-/Restzeit-Banner:** Solange noch keine valide Lerngrundlage da ist, steht hier „benötigt mindestens 7 Tage mit IST-Ertragsdaten (X von 7 Tagen)".
-- **Korrekturprofil-Stratifizierung:** stündliche Day-Ahead-Genauigkeit nach Wetterklasse.
-- **Tagesverlauf-Chart:** Stundenlinien IST / eedc / Solcast / OpenMeteo (Solcast mit p10/p90-Band).
-- **24-Stunden- und 7-Tage-Vergleichstabellen** mit Abweichungs-Badges (siehe unten).
-- **Genauigkeits-Tracking** (siehe [§6](#6-genauigkeits-tracking-mape--bias)).
-- **Korrekturprofil-Heatmap:** Sonnenstand (Azimut × Höhe) × Wetterklasse als Farbkacheln — rein diagnostisch.
-- **Sonnenangebot:** Globalstrahlung (Balken, kWh/m²) und Sonnenstunden (Linie, h) je Monat — siehe unten.
+- **Jahres-SOLL/IST gegen PVGIS**, **SOLL/IST pro PV-String**, **Mehrjahres-Performance** und **Sonnenangebot** — die Langfrist-Sicht gegen die PVGIS-Erwartung; das Sonnenangebot zeigt Globalstrahlung (Balken, kWh/m²) und Sonnenstunden (Linie, h) je Monat — siehe unten.
+- **Prognosegüte** — wie weit die Prognosen neben dem gemessenen Ertrag lagen, mit Zeitraum (14, 30 oder 90 Tage) und Stand (Vortag, Morgen, Mittag, Abend); darunter **Nutzen der Korrektur**, **Lernfaktor O1+O2**, **Wetter-Stratifizierung** und **Korrekturprofil-Heatmap** (Sonnenstand × Wetterklasse als Farbkacheln — rein diagnostisch). Siehe [§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben).
+- **Quellen-Vergleich** — dieselben Kennzahlen für jede gezählte Quelle; der Block steht nur, wenn Solcast, SFML oder NoxCast Werte haben oder als Prognosequelle gewählt sind.
+- **Fehlerkalender** — je Tag eine Kachel: zu hoch, zu niedrig oder Treffer.
+- **Nach Wetterlage und Monat** — die Kennzahlen der Prognosegüte je Wetterlage und je Monat.
+- **Stände eines Tages** — was jede Quelle zu jeder Stunde für den ganzen Tag erwartet hat, und was gemessen wurde.
+- **Tages-/Stundenprofil** — Heute, Morgen, Übermorgen je Quelle und der Stundenvergleich:
+  - **KPI-Matrix (Quellen × Zeiträume)** — Zeilen: Heute, ↳ Verbleibend, Vormittag/Nachmittag, Morgen, Übermorgen. **„Verbleibend"** = bereits gemessener IST + beste Prognose für die Stunden nach der letzten gemessenen Stunde; **„Vormittag / Nachmittag"** wird am **Sonnenhöchststand** (Solar Noon) getrennt, nicht stur um 12:00 Uhr.
+  - **Status-Hinweise** — u. a., wenn die eedc-Prognose nicht verfügbar ist: dann ist die Wetterprognose gerade nicht abrufbar (keine Koordinaten, keine PV, Abruf ausgefallen), und der Ersatzweg über den Lernfaktor hat noch keine 7 Tage aus den letzten 30, an denen Prognose und Ertrag über 0,5 kWh lagen; der Hinweis nennt, wie viele es sind.
+  - **Tagesverlauf — Stundenprofil:** Stundenlinien IST / eedc / Solcast / OpenMeteo (Solcast mit p10/p90-Band), dazu SFML, wenn es die Quelle der Anlage ist.
+  - **Stundenvergleich heute** und **7-Tage-Vergleich** mit Abweichungs-Badges (siehe unten).
+
+Der Jahr-Filter der Seite wirkt auf die Blöcke ab „Prognosegüte" nicht: ihr Zeitraum bezieht sich immer auf die jüngste Zeit; das steht am Block.
 
 #### „Sonnenangebot" — war mein Jahr schwach, oder meine Anlage?
 
@@ -218,6 +256,10 @@ Daraus folgen zwei Dinge, die kein Fehler sind:
 - **Ist der Tag abgeschlossen** (alle Stunden gemessen), entfällt die Kennzeichnung und die Zeile zeigt wieder die vollen Tagessummen. Für einen Tag **ohne** jede Messung — die Prognose für morgen — steht dort die volle Prognosesumme und **keine** Abweichung; eine Abweichung von 0 % gegen ein nicht vorhandenes IST wäre eine Behauptung.
 
 Fehlt mitten am Tag eine Stunde (kein Zähler gemappt, Datenlücke), bleibt sie in **allen** vier Spalten außen vor — sonst stünde die Prognose dieser Stunde als Fehlprognose in der Summe.
+
+#### „7-Tage-Vergleich" — zurückliegende und kommende Tage
+
+Die zurückliegenden Tage zeigen je Quelle den Stand **„Vortag"** — dieselben Werte, mit denen die Prognosegüte rechnet ([§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben)); der Kopf sagt es: „(zurückliegende Tage: Stand «Vortag»)". Jede Quelle hat wie im Stundenvergleich ihren Wert und daneben unter **Δ** die Abweichung zum IST. Hat ein Tag keinen PV-Messwert, steht beim Ertrag **„—"**; gemessene 0 kWh stehen als 0,0. Die kommenden Tage zeigen die aktuelle Prognose.
 
 ### Auswertungen → Finanzen — die Ertragsprognose
 
@@ -278,7 +320,7 @@ eedc vergleicht über mehrere Tage Prognose und IST und bildet einen Korrekturfa
 - **Saisonale Kaskade:** bevorzugt gleicher Kalendermonat (≥ 15 Tage), sonst gleiches Quartal, sonst rollierend die letzten 30 Tage (≥ 7 Tage). Vorher: kein Faktor.
 - Der Faktor ist auf **[0,5 ; 1,3]** begrenzt und ändert sich höchstens einmal pro Tag.
 
-> Deshalb das **„7 von X Tagen"-Banner**: Vor 7 verwertbaren Tagen gibt es keinen Lernfaktor — die eedc-Spalte bleibt dann leer und zeigt einfach die OpenMeteo-Basis.
+> Vor 7 verwertbaren Tagen gibt es keinen Lernfaktor; die eedc-Prognose ist dann die OpenMeteo-Basis ohne Korrektur. Der Status-Hinweis „eedc-Prognose nicht verfügbar" in *Auswertungen → Prognose* erscheint nur, wenn zusätzlich die Wetterprognose gerade nicht abrufbar ist — dann wäre der Lernfaktor der Ersatzweg; der Hinweis nennt, wie viele der 7 Tage schon da sind.
 
 ### 5.2 O1 + O2 — die heute aktive Kalibrierung
 
@@ -321,9 +363,9 @@ Gelernt wird aus der Erzeugung deiner PV-Module und Balkonkraftwerke. Hast du ei
 
 #### Korrektur nur, wenn sie hilft
 
-Die Korrektur soll die rohe Wetterprognose **verbessern**. Ob sie das tut, prüft eedc jeden Tag selbst: über die letzten 30 Tage vergleicht es den mittleren prozentualen Fehler (MAPE) der korrigierten Day-Ahead-Prognose mit dem der rohen OpenMeteo-Prognose. Liegt die Korrektur **mehr als 2 Prozentpunkte schlechter**, setzt eedc sie aus und zeigt die rohe Prognose — in der App, im Stundenprofil und in den HA-Sensoren. Wieder eingeschaltet wird sie, sobald sie höchstens noch 1 Punkt schlechter ist (dazwischen bleibt der bisherige Zustand, damit sie nicht von Tag zu Tag hin- und herspringt). Unter 14 vergleichbaren Tagen setzt eedc nie aus.
+Die Korrektur soll die rohe Wetterprognose **verbessern**. Ob sie das tut, prüft eedc jeden Tag selbst: über die letzten 30 Tage vergleicht es den mittleren prozentualen Fehler der korrigierten Prognose vom Vortag mit dem der rohen OpenMeteo-Prognose vom Vortag. Liegt die Korrektur **mehr als 2 Prozentpunkte schlechter**, setzt eedc sie aus und zeigt die rohe Prognose — in der App, im Stundenprofil und in den HA-Sensoren. Wieder eingeschaltet wird sie, sobald sie höchstens noch 1 Punkt schlechter ist (dazwischen bleibt der bisherige Zustand, damit sie nicht von Tag zu Tag hin- und herspringt). Unter 14 vergleichbaren Tagen setzt eedc nie aus.
 
-**Was du siehst:** nur wenn die Korrektur ausgesetzt ist, steht in *Auswertungen → Prognose* über dem Genauigkeits-Tracking eine Kopfzeile, z. B. *„Korrektur ausgesetzt — die letzten 30 Tage war die Korrektur schlechter als OpenMeteo roh (MAPE 24 % gegen 21 %); eedc zeigt bis auf Weiteres den Rohwert"*. Der Sensor „PV-Prognose heute" trägt die Attribute `korrektur_ausgesetzt`, `korrektur_mae_30_prozent` und `roh_mae_30_prozent`.
+**Was du siehst:** in *Auswertungen → Prognose* zeigt der Block **„Nutzen der Korrektur"** je Monat, um wie viele kWh je Tag die korrigierte Prognose näher am gemessenen Ertrag lag als die Prognose ohne Korrektur ([§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben)). Ist die Korrektur ausgesetzt, steht darunter: *„Die Korrektur ist zurzeit ausgesetzt: in den letzten 30 Tagen lag sie im Mittel weiter neben dem gemessenen Ertrag als die Prognose ohne Korrektur; bis auf Weiteres zeigt eedc die Prognose ohne Korrektur. Der Wächter zählt dafür nur Tage mit mehr als 0,5 kWh Ertrag (… Tage)."* Der Wächter zählt anders als der Nutzen je Monat — deshalb nennt der Satz seine eigene Zahl der Tage. Der Sensor „PV-Prognose heute" trägt die Attribute `korrektur_ausgesetzt`, `korrektur_mae_30_prozent` und `roh_mae_30_prozent`.
 
 **Was weiterläuft:** das Lernen. eedc rechnet die Korrektur auch im ausgesetzten Zustand jeden Tag mit, hält sie fest und lernt weiter — so merkt der Wächter von selbst, wenn sie wieder hilft. Für den Vergleich braucht er die Tagesreihe der rohen Prognose; an Installationen, die sie noch nicht aufgezeichnet haben, bleibt die Korrektur einfach an.
 
@@ -335,7 +377,7 @@ Das Korrekturprofil lernt über Wochen; es weiß am Morgen nicht, dass **heute**
 - Der Rest wird mit einem **Faktor** skaliert — **gedämpft**, solange erst wenig vom Tag vorbei ist (ein trüber Morgen sagt wenig über den Nachmittag), und höchstens auf das **0,4- bis 1,6-Fache**. Trifft der Tag die Prognose, bleibt der Faktor 1,0.
 - Gemessen an einer Anlage von September bis November: um 11 Uhr sinkt der Fehler der Tageszahl im Oktober/November von rund 25 % auf rund 20 %, an Nebeltagen auf die Hälfte.
 
-**Was du siehst:** In *Cockpit → Live* (Solar-Aussicht) folgen „verbleibend" und die Kopfzahl „Tag läuft auf ~X kWh hinaus" dem nachgeführten Rest; verschiebt die Nachführung den Rest um mindestens 5 %, steht darunter ein Satz wie *„Rest nach dem bisherigen Tag um 23 % gesenkt"*. Die HA-Sensoren **„PV-Prognose Rest heute"** und **„PV-Prognose heute (nachgeführt)"** tragen den nachgeführten Wert und das Attribut `nachfuehr_faktor`; „Rest heute" zusätzlich `rest_modell_kwh`, den Rest ohne Nachführung. Der Zeitpunkt **Mittag** im Genauigkeits-Tracking ([§6](#6-genauigkeits-tracking-mape--bias)) hält diesen nachgeführten Stand fest, und der Sensor **„Speicher voll um"** rechnet die Stunden ab jetzt mit derselben nachgeführten Prognose.
+**Was du siehst:** In *Cockpit → Live* (Solar-Aussicht) folgen „verbleibend" und die Kopfzahl „Tag läuft auf ~X kWh hinaus" dem nachgeführten Rest; verschiebt die Nachführung den Rest um mindestens 5 %, steht darunter ein Satz wie *„Rest nach dem bisherigen Tag um 23 % gesenkt"*. Die HA-Sensoren **„PV-Prognose Rest heute"** und **„PV-Prognose heute (nachgeführt)"** tragen den nachgeführten Wert und das Attribut `nachfuehr_faktor`; „Rest heute" zusätzlich `rest_modell_kwh`, den Rest ohne Nachführung. Der Stand **Mittag** der Prognosegüte ([§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben)) hält für eedc diesen nachgeführten Stand fest, und der Sensor **„Speicher voll um"** rechnet die Stunden ab jetzt mit derselben nachgeführten Prognose.
 
 **Wann die HA-Sensoren den neuen Stand haben:** eedc übernimmt eine abgeschlossene Stunde um fünf nach. Hat eedc zur vollen Stunde an Home Assistant veröffentlicht, veröffentlicht es deshalb kurz nach fünf nach noch einmal — dann stehen „PV-Prognose heute (nachgeführt)", „PV-Prognose Rest heute", „Prognose-Abweichung heute", „Speicher voll um" und die Überschuss-Sensoren auf der eben abgeschlossenen Stunde. Bis v4.3.7 standen sie bis zum nächsten Versand eine Stunde hinter der Messung. Eine Automation, die auf eine Änderung dieser Sensoren reagiert, kann dadurch zweimal je Stunde auslösen. Keinen zweiten Versand gibt es beim Takt von 5 Minuten (der nächste Versand kommt ohnehin um zehn nach) und bei einem Takt, der nicht auf die Uhr passt (z. B. 90 Minuten); Einzelheiten und Grenzen in der [Sensor-Referenz](SENSOR-REFERENZ.md#börsenpreis-trigger-eedc_preis_).
 
@@ -345,41 +387,98 @@ Das Korrekturprofil lernt über Wochen; es weiß am Morgen nicht, dass **heute**
 
 ---
 
-## 6. Genauigkeits-Tracking (MAPE & Bias)
+## 6. Prognosegüte — wie gut die Prognosen getroffen haben <a name="6-genauigkeits-tracking-mape--bias"></a>
 
-eedc trennt zwei Fehlerarten — das ist entscheidend für die Deutung:
+Die Prognosegüte steht in *Auswertungen → Prognose* im Block **„Prognosegüte"** und in den Blöcken darunter. Oben wählst du den **Zeitraum** (14, 30 oder 90 Tage, jeweils bis gestern) und den **Stand** (Vortag, Morgen, Mittag, Abend, siehe [§6.4](#64-der-stand--welcher-prognosewert-zählt)). Zeitraum und Stand gelten für die Blöcke „Prognosegüte", „Quellen-Vergleich", „Fehlerkalender" und „Nach Wetterlage und Monat" gemeinsam.
+
+### 6.1 Die vier Kennzahlen
 
 | Kennzahl | Bedeutung |
 |----------|-----------|
-| **MAPE** (Mean Absolute Percentage Error) | wie groß die **Streuung** ist — im Mittel daneben, egal in welche Richtung, in % vom IST des Tages. |
-| **Bias (MPE)** (Mean Percentage Error) | der **systematische** Versatz. **Positiv = Prognose war zu hoch**, negativ = zu niedrig. |
+| **Tagesfehler** | um wie viele kWh die Prognose im Mittel neben dem gemessenen Ertrag lag — egal in welche Richtung. |
+| **Schieflage** | der **systematische** Versatz in kWh: **plus heißt, die Prognose lag im Mittel zu hoch**, minus zu niedrig. |
+| **Fehler ÷ Ertrag** | alle Abweichungen der gemeinsamen Tage zusammen, geteilt durch den ganzen gemessenen Ertrag dieser Tage, in %. |
+| **Treffer** | Anteil der Tage, an denen die Prognose höchstens 25 % des gemessenen Ertrags (mindestens 1 kWh) danebenlag. |
 
 Faustregel für die Deutung:
 
-- **|Bias| ≪ MAPE** → die Prognose streut, aber im Mittel stimmt sie → reines Wetterrauschen, ein Lernfaktor hilft kaum.
-- **|Bias| ≈ MAPE** → systematischer Versatz → genau hier wirkt der Lernfaktor / das Korrekturprofil.
+- **Schieflage nahe 0, Tagesfehler groß** → die Prognose streut, aber im Mittel stimmt sie → Wetterrauschen, ein Lernfaktor hilft kaum.
+- **Schieflage fast so groß wie der Tagesfehler** → systematischer Versatz → genau hier wirkt der Lernfaktor bzw. das Korrekturprofil.
 
-Der Bias ist in der UI **neutral grau** gefärbt: ein Vorzeichen ist eine Information, keine „schlechte Note". Die Tabelle zeigt MAPE und Bias für OpenMeteo, eedc und Solcast nebeneinander. Fehlt für einen Tag der aufgezeichnete Stand einer Quelle, steht dort gedimmt **„nicht erhoben"** — kein Strich, der wie 0 aussieht, und keine nachträglich gerechnete Zahl.
+Tagesfehler und Schieflage stehen in kWh, weil 2 kWh an einem Sommertag ein Treffer und an einem Wintertag eine Fehlprognose sein können; „Fehler ÷ Ertrag" setzt sie ins Verhältnis, ohne dass ein trüber Tag mit wenig Ertrag die Zahl beherrscht.
 
-**Die Tagestabelle darunter spricht dieselbe Sprache wie der Stundenvergleich:** je Quelle eine Wert- und eine **Δ**-Spalte, die Abweichung absolut in kWh mit der relativen Angabe in Klammern. Bis v4.0.8 stand hier nur der relative Wert („+16 %") — dieselben vier Tage, die auch im 7-Tage-Vergleich stehen, wurden damit auf einer Seite in zwei verschiedenen Sprachen beschrieben.
+### 6.2 Zwei Tabellen: „Prognosegüte" und „Quellen-Vergleich"
 
-Im Diagnose-Modus zeigt eedc zusätzlich die **Asymmetrie** — getrennt, wie stark und an wie vielen Tagen die Prognose *über* bzw. *unter* dem IST lag. So wird z. B. ein reiner Vormittags-Bias sichtbar.
+**Prognosegüte** zeigt, wie weit die eedc-Prognose neben dem gemessenen Ertrag lag — und zum Vergleich drei Zeilen, die jeder ohne Prognosedienst hätte:
 
-> **Welcher Prognosewert geht in die Genauigkeit ein? — der Umschalter „Zeitpunkt: Day-Ahead | Mittag | Abend".** Jede Prognose ändert sich über den Tag: der Anzeige-Wert rollt mit dem Wetterdienst mit, und Solcast führt seinen Tageswert über die Home-Assistant-Integration tagsüber sogar per **Satellit** nach — abends weiß Solcast also schon, wie der Tag gelaufen ist (mit eigenem API-Schlüssel nicht: siehe unten). Ein fairer Vergleich braucht deshalb für alle Quellen **denselben Zeitpunkt**:
->
-> - **Day-Ahead** (Standard) — der Stand in der Nacht, bevor der Tag beginnt: die Summe des Stundenprofils, das eedc beim ersten Prognose-Abruf des Tages festhält. Für **eedc, OpenMeteo und Solcast** ist das der erste Lauf nach Mitternacht (spätestens 00:45). **SFML** hält eedc beim ersten Aufruf der Live-Sicht des Tages fest — ebenso **Solcast an Tagen vor dem Update auf diese Version**. Day-Ahead vergleicht gleich lange Vorlaufzeiten und ist deshalb die Zahl, an der sich die Quellen messen lassen.
-> - **Mittag** — der Stand um die Tagesmitte: eedc hält ihn beim ersten Prognose-Lauf zwischen 12:00 und 14:00 fest (der Hintergrund-Abruf läuft alle 45 Minuten, der Stand ist also spätestens um 12:45 da; öffnest du die Live-Sicht vorher, schon dann). Läuft eedc über Mittag nicht – etwa weil Home Assistant aus war –, bleibt der Tag beim Zeitpunkt Mittag „nicht erhoben“: ein Stand vom Nachmittag oder Abend wäre kein Mittagsstand. Für **eedc** ist es die Zahl „Tag läuft auf ~X kWh hinaus" — das bis zur letzten gemessenen Stunde **gemessene** IST plus die nach dem Vormittag [nachgeführte Prognose](#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag) aller Stunden danach; für **Solcast** über die Home-Assistant-Integration der per Satellit nachgeführte Tageswert; für **OpenMeteo** der Modelllauf um diese Zeit. Mittag zeigt, wie gut eine Quelle den Tag einschätzt, wenn der Vormittag schon gelaufen ist. Den Mittagsstand zeichnet eedc erst ab dieser Version auf — ältere Tage zeigen „nicht erhoben". Die eedc-Mittagsstände bis v4.3.6 lagen um ein bis zwei Stunden Erzeugung zu niedrig ([§5.3](#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag)); das Update leert sie einmalig, die eedc-Spalte zeigt für diese Tage „nicht erhoben“, die anderen Quellen behalten ihren Mittagsstand. Hast du ein Gerät „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW), liegt der eedc-Mittagsstand der Tage, an denen es lief, zwischen dem Update auf v4.3.7 und dem auf die nächste Version zu hoch — eedc zählte seine Erzeugung dort als PV mit ([§5.3](#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag)); eedc leert diese Stände nicht.
-> - **Abend** — der nach Sonnenuntergang eingefrorene Stand: der Tageswert rollt mit, bis der Tag konvergiert ist, und wird dann festgeschrieben. Bei Solcast über die Home-Assistant-Integration enthält er die Satelliten-Nachführung des Tages; ein Abend-Vergleich zeigt also, wie gut eine Quelle **nachgeführt** hat, nicht wie gut sie **vorhergesagt** hat.
->
-> ⚠ **Solcast mit eigenem API-Schlüssel** (Standalone, nicht über die Home-Assistant-Integration): Solcast liefert dort die Vorhersage ab dem Abruf. Nach Sonnenaufgang ist der Solcast-Wert für heute deshalb nur der **Rest des Tages ab dem Abruf** — und genau dieser Rest steht dann im Stand „Mittag" und im Stand „Abend" (benannte Grenze, eedc ergänzt den vergangenen Teil des Tages nicht). Für Solcast mit eigenem Schlüssel sind **Mittag** und **Abend** deshalb nicht belastbar; **Day-Ahead** (der erste Abruf nach Mitternacht, vor Sonnenaufgang) schon.
->
-> **Die eedc-Spalte ist die Prognose, die eedc an dem Tag angezeigt hat** (der eine Rechenweg aus [§2.2](#22-eedc-kalibriert--die-default-quelle), mit Korrekturprofil). Bis zu dieser Version stand dort die OpenMeteo-Prognose mal dem *heutigen* Lernfaktor, rückwirkend für alle Tage — eine Zahl, die eedc an keinem dieser Tage gezeigt hat. Den eedc-Abendstand zeichnet eedc erst ab dieser Version auf; ältere Tage zeigen im Zeitpunkt „Abend" für eedc „nicht erhoben". Die Day-Ahead-Profile liegen dagegen auch für zurückliegende Tage vor.
->
-> ⚠ **OpenMeteo wechselt mit dem Zeitpunkt die Größe** (benannte Grenze): Day-Ahead ist an Anlagen mit AC-Grenze die an der Wechselrichter-Leistung **gekappte** Rohreihe, der Abendstand die **ungekappte** Roh-Tagessumme. An Anlagen ohne Kappung ist es dieselbe Größe.
->
-> Die Abweichungs-Ampel der HA-Sensoren (`mae_30_tage_prozent`) rechnet mit dem eedc-Day-Ahead-Stand — ohne aufgezeichnete Day-Ahead-Profile gibt es keine Schwelle und keine Ampel.
+- **eedc** — die Prognose, die eedc an dem Tag gezeigt hat: der Wetterdienst mit der gelernten Korrektur (der eine Rechenweg aus [§2.2](#22-eedc-kalibriert--die-default-quelle)).
+- **Wetterdienst ohne Korrektur (Open-Meteo)** — die Prognose von Open-Meteo, bevor eedc sie mit dem Gelernten korrigiert.
+- **wie gestern** — als Prognose gilt der gemessene Ertrag des Vortags.
+- **Monatsmittel (PVGIS)** — der Monatsertrag der aktiven PVGIS-Prognose, geteilt durch die Tage des Monats: das langjährige Mittel, ohne Wetter. Ohne aktive PVGIS-Prognose fehlt diese Zeile.
 
-**Welche Quelle trifft an deiner Anlage am besten?** Unter den Kennzahlen steht je Zeitpunkt ein Satz, z. B. *„Zum Zeitpunkt Day-Ahead trifft an dieser Anlage **Solcast** am besten (MAPE 12,8 % gegen eedc 15,5 %)"*. eedc vergleicht dafür eedc, OpenMeteo und Solcast über die Tage des gewählten Zeitraums — erst ab **14 Tagen** mit Werten, sonst steht der Satz nicht da (SFML bleibt wie oben außen vor). Liegt Solcast vorn und ist nicht deine gewählte Quelle, nennt der Satz den Weg: Solcast kann unter [Einstellungen → Stammdaten → Anlage](HANDBUCH_EINSTELLUNGEN.md#21-anlage) als „PV-Prognose-Quelle“ gewählt werden. eedc empfiehlt die bessere Quelle, statt sie zu verschweigen.
+**Quellen-Vergleich** zeigt jede gezählte Quelle — eedc, Open-Meteo, Solcast, SFML, NoxCast — mit denselben Kennzahlen, in der Reihenfolge der Quellen, nicht nach Rang. Die Prognosequelle der Anlage trägt die Marke „Quelle dieser Anlage". Der Block steht nur, wenn Solcast, SFML oder NoxCast Werte haben oder als Prognosequelle gewählt sind. eedc ordnet die Quellen nicht und empfiehlt keine; welche Quelle du wählst, entscheidest du. Eine Quelle aus Home Assistant, die an dieser Anlage nicht gezählt wird, steht mit ihrem Grund darunter ([§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)).
+
+### 6.3 Gemeinsame Tage — jede Tabelle zählt über ihre eigenen
+
+Damit die Zeilen einer Tabelle vergleichbar sind, zählt jede Tabelle nur über ihre **gemeinsamen Tage**: die Tage im Zeitraum, an denen **jede Zeile dieser Tabelle** einen Wert hat, mit Tagesvergleich und gemessenem Ertrag. Die Zahl steht unter jeder Tabelle („Gezählt über … gemeinsame Tage im Zeitraum …").
+
+- Die **Prognosegüte** zählt über die Tage ihrer vier Zeilen. Eine Quelle wie Solcast oder SFML ändert diese Tage nicht.
+- Der **Quellen-Vergleich** zählt über die Tage, an denen jede seiner Quellen einen Wert hat. Hat eine Quelle erst wenige Tage — etwa SFML oder NoxCast kurz nach dem Einrichten — oder fehlt Solcast an einzelnen Tagen, kürzt das nur diese Tabelle.
+
+Beide Tabellen können deshalb verschieden viele Tage zählen, und dieselbe Zeile (etwa eedc) kann in beiden verschiedene Zahlen zeigen. **Unter 20 gemeinsamen Tagen** steht an der Tabelle „noch nicht belastbar".
+
+Unter der Prognosegüte steht die Tabelle **„Tage des Zeitraums"**: jeder Tag mit dem gemessenen Ertrag, der Prognose jeder Zeile und in der Spalte „gezählt" entweder „ja" oder der Grund, warum der Tag nicht zählt: kein PV-Messwert, kein Tagesvergleich (Energie über Mitternacht gebündelt oder Werte verworfen), keine Prognose, oder nicht jede Zeile der Prognosegüte hat einen Wert. „—" beim Ertrag heißt: für den Tag gibt es keinen PV-Messwert. Ein Tag mit 0 kWh zählt wie jeder andere — auch ein Tag, an dem der PV-Zähler nichts geliefert hat ([§9](#9-grenzen--was-eedc-nicht-vorhersagt-oder-nicht-misst)). Fehlt für einen Tag der Stand einer Quelle, rechnet eedc ihn nicht nachträglich aus.
+
+### 6.4 Der Stand — welcher Prognosewert zählt
+
+Jede Prognose ändert sich über den Tag: der Anzeige-Wert rollt mit dem Wetterdienst mit, und Solcast führt seinen Tageswert über die Home-Assistant-Integration tagsüber sogar per **Satellit** nach — abends weiß Solcast also schon, wie der Tag gelaufen ist. Ein fairer Vergleich braucht deshalb für alle Quellen **denselben Stand**:
+
+| Stand | eedc, Open-Meteo, Solcast | SFML, NoxCast |
+|-------|---------------------------|---------------|
+| **Vortag** (Standard) | die erste Prognose, die eedc für den Tag gespeichert hat — normalerweise in der Nacht bis 00:45 | der letzte Stand des Vortags |
+| **Morgen** | der letzte Stand zwischen 6 und 8 Uhr, aus den Ständen, die eedc stündlich mitschreibt | ebenso |
+| **Mittag** | der erste Stand zwischen 12 und 14 Uhr | ebenso |
+| **Abend** | für eedc und Open-Meteo der Stand, den eedc nach Sonnenuntergang festhält; für Solcast der letzte Wert des Tages | der letzte Stand des Tages |
+
+- **Vortag** vergleicht gleich lange Vorlaufzeiten und ist deshalb die Zahl, an der sich die Quellen messen lassen. SFML legt den Wert für morgen am Morgen fest und ändert ihn danach nicht mehr; das steht an der SFML-Zeile.
+- **Morgen** und **Mittag** zeigen, wie gut eine Quelle den Tag einschätzt, wenn er schon begonnen hat. Für **eedc** ist der Stand „Mittag" die Zahl „Tag läuft auf ~X kWh hinaus" — das bis zur letzten gemessenen Stunde **gemessene** IST plus die nach dem Vormittag [nachgeführte Prognose](#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag) aller Stunden danach; für **Solcast** über die Home-Assistant-Integration der per Satellit nachgeführte Tageswert; für **OpenMeteo** der Modelllauf um diese Zeit. Läuft eedc in dem Zeitfenster nicht – etwa weil Home Assistant aus war –, gibt es für den Tag keinen Stand: ein Stand vom Nachmittag wäre kein Mittagsstand.
+- **Abend** enthält bei Solcast über die Home-Assistant-Integration (dort der letzte Wert des Tages) die Satelliten-Nachführung des Tages; ein Abend-Vergleich zeigt also, wie gut eine Quelle **nachgeführt** hat, nicht wie gut sie **vorhergesagt** hat.
+
+Woher die Stände kommen:
+
+- Den Stand „Morgen" — und für SFML und NoxCast alle vier Stände — nimmt eedc aus der **Mitschrift**: eedc hält jede Stunde fest, was jede Quelle für heute und morgen erwartet. Die Mitschrift beginnt mit dem Update auf v4.4.0; für ältere Tage gibt es diese Stände nicht.
+- Vortag, Mittag und Abend von eedc, Open-Meteo und Solcast nimmt eedc aus den gespeicherten Tageswerten; sie liegen auch für ältere Tage vor, soweit eedc sie damals schon festgehalten hat. Die eedc-Mittagsstände bis v4.3.6 lagen um ein bis zwei Stunden Erzeugung zu niedrig ([§5.3](#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag)); das Update auf v4.3.7 hat sie einmalig geleert. Hast du ein Gerät „Sonstiges" mit Erzeugungszähler (etwa ein BHKW), liegt der eedc-Mittagsstand der Tage, an denen es lief, zwischen dem Update auf v4.3.7 und dem auf v4.4.0 zu hoch — eedc zählte seine Erzeugung dort als PV mit ([§5.3](#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag)); eedc leert diese Stände nicht.
+
+> ⚠ **Solcast mit eigenem API-Schlüssel** (Standalone, nicht über die Home-Assistant-Integration): Solcast liefert dort die Vorhersage ab dem Abruf. Nach Sonnenaufgang ist der Solcast-Wert für heute deshalb nur der **Rest des Tages ab dem Abruf** — und genau dieser Rest steht dann im Stand „Mittag" und im Stand „Abend" (benannte Grenze, eedc ergänzt den vergangenen Teil des Tages nicht). Für Solcast mit eigenem Schlüssel sind **Mittag** und **Abend** deshalb nicht belastbar; **Vortag** (der erste Abruf nach Mitternacht, vor Sonnenaufgang) schon.
+>
+> ⚠ **OpenMeteo wechselt mit dem Stand die Größe** (benannte Grenze): der Stand „Vortag" ist an Anlagen mit AC-Grenze die an der Wechselrichter-Leistung **gekappte** Rohreihe, der Abendstand die **ungekappte** Roh-Tagessumme. An Anlagen ohne Kappung ist es dieselbe Größe.
+>
+> Die Abweichungs-Ampel der HA-Sensoren (`mae_30_tage_prozent`) rechnet mit dem eedc-Stand „Vortag" — ohne aufgezeichnete Vortags-Profile gibt es keine Schwelle und keine Ampel.
+
+### 6.5 Nutzen der Korrektur
+
+Der Block **„Nutzen der Korrektur"** zeigt je Monat, um wie viele kWh je Tag die korrigierte Prognose näher am gemessenen Ertrag lag als die Prognose des Wetterdienstes ohne Korrektur (Spalten „Monat", „Nutzen je Tag", „Tage mit beiden Prognosen"). Gezählt sind die Tage des Monats im Zeitraum mit Tagesvergleich, gemessenem Ertrag und beiden Prognosen vom Vortag (mit und ohne Korrektur) — unabhängig vom gewählten Stand und von den Quellen der Tabellen. Ist die Korrektur gerade ausgesetzt, steht es darunter ([§5.3](#korrektur-nur-wenn-sie-hilft)).
+
+### 6.6 Fehlerkalender
+
+Je Tag des Zeitraums eine Kachel: die Farbe sagt, ob die Prognose der Quelle dieser Anlage **zu hoch**, **zu niedrig** oder ein **Treffer** war (Treffer: höchstens 25 % des gemessenen Ertrags daneben, mindestens 1 kWh); die Zahl in der Kachel ist die Abweichung in kWh (plus: die Prognose lag zu hoch). Gefärbt sind die gemeinsamen Tage der Prognosegüte, an denen auch die Quelle dieser Anlage einen Wert hat; die übrigen bleiben grau; den Grund nennt der Tooltip der Kachel.
+
+### 6.7 Nach Wetterlage und Monat
+
+Dieselben Kennzahlen wie im Block „Prognosegüte", aufgeteilt nach der Wetterlage des Tages und nach Monat. Aufgeteilt werden die gemeinsamen Tage der Prognosegüte: jeder Tag steht in genau einer Wetterlage und in genau einem Monat. Jede Gruppe zählt nur ihre eigenen Tage; eine Gruppe mit wenigen Tagen sagt wenig.
+
+| Wetterlage | Bedeutung |
+|------------|-----------|
+| **klar** | Bewölkung unter 30 %, Niederschlag unter 0,2 mm, kein Nebel |
+| **diffus** | Bewölkung über 70 %, Niederschlag unter 0,2 mm — gleichmäßig bedeckt |
+| **wechselhaft** | Bewölkung dazwischen, oder Niederschlag ab 0,2 mm, Nebel, Schauer, Schnee, Gewitter |
+| **ohne Wetterdaten** | für keine Stunde des Tages mit Sonnenstrahlung liegen Wetterdaten vor |
+
+eedc bestimmt die Lage **je Stunde** (Bewölkung und Niederschlag der Stunde); die Wetterlage eines Tages ist die Lage, in die die meisten seiner Stunden mit Sonnenstrahlung fallen; bei Gleichstand gilt „wechselhaft". Steht auch der Block „Quellen-Vergleich", folgt eine zweite Aufteilung, **„Quellen-Vergleich nach Wetterlage und Monat"**, über dessen gemeinsame Tage.
+
+### 6.8 Stände eines Tages
+
+Für einen Tag, den du wählst: was jede Quelle zu jeder Stunde für den ganzen Tag erwartet hat — vom Vortag bis zum Tag selbst, so wie eedc es stündlich mitgeschrieben hat. Darunter steht, was gemessen wurde („Ertrag gemessen"; „der Tag läuft noch" bzw. „kein PV-Messwert", wenn es keinen gibt). An einem Tag ohne Tagesvergleich steht der Ertrag, zählt aber in keiner Prognosegüte. Für Tage vor dem Update auf v4.4.0 gibt es keine mitgeschriebenen Stände.
 
 ---
 
@@ -390,14 +489,16 @@ Im Diagnose-Modus zeigt eedc zusätzlich die **Asymmetrie** — getrennt, wie st
 | **Koordinaten** (Breite/Länge) | jede OpenMeteo-/eedc-/PVGIS-Prognose | keine Prognose; Daten-Checker meldet es |
 | **PV-Leistung (kWp)** | jede Ertragsumrechnung, Performance Ratio | keine Prognose; Daten-Checker meldet „Anlagenleistung fehlt" |
 | **Anschaffungs-/Stilllegungsdatum je Komponente** | Prognose je Tag (Rückbau/Erweiterung), Amortisationskurve | ohne Anschaffungsdatum zählt die Komponente auch vor der Anschaffung mit — der Daten-Checker meldet es als **Fehler** |
-| **Ausrichtung & Neigung je String** | korrekte GTI-Projektion | Default Süd/35° → systematischer Bias |
+| **Ausrichtung & Neigung je String** | korrekte GTI-Projektion | Default Süd/35° → systematische Schieflage |
 | **Systemverluste** (Solarprognose-Eintrag) | Ertragshöhe | Default 14 %; bei PR > 1,1 Hinweis im Daten-Checker |
-| **Zugeordnete PV-Zähler (IST)** | IST-Spalte, Lernfaktor, Korrekturprofil, Genauigkeit | alles Lern-/Vergleichsbezogene bleibt leer |
-| **≥ 7 Tage mit IST > 0,5 kWh** | eedc-Lernfaktor | eedc-Spalte zeigt „—", Restzeit-Banner |
+| **Zugeordnete PV-Zähler (IST)** | IST-Spalte, Lernfaktor, Korrekturprofil, Prognosegüte, Spanne | alles Lern-/Vergleichsbezogene bleibt leer |
+| **≥ 7 Tage mit IST > 0,5 kWh** | eedc-Lernfaktor (auch der Ersatzweg, wenn die Wetterprognose ausfällt) | eedc rechnet ohne Lernfaktor; fällt zusätzlich die Wetterprognose aus, zeigt die eedc-Spalte „—" und einen Status-Hinweis |
 | **Solcast-Key / HA-Integration** (optional) | Solcast-Spalte | still Fallback auf eedc + Hinweistext |
+| **Verbundenes Home Assistant mit SFML bzw. NoxCast** (optional) | Prognosequelle SFML bzw. NoxCast, ihre Zeilen in der Prognosegüte | Option nicht wählbar; eine gewählte Quelle fällt auf eedc zurück, der Daten-Checker nennt es |
+| **≥ 60 Tage mit Prognose und gemessenem Ertrag** | Spanne der eedc-Prognose (für morgen: 60 Tage Mitschrift) | keine Spanne |
 | **Wettermodell** (pro Anlage) | Mehrtagessicht | `auto` = sinnvoller Default |
 
-Kurz: **Stammdaten (kWp, Koordinaten, Ausrichtung) + zugeordnete PV-Zähler** sind die Pflicht. Solcast ist Kür. Stammdaten pflegst du unter [Einstellungen → Stammdaten](HANDBUCH_EINSTELLUNGEN.md#2-stammdaten), die Zähler-Zuordnung unter [Einstellungen → Datenquellen](HANDBUCH_EINSTELLUNGEN.md#7-datenquellen--feld-zentrische-zuordnung).
+Kurz: **Stammdaten (kWp, Koordinaten, Ausrichtung) + zugeordnete PV-Zähler** sind die Pflicht. Solcast, SFML und NoxCast sind Kür. Stammdaten pflegst du unter [Einstellungen → Stammdaten](HANDBUCH_EINSTELLUNGEN.md#2-stammdaten), die Zähler-Zuordnung unter [Einstellungen → Datenquellen](HANDBUCH_EINSTELLUNGEN.md#7-datenquellen--feld-zentrische-zuordnung).
 
 ---
 
@@ -405,15 +506,18 @@ Kurz: **Stammdaten (kWp, Koordinaten, Ausrichtung) + zugeordnete PV-Zähler** si
 
 | Symptom | Ursache | Was tun |
 |---------|---------|---------|
-| **eedc-Spalte leer / „X von 7 Tagen"** | noch keine 7 verwertbaren IST-Tage | abwarten — eedc zeigt solange die OpenMeteo-Basis. Prüfen, dass der PV-Zähler zugeordnet ist. |
-| **eedc im Genauigkeits-Tracking deutlich schlechter als Solcast** | im Zeitpunkt „Abend" enthält Solcast (über die Home-Assistant-Integration) die Satelliten-Nachführung des Tages — eedc nicht | auf **Day-Ahead** umschalten: dort vergleichen beide gleich lange Vorlaufzeiten. Day-Ahead liegen eedc und Solcast typischerweise in derselben Liga. Der Zeitpunkt **Mittag** zeigt, wo eedc mit dem gemessenen Vormittag steht. |
+| **eedc-Spalte leer, Status-Hinweis „eedc-Prognose nicht verfügbar"** | die Wetterprognose ist gerade nicht abrufbar (keine Koordinaten, keine PV, Abruf ausgefallen), und der Ersatzweg über den Lernfaktor hat noch keine 7 verwertbaren IST-Tage | Koordinaten und PV-Leistung in den Stammdaten prüfen, später neu laden; prüfen, dass der PV-Zähler zugeordnet ist. |
+| **eedc in der Prognosegüte deutlich schlechter als Solcast** | im Stand „Abend" enthält Solcast (über die Home-Assistant-Integration) die Satelliten-Nachführung des Tages — eedc nicht | auf den Stand **Vortag** umschalten: dort vergleichen beide gleich lange Vorlaufzeiten. Der Stand **Mittag** zeigt, wo eedc mit dem gemessenen Vormittag steht. |
 | **Kopfzeile „Korrektur ausgesetzt"** | die gelernte Korrektur war in den letzten 30 Tagen schlechter als die rohe Wetterprognose | nichts zu tun — eedc zeigt so lange die rohe Prognose und schaltet die Korrektur von selbst wieder ein, sobald sie wieder hilft ([§5.3](#53-das-korrekturprofil-sonnenstand--wetter)). |
-| **Prognose systematisch zu hoch/niedrig** | falsche Ausrichtung/Neigung, oder Lernfaktor noch im Aufbau | Ausrichtung/Neigung je String korrekt pflegen; Bias im Genauigkeits-Tracking beobachten — das Korrekturprofil zieht nach. |
-| **Vormittags daneben, Tagessumme stimmt** | OpenMeteo-Tagesgang-Bias; ein Skalar korrigiert nur die Summe | das Sonnenstand-×-Wetter-Korrekturprofil greift hier — sichtbar in der Heatmap und der Asymmetrie-Diagnose. |
+| **Prognose systematisch zu hoch/niedrig** | falsche Ausrichtung/Neigung, oder Lernfaktor noch im Aufbau | Ausrichtung/Neigung je String korrekt pflegen; die Schieflage in der Prognosegüte beobachten — das Korrekturprofil zieht nach. |
+| **Vormittags daneben, Tagessumme stimmt** | OpenMeteo-Tagesgang-Versatz; ein Skalar korrigiert nur die Summe | das Sonnenstand-×-Wetter-Korrekturprofil greift hier — sichtbar in der Korrekturprofil-Heatmap und im Stundenvergleich. |
 | **Performance Ratio > 1** | nur bei alten Versionen (GHI statt GTI) | auf aktuelle Version updaten; danach betroffene Tage neu aggregieren. |
 | **Prognose-/IST-Linien um eine Stunde versetzt** | Slot-Versatz zwischen Quellen (Backward-Konvention) | in aktuellen Versionen einheitlich; nach Update auf v3.20.0 ggf. einmal den Verlauf neu berechnen. Die IST-Kurve in Cockpit → Live „Wetter heute" ist seit v4.0.6 behoben; an Tagen aus den gespeicherten Stundenwerten aus Home Assistant lag die gemessene Kurve im Stundenvergleich bis zu dieser Version eine Stunde vor der Prognose, und die Abweichungs-Ampel meldete am Vormittag zu viel (N-784) — jetzt liegt jede Stunde auf ihrem Prognose-Wert. |
 | **„Rest heute" kleiner (oder größer) als die Summe der restlichen Stunden im Stundenprofil** | die Nachführung: der Rest folgt dem gemessenen Vormittag, das Stundenprofil von „PV-Prognose heute" bleibt die Prognose | kein Fehler — das Attribut `nachfuehr_faktor` sagt, um wie viel; `rest_modell_kwh` ist der Rest ohne Nachführung ([§5.3](#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag)). „Speicher voll um" folgt demselben Faktor, die Tagesprognose mit Batteriesimulation in *Cockpit → Aussicht* rechnet mit dem Stundenprofil. |
-| **Solcast-Spalte fehlt** | kein Key (Standalone) / HA-Integration nicht da / Tageslimit erreicht | Status-Hinweis im Tab beachten; Key + Resource-IDs unter [Einstellungen → Stammdaten → Solarprognose](HANDBUCH_EINSTELLUNGEN.md#23-solarprognose) prüfen. |
+| **Solcast-Spalte fehlt** | kein Key (Standalone) / HA-Integration nicht da / Tageslimit erreicht — oder Solcast kommt aus Home Assistant und gehört zu einer anderen Anlage (mehrere Anlagen, [§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)) | Status-Hinweis bzw. Satz „… gehört zu keiner bestimmten Anlage …" im Block beachten; Key + Resource-IDs unter [Einstellungen → Stammdaten → Solarprognose](HANDBUCH_EINSTELLUNGEN.md#23-solarprognose) prüfen. Bei mehreren Anlagen zählt Solcast aus Home Assistant nur an der Anlage, an der es als Prognosequelle gewählt ist. |
+| **SFML- oder NoxCast-Zeile fehlt in der Prognosegüte** | die Quelle hat für den Zeitraum und Stand noch keine mitgeschriebenen Stände (erst ab dem Update auf v4.4.0), oder sie gehört zu einer anderen Anlage | abwarten bzw. den Satz „… nicht gezählt" unter der Tabelle lesen ([§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)). |
+| **„Prognosegüte" und „Quellen-Vergleich" zählen verschieden viele Tage** | jede Tabelle zählt über ihre eigenen gemeinsamen Tage; eine Quelle mit wenigen Tagen kürzt nur den Quellen-Vergleich | kein Fehler ([§6.3](#63-gemeinsame-tage--jede-tabelle-zählt-über-ihre-eigenen)). |
+| **Ein Tag mit 0 kWh Ertrag, obwohl die Sonne schien** | der PV-Zähler hat für den Tag keine Stundenwerte geliefert; eedc zählt den Ertrag, den Home Assistant führt | der [Daten-Checker](HANDBUCH_DATEN_CHECKER.md#pv_zaehler_ohne_stundenwerte) nennt den Zähler („PV-Zähler … liefert seit … keine Stundenwerte"); die Lücke wird an der Quelle behoben ([§9](#9-grenzen--was-eedc-nicht-vorhersagt-oder-nicht-misst)). |
 | **IST-Lücken im Tagesverlauf** | PV-Stundenwert fehlt (kein Zähler / HA-Neustart) | betroffenen Tag über die [Reparatur-Werkbank](HANDBUCH_ENERGIEPROFIL.md#4-reparatur--pflege) neu aggregieren. |
 | **Keine Prognose, „keine Koordinaten"** | Standort fehlt in den Stammdaten | Koordinaten unter [Einstellungen → Stammdaten → Anlage](HANDBUCH_EINSTELLUNGEN.md#21-anlage) eintragen. |
 | **Die 14-Tage-Balken sind seit dem Update kleiner** | sie zeigen jetzt die **kalibrierte** eedc-Prognose statt der rohen Wetterdienst-Zahl | kein Fehler — die Balken stimmen jetzt mit dem Prognosen-Vergleich und den HA-Sensoren überein. Typisch 5–15 % niedriger, je nach gelernter Korrektur. |
@@ -426,6 +530,36 @@ Die Vergleichssicht ruft alle Quellen **parallel** ab. Hängt eine Quelle (Solca
 
 > **Zusammenhang im Blick behalten:** Prognose-Probleme haben oft ihre Wurzel im IST. Wenn die Genauigkeit unerklärlich schlecht ist, lohnt der Blick ins [Energieprofil](HANDBUCH_ENERGIEPROFIL.md) und den [Daten-Checker](HANDBUCH_DATEN_CHECKER.md) — stimmt das IST nicht, kann auch die beste Prognose nicht „richtig" aussehen.
 
+
 ---
 
-*Letzte Aktualisierung: 2026-12-10 (sonstiger Erzeuger: eedc sagt seine Erzeugung nicht voraus); 2026-12-09 (Rest heute nachgeführt: „bisher erzeugt" ohne sonstige Erzeuger; Mittagsstände mit BHKW zwischen v4.3.7 und der nächsten Version; Korrekturprofil lernt nur aus der PV, einmaliges Leeren an Anlagen mit Erzeuger „Sonstiges")*
+## 9. Grenzen — was eedc nicht vorhersagt oder nicht misst
+
+Was hier steht, ist kein Fehler deiner Daten, sondern eine Grenze von eedc. eedc zeigt und rechnet nur mit Werten, die in Home Assistant bzw. der Quelle nachvollziehbar sind; eine Lücke der Quelle wird weder überbrückt noch geschätzt noch berichtigt.
+
+**Was eedc nicht vorhersagt**
+
+- **Die Erzeugung eines sonstigen Erzeugers** (BHKW, Windrad, als Gerät „Sonstiges" der Kategorie Erzeuger): die Prognose kennt nur PV-Module und Balkonkraftwerke; Überschuss-Prognose, Fenster und Speicher-Vorschau rechnen ohne ihn ([§5.3](#woraus-eedc-lernt--nur-die-pv)). An Tagen der älteren Tagesart (Tage, die eedc aus seinen eigenen Stundenwerten gebildet hat), an denen ein sonstiger Erzeuger mitgeliefert hat, trennen die Stundenwerte ihn nicht von der PV — eedc zeigt dann auf *Cockpit → Aussicht* keine gemessenen PV-Stunden und keinen Lage-Satz.
+- **Ein Fenster je Wärmepumpe:** bei mehreren Wärmepumpen, auch Wärmepumpe und Klimagerät, zeigt jedes Gerät dasselbe Heizfenster — eedc kennt den Heizstrom nur als Summe.
+- **Überschuss für morgen** gibt es nur, wenn die Börsenpreise für morgen vorliegen (ab etwa 13 Uhr) und das Verbrauchsprofil für den Tagestyp von morgen gelernt ist.
+- **Die Speicher-Vorschau** („Speicher voll um", „Speicher leer um", „Speicher reicht bis Mitternacht") endet um Mitternacht, rechnet ohne Laden aus dem Netz und mit einer anderen Verbrauchsannahme als der Überschuss; ihr Ladestand ist bis zu 15 Minuten alt. Eine Anlage, die ihre Werte nur über MQTT bekommt, hat keine Speicher-Vorschau.
+- **Was eedc nicht plant:** kein Lade-Fenster für das Auto, kein Nachhalten der Karten von „Heute steuern" am Abend (was tatsächlich geschah), keine Einspeisegrenze am Netzanschluss, kein Rückspeisen aus dem Auto ins Haus.
+- **Was rechtlich gilt:** eedc sagt, womit es rechnet — nicht, was für deinen Tarif, deinen Netzanschluss oder deine Anlage rechtlich gilt.
+
+**Was eedc nur mit Einschränkung zeigt**
+
+- **Die Spanne** gibt es nur für heute und morgen und erst ab 60 Tagen mit Prognose und gemessenem Ertrag; für morgen braucht sie 60 Tage Mitschrift, also frühestens rund zwei Monate nach dem Update auf v4.4.0. Sie beschreibt die letzten 90 Tage und trifft am Tag selbst seltener als an vier von fünf Tagen — an der Anlage, an der eedc das gemessen hat, an rund sieben von zehn Tagen, im Herbst seltener. Sie ist keine Zusage.
+- **Die Mitschrift** (die stündlichen Stände aller Quellen) beginnt mit dem Update auf v4.4.0 und fehlt für Stunden, in denen eedc nicht lief. Ein fehlender Stand wird nicht nachgefüllt.
+- **SFML und NoxCast** gibt es nur mit verbundenem Home Assistant und ohne Rückschau: Home Assistant hält ihre früheren Prognosen nicht vor, eedc kennt nur, was es selbst mitgeschrieben hat ([§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)).
+- **NoxCast und „heute":** *Cockpit → Live* zeigt NoxCasts „Prognose heute" (am frühen Morgen festgeschrieben), die Mitschrift und damit die Prognosegüte und die Zeile „am Morgen" NoxCasts „Erwartung heute" (mit dem schon Gemessenen). Beide Zahlen können voneinander abweichen.
+- **Quellen aus Home Assistant bei mehreren Anlagen:** SFML, NoxCast und Solcast über die Home-Assistant-Integration zählen an einer Anlage nur, wenn sie die einzige Anlage ist, für die eedc Stände mitschreibt (eine Demo-Anlage zählt nicht mit), oder wenn die Quelle dort als „PV-Prognose-Quelle" gewählt ist. Bei mehreren Anlagen zählt an jeder Anlage also höchstens eine Quelle aus Home Assistant — die dort gewählte. Mit nur einer Anlage ändert sich nichts ([§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)).
+
+**Was eedc als Ertrag zählt**
+
+- **Prognosegüte und Spanne halten die Prognose gegen den Ertrag, den Home Assistant führt.** Liefert ein PV-Zähler keine Stundenwerte, sind das an den Tagen der Lücke 0 kWh, und die Kennzahlen und die Spanne tragen diese Tage, bis sie aus dem Zeitraum bzw. aus den 90 Tagen fallen. eedc überbrückt, schätzt oder berichtigt die Lücke nicht. Den Ausfall nennt der [Daten-Checker](HANDBUCH_DATEN_CHECKER.md#pv_zaehler_ohne_stundenwerte) als Hinweis „PV-Zähler … liefert seit … keine Stundenwerte" mit dem Knopf „Zur Zuordnung"; behoben wird er an der Quelle (Statistik des Sensors in Home Assistant bzw. MQTT-Publisher).
+- **Fällt einer von mehreren PV-Zählern aus,** zählt die Summe der übrigen als Ertrag.
+- **Eine Anlage, deren PV nur über den Anlagenzähler läuft, ohne gepflegtes PV-Modul,** hat in Prognosegüte und Spanne keinen Ertrag.
+
+---
+
+*Letzte Aktualisierung: 2026-12-11 (v4.4.0: fünf Quellen mit NoxCast, SFML zählt wie jede Quelle, Horizont „Heute" der Aussicht, Prognosegüte ersetzt das Genauigkeits-Tracking, neuer Abschnitt „Grenzen"); 2026-12-10 (sonstiger Erzeuger: eedc sagt seine Erzeugung nicht voraus); 2026-12-09 (Rest heute nachgeführt: „bisher erzeugt" ohne sonstige Erzeuger; Mittagsstände mit BHKW zwischen v4.3.7 und v4.4.0; Korrekturprofil lernt nur aus der PV, einmaliges Leeren an Anlagen mit Erzeuger „Sonstiges")*

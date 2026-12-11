@@ -289,7 +289,8 @@ Daraus die drei Klauseln:
 ### A7 — Daten-Aktualität & Quelle
 
 > **Prinzip:** Jede Datensicht zeigt konsistent **Stand** (Zeitstempel „Stand: TT.MM.JJJJ HH:MM" bzw. „Live") und **Quelle** der Werte — der Nutzer muss erkennen, wie frisch und woher eine Zahl ist.
-> **Quellen-Vokabular:** HA-LTS · Live-Snapshot · Custom-/Cloud-Import · Prognose-Quelle (OpenMeteo / eedc / Solcast). Konsistente Kurzlabels/Icons.
+> **Quellen-Vokabular:** HA-LTS · Live-Snapshot · Custom-/Cloud-Import · Prognose-Quelle (eedc / Open-Meteo / Solcast / SFML / NoxCast — Namen aus `PROGNOSE_QUELLEN_NAME`, `lib/constants.ts`; eine Quelle, überall derselbe Name). Konsistente Kurzlabels/Icons.
+> **Stand einer Prognose:** in der Prognosegüte heißt der Zeitpunkt, zu dem ein Prognosewert festgehalten wurde, **Stand** (Vortag · Morgen · Mittag · Abend); er steht als Satz unter der Wahl und am Block, nicht je Zelle.
 > **Live vs. LTS:** Live-Werte (5-Min/Power) sichtbar von aggregierten LTS-Tageswerten unterscheidbar machen — die Frische-Differenz ist ein wiederkehrender Verwechslungs-Punkt.
 > **Platzierung:** dezent am Sektions-/Karten-Header oder via A6-Tooltip, nicht pro Zelle.
 

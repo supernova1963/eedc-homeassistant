@@ -2787,7 +2787,7 @@ Eine automatische Umrechnung beim Start gibt es bewusst nicht.
 #### Tage mit Mengen aus den gespeicherten Stundenwerten <a name="tage_ohne_kanal_deckung"></a>
 
 **Was eedc sieht**
-An diesen Tagen kommen PV, Netz und Speicher weder aus der Langzeitstatistik von Home Assistant noch aus eigenen
+An diesen Tagen kommen PV, Netz oder Speicher nicht aus der Langzeitstatistik von Home Assistant und nicht aus eigenen
 Zählerständen. eedc liest ihre Mengen deshalb aus den gespeicherten Stunden- und Tageswerten — so wie vor der Umstellung.
 Typisch sind Tage vor dem ersten gespeicherten Zählerstand. Die Details nennen auch die Zahl der Tage mit der neuen
 Deckung. Ein Feld, dessen Statistik in Home Assistant (bei MQTT: dessen erster Zählerstand) erst später beginnt, macht
@@ -2861,7 +2861,7 @@ Lücke in Home Assistant (in der Stundentabelle beschriftet „enthält n Stunde
 unverändertem Stand, gilt kWp × 1,5 × Stunden seit der letzten Änderung (höchstens 24 Stunden) — sonst würde jeder echte
 Nachtrag als unmöglicher Wert gemeldet. Dieselbe Regel entscheidet beim Rechnen der Tage, ob eine Menge verworfen wird.
 
-**Ein BHKW oder Windrad hat keine Schwelle (seit v4.3.8):** Die Schwelle gilt deinen PV-Modulen und
+**Ein BHKW oder Windrad hat keine Schwelle (seit v4.4.0):** Die Schwelle gilt deinen PV-Modulen und
 Balkonkraftwerken. Die Erzeugung eines Geräts „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW) zählt eedc, wie der Zähler
 sie liefert — auch wenn sie allein oder zusammen mit der PV über der Schwelle liegt. Bis dahin verwarf eedc beim Rechnen
 eines solchen Tages die Stunden des BHKW oder gleich die ganze Stunde samt PV, wenn beide zusammen über der Schwelle lagen.
