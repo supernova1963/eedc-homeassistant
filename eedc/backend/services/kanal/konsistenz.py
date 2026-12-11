@@ -416,7 +416,7 @@ async def _nachholen_vermerken(sitzungen: Sitzungen, anlage_id: int, neu: list[d
                 details=(f"Home Assistant führt für {e['eid']} inzwischen Statistik vor dem bisherigen Beginn ({alt} Uhr). "
                          f"eedc hat {e['zeilen']} Stundenwerte ab {ab} Uhr übernommen und {tage} Tag(e) neu gebildet. "
                          "Gespeicherte Monatswerte bleiben, bis du sie neu übernimmst."),
-                details_json={**{k: e[k] for k in ("key", "eid", "ab_ts", "alter_beginn_ts", "zeilen")}, "tage": tage},
+                details_json={"kanal": e["key"], "zeilen": e["zeilen"], "tage_neu": tage},
                 anlage_id=anlage_id, db=db)
 
 
@@ -551,7 +551,7 @@ async def konsistenz_alle(sitzungen: Sitzungen, *, ha_svc=None) -> list[Konsiste
                     aktion=_protokoll_aktion(erg),
                     erfolg=erg.fehler == 0,
                     details=_protokoll_details(erg),
-                    details_json={"korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt, "nachgeholt": erg.nachgeholt,
+                    details_json={"korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt,
                                   "uebersprungen": erg.uebersprungen, "kanaele": erg.kanaele,
                                   "abschnitte": erg.abschnitte, "gleich": erg.gleich, "fehler": erg.fehler},
                     anlage_id=aid, db=db,
