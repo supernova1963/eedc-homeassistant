@@ -379,6 +379,17 @@ export const PROGNOSE_QUELLE_LABEL: Record<string, string> = {
   'gemischt': 'teils eedc-Prognose, teils Open-Meteo',
 }
 
+/** Name einer Prognosequelle, wie die Seiten sie nennen (Schlüssel der Routen:
+ *  `quelle` in «heute», Güte, Mitschrift). Eine Quelle = überall derselbe Name;
+ *  Farbe dazu: `PROGNOSE_QUELLEN_COLORS` / `PROGNOSE_QUELLEN_TEXT`. */
+export const PROGNOSE_QUELLEN_NAME: Record<string, string> = {
+  eedc: 'eedc',
+  openmeteo: 'Open-Meteo',
+  solcast: 'Solcast',
+  sfml: 'SFML',
+  noxcast: 'NoxCast',
+}
+
 // ─── Sonstige Konstanten ─────────────────────────────────────────────────────
 
 /** CO2-Emissionsfaktor Strommix Deutschland (kg CO2 pro kWh). */

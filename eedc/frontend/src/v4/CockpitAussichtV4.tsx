@@ -20,14 +20,14 @@ import { useSearchParams } from 'react-router-dom'
 import {
   Zap, Sun, CloudSun, TrendingUp, TrendingDown, Minus,
 } from 'lucide-react'
-import { Card, SegmentControl, FehlerZustand } from '../components/ui'
+import { Card, SegmentControl, FehlerZustand, ChartDatenTabelle } from '../components/ui'
 import { ReloadButton } from './ReloadButton'
 import { AnlageLeer, OnboardingLeer } from './OnboardingLeer'
 import { DatumPicker } from '../components/ui/DatumPicker'
 import { BlockShell, BlockStackSkeleton, HerkunftZeile, KpiStrip, type Block, type KpiStripItem, type WertHerkunft } from '../components/blocks'
 import { ParkProvider, ParkFuss, usePark, Parkbar } from '../components/park'
 import {
-  BLOCK_IDENTITAET, STATUS_ICONS, WT_KURZ, fmtZahl,
+  BLOCK_IDENTITAET, STATUS_ICONS, WT_KURZ, PROGNOSE_QUELLEN_NAME, fmtZahl,
   pvErtragKwh, pvVormittagKwh, pvNachmittagKwh,
   prognoseSummeKwh, prognoseDurchschnittKwh, prognoseQuelleLabel,
   unvollstaendigHerkunft,
@@ -35,23 +35,28 @@ import {
 import {
   TagesPrognose, KurzfristDetails, LangfristVerlaufChart, LangfristMonatswerte,
   SaisonMuster, DegradationsPrognose, WpAussicht, AussichtFinanzTeaser, euroVz,
+  AussichtHeuteKopf, AussichtTagesverlauf, AussichtNaechsteTage, tagesverlaufDaten, tagesverlaufSpalten,
 } from '../components/aussicht'
 import { investitionenApi, type WaermepumpeDashboardResponse } from '../api/investitionen'
 import { PrognoseChartKarte, PrognoseTabelle, morgenISO, heuteISO, maxPrognoseDatum } from '../pages/auswertung/EnergieprofilPrognose'
 import { useApiData, useSelectedAnlage } from '../hooks'
 import { wetterApi, type SolarPrognose } from '../api/wetter'
-import { aussichtenApi, type FinanzPrognose, type LangfristPrognose, type TrendAnalyseResponse } from '../api/aussichten'
+import { aussichtenApi, type FinanzPrognose, type HeuteAntwort, type LangfristPrognose, type TrendAnalyseResponse } from '../api/aussichten'
 import { energieProfilApi, type TagesPrognose as TagesprognoseDaten } from '../api/energie_profil'
 import { mitAnzahl } from '../lib/plural'
 
-// Zwei Horizonte reichen (Gernot 2026-06-23): „7 + 14 = kurzfristig". Kurzfristig
+// Zwei Horizonte reichten (Gernot 2026-06-23): „7 + 14 = kurzfristig". Kurzfristig
 // = 14-Tage-Solarprognose + Tages-Stundenchart; Langfristig = 12-Monats-Prognose.
-type Horizont = 'kurz' | 'lang'
+// «App: Prognose-Seiten», Stufe C4 (O-1): davor der Horizont «Heute» (Kopf, Tagesverlauf,
+// nächste Tage aus der Route `GET /aussichten/heute/{id}`). Die Seite öffnet mit «Heute»,
+// die Wahl wird nicht gemerkt, Links mit `?h=` gelten weiter (Gernot 10.12.2026).
+type Horizont = 'heute' | 'kurz' | 'lang'
 const HORIZONTE: { key: Horizont; label: string }[] = [
+  { key: 'heute', label: 'Heute' },
   { key: 'kurz', label: 'Kurzfristig' },
   { key: 'lang', label: 'Langfristig' },
 ]
-const DEFAULT_HORIZONT: Horizont = 'kurz'
+const DEFAULT_HORIZONT: Horizont = 'heute'
 
 /** „So., 26.07." — beide Prognose-Blöcke tragen damit sichtbar IHREN Tag.
  *  Der Datumswähler sitzt nur im Stunden-Block; wer den Stundenwerte-Block
@@ -64,7 +69,7 @@ const tagLabel = (iso: string) => {
 const KURZ_TAGE = 14
 
 function istHorizont(v: string | null): v is Horizont {
-  return v === 'kurz' || v === 'lang'
+  return v === 'heute' || v === 'kurz' || v === 'lang'
 }
 
 // ─── KPI-Builder (Kopf, reparametrisiert pro Horizont) ────────────────────────
@@ -154,6 +159,7 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const horizont: Horizont = istHorizont(searchParams.get('h')) ? (searchParams.get('h') as Horizont) : DEFAULT_HORIZONT
   const istKurz = horizont === 'kurz'
+  const horizontHeute = horizont === 'heute'
 
   // Tagesprognose-Datum (Stunden-Chart + Stundenwerte teilen Datum + Daten —
   // getrennte Blöcke, eine Quelle, Gernot 2026-06-23).
@@ -177,7 +183,8 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
   const finanzQ = useApiData<FinanzPrognose | null>(
     () => aussichtenApi.getFinanzPrognose(anlageId!, 12).catch(() => null),
     [anlageId],
-    { enabled: !!anlageId && hatKoordinaten, swrKey: `v4-aussicht-finanz:${anlageId}` },
+    // «Heute» trägt keinen Finanz-Teaser (O-1: Kopf, Tagesverlauf, nächste Tage) — dort kein Abruf.
+    { enabled: !!anlageId && hatKoordinaten && !horizontHeute, swrKey: `v4-aussicht-finanz:${anlageId}` },
   )
   // Kurzfristig: Solar-Prognose + kanonischer eedc-„Heute"-Wert (R8-4, Soft-fail →
   // Fallback auf den puren SolarPrognose-Wert, kein Sicht-Fehler).
@@ -215,8 +222,16 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
       return { lang: l, trend: t, wp: w }
     },
     [anlageId],
-    { enabled: !!anlageId && hatKoordinaten && !istKurz, swrKey: `v4-aussicht-lang:${anlageId}` },
+    { enabled: !!anlageId && hatKoordinaten && horizont === 'lang', swrKey: `v4-aussicht-lang:${anlageId}` },
   )
+  // «Heute» (Stufe C4, O-1 · O-2 · O-3): EIN Abruf trägt Kopf, Tagesverlauf und nächste Tage;
+  // jede Zahl ist ein Feld der Antwort (der Client rechnet nichts).
+  const heuteQ = useApiData<HeuteAntwort>(
+    () => aussichtenApi.getHeute(anlageId!),
+    [anlageId],
+    { enabled: !!anlageId && hatKoordinaten && horizontHeute, swrKey: `v4-aussicht-heute:${anlageId}` },
+  )
+  const heute = heuteQ.data ?? null
   const kurz = kurzQ.data?.kurz ?? null
   const eedcHeute = kurzQ.data?.eedcHeute ?? null
   // IST nur für heute — für morgen gibt es keine gemessenen Stunden (R22-6).
@@ -225,7 +240,7 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
   const trend = langQ.data?.trend ?? null
   const wp = langQ.data?.wp ?? null
   const finanz = finanzQ.data ?? null
-  const aktivQ = istKurz ? kurzQ : langQ
+  const aktivQ = horizontHeute ? heuteQ : istKurz ? kurzQ : langQ
   // Fehler nur ohne Daten als Sicht-Fehler zeigen; mit Cache-Stand bleiben die
   // alten Daten stehen (SWR-Semantik: beim Remount stehen die alten Daten, still revalidiert wird trotzdem).
   const loading = hatKoordinaten && aktivQ.loading
@@ -271,6 +286,42 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
           </div>
         ),
       }
+    }
+    if (horizontHeute) {
+      if (!heute?.verfuegbar || !heute.kopf) return []
+      const quelleName = PROGNOSE_QUELLEN_NAME[heute.kopf.quelle ?? ''] ?? heute.kopf.quelle ?? '—'
+      const erwartet = heute.kopf.erwartet_heute_kwh
+      return [
+        ...(park.istGeparkt('el:aussicht-heute-kopf') ? [] : [{
+          id: 'heute-kopf', title: 'Heute', ...BLOCK_IDENTITAET.kennzahlen,
+          summary: `${erwartet != null ? `Erwartet ${fmtZahl(erwartet, 1)} kWh · ` : ''}Quelle ${quelleName}`,
+          defaultOpen: true,
+          render: () => <Parkbar id="el:aussicht-heute-kopf" titel="Heute"><AussichtHeuteKopf antwort={heute} /></Parkbar>,
+        }]),
+        ...(park.istGeparkt('el:aussicht-heute-verlauf') ? [] : [{
+          id: 'heute-verlauf', title: 'Tagesverlauf', ...BLOCK_IDENTITAET.verlauf,
+          summary: `Ist, Erwartung und Prognose am Morgen je Stunde · Quelle ${quelleName}`,
+          defaultOpen: true,
+          render: () => <Parkbar id="el:aussicht-heute-verlauf" titel="Tagesverlauf"><AussichtTagesverlauf antwort={heute} /></Parkbar>,
+          // Tabellen-Ablesung im Fokus-Overlay (Schalter «Diagramm ⇄ Tabelle») — dieselbe Reihe wie das Diagramm.
+          renderTabelle: () => (
+            <ChartDatenTabelle
+              xLabel="Stunde"
+              xKey="zeitspanne"
+              spalten={tagesverlaufSpalten(heute)}
+              daten={tagesverlaufDaten(heute)}
+              zeilen={24}
+              csvDateiname={`tagesverlauf_${heuteISO()}.csv`} /* de-de-allow: Dateiname (ISO sortierbar) */
+            />
+          ),
+        }]),
+        ...(heute.naechste_tage.length === 0 || park.istGeparkt('el:aussicht-heute-tage') ? [] : [{
+          id: 'heute-tage', title: 'Nächste Tage', ...BLOCK_IDENTITAET.wetter,
+          summary: `${mitAnzahl(heute.naechste_tage.length, 'Tag', 'Tage')} · Quelle ${quelleName}`,
+          defaultOpen: true,
+          render: () => <Parkbar id="el:aussicht-heute-tage" titel="Nächste Tage"><AussichtNaechsteTage antwort={heute} /></Parkbar>,
+        }]),
+      ]
     }
     if (istKurz) {
       if (!kurz) return []
@@ -390,7 +441,7 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
     }
     if (finanzTeaser) list.push(finanzTeaser)
     return list
-  }, [istKurz, kurz, eedcHeute, istHeute, kurzQ.data?.aktuelleStunde, lang, trend, wp, finanz, pDatum, pDaten, pError, park])
+  }, [horizontHeute, heute, istKurz, kurz, eedcHeute, istHeute, kurzQ.data?.aktuelleStunde, lang, trend, wp, finanz, pDatum, pDaten, pError, park])
 
   if (!anlageId) {
     return (

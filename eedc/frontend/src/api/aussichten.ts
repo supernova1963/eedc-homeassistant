@@ -401,7 +401,106 @@ export type GenauigkeitsZeitpunkt = 'day_ahead' | 'mittag' | 'abend'
 // API Functions
 // =============================================================================
 
+// =============================================================================
+// «Heute» (Cockpit → Aussicht, Horizont «Heute») — Route K3-9 `GET /aussichten/heute/{id}`
+// =============================================================================
+// Jede Zahl kommt fertig aus der Route (der Client rechnet nichts); ein fehlendes
+// Feld ist `null` und lässt die Unterzeile bzw. den Satz entfallen.
+
+/** Die Spanne eines Tages der Quelle der Seite (K3-5): `tage` und das Band je
+ *  Stunde nur bei eedc, das Band nur für heute. */
+export interface SpanneTag {
+  quelle: string
+  unten_kwh: number
+  oben_kwh: number
+  tage?: number | null
+  stunden_unten_kwh?: (number | null)[] | null
+  stunden_oben_kwh?: (number | null)[] | null
+}
+
+/** Der Lage-Satz (K3-7): `satz` oder `null` mit `grund`. */
+export interface LageSatz {
+  quelle: string
+  satz: 'heller' | 'wie_vorhergesagt' | 'trueber' | null
+  grund: 'kein_morgen_stand' | 'ohne_pv_stunden' | 'keine_messgrenze' | 'soll_zu_klein' | null
+  ist_kwh: number | null
+  soll_kwh: number | null
+  bis_slot: number | null
+  morgen_stand_kwh: number | null
+  morgen_stand_stunde: number | null
+}
+
+export interface HeuteKopf {
+  quelle: string | null
+  quelle_hinweis: string | null
+  prognose_heute_kwh: number | null
+  erwartet_heute_kwh: number | null
+  bis_jetzt_kwh: number | null
+  /** «Bis jetzt»: leer, solange es keine Messgrenze gibt. */
+  bis_jetzt_gemessen_kwh: number | null
+  messgrenze_slot: number | null
+  rest_heute_kwh: number | null
+  nachfuehr_faktor: number | null
+  morgen_kwh: number | null
+  morgen_quelle: string | null
+  morgen_stand_kwh: number | null
+  morgen_stand_stunde: number | null
+  spanne_heute: SpanneTag | null
+  spanne_morgen: SpanneTag | null
+  /** «der letzten 90 Tage» (eedc) oder «von der Quelle». */
+  spanne_bezug: string | null
+  lage_satz: LageSatz | null
+}
+
+export interface HeuteSlot {
+  slot: number
+  zeit: string
+  ist_kwh: number | null
+  prognose_kwh: number | null
+  erwartung_kwh: number | null
+  morgen_kwh: number | null
+  band_unten_kwh: number | null
+  band_oben_kwh: number | null
+}
+
+export interface HeuteQuellenLinie {
+  quelle: string
+  stand_stunde: number
+  kwh: number
+  stundenprofil: (number | null)[]
+}
+
+export interface HeuteNaechsterTag {
+  datum: string
+  kwh: number | null
+  quelle: string | null
+  rueckfall: boolean
+}
+
+export interface HeuteAntwort {
+  anlage_id: number
+  verfuegbar: boolean
+  grund: string | null
+  /** Die Uhr der Antwort (ISO, Ortszeit der Installation) — Linie «Jetzt». */
+  stand?: string | null
+  kopf: HeuteKopf | null
+  /** Tag der älteren Tagesart mit lieferndem sonstigem Erzeuger: Fläche «Ist» leer, kein Lage-Satz. */
+  ohne_pv_stunden: boolean
+  tagesverlauf: HeuteSlot[]
+  quellen_linien: HeuteQuellenLinie[]
+  naechste_tage: HeuteNaechsterTag[]
+  quellen_nicht_gezaehlt: { quelle: string; grund: string }[]
+  grundmenge: Record<string, string>
+}
+
 export const aussichtenApi = {
+  /**
+   * «Heute» (K3-9): Kopf, Tagesverlauf, weitere Quellen, nächste Tage.
+   */
+  async getHeute(anlageId: number): Promise<HeuteAntwort> {
+    return api.get<HeuteAntwort>(`/aussichten/heute/${anlageId}`)
+  },
+
   /**
    * Holt die Langfrist-PV-Prognose (Monate).
    */

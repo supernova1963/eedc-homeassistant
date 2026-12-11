@@ -409,6 +409,8 @@ export const PROGNOSE_QUELLEN_COLORS = {
   eedc: '#f97316',
   solcast: '#3b82f6',
   sfml: '#8b5cf6',
+  /** NoxCast (pur, aus Home Assistant) — fünfte Quellenfarbe, Teal (Stufe C4, O-2, Gesetzt 3). */
+  noxcast: '#14b8a6',
 }
 
 /** Tailwind-Text-Klassen-Zwillinge zu {@link PROGNOSE_QUELLEN_COLORS} (R3): die
@@ -420,6 +422,7 @@ export const PROGNOSE_QUELLEN_TEXT = {
   eedc: 'text-orange-500',
   solcast: 'text-blue-500',
   sfml: 'text-violet-500',
+  noxcast: 'text-teal-500',
 }
 
 // ─── Mehrserien-Paletten ─────────────────────────────────────────────────────

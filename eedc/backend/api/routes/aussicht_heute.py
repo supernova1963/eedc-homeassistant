@@ -125,6 +125,8 @@ class HeuteAntwort(BaseModel):
     verfuegbar: bool = False
     #: Ohne Live-Daten der Grund der Live-Sicht (``keine_koordinaten``, ``abruf_fehlgeschlagen``).
     grund: Optional[str] = None
+    #: Die Uhr der Antwort (ISO, Minuten) — die Linie «Jetzt» im Tagesverlauf (Stufe C4, O-2).
+    stand: Optional[str] = None
     kopf: Optional[HeuteKopf] = None
     #: Am Bestandstag mit lieferndem sonstigem Erzeuger (ältere Tagesart, O-2/K3-7): ``True`` — die Fläche «Ist» bleibt leer,
     #: es gibt keinen Lage-Satz; der Client leitet das nicht selbst ab.
@@ -229,6 +231,7 @@ async def get_heute(anlage_id: int, db: AsyncSession = Depends(get_db)):
     if not live.get("verfuegbar"):
         return HeuteAntwort(anlage_id=anlage_id, grund=live.get("grund"))
     heute = date.today()
+    uhr = datetime.now()
     kanon = await kanon_tagesprognose(db, anlage, days=4, skip_jitter=True)
     quelle = live.get("prognose_quelle")
     stand = await stand_morgen(db, anlage_id, quelle, heute) if quelle else None
@@ -251,7 +254,8 @@ async def get_heute(anlage_id: int, db: AsyncSession = Depends(get_db)):
         lage_satz=live.get("lage_satz"),
     )
     return HeuteAntwort(
-        anlage_id=anlage_id, verfuegbar=True, kopf=kopf, ohne_pv_stunden=ohne_pv_stunden,
+        anlage_id=anlage_id, verfuegbar=True, stand=uhr.isoformat(timespec="minutes"), kopf=kopf,
+        ohne_pv_stunden=ohne_pv_stunden,
         tagesverlauf=_tagesverlauf(live, kanon, ist, stand.stundenprofil if stand is not None else None, quelle),
         quellen_linien=linien, naechste_tage=naechste, quellen_nicht_gezaehlt=ohne_linie,
         grundmenge={"kopf.spanne_heute.tage": "die jüngsten Tage mit Vortagswert und gemessenem Ist, höchstens 90 "

@@ -24,6 +24,7 @@ Schwesterdateien: ``test_n695_live_wetter_vm_nm_quelle.py``, Frontend
 """
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -272,6 +273,8 @@ async def test_k3_9_heute_liest_die_zahlen_der_live_sicht(db, naehte, monkeypatc
     assert all(s["ist_kwh"] is None for s in h["tagesverlauf"]), "ohne Messgrenze kein Ist"
     assert [(t["kwh"], t["quelle"]) for t in h["naechste_tage"]] == [(11.0, "eedc"), (12.0, "eedc"), (13.0, "eedc")]
     assert (k["morgen_kwh"], k["spanne_bezug"], h["ohne_pv_stunden"]) == (11.0, "der letzten 90 Tage", False)
+    # Stufe C4 (O-2): die Uhr der Antwort für die Linie «Jetzt» — Minuten, keine Sekunden.
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", h["stand"]), h["stand"]
 
     # Mit Messgrenze (Slot 12): das neue Feld trägt das Ist; die Erwartung beginnt nach der Grenze. Eine weitere Quelle
     # (Open-Meteo, gezählt) bekommt ihre Linie aus dem letzten Stand von heute mit Profil.
