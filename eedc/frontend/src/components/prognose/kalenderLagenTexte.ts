@@ -4,8 +4,9 @@
  * neuen Sätze im Bau-Bericht zeigt hierher. **Kein Satz rechnet:** jede Zahl kommt als Feld der Routen «guete/kalender»,
  * «guete/lagen» und «staende» herein und wird nur formatiert.
  *
- * Grundmengen (Stufen-Blatt C4): «gemeinsame Tage» heißen auch hier nur die Tage der Güte — der Kalender färbt genau sie,
- * die Gruppen nach Wetterlage und Monat teilen genau sie auf. «Tage des Zeitraums» sind alle Kalendertage des Fensters.
+ * Grundmengen (Stufen-Blatt C4): «gemeinsame Tage» heißen auch hier nur die Tage einer Güte-Tabelle — der Kalender färbt
+ * die der Prognosegüte (bei einer fremden Quelle die davon, an denen sie einen Wert hat), die Gruppen nach Wetterlage und
+ * Monat teilen die der Prognosegüte bzw. des Quellen-Vergleichs auf. «Tage des Zeitraums» sind alle Kalendertage des Fensters.
  */
 import { fmtZahl, formatDatum } from '../../lib'
 import { mitAnzahl } from '../../lib/plural'
@@ -25,11 +26,18 @@ export function kalenderEinleitung(quelle: string): string {
     + ' ein Treffer war. Die Zahl in der Kachel ist die Abweichung in kWh (plus: die Prognose lag zu hoch).'
 }
 
-/** Die Grundmenge des Kalenders — alle Tage des Zeitraums stehen da, gefärbt sind die gemeinsamen Tage der Güte. */
-export function kalenderGrundmengeSatz(tageZeitraum: number, tageGefaerbt: number): string {
-  return `Jeder Tag des Zeitraums steht als Kachel (${mitAnzahl(tageZeitraum, 'Tag', 'Tage')}). Gefärbt sind die`
-    + ` gemeinsamen Tage (${tageGefaerbt}) — dieselben, über die die Prognosegüte zählt; die übrigen bleiben grau und`
-    + ' nennen ihren Grund.'
+/** Die Grundmenge des Kalenders — alle Tage des Zeitraums stehen da, gefärbt sind die gemeinsamen Tage der Prognosegüte;
+ *  bei einer fremden Quelle (`quelle_in_prognoseguete = false`) die davon, an denen sie einen Wert hat. */
+export function kalenderGrundmengeSatz(
+  tageZeitraum: number, tageGefaerbt: number, quelle: string, inPrognoseguete: boolean, tagePrognoseguete: number,
+): string {
+  const kopf = `Jeder Tag des Zeitraums steht als Kachel (${mitAnzahl(tageZeitraum, 'Tag', 'Tage')}).`
+  if (inPrognoseguete) {
+    return `${kopf} Gefärbt sind die gemeinsamen Tage (${tageGefaerbt}) — dieselben, über die die Prognosegüte zählt;`
+      + ' die übrigen bleiben grau und nennen ihren Grund.'
+  }
+  return `${kopf} Gefärbt sind die gemeinsamen Tage der Prognosegüte (${tagePrognoseguete}), an denen auch`
+    + ` ${quelleName(quelle)} eine Prognose hat (${tageGefaerbt}); die übrigen bleiben grau und nennen ihren Grund.`
 }
 
 /** Die Quelle der Seite hat in diesem Zeitraum und Stand an keinem Tag eine Prognose (`zeile_vorhanden = false`). */
@@ -77,6 +85,14 @@ export const LAGEN_EINLEITUNG = 'Dieselben Kennzahlen wie im Block «Prognosegü
 export function lagenGrundmengeSatz(tage: number): string {
   return `Aufgeteilt werden die gemeinsamen Tage der Prognosegüte (${tage}): jeder Tag steht in genau einer Wetterlage und`
     + ' in genau einem Monat.'
+}
+
+/** Die zweite Gruppierung (nur mit fremder Quelle): die Quellen über die Tage des Quellen-Vergleichs. */
+export const QUELLEN_LAGEN_TITEL = 'Quellen-Vergleich nach Wetterlage und Monat'
+
+export function quellenLagenGrundmengeSatz(tage: number): string {
+  return `Dieselben Kennzahlen wie im Block «Quellen-Vergleich», aufgeteilt werden dessen gemeinsame Tage (${tage}):`
+    + ' jeder Tag steht in genau einer Wetterlage und in genau einem Monat.'
 }
 
 export const LAGE_REGEL_SATZ = 'Die Wetterlage eines Tages ist die Lage, in die die meisten seiner Stunden mit'

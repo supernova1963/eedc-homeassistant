@@ -54,9 +54,10 @@ class GueteZeile(BaseModel):
 
 
 class GueteTabelleAntwort(BaseModel):
-    """K3-3: die Güte eines Stands — alle gezählten Quellen und die Vergleichsgrößen über dieselben Tage."""
+    """K3-3: eine Güte-Tabelle eines Stands — «Prognosegüte» (Mindestfall: eedc, Wetterdienst ohne Korrektur, «wie
+    gestern», Monatsmittel) oder «Quellen-Vergleich» (jede gezählte Quelle), jede über ihre eigenen gemeinsamen Tage."""
     stand: Stand
-    #: Gemeinsame Tage (jede Zeile hat an jedem dieser Tage einen Wert, mit Tagesvergleich und Ist).
+    #: Gemeinsame Tage DIESER Tabelle (jede ihrer Zeilen hat an jedem dieser Tage einen Wert, mit Tagesvergleich und Ist).
     tage: int = 0
     #: ``False`` unter 20 gemeinsamen Tagen — die Zahlen stehen trotzdem da.
     belastbar: bool = False
@@ -86,8 +87,10 @@ class GenauigkeitsResponse(BaseModel):
     alten Felder (MAPE/MPE je Quelle, Asymmetrie, Ausreißer, ``beste_quelle``, ``tage[]``, Wächter-Prozente) liest kein
     Client mehr — die Seite liest die Route ``…/guete``. Der Sensor ``eedc_mae_prozent`` rechnet im Service
     (``prognose_genauigkeit_service.eedc_mae_prozent``), nicht über diese Route."""
-    #: «App: Prognose-Seiten» C3 (K3-3, K3-2): die Güte in kWh je Stand.
+    #: «App: Prognose-Seiten» C3 (K3-3, K3-2): die Güte in kWh je Stand — Tabelle «Prognosegüte» (Mindestfall).
     guete: Optional[GueteTabelleAntwort] = None
+    #: Tabelle «Quellen-Vergleich» (jede gezählte Quelle) über ihre eigenen gemeinsamen Tage.
+    quellen_vergleich: Optional[GueteTabelleAntwort] = None
     #: Regel F-21: Quellen des Home Assistant, die an dieser Anlage nicht gezeigt und nicht gezählt werden, mit Grund.
     quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
     #: K3-4: Nutzen der gelernten Korrektur je Kalendermonat des Zeitraums.
@@ -109,8 +112,8 @@ async def get_prognosen_genauigkeit(
     ),
     db: AsyncSession = Depends(get_db),
 ):
-    """Die Güte der letzten N Tage (Tage ``heute − tage`` bis gestern) — Felder ``guete``, ``quellen_nicht_gezaehlt``,
-    ``korrektur_nutzen_je_monat`` (``_guete_felder``)."""
+    """Die Güte der letzten N Tage (Tage ``heute − tage`` bis gestern) — Felder ``guete``, ``quellen_vergleich``,
+    ``quellen_nicht_gezaehlt``, ``korrektur_nutzen_je_monat`` (``_guete_felder``)."""
     from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
 
     # Direktaufrufe ohne Parameter (Tests) bekommen das Query-Objekt — alles außer "abend"/"mittag" ist Day-Ahead.
@@ -147,7 +150,7 @@ async def _guete_felder(db: AsyncSession, anlage, tage_daten, ohne_vergleich, st
     (``pv_ist_gemessen_je_tag``, Sitzung 4 Punkt 0): ein Tag ohne PV-Schlüssel zählt nicht."""
     from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
     from backend.services.prognose_genauigkeit_service import (
-        guete_tabelle,
+        guete_tabellen,
         korrektur_nutzen_je_monat,
         quellen_der_anlage,
         stand_der_anfrage,
@@ -155,15 +158,11 @@ async def _guete_felder(db: AsyncSession, anlage, tage_daten, ohne_vergleich, st
 
     ist_je_tag = await pv_ist_gemessen_je_tag(db, anlage.id, tage_daten)
     quellen = await quellen_der_anlage(db, anlage)
-    tabelle = await guete_tabelle(db, anlage.id, tage_daten, ist_je_tag, ohne_vergleich,
-                                  stand_der_anfrage(stand, zeitpunkt), quellen)
+    tabellen = await guete_tabellen(db, anlage.id, tage_daten, ist_je_tag, ohne_vergleich,
+                                    stand_der_anfrage(stand, zeitpunkt), quellen)
     return {
-        "guete": GueteTabelleAntwort(
-            stand=tabelle.stand, tage=tabelle.tage, belastbar=tabelle.belastbar,
-            zeilen=[GueteZeile(quelle=name, art=art, **_kennzahlen_felder(k))
-                    for name, art, k in tabelle.zeilen],
-            monatsmittel_fehlt=tabelle.monatsmittel_fehlt,
-        ),
+        "guete": _tabelle_antwort(tabellen.mindestfall),
+        "quellen_vergleich": _tabelle_antwort(tabellen.quellen_vergleich),
         "quellen_nicht_gezaehlt": _nicht_gezaehlt(quellen),
         "korrektur_nutzen_je_monat": [NutzenMonat(monat=m, nutzen_kwh_je_tag=n, tage=t)
                                       for m, n, t in korrektur_nutzen_je_monat(tage_daten, ist_je_tag, ohne_vergleich)],
@@ -177,10 +176,16 @@ async def _guete_felder(db: AsyncSession, anlage, tage_daten, ohne_vergleich, st
 # und die Kalender-Stufe aus dem Layer. Jede Tageszahl nennt ihre Grundmenge (Feld ``grundmenge``).
 
 #: Die Grundmengen der Tageszahlen (Feldpfad → Satz).
-GRUNDMENGE_GUETE = ("gemeinsame Tage des Stands im Fenster von … bis: jede Zeile der Tabelle hat an jedem dieser Tage einen "
-                    "Wert, mit Tagesvergleich und gemessenem Ist")
-GRUNDMENGE_TAGE_LISTE = ("jeder Kalendertag des Fensters von … bis; Grund leer genau an den gemeinsamen Tagen der Güte, "
-                         "Ist leer nur ohne PV-Schlüssel")
+GRUNDMENGE_GUETE = ("gemeinsame Tage der Tabelle «Prognosegüte» (Mindestfall: eedc, Wetterdienst ohne Korrektur, «wie "
+                    "gestern», Monatsmittel — soweit vorhanden) des Stands im Fenster von … bis: jede dieser Zeilen hat an "
+                    "jedem dieser Tage einen Wert, mit Tagesvergleich und gemessenem Ist")
+GRUNDMENGE_QUELLEN_VERGLEICH = ("gemeinsame Tage der Tabelle «Quellen-Vergleich» (jede gezählte Quelle) des Stands im Fenster "
+                                "von … bis: jede Quelle der Tabelle hat an jedem dieser Tage einen Wert, mit Tagesvergleich "
+                                "und gemessenem Ist")
+GRUNDMENGE_TAGE_LISTE = ("jeder Kalendertag des Fensters von … bis; Grund leer genau an den gemeinsamen Tagen der Tabelle "
+                         "«Prognosegüte», Ist leer nur ohne PV-Schlüssel")
+GRUNDMENGE_KALENDER = ("gemeinsame Tage der Tabelle «Prognosegüte», an denen auch die Quelle der Kacheln einen Wert hat — für "
+                       "eedc und den Wetterdienst ohne Korrektur genau die Tage der Tabelle")
 GRUNDMENGE_WAECHTER = ("Tage des Korrektur-Wächters: die letzten 30 Tage mit Tagesvergleich und einem Ist über 0,5 kWh — "
                        "unabhängig vom Zeitraum und vom Stand der Seite")
 GRUNDMENGE_LERNTAGE = ("Tage des Lernfaktors (Stufe «gesamt»): die letzten 30 Tage mit Tagesvergleich und mit Prognose und Ist "
@@ -223,13 +228,17 @@ class LerntageStand(BaseModel):
 
 
 class GueteRouteAntwort(BaseModel):
-    """K3-9 ``…/guete``: die Güte-Tabelle eines Zeitraums und Stands, Mindestfall, die nicht gezählten Quellen, Nutzen."""
+    """K3-9 ``…/guete``: die zwei Güte-Tabellen eines Zeitraums und Stands («Prognosegüte» im Mindestfall und
+    «Quellen-Vergleich», jede mit eigenen gemeinsamen Tagen), die nicht gezählten Quellen, Nutzen."""
     anlage_id: int
     von: str
     bis: str
     zeitraum_tage: int
+    #: Tabelle «Prognosegüte» (O-5, Mindestfall): eedc, Wetterdienst ohne Korrektur, «wie gestern», Monatsmittel.
     guete: GueteTabelleAntwort
-    #: Mindestfall: unter so vielen gemeinsamen Tagen ist die Tabelle «noch nicht belastbar» (``guete.belastbar``).
+    #: Tabelle «Quellen-Vergleich» (O-6): jede gezählte Quelle, über ihre eigenen gemeinsamen Tage.
+    quellen_vergleich: GueteTabelleAntwort
+    #: Unter so vielen gemeinsamen Tagen ist eine Tabelle «noch nicht belastbar» (``belastbar`` je Tabelle).
     belastbar_ab_tagen: int
     quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
     korrektur_nutzen_je_monat: List[NutzenMonat] = []
@@ -264,8 +273,12 @@ class KalenderAntwort(BaseModel):
     bis: str
     stand: Stand
     quelle: str
-    #: Hat die Quelle eine Zeile in der Güte-Tabelle? Nur dann ist ``tage_mit_abweichung == tage``.
+    #: Hat die Quelle eine Zeile (Prognosegüte oder Quellen-Vergleich)? Ohne Zeile ist kein Tag gefärbt.
     zeile_vorhanden: bool
+    #: Ist die Quelle eine Zeile der Tabelle «Prognosegüte» (eedc, Wetterdienst ohne Korrektur)? Dann sind die gefärbten
+    #: Tage genau deren gemeinsame Tage (``tage_mit_abweichung == tage``); bei einer fremden Quelle die davon, an denen
+    #: auch sie einen Wert hat.
+    quelle_in_prognoseguete: bool = False
     #: F-21: gesetzt, wenn die gewählte Quelle an dieser Anlage nicht gezählt wird.
     quelle_nicht_gezaehlt: Optional[str] = None
     tage: int
@@ -283,9 +296,17 @@ class GueteGruppe(BaseModel):
     zeilen: List[GueteZeile] = []
 
 
+class GruppenTabelle(BaseModel):
+    """O-8: eine Tabelle aufgeteilt nach Wetterlage und nach Monat — die Tage aller Gruppen ergeben ``tage``."""
+    tage: int
+    lagen: List[GueteGruppe] = []
+    monate: List[GueteGruppe] = []
+
+
 class LagenAntwort(BaseModel):
     """O-8 ``…/guete/lagen``: die Güte je Wetterlage (klar · diffus · wechselhaft · ohne_wetter) und je Monat, Nutzen der
-    Korrektur je Monat."""
+    Korrektur je Monat — zweimal, wie die zwei Tabellen: ``tage``/``lagen``/``monate`` die Zeilen der Tabelle
+    «Prognosegüte» über deren gemeinsame Tage, ``quellen_vergleich`` die Quellen über die Tage des Quellen-Vergleichs."""
     anlage_id: int
     von: str
     bis: str
@@ -293,6 +314,7 @@ class LagenAntwort(BaseModel):
     tage: int
     lagen: List[GueteGruppe] = []
     monate: List[GueteGruppe] = []
+    quellen_vergleich: Optional[GruppenTabelle] = None
     korrektur_nutzen_je_monat: List[NutzenMonat] = []
     quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
     #: Die Regel der Einteilung (Satz) — die Klasse der meisten Stunden mit Strahlung, Gleichstand «wechselhaft».
@@ -372,9 +394,11 @@ async def get_guete(
     g = await _grundlage(db, anlage, tage, stand)
     return GueteRouteAntwort(
         anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), zeitraum_tage=(g.bis - g.von).days + 1,
-        guete=_tabelle_antwort(g.tabelle), belastbar_ab_tagen=GUETE_BELASTBAR_AB_TAGEN,
+        guete=_tabelle_antwort(g.mindestfall), quellen_vergleich=_tabelle_antwort(g.quellen_vergleich),
+        belastbar_ab_tagen=GUETE_BELASTBAR_AB_TAGEN,
         quellen_nicht_gezaehlt=_nicht_gezaehlt(g.quellen), korrektur_nutzen_je_monat=_nutzen(g),
-        grundmenge={"guete.tage": GRUNDMENGE_GUETE, "korrektur_nutzen_je_monat[].tage": GRUNDMENGE_NUTZEN,
+        grundmenge={"guete.tage": GRUNDMENGE_GUETE, "quellen_vergleich.tage": GRUNDMENGE_QUELLEN_VERGLEICH,
+                    "korrektur_nutzen_je_monat[].tage": GRUNDMENGE_NUTZEN,
                     "tage_liste[]": GRUNDMENGE_TAGE_LISTE, "korrektur_status.tage": GRUNDMENGE_WAECHTER,
                     "lernfaktor_lerntage.tage": GRUNDMENGE_LERNTAGE},
         **await _seite_der_guete(db, anlage, g),
@@ -425,7 +449,8 @@ async def get_guete_kalender(
         default=None, description="Quelle der Kacheln; ohne Angabe die Quelle der Seite"),
     db: AsyncSession = Depends(get_db),
 ):
-    """O-7: je Tag Abweichung in kWh und Stufe — an genau den gemeinsamen Tagen der Güte desselben Stands und Zeitraums."""
+    """O-7: je Tag Abweichung in kWh und Stufe — an den gemeinsamen Tagen der Tabelle «Prognosegüte» desselben Stands und
+    Zeitraums, an denen auch die Quelle der Kacheln einen Wert hat."""
     from backend.core.berechnungen.prognose_genauigkeit import KALENDER_STUFEN, TREFFER_ANTEIL, TREFFER_UNTERGRENZE_KWH
     from backend.services.prognose_genauigkeit_service import kalender_der_quelle
 
@@ -435,16 +460,26 @@ async def get_guete_kalender(
     liste = [KalenderTag(datum=d.isoformat(), abweichung_kwh=a, stufe=s, grund=gr)
              for d, a, s, gr in kalender_der_quelle(g, q)]
     return KalenderAntwort(
-        anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), stand=g.tabelle.stand, quelle=q,
-        zeile_vorhanden=(q, "quelle") in g.tabelle.reihen, quelle_nicht_gezaehlt=g.quellen.get(q),
-        tage=g.tabelle.tage, tage_mit_abweichung=sum(1 for t in liste if t.abweichung_kwh is not None),
+        anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), stand=g.mindestfall.stand, quelle=q,
+        zeile_vorhanden=(q, "quelle") in g.tabellen.reihen, quelle_in_prognoseguete=(q, "quelle") in g.mindestfall.reihen,
+        quelle_nicht_gezaehlt=g.quellen.get(q),
+        tage=g.mindestfall.tage, tage_mit_abweichung=sum(1 for t in liste if t.abweichung_kwh is not None),
         stufen_grenzen={"stufen": list(KALENDER_STUFEN), "treffer_anteil": TREFFER_ANTEIL,
                         "treffer_untergrenze_kwh": TREFFER_UNTERGRENZE_KWH,
                         "regel": "treffer: |Prognose − Ist| ≤ max(Anteil × Ist; Untergrenze); sonst zu_hoch oder "
                                  "zu_niedrig nach dem Vorzeichen"},
         tage_liste=liste, quellen_nicht_gezaehlt=_nicht_gezaehlt(g.quellen),
-        grundmenge={"tage": GRUNDMENGE_GUETE, "tage_mit_abweichung": GRUNDMENGE_GUETE},
+        grundmenge={"tage": GRUNDMENGE_GUETE, "tage_mit_abweichung": GRUNDMENGE_KALENDER},
     )
+
+
+def _gruppen_tabelle(tabelle, wetter: dict) -> GruppenTabelle:
+    """Eine Tabelle nach Wetterlage und nach Monat über ihre gemeinsamen Tage."""
+    from backend.services.wetter.utils import LAGE_OHNE_WETTER, WETTERKLASSEN
+    lage = {d: wetter.get(d, LAGE_OHNE_WETTER) for d in tabelle.gemeinsame_tage}
+    monat = {d: d.strftime("%Y-%m") for d in tabelle.gemeinsame_tage}
+    return GruppenTabelle(tage=tabelle.tage, lagen=_gruppen(tabelle, lage, (*WETTERKLASSEN, LAGE_OHNE_WETTER)),
+                          monate=_gruppen(tabelle, monat, ()))
 
 
 def _gruppen(tabelle, gruppe_je_tag: dict, reihenfolge) -> list:
@@ -461,25 +496,26 @@ async def get_guete_lagen(
     stand: Optional[Stand] = Query(default=None, description="vortag (Standard), morgen, mittag oder abend"),
     db: AsyncSession = Depends(get_db),
 ):
-    """O-8: die Güte je Wetterlage (Einteilung der Stratifizierung: klar · diffus · wechselhaft) und je Monat über die
-    gemeinsamen Tage der Güte desselben Stands und Zeitraums; Nutzen der Korrektur je Monat."""
+    """O-8: die Güte je Wetterlage (Einteilung der Stratifizierung: klar · diffus · wechselhaft) und je Monat — die Zeilen
+    der Tabelle «Prognosegüte» über deren gemeinsame Tage, die Quellen über die Tage des Quellen-Vergleichs (desselben
+    Stands und Zeitraums); Nutzen der Korrektur je Monat."""
     from backend.services.prognose_genauigkeit_service import wetterlage_je_tag
-    from backend.services.wetter.utils import LAGE_OHNE_WETTER, WETTERKLASSEN
 
     anlage = await _anlage(db, anlage_id)
     g = await _grundlage(db, anlage, tage if isinstance(tage, int) else 90, stand)
     wetter = await wetterlage_je_tag(db, anlage_id, g.von, g.bis)
-    lage = {d: wetter.get(d, LAGE_OHNE_WETTER) for d in g.tabelle.gemeinsame_tage}
-    monat = {d: d.strftime("%Y-%m") for d in g.tabelle.gemeinsame_tage}
+    mf = _gruppen_tabelle(g.mindestfall, wetter)
     return LagenAntwort(
-        anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), stand=g.tabelle.stand, tage=g.tabelle.tage,
-        lagen=_gruppen(g.tabelle, lage, (*WETTERKLASSEN, LAGE_OHNE_WETTER)),
-        monate=_gruppen(g.tabelle, monat, ()),
+        anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), stand=g.mindestfall.stand, tage=mf.tage,
+        lagen=mf.lagen, monate=mf.monate, quellen_vergleich=_gruppen_tabelle(g.quellen_vergleich, wetter),
         korrektur_nutzen_je_monat=_nutzen(g), quellen_nicht_gezaehlt=_nicht_gezaehlt(g.quellen),
         lage_regel=("Wetterlage eines Tages = die Klasse der Stratifizierung (klar · diffus · wechselhaft), die die meisten "
                     "Stunden mit Strahlung tragen; Gleichstand ⇒ wechselhaft; ohne klassifizierte Stunde ohne_wetter"),
         grundmenge={"tage": GRUNDMENGE_GUETE, "lagen[].tage": "Teil der gemeinsamen Tage (Σ = tage)",
                     "monate[].tage": "Teil der gemeinsamen Tage (Σ = tage)",
+                    "quellen_vergleich.tage": GRUNDMENGE_QUELLEN_VERGLEICH,
+                    "quellen_vergleich.lagen[].tage": "Teil der gemeinsamen Tage des Quellen-Vergleichs (Σ = quellen_vergleich.tage)",
+                    "quellen_vergleich.monate[].tage": "Teil der gemeinsamen Tage des Quellen-Vergleichs (Σ = quellen_vergleich.tage)",
                     "korrektur_nutzen_je_monat[].tage": GRUNDMENGE_NUTZEN},
     )
 

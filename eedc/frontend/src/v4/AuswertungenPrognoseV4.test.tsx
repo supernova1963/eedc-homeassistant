@@ -70,18 +70,24 @@ vi.mock('../components/prognose/GueteTeile', () => ({
 const abrufe = vi.hoisted(() => ({ kalender: [] as unknown[][], lagen: [] as unknown[][], staende: [] as unknown[][] }))
 vi.mock('../components/prognose/useKalenderLagen', () => ({
   useGueteKalender: (...args: unknown[]) => { abrufe.kalender.push(args); return { loading: false, error: null, antwort: { tage_liste: [] } } },
-  useGueteLagen: (...args: unknown[]) => { abrufe.lagen.push(args); return { loading: false, error: null, antwort: { tage: 0 } } },
+  useGueteLagen: (...args: unknown[]) => {
+    abrufe.lagen.push(args)
+    return { loading: false, error: null, antwort: { tage: 0, quellen_vergleich: { tage: 1, lagen: [], monate: [] } } }
+  },
   useStaende: (...args: unknown[]) => {
     abrufe.staende.push(args)
     return { loading: false, error: null, antwort: { tag: new Date().toISOString().slice(0, 10) }, tag: null, setTag: () => {} }
   },
 }))
 vi.mock('../components/prognose/GueteFehlerkalender', () => ({ GueteFehlerkalender: () => <p>Kalender</p> }))
-vi.mock('../components/prognose/GueteLagen', () => ({ GueteLagen: ({ art }: { art: string }) => <p>{`Gruppen ${art}`}</p> }))
+vi.mock('../components/prognose/GueteLagen', () => ({
+  GueteLagen: ({ art, tabelle }: { art: string; tabelle?: string }) =>
+    <p>{`Gruppen ${art}${tabelle === 'quellen_vergleich' ? ' Quellen' : ''}`}</p>,
+}))
 vi.mock('../components/prognose/PrognoseStaendeTabelle', () => ({ PrognoseStaendeTabelle: () => <p>Stände-Tabelle</p> }))
 
 import AuswertungenPrognoseV4 from './AuswertungenPrognoseV4'
-import { WAHL_GEMEINSAM_SATZ } from '../components/prognose/kalenderLagenTexte'
+import { WAHL_GEMEINSAM_SATZ, quellenLagenGrundmengeSatz } from '../components/prognose/kalenderLagenTexte'
 
 describe('AuswertungenPrognoseV4 (Sub 4)', () => {
   beforeEach(() => { localStorage.clear(); guete.quelle = 'eedc'; guete.nichtGezaehlt = [] })
@@ -185,5 +191,17 @@ describe('AuswertungenPrognoseV4 (Sub 4)', () => {
     // Die gemeinsame Wahl steht an jedem der drei Blöcke, die sie nutzen (Prognosegüte, Kalender, Lagen).
     fireEvent.click(screen.getByText('Prognosegüte'))
     expect(screen.getAllByText(WAHL_GEMEINSAM_SATZ)).toHaveLength(3)
+    // Ohne fremde Quelle keine zweite Gruppierung, auch wenn die Antwort das Feld trägt.
+    expect(screen.queryByText('Gruppen lagen Quellen')).toBeNull()
+  })
+
+  it('O-8: mit fremder Quelle die zweite Gruppierung — die Quellen über die Tage des Quellen-Vergleichs, Satz aus dem Feld', () => {
+    guete.quelle = 'solcast'
+    render(<AuswertungenPrognoseV4 basis={basis()} />)
+    fireEvent.click(screen.getByText('Nach Wetterlage und Monat'))
+    expect(screen.getByText('Gruppen lagen')).toBeInTheDocument()
+    expect(screen.getByText('Gruppen lagen Quellen')).toBeInTheDocument()
+    expect(screen.getByText('Gruppen monate Quellen')).toBeInTheDocument()
+    expect(screen.getByText(quellenLagenGrundmengeSatz(1))).toBeInTheDocument()
   })
 })

@@ -1,7 +1,8 @@
 /**
  * Güte nach Wetterlage und Monat («App: Prognose-Seiten», Stufe C4, O-8) an einer Antwort der Route «guete/lagen».
  * Der Client rechnet nichts: jede Kennzahl und die Tage je Gruppe erscheinen als Feld der Antwort; Gruppen und Zeilen in
- * der Reihenfolge der Antwort (keine Reihenfolge nach Rang); leere Antwort mit Satz; kein «Ausreißer».
+ * der Reihenfolge der Antwort (keine Reihenfolge nach Rang); leere Antwort mit Satz; kein «Ausreißer»; die Quellen-Tabelle
+ * (`tabelle="quellen_vergleich"`) liest nur das Feld `quellen_vergleich` mit seinen eigenen Tagen.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
@@ -27,6 +28,11 @@ const antwort = (over: Partial<LagenAntwort> = {}): LagenAntwort => ({
     { gruppe: '2026-11', tage: 30, zeilen: [z('eedc', 'quelle', 2.9, -0.3, null, 50, 15)] },
     { gruppe: '2026-12', tage: 9, zeilen: [z('eedc', 'quelle', 1.8, 0.4, 41, 67, 6)] },
   ],
+  quellen_vergleich: {
+    tage: 1,
+    lagen: [{ gruppe: 'diffus', tage: 1, zeilen: [z('eedc', 'quelle', 4.7, 4.7, 90, 0, 0), z('sfml', 'quelle', 1.7, -1.7, 33, 0, 0)] }],
+    monate: [{ gruppe: '2026-12', tage: 1, zeilen: [z('eedc', 'quelle', 4.7, 4.7, 90, 0, 0), z('sfml', 'quelle', 1.7, -1.7, 33, 0, 0)] }],
+  },
   korrektur_nutzen_je_monat: [], quellen_nicht_gezaehlt: [], lage_regel: '…', grundmenge: {},
   ...over,
 })
@@ -66,6 +72,22 @@ describe('O-8 · Güte nach Wetterlage und Monat', () => {
     const karten = within(screen.getByTestId('guete-monate-karten-2026-12'))
     expect(karten.getByText('Dezember 2026 · 9 Tage')).toBeInTheDocument()
     for (const w of ['1,8 kWh', '+0,4 kWh', '41 %', '67 % (6 T.)']) expect(karten.getByText(w)).toBeInTheDocument()
+  })
+
+  it('Quellen-Tabelle: Gruppen und Tage aus «quellen_vergleich», Namen der Quellen — Gegenprobe: die Prognosegüte bleibt bei ihren Tagen', () => {
+    const { container, unmount } = render(<GueteLagen antwort={antwort()} art="lagen" tabelle="quellen_vergleich" />)
+    expect(tabellenZeilen(container)).toEqual([
+      'diffus · 1 Tageedc4,7 kWh+4,7 kWh90 %0 % (0 T.)',
+      'SFML1,7 kWh-1,7 kWh33 %0 % (0 T.)',
+    ])
+    expect(screen.getByTestId('quellen-lagen')).toBeInTheDocument()
+    unmount()
+    const mf = render(<GueteLagen antwort={antwort()} art="lagen" />).container
+    expect(tabellenZeilen(mf)[0]).toMatch(/^klar · 14 Tage/)
+    expect(mf.textContent).not.toContain('SFML')
+    // Ohne Feld (ältere Antwort) ein Satz, keine Tabelle.
+    const ohne = render(<GueteLagen antwort={antwort({ quellen_vergleich: null })} art="monate" tabelle="quellen_vergleich" />)
+    expect(ohne.container.querySelector('table')).toBeNull()
   })
 
   it('leere Antwort: ein Satz, keine Tabelle', () => {

@@ -65,7 +65,9 @@ import { GueteFehlerkalender } from '../components/prognose/GueteFehlerkalender'
 import { GueteLagen } from '../components/prognose/GueteLagen'
 import { PrognoseStaendeTabelle } from '../components/prognose/PrognoseStaendeTabelle'
 import { useGueteKalender, useGueteLagen, useStaende } from '../components/prognose/useKalenderLagen'
-import { LAGEN_EINLEITUNG, WAHL_GEMEINSAM_SATZ, lagenGrundmengeSatz } from '../components/prognose/kalenderLagenTexte'
+import {
+  LAGEN_EINLEITUNG, QUELLEN_LAGEN_TITEL, WAHL_GEMEINSAM_SATZ, lagenGrundmengeSatz, quellenLagenGrundmengeSatz,
+} from '../components/prognose/kalenderLagenTexte'
 import {
   SonnenangebotChart, SONNENANGEBOT_SPALTEN, baueSonnenangebot, hatSonnenangebot,
 } from '../components/prognose/SonnenangebotTeile'
@@ -258,7 +260,7 @@ function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, melde }: {
   )
 }
 
-// ④b Quellen-Vergleich (O-6) — nur mit fremder Quelle; dieselben Tage wie die Prognosegüte ──────────────────────
+// ④b Quellen-Vergleich (O-6) — nur mit fremder Quelle; eigene gemeinsame Tage (Feld `quellen_vergleich`) ─────────
 function BlockQuellenVergleich({ guete, melde }: { guete: PrognoseGueteVM; melde: MeldeFn }) {
   const a = guete.antwort
   const mitSatz = !!a && a.quellen_nicht_gezaehlt.length > 0
@@ -304,11 +306,17 @@ function BlockFehlerkalender({ anlageId, guete, melde }: { anlageId: number; gue
   )
 }
 
-// ④d Nach Wetterlage und Monat (O-8) — Abruf erst beim Aufklappen; dieselbe Wahl wie die Prognosegüte ──────────
+// ④d Nach Wetterlage und Monat (O-8) — Abruf erst beim Aufklappen; dieselbe Wahl wie die Prognosegüte. Zwei
+//    Gruppierungen wie die zwei Tabellen: die Prognosegüte über ihre Tage, die Quellen über die Tage des Quellen-Vergleichs
+//    — die zweite nur unter der Bedingung des Blocks «Quellen-Vergleich» (fremde Quelle). ─────────────────────────
 function BlockLagen({ anlageId, guete, melde }: { anlageId: number; guete: PrognoseGueteVM; melde: MeldeFn }) {
   const l = useGueteLagen(anlageId, guete.zeitraum, guete.stand)
   const a = l.antwort
-  const ids = useMemo(() => (a ? ['tabelle:guete-lagen', 'tabelle:guete-monate'] : []), [a])
+  const mitQuellen = !!a?.quellen_vergleich && hatQuellenVergleich(guete.antwort)
+  const ids = useMemo(() => (!a ? [] : nurStrings([
+    'tabelle:guete-lagen', 'tabelle:guete-monate',
+    mitQuellen ? 'tabelle:quellen-lagen' : undefined, mitQuellen ? 'tabelle:quellen-monate' : undefined,
+  ])), [a, mitQuellen])
   useEffect(() => melde('guete-lagen', ids), [melde, ids])
   return (
     <div className="space-y-4">
@@ -322,6 +330,20 @@ function BlockLagen({ anlageId, guete, melde }: { anlageId: number; guete: Progn
           </p>
           <Parkbar id="tabelle:guete-lagen" titel="Nach Wetterlage"><GueteLagen antwort={a} art="lagen" /></Parkbar>
           <Parkbar id="tabelle:guete-monate" titel="Nach Monat"><GueteLagen antwort={a} art="monate" /></Parkbar>
+          {mitQuellen && a.quellen_vergleich && (
+            <>
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                <span className="font-medium">{QUELLEN_LAGEN_TITEL}.</span>{' '}
+                <span className="text-gray-500 dark:text-gray-400">{quellenLagenGrundmengeSatz(a.quellen_vergleich.tage)}</span>
+              </p>
+              <Parkbar id="tabelle:quellen-lagen" titel="Quellen nach Wetterlage">
+                <GueteLagen antwort={a} art="lagen" tabelle="quellen_vergleich" />
+              </Parkbar>
+              <Parkbar id="tabelle:quellen-monate" titel="Quellen nach Monat">
+                <GueteLagen antwort={a} art="monate" tabelle="quellen_vergleich" />
+              </Parkbar>
+            </>
+          )}
         </>
       )}
     </div>

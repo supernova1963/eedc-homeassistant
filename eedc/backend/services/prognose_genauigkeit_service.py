@@ -346,9 +346,16 @@ async def _monatsmittel(db, anlage_id: int, tage: list[date]) -> Optional[dict[d
             if je_monat.get(d.month) is not None}
 
 
+#: Die Zeilen der Tabelle «Prognosegüte» (Mindestfall, O-5): eedc, der Wetterdienst ohne Korrektur und die zwei
+#: Vergleichsgrößen — soweit vorhanden. Eine fremde Quelle steht nur im Quellen-Vergleich (O-6).
+MINDESTFALL_ZEILEN: tuple[tuple[str, str], ...] = (
+    ("eedc", "quelle"), ("openmeteo", "quelle"), (VERGLEICH_WIE_GESTERN, "vergleich"), (VERGLEICH_MONATSMITTEL, "vergleich"),
+)
+
+
 @dataclass(frozen=True)
 class GueteTabelle:
-    """Die Güte-Tabelle eines Stands (K3-3): Zeilen ``(Name, Art, Kennzahlen)`` über die gemeinsamen Tage."""
+    """Eine Güte-Tabelle eines Stands (K3-3): Zeilen ``(Name, Art, Kennzahlen)`` über die gemeinsamen Tage DIESER Tabelle."""
 
     stand: str
     tage: int
@@ -362,17 +369,46 @@ class GueteTabelle:
     ist: dict = field(default_factory=dict)
 
 
-async def guete_tabelle(db, anlage_id: int, tageszeilen: Sequence, ist_je_tag: dict, ohne_vergleich: set,
-                        stand: str, quellen: dict[str, Optional[str]]) -> GueteTabelle:
-    """K3-3 Punkt 2 — die Güte aller **gezählten** Quellen und der zwei Vergleichsgrößen «wie gestern» und
-    «Monatsmittel» über dieselben Tage.
+@dataclass(frozen=True)
+class GueteTabellen:
+    """Die zwei Tabellen eines Stands (K3-3 Punkt 2: «Vergleichsmenge einer Tabelle»): ``mindestfall`` (Block
+    «Prognosegüte», O-5) und ``quellen_vergleich`` (Block «Quellen-Vergleich», O-6) — jede mit ihren eigenen gemeinsamen
+    Tagen. ``reihen`` trägt jede Zeile mit Wert (beide Tabellen; für die Tage des Fensters neben der Güte), ``ist`` das
+    gezählte Ist."""
+
+    mindestfall: GueteTabelle
+    quellen_vergleich: GueteTabelle
+    reihen: dict
+    ist: dict
+
+
+def _tabelle_aus(stand: str, reihen: dict, ist: dict, monatsmittel_fehlt: Optional[str]) -> GueteTabelle:
+    """Eine Tabelle aus ihren Zeilen: Vergleichsmenge = die Tage mit Ist, an denen **jede** Zeile der Tabelle einen Wert
+    hat; ohne jede Quellen-Zeile bleibt die Tabelle leer (die Vergleichsgrößen stehen nur «daneben»)."""
+    from backend.core.berechnungen.prognose_genauigkeit import GUETE_BELASTBAR_AB_TAGEN, guete_kennzahlen
+
+    if not any(art == "quelle" for _name, art in reihen):
+        reihen = {}
+    gemeinsam = [d for d in sorted(ist) if reihen and all(d in r for r in reihen.values())]
+    zeilen = [(name, art, guete_kennzahlen([(r[d], ist[d]) for d in gemeinsam])) for (name, art), r in reihen.items()]
+    return GueteTabelle(
+        stand=stand, tage=len(gemeinsam), belastbar=len(gemeinsam) >= GUETE_BELASTBAR_AB_TAGEN, zeilen=zeilen,
+        monatsmittel_fehlt=monatsmittel_fehlt, gemeinsame_tage=tuple(gemeinsam), reihen=reihen, ist=ist,
+    )
+
+
+async def guete_tabellen(db, anlage_id: int, tageszeilen: Sequence, ist_je_tag: dict, ohne_vergleich: set,
+                         stand: str, quellen: dict[str, Optional[str]]) -> GueteTabellen:
+    """K3-3 Punkt 2 — die Güte der **gezählten** Quellen und der zwei Vergleichsgrößen «wie gestern» und «Monatsmittel»,
+    in zwei Tabellen mit je eigener Vergleichsmenge: «Prognosegüte» (Mindestfall: die Zeilen :data:`MINDESTFALL_ZEILEN`,
+    soweit vorhanden) und «Quellen-Vergleich» (jede gezählte Quelle). Eine Quelle mit wenigen Tagen Mitschrift kürzt damit
+    nur den Quellen-Vergleich, nicht die Prognosegüte.
 
     Ein Tag zählt mit Tagesvergleich (nicht in ``ohne_vergleich``) und Ist; eine Zeile entsteht, wenn sie an mindestens
-    einem solchen Tag einen Wert hat; ohne jede Quellen-Zeile bleibt die Tabelle leer. Vergleichsmenge = die Tage, an denen **jede** Zeile einen Wert hat. ``quellen``:
-    das Ergebnis von :func:`quellen_der_anlage` — eine nicht gezählte Quelle (Grund gesetzt) wird **vor** der Bildung der
-    gemeinsamen Tage verworfen (F-21) und ändert weder «Tage» noch einen Tagesfehler.
+    einem solchen Tag einen Wert hat. ``quellen``: das Ergebnis von :func:`quellen_der_anlage` — eine nicht gezählte
+    Quelle (Grund gesetzt) wird **vor** der Bildung der gemeinsamen Tage verworfen (F-21) und ändert weder «Tage» noch einen
+    Tagesfehler. Ein Tag in einer Lücke des PV-Zählers bleibt Ertrag 0 wie in Home Assistant (F-23).
     """
-    from backend.core.berechnungen.prognose_genauigkeit import GUETE_BELASTBAR_AB_TAGEN, guete_kennzahlen
     from backend.services.prognose_staende import quellen_mit_staenden
 
     ist = {tz.datum: ist_je_tag[tz.datum] for tz in tageszeilen
@@ -390,13 +426,12 @@ async def guete_tabelle(db, anlage_id: int, tageszeilen: Sequence, ist_je_tag: d
         reihen[(VERGLEICH_MONATSMITTEL, "vergleich")] = monatsmittel
     reihen = {k: v for k, v in reihen.items() if v}
     if not any(art == "quelle" for _name, art in reihen):
-        reihen = {}    # ohne eine Quelle mit Werten keine Tabelle — die Vergleichsgrößen stehen nur «daneben»
-    gemeinsam = [d for d in tage if reihen and all(d in r for r in reihen.values())]
-    zeilen = [(name, art, guete_kennzahlen([(r[d], ist[d]) for d in gemeinsam])) for (name, art), r in reihen.items()]
-    return GueteTabelle(
-        stand=stand, tage=len(gemeinsam), belastbar=len(gemeinsam) >= GUETE_BELASTBAR_AB_TAGEN,
-        zeilen=zeilen, monatsmittel_fehlt=None if monatsmittel is not None else "keine_aktive_prognose",
-        gemeinsame_tage=tuple(gemeinsam), reihen=reihen, ist=ist,
+        reihen = {}    # ohne eine Quelle mit Werten keine Zeile — die Vergleichsgrößen stehen nur «daneben»
+    fehlt = None if monatsmittel is not None else "keine_aktive_prognose"
+    return GueteTabellen(
+        mindestfall=_tabelle_aus(stand, {k: r for k, r in reihen.items() if k in MINDESTFALL_ZEILEN}, ist, fehlt),
+        quellen_vergleich=_tabelle_aus(stand, {k: r for k, r in reihen.items() if k[1] == "quelle"}, ist, None),
+        reihen=reihen, ist=ist,
     )
 
 
@@ -422,8 +457,9 @@ def korrektur_nutzen_je_monat(tageszeilen: Sequence, ist_je_tag: dict, ohne_verg
 # ── K3-9 · Lese-Routen der Güte («guete», «guete/kalender», «guete/lagen») ─────────────────────────────────────────────
 #
 # Eine Lesart (Auftrag Sitzung 6, Punkt 0): das Tages-Ist nur über ``pv_ist_gemessen_je_tag``, die Tage über
-# ``tage_ohne_tagesvergleich``; Kalender und Lagen zählen über die gemeinsamen Tage der Güte-Tabelle desselben Stands und
-# Zeitraums — nie über ``tage[]`` der alten Felder. Ein Tag in einer Lücke des PV-Zählers bleibt Ertrag 0 wie in Home
+# ``tage_ohne_tagesvergleich``; Kalender und Lagen zählen über die gemeinsamen Tage der Güte-Tabellen desselben Stands und
+# Zeitraums (Kalender und erste Gruppierung: Tabelle «Prognosegüte»; zweite Gruppierung: «Quellen-Vergleich») — nie über
+# ``tage[]`` der alten Felder. Ein Tag in einer Lücke des PV-Zählers bleibt Ertrag 0 wie in Home
 # Assistant (F-23); «kein Ist» heißt nur: kein PV-Schlüssel.
 
 #: Gründe, aus denen ein Kalendertag keine Abweichung trägt (O-7).
@@ -436,7 +472,7 @@ GRUND_NICHT_GEMEINSAM = "nicht_in_allen_zeilen"      # eine andere Zeile der Tab
 @dataclass(frozen=True)
 class GueteGrundlage:
     """Die Bausteine einer Güte-Anfrage: Fenster ``von`` … ``bis`` (gestern), Tageszeilen, gemessenes Ist, Tage ohne
-    Tagesvergleich, Regel F-21 und die Güte-Tabelle des Stands."""
+    Tagesvergleich, Regel F-21 und die zwei Güte-Tabellen des Stands (:class:`GueteTabellen`)."""
 
     von: date
     bis: date
@@ -444,15 +480,25 @@ class GueteGrundlage:
     ist_je_tag: dict
     ohne_vergleich: set
     quellen: dict
-    tabelle: GueteTabelle
-    #: O-10 (Stufe C4): die Prognose jeder gezählten Quelle an den Tagen, die die Tabelle nicht zählt (ohne Ist oder ohne
+    tabellen: GueteTabellen
+    #: O-10 (Stufe C4): die Prognose jeder gezählten Quelle an den Tagen, die keine Tabelle zählt (ohne Ist oder ohne
     #: Tagesvergleich) — ``{Quelle: {Tag: kWh}}``; für die Tage des Fensters neben der Güte, nie für eine Kennzahl.
     prognosen_ungezaehlt: dict = field(default_factory=dict)
 
+    @property
+    def mindestfall(self) -> GueteTabelle:
+        """Die Tabelle «Prognosegüte» (O-5) — ihre gemeinsamen Tage tragen Tage-Liste, Kalender und die erste Gruppierung."""
+        return self.tabellen.mindestfall
+
+    @property
+    def quellen_vergleich(self) -> GueteTabelle:
+        """Die Tabelle «Quellen-Vergleich» (O-6) — eigene gemeinsame Tage über die gezählten Quellen."""
+        return self.tabellen.quellen_vergleich
+
 
 async def guete_grundlage(db, anlage, *, heute: date, tage: int, stand: str) -> GueteGrundlage:
-    """Die Tage ``heute − tage`` bis gestern — dieselbe Fensterregel und dieselben Bausteine wie das Feld ``guete`` der
-    Route ``/genauigkeit`` (``prognose_guete._guete_felder``)."""
+    """Die Tage ``heute − tage`` bis gestern — dieselbe Fensterregel und dieselben Bausteine wie die Felder ``guete`` und
+    ``quellen_vergleich`` der Route ``/genauigkeit`` (``prognose_guete._guete_felder``)."""
     from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
     from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
     from backend.services.prognose_staende import quellen_mit_staenden
@@ -465,8 +511,8 @@ async def guete_grundlage(db, anlage, *, heute: date, tage: int, stand: str) -> 
     ohne = await tage_ohne_tagesvergleich(db, anlage.id, "pv", von=von, bis=bis)
     ist = await pv_ist_gemessen_je_tag(db, anlage.id, zeilen)
     quellen = await quellen_der_anlage(db, anlage)
-    tabelle = await guete_tabelle(db, anlage.id, zeilen, ist, ohne, stand, quellen)
-    rest = [tz for tz in zeilen if tz.datum not in tabelle.ist]
+    tabellen = await guete_tabellen(db, anlage.id, zeilen, ist, ohne, stand, quellen)
+    rest = [tz for tz in zeilen if tz.datum not in tabellen.ist]
     ungezaehlt: dict = {}
     if rest:
         mit_staenden = await quellen_mit_staenden(db, anlage.id)
@@ -475,7 +521,7 @@ async def guete_grundlage(db, anlage, *, heute: date, tage: int, stand: str) -> 
                 werte = await _prognose_je_tag(db, anlage.id, q, stand, rest, mit_staenden)
                 if werte:
                     ungezaehlt[q] = werte
-    return GueteGrundlage(von, bis, zeilen, ist, ohne, quellen, tabelle, ungezaehlt)
+    return GueteGrundlage(von, bis, zeilen, ist, ohne, quellen, tabellen, ungezaehlt)
 
 
 def _grund_ohne_abweichung(g: GueteGrundlage, reihe: Optional[dict], tag: date) -> str:
@@ -490,20 +536,24 @@ def _grund_ohne_abweichung(g: GueteGrundlage, reihe: Optional[dict], tag: date) 
 
 def tage_der_tabelle(g: GueteGrundlage) -> list[tuple[date, Optional[float], Optional[str], dict]]:
     """O-5 (Tages-Ist neben der Güte, Stufe C4) — je Kalendertag des Fensters ``(Tag, gemessenes Ist, Grund, Prognose je
-    Zeile)``. Grund ``None`` genau an den gemeinsamen Tagen der Tabelle; sonst der Grund wie im Kalender — für die ganze
-    Tabelle: ohne jede Zeile mit Wert ``keine_prognose``, mit einer ``nicht_in_allen_zeilen``. Das Ist ist das gezählte
-    (``pv_ist_gemessen_je_tag``): ein Tag ohne PV-Schlüssel hat keins, ein Tag mit gemessenen 0 kWh steht mit 0. Kein Tag
-    fällt heraus. Die Prognose je Zeile kommt an den Tagen mit Tagesvergleich und Ist aus der Tabelle selbst (``reihen``);
-    an den übrigen Tagen (O-10) die Prognose jeder gezählten Quelle zum selben Stand (``prognosen_ungezaehlt``) — die
-    Vergleichsgrößen «wie gestern» und «Monatsmittel» stehen nur an Tagen mit Ist."""
-    gemeinsam = set(g.tabelle.gemeinsame_tage)
+    Zeile)``. Grund ``None`` genau an den gemeinsamen Tagen der Tabelle «Prognosegüte» (Mindestfall); sonst der Grund wie im
+    Kalender, gefragt an den Zeilen dieser Tabelle: ohne jede Zeile mit Wert ``keine_prognose``, mit einer
+    ``nicht_in_allen_zeilen``. Das Ist ist das gezählte (``pv_ist_gemessen_je_tag``): ein Tag ohne PV-Schlüssel hat keins,
+    ein Tag mit gemessenen 0 kWh steht mit 0. Kein Tag fällt heraus. Die Prognose je Zeile kommt an den Tagen mit
+    Tagesvergleich und Ist aus jeder Zeile beider Tabellen (``tabellen.reihen`` — der 7-Tage-Vergleich liest auch die fremden
+    Quellen); an den übrigen Tagen (O-10) die Prognose jeder gezählten Quelle zum selben Stand (``prognosen_ungezaehlt``) —
+    die Vergleichsgrößen «wie gestern» und «Monatsmittel» stehen nur an Tagen mit Ist."""
+    gemeinsam = set(g.mindestfall.gemeinsame_tage)
+    reihen_mf = g.mindestfall.reihen.values()
     out = []
     tag = g.von
     while tag <= g.bis:
-        werte = {name: r[tag] for (name, _art), r in g.tabelle.reihen.items() if tag in r}
+        werte = {name: r[tag] for (name, _art), r in g.tabellen.reihen.items() if tag in r}
         werte.update({q: r[tag] for q, r in g.prognosen_ungezaehlt.items() if tag in r and q not in werte})
-        # ``_grund_ohne_abweichung`` fragt eine Reihe: eine mit Wert an diesem Tag, wenn irgendeine Zeile einen hat.
-        grund = None if tag in gemeinsam else _grund_ohne_abweichung(g, {tag: None} if werte else None, tag)
+        # ``_grund_ohne_abweichung`` fragt eine Reihe: eine mit Wert an diesem Tag, wenn irgendeine Zeile der Tabelle
+        # «Prognosegüte» einen hat.
+        mit_wert = any(tag in r for r in reihen_mf)
+        grund = None if tag in gemeinsam else _grund_ohne_abweichung(g, {tag: None} if mit_wert else None, tag)
         out.append((tag, g.ist_je_tag.get(tag), grund, werte))
         tag += timedelta(days=1)
     return out
@@ -511,17 +561,18 @@ def tage_der_tabelle(g: GueteGrundlage) -> list[tuple[date, Optional[float], Opt
 
 def kalender_der_quelle(g: GueteGrundlage, quelle: str) -> list[tuple[date, Optional[float], Optional[str], Optional[str]]]:
     """O-7 — je Kalendertag des Fensters ``(Tag, P − I in kWh, Stufe, Grund)`` der Zeile ``quelle``: Abweichung und Stufe
-    (Layer ``kalender_tag``) genau an den gemeinsamen Tagen der Tabelle, sonst der Grund. Die Zahl der Tage mit Abweichung
-    ist ``tabelle.tage``, sobald die Quelle eine Zeile hat."""
+    (Layer ``kalender_tag``) genau an den Tagen, an denen jede Zeile der Tabelle «Prognosegüte» **und** die Quelle einen
+    Wert haben — für eedc und den Wetterdienst ohne Korrektur (Zeilen der Tabelle) sind das ihre gemeinsamen Tage; sonst der
+    Grund. Die Quelle selbst kann eine fremde sein (Quelle der Seite)."""
     from backend.core.berechnungen.prognose_genauigkeit import kalender_tag
 
-    reihe = g.tabelle.reihen.get((quelle, "quelle"))
-    gemeinsam = set(g.tabelle.gemeinsame_tage) if reihe is not None else set()
+    reihe = g.tabellen.reihen.get((quelle, "quelle"))
+    gefaerbt = {d for d in g.mindestfall.gemeinsame_tage if d in reihe} if reihe is not None else set()
     out = []
     tag = g.von
     while tag <= g.bis:
-        if tag in gemeinsam:
-            abweichung, stufe = kalender_tag(reihe[tag], g.tabelle.ist[tag])
+        if tag in gefaerbt:
+            abweichung, stufe = kalender_tag(reihe[tag], g.tabellen.ist[tag])
             out.append((tag, abweichung, stufe, None))
         else:
             out.append((tag, None, None, _grund_ohne_abweichung(g, reihe, tag)))

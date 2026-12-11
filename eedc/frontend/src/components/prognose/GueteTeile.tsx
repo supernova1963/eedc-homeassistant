@@ -4,7 +4,8 @@
  * «Quellen-Genauigkeit» (MAPE in Prozent, Ausreißer, Empfehlung).
  *
  * Der Client rechnet nichts: jede Zahl ist ein Feld der Route «guete» (`api/prognoseGuete.ts`) — Kennzahlen je Zeile
- * über die gemeinsamen Tage, die Tage des Zeitraums mit dem gezählten Ist, der Nutzen der Korrektur je Monat, die
+ * über die gemeinsamen Tage ihrer Tabelle (`guete` = Prognosegüte im Mindestfall, `quellen_vergleich` = jede gezählte
+ * Quelle; jede Tabelle mit eigenen Tagen), die Tage des Zeitraums mit dem gezählten Ist, der Nutzen der Korrektur je Monat, die
  * Quelle der Anlage, Regel F-21. Keine Reihenfolge nach Rang, keine Empfehlung, keine Sterne (O-6 Punkt 1).
  *
  * Grundmengen (Stufen-Blatt C4): «gemeinsame Tage» heißen nur die Tage der Kennzahlen; die Tage des Zeitraums, die Tage
@@ -16,7 +17,7 @@ import { Card, SegmentControl, Table, TableHead, TableBody, MobilKarte, MobilKar
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
 import { SimpleTooltip } from '../ui/FormelTooltip'
 import { PROGNOSE_QUELLEN_TEXT, fmtZahl, formatDatum, formatZeitraumKurz } from '../../lib'
-import type { GueteAntwort, GueteStand, GueteZeile, GueteZeitraum } from '../../api/prognoseGuete'
+import type { GueteAntwort, GueteStand, GueteTabelle, GueteZeile, GueteZeitraum } from '../../api/prognoseGuete'
 import type { PrognoseGueteVM } from './usePrognoseGuete'
 import { fremdeZeilen } from './usePrognoseGuete'
 import {
@@ -65,8 +66,8 @@ export function GueteWahl({ vm }: { vm: PrognoseGueteVM }) {
   )
 }
 
-function Kopfzeile({ antwort }: { antwort: GueteAntwort }) {
-  const g = antwort.guete
+/** Grundmenge und «noch nicht belastbar» einer Tabelle — jede Tabelle nennt ihre eigenen Tage. */
+function Kopfzeile({ antwort, g }: { antwort: GueteAntwort; g: GueteTabelle }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
       <span>{gemeinsameTageSatz(g.tage, formatZeitraumKurz(antwort.von, antwort.bis))}</span>
@@ -152,7 +153,7 @@ export function GueteMindestfall({ antwort }: { antwort: GueteAntwort }) {
           <p className="text-sm text-gray-500 dark:text-gray-400">{LEER_SATZ}</p>
         ) : (
           <>
-            <Kopfzeile antwort={antwort} />
+            <Kopfzeile antwort={antwort} g={g} />
             <KennzahlenTabelle zeilen={zeilen} kopf="Zeile" />
           </>
         )}
@@ -162,10 +163,11 @@ export function GueteMindestfall({ antwort }: { antwort: GueteAntwort }) {
   )
 }
 
-/** O-6 · Quellen-Vergleich: jede gezählte Quelle mit denselben Kennzahlen über dieselben Tage; die Quelle der Anlage
- *  markiert; an SFML im Stand «Vortag» der Satz aus K2-5; für SFML und NoxCast «seit …». */
+/** O-6 · Quellen-Vergleich: jede gezählte Quelle mit denselben Kennzahlen über die gemeinsamen Tage dieser Tabelle (eigene
+ *  Tage, nicht die der Prognosegüte); die Quelle der Anlage markiert; an SFML im Stand «Vortag» der Satz aus K2-5; für SFML
+ *  und NoxCast «seit …». */
 export function GueteQuellenVergleich({ antwort }: { antwort: GueteAntwort }) {
-  const g = antwort.guete
+  const g = antwort.quellen_vergleich
   const zeilen = g.zeilen.filter((z) => z.art === 'quelle').map((z) => {
     const seit = antwort.mitschrift_seit[z.quelle]
     const teile = [
@@ -184,7 +186,7 @@ export function GueteQuellenVergleich({ antwort }: { antwort: GueteAntwort }) {
         <p className="text-sm text-gray-600 dark:text-gray-300">{QUELLEN_VERGLEICH_EINLEITUNG}</p>
         {hatFremdeZeile(antwort) ? (
           <>
-            <Kopfzeile antwort={antwort} />
+            <Kopfzeile antwort={antwort} g={g} />
             <KennzahlenTabelle zeilen={zeilen} kopf="Quelle" />
           </>
         ) : (
@@ -214,8 +216,8 @@ export function GueteNichtGezaehlt({ antwort }: { antwort: GueteAntwort }) {
   )
 }
 
-/** Tages-Ist neben der Güte: jeder Tag des Zeitraums, jüngster zuerst — gemessener Ertrag, Prognose je Zeile, ob er zu
- *  den gemeinsamen Tagen gehört (sonst der Grund). */
+/** Tages-Ist neben der Güte: jeder Tag des Zeitraums, jüngster zuerst — gemessener Ertrag, Prognose je Zeile der
+ *  Prognosegüte, ob er zu deren gemeinsamen Tagen gehört (sonst der Grund). */
 export function GueteTageTabelle({ antwort }: { antwort: GueteAntwort }) {
   const spalten = antwort.guete.zeilen.map((z) => z.quelle)
   const tage = [...antwort.tage_liste].reverse()

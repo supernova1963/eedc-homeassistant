@@ -25,9 +25,10 @@ export interface GueteZeile {
   treffer_prozent: number | null
 }
 
+/** Eine Güte-Tabelle: «Prognosegüte» (Mindestfall) oder «Quellen-Vergleich» — jede mit ihren eigenen gemeinsamen Tagen. */
 export interface GueteTabelle {
   stand: GueteStand
-  /** Gemeinsame Tage: jede Zeile hat an jedem dieser Tage einen Wert, mit Tagesvergleich und gemessenem Ist. */
+  /** Gemeinsame Tage DIESER Tabelle: jede ihrer Zeilen hat an jedem dieser Tage einen Wert, mit Tagesvergleich und gemessenem Ist. */
   tage: number
   belastbar: boolean
   zeilen: GueteZeile[]
@@ -53,9 +54,9 @@ export interface GueteTag {
   datum: string
   /** Gezähltes Ist; `null` nur ohne PV-Schlüssel (dann «—»), gemessene 0 kWh stehen als 0. */
   ist_kwh: number | null
-  /** `null` an den gemeinsamen Tagen; sonst `kein_ist` · `ohne_tagesvergleich` · `keine_prognose` · `nicht_in_allen_zeilen`. */
+  /** `null` an den gemeinsamen Tagen der Prognosegüte; sonst `kein_ist` · `ohne_tagesvergleich` · `keine_prognose` · `nicht_in_allen_zeilen`. */
   grund: string | null
-  /** Prognose je Zeile der Tabelle (Name → kWh). */
+  /** Prognose je Zeile beider Tabellen (Name → kWh). */
   werte: Record<string, number>
 }
 
@@ -71,7 +72,10 @@ export interface GueteAntwort {
   von: string
   bis: string
   zeitraum_tage: number
+  /** Tabelle «Prognosegüte» (Mindestfall): eedc, Wetterdienst ohne Korrektur, «wie gestern», Monatsmittel. */
   guete: GueteTabelle
+  /** Tabelle «Quellen-Vergleich»: jede gezählte Quelle, über ihre eigenen gemeinsamen Tage. */
+  quellen_vergleich: GueteTabelle
   belastbar_ab_tagen: number
   quellen_nicht_gezaehlt: QuelleNichtGezaehlt[]
   korrektur_nutzen_je_monat: NutzenMonat[]

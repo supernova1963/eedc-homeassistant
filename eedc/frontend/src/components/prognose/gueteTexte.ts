@@ -92,8 +92,9 @@ export function quelleName(quelle: string): string {
 
 // ─── Quellen-Vergleich (O-6) ────────────────────────────────────────────────────
 
-export const QUELLEN_VERGLEICH_EINLEITUNG = 'Jede Quelle mit denselben Kennzahlen über dieselben Tage wie im Block'
-  + ' «Prognosegüte» — in der Reihenfolge der Quellen, nicht nach Rang. Zeitraum und Stand gelten wie dort eingestellt.'
+export const QUELLEN_VERGLEICH_EINLEITUNG = 'Jede Quelle mit denselben Kennzahlen wie im Block «Prognosegüte» — gezählt'
+  + ' über die Tage, an denen jede Quelle dieser Tabelle einen Wert hat, in der Reihenfolge der Quellen, nicht nach Rang.'
+  + ' Eine Quelle mit wenigen Tagen kürzt nur diese Tabelle. Zeitraum und Stand gelten wie dort eingestellt.'
 /** Der Block steht, weil die Prognosequelle der Anlage eine fremde ist — für diesen Stand fehlt ihr aber jeder Wert. */
 export const QUELLEN_VERGLEICH_LEER = 'Für diesen Zeitraum und Stand liegt von keiner fremden Quelle eine Prognose vor.'
 export const MARKE_QUELLE_DER_ANLAGE = 'Quelle dieser Anlage'

@@ -38,9 +38,13 @@ export interface KalenderAntwort {
   stand: GueteStand
   quelle: string
   zeile_vorhanden: boolean
+  /** Ist die Quelle eine Zeile der Prognosegüte (eedc, Wetterdienst ohne Korrektur)? Dann sind die gefärbten Tage genau
+   *  deren gemeinsame Tage; bei einer fremden Quelle die davon, an denen auch sie einen Wert hat. */
+  quelle_in_prognoseguete: boolean
   quelle_nicht_gezaehlt: string | null
-  /** Die gemeinsamen Tage der Güte desselben Zeitraums und Stands. */
+  /** Die gemeinsamen Tage der Prognosegüte desselben Zeitraums und Stands. */
   tage: number
+  /** Gefärbte Tage (Grundmenge im Feld `grundmenge.tage_mit_abweichung`). */
   tage_mit_abweichung: number
   stufen_grenzen: KalenderStufenGrenzen
   tage_liste: KalenderTag[]
@@ -56,15 +60,24 @@ export interface GueteGruppe {
   zeilen: GueteZeile[]
 }
 
+/** Eine Tabelle nach Wetterlage und nach Monat — die Tage aller Gruppen ergeben `tage`. */
+export interface GruppenTabelle {
+  tage: number
+  lagen: GueteGruppe[]
+  monate: GueteGruppe[]
+}
+
 export interface LagenAntwort {
   anlage_id: number
   von: string
   bis: string
   stand: GueteStand
-  /** Die gemeinsamen Tage der Güte; die Tage aller Gruppen ergeben zusammen diese Zahl. */
+  /** Die gemeinsamen Tage der Prognosegüte; die Tage aller Gruppen ergeben zusammen diese Zahl. */
   tage: number
   lagen: GueteGruppe[]
   monate: GueteGruppe[]
+  /** Die Quellen über die gemeinsamen Tage des Quellen-Vergleichs (die Seite zeigt sie nur mit fremder Quelle). */
+  quellen_vergleich: GruppenTabelle | null
   korrektur_nutzen_je_monat: NutzenMonat[]
   quellen_nicht_gezaehlt: QuelleNichtGezaehlt[]
   lage_regel: string

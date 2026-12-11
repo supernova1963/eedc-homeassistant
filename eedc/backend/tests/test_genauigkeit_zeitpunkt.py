@@ -174,7 +174,8 @@ async def test_ohne_parameter_gilt_day_ahead_und_die_alten_felder_sind_entfallen
     await _voller_tag(db, a.id)
     r = await get_prognosen_genauigkeit(anlage_id=a.id, tage=30, db=db)
     assert r.guete.stand == "vortag" and r.guete.tage == 1 and [z.quelle for z in r.guete.zeilen] == ["eedc", "openmeteo"]
-    assert set(GenauigkeitsResponse.model_fields) == {"guete", "quellen_nicht_gezaehlt", "korrektur_nutzen_je_monat"}
+    assert set(GenauigkeitsResponse.model_fields) == {"guete", "quellen_vergleich", "quellen_nicht_gezaehlt",
+                                                      "korrektur_nutzen_je_monat"}
 
 
 # ── 4 · Schreiber ───────────────────────────────────────────────────────────
@@ -508,9 +509,10 @@ def test_mittag_und_kaskade_in_beiden_prognose_feldlisten():
 
 
 async def test_sfml_zaehlt_wie_jede_quelle_ohne_empfehlung(db, uhr):
-    """Umkehr der Regel des Päckchens CC («SFML zählt nicht», Tom-HA): an der einzigen Anlage mit Mitschrift steht SFML mit
-    denselben Kennzahlen über dieselben Tage wie eedc, Open-Meteo und Solcast — 14 Tage, SFML liegt am nächsten am Ist
-    (41 gegen 40; der erste der 15 Tage hat kein «wie gestern»). Eine Empfehlung oder Rangfolge trägt die Antwort nicht mehr. Gegenprobe im selben Test: ohne die Stände
+    """Umkehr der Regel des Päckchens CC («SFML zählt nicht», Tom-HA): an der einzigen Anlage mit Mitschrift steht SFML im
+    Quellen-Vergleich mit denselben Kennzahlen über dieselben Tage wie eedc, Open-Meteo und Solcast — 15 Tage, SFML liegt
+    am nächsten am Ist (41 gegen 40). Die Prognosegüte (Mindestfall) zählt eigene Tage: 14, der erste der 15 Tage hat kein
+    «wie gestern». Eine Empfehlung oder Rangfolge trägt die Antwort nicht mehr. Gegenprobe im selben Test: ohne die Stände
     der Mitschrift hat SFML keine Zeile (die alte Spalte ``sfml_prognose_stundenprofil`` zählt für SFML nicht)."""
     a = await _anlage_mit_mitschrift(db)
     for i in range(1, 16):
@@ -519,15 +521,16 @@ async def test_sfml_zaehlt_wie_jede_quelle_ohne_empfehlung(db, uhr):
         db.add(_stand(a.id, "sfml", d - timedelta(days=1), 23, d, 41.0))
     await db.flush()
     r = await _route(db, a.id, "day_ahead")
-    z = _zeilen(r)
-    assert r.guete.tage == 14 and r.guete.belastbar is False
+    z = _quellen(r)
+    assert (r.quellen_vergleich.tage, r.quellen_vergleich.belastbar, r.guete.tage) == (15, False, 14)
     assert {q: z[q].tagesfehler_kwh for q in ("eedc", "openmeteo", "solcast", "sfml")} == {
         "eedc": 2.0, "openmeteo": 4.0, "solcast": 8.0, "sfml": 1.0}
-    assert [q for q in z] == ["eedc", "openmeteo", "solcast", "sfml", "wie_gestern"], "Reihenfolge der Quellen, kein Rang"
+    assert [q for q in z] == ["eedc", "openmeteo", "solcast", "sfml"], "Reihenfolge der Quellen, kein Rang"
+    assert [q for q in _zeilen(r)] == ["eedc", "openmeteo", "wie_gestern"], "Prognosegüte: nur der Mindestfall"
     assert not {"beste_quelle", "beste_quelle_mae_prozent"} & set(r.model_dump())
     from backend.models.prognose_stand import PrognoseStand
     await db.execute(PrognoseStand.__table__.delete().where(PrognoseStand.anlage_id == a.id))
-    assert "sfml" not in _zeilen(await _route(db, a.id, "day_ahead")), "Gegenprobe: ohne Stände keine SFML-Zeile"
+    assert "sfml" not in _quellen(await _route(db, a.id, "day_ahead")), "Gegenprobe: ohne Stände keine SFML-Zeile"
 
 
 async def test_n835_migration_leert_nur_den_eedc_mittagsstand(db):
@@ -616,7 +619,13 @@ def _stand(anlage_id, quelle, stand_tag, stunde, zieltag, kwh):
 
 
 def _zeilen(r) -> dict:
+    """Die Zeilen der Tabelle «Prognosegüte» (Mindestfall)."""
     return {z.quelle: z for z in r.guete.zeilen}
+
+
+def _quellen(r) -> dict:
+    """Die Zeilen der Tabelle «Quellen-Vergleich» (jede gezählte Quelle, eigene gemeinsame Tage)."""
+    return {z.quelle: z for z in r.quellen_vergleich.zeilen}
 
 
 async def _route_stand(db, anlage_id, stand):
@@ -660,15 +669,19 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr):
     r = await _route_stand(db, a.id, "vortag")
     z = _zeilen(r)
     assert r.guete.stand == "vortag" and r.guete.tage == 3 and r.guete.belastbar is False
-    assert [(q, z[q].art) for q in z] == [("eedc", "quelle"), ("openmeteo", "quelle"), ("solcast", "quelle"),
-                                         ("sfml", "quelle"), ("wie_gestern", "vergleich"), ("monatsmittel", "vergleich")]
+    # Zwei Tabellen (K3-3 «Vergleichsmenge einer Tabelle»): Prognosegüte = Mindestfall, Quellen-Vergleich = jede Quelle.
+    assert [(q, z[q].art) for q in z] == [("eedc", "quelle"), ("openmeteo", "quelle"), ("wie_gestern", "vergleich"),
+                                         ("monatsmittel", "vergleich")]
+    qz = _quellen(r)
+    assert list(qz) == ["eedc", "openmeteo", "solcast", "sfml"] and r.quellen_vergleich.tage == 3
+    assert (qz["eedc"], qz["openmeteo"]) == (z["eedc"], z["openmeteo"]), "dieselben drei Tage ⇒ dieselben Zahlen"
     # eedc: +2 −2 +3 ⇒ 7 ÷ 3 = 2,3 · Schieflage 1,0 · 7 ÷ 60 = 12 % · Treffer 3 von 3.
     assert (z["eedc"].tagesfehler_kwh, z["eedc"].schieflage_kwh, z["eedc"].fehler_je_ertrag_prozent,
             z["eedc"].treffer_tage, z["eedc"].treffer_prozent) == (2.3, 1.0, 12, 3, 100)
     # Open-Meteo: +5 +5 −10 ⇒ 6,7 · 0,0 · 33 % · Treffer nur am 11.10. (5 ≤ 5).
     assert (z["openmeteo"].tagesfehler_kwh, z["openmeteo"].schieflage_kwh, z["openmeteo"].treffer_tage) == (6.7, 0.0, 1)
-    assert z["solcast"].tagesfehler_kwh == 0.0
-    assert z["sfml"].tagesfehler_kwh == 1.0, "SFML «Vortag» = letzter Stand des Vortags aus der Mitschrift, nicht die Spalte"
+    assert qz["solcast"].tagesfehler_kwh == 0.0
+    assert qz["sfml"].tagesfehler_kwh == 1.0, "SFML «Vortag» = letzter Stand des Vortags aus der Mitschrift, nicht die Spalte"
     # wie gestern: 12 (Ist 9.10., vor dem Fenster) · 10 · 20 gegen 10 · 20 · 30 ⇒ 2 + 10 + 10 = 22 ÷ 3 = 7,3; −6,0.
     assert (z["wie_gestern"].tagesfehler_kwh, z["wie_gestern"].schieflage_kwh) == (7.3, -6.0)
     # Monatsmittel 10 je Tag ⇒ 0 + 10 + 20 = 10,0 · −10,0 · 50 %.
@@ -677,12 +690,15 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr):
     # Nutzen: |15−10|−|12−10| = 3 · |25−20|−|18−20| = 3 · |20−30|−|33−30| = 7 ⇒ 13 ÷ 3 = 4,3 je Tag.
     assert [(n.monat, n.nutzen_kwh_je_tag, n.tage) for n in r.korrektur_nutzen_je_monat] == [("2026-10", 4.3, 3)]
 
-    morgen = _zeilen(await _route_stand(db, a.id, "morgen"))
-    assert set(morgen) == {"eedc", "sfml", "wie_gestern", "monatsmittel"}, "«Morgen» nur aus der Mitschrift"
-    assert (morgen["eedc"].tagesfehler_kwh, morgen["sfml"].schieflage_kwh) == (3.0, -1.0)
-    assert _zeilen(await _route_stand(db, a.id, "mittag"))["sfml"].schieflage_kwh == 2.0, "erster Stand 12/13"
-    abend = _zeilen(await _route_stand(db, a.id, "abend"))
-    assert abend["sfml"].schieflage_kwh == 0.5 and "eedc" not in abend, "eedc «Abend» ohne Endwert: keine Zeile"
+    r_morgen = await _route_stand(db, a.id, "morgen")
+    morgen, morgen_q = _zeilen(r_morgen), _quellen(r_morgen)
+    assert (set(morgen), set(morgen_q)) == ({"eedc", "wie_gestern", "monatsmittel"}, {"eedc", "sfml"}), \
+        "«Morgen» nur aus der Mitschrift"
+    assert (morgen["eedc"].tagesfehler_kwh, morgen_q["sfml"].schieflage_kwh) == (3.0, -1.0)
+    assert _quellen(await _route_stand(db, a.id, "mittag"))["sfml"].schieflage_kwh == 2.0, "erster Stand 12/13"
+    r_abend = await _route_stand(db, a.id, "abend")
+    assert _quellen(r_abend)["sfml"].schieflage_kwh == 0.5 and "eedc" not in _zeilen(r_abend) | _quellen(r_abend), \
+        "eedc «Abend» ohne Endwert: keine Zeile"
     ohne_param = await get_prognosen_genauigkeit_direkt(db, a.id, "mittag")
     assert ohne_param.guete.stand == "mittag", "ohne Parameter folgt der Stand dem Zeitpunkt"
 
@@ -700,17 +716,20 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr):
     assert (jetzt.tag, jetzt.ist_kwh, jetzt.ist_grund, jetzt.zeilen) == (HEUTE.isoformat(), None, "heute_laeuft", [])
     # «guete» ist dieselbe Tabelle wie das Feld der alten Route; jede Tageszahl nennt ihre Grundmenge.
     g = await get_guete(anlage_id=a.id, tage=30, stand="vortag", db=db)
-    assert g.guete == r.guete and g.korrektur_nutzen_je_monat == r.korrektur_nutzen_je_monat
+    assert (g.guete, g.quellen_vergleich, g.korrektur_nutzen_je_monat) == (r.guete, r.quellen_vergleich,
+                                                                         r.korrektur_nutzen_je_monat)
     assert (g.von, g.bis, g.zeitraum_tage, g.belastbar_ab_tagen) == ("2026-10-10", "2026-11-08", 30, 20)
-    assert set(g.grundmenge) == {"guete.tage", "korrektur_nutzen_je_monat[].tage", "tage_liste[]", "korrektur_status.tage",
-                                 "lernfaktor_lerntage.tage"}
+    assert set(g.grundmenge) == {"guete.tage", "quellen_vergleich.tage", "korrektur_nutzen_je_monat[].tage", "tage_liste[]",
+                                 "korrektur_status.tage", "lernfaktor_lerntage.tage"}
     # O-5/O-6 (Stufe C4): Quelle der Seite und «seit» der Mitschrift nur für SFML/NoxCast (eedc trägt auch Stände).
     assert (g.quelle_der_anlage, g.mitschrift_seit) == ("eedc", {"sfml": "2026-10-09"})
 
-    # Gegenprobe «wie gestern»: ohne das Ist vor dem Fenster fehlt der Wert am 10.10. ⇒ zwei gemeinsame Tage.
+    # Gegenprobe «wie gestern»: ohne das Ist vor dem Fenster fehlt der Wert am 10.10. ⇒ zwei gemeinsame Tage der
+    # Prognosegüte; der Quellen-Vergleich (ohne «wie gestern») behält seine drei.
     await db.execute(TagesZusammenfassung.__table__.delete().where(
         TagesZusammenfassung.anlage_id == a.id, TagesZusammenfassung.datum == t1 - timedelta(days=1)))
-    assert (await _route_stand(db, a.id, "vortag")).guete.tage == 2
+    ohne_vortag = await _route_stand(db, a.id, "vortag")
+    assert (ohne_vortag.guete.tage, ohne_vortag.quellen_vergleich.tage) == (2, 3)
     # Gegenprobe Nutzen: roh und korrigiert vertauscht ⇒ das Vorzeichen kippt.
     for d, eedc, om in ((t1, 12.0, 15.0), (t2, 18.0, 25.0), (t3, 33.0, 20.0)):
         zeile = await _zeile(db, a.id, d)
@@ -732,9 +751,13 @@ async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzige
     (4) Anlage B ohne Wahl neben Anlage A ⇒ keine Solcast-Zeile, Grund ``nicht_gewaehlt`` (Verdacht N-869) ·
     (1) SFML an A gewählt, Home Assistant nicht erreichbar ⇒ die Zeile bleibt (``gewuenscht``, nicht ``quelle``) ·
     (5) Stufe C4 (Nebenfund 3 der Sitzung 4): eine Quelle ohne jede Spur an der Installation (NoxCast: kein Stand, nicht
-    gewählt) wird nicht genannt und zählt nicht; Gegenprobe: ein Stand irgendwo ⇒ genannt."""
-    from backend.services import community_senden, ha_state_service, prognose_router
-    from backend.services.prognose_genauigkeit_service import guete_tabelle, quellen_der_anlage
+    gewählt) wird nicht genannt und zählt nicht; Gegenprobe: ein Stand irgendwo ⇒ genannt ·
+    (6) Stufe C4, «Vergleichsmenge je Tabelle» (K3-3 Punkt 2): eine fremde Quelle mit weniger Tagen (Solcast, 3 von 5)
+    kürzt nur den Quellen-Vergleich — Prognosegüte, Tage-Liste, Fehlerkalender und erste Gruppierung zählen über die Tage
+    des Mindestfalls; der Kalender einer fremden Quelle färbt die Tage des Mindestfalls, an denen sie einen Wert hat.
+    Gegenprobe im selben Test: zählte die Prognosegüte die fremden Quellen mit, fiele sie auf deren Tage."""
+    from backend.services import community_senden, ha_state_service, prognose_genauigkeit_service, prognose_router
+    from backend.services.prognose_genauigkeit_service import guete_tabellen, quellen_der_anlage
 
     class _OhneHA:
         is_available = False
@@ -758,11 +781,25 @@ async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzige
     # (2) A + Demo: A ist die einzige echte Anlage mit Mitschrift ⇒ Solcast zählt; gemeinsame Tage = Tage mit Solcast
     #     und «wie gestern» (5.11., 6.11.).
     r = await _route(db, a.id, "day_ahead")
-    assert "solcast" in _zeilen(r) and r.quellen_nicht_gezaehlt == [] and r.guete.tage == 2
+    assert "solcast" in _quellen(r) and r.quellen_nicht_gezaehlt == []
+    # (6) Vergleichsmenge je Tabelle: Prognosegüte (eedc, «wie gestern») über 5.–8.11., Quellen-Vergleich (eedc, Solcast,
+    #     SFML) über die Tage, an denen jede Quelle einen Wert hat (4.–6.11.).
+    assert (r.guete.tage, [q for q in _zeilen(r)], _zeilen(r)["eedc"].tagesfehler_kwh) == (4, ["eedc", "wie_gestern"], 3.0)
+    assert (r.quellen_vergleich.tage, list(_quellen(r)), _quellen(r)["eedc"].tagesfehler_kwh) == (
+        3, ["eedc", "solcast", "sfml"], 1.0)
+    await _vergleichsmenge_je_tabelle(db, a.id)
+    mindestfall = prognose_genauigkeit_service.MINDESTFALL_ZEILEN
+    monkeypatch.setattr(prognose_genauigkeit_service, "MINDESTFALL_ZEILEN",
+                        (*mindestfall, ("solcast", "quelle"), ("sfml", "quelle")))
+    from backend.api.routes.prognose_guete import get_guete_kalender
+    gegen6 = await get_guete_kalender(anlage_id=a.id, tage=30, stand="vortag", quelle=None, db=db)
+    assert ((await _route(db, a.id, "day_ahead")).guete.tage, gegen6.tage_mit_abweichung) == (2, 2), \
+        "Gegenprobe: mit den fremden Quellen in der Prognosegüte fiele sie (und der Kalender) auf 5. und 6.11."
+    monkeypatch.setattr(prognose_genauigkeit_service, "MINDESTFALL_ZEILEN", mindestfall)
     echt_demo = community_senden.ist_demo_anlage
     monkeypatch.setattr(community_senden, "ist_demo_anlage", lambda *_a, **_k: _falsch())
     gegen = await _route(db, a.id, "day_ahead")
-    assert "solcast" not in _zeilen(gegen), "Gegenprobe: zählte die Demo-Anlage mit, wäre Solcast verborgen"
+    assert "solcast" not in _quellen(gegen), "Gegenprobe: zählte die Demo-Anlage mit, wäre Solcast verborgen"
     assert {(q.quelle, q.grund) for q in gegen.quellen_nicht_gezaehlt} >= {("solcast", "nicht_gewaehlt")}
     monkeypatch.setattr(community_senden, "ist_demo_anlage", echt_demo)
 
@@ -792,18 +829,19 @@ async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzige
     tz = (await db.execute(select(TagesZusammenfassung).where(TagesZusammenfassung.anlage_id == a.id))).scalars().all()
     from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag
     ist = await pv_ist_je_tag(db, a.id, tz)
-    alle = await guete_tabelle(db, a.id, tz, ist, set(), "vortag", {q: None for q in ("eedc", "solcast", "sfml")})
+    alle = (await guete_tabellen(db, a.id, tz, ist, set(), "vortag", {q: None for q in ("eedc", "solcast", "sfml")})
+            ).quellen_vergleich
     eedc_spaet = [k for name, _art, k in alle.zeilen if name == "eedc"][0]
-    assert alle.tage == 2 and eedc_spaet.tagesfehler_kwh == 1.0, "Gegenprobe: Filter nach der Schnittmenge"
+    assert alle.tage == 3 and eedc_spaet.tagesfehler_kwh == 1.0, "Gegenprobe: Filter nach der Schnittmenge"
 
     # (4) An B: keine Solcast-Zeile, Grund «nicht gewählt» (die alten Felder, die Solcast dort zählten, sind entfallen).
     rb = await _route(db, b.id, "day_ahead")
-    assert "solcast" not in _zeilen(rb)
+    assert "solcast" not in _quellen(rb)
     assert ("solcast", "nicht_gewaehlt") in {(q.quelle, q.grund) for q in rb.quellen_nicht_gezaehlt}
     b.prognose_quelle = "solcast"
     await db.flush()
     rb = await _route(db, b.id, "day_ahead")
-    assert _zeilen(rb)["solcast"].tagesfehler_kwh == 25.0, "Gegenprobe: an B gewählt ⇒ die Zeile steht (b)"
+    assert _quellen(rb)["solcast"].tagesfehler_kwh == 25.0, "Gegenprobe: an B gewählt ⇒ die Zeile steht (b)"
     b.prognose_quelle = None
 
     # (4) auch für die Lese-Routen «staende» und «heute» (K3-9): an B kein SFML-Stand, keine SFML-Linie — mit Grund;
@@ -841,7 +879,7 @@ async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzige
     a.prognose_quelle = "sfml"
     await db.flush()
     assert prognose_router.resolve_prognose_quelle(a).quelle == "eedc", "Rückfall greift"
-    z = _zeilen(await _route(db, a.id, "day_ahead"))
+    z = _quellen(await _route(db, a.id, "day_ahead"))
     assert z["sfml"].tagesfehler_kwh == 2.0 and "solcast" not in z
     echt = prognose_router.resolve_prognose_quelle
 
@@ -850,7 +888,7 @@ async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzige
         res.gewuenscht = res.quelle
         return res
     monkeypatch.setattr(prognose_router, "resolve_prognose_quelle", _liest_quelle)
-    assert "sfml" not in _zeilen(await _route(db, a.id, "day_ahead")), "Gegenprobe: mit `quelle` wäre die Zeile weg"
+    assert "sfml" not in _quellen(await _route(db, a.id, "day_ahead")), "Gegenprobe: mit `quelle` wäre die Zeile weg"
     monkeypatch.setattr(prognose_router, "resolve_prognose_quelle", echt)
 
     # Eine Anlage ohne Koordinaten: an sie schreibt die Mitschrift nicht. NoxCast gibt es an der Installation nicht.
@@ -863,6 +901,29 @@ async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzige
 
 async def _falsch():
     return False
+
+
+async def _vergleichsmenge_je_tabelle(db, anlage_id):
+    """(6) der F-21-Probe: Tage-Liste, Fehlerkalender (Quelle der Seite und eine fremde) und die zwei Gruppierungen der
+    Route «guete/lagen» — je Tabelle ihre eigenen Tage (4.–8.11.: Solcast 4.–6.11., «wie gestern» ab 5.11.)."""
+    from backend.api.routes.prognose_guete import get_guete, get_guete_kalender, get_guete_lagen
+    g = await get_guete(anlage_id=anlage_id, tage=30, stand="vortag", db=db)
+    assert [t.datum for t in g.tage_liste if t.grund is None] == ["2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08"]
+    assert {t.datum: t.werte.get("solcast") for t in g.tage_liste if t.datum >= "2026-11-04"} == {
+        "2026-11-04": 30.0, "2026-11-05": 30.0, "2026-11-06": 30.0, "2026-11-07": None, "2026-11-08": None}, \
+        "die Tage tragen weiter die Werte der fremden Quellen (7-Tage-Vergleich)"
+    k = await get_guete_kalender(anlage_id=anlage_id, tage=30, stand="vortag", quelle=None, db=db)
+    assert (k.quelle, k.quelle_in_prognoseguete, k.tage, k.tage_mit_abweichung) == ("eedc", True, 4, 4)
+    ks = await get_guete_kalender(anlage_id=anlage_id, tage=30, stand="vortag", quelle="solcast", db=db)
+    gruende = {t.datum: t.grund or t.stufe for t in ks.tage_liste if t.datum >= "2026-11-04"}
+    assert (ks.quelle_in_prognoseguete, ks.tage, ks.tage_mit_abweichung) == (False, 4, 2)
+    assert gruende == {"2026-11-04": "nicht_in_allen_zeilen", "2026-11-05": "zu_hoch", "2026-11-06": "zu_hoch",
+                       "2026-11-07": "keine_prognose", "2026-11-08": "keine_prognose"}
+    lagen = await get_guete_lagen(anlage_id=anlage_id, tage=30, stand="vortag", db=db)
+    q = lagen.quellen_vergleich
+    assert (lagen.tage, sum(m.tage for m in lagen.monate), q.tage, sum(m.tage for m in q.monate)) == (4, 4, 3, 3)
+    assert [z.quelle for z in q.monate[0].zeilen] == ["eedc", "solcast", "sfml"]
+    assert {"quellen_vergleich.tage", "quellen_vergleich.monate[].tage"} <= set(lagen.grundmenge)
 
 
 async def test_tag_ohne_pv_schluessel_ist_in_der_guete_kein_ist(db, uhr, monkeypatch):

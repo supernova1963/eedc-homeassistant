@@ -9,7 +9,8 @@
  * Kein Tag wird ausgeblendet oder als Ausreißer markiert: ein Tag ohne Abweichung (kein PV-Messwert, kein
  * Tagesvergleich, keine Prognose, nicht in allen Zeilen) steht grau mit «—» und nennt seinen Grund — keine 0,0, keine
  * Fehlerfarbe; ein Tag mit gemessenen 0 kWh hat eine Abweichung und steht wie jeder andere.
- * Gefärbt sind genau die gemeinsamen Tage der Güte desselben Zeitraums und Stands (`tage_mit_abweichung`).
+ * Gefärbt sind die gemeinsamen Tage der Prognosegüte desselben Zeitraums und Stands, an denen die Quelle einen Wert hat
+ * (`tage_mit_abweichung`; für eedc und den Wetterdienst ohne Korrektur genau die Tage der Prognosegüte).
  * Reine Darstellung, kein Daten-Laden; die Sicht rahmt ihn in eine `<Parkbar>`.
  */
 import { Card } from '../ui'
@@ -60,7 +61,8 @@ export function GueteFehlerkalender({ antwort }: { antwort: KalenderAntwort }) {
       <div className="space-y-3" data-testid="fehlerkalender">
         <p className="text-sm text-gray-600 dark:text-gray-300">{kalenderEinleitung(antwort.quelle)}</p>
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          {kalenderGrundmengeSatz(tage.length, antwort.tage_mit_abweichung)}
+          {kalenderGrundmengeSatz(tage.length, antwort.tage_mit_abweichung, antwort.quelle, antwort.quelle_in_prognoseguete,
+            antwort.tage)}
         </p>
         {!antwort.zeile_vorhanden && (
           <p className="text-xs text-gray-500 dark:text-gray-400">{kalenderOhneZeileSatz(antwort.quelle)}</p>

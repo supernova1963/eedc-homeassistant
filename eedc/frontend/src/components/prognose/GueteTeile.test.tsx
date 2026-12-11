@@ -6,7 +6,8 @@
  * Zusagen: Marke «noch nicht belastbar» unter 20 gemeinsamen Tagen (mit Gegenprobe) · die Zeile «Monatsmittel» entfällt
  * ohne PVGIS-Prognose mit Satz · der Block «Quellen-Vergleich» nur mit fremder Quelle · eine nicht gezählte Quelle
  * bekommt einen Satz, der zu nichts auffordert (kein «wähle», kein Knopf, kein Link) · ein Tag ohne PV-Messwert steht
- * mit «—», ein Tag mit gemessenen 0 kWh mit 0 · der Wächter-Satz nur, wenn die Korrektur ausgesetzt ist.
+ * mit «—», ein Tag mit gemessenen 0 kWh mit 0 · der Wächter-Satz nur, wenn die Korrektur ausgesetzt ist · jede Tabelle
+ * nennt ihre eigenen gemeinsamen Tage (Prognosegüte `guete`, Quellen-Vergleich `quellen_vergleich`).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, fireEvent, within } from '@testing-library/react'
@@ -27,7 +28,10 @@ const zeile = (quelle: string, art: 'quelle' | 'vergleich', tagesfehler: number,
   treffer_tage: 21, treffer_prozent: 70, ...over,
 })
 
-const antwort = (over: Partial<GueteAntwort> = {}, guete: Partial<GueteAntwort['guete']> = {}): GueteAntwort => ({
+const antwort = (
+  over: Partial<GueteAntwort> = {}, guete: Partial<GueteAntwort['guete']> = {},
+  quellen: Partial<GueteAntwort['quellen_vergleich']> = {},
+): GueteAntwort => ({
   anlage_id: 1, von: '2026-11-10', bis: '2026-12-09', zeitraum_tage: 30,
   guete: {
     stand: 'vortag', tage: 30, belastbar: true, monatsmittel_fehlt: null,
@@ -37,6 +41,11 @@ const antwort = (over: Partial<GueteAntwort> = {}, guete: Partial<GueteAntwort['
     ],
     ...guete,
   },
+  quellen_vergleich: {
+    stand: 'vortag', tage: 30, belastbar: true, monatsmittel_fehlt: null,
+    zeilen: [zeile('eedc', 'quelle', 2.3), zeile('openmeteo', 'quelle', 3.1)],
+    ...quellen,
+  },
   belastbar_ab_tagen: 20, quellen_nicht_gezaehlt: [], korrektur_nutzen_je_monat: [], grundmenge: {},
   quelle_der_anlage: 'eedc', mitschrift_seit: {}, tage_liste: [], korrektur_status: null,
   ...over,
@@ -44,7 +53,7 @@ const antwort = (over: Partial<GueteAntwort> = {}, guete: Partial<GueteAntwort['
 
 const mitSolcast = (over: Partial<GueteAntwort> = {}) => {
   const a = antwort(over)
-  a.guete.zeilen.splice(2, 0, zeile('solcast', 'quelle', 1.9))
+  a.quellen_vergleich.zeilen.push(zeile('solcast', 'quelle', 1.9))
   return a
 }
 
@@ -125,7 +134,7 @@ describe('O-6 · Quellen-Vergleich', () => {
 
   it('jede gezählte Quelle mit denselben Kennzahlen, die Quelle der Anlage markiert, «seit» für SFML', () => {
     const a = antwort({ quelle_der_anlage: 'sfml', mitschrift_seit: { sfml: '2026-10-09' } })
-    a.guete.zeilen.splice(2, 0, zeile('sfml', 'quelle', 1.7))
+    a.quellen_vergleich.zeilen.push(zeile('sfml', 'quelle', 1.7))
     const { container } = render(<GueteQuellenVergleich antwort={a} />)
     const zeilen = Array.from(container.querySelectorAll('tbody tr')).map((z) => z.textContent ?? '')
     expect(zeilen).toHaveLength(3) // eedc, Open-Meteo, SFML — keine Vergleichsgrößen
@@ -137,6 +146,22 @@ describe('O-6 · Quellen-Vergleich', () => {
     expect(container.textContent).toContain('SFML legt den Wert für morgen am Morgen fest')
     // Keine Empfehlung, kein Rang, keine Sterne — und keine Aufforderung zur Wahl einer Quelle (Gesetzt 5).
     expect(container.textContent).not.toMatch(/am besten|empfehl|★|⭐|wähl/i)
+  })
+
+  it('nennt seine eigenen gemeinsamen Tage — eine Quelle mit einem Tag Mitschrift kürzt nur diese Tabelle', () => {
+    // Lage der Messung (Produktiv-Kopie mit gestellter Mitschrift): SFML und NoxCast mit einem Tag; die Prognosegüte
+    // zählt über ihre 30 Tage, der Quellen-Vergleich über einen.
+    const a = antwort({ quelle_der_anlage: 'eedc' }, {}, { tage: 1, belastbar: false })
+    a.quellen_vergleich.zeilen.push(zeile('sfml', 'quelle', 1.7), zeile('noxcast', 'quelle', 2.7))
+    const qv = render(<GueteQuellenVergleich antwort={a} />).container.textContent ?? ''
+    expect(qv).toContain('Gezählt über 1 gemeinsamen Tag im Zeitraum')
+    expect(qv).toContain('noch nicht belastbar')
+    expect(qv).toContain('Eine Quelle mit wenigen Tagen kürzt nur diese Tabelle.')
+    // Gegenprobe: die Prognosegüte derselben Antwort nennt ihre 30 Tage, ohne Marke.
+    const mf = render(<GueteMindestfall antwort={a} />).container.textContent ?? ''
+    expect(mf).toContain('Gezählt über 30 gemeinsame Tage im Zeitraum')
+    expect(mf).not.toContain('noch nicht belastbar')
+    expect(qv).not.toContain('30 gemeinsame Tage')
   })
 
   it('ohne Wert der fremden Quelle für diesen Stand ein Satz statt einer Tabelle', () => {
@@ -171,7 +196,7 @@ describe('O-6 · Quellen-Vergleich', () => {
 describe('Tages-Ist neben der Güte', () => {
   const a = antwort({
     tage_liste: [
-      { datum: '2026-12-07', ist_kwh: 10.0, grund: null, werte: { eedc: 9.0, openmeteo: 11.5 } },
+      { datum: '2026-12-07', ist_kwh: 10.0, grund: null, werte: { eedc: 9.0, openmeteo: 11.5, solcast: 12.0 } },
       { datum: '2026-12-08', ist_kwh: 0.0, grund: null, werte: { eedc: 0.4, openmeteo: 0.6 } },
       { datum: '2026-12-09', ist_kwh: null, grund: 'kein_ist', werte: { eedc: 3.0 } },
     ],
@@ -188,6 +213,8 @@ describe('Tages-Ist neben der Güte', () => {
     expect(zeilen[1].slice(0, 4)).toEqual(['08.12.2026', '0,0', '0,4', '0,6'])
     expect(zeilen[1][6]).toBe('ja')
     expect(container.textContent).not.toMatch(/Ausreißer/)
+    // Die Spalten sind die Zeilen der Prognosegüte — eine fremde Quelle (Solcast im Wert des 07.12.) hat keine Spalte.
+    expect(Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent)).not.toContain('Solcast (kWh)')
     // Die Karten unter sm tragen dasselbe.
     const mobil = Array.from(container.querySelectorAll('.sm\\:hidden')).map((e) => e.textContent ?? '').join(' ')
     expect(mobil).toContain('— kWh')

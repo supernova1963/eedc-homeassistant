@@ -6,7 +6,8 @@
  * Zusagen: jeder Tag des Zeitraums steht als Kachel, keiner wird ausgeblendet · die Tönung folgt dem Feld `stufe` (nicht
  * einer Rechnung im Client — Gegenprobe: gleiche Abweichung, andere Stufe) · ein Tag ohne PV-Messwert steht mit «—» und
  * Grund, ohne Fehlerfarbe, nie als 0,0 · ein Tag mit gemessenen 0 kWh steht wie jeder andere · die Treffer-Grenze kommt
- * aus `stufen_grenzen` (Gegenprobe: anderes Feld, anderer Text) · kein «Ausreißer» · leere Antwort.
+ * aus `stufen_grenzen` (Gegenprobe: anderes Feld, anderer Text) · kein «Ausreißer» · leere Antwort · für eine Quelle
+ * außerhalb der Prognosegüte nennt der Satz beide Grundmengen (Feld `quelle_in_prognoseguete`).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
@@ -23,7 +24,7 @@ const tag = (datum: string, abweichung_kwh: number | null, stufe: KalenderTag['s
 
 const antwort = (over: Partial<KalenderAntwort> = {}): KalenderAntwort => ({
   anlage_id: 1, von: '2026-11-30', bis: '2026-12-06', stand: 'vortag', quelle: 'eedc', zeile_vorhanden: true,
-  quelle_nicht_gezaehlt: null, tage: 5, tage_mit_abweichung: 5,
+  quelle_in_prognoseguete: true, quelle_nicht_gezaehlt: null, tage: 5, tage_mit_abweichung: 5,
   stufen_grenzen: {
     stufen: ['treffer', 'zu_hoch', 'zu_niedrig'], treffer_anteil: 0.25, treffer_untergrenze_kwh: 1.0, regel: 'treffer: …',
   },
@@ -61,6 +62,14 @@ describe('O-7 · Fehlerkalender', () => {
     // Tooltip aus den Feldern.
     fireEvent.mouseEnter(k[1].parentElement as HTMLElement)
     expect(screen.getByText('01.12.2026: zu hoch — die Prognose lag +4,7 kWh neben dem gemessenen Ertrag.')).toBeInTheDocument()
+  })
+
+  it('fremde Quelle: gefärbt die Tage der Prognosegüte, an denen auch sie eine Prognose hat — beide Zahlen aus Feldern', () => {
+    const a = antwort({ quelle: 'solcast', quelle_in_prognoseguete: false, tage: 5, tage_mit_abweichung: 2 })
+    const t = render(<GueteFehlerkalender antwort={a} />).container.textContent ?? ''
+    expect(t).toContain('Gefärbt sind die gemeinsamen Tage der Prognosegüte (5), an denen auch Solcast eine Prognose hat (2);')
+    // Gegenprobe: dieselbe Antwort mit der Quelle in der Prognosegüte nennt nur eine Zahl.
+    expect(t).not.toContain('dieselben, über die die Prognosegüte zählt')
   })
 
   it('die Tönung folgt dem Feld «stufe» — Gegenprobe: dieselbe Abweichung mit anderer Stufe tönt anders', () => {
