@@ -17,9 +17,11 @@ letzten abgeschlossenen Monat) —, nur abgeschlossene Monate vor dem laufenden,
   Gerät: ``InvestitionMonatsdaten.verbrauch_daten[feld]``),
 * eedc heute einen **vollen** Wert aus der Quelle hat — der Kanal des Felds deckt den ganzen Monat
   (``kanal/feld_leser.kanal_feldwerte_je_fenster``, «echte Deckung»),
-* beide um mindestens 1 kWh abweichen (``core/berechnungen/monatswert_vergleich.monatswert_weicht_ab``),
-* und der Anwender den gespeicherten Wert nicht im Monatsabschluss bewusst behalten hat (``geprueft_gegen[feld]`` mit genau
-  diesem Wert, PN 90128).
+* und beide um mindestens 1 kWh abweichen (``core/berechnungen/monatswert_vergleich.monatswert_weicht_ab``).
+
+**«Gespeicherten behalten» wirkt hier nicht (Entscheid Gernot 11.12.2026, «Bereinigen»):** eine Bestätigung im Formular
+(``geprueft_gegen[feld]``, PN 90128) blendet den Monat nicht aus und stuft ihn nicht ab — Hinweise des Daten-Checkers sind
+nicht quittierbar (Dokumentations- und Protokollfunktion). Das Formular zeigt die Bestätigung weiter am Feld.
 
 **Nachtrag N6 (P1, Abnahme Produktiv-Kopie F1):** eine Übernahme beim Einzug ohne Werte davor hinterlässt keine Zeile, aber eine
 Spur (``zuordnung_wechsel/uebernahme.py``); sie berührt die Monate ab T1 bis zum Monat der Übernahme wie eine Zeile des Einzugs
@@ -113,26 +115,26 @@ def beruehrte_monate(wechsel, heute: date) -> dict[tuple[int, int], Anlass]:
     return aus
 
 
-async def _gespeichert(db, anlage_id: int, key: str, monate: list[tuple[int, int]]) -> dict[tuple[int, int], tuple[float, dict]]:
-    """Je Monat der gespeicherte Wert des Felds und der Eintrag «bewusst behalten» (``geprueft_gegen``) — nur Monate mit Wert."""
+async def _gespeichert(db, anlage_id: int, key: str, monate: list[tuple[int, int]]) -> dict[tuple[int, int], float]:
+    """Je Monat der gespeicherte Wert des Felds — nur Monate mit Wert."""
     from backend.models.investition import InvestitionMonatsdaten
     from backend.models.monatsdaten import Monatsdaten
     from backend.services.monats_fakten.roh import netzfeld_ist_erfasst
 
     teile = key.split(":")
-    aus: dict[tuple[int, int], tuple[float, dict]] = {}
+    aus: dict[tuple[int, int], float] = {}
     if len(teile) == 2 and teile[0] == "basis" and teile[1] in _BASIS_SPALTE:
         spalte = _BASIS_SPALTE[teile[1]]
         for md in (await db.execute(select(Monatsdaten).where(Monatsdaten.anlage_id == anlage_id))).scalars():
             wert = getattr(md, spalte, None)
             if (md.jahr, md.monat) in monate and wert is not None and netzfeld_ist_erfasst(md, spalte):
-                aus[(md.jahr, md.monat)] = (float(wert), (md.geprueft_gegen or {}).get(spalte) or {})
+                aus[(md.jahr, md.monat)] = float(wert)
     elif len(teile) == 3 and teile[0] == "inv" and teile[1].isdigit():
         for imd in (await db.execute(select(InvestitionMonatsdaten).where(
                 InvestitionMonatsdaten.investition_id == int(teile[1])))).scalars():
             wert = (imd.verbrauch_daten or {}).get(teile[2])
             if (imd.jahr, imd.monat) in monate and isinstance(wert, (int, float)):
-                aus[(imd.jahr, imd.monat)] = (float(wert), (imd.geprueft_gegen or {}).get(teile[2]) or {})
+                aus[(imd.jahr, imd.monat)] = float(wert)
     return aus
 
 
@@ -143,14 +145,6 @@ async def _quelle_je_monat(db, anlage_id: int, key: str, monate: list[tuple[int,
     fenster = {date(j, m, 1): (datetime(j, m, 1), datetime(*_naechster((j, m)), 1)) for j, m in monate}
     werte = (await kanal_feldwerte_je_fenster(db, anlage_id, [key], fenster)).get(key, {})
     return {(d.year, d.month): w for d, w in werte.items()}
-
-
-def _behalten(eintrag: dict, gespeichert: float) -> bool:
-    """Hat der Anwender genau diesen gespeicherten Wert im Monatsabschluss bewusst behalten (``geprueft_gegen``)?"""
-    from backend.core.berechnungen.monatswert_vergleich import monatswert_weicht_ab
-
-    wert = eintrag.get("wert") if isinstance(eintrag, dict) else None
-    return isinstance(wert, (int, float)) and not monatswert_weicht_ab(gespeichert, wert, 0.001)
 
 
 async def ueberholte_monate(db, anlage_id: int, key: str, wechsel, heute: date) -> list[tuple[tuple[int, int], float, float, Anlass]]:
@@ -165,8 +159,8 @@ async def ueberholte_monate(db, anlage_id: int, key: str, wechsel, heute: date) 
     if not gespeichert:
         return []
     quelle = await _quelle_je_monat(db, anlage_id, key, sorted(gespeichert))
-    return [(m, g, quelle[m], beruehrt[m]) for m, (g, eintrag) in sorted(gespeichert.items())
-            if m in quelle and monatswert_weicht_ab(g, quelle[m]) and not _behalten(eintrag, g)]
+    return [(m, g, quelle[m], beruehrt[m]) for m, g in sorted(gespeichert.items())
+            if m in quelle and monatswert_weicht_ab(g, quelle[m])]
 
 
 class MonatswertUeberholtChecks:

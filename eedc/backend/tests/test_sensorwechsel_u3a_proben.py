@@ -1,8 +1,8 @@
 """Sensorwechsel U3 Lauf a «Auskunft» (Rechenweg ``opus-berichte/SENSORWECHSEL-U3-RECHENWEG-2026-11-19.md`` G2, G3; Bauplan
 Nr. 150) — Proben mit Sprengsatz.
 
-* **G2** ``monatswert_ueberholt``: nur an berührten Monaten, gespeichert, voller Wert aus dem Kanal, Abweichung ≥ 1 kWh, nicht
-  bei «gespeicherten behalten».
+* **G2** ``monatswert_ueberholt``: nur an berührten Monaten, gespeichert, voller Wert aus dem Kanal, Abweichung ≥ 1 kWh; seit
+  11.12.2026 auch bei «gespeicherten behalten» (Entscheid Gernot «Bereinigen»).
 * **G3** ``SATZ_TAG_FEST`` nur mit Tag und Wert, wenn die Tageszeile den Schlüssel trägt.
 
 Die Proben zu G1 (``zaehler_zeit_verworfen``), G8 (Rest fremder Stände, Lage «Rest» am Versatz-Befund) und zum Anlass «Korrektur»
@@ -140,12 +140,30 @@ async def test_g2_rundung_unter_einer_kwh_ist_keine_zeile(db, monkeypatch, spren
     assert len(erg) == (1 if sprengsatz else 0)
 
 
-@pytest.mark.parametrize("fall", ["ohne_grund", "behalten", "nicht_voll"])
+@pytest.mark.parametrize("fall", ["ohne_grund", "nicht_voll"])
 async def test_g2_keine_zeile(db, fall):
-    """Ein Wechsel ohne Grund berührt nichts; «gespeicherten behalten» mit genau diesem Wert; ohne volle Deckung des Monats."""
-    kw = {"ohne_grund": {"grund": None}, "behalten": {"behalten": {"sensor": 360.0, "wert": 365.0}},
-          "nicht_voll": {"bis_tage": 20}}[fall]
+    """Ein Wechsel ohne Grund berührt nichts; ohne volle Deckung des Monats."""
+    kw = {"ohne_grund": {"grund": None}, "nicht_voll": {"bis_tage": 20}}[fall]
     assert await _ueberholt(db, await _g2_saat(db, gespeichert=365.0, **kw)) == []
+
+
+async def test_g2_behalten_laesst_die_warnung_stehen(db):
+    """Entscheid Gernot 11.12.2026 «Bereinigen»: «gespeicherten behalten» im Formular (``geprueft_gegen`` mit genau diesem Wert)
+    wirkt im Daten-Checker nicht — der Monat steht weiter als Warnung; Meldung, Details, Knopf, Ziel und Werte wörtlich wie
+    ohne Bestätigung (Hinweise des Daten-Checkers sind nicht quittierbar). Gegenprobe im selben Test auf derselben Saat: die
+    Bestätigung entfernt, dieselbe Zeile. Bis zum 11.12.2026 nannte eedc den bestätigten Monat nicht (am alten Baum rot)."""
+    from backend.models.monatsdaten import Monatsdaten
+
+    a = await _g2_saat(db, gespeichert=365.0, behalten={"sensor": 360.0, "wert": 365.0})
+    (e,) = await _ueberholt(db, a)
+    assert (e.code, e.schwere, e.knopf, e.werte["abweichung_kwh"]) == ("monatswert_ueberholt", "warning", "Monat öffnen", -5.0)
+    md = (await db.execute(select(Monatsdaten).where(Monatsdaten.anlage_id == a.id))).scalar_one()
+    assert md.geprueft_gegen == {"netzbezug_kwh": {"sensor": 360.0, "wert": 365.0}}
+    md.geprueft_gegen = {}
+    await db.commit()
+    (u,) = await _ueberholt(db, a)
+    assert (e.schwere, e.meldung, e.details, e.knopf, e.ziel.params, e.werte) == (
+        u.schwere, u.meldung, u.details, u.knopf, u.ziel.params, u.werte)
 
 
 async def test_n865_nachholen_nennt_den_gespeicherten_monat(db):

@@ -21,9 +21,10 @@ diesen Monat zeigt, rechnet mit dem gespeicherten Wert.
    **«Sensorwert übernehmen»**, wenn dort derselbe Wert steht.
 3. **«Speichern & abschließen»** klicken. Bei einer Wallbox zieht eedc dabei die gespeicherte Netz-Ladung mit: sie wird Ladung
    minus «Ladung PV» (Ladung 164,9 und PV 40 ergeben Netz 124,9 kWh, 40 + 124,9 = 164,9).
-4. Soll der gespeicherte Wert bleiben (etwa, weil er von einem geeichten Zähler abgelesen ist): im Formular beim Feld
-   **«gespeicherten behalten»** wählen und speichern — dann nennt eedc den Monat nicht mehr.
-5. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — der Monat ist aus der Liste verschwunden.
+4. Soll der gespeicherte Wert bleiben (etwa, weil er von einem geeichten Zähler abgelesen ist): nichts zu tun. Die Warnung
+   bleibt stehen und nennt beide Werte.
+5. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — hast du den Wert der Quelle übernommen, ist der Monat aus der Liste
+   verschwunden.
 
 ## Was ohne Handlung gilt
 Der gespeicherte Monatswert bleibt, und eedc rechnet den Monat weiter mit ihm. Tageswerte und die Tagesansicht folgen der

@@ -5665,8 +5665,11 @@ berührt      = Monate ab ab_ts jeder gültigen Fortsetzung («bleiben», «Zäh
 gespeichert  = Monatsdaten.einspeisung_kwh / netzbezug_kwh (Regel N-739 «erfasst») bzw. InvestitionMonatsdaten.verbrauch_daten[feld]
 Quelle       = Kanal-Δ über den Kalendermonat, nur bei echter Deckung (kanal/feld_leser.kanal_feldwerte_je_fenster)
 Zeile        ⇔ berührt ∧ gespeichert ∧ Quelle ∧ |Quelle − gespeichert| ≥ 1 kWh (MONATSWERT_TOLERANZ_KWH = Import-Vorschau)
-               ∧ nicht geprueft_gegen[feld].wert = gespeichert («gespeicherten behalten»)
 ```
+
+«Gespeicherten behalten» im Formular (`geprueft_gegen`) wirkt hier nicht (Entscheid Gernot 11.12.2026): ein bestätigter Monat
+bleibt Warnung, Meldung und Details wie ohne Bestätigung — Hinweise des Daten-Checkers sind nicht quittierbar. Die Bestätigung
+gilt nur im Formular (Etikett «geprüft (weicht vom Sensor ab)»).
 
 Ein Wechsel ohne Grund berührt nichts (dort rechnet eedc wie vorher); an der Produktiv-Kopie (eine Wechsel-Zeile ohne Grund) 0
 Zeilen, ohne Berührt-Filter und Vergleich wären es die 41 gespeicherten Monate des Schlüssels. «Bis zum Monat des Eintrags» (Rechenweg)

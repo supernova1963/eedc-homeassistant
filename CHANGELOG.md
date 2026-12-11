@@ -9,6 +9,15 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Daten-Checker: „Gespeicherter Monatswert passt nicht mehr zur Quelle“ bleibt auch nach „gespeicherten behalten“
+  stehen.** Hattest du im Monatsabschluss bei einem solchen Monat „gespeicherten behalten“ gewählt, nannte der
+  Daten-Checker den Monat danach nicht mehr – auch dann nicht, wenn sich die Quelle später noch einmal änderte. Jetzt bleibt
+  die Warnung stehen und nennt weiter beide Werte: Hinweise des Daten-Checkers lassen sich nicht quittieren. Aus der Liste
+  verschwindet der Monat, wenn du den Wert der Quelle übernimmst. Im Monatsformular gilt deine Bestätigung wie bisher (das
+  Feld zeigt „geprüft (weicht vom Sensor ab)“).
+
 ### Fixed
 
 - **HA-Export: „Überschuss heute“ fehlte nachts und an manchen Tagen ganz; „Überschuss letzte Stunde“, „Überschuss
