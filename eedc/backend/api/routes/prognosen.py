@@ -40,6 +40,7 @@ from backend.services.pv_orientation import resolve_system_losses
 from backend.services.prognose_adapter import (
     StundenProfil,
     sfml_profil,
+    sfml_profil_heute,
     sfml_stundenprofil_aus_hours,
     sfml_stundenprofile_aus_forecast,
     solcast_profil,
@@ -775,6 +776,20 @@ def _kanon_tage(kanon_prog, eedc_tagesprofile: list, openmeteo_tagesprofile: lis
     return kanon_by_datum, eedc_tagessummen
 
 
+def _sfml_tagesprofile(forecast_attr, hours_attr, heute: date) -> list[list[float]]:
+    """Die drei SFML-Tagesprofile der Vergleichs-Route (Backward-kWh-Slots je Tag). Heute über die EINE Rückfall-Folge
+    der Live-Sicht und der Mitschrift (``prognose_adapter.sfml_profil_heute``: ``forecast``, trägt es für heute keinen
+    Wert, ``hours``); morgen und übermorgen aus ``forecast``, wie bisher.
+
+    Bis Stufe C3 Sitzung 6 stand hier eine zweite Fassung der Folge: ``forecast`` vorhanden, aber für heute leer ⇒ die
+    Spalte von heute blieb leer, während die Live-Sicht die Kurve aus ``hours`` zeigte."""
+    profil, _tage = sfml_profil_heute(forecast_attr, hours_attr, heute)
+    fc = sfml_stundenprofile_aus_forecast(forecast_attr, heute) if forecast_attr else None
+    if profil is None:   # kein Wert für heute: die Reihe wie bisher (Nullen aus ``forecast``, sonst aus ``hours``)
+        profil = fc[0] if fc is not None else (sfml_stundenprofil_aus_hours(hours_attr) if hours_attr else [])
+    return [profil, *(fc[1:3] if fc is not None else ([], []))]
+
+
 async def _sfml_discovery(pq, heute: date):
     """SFML-Werte und -Tagesprofile aus der HA-Discovery (nur bei gewählter SFML-Quelle).
 
@@ -793,13 +808,9 @@ async def _sfml_discovery(pq, heute: date):
                 sfml_heute_kwh = sfml_disc.wert("heute_kwh")
                 sfml_morgen_kwh = sfml_disc.wert("morgen_kwh")
                 sfml_uebermorgen_kwh = sfml_disc.wert("uebermorgen_kwh")
-                forecast_attr = sfml_disc.attribut("stundenprofil")
-                if forecast_attr:
-                    sfml_tagesprofile = sfml_stundenprofile_aus_forecast(forecast_attr, heute)
-                else:
-                    hours_attr = sfml_disc.attribut("heute_kwh")
-                    if hours_attr:
-                        sfml_tagesprofile = [sfml_stundenprofil_aus_hours(hours_attr), [], []]
+                sfml_tagesprofile = _sfml_tagesprofile(
+                    sfml_disc.attribut("stundenprofil"), sfml_disc.attribut("heute_kwh"), heute,
+                )
         except Exception as e:
             logger.debug(f"SFML-Discovery (Prognosen-Tab) fehlgeschlagen: {e}")
     return sfml_tagesprofile, sfml_heute_kwh, sfml_morgen_kwh, sfml_uebermorgen_kwh

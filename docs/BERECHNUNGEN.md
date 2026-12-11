@@ -4959,8 +4959,8 @@ des Stands «Morgen» (`soll_zu_klein`).
 
 ### 4.1h Überschuss vor dem Auto, «nichts zu verschieben», Rechengrundlage der Energieprofil-Tagesprognose
 
-Noch ohne Oberfläche und ohne Route (Stufe C3 «App: Prognose-Seiten»; die Route «Heute steuern» kommt in Sitzung 6, sichtbar
-mit C4). Formeln im Layer `core/berechnungen/heute_steuern.py`. Kein Sensor liest die neuen Größen; jeder bestehende Wert
+Noch ohne Oberfläche (Stufe C3 «App: Prognose-Seiten»; sichtbar mit C4); die Route «Heute steuern» (§4.1i) trägt beide
+Größen. Formeln im Layer `core/berechnungen/heute_steuern.py`. Kein Sensor liest die neuen Größen; jeder bestehende Wert
 bleibt gleich.
 
 **Wallbox-Anteil des Verbrauchsprofils** (`live_verbrauchsprofil_service._profil_from_db`, Schlüssel `wallbox_werktag` /
@@ -5014,6 +5014,70 @@ sonst `eedc`; `gewaehlt` nennt die gewählte Prognosequelle (`prognose_router.re
 Mit SFML oder NoxCast gewählt rechnet die Tagesprognose wie bisher mit der eedc-Prognose; das Feld sagt es. Ohne PV-Prognose
 für den Tag fehlt das Feld. Kein anderer Wert der Antwort ändert sich. eedc löst nicht: SFML und NoxCast als Grundlage dieser
 Tagesprognose.
+
+### 4.1i Lese-Routen der Prognose-Seiten
+
+Noch ohne Oberfläche (Stufe C3 «App: Prognose-Seiten», K3-9; sichtbar mit C4). Sechs Routen unter `/api/aussichten`; sie
+rechnen nichts Neues, sie lesen die Größen der Abschnitte §4.1c–§4.1h und der Export-Sensoren. Jede Tageszahl einer Antwort
+nennt ihre Grundmenge (Feld `grundmenge`).
+
+**Eine Lesart für Ist und Tage.** Die Güte-Routen und «staende» lesen das Tages-Ist nur über
+`pv_ist_heute.pv_ist_gemessen_je_tag` und die Tage über `tage_ohne_tagesvergleich` (§4.1f), nie aus `tage[]` der alten
+Felder. Ein Tag in einer Lücke des PV-Zählers bleibt Ertrag 0 wie in Home Assistant; «kein Ist» heißt nur: der Tag trägt
+keinen PV-Schlüssel. Jede Quelle des Home Assistant folgt der Regel F-21 (§4.1f): eine nicht gezählte Quelle steht mit
+Grund in `quellen_nicht_gezaehlt`, nie als Zeile, Kachel, Stand oder Linie.
+
+| Route (`api/routes/…`) | liest | Tage |
+| --- | --- | --- |
+| `GET /prognosen/{id}/guete` (`prognose_guete.py`; `tage` 7–90, Standard 30; `stand`) | die Güte-Tabelle und den Nutzen der Korrektur (§4.1f) über das Fenster heute−`tage` … gestern | `guete.tage` = gemeinsame Tage; belastbar ab 20 |
+| `GET /prognosen/{id}/guete/kalender` (`quelle`; ohne Angabe die gewünschte Quelle, wenn sie zählt, sonst eedc) | je Kalendertag Abweichung und Stufe der Quelle | Tage mit Abweichung = `guete.tage` desselben Stands und Fensters |
+| `GET /prognosen/{id}/guete/lagen` (`tage` Standard 90) | die Güte-Tabelle je Wetterlage und je Monat | Σ der Lagen = Σ der Monate = `guete.tage` |
+| `GET /prognosen/{id}/staende` (`tag`, Standard heute) | die Mitschrift der gezählten Quellen für den Tag (Stände des Vortags und des Tages, §4.1d) und das Ist | — |
+| `GET /heute/{id}` (`aussicht_heute.py`) | Kopf und Tagesverlauf aus der Live-Sicht und dem Kanon desselben Aufrufs, Stand «Morgen» der Quelle | — |
+| `GET /heute/{id}/steuern` | die Export-Sensoren eines Sensor-Laufs der Anlage | — |
+
+**Kalender** (`kalender_tag` im Layer `core/berechnungen/prognose_genauigkeit.py`): je Tag der gemeinsamen Tage
+
+```
+Abweichung = P − I                                           (kWh, eine Stelle; + = zu hoch)
+Stufe      = treffer,     wenn |P − I| ≤ max(0,25 × I; 1,0 kWh)   (dieselbe Regel wie «Treffer», §4.1f)
+             zu_hoch,     sonst wenn P > I
+             zu_niedrig,  sonst
+```
+
+Ein Tag ohne Abweichung trägt einen Grund: `kein_ist` (keine Tageszeile oder kein PV-Schlüssel), `ohne_tagesvergleich`
+(Mitternachtsbündel oder verworfene PV), `keine_prognose` (die Quelle nennt zum Stand keinen Wert), `nicht_in_allen_zeilen`
+(eine andere Zeile der Tabelle hat an dem Tag keinen Wert — der Tag ist kein gemeinsamer Tag).
+
+**Wetterlage eines Tages** (`services/wetter/utils.py::klassifiziere_tag`; Einteilung wie die Stratifizierung): die Klasse
+(klar · diffus · wechselhaft), die `klassifiziere_stunde` den meisten Stunden des Tages mit Strahlung
+(`globalstrahlung_wm2 > 0` im Tagesprofil) gibt; Gleichstand zweier Klassen ⇒ wechselhaft; ohne klassifizierte Stunde
+`ohne_wetter`. Je Lage und je Monat dieselbe Güte-Tabelle (§4.1f), gezählt über die Teilmenge der gemeinsamen Tage.
+
+**«staende»:** je gezählter Quelle die Stände mit Zieltag = `tag` (Stand-Tag Vortag oder Tag), Stunde und kWh; dazu
+`ist_kwh` (gemessenes Ist, §4.1f) mit `ist_grund` `kein_ist` oder `heute_laeuft` (für den heutigen Tag gibt es kein
+Tages-Ist) und `tagesvergleich` (der Tag steht nicht in `tage_ohne_tagesvergleich`).
+
+**«heute»:** der Kopf trägt die Zahlen der Live-Sicht (`GET /api/live/{id}/wetter`) desselben Aufrufs — Prognose heute,
+Erwartet heute, Rest heute, Nachführ-Faktor, Spanne (§4.1g), Lage-Satz — und den Stand «Morgen» der Quelle der Seite
+(§4.1d). «Bis jetzt» steht zweimal: `bis_jetzt_kwh` wie die Live-Sicht (ohne Messgrenze 0,0), `bis_jetzt_gemessen_kwh`
+das Ist bis zur Messgrenze des Kanons, **leer**, solange es keine Messgrenze gibt. `spanne_bezug` sagt, worauf sich die
+Spanne bezieht: «der letzten 90 Tage» (eedc) oder «von der Quelle»; die Route sagt über den heutigen Tag nichts aus. Der
+Tagesverlauf je Backward-Slot: Ist bis zur Messgrenze (leer in einer gebündelten Stunde und am Tag der älteren Tagesart
+mit lieferndem sonstigem Erzeuger, `ohne_pv_stunden`), Prognose der Quelle der Seite (eedc: `pv_ertrag_kw`, sonst
+`pv_ml_prognose_kw` der Live-Sicht), Erwartung nach der Messgrenze (Prognose × Nachführ-Faktor, `slots_nachgefuehrt`),
+Profil des Stands «Morgen», Band der Spanne. Die nächsten drei Tage: der Wert der Quelle der Seite, wo sie so weit reicht,
+sonst eedc (`rueckfall`). Weitere gezählte Quellen erscheinen mit ihrem letzten Stand des Tages mit Stundenprofil.
+Nebenwirkung wie die Live-Sicht: der erste Aufruf des Tages schreibt die Tagesprognose (dieselbe erste Schreibung).
+
+**«steuern»:** ein Sensor-Lauf der Anlage wie der REST-Export (`calculate_anlage_sensors`, dann die Geräte in der Reihenfolge
+der Geräte mit der Verteilung der Geräte-Fenster, `ha_export/sensoren.py::geraete_sensoren_der_anlage`); jeder Wert ist der
+Export-Sensor (Schlüssel, Name, gerundeter Wert, Einheit, Attribute) — Speicher (SoC, voll; voll um, leer um, reicht bis
+Mitternacht), Überschuss (heute, letzte Stunde, verfügbar; Prognose heute, bestes Fenster ab), Abweichung (Prozent,
+auffällig) und je Gerät die Fenster mit Kosten und Ersparnis aus ihren Attributen. `modell` nennt das Verbrauchsmodell des
+Werts: A = 7-Tage-Profil der Live-Kachel, B = 8-Wochen-Profil der Speicher-Simulation, leer = gemessen.
+`an_home_assistant` = MQTT-Export an und der Sensor nicht abgewählt. Dazu der Überschuss vor dem Auto und «nichts zu
+verschieben» (§4.1h) aus demselben Lauf; das Kühlfenster trägt keine Ersparnis in Cent und zählt dort nicht.
 
 ### 4.2 Langfrist-Prognose (12 Monate)
 

@@ -66,6 +66,7 @@ from backend.api.routes import (
     wetter,
     aussichten,
     prognosen,
+    aussicht_heute,
     solar_prognose,
     monatsabschluss,
     community,
@@ -703,6 +704,8 @@ app.include_router(cockpit.router, prefix="/api/cockpit", tags=["Cockpit"])
 app.include_router(wetter.router, prefix="/api/wetter", tags=["Wetter"])
 app.include_router(aussichten.router, prefix="/api/aussichten", tags=["Aussichten"])
 app.include_router(prognosen.router, prefix="/api/aussichten", tags=["Prognosen"])
+# «App: Prognose-Seiten» C3 (K3-9): die Lese-Routen «heute» und «heute/steuern» — ohne Aufrufer bis C4.
+app.include_router(aussicht_heute.router, prefix="/api/aussichten", tags=["Prognosen"])
 app.include_router(
     solar_prognose.router, prefix="/api/solar-prognose", tags=["Solar-Prognose"]
 )

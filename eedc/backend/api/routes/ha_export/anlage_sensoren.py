@@ -241,7 +241,8 @@ async def calculate_anlage_sensors(
 
     ``kontext_out`` (S3, 21.09.2026) ist ein **Ausgabe-Dict**: wer es mitgibt, bekommt darin den
     ``FensterKontext`` dieser Anlage zurück (Schlüssel ``fenster``) und reicht ihn an
-    ``calculate_investition_sensors`` weiter.
+    ``calculate_investition_sensors`` weiter; seit Stufe C3 (K3-9) dazu das Prognose-Dict des Laufs (Schlüssel
+    ``prognose``, Leser: Route «Heute steuern»).
 
     ⭐ **Warum ein Ausgabe-Parameter und kein zweiter Rückgabewert:** Die Signatur
     ``-> list[SensorValue]`` hat fünf Aufrufer, von denen drei den Kontext nicht brauchen (YAML-Snippet,
@@ -444,4 +445,8 @@ async def calculate_anlage_sensors(
     )
     if kontext_out is not None:
         kontext_out["fenster"] = _fenster_ctx
+        # «App: Prognose-Seiten» C3 (K3-9): die Route «Heute steuern» liest den Überschuss vor dem Auto aus demselben Lauf.
+        kontext_out["prognose"] = _out.get("prognose")
+        # … und den heutigen allgemeinen Tarif der Kopf-Phase (dieselbe SoT-Ladung, die der REST-Export je Anlage macht).
+        kontext_out["strompreis"] = strompreis
     return sensor_values

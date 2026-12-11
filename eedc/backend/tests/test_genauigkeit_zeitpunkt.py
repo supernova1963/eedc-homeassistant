@@ -592,6 +592,20 @@ def test_guete_kennzahlen_raender_und_nutzen_ohne_datenbank(monkeypatch):
     assert pg.monatsmittel_je_tag_kwh(310.0, 2026, 12) == 10.0
     assert pg.monatsmittel_je_tag_kwh(290.0, 2028, 2) == 10.0, "Schaltjahr: 29 Tage"
 
+    # K3-9 / O-7: die Kalender-Stufe folgt der Treffer-Regel; Gegenprobe ohne Untergrenze: der trübe Tag wird «zu_hoch».
+    assert [pg.kalender_tag(p, i) for p, i in paare] == [(2.0, "treffer"), (-2.0, "treffer"), (3.5, "zu_hoch"),
+                                                       (0.8, "treffer")]
+    assert pg.kalender_tag(6.0, 10.0) == (-4.0, "zu_niedrig") and pg.kalender_tag(10.04, 10.0) == (0.0, "treffer")
+    monkeypatch.setattr(pg, "TREFFER_UNTERGRENZE_KWH", 0.0)
+    assert pg.kalender_tag(1.8, 1.0) == (0.8, "zu_hoch"), "Gegenprobe: ohne Untergrenze kein Treffer"
+    monkeypatch.undo()
+    # O-8: die Wetterlage eines Tages = die Klasse der meisten Stunden mit Strahlung; Gleichstand ⇒ wechselhaft.
+    from backend.services.wetter.utils import klassifiziere_tag
+    klar, diffus, nacht = (300.0, 10.0, 0.0, 1), (200.0, 90.0, 0.0, 3), (0.0, 90.0, 0.0, 3)
+    assert klassifiziere_tag([klar, klar, diffus, nacht, nacht, nacht]) == "klar", "Nachtstunden zählen nicht"
+    assert klassifiziere_tag([klar, diffus]) == "wechselhaft" and klassifiziere_tag([nacht]) is None
+    assert klassifiziere_tag([(300.0, None, 1.0, None)]) == "wechselhaft", "Niederschlag"
+
     assert pg.korrektur_nutzen_tag_kwh(14.0, 11.0, 10.0) == 3.0
     assert pg.korrektur_nutzen_tag_kwh(11.0, 14.0, 10.0) == -3.0, "Gegenprobe: vertauscht kippt das Vorzeichen"
     assert pg.korrektur_nutzen_tag_kwh(None, 11.0, 10.0) is None and pg.korrektur_nutzen_tag_kwh(14.0, 11.0, None) is None
@@ -688,6 +702,24 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr):
     ohne_param = await get_prognosen_genauigkeit_direkt(db, a.id, "mittag")
     assert ohne_param.guete.stand == "mittag", "ohne Parameter folgt der Stand dem Zeitpunkt"
 
+    # K3-9 «staende» (O-8): je Stunde und gezählter Quelle der Stand «ganzer Tag» für den 10.10., vom Vortag und vom Tag;
+    # das Ist als Ziel. Heute läuft der Tag noch.
+    from backend.api.routes.prognose_guete import get_guete, get_staende
+    st = await get_staende(anlage_id=a.id, tag=t1, db=db)
+    assert [(z.stand_tag, z.stunde, z.werte) for z in st.zeilen] == [
+        ("2026-10-09", 22, {"sfml": 19.0}), ("2026-10-09", 23, {"sfml": 11.0}), ("2026-10-10", 6, {"sfml": 19.0}),
+        ("2026-10-10", 7, {"sfml": 9.0}), ("2026-10-10", 8, {"eedc": 13.0}), ("2026-10-10", 12, {"sfml": 12.0}),
+        ("2026-10-10", 13, {"sfml": 19.0}), ("2026-10-10", 23, {"sfml": 10.5})]
+    assert (st.quellen, st.ist_kwh, st.ist_grund, st.tagesvergleich, st.quellen_nicht_gezaehlt) == (
+        ["eedc", "sfml"], 10.0, None, True, [])
+    jetzt = await get_staende(anlage_id=a.id, tag=None, db=db)
+    assert (jetzt.tag, jetzt.ist_kwh, jetzt.ist_grund, jetzt.zeilen) == (HEUTE.isoformat(), None, "heute_laeuft", [])
+    # «guete» ist dieselbe Tabelle wie das Feld der alten Route; jede Tageszahl nennt ihre Grundmenge.
+    g = await get_guete(anlage_id=a.id, tage=30, stand="vortag", db=db)
+    assert g.guete == r.guete and g.korrektur_nutzen_je_monat == r.korrektur_nutzen_je_monat
+    assert (g.von, g.bis, g.zeitraum_tage, g.belastbar_ab_tagen) == ("2026-10-10", "2026-11-08", 30, 20)
+    assert set(g.grundmenge) == {"guete.tage", "korrektur_nutzen_je_monat[].tage"}
+
     # Gegenprobe «wie gestern»: ohne das Ist vor dem Fenster fehlt der Wert am 10.10. ⇒ zwei gemeinsame Tage.
     await db.execute(TagesZusammenfassung.__table__.delete().where(
         TagesZusammenfassung.anlage_id == a.id, TagesZusammenfassung.datum == t1 - timedelta(days=1)))
@@ -777,6 +809,30 @@ async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzige
     assert _zeilen(rb)["solcast"].tagesfehler_kwh == 25.0, "Gegenprobe: an B gewählt ⇒ die Zeile steht (b)"
     b.prognose_quelle = None
 
+    # (4) auch für die Lese-Routen «staende» und «heute» (K3-9): an B kein SFML-Stand, keine SFML-Linie — mit Grund;
+    #     Gegenprobe: an B gewählt ⇒ Stand und Linie stehen.
+    from backend.api.routes.aussicht_heute import _quellen_linien
+    from backend.api.routes.prognose_guete import get_staende
+    db.add(_stand(b.id, "sfml", GESTERN, 9, GESTERN, 7.0))
+    linie = _stand(b.id, "sfml", HEUTE, 7, HEUTE, 8.0)
+    linie.stundenprofil = _profil(8.0)
+    db.add(linie)
+    db.add(_stand(b.id, "eedc", GESTERN, 9, GESTERN, 6.5))
+    await db.flush()
+    sb = await get_staende(anlage_id=b.id, tag=GESTERN, db=db)
+    assert [z.werte for z in sb.zeilen] == [{"eedc": 6.5}] and sb.ist_kwh == 5.0
+    assert ("sfml", "nicht_gewaehlt") in {(q.quelle, q.grund) for q in sb.quellen_nicht_gezaehlt}
+    linien, ohne = await _quellen_linien(db, b, HEUTE, "eedc")
+    assert linien == [] and ("sfml", "nicht_gewaehlt") in {(q.quelle, q.grund) for q in ohne}
+    b.prognose_quelle = "sfml"
+    await db.flush()
+    assert [z.werte for z in (await get_staende(anlage_id=b.id, tag=GESTERN, db=db)).zeilen] == [
+        {"eedc": 6.5, "sfml": 7.0}], "Gegenprobe: an B gewählt ⇒ der SFML-Stand steht"
+    linien, _ = await _quellen_linien(db, b, HEUTE, "eedc")
+    assert [(li.quelle, li.stand_stunde, li.kwh) for li in linien] == [("sfml", 7, 8.0)]
+    b.prognose_quelle = None
+    await db.flush()
+
     # (1) SFML an A gewählt, Home Assistant nicht erreichbar (Rückfall auf eedc) ⇒ die SFML-Zeile bleibt.
     a.prognose_quelle = "sfml"
     await db.flush()
@@ -835,12 +891,38 @@ async def test_tag_ohne_pv_schluessel_ist_in_der_guete_kein_ist(db, uhr, monkeyp
     assert [(n.nutzen_kwh_je_tag, n.tage) for n in r.korrektur_nutzen_je_monat] == [(2.3, 3)]
     assert [t.ist_kwh for t in r.tage] == [10.0, 0.0, 20.0, 0.0], "alte Felder: der Tag steht dort weiter mit 0,0"
 
+    # K3-9 «guete/kalender» und «guete/lagen» — eine Lesart: dieselben Tage wie ``guete.tage`` (Auftrag Sitzung 6, Punkt 0).
+    # Wetter am 10.10. klar, am 11.10. diffus (je zwei Stunden mit Strahlung, Nacht zählt nicht), am 12.10. keins.
+    from backend.api.routes.prognose_guete import get_guete_kalender, get_guete_lagen
+    from backend.models.tages_energie_profil import TagesEnergieProfil
+    for d, bew in ((t1, 10.0), (t2, 90.0)):
+        for h, strahlung in ((3, 0.0), (11, 300.0), (12, 300.0)):
+            db.add(TagesEnergieProfil(anlage_id=a.id, datum=d, stunde=h, globalstrahlung_wm2=strahlung,
+                                      bewoelkung_prozent=bew if strahlung else 50.0, niederschlag_mm=0.0, wetter_code=1))
+    await db.flush()
+    k = await get_guete_kalender(anlage_id=a.id, tage=30, stand="vortag", quelle=None, db=db)
+    tage_k = {t.datum: t for t in k.tage_liste}
+    assert (k.quelle, k.zeile_vorhanden, len(tage_k), k.tage, k.tage_mit_abweichung) == ("eedc", True, 30, 3, 3)
+    assert [(tage_k[d.isoformat()].abweichung_kwh, tage_k[d.isoformat()].stufe) for d in (t1, t2, t3)] == [
+        (2.0, "treffer"), (3.0, "zu_hoch"), (-2.0, "treffer")], "11.10.: Ist 0 mit PV-Schlüssel bleibt ein Tag (F-23)"
+    assert tage_k[t4.isoformat()].grund == "kein_ist" and tage_k["2026-11-08"].grund == "kein_ist"
+    assert k.stufen_grenzen["treffer_anteil"] == 0.25 and k.stufen_grenzen["treffer_untergrenze_kwh"] == 1.0
+    lagen = await get_guete_lagen(anlage_id=a.id, tage=30, stand="vortag", db=db)
+    assert [(g.gruppe, g.tage) for g in lagen.lagen] == [("klar", 1), ("diffus", 1), ("ohne_wetter", 1)]
+    assert sum(g.tage for g in lagen.lagen) == sum(g.tage for g in lagen.monate) == lagen.tage == r.guete.tage == 3
+    assert {z.quelle: z.tagesfehler_kwh for z in lagen.lagen[1].zeilen}["eedc"] == 3.0, "diffus = der 11.10."
+    # Gegenprobe: der Kalender aus ``tage[]`` der alten Felder gelesen zählt den 13.10. (dort Ist 0,0) — ein Tag mehr.
+    aus_alt = [t for t in r.tage if t.eedc_kwh is not None and t.ist_kwh is not None]
+    assert len(aus_alt) == 4 != k.tage_mit_abweichung
+
     # Gegenprobe im selben Test: ohne die Unterscheidung zählt der 13.10. als Ist 0 — ein Tag mehr, der Tagesfehler steigt.
     monkeypatch.setattr(pv_ist_heute, "pv_ist_gemessen_je_tag", ks.pv_ist_je_tag)
     g = await _route_stand(db, a.id, "vortag")
     assert (g.guete.tage, _zeilen(g)["eedc"].tagesfehler_kwh) == (4, 5.5)
     assert [(n.nutzen_kwh_je_tag, n.tage) for n in g.korrektur_nutzen_je_monat] == [(2.0, 4)]
     assert [t.ist_kwh for t in g.tage] == [t.ist_kwh for t in r.tage]
+    k_gegen = await get_guete_kalender(anlage_id=a.id, tage=30, stand="vortag", quelle=None, db=db)
+    assert k_gegen.tage_mit_abweichung == g.guete.tage == 4, "Kalender und Güte folgen derselben Lesestelle"
 
 
 async def test_spanne_und_lage_aus_den_tagen_der_anlage(db, monkeypatch):

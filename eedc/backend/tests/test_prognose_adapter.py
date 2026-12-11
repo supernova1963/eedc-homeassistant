@@ -444,3 +444,21 @@ def test_sfml_profil_heute_forecast_vor_hours_tag_aus_dem_parameter():
     assert profil == sfml_stundenprofil_aus_hours(hours), "forecast ohne Wert am Tag ⇒ hours"
     assert sfml_profil_heute(None, None, DATUM) == (None, None)
     assert sfml_profil_heute(None, {"08:00": 0}, DATUM) == (None, None), "nur Nullen ⇒ kein Profil"
+
+    # «App: Prognose-Seiten» C3 Sitzung 6 (Auftrag C4 O-10): die Vergleichs-Route nimmt die SFML-Spalte von heute aus
+    # derselben Folge. ``forecast`` nur mit Werten für morgen ⇒ heute aus ``hours`` wie die Live-Sicht, morgen bleibt aus
+    # ``forecast``. In jeder anderen Lage dieselben drei Reihen wie die alte Fassung (unten nachgebaut); Gegenprobe: die
+    # alte Fassung ließ heute leer.
+    from backend.api.routes.prognosen import _sfml_tagesprofile
+
+    def _alt(fc, hrs, heute):
+        if fc:
+            return sfml_stundenprofile_aus_forecast(fc, heute)
+        return [sfml_stundenprofil_aus_hours(hrs), [], []] if hrs else [[], [], []]
+
+    nur_morgen = [forecast[2]]
+    neu = _sfml_tagesprofile(nur_morgen, hours, DATUM)
+    assert neu[0] == sfml_stundenprofil_aus_hours(hours) and neu[1][10] == 0.9 and neu[1:] == _alt(nur_morgen, hours, DATUM)[1:]
+    assert not any(_alt(nur_morgen, hours, DATUM)[0]), "Gegenprobe: die alte Fassung ließ die Spalte von heute leer"
+    for fc, hrs in ((forecast, hours), (None, hours), (None, {"08:00": 0}), (nur_morgen, None), (None, None), ([], None)):
+        assert _sfml_tagesprofile(fc, hrs, DATUM) == _alt(fc, hrs, DATUM), (fc, hrs)

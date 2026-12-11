@@ -2,6 +2,7 @@
 Prognosen → Genauigkeit — Prognose vs. IST für die letzten N Tage.
 
 GET /api/aussichten/prognosen/{anlage_id}/genauigkeit
+GET /api/aussichten/prognosen/{anlage_id}/guete · …/guete/kalender · …/guete/lagen · …/staende  (K3-9, Stufe C3)
 
 Ausgelagert aus ``prognosen.py`` (Teilung T3, Stufe C3 «App: Prognose-Seiten», 11.12.2026) — nur verschoben. Pfad
 und Antwortmodell unverändert: ``prognosen.py`` hängt ``router`` dieses Moduls an seinen eigenen (main.py bindet
@@ -36,6 +37,9 @@ from backend.services.prognose_genauigkeit_service import (
 )
 
 router = APIRouter()
+#: Der Datums-Typ selbst — Proben ersetzen ``date`` dieses Moduls durch eine feste Uhr; die Typprüfung des Parameters
+#: ``tag`` (Route «staende») bleibt am echten Typ.
+_DATUM = date
 
 
 class GenauigkeitsEintrag(BaseModel):
@@ -411,3 +415,274 @@ async def _empfehlung_und_status(db: AsyncSession, anlage, eedc_signed, om_signe
             "tage": nutzen.tage,
         },
     }
+
+
+# ── K3-9 · Lese-Routen der Güte (Stufe C3, Sitzung 6) — ohne Aufrufer bis C4 ───────────────────────────────────────────
+#
+# Die Routen rechnen nichts: Tage, Ist, Regel F-21 und Tabelle kommen aus ``prognose_genauigkeit_service.guete_grundlage``
+# (eine Lesart: ``pv_ist_gemessen_je_tag`` und ``tage_ohne_tagesvergleich``, nie ``tage[]`` der alten Felder), die Kennzahlen
+# und die Kalender-Stufe aus dem Layer. Jede Tageszahl nennt ihre Grundmenge (Feld ``grundmenge``).
+
+#: Die Grundmengen der Tageszahlen (Feldpfad → Satz).
+GRUNDMENGE_GUETE = ("gemeinsame Tage des Stands im Fenster von … bis: jede Zeile der Tabelle hat an jedem dieser Tage einen "
+                    "Wert, mit Tagesvergleich und gemessenem Ist")
+GRUNDMENGE_NUTZEN = ("Tage des Monats im Fenster mit Tagesvergleich, gemessenem Ist und beiden Day-Ahead-Profilen (roh und "
+                     "korrigiert) — unabhängig von der Regel F-21 und vom Stand")
+
+
+class GueteRouteAntwort(BaseModel):
+    """K3-9 ``…/guete``: die Güte-Tabelle eines Zeitraums und Stands, Mindestfall, die nicht gezählten Quellen, Nutzen."""
+    anlage_id: int
+    von: str
+    bis: str
+    zeitraum_tage: int
+    guete: GueteTabelleAntwort
+    #: Mindestfall: unter so vielen gemeinsamen Tagen ist die Tabelle «noch nicht belastbar» (``guete.belastbar``).
+    belastbar_ab_tagen: int
+    quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
+    korrektur_nutzen_je_monat: List[NutzenMonat] = []
+    grundmenge: dict = {}
+
+
+class KalenderTag(BaseModel):
+    datum: str
+    #: Prognose − Ist (kWh, eine Stelle; + = zu hoch) — nur an den gemeinsamen Tagen der Güte.
+    abweichung_kwh: Optional[float] = None
+    stufe: Optional[Literal["treffer", "zu_hoch", "zu_niedrig"]] = None
+    #: ohne Abweichung: ``kein_ist`` (kein PV-Schlüssel) · ``ohne_tagesvergleich`` · ``keine_prognose`` ·
+    #: ``nicht_in_allen_zeilen`` (eine andere Zeile der Tabelle hat an dem Tag keinen Wert).
+    grund: Optional[str] = None
+
+
+class KalenderAntwort(BaseModel):
+    """O-7 ``…/guete/kalender``: je Kalendertag des Fensters Abweichung und Stufe der gewählten Quelle (Standard: die
+    Quelle der Seite), die Stufen-Grenzen als Feld."""
+    anlage_id: int
+    von: str
+    bis: str
+    stand: Stand
+    quelle: str
+    #: Hat die Quelle eine Zeile in der Güte-Tabelle? Nur dann ist ``tage_mit_abweichung == tage``.
+    zeile_vorhanden: bool
+    #: F-21: gesetzt, wenn die gewählte Quelle an dieser Anlage nicht gezählt wird.
+    quelle_nicht_gezaehlt: Optional[str] = None
+    tage: int
+    tage_mit_abweichung: int
+    stufen_grenzen: dict
+    tage_liste: List[KalenderTag] = []
+    quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
+    grundmenge: dict = {}
+
+
+class GueteGruppe(BaseModel):
+    """Die Güte einer Wetterlage oder eines Monats über die gemeinsamen Tage dieser Gruppe."""
+    gruppe: str
+    tage: int
+    zeilen: List[GueteZeile] = []
+
+
+class LagenAntwort(BaseModel):
+    """O-8 ``…/guete/lagen``: die Güte je Wetterlage (klar · diffus · wechselhaft · ohne_wetter) und je Monat, Nutzen der
+    Korrektur je Monat."""
+    anlage_id: int
+    von: str
+    bis: str
+    stand: Stand
+    tage: int
+    lagen: List[GueteGruppe] = []
+    monate: List[GueteGruppe] = []
+    korrektur_nutzen_je_monat: List[NutzenMonat] = []
+    quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
+    #: Die Regel der Einteilung (Satz) — die Klasse der meisten Stunden mit Strahlung, Gleichstand «wechselhaft».
+    lage_regel: str = ""
+    grundmenge: dict = {}
+
+
+class StandZeile(BaseModel):
+    """Eine Stunde der Mitschrift: je gezählter Quelle der Tagesertrag, den sie in dieser Stunde für den Tag nannte."""
+    stand_tag: str
+    stunde: int
+    werte: dict = {}
+
+
+class StaendeAntwort(BaseModel):
+    """O-8 ``…/staende``: die stündlichen Stände eines Tages (vom Vortag und vom Tag selbst), das Ist als Ziel."""
+    anlage_id: int
+    tag: str
+    quellen: List[str] = []
+    zeilen: List[StandZeile] = []
+    #: Das gemessene Ist des Tages (``pv_ist_gemessen_je_tag``); ``None`` mit ``ist_grund``.
+    ist_kwh: Optional[float] = None
+    #: ``kein_ist`` (kein PV-Schlüssel, keine Tageszeile) · ``heute_laeuft`` (der Tag ist nicht vorbei).
+    ist_grund: Optional[str] = None
+    #: ``False`` an einem Tag ohne Tagesvergleich (Mitternachtsbündel, verworfene PV) — das Ist steht, zählt aber in keiner
+    #: Güte.
+    tagesvergleich: bool = True
+    quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
+
+
+async def _anlage(db: AsyncSession, anlage_id: int):
+    anlage = (await db.execute(select(Anlage).where(Anlage.id == anlage_id))).scalar_one_or_none()
+    if not anlage:
+        raise not_found("Anlage")
+    return anlage
+
+
+def _nicht_gezaehlt(quellen: dict) -> list:
+    return [QuelleNichtGezaehlt(quelle=q, grund=g) for q, g in quellen.items() if g is not None]
+
+
+def _tabelle_antwort(tabelle) -> GueteTabelleAntwort:
+    return GueteTabelleAntwort(
+        stand=tabelle.stand, tage=tabelle.tage, belastbar=tabelle.belastbar,
+        zeilen=[GueteZeile(quelle=name, art=art, **_kennzahlen_felder(k)) for name, art, k in tabelle.zeilen],
+        monatsmittel_fehlt=tabelle.monatsmittel_fehlt,
+    )
+
+
+def _nutzen(g) -> list:
+    from backend.services.prognose_genauigkeit_service import korrektur_nutzen_je_monat
+    return [NutzenMonat(monat=m, nutzen_kwh_je_tag=n, tage=t)
+            for m, n, t in korrektur_nutzen_je_monat(g.tageszeilen, g.ist_je_tag, g.ohne_vergleich)]
+
+
+async def _grundlage(db: AsyncSession, anlage, tage: int, stand: Optional[str]):
+    from backend.services.prognose_genauigkeit_service import guete_grundlage, stand_der_anfrage
+    # Direktaufrufe (Tests) bekommen das Query-Objekt — dann der Standard.
+    tage = tage if isinstance(tage, int) else 30
+    return await guete_grundlage(db, anlage, heute=date.today(), tage=tage,
+                                 stand=stand_der_anfrage(stand if isinstance(stand, str) else None, ZEITPUNKT_STANDARD))
+
+
+@router.get("/prognosen/{anlage_id}/guete", response_model=GueteRouteAntwort)
+async def get_guete(
+    anlage_id: int,
+    tage: int = Query(default=30, ge=7, le=90, description="Zeitraum in Tagen (die Seite bietet 14, 30, 90)"),
+    stand: Optional[Stand] = Query(default=None, description="vortag (Standard), morgen, mittag oder abend"),
+    db: AsyncSession = Depends(get_db),
+):
+    """K3-9: die Güte-Tabelle (K3-3, K3-2) eines Zeitraums und Stands mit Mindestfall, Regel F-21 und Nutzen (K3-4)."""
+    from backend.core.berechnungen.prognose_genauigkeit import GUETE_BELASTBAR_AB_TAGEN
+
+    anlage = await _anlage(db, anlage_id)
+    g = await _grundlage(db, anlage, tage, stand)
+    return GueteRouteAntwort(
+        anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), zeitraum_tage=(g.bis - g.von).days + 1,
+        guete=_tabelle_antwort(g.tabelle), belastbar_ab_tagen=GUETE_BELASTBAR_AB_TAGEN,
+        quellen_nicht_gezaehlt=_nicht_gezaehlt(g.quellen), korrektur_nutzen_je_monat=_nutzen(g),
+        grundmenge={"guete.tage": GRUNDMENGE_GUETE, "korrektur_nutzen_je_monat[].tage": GRUNDMENGE_NUTZEN},
+    )
+
+
+def _seiten_quelle(anlage, quellen: dict) -> str:
+    """Die Quelle der Seite: die gewünschte (Resolver, vor dem Rückfall — wie F-21), wenn sie gezählt wird; sonst eedc."""
+    from backend.services.prognose_router import resolve_prognose_quelle
+    gewuenscht = resolve_prognose_quelle(anlage).gewuenscht
+    return gewuenscht if gewuenscht in quellen and quellen[gewuenscht] is None else "eedc"
+
+
+@router.get("/prognosen/{anlage_id}/guete/kalender", response_model=KalenderAntwort)
+async def get_guete_kalender(
+    anlage_id: int,
+    tage: int = Query(default=30, ge=7, le=90, description="Zeitraum in Tagen"),
+    stand: Optional[Stand] = Query(default=None, description="vortag (Standard), morgen, mittag oder abend"),
+    quelle: Optional[Literal["eedc", "openmeteo", "solcast", "sfml", "noxcast"]] = Query(
+        default=None, description="Quelle der Kacheln; ohne Angabe die Quelle der Seite"),
+    db: AsyncSession = Depends(get_db),
+):
+    """O-7: je Tag Abweichung in kWh und Stufe — an genau den gemeinsamen Tagen der Güte desselben Stands und Zeitraums."""
+    from backend.core.berechnungen.prognose_genauigkeit import KALENDER_STUFEN, TREFFER_ANTEIL, TREFFER_UNTERGRENZE_KWH
+    from backend.services.prognose_genauigkeit_service import kalender_der_quelle
+
+    anlage = await _anlage(db, anlage_id)
+    g = await _grundlage(db, anlage, tage, stand)
+    q = quelle if isinstance(quelle, str) else _seiten_quelle(anlage, g.quellen)
+    liste = [KalenderTag(datum=d.isoformat(), abweichung_kwh=a, stufe=s, grund=gr)
+             for d, a, s, gr in kalender_der_quelle(g, q)]
+    return KalenderAntwort(
+        anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), stand=g.tabelle.stand, quelle=q,
+        zeile_vorhanden=(q, "quelle") in g.tabelle.reihen, quelle_nicht_gezaehlt=g.quellen.get(q),
+        tage=g.tabelle.tage, tage_mit_abweichung=sum(1 for t in liste if t.abweichung_kwh is not None),
+        stufen_grenzen={"stufen": list(KALENDER_STUFEN), "treffer_anteil": TREFFER_ANTEIL,
+                        "treffer_untergrenze_kwh": TREFFER_UNTERGRENZE_KWH,
+                        "regel": "treffer: |Prognose − Ist| ≤ max(Anteil × Ist; Untergrenze); sonst zu_hoch oder "
+                                 "zu_niedrig nach dem Vorzeichen"},
+        tage_liste=liste, quellen_nicht_gezaehlt=_nicht_gezaehlt(g.quellen),
+        grundmenge={"tage": GRUNDMENGE_GUETE, "tage_mit_abweichung": GRUNDMENGE_GUETE},
+    )
+
+
+def _gruppen(tabelle, gruppe_je_tag: dict, reihenfolge) -> list:
+    from backend.services.prognose_genauigkeit_service import guete_nach_gruppen
+    return [GueteGruppe(gruppe=gr, tage=n, zeilen=[GueteZeile(quelle=name, art=art, **_kennzahlen_felder(k))
+                                                   for name, art, k in zeilen])
+            for gr, n, zeilen in guete_nach_gruppen(tabelle, gruppe_je_tag, reihenfolge)]
+
+
+@router.get("/prognosen/{anlage_id}/guete/lagen", response_model=LagenAntwort)
+async def get_guete_lagen(
+    anlage_id: int,
+    tage: int = Query(default=90, ge=7, le=90, description="Zeitraum in Tagen"),
+    stand: Optional[Stand] = Query(default=None, description="vortag (Standard), morgen, mittag oder abend"),
+    db: AsyncSession = Depends(get_db),
+):
+    """O-8: die Güte je Wetterlage (Einteilung der Stratifizierung: klar · diffus · wechselhaft) und je Monat über die
+    gemeinsamen Tage der Güte desselben Stands und Zeitraums; Nutzen der Korrektur je Monat."""
+    from backend.services.prognose_genauigkeit_service import wetterlage_je_tag
+    from backend.services.wetter.utils import LAGE_OHNE_WETTER, WETTERKLASSEN
+
+    anlage = await _anlage(db, anlage_id)
+    g = await _grundlage(db, anlage, tage if isinstance(tage, int) else 90, stand)
+    wetter = await wetterlage_je_tag(db, anlage_id, g.von, g.bis)
+    lage = {d: wetter.get(d, LAGE_OHNE_WETTER) for d in g.tabelle.gemeinsame_tage}
+    monat = {d: d.strftime("%Y-%m") for d in g.tabelle.gemeinsame_tage}
+    return LagenAntwort(
+        anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), stand=g.tabelle.stand, tage=g.tabelle.tage,
+        lagen=_gruppen(g.tabelle, lage, (*WETTERKLASSEN, LAGE_OHNE_WETTER)),
+        monate=_gruppen(g.tabelle, monat, ()),
+        korrektur_nutzen_je_monat=_nutzen(g), quellen_nicht_gezaehlt=_nicht_gezaehlt(g.quellen),
+        lage_regel=("Wetterlage eines Tages = die Klasse der Stratifizierung (klar · diffus · wechselhaft), die die meisten "
+                    "Stunden mit Strahlung tragen; Gleichstand ⇒ wechselhaft; ohne klassifizierte Stunde ohne_wetter"),
+        grundmenge={"tage": GRUNDMENGE_GUETE, "lagen[].tage": "Teil der gemeinsamen Tage (Σ = tage)",
+                    "monate[].tage": "Teil der gemeinsamen Tage (Σ = tage)",
+                    "korrektur_nutzen_je_monat[].tage": GRUNDMENGE_NUTZEN},
+    )
+
+
+@router.get("/prognosen/{anlage_id}/staende", response_model=StaendeAntwort)
+async def get_staende(
+    anlage_id: int,
+    tag: Optional[date] = Query(default=None, description="Der Tag (zieltag); ohne Angabe heute"),
+    db: AsyncSession = Depends(get_db),
+):
+    """O-8: je Stunde und gezählter Quelle der Stand «ganzer Tag» für ``tag`` (Vortag und Tag selbst), das Ist als Ziel.
+    Regel F-21: eine nicht gezählte Quelle hat keinen Stand in der Tabelle, sie steht mit Grund daneben."""
+    from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
+    from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
+    from backend.services.prognose_genauigkeit_service import GRUND_KEIN_IST, quellen_der_anlage
+    from backend.services.prognose_staende import staende_des_tags
+
+    anlage = await _anlage(db, anlage_id)
+    heute = date.today()
+    t = tag if isinstance(tag, _DATUM) else heute
+    quellen = await quellen_der_anlage(db, anlage)
+    zeilen: dict[tuple, dict] = {}
+    for s in await staende_des_tags(db, anlage_id, t):
+        if quellen.get(s.quelle, "unbekannt") is None:
+            zeilen.setdefault((s.stand_tag, s.stunde), {})[s.quelle] = s.kwh
+    ist_kwh, ist_grund = None, None
+    if t >= heute:
+        ist_grund = "heute_laeuft"
+    else:
+        tz = (await db.execute(select(TagesZusammenfassung).where(
+            TagesZusammenfassung.anlage_id == anlage_id, TagesZusammenfassung.datum == t))).scalar_one_or_none()
+        ist_kwh = (await pv_ist_gemessen_je_tag(db, anlage_id, [tz])).get(t) if tz is not None else None
+        ist_grund = GRUND_KEIN_IST if ist_kwh is None else None
+    ohne = await tage_ohne_tagesvergleich(db, anlage_id, "pv", von=t, bis=t) if t < heute else set()
+    return StaendeAntwort(
+        anlage_id=anlage_id, tag=t.isoformat(),
+        quellen=sorted({q for w in zeilen.values() for q in w}),
+        zeilen=[StandZeile(stand_tag=st.isoformat(), stunde=h, werte=w) for (st, h), w in zeilen.items()],
+        ist_kwh=ist_kwh, ist_grund=ist_grund, tagesvergleich=t not in ohne,
+        quellen_nicht_gezaehlt=_nicht_gezaehlt(quellen),
+    )

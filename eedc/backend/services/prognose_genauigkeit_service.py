@@ -38,7 +38,7 @@ auch kein Ampel-Sensor (ADR-002/P4).
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Literal, Optional, Sequence
 
@@ -308,6 +308,11 @@ class GueteTabelle:
     belastbar: bool
     zeilen: list[tuple[str, str, object]]
     monatsmittel_fehlt: Optional[str]
+    #: K3-9: die gemeinsamen Tage selbst (``tage`` ist ihre Zahl), die Prognose je Zeile ``(Name, Art) → {Tag: P}`` und das
+    #: gezählte Ist ``{Tag: I}`` — die Lese-Routen «guete/kalender» und «guete/lagen» zählen über genau diese Tage.
+    gemeinsame_tage: tuple[date, ...] = ()
+    reihen: dict = field(default_factory=dict)
+    ist: dict = field(default_factory=dict)
 
 
 async def guete_tabelle(db, anlage_id: int, tageszeilen: Sequence, ist_je_tag: dict, ohne_vergleich: set,
@@ -344,6 +349,7 @@ async def guete_tabelle(db, anlage_id: int, tageszeilen: Sequence, ist_je_tag: d
     return GueteTabelle(
         stand=stand, tage=len(gemeinsam), belastbar=len(gemeinsam) >= GUETE_BELASTBAR_AB_TAGEN,
         zeilen=zeilen, monatsmittel_fehlt=None if monatsmittel is not None else "keine_aktive_prognose",
+        gemeinsame_tage=tuple(gemeinsam), reihen=reihen, ist=ist,
     )
 
 
@@ -364,3 +370,108 @@ def korrektur_nutzen_je_monat(tageszeilen: Sequence, ist_je_tag: dict, ohne_verg
         if nutzen is not None:
             je_monat.setdefault(tz.datum.strftime("%Y-%m"), []).append(nutzen)
     return [(m, mittel_je_tag_kwh(w), len(w)) for m, w in sorted(je_monat.items())]
+
+
+# ── K3-9 · Lese-Routen der Güte («guete», «guete/kalender», «guete/lagen») ─────────────────────────────────────────────
+#
+# Eine Lesart (Auftrag Sitzung 6, Punkt 0): das Tages-Ist nur über ``pv_ist_gemessen_je_tag``, die Tage über
+# ``tage_ohne_tagesvergleich``; Kalender und Lagen zählen über die gemeinsamen Tage der Güte-Tabelle desselben Stands und
+# Zeitraums — nie über ``tage[]`` der alten Felder. Ein Tag in einer Lücke des PV-Zählers bleibt Ertrag 0 wie in Home
+# Assistant (F-23); «kein Ist» heißt nur: kein PV-Schlüssel.
+
+#: Gründe, aus denen ein Kalendertag keine Abweichung trägt (O-7).
+GRUND_KEIN_IST = "kein_ist"                          # keine Tageszeile oder kein PV-Schlüssel (Punkt 0)
+GRUND_OHNE_TAGESVERGLEICH = "ohne_tagesvergleich"    # Mitternachtsbündel oder verworfene PV (Zählerlücken wie HA)
+GRUND_KEINE_PROGNOSE = "keine_prognose"              # die Quelle nennt für den Tag keinen Wert zum Stand
+GRUND_NICHT_GEMEINSAM = "nicht_in_allen_zeilen"      # eine andere Zeile der Tabelle hat an dem Tag keinen Wert
+
+
+@dataclass(frozen=True)
+class GueteGrundlage:
+    """Die Bausteine einer Güte-Anfrage: Fenster ``von`` … ``bis`` (gestern), Tageszeilen, gemessenes Ist, Tage ohne
+    Tagesvergleich, Regel F-21 und die Güte-Tabelle des Stands."""
+
+    von: date
+    bis: date
+    tageszeilen: list
+    ist_je_tag: dict
+    ohne_vergleich: set
+    quellen: dict
+    tabelle: GueteTabelle
+
+
+async def guete_grundlage(db, anlage, *, heute: date, tage: int, stand: str) -> GueteGrundlage:
+    """Die Tage ``heute − tage`` bis gestern — dieselbe Fensterregel und dieselben Bausteine wie das Feld ``guete`` der
+    Route ``/genauigkeit`` (``prognose_guete._guete_felder``)."""
+    from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
+    from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
+
+    von, bis = heute - timedelta(days=tage), heute - timedelta(days=1)
+    zeilen = list((await db.execute(select(TagesZusammenfassung).where(
+        TagesZusammenfassung.anlage_id == anlage.id, TagesZusammenfassung.datum >= von,
+        TagesZusammenfassung.datum < heute,
+    ).order_by(TagesZusammenfassung.datum))).scalars().all())
+    ohne = await tage_ohne_tagesvergleich(db, anlage.id, "pv", von=von, bis=bis)
+    ist = await pv_ist_gemessen_je_tag(db, anlage.id, zeilen)
+    quellen = await quellen_der_anlage(db, anlage)
+    tabelle = await guete_tabelle(db, anlage.id, zeilen, ist, ohne, stand, quellen)
+    return GueteGrundlage(von, bis, zeilen, ist, ohne, quellen, tabelle)
+
+
+def _grund_ohne_abweichung(g: GueteGrundlage, reihe: Optional[dict], tag: date) -> str:
+    if g.ist_je_tag.get(tag) is None:
+        return GRUND_KEIN_IST
+    if tag in g.ohne_vergleich:
+        return GRUND_OHNE_TAGESVERGLEICH
+    if reihe is None or tag not in reihe:
+        return GRUND_KEINE_PROGNOSE
+    return GRUND_NICHT_GEMEINSAM
+
+
+def kalender_der_quelle(g: GueteGrundlage, quelle: str) -> list[tuple[date, Optional[float], Optional[str], Optional[str]]]:
+    """O-7 — je Kalendertag des Fensters ``(Tag, P − I in kWh, Stufe, Grund)`` der Zeile ``quelle``: Abweichung und Stufe
+    (Layer ``kalender_tag``) genau an den gemeinsamen Tagen der Tabelle, sonst der Grund. Die Zahl der Tage mit Abweichung
+    ist ``tabelle.tage``, sobald die Quelle eine Zeile hat."""
+    from backend.core.berechnungen.prognose_genauigkeit import kalender_tag
+
+    reihe = g.tabelle.reihen.get((quelle, "quelle"))
+    gemeinsam = set(g.tabelle.gemeinsame_tage) if reihe is not None else set()
+    out = []
+    tag = g.von
+    while tag <= g.bis:
+        if tag in gemeinsam:
+            abweichung, stufe = kalender_tag(reihe[tag], g.tabelle.ist[tag])
+            out.append((tag, abweichung, stufe, None))
+        else:
+            out.append((tag, None, None, _grund_ohne_abweichung(g, reihe, tag)))
+        tag += timedelta(days=1)
+    return out
+
+
+async def wetterlage_je_tag(db, anlage_id: int, von: date, bis: date) -> dict[date, str]:
+    """Die Wetterlage je Tag (``services/wetter/utils.klassifiziere_tag`` über die Stunden des Energieprofils); ein Tag
+    ohne klassifizierte Stunde mit Strahlung ist ``ohne_wetter``. Je Stunde zählt die erste Zeile."""
+    from backend.models.tages_energie_profil import TagesEnergieProfil as TEP
+    from backend.services.wetter.utils import LAGE_OHNE_WETTER, klassifiziere_tag
+
+    zeilen = (await db.execute(select(
+        TEP.datum, TEP.stunde, TEP.globalstrahlung_wm2, TEP.bewoelkung_prozent, TEP.niederschlag_mm, TEP.wetter_code,
+    ).where(TEP.anlage_id == anlage_id, TEP.datum >= von, TEP.datum <= bis).order_by(TEP.datum, TEP.stunde, TEP.id))).all()
+    je_tag: dict[date, dict[int, tuple]] = {}
+    for datum, stunde, *wetter in zeilen:
+        je_tag.setdefault(datum, {}).setdefault(stunde, tuple(wetter))
+    return {d: klassifiziere_tag(stunden.values()) or LAGE_OHNE_WETTER for d, stunden in je_tag.items()}
+
+
+def guete_nach_gruppen(tabelle: GueteTabelle, gruppe_je_tag: dict, reihenfolge: Sequence[str]) -> list[tuple]:
+    """O-8 — die Kennzahlen jeder Zeile der Tabelle je Gruppe (Wetterlage oder Monat) über die gemeinsamen Tage der Gruppe:
+    ``[(Gruppe, Tage, [(Name, Art, Kennzahlen)])]`` in ``reihenfolge``, danach unbekannte Gruppen sortiert. Jeder gemeinsame
+    Tag liegt in genau einer Gruppe — die Tage aller Gruppen ergeben ``tabelle.tage``."""
+    from backend.core.berechnungen.prognose_genauigkeit import guete_kennzahlen
+
+    gruppen: dict[str, list[date]] = {}
+    for d in tabelle.gemeinsame_tage:
+        gruppen.setdefault(gruppe_je_tag[d], []).append(d)
+    folge = [g for g in reihenfolge if g in gruppen] + sorted(g for g in gruppen if g not in reihenfolge)
+    return [(g, len(gruppen[g]), [(name, art, guete_kennzahlen([(r[d], tabelle.ist[d]) for d in gruppen[g]]))
+                                  for (name, art), r in tabelle.reihen.items()]) for g in folge]

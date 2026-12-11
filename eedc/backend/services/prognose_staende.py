@@ -273,6 +273,24 @@ async def stand_abend(db, anlage_id: int, quelle: str, tag: date) -> Optional[Pr
     ).order_by(PrognoseStand.stunde.desc()).limit(1))).scalar_one_or_none()
 
 
+async def staende_des_tags(db, anlage_id: int, tag: date) -> list[PrognoseStand]:
+    """K3-9 Route «staende»: jeder Stand für ``tag`` (``zieltag``) vom Vortag und vom Tag selbst — je Quelle und Stunde der
+    Tagesertrag, den die Quelle in dieser Stunde nannte («ganzer Tag»); sortiert nach Stand-Tag, Stunde, Quelle."""
+    return list((await db.execute(select(PrognoseStand).where(
+        PrognoseStand.anlage_id == anlage_id, PrognoseStand.zieltag == tag,
+        PrognoseStand.stand_tag.in_((tag - timedelta(days=1), tag)),
+    ).order_by(PrognoseStand.stand_tag, PrognoseStand.stunde, PrognoseStand.quelle))).scalars().all())
+
+
+async def letztes_profil(db, anlage_id: int, quelle: str, tag: date) -> Optional[PrognoseStand]:
+    """K3-9 Route «heute» (Quellen-Linien): der letzte Stand des Tages für den Tag selbst, der ein Stundenprofil trägt (das
+    Profil steht am ersten Stand des Tages und an den Ständen 6, 7, 8 Uhr) — sonst ``None``."""
+    return (await db.execute(select(PrognoseStand).where(
+        PrognoseStand.anlage_id == anlage_id, PrognoseStand.quelle == quelle, PrognoseStand.stand_tag == tag,
+        PrognoseStand.zieltag == tag, PrognoseStand.stundenprofil.isnot(None),
+    ).order_by(PrognoseStand.stunde.desc()).limit(1))).scalar_one_or_none()
+
+
 async def quellen_mit_staenden(db, anlage_id: int) -> set[str]:
     """Die Quellen, für die an dieser Anlage überhaupt ein Stand steht — die Güte fragt die Lesestellen nur für diese."""
     return set((await db.execute(select(PrognoseStand.quelle).where(

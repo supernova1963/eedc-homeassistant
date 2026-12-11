@@ -22,6 +22,7 @@ Schwesterdateien: `test_s3_geraete_fenster.py` (dieselben Stücke je Gerät),
 from datetime import date, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from backend.models.tages_energie_profil import TagesEnergieProfil, TagesZusammenfassung
 from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401 — Fixture (N-864: REST/MQTT an fester Uhr)
@@ -816,6 +817,23 @@ async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_r
     assert set(rest) == set(gruppe) | {p6[1]}
     assert rest == mqtt, (rest, mqtt)
 
+    # «App: Prognose-Seiten» C3 (K3-9): die Route «Heute steuern» zeigt, was der Sensor-Lauf trägt — auch um 00:00:05
+    # (Überschuss heute 0, «letzte Stunde» die des Vortags, «auffällig» AUS mit Grund). Gegenprobe: eine eigene Rechnung
+    # aus den Stunden von heute hätte keine «letzte Stunde» (heute ist noch keine Stunde gemessen).
+    from backend.api.routes.aussicht_heute import get_heute_steuern
+    steuern = await get_heute_steuern(anlage_id=anlage.id, db=db)
+    _steuern_gleich_lauf(steuern, werte)
+    route = {w.sensor.key: w for w in steuern.ueberschuss + steuern.abweichung}
+    assert (route["eedc_ueberschuss_heute_kwh"].sensor.value, route["eedc_ueberschuss_jetzt_kw"].sensor.value) == (0, 2.5)
+    assert route["eedc_prognose_auffaellig"].sensor.value is False and p6[0] not in route
+    assert route["eedc_ueberschuss_prognose_heute_kwh"].modell == "A" and route["eedc_ueberschuss_jetzt_kw"].modell is None
+    eigene_stunden = [z for z in (await db.execute(select(TagesEnergieProfil).where(
+        TagesEnergieProfil.anlage_id == anlage.id, TagesEnergieProfil.datum == heute))).scalars()]
+    assert eigene_stunden == [], "Gegenprobe: aus den Stunden von heute gäbe es um 00:00:05 keine «letzte Stunde»"
+    # K3-11: 21 kWh Überschuss erwartet (kein Wallbox-Anteil ⇒ der Sensor), kein Gerät ⇒ es gibt etwas zu verschieben.
+    assert (steuern.erwarteter_ueberschuss_aus, steuern.nichts_zu_verschieben) == (
+        "eedc_ueberschuss_prognose_heute_kwh", False)
+
     # Nach der ersten Stunde: Zeile 1 (00–01 Uhr), kein Überschuss, 0,8 kWh Defizit.
     db.add(TagesEnergieProfil(anlage_id=anlage.id, datum=heute, stunde=1, pv_kw=0.0, verbrauch_kw=0.8,
                               ueberschuss_kw=0.0, defizit_kw=0.8, netzbezug_kw=0.8))
@@ -834,3 +852,16 @@ async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_r
     assert _sv(werte, p6[0]) is None, "die erste Stunde ist keine Sonnenstunde: weiter keine Prozentzahl"
     ampel = _sv(werte, p6[1])
     assert (ampel.value, ampel.zusatz_attribute) == (False, ampel_vor_sonne)
+    _steuern_gleich_lauf(await get_heute_steuern(anlage_id=anlage.id, db=db), werte)
+
+
+def _steuern_gleich_lauf(steuern, werte) -> None:
+    """K3-9: jeder Wert der Route «steuern» ist der Export-Sensor desselben Laufs (Schlüssel, gerundeter Wert, Attribute);
+    jeder Sensor der drei Gruppen, den der Lauf trägt, steht in der Route."""
+    from backend.api.routes.aussicht_heute import ABWEICHUNG_WERTE, SPEICHER_WERTE, UEBERSCHUSS_WERTE
+    from backend.api.routes.ha_export.schemas import SensorExportItem
+
+    lauf = {sv.definition.key: SensorExportItem.von_sensorwert(sv) for sv in werte if sv.value is not None}
+    gruppen = {k for k, _m in SPEICHER_WERTE + UEBERSCHUSS_WERTE + ABWEICHUNG_WERTE}
+    route = {w.sensor.key: w.sensor for w in steuern.speicher + steuern.ueberschuss + steuern.abweichung}
+    assert route == {k: v for k, v in lauf.items() if k in gruppen}

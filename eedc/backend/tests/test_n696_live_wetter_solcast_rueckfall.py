@@ -223,3 +223,87 @@ async def test_schreib_route_lehnt_unbekannte_quelle_ab_bestandswert_bleibt_lesb
     res = await _http(db, "foo")
     assert (res["prognose_quelle"], res["prognose_quelle_hinweis"]) == ("eedc", "Unbekannte Quelle 'foo'. eedc-Prognose aktiv.")
     assert res["pv_prognose_kwh"] == pytest.approx(21.4)
+
+
+async def test_k3_9_heute_liest_die_zahlen_der_live_sicht(db, naehte, monkeypatch):
+    """«App: Prognose-Seiten» C3 (K3-9): die Route «heute» liest den Kopf aus der Live-Sicht desselben Aufrufs, die
+    Messgrenze, den Faktor und die nächsten Tage aus dem Kanon, das Profil einer weiteren Quelle aus der Mitschrift — eedc
+    und Solcast als Quelle der Seite. Im selben Test: «Bis jetzt» neu ist leer ohne Messgrenze, das alte Feld bleibt 13,2;
+    Gegenprobe: ein selbst gerechneter Rest (Prognose − Ist) wiche ab."""
+    from datetime import date, datetime, timedelta
+
+    import backend.services.prognose_kanon as pk
+    from backend.api.routes import aussicht_heute
+    from backend.models.prognose_stand import PrognoseStand
+
+    fest = date.fromisoformat(TAG)
+
+    class _Tag(date):
+        @classmethod
+        def today(cls):  # noqa: D102 — feste Uhr der Route (Stand «Morgen», Mitschrift)
+            return fest
+    monkeypatch.setattr(aussicht_heute, "date", _Tag)
+
+    kanon = _kanon()
+    morgen = [dict(datum=(fest + timedelta(days=i)).isoformat(), eedc_kwh=10.0 + i) for i in (1, 2, 3)]
+    kanon.tage += [pk.KanonTag(om_kwh=None, vm_kwh=None, nm_kwh=None, profil=None, om_stundenprofil_kwh=None,
+                               om_vollstaendig=True, **t) for t in morgen]
+
+    async def _kanon_f(*a, **k):  # noqa: ARG001
+        return kanon
+    monkeypatch.setattr(pk, "kanon_tagesprognose", _kanon_f)
+
+    async def _beide(quelle: str) -> tuple[dict, dict]:
+        live = await _http(db, quelle)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=_app(db)), base_url="http://test") as client:
+            resp = await client.get(f"/api/aussichten/heute/{live['anlage_id']}")
+        assert resp.status_code == 200, resp.text
+        return live, resp.json()
+
+    live, h = await _beide("eedc")
+    k = h["kopf"]
+    assert (k["quelle"], k["prognose_heute_kwh"], k["erwartet_heute_kwh"], k["bis_jetzt_kwh"], k["rest_heute_kwh"]) == (
+        live["prognose_quelle"], live["pv_prognose_kwh"], live["pv_prognose_heute_rollend_kwh"],
+        live["pv_ist_bisher_kwh"], live["pv_prognose_rest_kwh"]) == ("eedc", 21.4, 20.5, 13.2, 7.3)
+    assert k["rest_heute_kwh"] != round(21.4 - 13.2, 1), "Gegenprobe: Prognose − Ist wäre 8,2"
+    assert (k["bis_jetzt_gemessen_kwh"], k["messgrenze_slot"]) == (None, None), "ohne Messgrenze leer, nicht 13,2"
+    prognose_live = {int(p["zeit"][:2]): p["pv_ertrag_kw"] for p in live["verbrauchsprofil"]}
+    assert [s["prognose_kwh"] for s in h["tagesverlauf"]] == [prognose_live.get(s) for s in range(24)]
+    assert all(s["ist_kwh"] is None for s in h["tagesverlauf"]), "ohne Messgrenze kein Ist"
+    assert [(t["kwh"], t["quelle"]) for t in h["naechste_tage"]] == [(11.0, "eedc"), (12.0, "eedc"), (13.0, "eedc")]
+    assert (k["morgen_kwh"], k["spanne_bezug"], h["ohne_pv_stunden"]) == (11.0, "der letzten 90 Tage", False)
+
+    # Mit Messgrenze (Slot 12): das neue Feld trägt das Ist; die Erwartung beginnt nach der Grenze. Eine weitere Quelle
+    # (Open-Meteo, gezählt) bekommt ihre Linie aus dem letzten Stand von heute mit Profil.
+    kanon.ist_bisher_bis_slot = 12
+    db.add(PrognoseStand(anlage_id=live["anlage_id"], quelle="openmeteo", stand_tag=fest, stunde=7,
+                         zieltag=fest, kwh=19.0, stundenprofil=[1.0] * 24, erstellt_am=datetime(2026, 1, 1)))
+    await db.flush()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=_app(db)), base_url="http://test") as client:
+        h = (await client.get(f"/api/aussichten/heute/{live['anlage_id']}")).json()
+    assert (h["kopf"]["bis_jetzt_gemessen_kwh"], h["kopf"]["messgrenze_slot"]) == (13.2, 12)
+    assert [s["erwartung_kwh"] is not None for s in h["tagesverlauf"]] == [False] * 13 + [True] * 11
+    assert [(li["quelle"], li["kwh"]) for li in h["quellen_linien"]] == [("openmeteo", 19.0)]
+
+    naehte["solcast"] = _solcast()
+    live, h = await _beide("solcast")
+    k = h["kopf"]
+    assert (k["quelle"], k["prognose_heute_kwh"], k["rest_heute_kwh"], k["spanne_bezug"]) == (
+        "solcast", live["pv_prognose_kwh"], live["pv_prognose_rest_kwh"], "von der Quelle")
+    assert k["spanne_heute"] == live["spanne_heute"] and k["spanne_heute"]["unten_kwh"] == 12.1
+    prognose_live = {int(p["zeit"][:2]): p.get("pv_ml_prognose_kw") for p in live["verbrauchsprofil"]}
+    assert [s["prognose_kwh"] for s in h["tagesverlauf"]] == [prognose_live.get(s) for s in range(24)]
+    assert [(t["quelle"], t["rueckfall"]) for t in h["naechste_tage"]] == [("eedc", True)] * 3, \
+        "Solcast nennt im Live-Pfad keine Folgetage: eedc mit Rückfall"
+
+
+def _app(db) -> FastAPI:
+    from backend.api.routes import aussicht_heute
+
+    app = FastAPI()
+    app.include_router(aussicht_heute.router, prefix="/api/aussichten")
+
+    async def _db():
+        yield db
+    app.dependency_overrides[get_db] = _db
+    return app

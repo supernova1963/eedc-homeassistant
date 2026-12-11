@@ -365,9 +365,12 @@ async def test_p7_sensor_zustand_ist_die_summe_und_traegt_das_datum(db, monkeypa
     anlage = await _anlage(db)
     wp = {h: 0.1 for h in range(24)}
     by_key = await _export_sensoren(
-        db, anlage, monkeypatch, _profil(wp_werktag=wp, referenz_hdd_kd=5.0),
+        db, anlage, monkeypatch, _profil(wp_werktag=wp, referenz_hdd_kd=5.0, wallbox_werktag={h: 0.2 for h in range(24)}),
     )
     (p,) = dicts
+    # K3-9: das Dict trägt «Überschuss vor dem Auto» für die Route «Heute steuern» (der Kanon dieser Probe hat kein
+    # Profil ⇒ PV 0 je Stunde ⇒ 0,0; ohne gelernten Wallbox-Anteil gäbe es keinen Wert — Layer-Probe in K3-6 unten).
+    assert p["ueberschuss_vor_dem_auto_kwh"] == 0.0
     assert p["verbrauch_morgen_stunden_label"] == list(range(24))
     assert len(p["verbrauch_morgen_stunden_label"]) == len(p["verbrauch_morgen_stundenprofil_kwh"])
     assert p["verbrauch_morgen_datum"] == "2026-03-19"

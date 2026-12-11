@@ -146,6 +146,23 @@ def guete_kennzahlen(paare: Sequence[tuple[float, float]]) -> Optional[GueteKenn
     )
 
 
+#: O-7 «Fehlerkalender» (Route ``guete/kalender``, K3-9): die Stufen eines Tages — «treffer» nach der Treffer-Regel der
+#: Güte (:func:`ist_treffer`, Grenzen :data:`TREFFER_ANTEIL` und :data:`TREFFER_UNTERGRENZE_KWH`), sonst «zu_hoch» oder
+#: «zu_niedrig» nach dem Vorzeichen von ``P − I``.
+KALENDER_STUFEN: tuple[str, ...] = ("treffer", "zu_hoch", "zu_niedrig")
+
+
+def kalender_tag(prognose_kwh: float, ist_kwh: float) -> tuple[float, str]:
+    """O-7: ``(P − I in kWh, eine Stelle; Stufe)`` eines Tages — dieselbe Treffer-Regel wie die Kennzahl «Treffer» der
+    Güte-Tabelle, damit Kalender und Tabelle einen Tag gleich einordnen."""
+    p, i = float(prognose_kwh), float(ist_kwh)
+    if ist_treffer(p, i):
+        stufe = "treffer"
+    else:
+        stufe = "zu_hoch" if p > i else "zu_niedrig"
+    return _ohne_minus_null(round(p - i, 1)), stufe
+
+
 def monatsmittel_je_tag_kwh(monat_kwh: float, jahr: int, monat: int) -> float:
     """K3-3 Vergleichsgröße «langjähriges Monatsmittel»: PVGIS-Monatsertrag ÷ Tage des Monats (A-25, ungerundet)."""
     return float(monat_kwh) / calendar.monthrange(jahr, monat)[1]

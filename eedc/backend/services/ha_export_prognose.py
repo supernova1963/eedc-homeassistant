@@ -184,6 +184,7 @@ async def berechne_prognose_export(db, anlage, *, skip_jitter: bool = False) -> 
         # die Kachel in Cockpit → Live, aus demselben Dienst. `None` ohne
         # individuelles Profil (kein Sensor aus einem Standardprofil, N-332).
         from backend.services.verbrauchsprognose_heute import (
+            ueberschuss_vor_dem_auto,
             verbrauchsprognose_heute,
             verbrauchsprognose_morgen,
         )
@@ -302,6 +303,12 @@ async def berechne_prognose_export(db, anlage, *, skip_jitter: bool = False) -> 
             "speicher_eta_prozent": speicher_eta,
             "speicher_soc_prozent": akt_soc,
             "stundenprofil_heute": [round(v, 2) for v in stunden_kwh_heute],
+            # «App: Prognose-Seiten» C3 (K3-6, K3-9): der Überschuss vor dem Auto — dieselbe Paarung wie «Überschuss-
+            # Prognose heute» (``stundenprofil_heute`` ↔ ``verbrauch_stundenprofil_kwh``, Position für Position); kein
+            # Sensor, Leser ist die Route «Heute steuern». ``None`` ohne Verbrauchsprognose oder gelernten Wallbox-Anteil.
+            "ueberschuss_vor_dem_auto_kwh": ueberschuss_vor_dem_auto(
+                verbrauch, [round(v, 2) for v in stunden_kwh_heute],
+            ),
             # ── S3b: die Abregelung von heute, in der Skala der Kappung ─────
             "abregelung_om_kwh": heute_tag.abregelung_om_kwh if heute_tag else None,
             "abregelung_om_stundenprofil_kwh": (

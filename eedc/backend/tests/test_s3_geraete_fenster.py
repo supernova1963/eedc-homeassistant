@@ -870,6 +870,36 @@ async def test_rest_und_mqtt_verteilen_gleich_und_die_abwahl_wirkt_nicht(db, mon
     abgewaehlt = await _mqtt(("wp_warmwasser_fenster_ab",))
     assert abgewaehlt == {k: w for k, w in mqtt.items() if k[1] != "wp_warmwasser_fenster_ab"}
 
+    # «App: Prognose-Seiten» C3 (K3-9): die Route «Heute steuern» zeigt dieselben sechs Fenster (Wert und Attribut), Kosten
+    # und Ersparnis aus den Attributen, und je Fenster, ob es an Home Assistant geht (Export an, Warmwasser abgewählt).
+    # Gegenprobe: das Fenster des Verbrauchers allein gerechnet (eigene Rechnung ohne Verteilung) läge woanders.
+    from backend.api.routes.aussicht_heute import get_heute_steuern
+    from backend.core.berechnungen.heute_steuern import nichts_zu_verschieben
+    from backend.services import mqtt_broker_settings as mbs
+
+    async def _an(_db):
+        return True
+
+    async def _ab(_db):
+        return {"wp_warmwasser_fenster_ab"}
+    monkeypatch.setattr(mbs, "export_aktiviert", _an)
+    monkeypatch.setattr(mbs, "abgewaehlte_sensoren", _ab)
+    steuern = await get_heute_steuern(anlage_id=anlage.id, db=db)
+    route = {(g.investition_id, f.wert.sensor.key): f for g in steuern.fenster for f in g.fenster}
+    assert {k: (f.wert.sensor.value, f.wert.sensor.attribute) for k, f in route.items()} == rest
+    assert {k[1]: f.wert.an_home_assistant for k, f in route.items()} == {
+        k: k != "wp_warmwasser_fenster_ab" for k in fenster}
+    for (_i, key), f in route.items():
+        attr = {"wp_heizfenster_stunden": "ersparnis_cent_vs_profil", "wp_kuehlfenster_ab": None}.get(
+            key, "ersparnis_cent_vs_jetzt")
+        assert (f.ersparnis_attribut, f.ersparnis_cent, f.kosten_cent) == (
+            attr, f.wert.sensor.attribute.get(attr) if attr else None, f.wert.sensor.attribute.get("kosten_cent"))
+        assert f.wert.modell == "A"
+    assert route[(v.id, "sonstiges_fenster_ab")].wert.sensor.value != _sv(allein, "sonstiges_fenster_ab").value
+    erwartet = next(w for w in steuern.ueberschuss if w.sensor.key == "eedc_ueberschuss_prognose_heute_kwh")
+    assert steuern.nichts_zu_verschieben == nichts_zu_verschieben(
+        [f.ersparnis_cent for f in route.values()], erwartet.sensor.value) and steuern.export_aktiviert is True
+
 
 async def test_ein_fenster_wandert_nach_morgen_nimmt_vom_ueberschuss_von_morgen_rest_gleich_mqtt(db, monkeypatch):
     """Der Überschuss für morgen (10.12.2026): um 14:00 mit Börse und beiden Reihen für morgen (dieselbe PV-Glocke,

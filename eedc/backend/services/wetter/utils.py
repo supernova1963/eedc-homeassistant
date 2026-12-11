@@ -151,3 +151,29 @@ def klassifiziere_stunde(
     if bewoelkung_prozent > 70:
         return "diffus"
     return "wechselhaft"
+
+
+#: Lage eines Tages ohne eine klassifizierte Stunde mit Strahlung (Route ``guete/lagen``, K3-9).
+LAGE_OHNE_WETTER = "ohne_wetter"
+
+
+def klassifiziere_tag(stunden) -> Optional[Wetterklasse]:
+    """Die Wetterlage eines Tages (Route ``guete/lagen``, K3-9; O-8 «Einteilung wie die Stratifizierung»): die Klasse, die
+    :func:`klassifiziere_stunde` den meisten Stunden des Tages gibt, gezählt über die Stunden mit Strahlung
+    (``globalstrahlung_wm2 > 0``). Gleichstand zweier Klassen ⇒ «wechselhaft» (der Tag wechselt zwischen ihnen).
+
+    ``stunden``: je Stunde ``(globalstrahlung_wm2, bewoelkung_prozent, niederschlag_mm, wetter_code)``. ``None`` ohne eine
+    klassifizierte Stunde mit Strahlung.
+    """
+    zaehler: dict[str, int] = {}
+    for strahlung, bewoelkung, niederschlag, code in stunden:
+        if strahlung is None or strahlung <= 0:
+            continue
+        klasse = klassifiziere_stunde(bewoelkung, niederschlag, code)
+        if klasse is not None:
+            zaehler[klasse] = zaehler.get(klasse, 0) + 1
+    if not zaehler:
+        return None
+    meiste = max(zaehler.values())
+    spitze = [k for k in WETTERKLASSEN if zaehler.get(k) == meiste]
+    return spitze[0] if len(spitze) == 1 else "wechselhaft"
