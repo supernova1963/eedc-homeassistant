@@ -18,7 +18,7 @@ Lücke in Home Assistant (in der Stundentabelle beschriftet „enthält n Stunde
 unverändertem Stand, gilt kWp × 1,5 × Stunden seit der letzten Änderung (höchstens 24 Stunden) — sonst würde jeder echte
 Nachtrag als unmöglicher Wert gemeldet. Dieselbe Regel entscheidet beim Rechnen der Tage, ob eine Menge verworfen wird.
 
-**Ein BHKW oder Windrad hat keine Schwelle (seit 10.12.2026):** Die Schwelle gilt deinen PV-Modulen und
+**Ein BHKW oder Windrad hat keine Schwelle (seit v4.3.8):** Die Schwelle gilt deinen PV-Modulen und
 Balkonkraftwerken. Die Erzeugung eines Geräts „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW) zählt eedc, wie der Zähler
 sie liefert — auch wenn sie allein oder zusammen mit der PV über der Schwelle liegt. Bis dahin verwarf eedc beim Rechnen
 eines solchen Tages die Stunden des BHKW oder gleich die ganze Stunde samt PV, wenn beide zusammen über der Schwelle lagen.

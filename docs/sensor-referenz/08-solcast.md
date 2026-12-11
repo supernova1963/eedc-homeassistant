@@ -23,7 +23,7 @@ Filter (v3.16.11): nur Sensoren mit `unit_of_measurement=kWh` und ohne „verble
 
 Direkter API-Aufruf für Standalone-Nutzer ohne HA-Integration. Konfiguration in den Anlagenstammdaten ([Einstellungen → Stammdaten → Solarprognose](HANDBUCH_EINSTELLUNGEN.md#23-solarprognose)).
 
-- **Zwischenspeicher:** eedc hält den Abruf im Arbeitsspeicher (im freien Zugang 2 Stunden). Der Solcast-Eintrag überlebt **keinen** Neustart — er landet nicht im Zwischenspeicher der Datenbank; nach einem Neustart ruft eedc neu ab. Im freien Zugang (10 Abrufe je Tag) sind das je Dachfläche 11 Abrufe am Tag, mit dauernd offener Live-Sicht 12. (Bis 10.12.2026 stand hier, beide Zwischenspeicher überlebten Neustarts — gemessen trifft das für Solcast nicht zu.)
+- **Zwischenspeicher:** eedc hält den Abruf im Arbeitsspeicher (im freien Zugang 2 Stunden). Der Solcast-Eintrag überlebt **keinen** Neustart — er landet nicht im Zwischenspeicher der Datenbank; nach einem Neustart ruft eedc neu ab. Im freien Zugang (10 Abrufe je Tag) sind das je Dachfläche 11 Abrufe am Tag, mit dauernd offener Live-Sicht 12. (Bis v4.3.7 stand hier, beide Zwischenspeicher überlebten Neustarts — gemessen trifft das für Solcast nicht zu.)
 - **Der Wert für heute:** Solcast liefert über die API die Vorhersage ab dem Abruf. Nach Sonnenaufgang ist der Solcast-Wert für heute deshalb nur der **Rest des Tages ab dem Abruf** (benannte Grenze; Herleitung und Folgen für die Prognose-Güte in [Handbuch Prognosen §2.3](HANDBUCH_PROGNOSEN.md#23-solcast--optional-dritte-meinung) und [BERECHNUNGEN](BERECHNUNGEN.md)). Über die HA-Integration (Variante A) gilt beides nicht.
 
 ### Slot-Konvention
