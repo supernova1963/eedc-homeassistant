@@ -20,7 +20,8 @@
 import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/react'
 
-import { PvgKpiMatrix } from './PrognoseVergleichTeile'
+import { PvgKpiMatrix, PvgNichtGezaehlt } from './PrognoseVergleichTeile'
+import { Pvg24hTabelle } from './PrognoseVergleichTabellen'
 import { Pvg7TageTabelle } from './PrognoseVergleichTabellen'
 import type { PrognoseVergleichVM } from './usePrognoseVergleich'
 import type { PrognosenVergleich, VergleichsTageAntwort, VergleichsTag, StundenProfilEintrag } from '../../api/aussichten'
@@ -148,5 +149,33 @@ describe('N-128 — die relative Abweichung ist gekappt', () => {
 
     expect(container.textContent).toContain('(5 %)')
     expect(container.textContent).not.toContain('> 999 %')
+  })
+})
+
+// Regel F-21 (N-869): ohne Solcast an dieser Anlage nennt der Block «Tages-/Stundenprofil» den Grund mit dem Satz der
+// Prognosegüte — keine Solcast-Spalte, keine Solcast-Zahl, kein Knopf.
+describe('N-869 — Solcast aus Home Assistant an einer Anlage, an der es nicht zählt', () => {
+  const ohneSolcast: Partial<PrognosenVergleich> = {
+    solcast_verfuegbar: false, solcast_status: null, solcast_hinweis: null, solcast_quelle: null,
+    solcast_heute_kwh: null, solcast_morgen_kwh: null, solcast_uebermorgen_kwh: null,
+    solcast_stundenprofil: [], solcast_tage: [], solcast_tageshaelften: [null, null, null],
+    quellen_nicht_gezaehlt: [{ quelle: 'solcast', grund: 'nicht_gewaehlt' }],
+  }
+
+  it('nennt den Grund im Satz der Prognosegüte; die Matrix und die Tabellen tragen kein Solcast', () => {
+    const vm = vmVon(ohneSolcast, vergleichsTage([tag('2026-08-04', 10.5, { openmeteo: 11.0, eedc: 10.7 })]))
+    const satz = render(<PvgNichtGezaehlt vm={vm} />).container.textContent
+    expect(satz).toBe('Solcast kommt aus Home Assistant und gehört zu keiner bestimmten Anlage. eedc zeigt sie nur an'
+      + ' der Anlage, deren Prognosequelle sie ist.')
+    for (const block of [<PvgKpiMatrix vm={vm} key="m" />, <Pvg24hTabelle vm={vm} key="s" />, <Pvg7TageTabelle vm={vm} key="t" />]) {
+      expect(render(block).container.textContent).not.toMatch(/Solcast|SC/)
+    }
+  })
+
+  it('fehlende Mitschrift: «keine Spalte»; ohne Grund rendert nichts', () => {
+    const vm = vmVon({ ...ohneSolcast, quellen_nicht_gezaehlt: [{ quelle: 'solcast', grund: 'keine_mitschrift' }] })
+    expect(render(<PvgNichtGezaehlt vm={vm} />).container.textContent).toMatch(/Deshalb steht hier keine Spalte\.$/)
+    expect(render(<PvgNichtGezaehlt vm={vmVon()} />).container.innerHTML).toBe('')
+    expect(render(<PvgNichtGezaehlt vm={vmVon({ quellen_nicht_gezaehlt: [] })} />).container.innerHTML).toBe('')
   })
 })

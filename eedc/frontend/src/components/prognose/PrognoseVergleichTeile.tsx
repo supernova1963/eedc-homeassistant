@@ -38,6 +38,7 @@ import {
 } from 'recharts'
 import type { PrognoseVergleichVM } from './usePrognoseVergleich'
 import { Q, eedcKlasse, PrognoseColgroup, chartDatenVon, sichtbareStunden } from './PrognoseVergleichTabellen'
+import { staendeNichtGezaehltSatz } from './kalenderLagenTexte'
 
 function fmtKwh(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
@@ -419,6 +420,23 @@ export function PvgStatusHinweise({ vm, parkbar }: {
         )
       })()}
     </>
+  )
+  return parkbar ? <Parkbar id={parkbar.id} titel={parkbar.titel}>{inhalt}</Parkbar> : inhalt
+}
+
+/** Regel F-21 im Block «Tages-/Stundenprofil» (N-869): ein Satz je Grund für die Quellen des Home Assistant, die an
+ *  dieser Anlage nicht gezeigt werden — derselbe Satz wie im Block «Prognosegüte» (`gueteTexte.ts::nichtGezaehltSatz`),
+ *  bei fehlender Mitschrift mit «Spalte» statt «Zeile» (`staendeNichtGezaehltSatz`). Kein Knopf, kein Sprung; ohne Grund
+ *  rendert nichts (self-wrap wie `PvgStatusHinweise`). */
+export function PvgNichtGezaehlt({ vm, parkbar }: { vm: PrognoseVergleichVM; parkbar?: { id: string; titel: string } }) {
+  const liste = vm.data?.quellen_nicht_gezaehlt ?? []
+  const jeGrund = new Map<string, string[]>()
+  for (const q of liste) jeGrund.set(q.grund, [...(jeGrund.get(q.grund) ?? []), q.quelle])
+  if (jeGrund.size === 0) return null
+  const inhalt = (
+    <div className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
+      {[...jeGrund.entries()].map(([grund, quellen]) => <p key={grund}>{staendeNichtGezaehltSatz(grund, quellen)}</p>)}
+    </div>
   )
   return parkbar ? <Parkbar id={parkbar.id} titel={parkbar.titel}>{inhalt}</Parkbar> : inhalt
 }

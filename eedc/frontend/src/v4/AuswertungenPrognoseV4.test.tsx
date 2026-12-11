@@ -43,7 +43,7 @@ vi.mock('../components/prognose/usePrognoseVergleich', () => ({
 }))
 vi.mock('../components/prognose/PrognoseVergleichTeile', () => ({
   hatLernfaktorO12: () => false, hatStratifizierung: () => false,
-  PvgKpiMatrix: () => null, PvgStatusHinweise: () => null, PvgLernfaktorO12: () => null,
+  PvgKpiMatrix: () => null, PvgStatusHinweise: () => null, PvgNichtGezaehlt: () => null, PvgLernfaktorO12: () => null,
   PvgStratifizierung: () => null, PvgHeatmap: () => null, PvgStundenprofil: () => null,
 }))
 vi.mock('../components/prognose/PrognoseVergleichTabellen', () => ({

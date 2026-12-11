@@ -6,7 +6,7 @@
 
 import { api } from './client'
 import type { SensorExportItem } from './ha'
-import type { GueteTag } from './prognoseGuete'
+import type { GueteTag, QuelleNichtGezaehlt } from './prognoseGuete'
 
 // =============================================================================
 // Tages-Prognose Types (Prognosen → Vergleich, `openmeteo_tage`)
@@ -304,6 +304,10 @@ export interface PrognosenVergleich {
   solcast_letzter_abruf: string | null
   openmeteo_modell: string | null
   aktuelle_stunde: number | null
+
+  /** Regel F-21: Quellen des Home Assistant, die an dieser Anlage nicht gezeigt werden, mit Grund — dann tragen die
+   *  Solcast-Felder oben nichts (`solcast_verfuegbar` falsch). Seit «App: Prognose-Seiten» C4 (N-869). */
+  quellen_nicht_gezaehlt?: QuelleNichtGezaehlt[]
 }
 
 /** Ergebnis der Sensor-Auto-Erkennung je Rolle — damit sichtbar wird, WAS

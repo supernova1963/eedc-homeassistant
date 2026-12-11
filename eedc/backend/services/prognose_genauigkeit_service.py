@@ -214,8 +214,11 @@ async def quellen_der_anlage(db, anlage) -> dict[str, Optional[str]]:
     nicht je Tag. *Grund:* eine Integration sagt den Ertrag eines Dachs voraus; gegen das Ist einer anderen Anlage gezählt,
     wäre jeder Tagesfehler falsch.
 
-    Eine fragliche Quelle, die es an der Installation nicht gibt (:func:`_quellen_der_installation`), trägt den Grund
-    :data:`GRUND_NICHT_VORHANDEN`: sie zählt nicht (wie jede Quelle mit Grund) und wird nicht genannt.
+    Nur wenn ein Grund vorliegt (mehrere Anlagen oder keine Mitschrift): eine fragliche Quelle, die es an der Installation
+    nicht gibt (:func:`_quellen_der_installation`), trägt den Grund :data:`GRUND_NICHT_VORHANDEN` — sie zählt nicht (wie
+    jede Quelle mit Grund) und wird nicht genannt. An der einzigen Anlage (a) zählt eine Quelle des Home Assistant auch
+    ohne Spur (``None``): eben erst eingerichtet, zeigt der Prognosen-Vergleich sie sofort; Güte, Kalender, Lagen, Stände
+    und «heute» bilden ohne Werte bzw. Stände der Quelle keine Zeile, keine Linie und keinen Satz.
     """
     from backend.services.prognose_router import resolve_prognose_quelle
     from backend.services.solcast_service import solcast_weg
@@ -224,7 +227,9 @@ async def quellen_der_anlage(db, anlage) -> dict[str, Optional[str]]:
     fraglich = [q for q in HA_INTEGRATIONEN
                 if q != gewuenscht and not (q == "solcast" and solcast_weg(anlage) == "api")]
     grund = await _grund_ohne_wahl(db, anlage) if fraglich else None
-    vorhanden = await _quellen_der_installation(db) if fraglich else set()
+    if grund is None:
+        return {q: None for q in GUETE_QUELLEN}
+    vorhanden = await _quellen_der_installation(db)
     return {q: ((grund if q in vorhanden else GRUND_NICHT_VORHANDEN) if q in fraglich else None) for q in GUETE_QUELLEN}
 
 
@@ -241,7 +246,8 @@ async def _quellen_der_installation(db) -> set[str]:
     ist (``anlagen.prognose_quelle``), oder (3) eine Tageszeile irgendeiner Anlage der :data:`SPUR_TAGE` Tage vor der jüngsten Tageszeile einen
     Wert von ihr trägt (``solcast_*`` bzw. ``sfml_*``: Tageswert, Mittagsstand, Day-Ahead-Profil; NoxCast hat keine
     Spalte). *Grenzen:* eine Integration, die eben erst eingerichtet ist und noch keine Spur hat, fehlt bis zum ersten
-    Stand; eine entfernte bleibt so lange genannt, wie ihre Spur reicht."""
+    Stand — gefragt wird das nur an Anlagen mit Grund (:func:`quellen_der_anlage`), an der einzigen Anlage zählt sie auch
+    ohne Spur; eine entfernte bleibt so lange genannt, wie ihre Spur reicht."""
     from sqlalchemy import String, and_, cast, func, or_
 
     from backend.models.anlage import Anlage

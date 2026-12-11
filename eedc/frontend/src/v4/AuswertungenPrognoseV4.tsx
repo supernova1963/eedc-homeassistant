@@ -54,7 +54,7 @@ import {
 import { usePrognoseVergleich } from '../components/prognose/usePrognoseVergleich'
 import {
   hatLernfaktorO12, hatStratifizierung,
-  PvgKpiMatrix, PvgStatusHinweise, PvgLernfaktorO12, PvgStratifizierung, PvgHeatmap, PvgStundenprofil,
+  PvgKpiMatrix, PvgStatusHinweise, PvgNichtGezaehlt, PvgLernfaktorO12, PvgStratifizierung, PvgHeatmap, PvgStundenprofil,
 } from '../components/prognose/PrognoseVergleichTeile'
 import { Pvg24hTabelle, Pvg7TageTabelle } from '../components/prognose/PrognoseVergleichTabellen'
 import { usePrognoseGuete, hatQuellenVergleich, type PrognoseGueteVM } from '../components/prognose/usePrognoseGuete'
@@ -378,9 +378,12 @@ function BlockProfil({ anlageId, melde }: { anlageId: number; melde: MeldeFn }) 
     // einer nie parkbaren ID fest.
     const hasEedc = d.eedc_lernfaktor !== null || d.eedc_heute_kwh !== null
     const zeigeStatus = !!(d.solcast_status && d.solcast_status !== 'ok' && d.solcast_hinweis) || !hasEedc
+    // Regel F-21 (N-869): derselbe Satz wie im Block «Prognosegüte», nur wenn die Antwort eine Quelle nennt.
+    const zeigeNichtGezaehlt = (d.quellen_nicht_gezaehlt ?? []).length > 0
     return nurStrings([
       'matrix:genauigkeit',
       zeigeStatus ? 'hinweis:quellen-status' : undefined,
+      zeigeNichtGezaehlt ? 'hinweis:quellen-nicht-gezaehlt' : undefined,
       'chart:stundenprofil', 'tabelle:24h', 'tabelle:7-tage',
     ])
   }, [vm])
@@ -394,6 +397,7 @@ function BlockProfil({ anlageId, melde }: { anlageId: number; melde: MeldeFn }) 
       {/* D17-15: Status-/Leerzustand-Hinweise parkbar (self-wrap; rendert null bei
           keinem Inhalt → kein leerer Rahmen, R17-5-konform). */}
       <PvgStatusHinweise vm={vm} parkbar={{ id: 'hinweis:quellen-status', titel: 'Status-Hinweise' }} />
+      <PvgNichtGezaehlt vm={vm} parkbar={{ id: 'hinweis:quellen-nicht-gezaehlt', titel: 'Nicht gezählte Quellen' }} />
       <Parkbar id="chart:stundenprofil" titel="Tagesverlauf — Stundenprofil"><PvgStundenprofil vm={vm} /></Parkbar>
       <Parkbar id="tabelle:24h" titel="Stundenvergleich heute"><Pvg24hTabelle vm={vm} /></Parkbar>
       <Parkbar id="tabelle:7-tage" titel="7-Tage-Vergleich"><Pvg7TageTabelle vm={vm} /></Parkbar>

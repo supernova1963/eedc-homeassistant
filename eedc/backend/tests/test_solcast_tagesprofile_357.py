@@ -402,3 +402,132 @@ async def test_vergleich_tageshaelften_morgen_kommen_aus_solcast(db, monkeypatch
     assert th_uebermorgen is not None
     assert th_uebermorgen.vormittag_kwh + th_uebermorgen.nachmittag_kwh == pytest.approx(6.0, abs=0.1)
     assert th_uebermorgen.nachmittag_kwh > 0.0
+
+
+# ── N-869 / Regel F-21: der Prognosen-Vergleich zeigt Solcast aus Home Assistant nur, wo es an der Anlage zählt ──
+
+@pytest.mark.asyncio
+async def test_vergleich_solcast_aus_home_assistant_nur_wo_f21_es_zaehlt(db, monkeypatch):
+    """Solcast über Home Assistant gehört zu keiner Anlage (Regel F-21, Stelle ``quellen_der_anlage``). Der
+    Prognosen-Vergleich las es bis N-869 an jeder Anlage ohne eigene Einstellung — eine Spalte «Solcast» mit den Zahlen
+    eines anderen Dachs. Lagen, je mit Gegenprobe, feste Uhr 15.06.2026 12:00:
+    (1) einzige Anlage, Solcast frisch in Home Assistant, noch keine Spur ⇒ Solcast steht sofort (F-21 a) ·
+    (2a) zweite Anlage dazu, beide ohne Spur ⇒ an beiden keine Solcast-Zahl, kein Abruf, nichts genannt ·
+    (2) mit Spur ⇒ an beiden keine Solcast-Zahl, kein Status,
+    kein Abruf, Grund ``nicht_gewaehlt``; die Gesamtspalte «verbleibend» fällt nicht mehr auf die fremde Zahl zurück;
+    Gegenprobe: zählte die Regel Solcast, stünde es an B · (3) an B als Prognosequelle gewählt ⇒ an B wieder da, an A
+    nicht (F-21 b) · (4) eigener API-Schlüssel an B ⇒ Quelle der Anlage, steht."""
+    import backend.api.routes.prognosen as pr
+    from backend.models.tages_energie_profil import TagesZusammenfassung
+    from backend.tests import factories
+
+    tag = date(2026, 6, 15)
+
+    class _Tag(date):
+        @classmethod
+        def today(cls):
+            return tag
+
+    class _Zeit(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 6, 15, 12, 0, tzinfo=tz)
+
+    forecast = SolcastForecast(
+        daily_kwh=20.0, daily_p10_kwh=16.0, daily_p90_kwh=24.0,
+        tomorrow_kwh=8.0, tomorrow_p10_kwh=6.0, tomorrow_p90_kwh=10.0,
+        hourly_kw=[0.0] * 12 + [20.0] + [0.0] * 11, hourly_p10_kw=[0.0] * 24, hourly_p90_kw=[0.0] * 24,
+        tage_voraus=[{"datum": (tag + timedelta(days=i)).isoformat(), "kwh": k, "p10": k - 2, "p90": k + 2}
+                     for i, k in enumerate((20.0, 8.0, 6.0))],
+        stundenprofile={tag.isoformat(): TagesStundenprofil(datum=tag, p50=[0.0] * 12 + [20.0] + [0.0] * 11)},
+    )
+    abrufe: list[int] = []
+
+    async def fake_solcast(anlage):
+        abrufe.append(anlage.id)
+        return forecast
+
+    async def _nichts(*_a, **_k):
+        return None
+
+    async def _kein_lernfaktor(*_a, **_k):
+        from backend.api.routes.live_wetter import LernfaktorResult
+        return LernfaktorResult(faktor=None)
+
+    monkeypatch.setattr(pr, "date", _Tag)
+    monkeypatch.setattr(pr, "datetime", _Zeit)
+    monkeypatch.setattr(pr, "get_solcast_forecast", fake_solcast)
+    monkeypatch.setattr(pr, "fetch_open_meteo_forecast", _nichts)
+    monkeypatch.setattr(pr, "kanon_tagesprognose", _nichts)
+    monkeypatch.setattr(pr, "_get_lernfaktor_detail", _kein_lernfaktor)
+
+    async def _anlage(name):
+        a = await factories.anlage(db, anlagenname=name, latitude=51.0, longitude=11.0, prognose_quelle="eedc")
+        await factories.investition(db, a.id, "pv-module", leistung_kwp=10.0, ausrichtung="Süd", neigung_grad=30,
+                                    aktiv=True, anschaffungsdatum=date(2024, 1, 1), parameter={})
+        return a
+
+    def _ohne_solcast(v):
+        return (v.solcast_verfuegbar, v.solcast_quelle, v.solcast_status, v.solcast_hinweis, v.solcast_heute_kwh,
+                v.solcast_p10_kwh, v.solcast_p90_kwh, v.solcast_morgen_kwh, v.solcast_morgen_p10_kwh,
+                v.solcast_morgen_p90_kwh, v.solcast_uebermorgen_kwh, v.solcast_stundenprofil, v.solcast_tage,
+                v.solcast_tageshaelften, v.verbleibend_solcast_kwh) == (
+            False, None, None, None, None, None, None, None, None, None, None, [], [], [None, None, None], None)
+
+    def _gruende(v):
+        return [(q.quelle, q.grund) for q in v.quellen_nicht_gezaehlt]
+
+    from backend.services import prognose_genauigkeit_service as pgs
+
+    # (1) Einzige Anlage, Solcast eben erst in Home Assistant eingerichtet: keine Spur, kein Stand ⇒ Solcast steht sofort,
+    #     kein Grund genannt. Gegenprobe: die Spur-Prüfung kennt Solcast an der Installation noch nicht — sie entscheidet
+    #     an der einzigen Anlage nicht (sonst «nicht vorhanden», keine Spalte bis zum ersten Stand).
+    a = await _anlage("A")
+    va = await pr.get_prognosen_vergleich(a.id, db=db)
+    assert (va.solcast_verfuegbar, va.solcast_heute_kwh, va.solcast_morgen_kwh, _gruende(va)) == (True, 20.0, 8.0, [])
+    assert abrufe == [a.id]
+    assert "solcast" not in await pgs._quellen_der_installation(db), "Gegenprobe: keine Spur — und doch gezählt"
+
+    # (2a) Zweite Anlage dazu, beide frisch, keine Spur ⇒ an beiden keine Solcast-Zahl, kein Abruf, nichts genannt.
+    b = await _anlage("B")
+    for anlage in (a, b):
+        v = await pr.get_prognosen_vergleich(anlage.id, db=db)
+        assert _ohne_solcast(v) and _gruende(v) == [], f"{anlage.anlagenname}: ohne Spur weder Zahl noch Satz"
+    assert abrufe == [a.id]
+
+    # (2) Mit Spur an beiden, beide ohne Wahl (der Vorab-Abruf speichert die Prognose des Home Assistant auch an B).
+    for anlage in (a, b):
+        db.add(TagesZusammenfassung(anlage_id=anlage.id, datum=tag - timedelta(days=1), solcast_prognose_kwh=25.0))
+    await db.flush()
+    for anlage in (a, b):
+        v = await pr.get_prognosen_vergleich(anlage.id, db=db)
+        assert _ohne_solcast(v), f"{anlage.anlagenname}: keine Solcast-Zahl, kein Band, kein Profil, kein Status"
+        assert _gruende(v) == [("solcast", "nicht_gewaehlt")]
+        assert v.verbleibend_kwh is None, "die Gesamtspalte fällt nicht auf die fremde Solcast-Projektion zurück"
+    assert abrufe == [a.id], "nicht gezählt ⇒ kein Abruf"
+    echt = pr.quellen_der_anlage
+
+    async def _zaehlt_alles(_db, _anlage):
+        return {q: None for q in ("eedc", "openmeteo", "solcast", "sfml", "noxcast")}
+    monkeypatch.setattr(pr, "quellen_der_anlage", _zaehlt_alles)
+    gegen = await pr.get_prognosen_vergleich(b.id, db=db)
+    assert gegen.verbleibend_solcast_kwh is not None
+    assert (gegen.solcast_heute_kwh, gegen.verbleibend_kwh) == (20.0, gegen.verbleibend_solcast_kwh), (
+        "Gegenprobe: zählte die Regel Solcast an B, stünde dort die fremde Prognose — auch in der Gesamtspalte")
+    monkeypatch.setattr(pr, "quellen_der_anlage", echt)
+
+    # (3) An B gewählt ⇒ an B wieder da (gewünscht, auch ohne erreichbares Home Assistant), an A nicht.
+    b.prognose_quelle = "solcast"
+    await db.flush()
+    vb = await pr.get_prognosen_vergleich(b.id, db=db)
+    assert (vb.solcast_verfuegbar, vb.solcast_heute_kwh, vb.solcast_status, _gruende(vb)) == (True, 20.0, "ok", [])
+    va = await pr.get_prognosen_vergleich(a.id, db=db)
+    assert _ohne_solcast(va) and _gruende(va) == [("solcast", "nicht_gewaehlt")]
+
+    # (4) Eigener API-Schlüssel an B (nicht gewählt) ⇒ eine Quelle der Anlage, keine des Home Assistant ⇒ steht.
+    b.prognose_quelle = "eedc"
+    b.sensor_mapping = {"solcast_config": {"modus": "api", "api_key": "k", "resource_ids": [{"id": "r1"}]}}
+    await db.flush()
+    vb = await pr.get_prognosen_vergleich(b.id, db=db)
+    assert (vb.solcast_verfuegbar, vb.solcast_heute_kwh) == (True, 20.0)
+    assert abrufe == [a.id, b.id, b.id, b.id], "Gegenprobe (2), gewählt (3), API-Schlüssel (4) — A nie wieder"

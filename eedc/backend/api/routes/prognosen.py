@@ -53,6 +53,8 @@ from backend.api.routes.prognose_guete import (  # noqa: F401 — Re-Export
     get_prognosen_genauigkeit,
     router as _guete_router,
 )
+from backend.api.routes.prognose_guete import QuelleNichtGezaehlt
+from backend.services.prognose_genauigkeit_service import nicht_gezaehlt_genannt, quellen_der_anlage
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +154,8 @@ class PrognosenVergleichResponse(BaseModel):
     eedc_prognose_basis: str = "eedc"  # "eedc" oder "solcast" (für EEDC-Diagnose)
     eedc_tageshaelften: List[Optional[TageshaelfteSchema]] = []
 
-    # Solcast (wenn konfiguriert)
+    # Solcast (wenn konfiguriert) — über Home Assistant nur, wo die Regel F-21 es an dieser Anlage zählt (N-869); sonst
+    # bleiben alle solcast_*-Felder leer, auch Status und Hinweis, und `quellen_nicht_gezaehlt` nennt den Grund.
     solcast_verfuegbar: bool = False
     solcast_quelle: Optional[str] = None
     solcast_status: Optional[str] = None  # "ok", "nicht_konfiguriert", "tageslimit", "auth_fehler", "ha_nicht_erreichbar", "fehler"
@@ -202,6 +205,10 @@ class PrognosenVergleichResponse(BaseModel):
     solcast_letzter_abruf: Optional[str] = None
     openmeteo_modell: Optional[str] = None
     aktuelle_stunde: Optional[int] = None
+
+    #: Regel F-21 (N-869): die Quellen des Home Assistant, die an dieser Anlage nicht gezeigt werden, mit Grund — dieselbe
+    #: Stelle wie Güte, Kalender, Lagen, Stände und «heute» (`prognose_genauigkeit_service.nicht_gezaehlt_genannt`).
+    quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
 
 
 # =============================================================================
@@ -498,7 +505,15 @@ async def get_prognosen_vergleich(
     # Roh-Kurve weiter unten (R21-1).
     wetter_modell = anlage.wetter_modell or "auto"
 
-    wetter, solcast, ist_rows = await _parallele_abrufe(db, anlage, anlage_id, heute, wetter_modell)
+    # Regel F-21 (N-869): Solcast über Home Assistant gehört zu keiner Anlage. Zählt es hier nicht (nicht die Prognosequelle
+    # und nicht die einzige Anlage), wird es nicht abgerufen — keine Zahl, kein Band, kein Profil, kein Status — und die
+    # Antwort nennt den Grund. SFML und NoxCast liest diese Route nur als gewählte Quelle (`pq.ist_sfml`/`pq.ist_noxcast`).
+    quellen = await quellen_der_anlage(db, anlage)
+    solcast_zaehlt = quellen.get("solcast") is None
+
+    wetter, solcast, ist_rows = await _parallele_abrufe(
+        db, anlage, anlage_id, heute, wetter_modell, solcast_zaehlt=solcast_zaehlt,
+    )
     openmeteo_tage, openmeteo_heute_kwh, openmeteo_morgen_kwh, openmeteo_uebermorgen_kwh = (
         _openmeteo_tageswerte(wetter, anlage, pv_invs, system_losses)
     )
@@ -524,7 +539,7 @@ async def get_prognosen_vergleich(
     haelften = _tageshaelften(anlage, heute, kanon, sfml, sc.solcast_stundenprofil, solcast, ist.ist_stundenprofil)
 
     # ── Solcast-Status ermitteln ──
-    sc_status, sc_hinweis = get_solcast_status(anlage)
+    sc_status, sc_hinweis = get_solcast_status(anlage) if solcast_zaehlt else (None, None)
     # Wenn Solcast Daten da sind, ist der Status immer "ok"
     if solcast is not None:
         sc_status = "ok"
@@ -533,6 +548,7 @@ async def get_prognosen_vergleich(
     return _antwort(
         openmeteo_tage, kanon, sfml, ist, verbleibend, sc, haelften,
         solcast, sc_status, sc_hinweis, wetter_modell, aktuelle_stunde,
+        nicht_gezaehlt=[QuelleNichtGezaehlt(quelle=q, grund=g) for q, g in nicht_gezaehlt_genannt(quellen)],
     )
 
 
@@ -562,11 +578,18 @@ async def _fetch_wetter_mit_fallback(anlage, model_name, max_days):
     return {**primary, "tage": merged_tage}
 
 
-async def _parallele_abrufe(db: AsyncSession, anlage: Anlage, anlage_id: int, heute: date, wetter_modell: str):
+async def _kein_abruf() -> None:
+    """Platzhalter im ``gather`` für einen Abruf, der nicht stattfindet (Solcast, wo die Regel F-21 es nicht zählt)."""
+    return None
+
+
+async def _parallele_abrufe(db: AsyncSession, anlage: Anlage, anlage_id: int, heute: date, wetter_modell: str,
+                            solcast_zaehlt: bool = True):
     """Wetter (mit Modell-Kaskade), Solcast und die IST-Stunden von heute — parallel.
 
     Ein fehlgeschlagener Abruf wird geloggt und als ``None`` (IST: leere Liste)
-    weitergereicht; der Endpoint liefert, was verfügbar ist.
+    weitergereicht; der Endpoint liefert, was verfügbar ist. ``solcast_zaehlt=False``
+    (Regel F-21): Solcast wird nicht abgerufen und ist ``None``.
     """
     model_name, max_days = WETTER_MODELLE.get(wetter_modell, (None, 16))
 
@@ -579,7 +602,7 @@ async def _parallele_abrufe(db: AsyncSession, anlage: Anlage, anlage_id: int, he
             latitude=anlage.latitude, longitude=anlage.longitude,
             days=VERGLEICH_TAGE, skip_jitter=True, model=model_name,
         ),
-        get_solcast_forecast(anlage),
+        get_solcast_forecast(anlage) if solcast_zaehlt else _kein_abruf(),
         # HA-Bauform S5 (S5-R1): die IST-Stunden von heute aus `stunden_der_tage` (an einem Kanal-Tag die Mischzeilen);
         # N-852: über `pv_ist_heute` ohne sonstige Erzeuger — dieselbe Stelle wie die Nachführung des Kanons.
         pv_ist_heute(db, anlage_id, heute),
@@ -1049,7 +1072,7 @@ def _solcast_tageshaelften(
 def _antwort(
     openmeteo_tage: list, kanon: _KanonSpalten, sfml: _SfmlSpalte, ist: _IstHeute, verbleibend: _Verbleibend,
     sc: _SolcastSpalte, haelften: _Tageshaelften, solcast, sc_status, sc_hinweis, wetter_modell: str,
-    aktuelle_stunde: int,
+    aktuelle_stunde: int, nicht_gezaehlt: Optional[list] = None,
 ) -> PrognosenVergleichResponse:
     """Die Response — Feld für Feld in der Reihenfolge, in der sie bis RF-28 im Rumpf der Route stand."""
     lf_result = kanon.lf_result
@@ -1113,6 +1136,7 @@ def _antwort(
         solcast_letzter_abruf=datetime.now().isoformat(),
         openmeteo_modell=wetter_modell,
         aktuelle_stunde=aktuelle_stunde,
+        quellen_nicht_gezaehlt=nicht_gezaehlt or [],
     )
 
 

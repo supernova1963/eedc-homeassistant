@@ -50,6 +50,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Auswertungen → Prognose: Solcast stand im Block „Tages-/Stundenprofil“ an Anlagen, zu denen die Prognose nicht
+  gehört.** Mit mehreren Anlagen und der Solcast-Integration in Home Assistant zeigte der Block an jeder Anlage ohne
+  eigenen Solcast-Zugang die Solcast-Prognose aus Home Assistant – eine Spalte „Solcast“ für heute, morgen und
+  übermorgen, eine Linie in „Tagesverlauf — Stundenprofil“, Solcast im „Stundenvergleich heute“ und im
+  „7-Tage-Vergleich“, wo der Wert auch in das Mittel ⌀ einging. Die Integration sagt aber den Ertrag des Dachs voraus, für
+  das sie eingerichtet ist. Jetzt steht Solcast aus Home Assistant dort nur an der Anlage, deren Prognosequelle Solcast
+  ist, oder an der einzigen Anlage – nach derselben Regel wie die Prognosegüte; an den übrigen Anlagen nennt der Block
+  den Grund im selben Satz wie die Prognosegüte. Solcast mit eigenem API-Schlüssel an einer Anlage bleibt dort sichtbar.
 - **HA-Export: „Überschuss heute“ fehlte nachts und an manchen Tagen ganz; „Überschuss letzte Stunde“, „Überschuss
   verfügbar“ und „Netzbezugs-Spitze heute“ waren nach Mitternacht leer.** Beim Versand um Mitternacht setzte eedc
   „Überschuss heute“, „Überschuss letzte Stunde“ und „Netzbezugs-Spitze heute“ auf unbekannt und meldete „Überschuss
