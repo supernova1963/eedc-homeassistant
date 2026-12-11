@@ -49,6 +49,7 @@ const GETEILTE_SOT = [
   // G16-3 „Blur in allen Tabellen" (2026-07-06): V4-konsumierte Tabellen-Container
   // auf ScrollSchatten umgestellt, hier bewacht (künftiger overflow-x-auto = Fehler).
   'src/components/prognose/PrognoseVergleichTeile.tsx',
+  'src/components/prognose/PrognoseVergleichTabellen.tsx',
   'src/components/prognose/PvStringsTeile.tsx',
   'src/components/prognose/PrognoseVsIstTeile.tsx',
   'src/components/pv/PVStringVergleich.tsx',
