@@ -6,7 +6,7 @@
  * Steuerleiste, KEIN Select in der Sicht); R18-3a: Block ① kennzeichnet bei
  * „Alle Jahre" sichtbar, dass er das neueste Jahr zeigt.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import type { AuswertungBasis } from './useAuswertungBasis'
 
@@ -38,28 +38,52 @@ vi.mock('../components/prognose/PvStringsTeile', () => ({
   PvStringHeaderZeile: () => null, PvStringBestSchlecht: () => null, PvStringSollIstBar: () => null,
   PvStringMonatsverlauf: () => null, PvStringTabelle: () => null, PvStringMehrjahr: () => null,
 }))
-vi.mock('../components/prognose/PrognoseVergleichTeile', () => ({
+vi.mock('../components/prognose/usePrognoseVergleich', () => ({
   usePrognoseVergleich: () => ({ loading: true }),
-  hatLernfaktorO12: () => false, hatStratifizierung: () => false, hatTracking: () => false,
+}))
+vi.mock('../components/prognose/PrognoseVergleichTeile', () => ({
+  hatLernfaktorO12: () => false, hatStratifizierung: () => false,
   PvgKpiMatrix: () => null, PvgStatusHinweise: () => null, PvgLernfaktorO12: () => null,
   PvgStratifizierung: () => null, PvgHeatmap: () => null, PvgStundenprofil: () => null,
-  Pvg24hTabelle: () => null, Pvg7TageTabelle: () => null, PvgGenauigkeitsTracking: () => null,
+}))
+vi.mock('../components/prognose/PrognoseVergleichTabellen', () => ({
+  Pvg24hTabelle: () => null, Pvg7TageTabelle: () => null,
+}))
+// Prognosegüte (O-5/O-6): der Abruf liegt auf Sicht-Ebene; `guete.quelle` stellt die Quelle der Anlage.
+const guete = { quelle: 'eedc', nichtGezaehlt: [] as { quelle: string; grund: string }[] }
+vi.mock('../components/prognose/usePrognoseGuete', () => ({
+  usePrognoseGuete: () => ({
+    loading: false, error: null, zeitraum: 30, stand: 'vortag', setZeitraum: () => {}, setStand: () => {},
+    antwort: {
+      quelle_der_anlage: guete.quelle, quellen_nicht_gezaehlt: guete.nichtGezaehlt, tage_liste: [],
+      guete: { zeilen: [] },
+    },
+  }),
+  hatQuellenVergleich: (a: { quelle_der_anlage: string }) => a.quelle_der_anlage !== 'eedc',
+}))
+vi.mock('../components/prognose/GueteTeile', () => ({
+  GueteWahl: () => null, GueteMindestfall: () => <p>Mindestfall</p>, GueteQuellenVergleich: () => <p>Vergleichstabelle</p>,
+  GueteNichtGezaehlt: () => <p>Satz F-21</p>, GueteTageTabelle: () => null, KorrekturNutzen: () => null,
 }))
 
 import AuswertungenPrognoseV4 from './AuswertungenPrognoseV4'
 
 describe('AuswertungenPrognoseV4 (Sub 4)', () => {
+  beforeEach(() => { localStorage.clear(); guete.quelle = 'eedc'; guete.nichtGezaehlt = [] })
+
   it('rendert 5 Blöcke (Mehrjahres data-gated bei „Alle Jahre"); KEIN Jahr-Select in der Sicht (R18-3)', () => {
     render(<AuswertungenPrognoseV4 basis={basis()} />)
     for (const titel of [
       'Jahres-SOLL/IST gegen PVGIS',
       'SOLL/IST pro PV-String',
       'Mehrjahres-Performance',
-      'Quellen-Genauigkeit (OM · eedc · Solcast)',
+      'Prognosegüte',
       'Tages-/Stundenprofil',
     ]) {
       expect(screen.getByText(titel)).toBeInTheDocument()
     }
+    // O-6: ohne fremde Quelle kein Block «Quellen-Vergleich».
+    expect(screen.queryByText('Quellen-Vergleich')).not.toBeInTheDocument()
     // R18-3: der EINE Jahr-Select sitzt im Dispatcher — hier keiner.
     expect(screen.queryByLabelText('Jahr filtern')).not.toBeInTheDocument()
   })
@@ -79,5 +103,41 @@ describe('AuswertungenPrognoseV4 (Sub 4)', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
     cleanup()
     Object.assign(basisMock, { error: null, refresh: undefined })
+  })
+
+  it('O-6: mit fremder Quelle steht der Block «Quellen-Vergleich» nach der Prognosegüte', () => {
+    guete.quelle = 'solcast'
+    render(<AuswertungenPrognoseV4 basis={basis()} />)
+    const gueteKopf = screen.getByText('Prognosegüte')
+    const vergleich = screen.getByText('Quellen-Vergleich')
+    const profil = screen.getByText('Tages-/Stundenprofil')
+    expect(gueteKopf.compareDocumentPosition(vergleich) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(vergleich.compareDocumentPosition(profil) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('F-21: der Satz einer nicht gezählten Quelle steht ohne fremde Quelle im Block «Prognosegüte»', () => {
+    guete.nichtGezaehlt = [{ quelle: 'solcast', grund: 'nicht_gewaehlt' }]
+    render(<AuswertungenPrognoseV4 basis={basis()} />)
+    expect(screen.queryByText('Quellen-Vergleich')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Prognosegüte'))
+    expect(screen.getByText('Satz F-21')).toBeInTheDocument()
+  })
+
+  it('Gesetzt 2: eine gespeicherte Park-ID des entfallenen Genauigkeits-Trackings löst keinen Fehler aus und verbirgt keinen Block', () => {
+    // So steht es im Browser eines Anwenders, der die Karte vor O-5 geparkt hatte — dazu die zwei Karten, die
+    // seitdem im Tages-/Stundenprofil stehen.
+    localStorage.setItem('eedc-park:v4-auswertungen-prognose', JSON.stringify([
+      { id: 'card:genauigkeits-tracking', titel: 'Genauigkeits-Tracking' },
+      { id: 'matrix:genauigkeit', titel: 'KPI-Matrix (Quellen × Zeiträume)' },
+    ]))
+    guete.quelle = 'sfml'
+    render(<AuswertungenPrognoseV4 basis={basis()} />)
+    for (const titel of ['Prognosegüte', 'Quellen-Vergleich', 'Tages-/Stundenprofil']) {
+      expect(screen.getByText(titel)).toBeInTheDocument()
+    }
+    // Der verwaiste Eintrag bleibt als Chip auf dem Parkplatz stehen (hinnehmbar, im Bericht benannt).
+    expect(screen.getByText(/Parkplatz \(2\)/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Prognosegüte'))
+    expect(screen.getByText('Mindestfall')).toBeInTheDocument()
   })
 })

@@ -428,6 +428,24 @@ def _grund_ohne_abweichung(g: GueteGrundlage, reihe: Optional[dict], tag: date) 
     return GRUND_NICHT_GEMEINSAM
 
 
+def tage_der_tabelle(g: GueteGrundlage) -> list[tuple[date, Optional[float], Optional[str], dict]]:
+    """O-5 (Tages-Ist neben der Güte, Stufe C4) — je Kalendertag des Fensters ``(Tag, gemessenes Ist, Grund, Prognose je
+    Zeile)``. Grund ``None`` genau an den gemeinsamen Tagen der Tabelle; sonst der Grund wie im Kalender — für die ganze
+    Tabelle: ohne jede Zeile mit Wert ``keine_prognose``, mit einer ``nicht_in_allen_zeilen``. Das Ist ist das gezählte
+    (``pv_ist_gemessen_je_tag``): ein Tag ohne PV-Schlüssel hat keins, ein Tag mit gemessenen 0 kWh steht mit 0. Kein Tag
+    fällt heraus. Die Prognose je Zeile kommt aus der Tabelle selbst (``reihen``) — nur Tage mit Tagesvergleich und Ist."""
+    gemeinsam = set(g.tabelle.gemeinsame_tage)
+    out = []
+    tag = g.von
+    while tag <= g.bis:
+        werte = {name: r[tag] for (name, _art), r in g.tabelle.reihen.items() if tag in r}
+        # ``_grund_ohne_abweichung`` fragt eine Reihe: eine mit Wert an diesem Tag, wenn irgendeine Zeile einen hat.
+        grund = None if tag in gemeinsam else _grund_ohne_abweichung(g, {tag: None} if werte else None, tag)
+        out.append((tag, g.ist_je_tag.get(tag), grund, werte))
+        tag += timedelta(days=1)
+    return out
+
+
 def kalender_der_quelle(g: GueteGrundlage, quelle: str) -> list[tuple[date, Optional[float], Optional[str], Optional[str]]]:
     """O-7 — je Kalendertag des Fensters ``(Tag, P − I in kWh, Stufe, Grund)`` der Zeile ``quelle``: Abweichung und Stufe
     (Layer ``kalender_tag``) genau an den gemeinsamen Tagen der Tabelle, sonst der Grund. Die Zahl der Tage mit Abweichung

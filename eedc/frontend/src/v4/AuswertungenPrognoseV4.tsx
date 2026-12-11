@@ -6,7 +6,14 @@
  * Render-Bausteine + Daten-Hooks liegen geteilt in `components/prognose/*` (eine
  * Code-Wahrheit mit den IST-Sichten); hier nur Komposition + Park-Hüllen.
  *   ① Jahres-SOLL/IST gegen PVGIS · ② SOLL/IST pro PV-String · ③ Mehrjahres-
- *   Performance (data-gated „Alle Jahre") · ④ Quellen-Genauigkeit · ⑤ Tages-/Stundenprofil.
+ *   Performance (data-gated „Alle Jahre") · ④ Prognosegüte · ④b Quellen-Vergleich (nur mit fremder Quelle) ·
+ *   ⑤ Tages-/Stundenprofil.
+ *
+ * Prognosegüte und Quellen-Vergleich («App: Prognose-Seiten», Stufe C4, O-5/O-6): EIN Abruf der Route «guete» auf
+ * Sicht-Ebene trägt beide Blöcke (dieselben Tage) und entscheidet, ob der Quellen-Vergleich steht. Die Karten
+ * «Genauigkeits-Tracking» (entfallen) und «KPI-Matrix» (zeigt Heute/Morgen/Übermorgen, keine Güte — steht jetzt im
+ * Tages-/Stundenprofil, ebenso die Status-Hinweise) gehören nicht mehr zur Güte. Eine gespeicherte Park-ID der
+ * entfallenen Karte bleibt als Chip im Parkplatz stehen, verbirgt keinen Block und löst keinen Fehler aus.
  *
  * R5: EINE Jahr-Steuerung speist ①②③ — seit R18-3 (Option B) sitzt sie in der
  * Dispatcher-Steuerleiste (`AuswertungenV4`), `basis` kommt als Prop. R18-3a:
@@ -24,7 +31,7 @@
  * und lässt einen Block weg, sobald ALLE gemeldeten IDs geparkt sind.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Target, Sun, TrendingUp, GitCompareArrows, Clock } from 'lucide-react'
+import { Target, Sun, TrendingUp, GitCompareArrows, Scale, Clock } from 'lucide-react'
 import { Alert, ChartDatenTabelle, FehlerZustand, KpiStripSkeleton, ChartSkeleton, TabellenSkeleton } from '../components/ui'
 import { BlockShell, BlockStackSkeleton, KpiStrip, type Block } from '../components/blocks'
 import { ParkProvider, ParkFuss, Parkbar, usePark } from '../components/park'
@@ -37,11 +44,16 @@ import {
   PvStringHeaderZeile, PvStringBestSchlecht, PvStringSollIstBar,
   PvStringMonatsverlauf, PvStringTabelle, PvStringMehrjahr,
 } from '../components/prognose/PvStringsTeile'
+import { usePrognoseVergleich } from '../components/prognose/usePrognoseVergleich'
 import {
-  usePrognoseVergleich, hatLernfaktorO12, hatStratifizierung, hatTracking,
-  PvgKpiMatrix, PvgStatusHinweise, PvgLernfaktorO12, PvgStratifizierung, PvgHeatmap,
-  PvgStundenprofil, Pvg24hTabelle, Pvg7TageTabelle, PvgGenauigkeitsTracking,
+  hatLernfaktorO12, hatStratifizierung,
+  PvgKpiMatrix, PvgStatusHinweise, PvgLernfaktorO12, PvgStratifizierung, PvgHeatmap, PvgStundenprofil,
 } from '../components/prognose/PrognoseVergleichTeile'
+import { Pvg24hTabelle, Pvg7TageTabelle } from '../components/prognose/PrognoseVergleichTabellen'
+import { usePrognoseGuete, hatQuellenVergleich, type PrognoseGueteVM } from '../components/prognose/usePrognoseGuete'
+import {
+  GueteWahl, GueteMindestfall, GueteQuellenVergleich, GueteNichtGezaehlt, GueteTageTabelle, KorrekturNutzen,
+} from '../components/prognose/GueteTeile'
 import {
   SonnenangebotChart, SONNENANGEBOT_SPALTEN, baueSonnenangebot, hatSonnenangebot,
 } from '../components/prognose/SonnenangebotTeile'
@@ -178,8 +190,83 @@ function BlockSonnenangebot({ zeilen, melde }: { zeilen: AggregierteMonatsdaten[
   )
 }
 
-// ④ Quellen-Genauigkeit OM · eedc · Solcast ─────────────────────────────────────
-function BlockGenauigkeit({ anlageId, melde }: { anlageId: number; melde: MeldeFn }) {
+// ④ Prognosegüte (O-5) ─────────────────────────────────────────────────────────
+//    Kennzahlen im Mindestfall, die Tage des Zeitraums, der Nutzen der Korrektur — aus der Route «guete» (Sicht-Ebene);
+//    darunter unverändert Lernfaktor O1+O2, Wetter-Stratifizierung und Heatmap aus dem Prognosen-Vergleich.
+function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, melde }: {
+  anlageId: number; guete: PrognoseGueteVM; mitQuellenVergleich: boolean; melde: MeldeFn
+}) {
+  const vm = usePrognoseVergleich(anlageId)
+  const a = guete.antwort
+  const satzHier = !!a && !mitQuellenVergleich && a.quellen_nicht_gezaehlt.length > 0
+  const ids = useMemo(() => {
+    const d = vm.data
+    const alt = vm.loading || vm.error || !d ? [] : [
+      hatLernfaktorO12(vm) ? 'card:lernfaktor-o12' : undefined,
+      hatStratifizierung(vm) ? 'card:stratifizierung' : undefined,
+      'card:heatmap',
+    ]
+    const neu = !a ? [] : [
+      'tabelle:guete-mindestfall',
+      satzHier ? 'hinweis:quellen-nicht-gezaehlt' : undefined,
+      a.tage_liste.length > 0 ? 'tabelle:guete-tage' : undefined,
+      'tabelle:korrektur-nutzen',
+    ]
+    return nurStrings([...neu, ...alt])
+  }, [vm, a, satzHier])
+  useEffect(() => melde('genauigkeit', ids), [melde, ids])
+  return (
+    <div className="space-y-4">
+      <GueteWahl vm={guete} />
+      {guete.loading && !a && <TabellenSkeleton label="Lade Prognosegüte…" />}
+      {guete.error && <Alert type="error">{guete.error}</Alert>}
+      {a && (
+        <>
+          <Parkbar id="tabelle:guete-mindestfall" titel="Prognosegüte"><GueteMindestfall antwort={a} /></Parkbar>
+          {satzHier && (
+            <Parkbar id="hinweis:quellen-nicht-gezaehlt" titel="Nicht gezählte Quellen"><GueteNichtGezaehlt antwort={a} /></Parkbar>
+          )}
+          {a.tage_liste.length > 0 && (
+            <Parkbar id="tabelle:guete-tage" titel="Tage des Zeitraums"><GueteTageTabelle antwort={a} /></Parkbar>
+          )}
+          <Parkbar id="tabelle:korrektur-nutzen" titel="Nutzen der Korrektur"><KorrekturNutzen antwort={a} /></Parkbar>
+        </>
+      )}
+      {vm.loading && <TabellenSkeleton label="Lade Genauigkeits-Daten…" />}
+      {vm.error && <Alert type="error">{vm.error}</Alert>}
+      {vm.data && (
+        <>
+          {hatLernfaktorO12(vm) && <Parkbar id="card:lernfaktor-o12" titel="Lernfaktor O1+O2"><PvgLernfaktorO12 vm={vm} /></Parkbar>}
+          {hatStratifizierung(vm) && <Parkbar id="card:stratifizierung" titel="Wetter-Stratifizierung"><PvgStratifizierung vm={vm} /></Parkbar>}
+          <Parkbar id="card:heatmap" titel="Korrekturprofil-Heatmap"><PvgHeatmap vm={vm} /></Parkbar>
+        </>
+      )}
+    </div>
+  )
+}
+
+// ④b Quellen-Vergleich (O-6) — nur mit fremder Quelle; dieselben Tage wie die Prognosegüte ──────────────────────
+function BlockQuellenVergleich({ guete, melde }: { guete: PrognoseGueteVM; melde: MeldeFn }) {
+  const a = guete.antwort
+  const mitSatz = !!a && a.quellen_nicht_gezaehlt.length > 0
+  const ids = useMemo(
+    () => (!a ? [] : nurStrings(['tabelle:quellen-vergleich', mitSatz ? 'hinweis:quellen-nicht-gezaehlt' : undefined])),
+    [a, mitSatz],
+  )
+  useEffect(() => melde('quellen-vergleich', ids), [melde, ids])
+  if (!a) return null
+  return (
+    <div className="space-y-4">
+      <Parkbar id="tabelle:quellen-vergleich" titel="Quellen-Vergleich"><GueteQuellenVergleich antwort={a} /></Parkbar>
+      {mitSatz && (
+        <Parkbar id="hinweis:quellen-nicht-gezaehlt" titel="Nicht gezählte Quellen"><GueteNichtGezaehlt antwort={a} /></Parkbar>
+      )}
+    </div>
+  )
+}
+
+// ⑤ Tages-/Stundenprofil & Solcast-Roadmap ──────────────────────────────────────
+function BlockProfil({ anlageId, melde }: { anlageId: number; melde: MeldeFn }) {
   const vm = usePrognoseVergleich(anlageId)
   const ids = useMemo(() => {
     const d = vm.data
@@ -192,14 +279,11 @@ function BlockGenauigkeit({ anlageId, melde }: { anlageId: number; melde: MeldeF
     return nurStrings([
       'matrix:genauigkeit',
       zeigeStatus ? 'hinweis:quellen-status' : undefined,
-      hatLernfaktorO12(vm) ? 'card:lernfaktor-o12' : undefined,
-      hatStratifizierung(vm) ? 'card:stratifizierung' : undefined,
-      'card:heatmap',
-      hatTracking(vm) ? 'card:genauigkeits-tracking' : undefined,
+      'chart:stundenprofil', 'tabelle:24h', 'tabelle:7-tage',
     ])
   }, [vm])
-  useEffect(() => melde('genauigkeit', ids), [melde, ids])
-  if (vm.loading) return <TabellenSkeleton label="Lade Genauigkeits-Daten…" />
+  useEffect(() => melde('profil', ids), [melde, ids])
+  if (vm.loading) return <ChartSkeleton label="Lade Profil-Daten…" />
   if (vm.error) return <Alert type="error">{vm.error}</Alert>
   if (!vm.data) return null
   return (
@@ -208,27 +292,6 @@ function BlockGenauigkeit({ anlageId, melde }: { anlageId: number; melde: MeldeF
       {/* D17-15: Status-/Leerzustand-Hinweise parkbar (self-wrap; rendert null bei
           keinem Inhalt → kein leerer Rahmen, R17-5-konform). */}
       <PvgStatusHinweise vm={vm} parkbar={{ id: 'hinweis:quellen-status', titel: 'Status-Hinweise' }} />
-      {hatLernfaktorO12(vm) && <Parkbar id="card:lernfaktor-o12" titel="Lernfaktor O1+O2"><PvgLernfaktorO12 vm={vm} /></Parkbar>}
-      {hatStratifizierung(vm) && <Parkbar id="card:stratifizierung" titel="Wetter-Stratifizierung"><PvgStratifizierung vm={vm} /></Parkbar>}
-      <Parkbar id="card:heatmap" titel="Korrekturprofil-Heatmap"><PvgHeatmap vm={vm} /></Parkbar>
-      {hatTracking(vm) && <Parkbar id="card:genauigkeits-tracking" titel="Genauigkeits-Tracking"><PvgGenauigkeitsTracking vm={vm} /></Parkbar>}
-    </div>
-  )
-}
-
-// ⑤ Tages-/Stundenprofil & Solcast-Roadmap ──────────────────────────────────────
-function BlockProfil({ anlageId, melde }: { anlageId: number; melde: MeldeFn }) {
-  const vm = usePrognoseVergleich(anlageId)
-  const ids = useMemo(
-    () => (vm.loading || vm.error || !vm.data ? [] : ['chart:stundenprofil', 'tabelle:24h', 'tabelle:7-tage']),
-    [vm],
-  )
-  useEffect(() => melde('profil', ids), [melde, ids])
-  if (vm.loading) return <ChartSkeleton label="Lade Profil-Daten…" />
-  if (vm.error) return <Alert type="error">{vm.error}</Alert>
-  if (!vm.data) return null
-  return (
-    <div className="space-y-4">
       <Parkbar id="chart:stundenprofil" titel="Tagesverlauf — Stundenprofil"><PvgStundenprofil vm={vm} /></Parkbar>
       <Parkbar id="tabelle:24h" titel="Stundenvergleich heute"><Pvg24hTabelle vm={vm} /></Parkbar>
       <Parkbar id="tabelle:7-tage" titel="7-Tage-Vergleich"><Pvg7TageTabelle vm={vm} /></Parkbar>
@@ -247,6 +310,9 @@ export default function AuswertungenPrognoseV4({ basis }: { basis: AuswertungBas
 function PrognoseInner({ basis }: { basis: AuswertungBasis }) {
   const park = usePark()
   const { anlagen, selectedAnlageId, loading: anlagenLoading } = useSelectedAnlage()
+  // O-5/O-6: ein Abruf der Güte für beide Blöcke — auf Sicht-Ebene, weil er entscheidet, ob der Quellen-Vergleich steht.
+  const guete = usePrognoseGuete(selectedAnlageId)
+  const mitQuellenVergleich = hatQuellenVergleich(guete.antwort)
 
   // Auto-Hide: letzte je-Block gemeldete Park-IDs (überlebt Unmount des versteckten
   // Blocks → kein Oszillieren). Gleichheits-geschützt gegen Render-Schleifen.
@@ -336,20 +402,25 @@ function PrognoseInner({ basis }: { basis: AuswertungBasis }) {
       ),
     }] : []),
     ...(sichtbar('genauigkeit') ? [{
-      id: 'genauigkeit', title: 'Quellen-Genauigkeit (OM · eedc · Solcast)', icon: GitCompareArrows, farbe: 'text-orange-500', defaultOpen: false,
-      summary: 'Multi-Quellen-Genauigkeit (MAPE/Bias), wetter-stratifiziert · Tage-Fenster 7/10/30',
+      id: 'genauigkeit', title: 'Prognosegüte', icon: GitCompareArrows, farbe: 'text-orange-500', defaultOpen: false,
+      summary: 'Wie gut lag die Prognose? Tagesfehler, Schieflage und Treffer über die gemeinsamen Tage · Nutzen der Korrektur',
       render: () => (
         <div className="space-y-4">
           {basis.jahr !== 'alle' && (
-            <ZeitraumHinweis text="Der Jahr-Filter wirkt hier nicht — die Genauigkeits-Fenster (7/10/30 Tage) beziehen sich immer auf die jüngste Zeit." />
+            <ZeitraumHinweis text="Der Jahr-Filter wirkt hier nicht — der Zeitraum der Prognosegüte (14/30/90 Tage) bezieht sich immer auf die jüngste Zeit." />
           )}
-          <BlockGenauigkeit anlageId={anlageId} melde={melde} />
+          <BlockGenauigkeit anlageId={anlageId} guete={guete} mitQuellenVergleich={mitQuellenVergleich} melde={melde} />
         </div>
       ),
     }] : []),
+    ...(mitQuellenVergleich && sichtbar('quellen-vergleich') ? [{
+      id: 'quellen-vergleich', title: 'Quellen-Vergleich', icon: Scale, farbe: 'text-blue-500', defaultOpen: false,
+      summary: 'Jede gezählte Quelle mit denselben Kennzahlen über dieselben Tage — nicht nach Rang',
+      render: () => <BlockQuellenVergleich guete={guete} melde={melde} />,
+    }] : []),
     ...(sichtbar('profil') ? [{
       id: 'profil', title: 'Tages-/Stundenprofil', icon: Clock, farbe: 'text-blue-400', defaultOpen: false,
-      summary: 'Stundenprofil-Chart · 24h-Vergleich · 7-Tage-Vergleich',
+      summary: 'Heute · Morgen · Übermorgen je Quelle · Stundenprofil-Chart · 24h-Vergleich · 7-Tage-Vergleich',
       render: () => (
         <div className="space-y-4">
           {basis.jahr !== 'alle' && (

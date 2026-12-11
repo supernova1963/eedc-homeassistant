@@ -25,6 +25,7 @@
     "profil",
     "pvgis",
     "pvstrings",
+    "quellen-vergleich",
     "sonnenangebot"
   ],
   "src/v4/AuswertungenRoiV4.tsx": [

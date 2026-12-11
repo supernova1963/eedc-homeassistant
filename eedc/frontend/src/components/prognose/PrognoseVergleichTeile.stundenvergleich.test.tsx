@@ -12,8 +12,9 @@
  *     stand die Prognose des ganzen Tages gegen das IST bis jetzt — die
  *     Abweichung maß vor allem die Tageszeit.
  *
- * (c) **Dieselbe (Prognose, IST)-Paarung erzeugt in allen drei Tabellen
- *     dieselbe Annotation** (P-5 / N-50). Das ist der eigentliche Beweis der
+ * (c) **Dieselbe (Prognose, IST)-Paarung erzeugt in allen Tabellen
+ *     dieselbe Annotation** (P-5 / N-50; seit O-5, Stufe C4, ohne das entfallene
+ *     Genauigkeits-Tracking: Stundenvergleich und 7-Tage-Vergleich). Das ist der eigentliche Beweis der
  *     einen Sprache: vorher sagte das Genauigkeits-Tracking „+19 %", während
  *     Stundenvergleich und 7-Tage-Vergleich „▲ 0,8" sagten — über dieselben
  *     Tage, die beide Tabellen aus `genauigkeit.tage` ziehen.
@@ -35,7 +36,9 @@
 import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/react'
 
-import { Pvg24hTabelle, Pvg7TageTabelle, PvgGenauigkeitsTracking, PvgKpiMatrix, prognoseSpaltenplan, PrognoseVergleichVM } from './PrognoseVergleichTeile'
+import { PvgKpiMatrix } from './PrognoseVergleichTeile'
+import { Pvg24hTabelle, Pvg7TageTabelle, prognoseSpaltenplan } from './PrognoseVergleichTabellen'
+import type { PrognoseVergleichVM } from './usePrognoseVergleich'
 import type { PrognosenVergleich, StundenProfilEintrag, GenauigkeitsResponse } from '../../api/aussichten'
 
 const profil = (werte: Record<number, number | null>): StundenProfilEintrag[] =>
@@ -71,17 +74,6 @@ const daten = (over: Partial<PrognosenVergleich> = {}): PrognosenVergleich => ({
 const SP24 = { platz: 0, std: 1, om: 2, omD: 3, eedc: 4, eedcD: 5, sc: 6, scD: 7, ist: 8 } as const
 /** Dieselbe Tabelle, wenn SFML die gewählte Quelle ist — eine Wertspalte mehr, kein Δ. */
 const SP24_SFML = { ...SP24, sfml: 8, ist: 9 } as const
-/** Spalten des Genauigkeits-Trackings.
- *
- * ⚑ **Seit 16.08.2026 identisch mit `SP7`** — und das ist kein Zufall, sondern
- * das Ergebnis: Alle Quellen-Tabellen der Seite laufen jetzt auf **einem**
- * Spaltenplan (`prognoseSpaltenplan`), diese hier hat dafür die führende
- * Platzhalter-Spalte der Wetter-Spalte bekommen. Vorher begann ihr Datum bei
- * Index 0 und damit jede Quelle eine Position weiter links als in den zwei
- * Tabellen darüber — genau das, was rapahl mit „in jedem Block fangen die
- * Spalten an anderer Position an" gemeldet hat. Die Konstante bleibt unter
- * eigenem Namen stehen, weil sie eine andere Tabelle benennt. */
-const SPTR = { platz: 0, datum: 1, om: 2, omD: 3, eedc: 4, eedcD: 5, sc: 6, scD: 7, ist: 8 } as const
 /** Spalten der 7-Tage-Tabelle (Wetter-Icon und Datum vorweg). */
 const SP7 = { wetter: 0, datum: 1, om: 2, omD: 3, eedc: 4, eedcD: 5, sc: 6, scD: 7, ist: 8 } as const
 /** Dieselbe Tabelle, wenn SFML die gewählte Quelle ist — eine Wertspalte mehr. */
@@ -374,16 +366,6 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
     return { pfeil: m[1], wert: Number(m[2].replace(',', '.')), pct: m[3] ?? null }
   }
 
-  it('Genauigkeits-Tracking annotiert absolut mit Prozent in Klammern', () => {
-    const vm = { data: daten(), genauigkeit: genauigkeit(), ausreisserAusblenden: false, genauigkeitsZeitpunkt: 'day_ahead' } as PrognoseVergleichVM
-    const { container } = render(<PvgGenauigkeitsTracking vm={vm} />)
-    const z = zellen(container.querySelector('tbody tr') as Element)
-
-    expect(z[SPTR.om]).toBe('5,0')
-    expect(z[SPTR.omD]).toBe(ERWARTET)
-    expect(z[SPTR.ist]).toBe('4,2')
-  })
-
   it('7-Tage-Vergleich sagt zu demselben Tag dasselbe', () => {
     const vm = { data: daten(), genauigkeit: genauigkeit() } as PrognoseVergleichVM
     const { container } = render(<Pvg7TageTabelle vm={vm} />)
@@ -417,8 +399,11 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
     // Tabelle wieder eine eigene Sprache (etwa „+19 %" ohne Pfeil und ohne
     // absoluten Wert), schlüge `aussage` beim Zerlegen fehl.
     const vm = { data: daten(), genauigkeit: genauigkeit() } as PrognoseVergleichVM
-    const { container } = render(<PvgGenauigkeitsTracking vm={vm} />)
-    const tracking = zellen(container.querySelector('tbody tr') as Element)[SPTR.omD]
+    const { container } = render(<Pvg7TageTabelle vm={vm} />)
+    // Die erste Zeile ist der zurückliegende Tag (11.06.2020) — danach heute und die nächsten Tage.
+    const tr = container.querySelector('tbody tr')
+    if (!tr) throw new Error('Vergangenheits-Zeile nicht gerendert')
+    const tag = zellen(tr)[SP7.omD]
 
     const std = zeige({
       openmeteo_stundenprofil: profil({ 9: 5.0 }), eedc_stundenprofil: profil({ 9: 5.0 }),
@@ -426,9 +411,9 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
       aktuelle_stunde: 9,
     }).stunde('9:00')[SP24.omD]
 
-    expect(aussage(tracking)).toEqual(aussage(std))
-    expect(tracking).not.toBe(std)          // verschiedene Auflösung …
-    expect(aussage(tracking).wert).toBe(0.8) // … gleiche Zahl
+    expect(aussage(tag)).toEqual(aussage(std))
+    expect(tag).not.toBe(std)          // verschiedene Auflösung …
+    expect(aussage(tag).wert).toBe(0.8) // … gleiche Zahl
   })
 
   it('zwei gleich aussehende Tageswerte bekommen kein „▲ 0,1" (N-253)', () => {
@@ -447,13 +432,16 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
         }],
       },
     } as unknown as PrognoseVergleichVM
-    const { container } = render(<PvgGenauigkeitsTracking vm={vm} />)
-    const z = zellen(container.querySelector('tbody tr') as Element)
+    const { container } = render(<Pvg7TageTabelle vm={vm} />)
+    // Die erste Zeile ist der zurückliegende Tag (11.06.2020) — danach heute und die nächsten Tage.
+    const tr = container.querySelector('tbody tr')
+    if (!tr) throw new Error('Vergangenheits-Zeile nicht gerendert')
+    const z = zellen(tr)
 
-    expect(z[SPTR.om]).toBe('5,0')
-    expect(z[SPTR.ist]).toBe('5,0')
-    expect(aussage(z[SPTR.omD]).pfeil).toBe('±')
-    expect(aussage(z[SPTR.omD]).wert).toBe(0)
+    expect(z[SP7.om]).toBe('5,0')
+    expect(z[SP7.ist]).toBe('5,0')
+    expect(aussage(z[SP7.omD]).pfeil).toBe('±')
+    expect(aussage(z[SP7.omD]).wert).toBe(0)
   })
 
   it('GEGENPROBE — der Rohwert-Weg hätte hier „▲ 0,1" behauptet', () => {
@@ -567,7 +555,6 @@ describe('Spaltenflucht: alle Quellen-Tabellen tragen denselben Spaltenplan', ()
       quellen: spaltenplan(render(<PvgKpiMatrix vm={vm} />).container),
       stunden: spaltenplan(render(<Pvg24hTabelle vm={vm} />).container),
       tage: spaltenplan(render(<Pvg7TageTabelle vm={vm} />).container),
-      tracking: spaltenplan(render(<PvgGenauigkeitsTracking vm={vm} />).container),
     }
   }
 
@@ -600,23 +587,21 @@ describe('Spaltenflucht: alle Quellen-Tabellen tragen denselben Spaltenplan', ()
     }
   })
 
-  it('alle vier Tabellen fluchten — Regelfall', () => {
-    const { quellen, stunden, tage, tracking } = alleVier(daten(), genauigkeitFix())
+  it('alle drei Tabellen fluchten — Regelfall (das Genauigkeits-Tracking ist mit O-5 entfallen)', () => {
+    const { quellen, stunden, tage } = alleVier(daten(), genauigkeitFix())
     expect(stunden).toEqual(tage)
-    expect(tracking).toEqual(tage)
     expect(quellen).toEqual(tage)
   })
 
-  it('alle vier fluchten auch ohne Solcast und mit SFML', () => {
+  it('alle drei fluchten auch ohne Solcast und mit SFML', () => {
     const d = daten({
       solcast_verfuegbar: false,
       sfml_verfuegbar: true,
       sfml_heute_kwh: 11.7, sfml_morgen_kwh: 9.2, sfml_uebermorgen_kwh: null,
       sfml_stundenprofil: profil(TAGESGANG),
     })
-    const { quellen, stunden, tage, tracking } = alleVier(d, genauigkeitFix())
+    const { quellen, stunden, tage } = alleVier(d, genauigkeitFix())
     expect(stunden).toEqual(tage)
-    expect(tracking).toEqual(tage)
     expect(quellen).toEqual(tage)
   })
 
@@ -649,7 +634,6 @@ describe('Spaltenflucht: alle Quellen-Tabellen tragen denselben Spaltenplan', ()
       ['Quellen-Genauigkeit', <PvgKpiMatrix vm={vm} />],
       ['Stundenvergleich', <Pvg24hTabelle vm={vm} />],
       ['7-Tage-Vergleich', <Pvg7TageTabelle vm={vm} />],
-      ['Genauigkeits-Tracking', <PvgGenauigkeitsTracking vm={vm} />],
     ] as const) {
       const c = render(el).container
       const zeilen = Array.from(c.querySelectorAll('table tr'))

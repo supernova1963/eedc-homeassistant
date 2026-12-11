@@ -27,7 +27,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render } from '@testing-library/react'
 
-import { Pvg7TageTabelle, type PrognoseVergleichVM } from './PrognoseVergleichTeile'
+import { Pvg7TageTabelle } from './PrognoseVergleichTabellen'
+import type { PrognoseVergleichVM } from './usePrognoseVergleich'
 import type { PrognosenVergleich, GenauigkeitsResponse, StundenProfilEintrag } from '../../api/aussichten'
 
 const profil = (werte: Record<number, number | null>): StundenProfilEintrag[] =>

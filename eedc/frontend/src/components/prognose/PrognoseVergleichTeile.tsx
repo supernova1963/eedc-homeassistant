@@ -6,9 +6,9 @@
  * bzw. direkt gerendert (IST). Datenladung + alle Steuer-States liegen im Hook
  * `usePrognoseVergleich` (einmal pro Sicht), die Karten sind reine Darstellung.
  *
- * Block ④ (Genauigkeit): KPI-Matrix · Status · Lernfaktor O1+O2 · Stratifizierung ·
- * Heatmap · Genauigkeits-Tracking (Tage-Fenster 7/10/30 gekapselt).
- * Block ⑤ (Profil): Stundenprofil-Chart · 24h-Tabelle · 7-Tage-Tabelle.
+ * Block ④ (Prognosegüte): Lernfaktor O1+O2 · Stratifizierung · Heatmap — die Kennzahlen der Güte kommen aus
+ * `GueteTeile.tsx` (Route «guete», Stufe C4 O-5/O-6); das Genauigkeits-Tracking ist dort aufgegangen.
+ * Block ⑤ (Profil): KPI-Matrix (Heute/Morgen/Übermorgen) · Status · Stundenprofil-Chart · 24h-Tabelle · 7-Tage-Tabelle.
  *
  * Format: R3 Quellen-Farben via `PROGNOSE_QUELLEN_TEXT`/`PROGNOSE_QUELLEN_COLORS`
  * (statt inline text-yellow/orange/blue/green). R1: de-DE-Zahlen via `fmtZahl`. NK
@@ -16,19 +16,17 @@
  * im kWh/kW-Regime, R2-MWh-Umschaltung greift hier nicht (Regel-0a-Einzelfall).
  *
  * Teilung T4 (11.12.2026): Hook und Typ stehen in `usePrognoseVergleich.ts`, die Abweichungs-Sprache in
- * `PrognoseAbweichung.tsx`, die Tabellen samt Zellen in `PrognoseVergleichTabellen.tsx`. Diese Datei exportiert
- * deren Namen weiter, bis O-5 die Karten ersetzt — kein Importeur muss sich ändern.
+ * `PrognoseAbweichung.tsx`, die Tabellen samt Zellen in `PrognoseVergleichTabellen.tsx`; Importeure lesen sie dort
+ * (der Weiter-Export dieser Datei ist mit O-5 gefallen).
  */
 import { useState, useEffect, useRef } from 'react'
 import { Cloud, BarChart3 } from 'lucide-react'
-import { Button, Card, ChartLegende, Checkbox, SegmentControl, buttonClasses, Table, TableHead, TableBody, MobilKarte, MobilKarten, TabelleAbSm } from '../ui'
+import { Button, Card, ChartLegende, buttonClasses, Table, TableHead, TableBody, MobilKarte, MobilKarten, TabelleAbSm } from '../ui'
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
 import { SimpleTooltip } from '../ui/FormelTooltip'
 import { useLegendenToggle } from '../../hooks'
 import { Parkbar } from '../park'
-import {
-  GenauigkeitsResponse, GenauigkeitsZeitpunkt, AsymmetrieEintrag, Tageshaelfte,
-} from '../../api/aussichten'
+import type { Tageshaelfte } from '../../api/aussichten'
 import { energieProfilApi } from '../../api/energie_profil'
 import { Wetterklasse } from '../../api/korrekturprofil'
 import { KorrekturprofilHeatmapCard } from '../../pages/aussichten/KorrekturprofilHeatmapCard'
@@ -39,17 +37,7 @@ import {
   ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine,
 } from 'recharts'
 import type { PrognoseVergleichVM } from './usePrognoseVergleich'
-import { Abweichung, AbweichungKopf } from './PrognoseAbweichung'
-import {
-  Q, eedcKlasse, PrognoseColgroup, chartDatenVon, sichtbareStunden, formatDatum, ZEITPUNKT_LABEL,
-  PvgPrognoseZelle, PvgWertZelle,
-} from './PrognoseVergleichTabellen'
-
-// Weiter-Export der verschobenen Namen (T4) — bis O-5 die Karten ersetzt.
-export { usePrognoseVergleich } from './usePrognoseVergleich'
-export type { PrognoseVergleichVM } from './usePrognoseVergleich'
-export { prognoseSpaltenplan, PrognoseColgroup, stundenSummeVon, Pvg24hTabelle, Pvg7TageTabelle } from './PrognoseVergleichTabellen'
-export type { SpaltenplanOpts, StundenSumme } from './PrognoseVergleichTabellen'
+import { Q, eedcKlasse, PrognoseColgroup, chartDatenVon, sichtbareStunden } from './PrognoseVergleichTabellen'
 
 function fmtKwh(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
@@ -152,51 +140,6 @@ function fmtVmNm(th: { vormittag_kwh: number; nachmittag_kwh: number } | null): 
   if (!th) return '—'
   return `${fmtZahl(th.vormittag_kwh, 0)} / ${fmtZahl(th.nachmittag_kwh, 0)}`
 }
-function MaeMbeCard({ label, mae, mbe, color, hint }: { label: string; mae: number | null; mbe: number | null; color: string; hint?: string }) {
-  const fmtMbe = (v: number) => `${v > 0 ? '+' : ''}${fmtZahl(v, 0)} %`
-  return (
-    <div className="text-center p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50">
-      <div className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">{label}</div>
-      <div className="flex items-baseline justify-center gap-3">
-        <SimpleTooltip text="MAPE = Mean Absolute Percentage Error: durchschnittliche Abweichung |Prognose − IST| / IST in % — Streuung">
-          <div><span className="text-xs text-gray-500 mr-1">MAPE</span><span className={`text-lg font-bold ${color}`}>{mae !== null ? `${fmtZahl(mae, 0)} %` : '—'}</span></div>
-        </SimpleTooltip>
-        <SimpleTooltip text="MPE = Mean Percentage Error: durchschnittliche vorzeichenbehaftete Abweichung in % vom IST — positiv = systematisch zu hoch. |MPE| ≪ MAPE → Streuung; |MPE| ≈ MAPE → systematischer Bias.">
-          <div><span className="text-xs text-gray-500 mr-1">Bias</span><span className={`text-lg font-bold ${mbe === null ? 'text-gray-400' : 'text-gray-700 dark:text-gray-200'}`}>{mbe !== null ? fmtMbe(mbe) : '—'}</span></div>
-        </SimpleTooltip>
-      </div>
-      {hint && <div className="text-[10px] text-gray-400 dark:text-gray-500 mt-1">{hint}</div>}
-    </div>
-  )
-}
-function AsymmetrieCard({ label, asym, color, hint }: { label: string; asym: AsymmetrieEintrag | null; color: string; hint?: string }) {
-  const fmtPct = (v: number | null) => v === null ? '—' : `${v > 0 ? '+' : ''}${fmtZahl(v, 0)} %`
-  const overCount = asym?.over_count ?? 0
-  const underCount = asym?.under_count ?? 0
-  const tagWord = (n: number) => n === 1 ? 'Tag' : 'Tage'
-  return (
-    <div className="text-center p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50">
-      <div className={`text-xs font-medium mb-2 ${color}`}>{label}</div>
-      <div className="grid grid-cols-2 gap-2">
-        <SimpleTooltip text="Tage an denen die Prognose über dem IST lag — durchschnittliche relative Überschätzung">
-          <div className="px-2 py-1.5 rounded bg-white dark:bg-gray-900/60 border border-gray-200 dark:border-gray-700">
-            <div className="text-[10px] text-gray-500 dark:text-gray-400">darüber</div>
-            <div className="text-sm font-bold text-amber-600 dark:text-amber-400">{fmtPct(asym?.over_avg_prozent ?? null)}</div>
-            <div className="text-[10px] text-gray-400 dark:text-gray-500">{overCount} {tagWord(overCount)}</div>
-          </div>
-        </SimpleTooltip>
-        <SimpleTooltip text="Tage an denen die Prognose unter dem IST lag — durchschnittliche relative Unterschätzung">
-          <div className="px-2 py-1.5 rounded bg-white dark:bg-gray-900/60 border border-gray-200 dark:border-gray-700">
-            <div className="text-[10px] text-gray-500 dark:text-gray-400">darunter</div>
-            <div className="text-sm font-bold text-sky-600 dark:text-sky-400">{fmtPct(asym?.under_avg_prozent ?? null)}</div>
-            <div className="text-[10px] text-gray-400 dark:text-gray-500">{underCount} {tagWord(underCount)}</div>
-          </div>
-        </SimpleTooltip>
-      </div>
-      {hint && <div className="text-[10px] text-gray-400 dark:text-gray-500 mt-1">{hint}</div>}
-    </div>
-  )
-}
 interface StundenTooltipPayload { dataKey?: string; value?: number | null; stroke?: string; fill?: string }
 function StundenTooltip({ active, payload, label, hasEedc }: { active?: boolean; payload?: StundenTooltipPayload[]; label?: string | number; hasEedc?: boolean }) {
   if (!active || !payload?.length) return null
@@ -232,7 +175,6 @@ export const hatStratifizierung = (vm: PrognoseVergleichVM) => {
   const s = vm.stratifizierung
   return !!s && (s.stunden_klassifiziert > 0 || s.tage_ohne_wetter > 0 || s.tep_tage_ohne_wetter > 0)
 }
-export const hatTracking = (vm: PrognoseVergleichVM) => !!vm.genauigkeit && vm.genauigkeit.anzahl_tage > 0
 
 // ════ BLOCK ④ — Genauigkeit ════════════════════════════════════════════════════
 export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
@@ -564,219 +506,6 @@ export function PvgStratifizierung({ vm }: { vm: PrognoseVergleichVM }) {
 
 export function PvgHeatmap({ vm }: { vm: PrognoseVergleichVM }) {
   return <KorrekturprofilHeatmapCard anlageId={vm.anlageId} />
-}
-
-// ── N-782: Zeitpunkt des Genauigkeits-Trackings ───────────────────────────────
-const ZEITPUNKT_OPTIONEN: { key: GenauigkeitsZeitpunkt; label: string }[] = [
-  { key: 'day_ahead', label: 'Day-Ahead' },
-  { key: 'mittag', label: 'Mittag' },
-  { key: 'abend', label: 'Abend' },
-]
-const ZEITPUNKT_HINWEIS =
-  'Day-Ahead = Stand in der Nacht: eedc, OpenMeteo und Solcast bis 00:45; SFML beim ersten Aufruf der Live-Sicht, ' +
-  'ebenso Solcast an Tagen vor dem Update auf diese Version · Mittag = der Stand um 12 Uhr (erster Lauf bis 12:45): ' +
-  'eedc nachgeführt aus dem gemessenen Vormittag, Solcast nachgeführt per Satellit, OpenMeteo der Modelllauf · ' +
-  'Abend = nach Sonnenuntergang eingefrorener Stand; Solcast führt seinen Tageswert tagsüber per Satellit nach.'
-
-/** Päckchen CC: Anzeigename der Quellen in der Empfehlung (die Wahl selbst trifft das Backend). */
-const QUELLEN_NAME: Record<'eedc' | 'openmeteo' | 'solcast', string> = { eedc: 'eedc', openmeteo: 'OpenMeteo', solcast: 'Solcast' }
-
-/** Päckchen CC (Quellen-Empfehlung): ein Satz unter den Kennzahlen — welche Quelle zu diesem Zeitpunkt am besten trifft. */
-function PvgQuellenEmpfehlung({ genauigkeit, zeitpunkt }: { genauigkeit: GenauigkeitsResponse; zeitpunkt: GenauigkeitsZeitpunkt }) {
-  const beste = genauigkeit.beste_quelle
-  const mae = genauigkeit.beste_quelle_mae_prozent
-  if (!beste || mae == null) return null
-  const eedcMae = genauigkeit.eedc_mae_prozent
-  const vergleich = beste !== 'eedc' && eedcMae != null ? ` gegen eedc ${fmtZahl(eedcMae, 1)} %` : ''
-  const wahlSatz = beste === 'solcast' && genauigkeit.prognose_quelle !== 'solcast'
-    ? ' Solcast kann unter Einstellungen → Stammdaten → Anlage («PV-Prognose-Quelle») gewählt werden.'
-    : ''
-  return (
-    <p className="text-xs text-gray-600 dark:text-gray-400 mb-3">
-      Zum Zeitpunkt {ZEITPUNKT_LABEL[zeitpunkt]} trifft an dieser Anlage <strong>{QUELLEN_NAME[beste]}</strong> am besten
-      {' '}(MAPE {fmtZahl(mae, 1)} %{vergleich}).{wahlSatz}
-    </p>
-  )
-}
-
-/** Päckchen CC: Kopfzeile des Wächters «Korrektur nur, wenn sie hilft» — nur, wenn die Korrektur ausgesetzt ist. */
-function PvgKorrekturAusgesetzt({ genauigkeit }: { genauigkeit: GenauigkeitsResponse }) {
-  const k = genauigkeit.korrektur_status
-  if (!k?.ausgesetzt) return null
-  const maeText = k.mae_kaskade_prozent != null && k.mae_roh_prozent != null
-    ? ` (MAPE ${fmtZahl(k.mae_kaskade_prozent, 1)} % gegen ${fmtZahl(k.mae_roh_prozent, 1)} %)`
-    : ''
-  return (
-    <p className="text-xs text-amber-700 dark:text-amber-400 mb-3">
-      Korrektur ausgesetzt — die letzten 30 Tage war die Korrektur schlechter als OpenMeteo roh{maeText}; eedc zeigt bis
-      auf Weiteres den Rohwert.
-    </p>
-  )
-}
-
-/** Eine Prognose ohne aufgezeichneten Stand — gedimmt, damit sie nicht wie 0 gelesen wird. */
-function NichtErhoben() {
-  return <span className="font-sans text-[10px] text-gray-400 dark:text-gray-500">nicht erhoben</span>
-}
-
-export function PvgGenauigkeitsTracking({ vm }: { vm: PrognoseVergleichVM }) {
-  const { genauigkeit } = vm
-  if (!genauigkeit || genauigkeit.anzahl_tage === 0) return null
-  // Dieselben Quellen-Flags wie die zwei Tabellen weiter oben — ohne sie
-  // fluchtet diese Tabelle nur zufällig (rapahl, PN 16.08.2026).
-  const hasSolcast = vm.data?.solcast_verfuegbar === true
-  const hasSfml = vm.data?.sfml_verfuegbar === true
-  return (
-    <Card>
-      <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
-        {/* D19-1 (detlan): Kopf zeigt das GEWÄHLTE Fenster; weicht die Datenlage ab,
-            steht das ehrlich daneben (vorher: Kopf = Backend-anzahl_tage → „7 T"
-            gewählt, aber „(letzte 1 Tage)" — drei widersprüchliche Zeitangaben). */}
-        <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Genauigkeits-Tracking <span className="text-sm font-normal text-gray-500 ml-2">(letzte {vm.genauigkeitsTage} Tage{genauigkeit.anzahl_tage < vm.genauigkeitsTage ? ` · ${genauigkeit.anzahl_tage} ${genauigkeit.anzahl_tage === 1 ? 'Tag' : 'Tage'} mit Daten` : ''})</span></h3>
-        {/* D14-19 (detLAN #107 v7): Controls umbruchfähig + Gruppen shrink-0 — vorher
-            klemmte das `overflow-hidden` der Toggle-Gruppe „Diagnostisch" auf
-            „Diagnost" und die Ausreißer-Checkbox lief mobil rechts aus dem Bild. */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* B15/S4: 1-aus-N-Umschalter → SegmentControl-SoT (löst zwei handgebaute
-              Pillen-Gruppen ab); Ausreißer-Filter → Checkbox-SoT. */}
-          <SegmentControl
-            ariaLabel="Zeitraum (Tage)" size="sm"
-            optionen={([7, 10, 30] as const).map((t) => ({ key: String(t), label: `${t} T` }))}
-            value={String(vm.genauigkeitsTage)}
-            onChange={(k) => vm.setGenauigkeitsTage(Number(k) as 7 | 10 | 30)}
-          />
-          <SegmentControl
-            ariaLabel="Darstellung" size="sm"
-            optionen={[{ key: 'kompakt', label: 'Kompakt' }, { key: 'diagnostisch', label: 'Diagnostisch' }]}
-            value={vm.genauigkeitsModus}
-            onChange={(k) => vm.setGenauigkeitsModus(k as 'kompakt' | 'diagnostisch')}
-          />
-          {/* N-782: welcher Prognosestand je Quelle verglichen wird — Day-Ahead
-              vergleicht gleich lange Vorlaufzeiten (Standard). */}
-          <SegmentControl
-            ariaLabel="Zeitpunkt" size="sm"
-            optionen={ZEITPUNKT_OPTIONEN}
-            value={vm.genauigkeitsZeitpunkt}
-            onChange={(k) => vm.setGenauigkeitsZeitpunkt(k as GenauigkeitsZeitpunkt)}
-          />
-          <SimpleTooltip text={`Ausreißer = Tage, an denen eine Quelle > ${fmtZahl(genauigkeit.ausreisser_schwelle_prozent ?? 50, 0)} % daneben lag (z. B. Sensor-Aussetzer). Standardmäßig bleiben sie in der Statistik — gerade Schlechtprognose-Tage haben Erkenntniswert. Hier optional ausblenden.`}>
-            <span className={`inline-block select-none ${(genauigkeit.anzahl_ausreisser ?? 0) === 0 ? 'opacity-50' : ''}`}>
-              <Checkbox
-                checked={vm.ausreisserAusblenden}
-                onChange={(e) => vm.setAusreisserAusblenden(e.target.checked)}
-                label={<span className="text-xs text-gray-600 dark:text-gray-400">Ausreißer ausblenden{(genauigkeit.anzahl_ausreisser ?? 0) > 0 ? ` (${genauigkeit.anzahl_ausreisser})` : ''}</span>}
-              />
-            </span>
-          </SimpleTooltip>
-        </div>
-      </div>
-      <PvgKorrekturAusgesetzt genauigkeit={genauigkeit} />
-      <p className="text-xs text-gray-500 dark:text-gray-400 -mt-2 mb-3">{ZEITPUNKT_HINWEIS}</p>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
-        {vm.genauigkeitsModus === 'kompakt' ? (
-          <>
-            <MaeMbeCard label="OpenMeteo" mae={genauigkeit.openmeteo_mae_prozent} mbe={genauigkeit.openmeteo_mbe_prozent} color={Q.openmeteo} />
-            <MaeMbeCard label="eedc" mae={genauigkeit.eedc_mae_prozent} mbe={genauigkeit.eedc_mbe_prozent} color={Q.eedc} />
-            <MaeMbeCard label="Solcast" mae={genauigkeit.solcast_mae_prozent} mbe={genauigkeit.solcast_mbe_prozent} color={Q.solcast} />
-          </>
-        ) : (
-          <>
-            <AsymmetrieCard label="OpenMeteo" asym={genauigkeit.openmeteo_asymmetrie} color={Q.openmeteo} />
-            <AsymmetrieCard label="eedc" asym={genauigkeit.eedc_asymmetrie} color={Q.eedc} />
-            <AsymmetrieCard label="Solcast" asym={genauigkeit.solcast_asymmetrie} color={Q.solcast} />
-          </>
-        )}
-      </div>
-      <PvgQuellenEmpfehlung genauigkeit={genauigkeit} zeitpunkt={vm.genauigkeitsZeitpunkt} />
-      <div className="text-xs text-gray-500 dark:text-gray-400 mb-2">
-        MAPE/Bias oben über {genauigkeit.anzahl_tage} {genauigkeit.anzahl_tage === 1 ? 'Tag' : 'Tage'} mit Daten{vm.ausreisserAusblenden && (genauigkeit.anzahl_ausreisser ?? 0) > 0 ? ` (ohne ${genauigkeit.anzahl_ausreisser} Ausreißer)` : ''} · Tabelle unten: {Math.min(7, genauigkeit.tage.length) === 1 ? 'letzter Tag' : `letzte ${Math.min(7, genauigkeit.tage.length)} Tage`}
-      </div>
-      <MobilKarten>
-        {genauigkeit.tage.slice(-7).reverse().map((tag) => {
-          const ausgeschlossen = vm.ausreisserAusblenden && tag.ist_ausreisser
-          const quellen: { label: string; klasse: string; wert: number | null }[] = [
-            { label: 'OpenMeteo', klasse: Q.openmeteo, wert: tag.openmeteo_kwh },
-            { label: 'eedc', klasse: Q.eedc, wert: tag.eedc_kwh },
-            { label: 'Solcast', klasse: Q.solcast, wert: tag.solcast_kwh },
-          ]
-          return (
-            <MobilKarte
-              key={tag.datum}
-              rahmenKlasse={`${tag.ist_ausreisser ? 'border-l-2 border-l-amber-400 dark:border-l-amber-500' : ''} ${ausgeschlossen ? 'opacity-40' : ''}`}
-              titel={
-                <>
-                  {formatDatum(tag.datum)}
-                  {tag.ist_ausreisser && <span className="ml-1 text-amber-500 text-[10px]">⚠</span>}
-                </>
-              }
-              kopfWert={
-                <span className={`font-mono font-semibold tabular-nums ${Q.ist}`}>
-                  IST {tag.ist_kwh !== null ? fmtZahl(tag.ist_kwh, 1) : '—'}
-                </span>
-              }
-              zeilen={quellen.map((q) => ({
-                label: q.label,
-                klasse: q.klasse,
-                wert: q.wert !== null ? fmtZahl(q.wert, 1) : <NichtErhoben />,
-                zusatz: q.wert !== null && tag.ist_kwh !== null
-                  ? <Abweichung prognose={q.wert} ist={tag.ist_kwh} gemessen stellen={1} />
-                  : null,
-              }))}
-            />
-          )
-        })}
-      </MobilKarten>
-      <TabelleAbSm>
-        <Table className="table-fixed">
-          <PrognoseColgroup hasSolcast={hasSolcast} hasSfml={hasSfml} />
-          <TableHead>
-            <tr className="border-b border-gray-200 dark:border-gray-700">
-              {/* Platzhalter der Wetter-Spalte — hält die Flucht mit dem
-                  Stundenvergleich und dem 7-Tage-Vergleich (SoT-Plan oben). */}
-              <th className={KOPF_ZELLE} aria-hidden="true" />
-              <th className={`${KOPF_ZELLE} text-left text-gray-500`}>Datum</th>
-              <th className={`${KOPF_ZELLE} text-right ${Q.openmeteo}`}>OpenMeteo</th>
-              <AbweichungKopf quelle="OpenMeteo" klasse={Q.openmeteo} />
-              <th className={`${KOPF_ZELLE} text-right ${Q.eedc}`}>
-                <SimpleTooltip text="eedc = die Prognose, die eedc an dem Tag angezeigt hat (Korrekturprofil-Kaskade) — zum gewählten Zeitpunkt"><span>eedc</span></SimpleTooltip>
-              </th>
-              <AbweichungKopf quelle="eedc" klasse={Q.eedc} />
-              {hasSolcast && <th className={`${KOPF_ZELLE} text-right ${Q.solcast}`}>Solcast</th>}
-              {hasSolcast && <AbweichungKopf quelle="Solcast" klasse={Q.solcast} />}
-              {hasSfml && <th className={`${KOPF_ZELLE} text-right ${Q.sfml}`}>SFML</th>}
-              <th className={`${KOPF_ZELLE} text-right ${Q.ist}`}>IST</th>
-            </tr>
-          </TableHead>
-          <TableBody>
-            {genauigkeit.tage.slice(-7).reverse().map((tag) => {
-              const ausgeschlossen = vm.ausreisserAusblenden && tag.ist_ausreisser
-              return (
-                <tr key={tag.datum} className={`border-b border-gray-100 dark:border-gray-800 ${tag.ist_ausreisser ? 'border-l-2 border-l-amber-400 dark:border-l-amber-500' : ''} ${ausgeschlossen ? 'opacity-40' : ''}`}>
-                  <td className={ZELLE} aria-hidden="true" />
-                  <td className={`${ZELLE} text-gray-900 dark:text-white`}>
-                    {formatDatum(tag.datum)}
-                    {tag.ist_ausreisser && (<SimpleTooltip text={ausgeschlossen ? 'Ausreißer — aus MAPE/Bias ausgeschlossen' : 'Ausreißer — große Abweichung, bleibt in der Statistik'}><span className="ml-1 text-amber-500 text-[10px]">⚠</span></SimpleTooltip>)}
-                  </td>
-                  {/* N-782: ohne aufgezeichneten Stand «nicht erhoben» (gedimmt), nie ein Strich, der wie 0 aussieht. */}
-                  <PvgPrognoseZelle wert={tag.openmeteo_kwh} ist={tag.ist_kwh} stellen={1} leerText={<NichtErhoben />} />
-                  <PvgPrognoseZelle wert={tag.eedc_kwh} ist={tag.ist_kwh} stellen={1} leerText={<NichtErhoben />} />
-                  {hasSolcast && <PvgPrognoseZelle wert={tag.solcast_kwh} ist={tag.ist_kwh} stellen={1} leerText={<NichtErhoben />} />}
-                  {/* ⚠ NICHT `PvgPrognoseZelle`: die rendert ZWEI Zellen (Wert +
-                      Abweichung), und SFML hat im Spaltenplan nur EINE
-                      (`if (hasSfml) gewichte.push(G.wert)` — anders als eedc und
-                      Solcast, die je eine Abweichungsspalte tragen). Der erste
-                      Anlauf hat genau das übersehen; die Spaltenflucht-Probe hat
-                      es gefangen („11 Zellen statt 10"). */}
-                  {hasSfml && <PvgWertZelle wert={tag.sfml_kwh ?? null} klasse={Q.sfml} stellen={1} />}
-                  <td className={`${ZELLE} text-right font-mono font-semibold text-green-600 dark:text-green-400`}>{tag.ist_kwh !== null ? fmtZahl(tag.ist_kwh, 1) : '—'}</td>
-                </tr>
-              )
-            })}
-          </TableBody>
-        </Table>
-      </TabelleAbSm>
-    </Card>
-  )
 }
 
 // ════ BLOCK ⑤ — Profil ═════════════════════════════════════════════════════════

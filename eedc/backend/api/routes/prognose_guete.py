@@ -426,8 +426,33 @@ async def _empfehlung_und_status(db: AsyncSession, anlage, eedc_signed, om_signe
 #: Die Grundmengen der Tageszahlen (Feldpfad → Satz).
 GRUNDMENGE_GUETE = ("gemeinsame Tage des Stands im Fenster von … bis: jede Zeile der Tabelle hat an jedem dieser Tage einen "
                     "Wert, mit Tagesvergleich und gemessenem Ist")
+GRUNDMENGE_TAGE_LISTE = ("jeder Kalendertag des Fensters von … bis; Grund leer genau an den gemeinsamen Tagen der Güte, "
+                         "Ist leer nur ohne PV-Schlüssel")
+GRUNDMENGE_WAECHTER = ("Tage des Korrektur-Wächters: die letzten 30 Tage mit Tagesvergleich und einem Ist über 0,5 kWh — "
+                       "unabhängig vom Zeitraum und vom Stand der Seite")
 GRUNDMENGE_NUTZEN = ("Tage des Monats im Fenster mit Tagesvergleich, gemessenem Ist und beiden Day-Ahead-Profilen (roh und "
                      "korrigiert) — unabhängig von der Regel F-21 und vom Stand")
+
+
+class GueteTag(BaseModel):
+    """O-5 (Stufe C4, Tages-Ist neben der Güte): ein Kalendertag des Fensters."""
+    datum: str
+    #: Das gezählte Ist (``pv_ist_gemessen_je_tag``): ``None`` ohne PV-Schlüssel — ein Tag mit gemessenen 0 kWh steht mit 0.
+    ist_kwh: Optional[float] = None
+    #: ``None`` an den gemeinsamen Tagen der Tabelle; sonst ``kein_ist`` · ``ohne_tagesvergleich`` · ``keine_prognose`` ·
+    #: ``nicht_in_allen_zeilen`` (wie der Kalender, für die ganze Tabelle).
+    grund: Optional[str] = None
+    #: Die Prognose je Zeile der Tabelle (Name → kWh) — nur, wo die Zeile an dem Tag einen Wert hat.
+    werte: dict = {}
+
+
+class KorrekturStand(BaseModel):
+    """O-5 (Stufe C4): der Stand des Wächters «Korrektur nur, wenn sie hilft» (``prognose_korrektur_nutzen``), ohne seine
+    Prozent-Zahlen. Er zählt anders als der Nutzen je Monat: nur Tage mit mehr als 0,5 kWh Ist."""
+    ausgesetzt: bool
+    #: Tage des Wächters: die letzten ``fenster_tage`` Tage mit Tagesvergleich und einem Ist über 0,5 kWh.
+    tage: int
+    fenster_tage: int
 
 
 class GueteRouteAntwort(BaseModel):
@@ -442,6 +467,14 @@ class GueteRouteAntwort(BaseModel):
     quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
     korrektur_nutzen_je_monat: List[NutzenMonat] = []
     grundmenge: dict = {}
+    #: O-6 (Stufe C4): die Quelle dieser Anlage — die gewünschte, wenn sie gezählt wird, sonst ``eedc`` (wie der Kalender).
+    quelle_der_anlage: str = "eedc"
+    #: O-6: für SFML und NoxCast (nur gezählt) der erste Tag der Mitschrift an dieser Anlage (ISO-Datum).
+    mitschrift_seit: dict = {}
+    #: O-5: jeder Kalendertag des Fensters mit gezähltem Ist, Grund und Prognose je Zeile.
+    tage_liste: List[GueteTag] = []
+    #: O-5: Stand des Korrektur-Wächters.
+    korrektur_status: Optional[KorrekturStand] = None
 
 
 class KalenderTag(BaseModel):
@@ -570,8 +603,30 @@ async def get_guete(
         anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), zeitraum_tage=(g.bis - g.von).days + 1,
         guete=_tabelle_antwort(g.tabelle), belastbar_ab_tagen=GUETE_BELASTBAR_AB_TAGEN,
         quellen_nicht_gezaehlt=_nicht_gezaehlt(g.quellen), korrektur_nutzen_je_monat=_nutzen(g),
-        grundmenge={"guete.tage": GRUNDMENGE_GUETE, "korrektur_nutzen_je_monat[].tage": GRUNDMENGE_NUTZEN},
+        grundmenge={"guete.tage": GRUNDMENGE_GUETE, "korrektur_nutzen_je_monat[].tage": GRUNDMENGE_NUTZEN,
+                    "tage_liste[]": GRUNDMENGE_TAGE_LISTE, "korrektur_status.tage": GRUNDMENGE_WAECHTER},
+        **await _seite_der_guete(db, anlage, g),
     )
+
+
+async def _seite_der_guete(db: AsyncSession, anlage, g) -> dict:
+    """O-5 und O-6 (Stufe C4, Gesetzt 4): die Felder, die die Seite neben der Tabelle braucht — aus vorhandenen Lesestellen,
+    ohne neuen Rechenweg (Quelle der Seite, erster Stand der Mitschrift, Tage des Fensters, Stand des Korrektur-Wächters)."""
+    from backend.core.berechnungen.prognose_korrektur_nutzen import KORREKTUR_FENSTER_TAGE
+    from backend.services.prognose_genauigkeit_service import NUR_MITSCHRIFT, tage_der_tabelle
+    from backend.services.prognose_korrektur_nutzen import korrektur_nutzen
+    from backend.services.prognose_staende import erster_stand_je_quelle
+
+    seit = await erster_stand_je_quelle(db, anlage.id)
+    waechter = await korrektur_nutzen(db, anlage.id, date.today())
+    return {
+        "quelle_der_anlage": _seiten_quelle(anlage, g.quellen),
+        "mitschrift_seit": {q: seit[q].isoformat() for q in NUR_MITSCHRIFT if q in seit and g.quellen.get(q, "") is None},
+        "tage_liste": [GueteTag(datum=d.isoformat(), ist_kwh=ist, grund=grund, werte=werte)
+                       for d, ist, grund, werte in tage_der_tabelle(g)],
+        "korrektur_status": KorrekturStand(ausgesetzt=waechter.ausgesetzt, tage=waechter.tage,
+                                           fenster_tage=KORREKTUR_FENSTER_TAGE),
+    }
 
 
 def _seiten_quelle(anlage, quellen: dict) -> str:

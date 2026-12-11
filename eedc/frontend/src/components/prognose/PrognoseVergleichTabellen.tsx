@@ -421,7 +421,7 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
   const vergleichsTage = vergleichsTageVon(data, genauigkeit, hasEedc)
   return (
     <Card>
-      <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">7-Tage-Vergleich{genauigkeit && genauigkeit.tage.length > 0 && <span className="text-sm font-normal text-gray-500 ml-2">(zurückliegende Tage: Stand {ZEITPUNKT_LABEL[vm.genauigkeitsZeitpunkt]}, wie im Genauigkeits-Tracking)</span>}</h3>
+      <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">7-Tage-Vergleich{genauigkeit && genauigkeit.tage.length > 0 && <span className="text-sm font-normal text-gray-500 ml-2">(zurückliegende Tage: Stand {ZEITPUNKT_LABEL[vm.genauigkeitsZeitpunkt]})</span>}</h3>
       <MobilKarten>
         {vergleichsTage.map((tag) => {
           const ref = tag.ist_kwh

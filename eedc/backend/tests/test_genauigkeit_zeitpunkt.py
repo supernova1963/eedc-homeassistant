@@ -718,7 +718,9 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr):
     g = await get_guete(anlage_id=a.id, tage=30, stand="vortag", db=db)
     assert g.guete == r.guete and g.korrektur_nutzen_je_monat == r.korrektur_nutzen_je_monat
     assert (g.von, g.bis, g.zeitraum_tage, g.belastbar_ab_tagen) == ("2026-10-10", "2026-11-08", 30, 20)
-    assert set(g.grundmenge) == {"guete.tage", "korrektur_nutzen_je_monat[].tage"}
+    assert set(g.grundmenge) == {"guete.tage", "korrektur_nutzen_je_monat[].tage", "tage_liste[]", "korrektur_status.tage"}
+    # O-5/O-6 (Stufe C4): Quelle der Seite und «seit» der Mitschrift nur für SFML/NoxCast (eedc trägt auch Stände).
+    assert (g.quelle_der_anlage, g.mitschrift_seit) == ("eedc", {"sfml": "2026-10-09"})
 
     # Gegenprobe «wie gestern»: ohne das Ist vor dem Fenster fehlt der Wert am 10.10. ⇒ zwei gemeinsame Tage.
     await db.execute(TagesZusammenfassung.__table__.delete().where(
@@ -830,6 +832,13 @@ async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzige
         {"eedc": 6.5, "sfml": 7.0}], "Gegenprobe: an B gewählt ⇒ der SFML-Stand steht"
     linien, _ = await _quellen_linien(db, b, HEUTE, "eedc")
     assert [(li.quelle, li.stand_stunde, li.kwh) for li in linien] == [("sfml", 7, 8.0)]
+    from backend.api.routes.prognose_guete import get_guete
+    gb = await get_guete(anlage_id=b.id, tage=30, stand="vortag", db=db)
+    assert (gb.quelle_der_anlage, gb.mitschrift_seit) == ("sfml", {"sfml": GESTERN.isoformat()})
+    b.prognose_quelle = None
+    await db.flush()
+    gb = await get_guete(anlage_id=b.id, tage=30, stand="vortag", db=db)
+    assert (gb.quelle_der_anlage, gb.mitschrift_seit) == ("eedc", {}), "Gegenprobe: nicht gezählt ⇒ kein «seit»"
     b.prognose_quelle = None
     await db.flush()
 
@@ -915,8 +924,23 @@ async def test_tag_ohne_pv_schluessel_ist_in_der_guete_kein_ist(db, uhr, monkeyp
     aus_alt = [t for t in r.tage if t.eedc_kwh is not None and t.ist_kwh is not None]
     assert len(aus_alt) == 4 != k.tage_mit_abweichung
 
+    # O-5 (Stufe C4) «Tages-Ist neben der Güte»: jeder Tag des Fensters steht; der 11.10. mit gemessenen 0 kWh zählt wie jeder
+    # Tag, der 13.10. ohne PV-Schlüssel steht ohne Ist mit Grund; Tage ohne Grund = ``guete.tage``.
+    from backend.api.routes.prognose_guete import get_guete
+    gl = await get_guete(anlage_id=a.id, tage=30, stand="vortag", db=db)
+    tl = {t.datum: t for t in gl.tage_liste}
+    assert len(tl) == gl.zeitraum_tage == 30 and sum(1 for t in gl.tage_liste if t.grund is None) == gl.guete.tage == 3
+    assert [(tl[d.isoformat()].ist_kwh, tl[d.isoformat()].grund) for d in (t1, t2, t3, t4)] == [
+        (10.0, None), (0.0, None), (20.0, None), (None, "kein_ist")]
+    assert tl[t2.isoformat()].werte["eedc"] == 3.0 and tl[t4.isoformat()].werte == {}
+    assert (tl["2026-11-08"].ist_kwh, tl["2026-11-08"].grund) == (None, "kein_ist"), "Tag ohne Tageszeile"
+    assert gl.korrektur_status is not None and gl.korrektur_status.fenster_tage == 30
+
     # Gegenprobe im selben Test: ohne die Unterscheidung zählt der 13.10. als Ist 0 — ein Tag mehr, der Tagesfehler steigt.
     monkeypatch.setattr(pv_ist_heute, "pv_ist_gemessen_je_tag", ks.pv_ist_je_tag)
+    gl_gegen = await get_guete(anlage_id=a.id, tage=30, stand="vortag", db=db)
+    assert [(t.ist_kwh, t.grund) for t in gl_gegen.tage_liste if t.datum == t4.isoformat()] == [(0.0, None)], \
+        "Gegenprobe: aus ``pv_ist_je_tag`` stünde der Tag ohne PV-Schlüssel mit 0,0 und zählte"
     g = await _route_stand(db, a.id, "vortag")
     assert (g.guete.tage, _zeilen(g)["eedc"].tagesfehler_kwh) == (4, 5.5)
     assert [(n.nutzen_kwh_je_tag, n.tage) for n in g.korrektur_nutzen_je_monat] == [(2.0, 4)]

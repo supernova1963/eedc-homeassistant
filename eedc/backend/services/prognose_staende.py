@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any, Optional
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from backend.models.prognose_stand import PrognoseStand
@@ -295,6 +295,14 @@ async def quellen_mit_staenden(db, anlage_id: int) -> set[str]:
     """Die Quellen, für die an dieser Anlage überhaupt ein Stand steht — die Güte fragt die Lesestellen nur für diese."""
     return set((await db.execute(select(PrognoseStand.quelle).where(
         PrognoseStand.anlage_id == anlage_id).distinct())).scalars().all())
+
+
+async def erster_stand_je_quelle(db, anlage_id: int) -> dict[str, date]:
+    """O-6 (Stufe C4): je Quelle der erste Tag, an dem die Mitschrift an dieser Anlage einen Stand trägt («seit …» an der
+    Zeile des Quellen-Vergleichs). Die Mitschrift fällt nach 400 Tagen — gemeint ist der älteste Stand, der noch steht."""
+    rows = await db.execute(select(PrognoseStand.quelle, func.min(PrognoseStand.stand_tag)).where(
+        PrognoseStand.anlage_id == anlage_id).group_by(PrognoseStand.quelle))
+    return {q: d for q, d in rows.all() if d is not None}
 
 
 async def aufraeumen(db, heute: Optional[date] = None) -> int:
