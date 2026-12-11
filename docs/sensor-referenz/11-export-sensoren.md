@@ -62,9 +62,16 @@ Stufe 1 der Sensorliste sagt, **was ist**. Diese Gruppe sagt, **was jetzt gilt**
 >   **Grenze:** liefert die Leistungsmessung an einem Tag keinen Wert, bleibt die 0 den ganzen Tag stehen — wie bei
 >   „Überschuss heute", wenn die Zähler stillstehen. Laufen die Zähler dabei weiter, nennt das Attribut `max_mittel_kw`
 >   daneben trotzdem das höchste Stundenmittel des Tages.
-> - **Prognose-Abweichung heute** (`eedc_prognose_abweichung_heute_prozent`) bleibt unbekannt, bis die Prognose für heute
->   eine Sonnenstunde trägt — vorher ist die erwartete Erzeugung 0 und jede Prozentzahl eine Teilung durch fast nichts.
->   **Prognose-Abweichung auffällig** (`eedc_prognose_auffaellig`) folgt ihr und wertet erst ab drei vollen Sonnenstunden.
+> - **Prognose-Abweichung heute** (`eedc_prognose_abweichung_heute_prozent`) bleibt unbekannt, bis die erste Stunde
+>   gemessen ist, für die die Prognose Sonne erwartet — vorher ist die erwartete Erzeugung 0 und jede Prozentzahl eine
+>   Teilung durch fast nichts (eine 0 % wäre erfunden).
+> - **Prognose-Abweichung auffällig** (`eedc_prognose_auffaellig`) steht in dieser Zeit auf **aus**, Attribut `grund`
+>   „noch keine 3 vollen Sonnenstunden (0) — die Abweichung ist noch nicht aussagekräftig", `sonnenstunden_bisher` 0 —
+>   dieselbe Regel wie danach bis zur dritten vollen Sonnenstunde; erst ab dann kann sie auf **an** gehen. Am Tageswechsel
+>   wird sie nicht „nicht verfügbar". Bis 11.12.2026 war sie von Mitternacht bis zur ersten Sonnenstunde nicht verfügbar.
+>   Ohne Genauigkeits-Tracking gibt es sie nicht (siehe unten).
+> - **Tag ohne Prognose für heute:** liegt für heute keine Prognose vor (oder erwartet sie in keiner Stunde Sonne),
+>   fehlen beide Sensoren den ganzen Tag — ohne erwartete Erzeugung gibt es nichts zu vergleichen.
 > - **PV-Prognose in 3 Tagen** (`eedc_prognose_day_plus_3_kwh`) bleibt unbekannt, bis die Prognose den neuen dritten
 >   Tag enthält; eine 0 wäre dort eine erfundene Prognose.
 

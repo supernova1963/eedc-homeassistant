@@ -710,7 +710,7 @@ async def _abweichungs_ampel(*, anlage, db, sensor_values, prognose, heute, jetz
     """
     ist = prognose.get("ist_bisher_kwh")
     stundenprofil = prognose.get("stundenprofil_heute") or []
-    if ist is None or not stundenprofil:
+    if not stundenprofil:
         return
 
     # ⭐ **Dieselbe Grenze wie beim IST — und die kommt aus derselben Quelle**
@@ -743,17 +743,25 @@ async def _abweichungs_ampel(*, anlage, db, sensor_values, prognose, heute, jetz
     from backend.core.berechnungen.prognose_nachfuehrung import soll_bisher_kwh
 
     soll = soll_bisher_kwh(stundenprofil, bis_index - 1) or 0.0
-    if soll <= 0:
-        return   # vor Sonnenaufgang ist jede Prozentzahl eine Division durch fast 0
-
-    abweichung = (float(ist) - soll) / soll * 100
-
     # Die Ampel braucht eine anlagenspezifische Schwelle — ohne
     # Genauigkeits-Tracking gibt es keine, und dann gibt es sie nicht (P4).
     # Die Zahl selbst gibt es trotzdem; sie trägt den mittleren Fehler als
     # Einordnung mit, wo er existiert.
     from backend.services.prognose_genauigkeit_service import eedc_mae_prozent
 
+    if soll <= 0:
+        # Vor der ersten Sonnenstunde ist jede Prozentzahl eine Division durch fast 0 — die Zahl bleibt unbekannt
+        # (0 % wäre erfunden). N-864 (Gernot 11.12.2026): «auffällig» steht dann auf «aus» mit dem Grund (0 Sonnenstunden),
+        # wie ab der ersten Sonnenstunde — sofern die Prognose für heute Sonnenstunden trägt (ohne Stundenprofil sind alle
+        # Slots 0, dann bleibt der Sensor weg) und eine Schwelle existiert.
+        if any(float(v or 0.0) > 0 for v in stundenprofil):
+            mae, tage = await eedc_mae_prozent(db, anlage.id, heute=heute)
+            _auffaellig_anhaengen(sensor_values, mae, tage, stundenprofil[:bis_index], None)
+        return
+    if ist is None:
+        return
+
+    abweichung = (float(ist) - soll) / soll * 100
     mae, tage = await eedc_mae_prozent(db, anlage.id, heute=heute)
 
     _anhaengen(
@@ -769,14 +777,20 @@ async def _abweichungs_ampel(*, anlage, db, sensor_values, prognose, heute, jetz
         berechnung=f"({fmt_zahl(ist, 1)} − {fmt_zahl(soll, 1)}) ÷ {fmt_zahl(soll, 1)} × 100",
     )
 
+    _auffaellig_anhaengen(sensor_values, mae, tage, stundenprofil[:bis_index], abweichung)
+
+
+def _auffaellig_anhaengen(sensor_values, mae, tage, slots_bisher, abweichung) -> None:
+    """«Prognose-Abweichung auffällig» — nur mit Schwelle (ohne Genauigkeits-Tracking kein Sensor, P4). ``slots_bisher``:
+    die Prognose-Slots bis zur IST-Grenze; ``abweichung`` ``None`` vor der ersten Sonnenstunde (dann «aus» mit Grund)."""
     if mae is None:
         return
-    sonnenstunden = sum(1 for v in stundenprofil[:bis_index] if float(v or 0.0) > 0)
+    sonnenstunden = sum(1 for v in slots_bisher if float(v or 0.0) > 0)
     schwelle = P6_SCHWELLE_FAKTOR * mae
     genug = sonnenstunden >= P6_MINDEST_SONNENSTUNDEN
     _anhaengen(
         sensor_values, "eedc_prognose_auffaellig",
-        bool(genug and abs(abweichung) > schwelle),
+        bool(genug and abweichung is not None and abs(abweichung) > schwelle),
         {
             "schwelle_prozent": round(schwelle, 1),
             "mae_30_tage_prozent": mae,

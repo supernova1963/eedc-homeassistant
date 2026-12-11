@@ -735,6 +735,10 @@ async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_r
     * REST (``get_anlage_sensors``) = MQTT (``publish_anlage_sensors``), Wert und Attribut für Attribut.
     * Nach der ersten Stunde (Zeile 1 = 00–01 Uhr): die Zahl von *Cockpit → Tag* (``tage-werte``) mit ``stand`` «01:00»,
       «jetzt» ist die Stunde von heute; mit dem ersten Wert der Tageszeile zeigt die Spitze ihn.
+    * «Prognose-Abweichung» vor der ersten Sonnenstunde (Entscheid Gernot 11.12.2026): die Prozentzahl bleibt unbekannt
+      (Soll 0), «auffällig» steht auf AUS mit dem Grund «noch keine 3 vollen Sonnenstunden (0)» — um 00:00:05 und nach der
+      ersten Stunde, REST = MQTT. Gegenproben: ohne Genauigkeits-Tracking (die Anlage ohne Messung) und ohne Prognose für
+      heute (Stundenprofil nur Nullen) gibt es «auffällig» nicht.
     """
     from datetime import time as _time
 
@@ -742,14 +746,26 @@ async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_r
     from backend.api.routes.ha_export.sensoren import get_anlage_sensors
     from backend.services import ha_mqtt_sync
 
+    from backend.services.prognose_genauigkeit_service import eedc_mae_prozent
+
     gruppe = ("eedc_ueberschuss_heute_kwh", "eedc_ueberschuss_jetzt_kw", "eedc_ueberschuss_verfuegbar",
               "eedc_netzbezug_spitze_heute_kw")
+    p6 = ("eedc_prognose_abweichung_heute_prozent", "eedc_prognose_auffaellig")
     heute = HEUTE
     stehende_uhr.stelle(datetime.combine(heute, _time(0, 0, 5)))
     anlage = await _anlage(db)
     await _tagesprofil(db, anlage.id, heute - timedelta(days=1), bis_stunde=23)
+    # Genauigkeits-Tracking wie in test_p6_ampel_mit_schwelle (Prognose je 10 % zu hoch ⇒ MAE 10 %, Schwelle 20 %).
+    for i in range(2, 12):
+        db.add(TagesZusammenfassung(anlage_id=anlage.id, datum=heute - timedelta(days=i), pv_prognose_final_kwh=11.0,
+                                    komponenten_kwh={"pv_1": 10.0}, pv_prognose_stundenprofil=[0.0] * 12 + [11.0] + [0.0] * 11))
+    await db.commit()
     leer = await _anlage(db)
     _stelle_quellen(monkeypatch, _prognose(), _preis())
+    mae, mae_tage = await eedc_mae_prozent(db, anlage.id, heute=heute)
+    assert (mae, mae_tage) == (pytest.approx(10.0), 10)
+    ampel_vor_sonne = {"schwelle_prozent": 20.0, "mae_30_tage_prozent": mae, "mae_tage": 10, "sonnenstunden_bisher": 0,
+                       "grund": "noch keine 3 vollen Sonnenstunden (0) — die Abweichung ist noch nicht aussagekräftig"}
 
     werte, _ = await _rechne(db, anlage, datetime.combine(heute, _time(0, 0, 5)))
     e1 = _sv(werte, "eedc_ueberschuss_heute_kwh")
@@ -760,11 +776,20 @@ async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_r
     verfuegbar = _sv(werte, "eedc_ueberschuss_verfuegbar")
     assert (verfuegbar.value, verfuegbar.zusatz_attribute["seit"]) == (True, "09:00")
     assert _sv(werte, "eedc_netzbezug_spitze_heute_kw").value == 0.0, "R-T1: die Spitze ab Mitternacht 0"
+    assert _sv(werte, p6[0]) is None, "vor der ersten Sonnenstunde keine Prozentzahl (Soll 0; 0 % wäre erfunden)"
+    ampel = _sv(werte, p6[1])
+    assert ampel is not None, "«auffällig» vor der ersten Sonnenstunde: AUS mit Grund, nicht weg (Gernot 11.12.2026)"
+    assert (ampel.value, ampel.zusatz_attribute) == (False, ampel_vor_sonne)
     ohne, _ = await _rechne(db, leer, datetime.combine(heute, _time(0, 0, 5)))
     assert not _keys(ohne) & set(gruppe), "Gegenprobe: ohne Messung keine 0 und kein «jetzt»"
+    assert not _keys(ohne) & set(p6), "Gegenprobe: ohne Genauigkeits-Tracking kein «auffällig»"
+    _stelle_quellen(monkeypatch, _prognose(stundenprofil_heute=[0.0] * 24), _preis())
+    ohne_prognose, _ = await _rechne(db, anlage, datetime.combine(heute, _time(0, 0, 5)))
+    assert not _keys(ohne_prognose) & set(p6), "Gegenprobe: ohne Prognose für heute (Stundenprofil nur 0) kein «auffällig»"
+    _stelle_quellen(monkeypatch, _prognose(), _preis())
 
     # REST = MQTT (beide lesen die gestellte Uhr — heute ist noch keine Stunde gemessen).
-    rest = {s.key: (s.value, s.attribute) for s in (await get_anlage_sensors(anlage.id, db)).sensors if s.key in gruppe}
+    rest = {s.key: (s.value, s.attribute) for s in (await get_anlage_sensors(anlage.id, db)).sensors if s.key in gruppe + p6}
     mqtt: dict = {}
 
     class _Klient:
@@ -773,7 +798,7 @@ async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_r
         async def publish_all_sensors(self, svs, anlage_id, anlage_name, investition_id=None, investition_name=None):
             if investition_id is None:
                 mqtt.update({sv.definition.key: (sv.value, dict(sv.zusatz_attribute))
-                             for sv in svs if sv.definition.key in gruppe})
+                             for sv in svs if sv.definition.key in gruppe + p6})
             return {"total": len(svs), "success": len(svs), "failed": 0, "errors": []}
 
         async def publish_sensor_value(self, *a, **k):
@@ -788,7 +813,7 @@ async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_r
     monkeypatch.setattr(ha_mqtt_sync, "abgewaehlte_sensoren", _abwahl)
     monkeypatch.setattr(ha_mqtt_sync, "MQTTClient", lambda *a, **k: _Klient())
     await ha_mqtt_sync.publish_anlage_sensors(db, anlage, skip_jitter=True)
-    assert set(rest) == set(gruppe)
+    assert set(rest) == set(gruppe) | {p6[1]}
     assert rest == mqtt, (rest, mqtt)
 
     # Nach der ersten Stunde: Zeile 1 (00–01 Uhr), kein Überschuss, 0,8 kWh Defizit.
@@ -806,3 +831,6 @@ async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_r
     assert (jetzt.value, jetzt.zusatz_attribute["stunde_von"], jetzt.zusatz_attribute["stunde_bis"]) == (-0.8, "00:00", "01:00")
     assert _sv(werte, "eedc_ueberschuss_verfuegbar").value is False
     assert _sv(werte, "eedc_netzbezug_spitze_heute_kw").value == 1.3, "mit dem ersten Wert der Wert, keine 0 mehr"
+    assert _sv(werte, p6[0]) is None, "die erste Stunde ist keine Sonnenstunde: weiter keine Prozentzahl"
+    ampel = _sv(werte, p6[1])
+    assert (ampel.value, ampel.zusatz_attribute) == (False, ampel_vor_sonne)

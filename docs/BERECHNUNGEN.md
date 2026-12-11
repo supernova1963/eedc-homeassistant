@@ -1683,8 +1683,11 @@ eine Behauptung). **Benannte Grenze:** liefert die Leistungsmessung an einem Tag
 stehen (wie «Überschuss heute» bei stillstehenden Zählern). Eine Anlage ohne Messung am Vortag bekommt keine 0 und kein
 «jetzt». Fehlen am Vorabend Stunden (Ausfall), zeigt «jetzt» über Mitternacht die letzte gemessene Stunde, auch wenn sie
 mehrere Stunden alt ist (Attribute `stunde_von`/`stunde_bis` nennen sie). **Bleiben leer bis zum ersten Wert (R-T3, am Code
-begründet):** Prognose-Abweichung heute und auffällig (vor Sonnenaufgang ist das Soll 0, die Ampel braucht drei
-Sonnenstunden), PV-Prognose in 3 Tagen (bis die Prognose den Tag enthält). Anwender-Wortlaut:
+begründet):** Prognose-Abweichung heute (bis zur ersten gemessenen Stunde mit Sonnenprognose ist das Soll 0), PV-Prognose
+in 3 Tagen (bis die Prognose den Tag enthält). **Prognose-Abweichung auffällig** steht in der Zeit mit Soll 0 auf AUS mit
+`grund` und `sonnenstunden_bisher` 0 — dieselbe Regel wie bis zur dritten Sonnenstunde (Entscheid Gernot 11.12.2026;
+`anlage_steuerung._abweichungs_ampel` → `_auffaellig_anhaengen`); nur mit Schwelle (Genauigkeits-Tracking) und nur, wenn
+das Stundenprofil für heute eine Stunde über 0 trägt — ohne Stundenprofil (alle Slots 0) fehlen beide Sensoren. Anwender-Wortlaut:
 [SENSOR-REFERENZ, Steuerungshilfen](SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu).
 
 #### Welche Stunde gilt — Ladestand, Preis und Menge (N-387, 2026-09-23)

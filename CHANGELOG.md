@@ -24,8 +24,11 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   letzte gemessene Stunde des Vortags weiter (kurz nach Mitternacht 22–23 Uhr, ab etwa fünf nach 23–24 Uhr), bis die erste
   Stunde des neuen Tages gemessen ist. „Netzbezugs-Spitze heute“ steht ab Mitternacht auf 0, bis der erste Wert des Tages
   da ist — wenn der Vortag eine Spitze hatte; liefert die Leistungsmessung an einem Tag keinen Wert, bleibt die 0 stehen.
-  Unbekannt bis zum ersten Wert bleiben wie bisher „Prognose-Abweichung heute“, „Prognose-Abweichung auffällig“ und
-  „PV-Prognose in 3 Tagen“; die Sensor-Referenz nennt je Sensor, wann und warum.
+  „Prognose-Abweichung auffällig“ war von Mitternacht bis zur ersten Sonnenstunde nicht verfügbar; jetzt steht der
+  Schalter in dieser Zeit auf „aus“ mit dem Grund „noch keine 3 vollen Sonnenstunden (0)“, wie danach bis zur dritten
+  Sonnenstunde (ohne Genauigkeits-Tracking gibt es ihn wie bisher nicht). Unbekannt bis zum ersten Wert bleiben
+  „Prognose-Abweichung heute“ (vor der ersten Sonnenstunde gibt es keine Prozentzahl) und „PV-Prognose in 3 Tagen“; die
+  Sensor-Referenz nennt je Sensor, wann und warum.
 - **Importierte Historie vor dem Beginn eines Zählers: eedc zählte die ganze Summe als Menge einer Stunde.** Bekam Home
   Assistant für einen Zähler, den eedc schon übernahm, später ältere Statistik dazu (etwa eine importierte Historie, deren
   Folgesummen Home Assistant anhebt), holte eedc diese Werte nie: Die erste übernommene Stunde zählte die ganze
