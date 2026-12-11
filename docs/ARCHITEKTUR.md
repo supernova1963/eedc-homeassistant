@@ -780,7 +780,7 @@ deckungsgleich.
 **Was architektonisch daran wichtig ist:**
 
 - **Ein Modulname sagt nichts über sein Prefix.** Mehrere Module teilen sich eines (`/api/live`
-  trägt fünf, `/api/system` zwei, `/api/aussichten` zwei), und drei Module hängen direkt unter
+  trägt fünf, `/api/system` zwei, `/api/aussichten` drei), und drei Module hängen direkt unter
   `/api` (Monatsabschluss, Community, HA-Export). SoT sind die `include_router`-Aufrufe.
 - **HA-only-Router werden bedingt eingehängt** (`HA_MODE`): `ha_integration`,
   `sensor_mapping`, `ha_statistics`. `ha_remote` **nicht** — die Verbindung per Token gehört zum
@@ -837,6 +837,18 @@ GET /api/aussichten/wetter/{anlage_id}        # Wetterdaten für Prognose — oh
 GET /api/aussichten/langfristig/{anlage_id}   # 12-Monats-Prognose (PVGIS)
 GET /api/aussichten/trend/{anlage_id}         # Trend-Analyse + Degradation
 GET /api/aussichten/finanzen/{anlage_id}      # Finanz-Prognose + Amortisation
+```
+
+Lese-Routen der Prognose-Seiten (Module `prognose_guete.py` und `aussicht_heute.py`, noch ohne Aufrufer in der
+Oberfläche; Regeln in BERECHNUNGEN §4.1i):
+
+```
+GET /api/aussichten/prognosen/{anlage_id}/guete            # Güte je Quelle in kWh, Nutzen der Korrektur
+GET /api/aussichten/prognosen/{anlage_id}/guete/kalender   # je Tag Abweichung und Stufe einer Quelle
+GET /api/aussichten/prognosen/{anlage_id}/guete/lagen      # Güte je Wetterlage und je Monat
+GET /api/aussichten/prognosen/{anlage_id}/staende          # Mitschrift der Prognose-Stände eines Tages
+GET /api/aussichten/heute/{anlage_id}                      # Kopf und Tagesverlauf von heute
+GET /api/aussichten/heute/{anlage_id}/steuern              # Werte der Export-Sensoren eines Sensor-Laufs
 ```
 
 **4 Prognose-Tabs:**

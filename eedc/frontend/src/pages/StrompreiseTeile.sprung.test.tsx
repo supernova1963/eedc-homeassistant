@@ -3,11 +3,12 @@
  *
  * Strompreise: `tarif=neu&art=<verwendung>&ab=<datum>` öffnet «Neuen Tarif anlegen» mit Verwendung und Beginn vorbelegt
  * (Teil B Nr 144 «Lücke», Nr 140 `kein_strompreis`); `tarif=<id>&feld=<spalte>` öffnet den Tarif und fokussiert das
- * Feld. Anlage: `feld=installationsdatum` öffnet die gewählte Anlage, das Datumsfeld trägt den Fokus. Die Parameter
+ * Feld. Anlage: `feld=installationsdatum` öffnet die gewählte Anlage, das Datumsfeld trägt den Fokus; `feld=prognose_quelle`
+ * öffnet dazu den zugeklappten Abschnitt «Steuerungen» (Befund `prognosequelle_liefert_nicht`). Die Parameter
  * verschwinden; gilt `block` einem anderen Block, reagiert die Seite nicht.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 
 const tarif = {
@@ -86,5 +87,23 @@ describe('Anlage: Sprung (E4)', () => {
     await waitFor(() =>
       expect(document.querySelector('[data-feld="installationsdatum"]')!.contains(document.activeElement)).toBe(true))
     await waitFor(() => expect(screen.getByTestId('ort').textContent).toBe('?block=anlage'))
+  })
+
+  // «App: Prognose-Seiten» C3 (K3-8): Befund `prognosequelle_liefert_nicht`, Knopf «Anlage bearbeiten». Das Feld steht im
+  // zugeklappten Abschnitt «Steuerungen»; der Sprung öffnet ihn (SprungFeldKontext) und fokussiert die Auswahl.
+  it('`feld=prognose_quelle`: «Steuerungen» offen, Auswahl «PV-Prognose-Quelle für diese Anlage» fokussiert', async () => {
+    zeige('/einstellungen/stammdaten?block=anlage&feld=prognose_quelle', 'anlage')
+    await screen.findByText('Anlage bearbeiten')
+    const auswahl = () => document.querySelector('select[name="prognose_quelle"]')
+    await waitFor(() => expect(document.activeElement).toBe(auswahl()))
+    expect(screen.getByLabelText('PV-Prognose-Quelle für diese Anlage')).toBe(auswahl())
+    expect(screen.getByText('Steuerungen').closest('section')!.contains(auswahl())).toBe(true)
+    await waitFor(() => expect(screen.getByTestId('ort').textContent).toBe('?block=anlage'))
+    // Gegenprobe: ohne Sprung bleibt «Steuerungen» zu — das Feld steht nicht im Formular.
+    cleanup()
+    const { default: AnlageForm } = await import('../components/forms/AnlageForm')
+    render(<AnlageForm anlage={anlage as never} onSubmit={vi.fn()} onCancel={vi.fn()} />)
+    expect(screen.getByText('Steuerungen')).toBeTruthy()
+    expect(auswahl()).toBeNull()
   })
 })

@@ -89,6 +89,8 @@ Als operative Prognosequelle stehen zur Wahl:
 - **Solcast** (pur, ohne eedc-Korrektur).
 - **Solar Forecast ML (SFML)** — die HA-Integration von Tom-HA, pur und ohne eedc-Korrektur (das ML-Modell kalibriert sich selbst). **Auswählbar, sobald Home Assistant verbunden ist** — als Add-on oder über einen langlebigen Zugriffstoken; ohne Verbindung ist die Option deaktiviert. Ist SFML gewählt, aber kein HA erreichbar, fällt eedc neutral auf die eedc-Quelle zurück.
 
+Liefert die gewählte Quelle aus Home Assistant (SFML oder Solcast über die Integration) für heute keinen Wert, nennt der [Daten-Checker](HANDBUCH_DATEN_CHECKER.md#prognosequelle_liefert_nicht) das als Hinweis «Die gewählte Prognosequelle … liefert keine Werte», mit dem Grund und dem Knopf **«Anlage bearbeiten»** zu diesem Feld. Bis die Quelle wieder liefert, rechnet eedc mit der eigenen Prognose.
+
 **Ist SFML deine gewählte Quelle, siehst du sie im Vergleich — als Wert, nicht als Note.** Der Stundenvergleich, der 7-Tage-Vergleich und der Tagesverlauf zeigen dann eine zusätzliche **SFML**-Spalte bzw. -Kurve: sonst fehlte dir in dieser Sicht ausgerechnet die Zahl, mit der eedc bei dir tatsächlich rechnet.
 
 **Was SFML *nicht* bekommt, ist eine Abweichungs-Spalte** — im **Genauigkeits-Tracking** steht SFML seit #401 nur als Wertspalte, ohne MAPE/Bias und ohne Ausreißer-Markierung; sein Day-Ahead-Stand ist der erste Aufruf der Live-Sicht an dem Tag (§6). eedc positioniert sich bewusst nicht bewertend gegen eine spezialisierte Prognosequelle; für einen zurückliegenden Tag gibt es einen SFML-Wert nur, wenn die Live-Sicht an dem Tag aufgerufen wurde — sonst zeigt die SFML-Spalte im 7-Tage-Vergleich „—". Das ist so gewollt — kein Fehler.

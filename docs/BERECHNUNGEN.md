@@ -29,6 +29,13 @@ hierher. Fund- und Issue-Nummern im Text (N-…, F-…, #…) nennen die Herkunf
 4. [Prognosen (Aussichten)](#4-prognosen-aussichten)
    - [4.1 Kurzfrist-Prognose (7-16 Tage)](#41-kurzfrist-prognose-7-16-tage)
    - [4.1b Solar Forecast ML (SFML)](#41b-solar-forecast-ml-sfml)
+   - [4.1c Prognose-Vergleich (Auswertungen → Prognose)](#41c-prognose-vergleich-auswertungen--prognose)
+   - [4.1d Mitschrift der Prognose-Stände](#41d-mitschrift-der-prognose-stände)
+   - [4.1e NoxCast als gewählte Quelle (Live-Sicht und Prognosen-Vergleich)](#41e-noxcast-als-gewählte-quelle-live-sicht-und-prognosen-vergleich)
+   - [4.1f Güte in kWh, Regel F-21, Nutzen der Korrektur (neue Felder der Genauigkeits-Antwort)](#41f-güte-in-kwh-regel-f-21-nutzen-der-korrektur-neue-felder-der-genauigkeits-antwort)
+   - [4.1g Spanne und Lage-Satz (neue Felder der Live-Antwort)](#41g-spanne-und-lage-satz-neue-felder-der-live-antwort)
+   - [4.1h Überschuss vor dem Auto, «nichts zu verschieben», Rechengrundlage der Energieprofil-Tagesprognose](#41h-überschuss-vor-dem-auto-nichts-zu-verschieben-rechengrundlage-der-energieprofil-tagesprognose)
+   - [4.1i Lese-Routen der Prognose-Seiten](#41i-lese-routen-der-prognose-seiten)
    - [4.2 Langfrist-Prognose (12 Monate)](#42-langfrist-prognose-12-monate)
    - [4.3 Trend-Analyse & Degradation](#43-trend-analyse--degradation)
    - [4.4 Finanz-Prognose & Amortisation](#44-finanz-prognose--amortisation)
@@ -4418,7 +4425,10 @@ Ist SFML als Quelle gewählt, kommen **alle** Prognosezahlen des Live-Blocks aus
 ```
 1. Erkennung der SFML-Sensoren über die Integration (services/prognose_discovery.py, Rolle aus der unique_id —
    Kaskade in ha_integration_aufloeser.py, #401)
-2. Tageswerte und Stundenprofil aus den Sensoren lesen
+2. Tageswerte und Stundenprofil aus den Sensoren lesen — das Profil von heute über eine Folge
+   (prognose_adapter.sfml_profil_heute, dieselbe für Live-Sicht, Prognosen-Vergleich und Mitschrift §4.1d):
+   Attribut forecast der Rolle stundenprofil für heute; trägt es dort keinen Wert (fehlt, leer, nur Nullen),
+   Attribut hours der Rolle heute_kwh. Morgen und übermorgen nur aus forecast.
 3. je Tag persistieren (Schreibstelle api/routes/live_wetter.py, derselbe Lauf wie der Day-Ahead-Schnappschuss §6b):
    TagesZusammenfassung.sfml_prognose_kwh und .sfml_prognose_stundenprofil (24 Backward-Slots, erster Wert bleibt)
 ```
@@ -4781,7 +4791,8 @@ Zeile); Zusatzfelder tragen diese Zeilen nicht.
   `schema_version` als 1 oder keine trägt («andere Form»; «Prognose übermorgen» wird nicht geprüft, seine Form ist nicht
   gemessen).
 - **Mehrere Anlagen:** die Erkennung gilt für das Home Assistant — jede Anlage mit Koordinaten und aktiver PV bekommt
-  dieselben Zeilen `sfml`, `noxcast` und `solcast` (über Home Assistant); welche Anlage eedc sie zeigt, ist offen (Stufe C3).
+  dieselben Zeilen `sfml`, `noxcast` und `solcast` (über Home Assistant); an welcher Anlage eine solche Quelle zählt, regelt
+  §4.1f (Regel F-21).
   Je Stundenlauf liest eedc jede Integration einmal: die Erkennung hält ihr Ergebnis 5 Minuten, Menge und Registry 15 Minuten,
   das Solcast-Ergebnis 5 Minuten. Hat kurz vorher eine Sicht gelesen, ist ein Stand bis zu 5 Minuten älter als `erstellt_am`.
 - **Ein Fehler einer Quelle** (Home Assistant nicht erreichbar, Zeitüberschreitung, unlesbares Attribut) kostet nur ihre
@@ -4832,6 +4843,18 @@ Assistant «NoxCast braucht eine verbundene Home-Assistant-Instanz. eedc-Prognos
 (fehlt, mehrere Systeme, andere `schema_version`) oder liefert «Prognose heute» keinen Wert, «NoxCast liefert aktuell keine
 Daten, eedc-Prognose aktiv.» — dieselbe Regel wie bei SFML und Solcast (`live_wetter_antwort._pq_nach_abruf`).
 
+**Daten-Checker** (`prognosequelle_liefert_nicht`, Erzeuger `services/daten_checker/prognosequelle.py`, Kategorie
+Stammdaten, Hinweis): ist an der Anlage SFML, NoxCast oder Solcast über Home Assistant gewählt und liefert die Quelle für
+heute keinen Tageswert — SFML oder NoxCast nicht erkannt (bei NoxCast mit Grund: mehrere Systeme, andere Form, Registry
+nicht lesbar) oder «Prognose heute» ohne Wert, Solcast ohne Vorhersage oder ohne Tageswert —, nennt der Daten-Checker die
+Quelle und den Grund; der Knopf «Anlage bearbeiten» führt an das Feld «PV-Prognose-Quelle für diese Anlage». Dieselben
+Leser wie der Rückfall der Live-Sicht (`prognose_discovery.discover_prognose_sensoren` Rolle `heute_kwh`,
+`solcast_service.get_solcast_forecast` `daily_kwh`). Kein Befund: Quelle `eedc` · Solcast mit eigenem API-Schlüssel
+(`solcast_weg = "api"`; jeder Abruf zählt gegen das Kontingent) · ohne erreichbares Home Assistant — dann steht die
+Prüfung unter «nicht ausführbar» (Grund «Home Assistant nicht erreichbar»). Die Leser halten ihr Ergebnis wie in §4.1d
+(Erkennung 5 Minuten, Menge und Registry 15 Minuten); der Befund folgt einem Ausfall oder einer Behebung mit dieser
+Verzögerung.
+
 **Prognosen-Vergleich:** keine eigene NoxCast-Spalte; die Gesamtspalte «verbleibend» folgt bei gewählter NoxCast-Quelle
 «Erwartung heute» (`prognosen.py::_verbleibend`), ohne diesen Wert der bisherigen Folge (Solcast, eedc, OpenMeteo).
 Die Energieprofil-Tagesprognose und der HA-Export rechnen weiter mit der eedc-Prognose (die Tagesprognose nennt es im Feld
@@ -4864,13 +4887,16 @@ jede Zeile der Tabelle einen Wert hat. Ohne jede Quellen-Zeile bleibt die Tabell
 ausblenden» wirkt nur auf die alten Felder. Ein Tag mit Ist 0,0 zählt (die alten Felder lassen Tage mit Ist ≤ 0,5 kWh
 aus).
 
-**Tag ohne PV-Messung ist kein Ist** (Sitzung 4 der Stufe C3, Punkt 0; Grundregel: ein fehlender Wert der Quelle ist keine
+**Tag ohne PV-Messung ist kein Ist** (Grundregel: ein fehlender Wert der Quelle ist keine
 0). Das Ist der neuen Felder liest `services/energie_profil/pv_ist_heute.py::pv_ist_gemessen_je_tag` — dieselbe Tagessumme
 und dieselbe Mischung wie `kanal_stunden.pv_ist_je_tag` (ein Rumpf, Parameter `summe`), aber ein Tag, dessen Komponenten
 keinen PV-Schlüssel (`pv_…`, `bkw_…`) mit Zahl tragen (etwa nur `waermepumpe_…`), hat **kein** Ist und zählt nicht, wie
 ein Tag ohne Komponenten (`core/berechnungen/energie.py::pv_ist_gemessen_kwh`). Ein Tag mit PV-Schlüssel und Wert 0 bleibt
 ein gemessenes Ist von 0 — an einem Kanal-Tag trägt die Bilanz jeden PV-Träger mit gedecktem Δ, an einem Tag der älteren
-Tagesart schreibt der Tagesabschluss den Schlüssel. Dasselbe gilt für das Ist des Vortags («wie gestern»), den Nutzen der
+Tagesart schreibt der Tagesabschluss den Schlüssel. **Zählerlücken wie Home Assistant:** gezählt wird der Ertrag, den
+Home Assistant führt — an den Tagen einer Lücke des PV-Zählers sind das 0 kWh; kein Baustein lässt solche Tage aus,
+markiert sie oder ersetzt die 0. Den Ausfall nennt der Daten-Checker. «Kein Ist» gilt nur für den Tag ohne PV-Schlüssel.
+Dasselbe gilt für das Ist des Vortags («wie gestern»), den Nutzen der
 Korrektur und die Spanne (§4.1g). Die alten Felder, der Lernfaktor, der Daten-Checker und die Reparatur lesen weiter
 `pv_ist_je_tag` (dort ist ein solcher Tag 0,0 und fällt an der Mindestmenge 0,5 kWh heraus).
 
@@ -4889,7 +4915,7 @@ Zeile `openmeteo`.
 | SFML, NoxCast | Mitschrift: letzter Stand des Vortags | wie links | Mitschrift: erster Stand 12 oder 13 Uhr | Mitschrift: letzter Stand des Tages |
 
 **Regel F-21 — an welcher Anlage eine Quelle des Home Assistant zählt** (`quellen_der_anlage`, eine Stelle; gesetzt
-nach Empfehlung 11.12.2026). SFML, NoxCast und Solcast über Home Assistant gehören zum Home Assistant, nicht zu einer
+nach Empfehlung). SFML, NoxCast und Solcast über Home Assistant gehören zum Home Assistant, nicht zu einer
 Anlage: an mehreren Anlagen liest eedc dieselbe Integration. Solcast mit eigenem API-Schlüssel (`solcast_config.modus =
 "api"`, `solcast_service.solcast_weg`) gehört zur Anlage mit dem Schlüssel; jede andere Solcast-Einstellung (keine,
 `ha_auto`, `ha_sensor`) liest die Integration. Eine Quelle des Home Assistant **zählt** an einer Anlage nur, wenn (a)
@@ -4935,6 +4961,14 @@ Solcast:       p10 / p90 des Abrufs (heute: Tageswerte, morgen: Eintrag von tage
 NoxCast:       Attribute p10 / p90 der Sensoren «Erwartung heute» und «Prognose morgen» (§4.1e)
 SFML:          liefert keine Spanne
 ```
+
+**Was die eedc-Spanne sagt** (gesetzt nach Entscheid Gernot): das Verhältnis Ertrag ÷ Prognose lag an vier von fünf der
+letzten 90 Tage (genauer: der `tage` gezählten Tage, mindestens 60) zwischen `u` und `o`; die Spanne überträgt diese
+Breite auf die Prognose von heute bzw. morgen. Eine Aussage, dass der Ertrag des Tages mit vier zu fünf in der Spanne
+liegt, macht sie nicht. **Benannte Grenze:** am Tag selbst trifft die Spanne seltener — an der Mess-Anlage (Produktiv-Kopie
+vom 6.12.2026, eedc heute, Spanne je Tag aus den 90 Tagen davor) lag der Ertrag an 85 von 118 Tagen in der Spanne
+(72,0 %), im Herbstfenster 11.9.–5.12.2026 an 54 von 82 (65,9 %). Gezählt wird der Ertrag, den Home Assistant führt:
+Tage in einer Lücke des PV-Zählers gehen mit 0 kWh ein (§4.1f).
 
 Eine fremde Spanne mit unten über oben zeigt eedc nicht. **Kappung je Stunde** (gesetzt nach Empfehlung, Stufen-Blatt
 C3): wo das Profil der Prognose an der Wechselrichter-Grenze gekappt ist (Slot mit Abregelung > 0), steht das Band dieser

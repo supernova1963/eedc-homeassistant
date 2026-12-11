@@ -862,6 +862,17 @@
     "bereich": "stammdaten",
     "block": "anlage",
     "params": {
+     "feld": "prognose_quelle"
+    },
+    "anker": "prognose_quelle"
+   },
+   "pfad": "/einstellungen/stammdaten?block=anlage&feld=prognose_quelle"
+  },
+  {
+   "ziel": {
+    "bereich": "stammdaten",
+    "block": "anlage",
+    "params": {
      "feld": "standort_ort"
     },
     "anker": "standort_ort"

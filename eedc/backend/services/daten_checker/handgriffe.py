@@ -28,7 +28,9 @@ je Feld», Abschnitt 4a 194** (`quelle_gewechselt` und `tage_mit_behaltenen_wert
 Werkbank», `feld_wartet_auf_statistik` und `keine_geraet_zaehlt_weiter` «Sensor zuordnen», Sprung 124). **Seit Abschnitt 4b 197**
 (`stundenwerte_weichen_von_ha_ab` «Aus Home Assistant neu übernehmen» und `tageswert_ohne_betrieb` «Tage neu aufbauen», Aktion 21;
 `stundenwerte_ha_fuehrt_teil_nicht`, Auskunft 22). **Seit N-846 199** (`klima_modus_ohne_leistung` «Sensor zuordnen»: Stunden mit Betriebsart ohne
-gespeicherte Leistung, Sprung zum Feld «Leistung gesamt»).
+gespeicherte Leistung, Sprung zum Feld «Leistung gesamt»). **Seit «App: Prognose-Seiten» C3 200** (`prognosequelle_liefert_nicht`
+«Anlage bearbeiten»: die gewählte fremde Prognosequelle liefert für heute keinen Tageswert, Sprung zum Feld
+«PV-Prognose-Quelle für diese Anlage»; Sprung 126).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -206,6 +208,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'pvgis_systemverluste_hoch': Handgriff(SPRUNG, 'Prognose bearbeiten', '41-stammdaten'),  # Nr 137
     'anlagenleistung_passt_nicht_zu_modulen': Handgriff(SPRUNG, 'Anlage bearbeiten', '41-stammdaten'),  # Nr 138
     'wr_modulleistung_vielfach': Handgriff(SPRUNG, 'Gerät bearbeiten', '41-stammdaten'),  # Nr 139
+    'prognosequelle_liefert_nicht': Handgriff(SPRUNG, 'Anlage bearbeiten', '41-stammdaten'),  # «App: Prognose-Seiten» C3 (K3-8)
     'kein_strompreis': Handgriff(SPRUNG, 'Tarif anlegen', '42-strompreise'),  # Nr 140
     'strompreise_ok': Handgriff(OK, None, '42-strompreise'),  # Nr 141
     'einspeisung_null_cent': Handgriff(SPRUNG, 'Tarif bearbeiten', '42-strompreise'),  # Nr 142

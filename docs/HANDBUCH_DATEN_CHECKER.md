@@ -201,7 +201,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **46 Kategorien** mit **199 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **46 Kategorien** mit **200 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -349,6 +349,7 @@ eedc prüft **46 Kategorien** mit **199 Befunden** (gezählt an `CheckKategorie`
 | [PVGIS-Systemverluste vielleicht zu hoch](#pvgis_systemverluste_hoch) `pvgis_systemverluste_hoch` | §4.1 | Sprung | Prognose bearbeiten |
 | [Anlagenleistung passt nicht zu den Modulen](#anlagenleistung_passt_nicht_zu_modulen) `anlagenleistung_passt_nicht_zu_modulen` | §4.1 | Sprung | Anlage bearbeiten |
 | [Modulleistung weit über der Wechselrichter-Leistung](#wr_modulleistung_vielfach) `wr_modulleistung_vielfach` | §4.1 | Sprung | Gerät bearbeiten |
+| [Die gewählte Prognosequelle liefert keine Werte](#prognosequelle_liefert_nicht) `prognosequelle_liefert_nicht` | §4.1 | Sprung | Anlage bearbeiten |
 | [Kein Strompreis vorhanden](#kein_strompreis) `kein_strompreis` | §4.2 | Sprung | Tarif anlegen |
 | [Strompreis-Tarife vorhanden](#strompreise_ok) `strompreise_ok` | §4.2 | bestanden | — |
 | [Einspeisung wird mit 0 ct/kWh gerechnet](#einspeisung_null_cent) `einspeisung_null_cent` | §4.2 | Sprung | Tarif bearbeiten |
@@ -480,7 +481,8 @@ Im **Standalone-Betrieb** kommen die Werte über MQTT (`eedc/<anlage>/…`-Topic
 
 **Was wird geprüft:** Pflicht-Stammdaten der Anlage (Inbetriebnahme, Leistung), die kWp-Konsistenz zwischen Anlage,
 PV-Modulen und Wechselrichtern, optionale Felder für PVGIS und Community-Vergleich (Koordinaten, Ort/PLZ) sowie die
-Performance Ratio gegenüber der PVGIS-Prognose, sobald genug Historie vorliegt.
+Performance Ratio gegenüber der PVGIS-Prognose, sobald genug Historie vorliegt — und ob die an der Anlage gewählte
+PV-Prognose-Quelle aus Home Assistant für heute einen Wert liefert.
 
 Bei Datumsbefunden unterscheidet eedc **Erzeuger** (PV-Module, Balkonkraftwerk) von allen anderen Geräten: Ein Erzeuger,
 der älter ist als die Anlage, deutet auf ein falsches Datum; ein E-Auto oder eine Heizung aus der Zeit davor ist normal
@@ -713,6 +715,36 @@ wahrscheinlicher als eine Auslegung, etwa die Wechselrichter-Leistung im kWp-Fel
 
 **Was ohne Handlung gilt**
 Die Zeile ändert keine Berechnung; eedc rechnet mit den eingetragenen Werten.
+
+#### Die gewählte Prognosequelle liefert keine Werte <a name="prognosequelle_liefert_nicht"></a>
+
+**Was eedc sieht**
+An der Anlage ist im Feld «PV-Prognose-Quelle für diese Anlage» eine Quelle aus Home Assistant gewählt — Solar Forecast
+ML, NoxCast oder Solcast über die Solcast-Integration —, für heute liegt von ihr aber kein Wert vor: eedc findet ihre
+Sensoren in Home Assistant nicht, oder der Sensor für heute hat keinen Wert. Bei NoxCast zählt auch dazu, dass Home
+Assistant mehr als ein NoxCast-System führt oder NoxCast seine Werte in einer Form liefert, die eedc nicht lesen kann. Die
+Meldung nennt den Grund. eedc rechnet solange mit der eigenen Prognose; in der Live-Sicht des Cockpits steht in der
+Kachel «Wetter heute» der Hinweis «… liefert aktuell keine Daten, eedc-Prognose aktiv.»
+
+Ist Home Assistant nicht erreichbar, prüft eedc die Quelle nicht — der Kopf des Daten-Checkers zählt die Prüfung dann als
+«nicht ausführbar (Home Assistant nicht erreichbar)». Solcast mit eigenem API-Schlüssel prüft der Daten-Checker nicht:
+jeder Abruf zählt gegen das Tageskontingent des Schlüssels.
+
+**Lösungsweg**
+1. In Home Assistant unter Einstellungen die Seite «Geräte & Dienste» öffnen und prüfen, ob die Integration der Quelle
+   läuft und ihre Sensoren Werte zeigen. Meldet die Integration einen Fehler, ihn dort beheben (etwa die Integration neu
+   laden oder neu anmelden).
+2. Zeigt die Integration Werte: am Befund **«Anlage bearbeiten»** klicken — das Anlagen-Formular öffnet sich im Abschnitt
+   «Steuerungen» am Feld «PV-Prognose-Quelle für diese Anlage». Prüfen, ob dort die Quelle steht, die du nutzen willst.
+3. Willst du die Quelle nicht mehr nutzen, dort «eedc-optimiert (Standard)» wählen und **«Speichern»**.
+4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden. eedc merkt sich die Sensoren einer
+   Integration eine Weile (bis zu etwa 20 Minuten); steht die Zeile direkt nach der Reparatur noch da, später erneut
+   prüfen.
+
+**Was ohne Handlung gilt**
+Im Cockpit kommen die Prognosezahlen dieser Anlage aus der eedc-Prognose, bis die gewählte Quelle wieder einen Wert für
+heute liefert; dann nutzt eedc sie wieder, ohne dass du etwas tun musst. eedc repariert die Integration nicht und wechselt die
+gewählte Quelle nicht von selbst.
 
 ### 4.2 Strompreise
 

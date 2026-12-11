@@ -9,6 +9,17 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Added
+
+- **Daten-Checker: neuer Hinweis „Die gewählte Prognosequelle liefert keine Werte“.** Ist an einer Anlage Solar Forecast ML
+  oder Solcast über Home Assistant als „PV-Prognose-Quelle für diese Anlage“ gewählt und liefert diese Quelle für heute keinen
+  Wert – eedc findet die Integration in Home Assistant nicht, oder sie hat für heute keinen Wert –, nennt der
+  Daten-Checker unter „Stammdaten“ die Quelle und den Grund. Bisher stand das nur als Satz in der Kachel „Wetter heute“
+  der Live-Sicht. Der Knopf „Anlage bearbeiten“ öffnet das Anlagen-Formular am Feld „PV-Prognose-Quelle für diese Anlage“; der
+  Lösungsweg führt zuerst zur Integration in Home Assistant. Bis die Quelle wieder liefert, rechnet eedc wie bisher mit der
+  eigenen Prognose. Ist Home Assistant nicht erreichbar, steht die Prüfung unter „nicht ausführbar“; Solcast mit eigenem
+  API-Schlüssel prüft der Daten-Checker nicht, weil jeder Abruf gegen das Kontingent zählt.
+
 ### Changed
 
 - **Daten-Checker: „Gespeicherter Monatswert passt nicht mehr zur Quelle“ bleibt auch nach „gespeicherten behalten“

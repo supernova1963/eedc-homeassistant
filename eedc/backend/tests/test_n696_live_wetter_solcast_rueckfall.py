@@ -307,3 +307,85 @@ def _app(db) -> FastAPI:
         yield db
     app.dependency_overrides[get_db] = _db
     return app
+
+
+async def test_k3_8_befund_prognosequelle_liefert_nicht_je_bedingung(db, naehte, monkeypatch):
+    """«App: Prognose-Seiten» C3 (K3-8): liefert die gewählte fremde Quelle für heute keinen Tageswert, nennt es der
+    Daten-Checker (`prognosequelle_liefert_nicht`, INFO, Sprung «Anlage bearbeiten» an `prognose_quelle`) — dieselbe
+    Bedingung wie der Rückfall der Live-Sicht oben. Ein Fall je Bedingung: SFML nicht erkannt · SFML ohne Wert heute ·
+    NoxCast mit anderer `schema_version` · NoxCast mit mehreren Systemen · NoxCast ohne Wert heute · Solcast ohne Abruf ·
+    Solcast ohne Tageswert. Gegenproben im selben Test: Quelle `eedc` (auch neben einer nicht erkannten Integration) und
+    eine liefernde Quelle ⇒ kein Befund; je Lage fällt die Live-Sicht genau dann auf eedc zurück, wenn der Befund steht;
+    ohne erreichbares Home Assistant kein Befund, die Prüfung steht als «nicht ausführbar»; Solcast mit eigenem
+    API-Schlüssel ⇒ kein Abruf aus dem Daten-Checker."""
+    import backend.services.ha_state_service as hss
+    import backend.services.solcast_service as scs
+    from backend.services.daten_checker import DatenChecker
+    from backend.services.daten_checker.kategorien import link_aus_ziel
+    from backend.services.prognose_discovery import (
+        GRUND_MEHRERE, GRUND_SCHEMA, DiscoveredSensor, PrognoseDiscoveryResult,
+    )
+
+    def _gefunden(integration: str, heute) -> PrognoseDiscoveryResult:
+        return PrognoseDiscoveryResult(integration=integration, gefunden=True, sensoren={
+            "heute_kwh": DiscoveredSensor(entity_id="sensor.x_heute", rolle="heute_kwh", wert=heute)})
+
+    async def _befunde(quelle: str, *, live: bool = True, mapping=None) -> tuple[list, list, dict | None]:
+        res = await _http(db, quelle) if live else None
+        anlage = Anlage(anlagenname="K3-8", leistung_kwp=10.0, prognose_quelle=quelle, sensor_mapping=mapping)
+        checker = DatenChecker(db)
+        return await checker._check_prognosequelle_liefert(anlage), checker._nicht_ausfuehrbar, res
+
+    lagen = [  # (Quelle, Erkennung, Solcast, Teil des Grunds oder None = kein Befund)
+        ("sfml", PrognoseDiscoveryResult(integration="sfml", fehler="Keine SFML-Sensoren in HA gefunden."), None,
+         "keine Sensoren von Solar Forecast ML"),
+        ("sfml", _gefunden("sfml", None), None, "«Prognose heute» hat keinen Wert"),
+        ("sfml", _gefunden("sfml", 17.5), None, None),
+        ("noxcast", PrognoseDiscoveryResult(integration="noxcast", grund=GRUND_SCHEMA), None, "Form, die eedc nicht"),
+        ("noxcast", PrognoseDiscoveryResult(integration="noxcast", grund=GRUND_MEHRERE), None, "mehr als ein NoxCast"),
+        ("noxcast", _gefunden("noxcast", None), None, "«Prognose heute» hat keinen Wert"),
+        ("noxcast", _gefunden("noxcast", 16.0), None, None),
+        ("solcast", None, None, "keinen Solcast-Wert"),
+        ("solcast", None, _solcast(daily_kwh=None), "keinen Solcast-Wert"),
+        ("solcast", None, _solcast(), None),
+        ("eedc", PrognoseDiscoveryResult(integration="sfml"), None, None),
+    ]
+    for quelle, erkennung, solcast, grund in lagen:
+        naehte["sfml"], naehte["solcast"] = erkennung, solcast
+        befunde, nicht, res = await _befunde(quelle)
+        lage = (quelle, grund)
+        assert nicht == [], lage
+        assert (res["prognose_quelle"] == "eedc") == (grund is not None or quelle == "eedc"), \
+            f"{lage}: Befund und Rückfall der Live-Sicht folgen derselben Bedingung"
+        if grund is None:
+            assert befunde == [], lage
+            continue
+        (b,) = befunde
+        assert grund in b.details and b.werte == {"quelle": quelle, "grund": b.werte["grund"]}, lage
+        assert (b.code, b.kategorie, b.schwere, b.klasse, b.knopf) == (
+            "prognosequelle_liefert_nicht", "stammdaten", "info", "sprung", "Anlage bearbeiten"), lage
+        assert link_aus_ziel(b.ziel) == "/einstellungen/stammdaten?block=anlage&feld=prognose_quelle", lage
+        assert b.meldung.startswith("Die gewählte Prognosequelle ") and b.meldung.endswith(" liefert keine Werte"), lage
+
+    # Ohne erreichbares Home Assistant: kein Befund aus dieser Unkenntnis, die Prüfung ist «nicht ausführbar».
+    naehte["sfml"] = PrognoseDiscoveryResult(integration="sfml")
+
+    class _OhneHA:
+        is_available = False
+    monkeypatch.setattr(hss, "get_ha_state_service", lambda: _OhneHA())
+    befunde, nicht, _ = await _befunde("sfml", live=False)
+    assert befunde == [] and nicht == [{"pruefung": "Gewählte Prognosequelle", "grund": "Home Assistant nicht erreichbar"}]
+    befunde, nicht, _ = await _befunde("eedc", live=False)
+    assert befunde == [] and nicht == [], "Gegenprobe: mit eedc gibt es nichts zu prüfen"
+
+    # Solcast mit eigenem API-Schlüssel: der Daten-Checker ruft nichts ab (Kontingent), auch mit Home Assistant.
+    monkeypatch.setattr(hss, "get_ha_state_service", lambda: SimpleNamespace(is_available=True))
+
+    async def _kein_abruf(anlage):  # noqa: ARG001
+        raise AssertionError("Abruf aus dem Daten-Checker")
+    monkeypatch.setattr(scs, "get_solcast_forecast", _kein_abruf)
+    api = {"solcast_config": {"modus": "api", "api_key": "k", "resource_ids": [{"id": "r"}]}}
+    befunde, nicht, _ = await _befunde("solcast", live=False, mapping=api)
+    assert befunde == [] and nicht == []
+    with pytest.raises(AssertionError, match="Abruf"):   # Gegenprobe: ohne Schlüssel (Home Assistant) ruft er ab
+        await _befunde("solcast", live=False, mapping=None)
