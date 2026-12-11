@@ -11,6 +11,21 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **HA-Export: „Überschuss heute“ fehlte nachts und an manchen Tagen ganz; „Überschuss letzte Stunde“, „Überschuss
+  verfügbar“ und „Netzbezugs-Spitze heute“ waren nach Mitternacht leer.** Beim Versand um Mitternacht setzte eedc
+  „Überschuss heute“, „Überschuss letzte Stunde“ und „Netzbezugs-Spitze heute“ auf unbekannt und meldete „Überschuss
+  verfügbar“ als nicht verfügbar; „Überschuss heute“ blieb danach bis
+  etwa 2:10 Uhr unbekannt, obwohl *Cockpit → Tag* schon 0,0 kWh zeigte. An einem Tag, den eedc aus seinen eigenen
+  Stundenwerten rechnet, fehlte der Sensor den ganzen Tag, wenn der gespeicherte Tageswert keinen Überschuss trug (an einer
+  Testanlage bei 58,2 kWh in *Cockpit → Tag*). Jetzt steht „Überschuss heute“ ab Mitternacht auf 0 (Attribut `stand`
+  „00:00“) und zeigt danach die Zahl von *Cockpit → Tag* — auch an Tagen, die eedc aus seinen eigenen Stundenwerten rechnet;
+  dort zeigte er bisher den gespeicherten Tageswert, der von der Ansicht abweichen konnte. Die 0 gibt es nur für eine
+  Anlage, die am Vortag gemessen hat. „Überschuss letzte Stunde“ und „Überschuss verfügbar“ zeigen über Mitternacht die
+  letzte gemessene Stunde des Vortags weiter (kurz nach Mitternacht 22–23 Uhr, ab etwa fünf nach 23–24 Uhr), bis die erste
+  Stunde des neuen Tages gemessen ist. „Netzbezugs-Spitze heute“ steht ab Mitternacht auf 0, bis der erste Wert des Tages
+  da ist — wenn der Vortag eine Spitze hatte; liefert die Leistungsmessung an einem Tag keinen Wert, bleibt die 0 stehen.
+  Unbekannt bis zum ersten Wert bleiben wie bisher „Prognose-Abweichung heute“, „Prognose-Abweichung auffällig“ und
+  „PV-Prognose in 3 Tagen“; die Sensor-Referenz nennt je Sensor, wann und warum.
 - **Importierte Historie vor dem Beginn eines Zählers: eedc zählte die ganze Summe als Menge einer Stunde.** Bekam Home
   Assistant für einen Zähler, den eedc schon übernahm, später ältere Statistik dazu (etwa eine importierte Historie, deren
   Folgesummen Home Assistant anhebt), holte eedc diese Werte nie: Die erste übernommene Stunde zählte die ganze

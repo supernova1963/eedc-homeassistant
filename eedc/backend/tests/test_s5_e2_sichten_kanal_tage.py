@@ -4,7 +4,8 @@
   (Mischzeilen, Beginn-Raster) — ``eedc_ueberschuss_heute_kwh`` = *Cockpit → Tag* (``tage-werte``), ``…_jetzt_kw`` =
   die Mischzeile der letzten Stunde mit Wert, ``seit``/``stunde_von``/``stunde_max_mittel`` am Raster der Zeile
   (S4-R-3b: Beginn im Kalendertag), Netzbezugs-Spitze aus der Tageszeile unverändert. Gegenprobe ohne Kanalzeilen:
-  die Tageszeile und die Backward-Beschriftung wie bisher.
+  die Backward-Beschriftung wie bisher; «Überschuss heute» seit N-864 (R-T2) auch am Bestandstag die Zahl von
+  *Cockpit → Tag*, nicht die Tageszeile.
 * **Spannen-Stunden leer statt 0,0** (S5-R5, H-2c): eine Stunde ohne eigene Zeile an einem WP-Kanal-Tag (Lücke 10–12,
   HAs Lückenregel legt die Menge in Stunde 12) zeigt im Wärme-Verlauf ``None``; Stunde 12 trägt die Energie, Σ = Balken.
 * **W-3** (S5-R7): der Wärme-Verlauf liest an einem WP-Kanal-Tag den Modus-Split aus dem abgeleiteten Kanal wie
@@ -109,6 +110,10 @@ async def test_steuerung_kanal_tag_wie_cockpit_tag(uhr):
 
 
 async def test_steuerung_gegenprobe_bestandstag_tageszeile_und_backward_beschriftung(uhr):
+    """Bestandstag (ohne Kanalzeilen). N-864 (R-T2, Gernot 11.12.2026): «Überschuss heute» zeigt die Zahl von
+    *Cockpit → Tag* (``tage-werte``), nicht die Tageszeile — bis dahin stand hier 11,25/3,5 aus der gestellten Tageszeile."""
+    from backend.api.routes.energie_profil.tage import get_tage_werte
+
     async with kg.datenstand("achsen", "M01", "HA") as ds:
         await _ohne_kanalzeilen(ds)
         await ds.db.execute(update(TagesZusammenfassung).where(
@@ -116,11 +121,14 @@ async def test_steuerung_gegenprobe_bestandstag_tageszeile_und_backward_beschrif
         ).values(ueberschuss_kwh=11.25, defizit_kwh=3.5, peak_netzbezug_kw=4.2))
         await ds.db.commit()
         sv = await _steuerung(ds)
+        tw = {z.datum: z for z in await get_tage_werte(ds.aid, TAG, TAG, ds.db)}[TAG]
         zeilen = list((await ds.db.execute(select(TagesEnergieProfil).where(
             TagesEnergieProfil.anlage_id == ds.aid, TagesEnergieProfil.datum == TAG,
         ).order_by(TagesEnergieProfil.stunde))).scalars())
-    assert sv["eedc_ueberschuss_heute_kwh"].value == 11.25
-    assert sv["eedc_ueberschuss_heute_kwh"].zusatz_attribute["defizit_heute_kwh"] == 3.5
+    e1 = sv["eedc_ueberschuss_heute_kwh"]
+    assert round(e1.value, 3) == tw.ueberschuss_kwh == 6.0
+    assert e1.zusatz_attribute["defizit_heute_kwh"] == tw.defizit_kwh
+    assert e1.value != 11.25, "Gegenprobe: die Tageszeile liest der Sensor nicht mehr"
     letzte = [z for z in zeilen if z.ueberschuss_kw is not None or z.defizit_kw is not None][-1]
     assert sv["eedc_ueberschuss_jetzt_kw"].zusatz_attribute["stunde_von"] == f"{(letzte.stunde - 1) % 24:02d}:00"
     assert sv["eedc_ueberschuss_jetzt_kw"].zusatz_attribute["stunde_bis"] == f"{letzte.stunde % 24:02d}:00"

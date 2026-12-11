@@ -24,6 +24,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from backend.models.tages_energie_profil import TagesEnergieProfil, TagesZusammenfassung
+from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401 — Fixture (N-864: REST/MQTT an fester Uhr)
 
 
 #: Die gestellte Uhr aller Proben dieser Datei — ein **Werktag**, mittags, mit
@@ -52,10 +53,15 @@ async def _anlage(db, **kwargs):
 
 
 async def _tagesprofil(db, anlage_id, tag: date, *, bis_stunde=12):
-    """Ein Tag mit Überschuss ab 10 Uhr und Netzbezug davor."""
+    """Ein Tag mit Überschuss ab 10 Uhr und Netzbezug davor.
+
+    N-864 (R-T2): die Stunden tragen PV und Verbrauch wie eine gemessene Stunde — «Überschuss heute» zeigt die Zahl von
+    *Cockpit → Tag*, und die rechnet aus PV und Verbrauch (Σ = 7,5 / 12,0 kWh wie die Tageszeile)."""
     for h in range(bis_stunde + 1):
         db.add(TagesEnergieProfil(
             anlage_id=anlage_id, datum=tag, stunde=h,
+            pv_kw=3.0 if h >= 10 else 0.0,
+            verbrauch_kw=0.5 if h >= 10 else 1.2,
             ueberschuss_kw=2.5 if h >= 10 else 0.0,
             defizit_kw=0.0 if h >= 10 else 1.2,
             netzbezug_kw=0.0 if h >= 10 else 1.2,
@@ -713,3 +719,90 @@ async def test_kein_sensor_traegt_eine_erfundene_null(db, monkeypatch):
     werte, _ = await _rechne(db, anlage)
     for sv in werte:
         assert sv.value is not None, f"{sv.definition.key} steht mit None in der Liste"
+
+
+# ── N-864 · Tageswechsel (R-T1/R-T2, Gernot 11.12.2026) ─────────────────────
+
+async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_rest_gleich_mqtt(db, monkeypatch, stehende_uhr):  # noqa: F811
+    """Der Tageswechsel ist kein Grund für «unbekannt» (R-T1). Eine Welt am festen Tag ``HEUTE`` (der Vortag hat bis 23 Uhr
+    gemessen, heute noch nichts); die Uhr steht (``stehende_uhr``), damit REST und MQTT, die keine Uhr übergeben bekommen,
+    dieselbe Lage sehen wie die Rechnung; im selben Test:
+
+    * 00:00:05 — «Überschuss heute» 0 mit ``stand`` «00:00»; «jetzt»/«verfügbar» = die letzte gemessene Stunde des Vortags
+      (Zeile 23 = 22–23 Uhr); «Netzbezugs-Spitze heute» 0, weil der Vortag eine Spitze trägt (Regeländerung Gernot
+      11.12.2026: R-T1 für die ganze Gruppe; gespeichert wird die 0 nicht). Gegenprobe: eine Anlage ohne Messung (und ohne
+      Spitze am Vortag) bekommt keinen Sensor der Gruppe, keine 0.
+    * REST (``get_anlage_sensors``) = MQTT (``publish_anlage_sensors``), Wert und Attribut für Attribut.
+    * Nach der ersten Stunde (Zeile 1 = 00–01 Uhr): die Zahl von *Cockpit → Tag* (``tage-werte``) mit ``stand`` «01:00»,
+      «jetzt» ist die Stunde von heute; mit dem ersten Wert der Tageszeile zeigt die Spitze ihn.
+    """
+    from datetime import time as _time
+
+    from backend.api.routes.energie_profil.tage import get_tage_werte
+    from backend.api.routes.ha_export.sensoren import get_anlage_sensors
+    from backend.services import ha_mqtt_sync
+
+    gruppe = ("eedc_ueberschuss_heute_kwh", "eedc_ueberschuss_jetzt_kw", "eedc_ueberschuss_verfuegbar",
+              "eedc_netzbezug_spitze_heute_kw")
+    heute = HEUTE
+    stehende_uhr.stelle(datetime.combine(heute, _time(0, 0, 5)))
+    anlage = await _anlage(db)
+    await _tagesprofil(db, anlage.id, heute - timedelta(days=1), bis_stunde=23)
+    leer = await _anlage(db)
+    _stelle_quellen(monkeypatch, _prognose(), _preis())
+
+    werte, _ = await _rechne(db, anlage, datetime.combine(heute, _time(0, 0, 5)))
+    e1 = _sv(werte, "eedc_ueberschuss_heute_kwh")
+    assert (e1.value, e1.zusatz_attribute) == (0.0, {"defizit_heute_kwh": 0.0, "stand": "00:00"})
+    jetzt = _sv(werte, "eedc_ueberschuss_jetzt_kw")
+    assert jetzt.value == 2.5
+    assert (jetzt.zusatz_attribute["stunde_von"], jetzt.zusatz_attribute["stunde_bis"]) == ("22:00", "23:00")
+    verfuegbar = _sv(werte, "eedc_ueberschuss_verfuegbar")
+    assert (verfuegbar.value, verfuegbar.zusatz_attribute["seit"]) == (True, "09:00")
+    assert _sv(werte, "eedc_netzbezug_spitze_heute_kw").value == 0.0, "R-T1: die Spitze ab Mitternacht 0"
+    ohne, _ = await _rechne(db, leer, datetime.combine(heute, _time(0, 0, 5)))
+    assert not _keys(ohne) & set(gruppe), "Gegenprobe: ohne Messung keine 0 und kein «jetzt»"
+
+    # REST = MQTT (beide lesen die gestellte Uhr — heute ist noch keine Stunde gemessen).
+    rest = {s.key: (s.value, s.attribute) for s in (await get_anlage_sensors(anlage.id, db)).sensors if s.key in gruppe}
+    mqtt: dict = {}
+
+    class _Klient:
+        is_available = True
+
+        async def publish_all_sensors(self, svs, anlage_id, anlage_name, investition_id=None, investition_name=None):
+            if investition_id is None:
+                mqtt.update({sv.definition.key: (sv.value, dict(sv.zusatz_attribute))
+                             for sv in svs if sv.definition.key in gruppe})
+            return {"total": len(svs), "success": len(svs), "failed": 0, "errors": []}
+
+        async def publish_sensor_value(self, *a, **k):
+            return True
+
+    async def _broker(_db):
+        return None
+
+    async def _abwahl(_db):
+        return set()
+    monkeypatch.setattr(ha_mqtt_sync, "resolve_broker_config", _broker)
+    monkeypatch.setattr(ha_mqtt_sync, "abgewaehlte_sensoren", _abwahl)
+    monkeypatch.setattr(ha_mqtt_sync, "MQTTClient", lambda *a, **k: _Klient())
+    await ha_mqtt_sync.publish_anlage_sensors(db, anlage, skip_jitter=True)
+    assert set(rest) == set(gruppe)
+    assert rest == mqtt, (rest, mqtt)
+
+    # Nach der ersten Stunde: Zeile 1 (00–01 Uhr), kein Überschuss, 0,8 kWh Defizit.
+    db.add(TagesEnergieProfil(anlage_id=anlage.id, datum=heute, stunde=1, pv_kw=0.0, verbrauch_kw=0.8,
+                              ueberschuss_kw=0.0, defizit_kw=0.8, netzbezug_kw=0.8))
+    db.add(TagesZusammenfassung(anlage_id=anlage.id, datum=heute, peak_netzbezug_kw=1.3))
+    await db.commit()
+    stehende_uhr.stelle(datetime.combine(heute, _time(1, 5, 30)))
+    werte, _ = await _rechne(db, anlage, datetime.combine(heute, _time(1, 5, 30)))
+    tw = {z.datum: z for z in await get_tage_werte(anlage.id, heute, heute, db)}[heute]
+    e1 = _sv(werte, "eedc_ueberschuss_heute_kwh")
+    assert (e1.value, e1.zusatz_attribute) == (tw.ueberschuss_kwh, {"defizit_heute_kwh": tw.defizit_kwh, "stand": "01:00"})
+    assert (tw.ueberschuss_kwh, tw.defizit_kwh) == (0.0, 0.8)
+    jetzt = _sv(werte, "eedc_ueberschuss_jetzt_kw")
+    assert (jetzt.value, jetzt.zusatz_attribute["stunde_von"], jetzt.zusatz_attribute["stunde_bis"]) == (-0.8, "00:00", "01:00")
+    assert _sv(werte, "eedc_ueberschuss_verfuegbar").value is False
+    assert _sv(werte, "eedc_netzbezug_spitze_heute_kw").value == 1.3, "mit dem ersten Wert der Wert, keine 0 mehr"

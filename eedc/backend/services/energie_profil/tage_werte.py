@@ -849,18 +849,10 @@ def _energie_spalten(
 
 def _tagnative_spalten(*, tag, tz, bilanz, grundlast_kw, neg_preis_kwh, erzeuger_kwh, zaehler_stand_pro_tag) -> dict:
     """Tag-native Spalten (Überschuss/Defizit, Peaks, Grundlast, PR, Wetter, Börse, §51), Erzeuger und Zählerstände."""
+    ueberschuss, defizit = ueberschuss_defizit_der_bilanz(bilanz)
     return dict(
-        # Tag-native. Überschuss und Defizit entstehen stundenweise aus
-        # PV **und** Verbrauch — fehlt eine der beiden Achsen ganz, ist die
-        # Summe 0 aus Mangel an Eingabe, nicht aus Ausgeglichenheit.
-        ueberschuss_kwh=(
-            round(bilanz.ueberschuss_kwh, 3)
-            if bilanz.pv_erfasst and bilanz.verbrauch_erfasst and paarung_rechenbar(bilanz) else None
-        ),
-        defizit_kwh=(
-            round(bilanz.defizit_kwh, 3)
-            if bilanz.pv_erfasst and bilanz.verbrauch_erfasst and paarung_rechenbar(bilanz) else None
-        ),
+        ueberschuss_kwh=_r(ueberschuss, 3),
+        defizit_kwh=_r(defizit, 3),
         # N-799 E-5/E-11: Kennzeichen der drei Spalten, Grund in Worten, Mindest-Netzladung.
         **felder_der_tageszeile(tag, bilanz),
         peak_pv_kw=(tz.peak_pv_kw if tz else None),
@@ -897,6 +889,24 @@ def _tagnative_spalten(*, tag, tz, bilanz, grundlast_kw, neg_preis_kwh, erzeuger
             k: round(v, 3) for k, v in zaehler_stand_pro_tag.get(tag, {}).items()
         } or None,
     )
+
+
+def ueberschuss_defizit_der_bilanz(bilanz) -> tuple[Optional[float], Optional[float]]:
+    """``(Überschuss, Defizit)`` des Tages in kWh, ungerundet — die Spalten von *Cockpit → Tag*. Sie entstehen stundenweise
+    aus PV **und** Verbrauch — fehlt eine der beiden Achsen ganz, ist die Summe 0 aus Mangel an Eingabe, nicht aus
+    Ausgeglichenheit; «nicht rechenbar» (N-799 E-5) ist keine Aussage. Dann ``(None, None)``."""
+    if bilanz.pv_erfasst and bilanz.verbrauch_erfasst and paarung_rechenbar(bilanz):
+        return bilanz.ueberschuss_kwh, bilanz.defizit_kwh
+    return None, None
+
+
+async def ueberschuss_defizit_der_tage_werte(
+    db: AsyncSession, anlage: Anlage, von: date, bis: date,
+) -> dict[date, tuple[Optional[float], Optional[float]]]:
+    """N-864 (R-T2): je Tag ``(Überschuss, Defizit)`` wie *Cockpit → Tag* — dieselbe Tagesbilanz wie ``baue_tage_werte``
+    (``_nur_bilanzen``: ohne Tarife, Geld- und Zusatzspalten, die Überschuss und Defizit nicht berühren) und dieselbe
+    Spalten-Regel (``ueberschuss_defizit_der_bilanz``). Leser: der HA-Sensor «Überschuss heute»."""
+    return {t: ueberschuss_defizit_der_bilanz(b) for t, b in await baue_tage_werte(db, anlage, von, bis, _nur_bilanzen=True)}
 
 
 def _kappung_des_tages(bilanz) -> bool:

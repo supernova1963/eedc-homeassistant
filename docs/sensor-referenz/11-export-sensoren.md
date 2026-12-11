@@ -34,14 +34,39 @@ Stufe 1 der Sensorliste sagt, **was ist**. Diese Gruppe sagt, **was jetzt gilt**
 
 <!-- erzeugt: export-sensoren kategorie=steuerung komponente=sensor -->
 
-> **An Tagen aus dem HA-Spiegel bzw. den eigenen Zählerständen** (seit S5a) kommen `eedc_ueberschuss_heute_kwh` und
-> `eedc_ueberschuss_jetzt_kw` sowie das Stundenmittel von `eedc_netzbezug_spitze_heute_kw` aus denselben Stunden wie
-> *Cockpit → Tag* — der Überschuss heute ist dort Σ der Stunden aus dem Spiegel, „letzte Stunde" die letzte Stunde, für
-> die Home Assistant schon einen Wert hat. Die Zeitangaben (`seit`, `stunde_von`/`stunde_bis`, `stand`,
-> `stunde_max_mittel`) stehen dann im Kalendertag (Stunde „11–12" = 11:00 bis 12:00), wie die Stundenansicht. Die
-> Netzbezugs-Spitze selbst (Leistung) bleibt die gemessene Spitze des Tages. Eine Stunde, die Home Assistant mit der
-> Menge mehrerer Stunden nachliefert, zählt für „jetzt" nicht (sie ist kein Stundenmittel); ihre Energie steht im
-> Überschuss heute.
+> **„Überschuss heute" ist die Zahl von *Cockpit → Tag*** — an jedem Tag, auch an Tagen, die eedc aus seinen eigenen
+> Stundenwerten rechnet (seit 11.12.2026; bis dahin zeigte der Sensor dort den gespeicherten Tageswert und fehlte, wenn
+> der keinen Überschuss trug). **An Tagen aus dem HA-Spiegel bzw. den eigenen Zählerständen** (seit S5a) kommen auch
+> `eedc_ueberschuss_jetzt_kw` und das Stundenmittel von `eedc_netzbezug_spitze_heute_kw` aus denselben Stunden wie
+> *Cockpit → Tag* — „letzte Stunde" ist die letzte Stunde, für die Home Assistant schon einen Wert hat. Die Zeitangaben
+> (`seit`, `stunde_von`/`stunde_bis`, `stand`, `stunde_max_mittel`) stehen dann im Kalendertag (Stunde „11–12" = 11:00 bis
+> 12:00), wie die Stundenansicht. Die Netzbezugs-Spitze selbst (Leistung) bleibt die gemessene Spitze des Tages. Eine
+> Stunde, die Home Assistant mit der Menge mehrerer Stunden nachliefert, zählt für „jetzt" nicht (sie ist kein
+> Stundenmittel); ihre Energie steht im Überschuss heute.
+
+> **Am Tagesanfang — welcher Sensor „unbekannt" meldet und warum** (seit 11.12.2026). Der Tageswechsel allein macht
+> keinen Sensor unbekannt:
+>
+> - **Überschuss heute** (`eedc_ueberschuss_heute_kwh`) steht ab Mitternacht auf **0**, Attribut `stand` „00:00", bis die
+>   erste Stunde des neuen Tages gemessen ist; danach die Summe der gemessenen Stunden. Die 0 gibt es nur, wenn die Anlage
+>   am Vortag gemessen hat — eine Anlage ohne Messung bekommt den Sensor nicht. Bis 11.12.2026 war der Sensor von
+>   Mitternacht bis etwa 2:10 Uhr unbekannt.
+> - **Überschuss letzte Stunde** (`eedc_ueberschuss_jetzt_kw`) und **Überschuss verfügbar** (`eedc_ueberschuss_verfuegbar`)
+>   zeigen über Mitternacht die **letzte gemessene volle Stunde des Vortags** weiter — kurz nach Mitternacht die Stunde
+>   22–23 Uhr, nach dem Stundenlauf (gegen fünf nach) die Stunde 23–24 Uhr —, bis die erste Stunde des neuen Tages
+>   gemessen ist. `stunde_von`/`stunde_bis` nennen die Stunde; fehlten am Vorabend Stunden, kann sie mehrere Stunden alt
+>   sein. Bis 11.12.2026 waren beide von Mitternacht bis zur ersten Stunde leer bzw. nicht verfügbar.
+> - **Netzbezugs-Spitze heute** (`eedc_netzbezug_spitze_heute_kw`) steht ab Mitternacht auf **0**, bis die Leistungsmessung
+>   den ersten Wert des Tages liefert; danach die Spitze des Tages. Die 0 gibt es nur, wenn der Vortag eine Spitze hat — eine
+>   Anlage ohne sie bekommt den Sensor nicht. Bis 11.12.2026 war der Sensor von Mitternacht bis zum ersten Wert unbekannt.
+>   **Grenze:** liefert die Leistungsmessung an einem Tag keinen Wert, bleibt die 0 den ganzen Tag stehen — wie bei
+>   „Überschuss heute", wenn die Zähler stillstehen. Laufen die Zähler dabei weiter, nennt das Attribut `max_mittel_kw`
+>   daneben trotzdem das höchste Stundenmittel des Tages.
+> - **Prognose-Abweichung heute** (`eedc_prognose_abweichung_heute_prozent`) bleibt unbekannt, bis die Prognose für heute
+>   eine Sonnenstunde trägt — vorher ist die erwartete Erzeugung 0 und jede Prozentzahl eine Teilung durch fast nichts.
+>   **Prognose-Abweichung auffällig** (`eedc_prognose_auffaellig`) folgt ihr und wertet erst ab drei vollen Sonnenstunden.
+> - **PV-Prognose in 3 Tagen** (`eedc_prognose_day_plus_3_kwh`) bleibt unbekannt, bis die Prognose den neuen dritten
+>   Tag enthält; eine 0 wäre dort eine erfundene Prognose.
 
 **Die Schalter (`binary_sensor`) — an, aus oder nicht verfügbar**
 

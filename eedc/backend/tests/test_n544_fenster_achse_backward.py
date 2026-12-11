@@ -329,7 +329,10 @@ async def _anlage_mit_teilzeile(db, *, bis_slot: int, teilzeile_slot: int):
             ueberschuss_kw=2.5 if h >= 10 else 0.0,
             defizit_kw=0.0 if h >= 10 else 1.2,
             netzbezug_kw=0.0 if h >= 10 else 1.2,
-            pv_kw=1.0 if h >= 8 else 0.0,
+            # N-864 (R-T2): PV und Verbrauch wie eine gemessene Stunde — «Überschuss heute» ist die Zahl von
+            # Cockpit → Tag und rechnet aus beiden (bis dahin PV 1,0 ab Slot 8, ohne Verbrauch).
+            pv_kw=3.0 if h >= 10 else (1.0 if h >= 8 else 0.0),
+            verbrauch_kw=0.5 if h >= 10 else (2.2 if h >= 8 else 1.2),
         ))
     # Die Teilzeile: angelegt, aber ohne jeden Wert.
     db.add(TagesEnergieProfil(anlage_id=anlage.id, datum=HEUTE, stunde=teilzeile_slot))

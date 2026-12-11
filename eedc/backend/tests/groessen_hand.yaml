@@ -625,7 +625,7 @@ sensor:
   "eedc_netzbezug_spitze_heute_kw":
     abschnitt: "SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu"
     test: "backend/tests/test_s2_entscheidungs_sensoren.py"
-    hinweis: "Höchste heute gemessene Netzbezugs-**Leistung**. ⚠ Die Attribute `stunde_max_mittel`/`max_mittel_kw` nennen eine **andere** Größe: die Stunde mit dem höchsten Stunden**mittel**. Eine Uhrzeit zum Leistungs-Peak gibt es in eedc nicht, und sie wird hier auch nicht erfunden"
+    hinweis: "Höchste heute gemessene Netzbezugs-**Leistung**. ⚠ Die Attribute `stunde_max_mittel`/`max_mittel_kw` nennen eine **andere** Größe: die Stunde mit dem höchsten Stunden**mittel**. Eine Uhrzeit zum Leistungs-Peak gibt es in eedc nicht, und sie wird hier auch nicht erfunden. Ab Mitternacht 0, bis der erste Wert des Tages da ist — nur, wenn der Vortag eine Spitze hat (seit 11.12.2026; bis dahin unbekannt). Liefert die Leistungsmessung an einem Tag keinen Wert, bleibt die 0 stehen"
   "eedc_preis_abstand_cent":
     abschnitt: "SENSOR-REFERENZ.md#börsenpreis-trigger-eedc_preis_"
     test: "backend/tests/test_ha_export_preis_150.py"
@@ -740,11 +740,11 @@ sensor:
   "eedc_ueberschuss_heute_kwh":
     abschnitt: "SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu"
     test: "backend/tests/test_s2_entscheidungs_sensoren.py"
-    hinweis: "Σ des heutigen Überschusses bis jetzt (Erzeugung über Verbrauch). Attribute: `defizit_heute_kwh`, `stand` (bis zu welcher Stunde gerechnet wurde). Seit 10.12.2026 veröffentlicht eedc nach dem Stundenlauf (kurz nach fünf nach) noch einmal; dann trägt der Sensor die abgelaufene Stunde — vorher stand er bis zum nächsten Versand eine Stunde hinter der Messung ([Zweiter Versand](SENSOR-REFERENZ.md#börsenpreis-trigger-eedc_preis_))."
+    hinweis: "Σ des heutigen Überschusses bis jetzt (Erzeugung über Verbrauch) — die Zahl von *Cockpit → Tag*, an jedem Tag (seit 11.12.2026; bis dahin an Tagen, die eedc aus seinen eigenen Stundenwerten rechnet, der gespeicherte Tageswert). Attribute: `defizit_heute_kwh`, `stand` (bis zu welcher Stunde gerechnet wurde). Ab Mitternacht 0 mit `stand` „00:00“, bis die erste Stunde gemessen ist — nur für eine Anlage, die am Vortag gemessen hat. Seit 10.12.2026 veröffentlicht eedc nach dem Stundenlauf (kurz nach fünf nach) noch einmal; dann trägt der Sensor die abgelaufene Stunde — vorher stand er bis zum nächsten Versand eine Stunde hinter der Messung ([Zweiter Versand](SENSOR-REFERENZ.md#börsenpreis-trigger-eedc_preis_))."
   "eedc_ueberschuss_jetzt_kw":
     abschnitt: "SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu"
     test: "backend/tests/test_s2_entscheidungs_sensoren.py"
-    hinweis: "Überschuss der **letzten vollständigen Stunde**; **negativ = Defizit**. Attribute: `stunde`, `defizit_kw`. ⚠ Das ist ein Stundenmittel der letzten vollen Stunde, kein Live-Wert — einen Live-Überschuss gibt es in eedc als Größe nicht, und ein „ungefährer Live-Wert\" wäre in einer Automation die teuerste Sorte Zahl. Seit 10.12.2026 veröffentlicht eedc nach dem Stundenlauf (kurz nach fünf nach) noch einmal; dann trägt der Sensor die abgelaufene Stunde — vorher stand er bis zum nächsten Versand eine Stunde hinter der Messung ([Zweiter Versand](SENSOR-REFERENZ.md#börsenpreis-trigger-eedc_preis_))."
+    hinweis: "Überschuss der **letzten vollständigen Stunde**; **negativ = Defizit**. Attribute: `stunde`, `defizit_kw`. ⚠ Das ist ein Stundenmittel der letzten vollen Stunde, kein Live-Wert — einen Live-Überschuss gibt es in eedc als Größe nicht, und ein „ungefährer Live-Wert\" wäre in einer Automation die teuerste Sorte Zahl. Über Mitternacht die letzte gemessene volle Stunde des Vortags, bis die erste Stunde von heute gemessen ist (seit 11.12.2026; bis dahin leer). Seit 10.12.2026 veröffentlicht eedc nach dem Stundenlauf (kurz nach fünf nach) noch einmal; dann trägt der Sensor die abgelaufene Stunde — vorher stand er bis zum nächsten Versand eine Stunde hinter der Messung ([Zweiter Versand](SENSOR-REFERENZ.md#börsenpreis-trigger-eedc_preis_))."
   "eedc_ueberschuss_prognose_heute_kwh":
     abschnitt: "SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu"
     test: "backend/tests/test_s2_entscheidungs_sensoren.py"
@@ -752,7 +752,7 @@ sensor:
   "eedc_ueberschuss_verfuegbar":
     abschnitt: "SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu"
     test: "backend/tests/test_s2_entscheidungs_sensoren.py"
-    hinweis: "**AN:** Die letzte volle Stunde hatte Überschuss **Attribute:** `seit`. Seit 10.12.2026 veröffentlicht eedc nach dem Stundenlauf (kurz nach fünf nach) noch einmal; dann trägt der Sensor die abgelaufene Stunde — vorher stand er bis zum nächsten Versand eine Stunde hinter der Messung ([Zweiter Versand](SENSOR-REFERENZ.md#börsenpreis-trigger-eedc_preis_))."
+    hinweis: "**AN:** Die letzte volle Stunde hatte Überschuss **Attribute:** `seit`. Über Mitternacht gilt die letzte gemessene volle Stunde des Vortags, bis die erste Stunde von heute gemessen ist (seit 11.12.2026; bis dahin nicht verfügbar). Seit 10.12.2026 veröffentlicht eedc nach dem Stundenlauf (kurz nach fünf nach) noch einmal; dann trägt der Sensor die abgelaufene Stunde — vorher stand er bis zum nächsten Versand eine Stunde hinter der Messung ([Zweiter Versand](SENSOR-REFERENZ.md#börsenpreis-trigger-eedc_preis_))."
   "eedc_verbrauchsprognose_heute_kwh":
     abschnitt: "SENSOR-REFERENZ.md#anlage-weite-sensoren"
     test: "backend/tests/test_s2_entscheidungs_sensoren.py"

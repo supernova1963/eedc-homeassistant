@@ -160,7 +160,7 @@ async def _laufende_speicher(db, anlage_id: int, heute: date) -> list:
 
 
 #: Was die Steuerung aus den Stunden von heute liest — Lade-Hinweis für ``stunden_der_tage`` (HA-Bauform S5-R1):
-#: Überschuss/Defizit (E1/E2), Netzbezug (E5), PV/Verbrauch (Σ der Mischzeilen an einem Kanal-Tag, E1), Ladestand (E4).
+#: Überschuss/Defizit (E1/E2), Netzbezug (E5), PV/Verbrauch/Einspeisung («Stunde von heute gemessen», E1, N-864), Ladestand (E4).
 _STEUERUNG_FELDER = (
     "pv_kw", "verbrauch_kw", "einspeisung_kw", "netzbezug_kw", "batterie_kw", "ueberschuss_kw", "defizit_kw",
     "soc_prozent", "soc_je_speicher",
@@ -173,30 +173,81 @@ async def _lade_tagesprofil(db, anlage_id: int, heute: date):
     HA-Bauform S5 (E-S5-2, Bauplan §3 (A)): die Stunden über die Lesestelle ``kanal_stunden.stunden_der_tage`` — an
     einem Kanal-Tag der Bilanz die Mischzeilen (Mengen wie *Cockpit → Tag*, Stunde = Beginn; am laufenden Tag die Wahl
     bis zur fälligen Stunde, Lese-Schicht), sonst die Stundenzeilen wie bisher. Die Tageszeile bleibt für
-    ``peak_netzbezug_kw``; Überschuss/Defizit liest ``_ueberschuss_heute`` über die Lesestelle (E-S5-3)."""
+    ``peak_netzbezug_kw``; Überschuss/Defizit liest ``_ueberschuss_heute`` wie *Cockpit → Tag* (N-864, R-T2).
+
+    N-864 (R-T1, Gernot 11.12.2026): in derselben Abfrage die Tageszeile des Vortags — ihre Netzbezugs-Spitze entscheidet,
+    ob die Spitze von heute ab Mitternacht 0 zeigt. Rückgabe ``(zeilen, tageszeile, spitze_vortag_kw)``."""
     from backend.services.energie_profil.kanal_stunden import stunden_der_tage
 
     zeilen = await stunden_der_tage(db, anlage_id, heute, heute, felder=_STEUERUNG_FELDER)
     tag_res = await db.execute(
         select(TagesZusammenfassung)
         .where(TagesZusammenfassung.anlage_id == anlage_id,
-               TagesZusammenfassung.datum == heute)
+               TagesZusammenfassung.datum.in_((heute - timedelta(days=1), heute)))
     )
-    return zeilen, tag_res.scalar_one_or_none()
+    je_tag = {tz.datum: tz for tz in tag_res.scalars().all()}
+    vortag = je_tag.get(heute - timedelta(days=1))
+    return zeilen, je_tag.get(heute), (vortag.peak_netzbezug_kw if vortag is not None else None)
 
 
-async def _ueberschuss_heute(db, anlage_id: int, heute: date) -> tuple[Optional[float], Optional[float]]:
-    """E1: ``(Überschuss, Defizit)`` von heute in kWh — über die Lesestelle ``kanal_stunden.ueberschuss_defizit_der_tage``
-    (HA-Bauform S5, E-S5-3; E-S5-2 rechnete hier selbst): an einem Kanal-Tag Σ der Mischzeilen (dieselbe Layer-Funktion
-    wie *Cockpit → Tag*, ``None`` ohne PV oder Verbrauch), an einem Bestandstag die Tageszeile. Seit S5b schreibt der
-    Aggregator die beiden Tageswerte an einem Kanal-Tag nicht mehr. Der Überschuss bleibt ungerundet (N-694: gerundet
-    wird einmal an der Export-Grenze), das Defizit ist Attribut und trägt drei Stellen wie ``tage-werte``. Mit dem
-    Lade-Hinweis der Steuerung — die Stunden kommen aus dem Lade-Kontext von ``_lade_tagesprofil``."""
-    from backend.services.energie_profil.kanal_stunden import ueberschuss_defizit_der_tage
+async def _ueberschuss_heute(db, anlage, heute: date, zeilen: list) -> tuple[Optional[float], Optional[float], bool]:
+    """E1: ``(Überschuss, Defizit, ab_mitternacht)`` von heute in kWh.
 
-    u, d = (await ueberschuss_defizit_der_tage(db, anlage_id, heute, heute, felder=_STEUERUNG_FELDER)).get(
-        heute, (None, None))
-    return u, (round(d, 3) if d is not None else None)
+    N-864 (R-T2, Gernot 11.12.2026): die Zahl von *Cockpit → Tag* — ``tage_werte.ueberschuss_defizit_der_tage_werte``,
+    dieselbe Tagesbilanz und Spalten-Regel wie ``baue_tage_werte``, für Vortag und heute in einem Aufruf. Bis dahin las
+    der Sensor vor dem Kanal-Tag die Tageszeile, und die speichert einen Überschuss von 0 als leer: nachts fehlte der
+    Sensor bis 02:10, an einem Tag der älteren Tagesart mit leerer Tageszeile den ganzen Tag. Die Regel der HA-Bauform S5
+    («an einem Bestandstag die Tageszeile») entfällt damit — dort zeigt der Sensor die Zahl der Sicht.
+
+    R-T1 (der Tageswechsel ist kein Grund für «unbekannt»): trägt noch keine Stunde von heute eine Menge und hatte der
+    Vortag in der Sicht einen Überschuss-Wert (die Anlage hat gemessen), steht der Tageszähler auf 0 (``ab_mitternacht``).
+    Eine Anlage ohne Messung bekommt keine 0. Der Überschuss bleibt ungerundet (N-694: gerundet wird einmal an der
+    Export-Grenze), das Defizit ist Attribut und trägt drei Stellen wie ``tage-werte``."""
+    from backend.services.energie_profil.tage_werte import ueberschuss_defizit_der_tage_werte
+
+    gestern = heute - timedelta(days=1)
+    je_tag = await ueberschuss_defizit_der_tage_werte(db, anlage, gestern, heute)
+    u, d = je_tag.get(heute, (None, None))
+    if u is None and je_tag.get(gestern, (None, None))[0] is not None and not _stunde_gemessen(zeilen):
+        return 0.0, 0.0, True
+    return u, (round(d, 3) if d is not None else None), False
+
+
+def _stunde_gemessen(zeilen: list) -> bool:
+    """Trägt eine Stunde von heute eine Bilanz-Menge (PV, Verbrauch, Einspeisung oder Netzbezug)?"""
+    return any(
+        z.pv_kw is not None or z.verbrauch_kw is not None or z.einspeisung_kw is not None or z.netzbezug_kw is not None
+        for z in zeilen
+    )
+
+
+def _letzte_stunde_mit_wert(zeilen: list):
+    """``(zeile, index)`` der letzten Stunde, die einen Überschuss oder ein Defizit trägt — ``(None, -1)`` ohne.
+
+    ⭐ **N-544/W9: nicht einfach ``zeilen[-1]``** — die laufende Stunde hat schon eine Zeile, aber noch keine
+    Zählerwerte. ``live_tagesverlauf_service`` rastert bis ``now``, der Aggregator legt den Bucket an und schreibt die
+    Zeile — um 14:30 existiert also Zeile ``stunde=15`` mit ``ueberschuss_kw``/``defizit_kw`` = ``None``
+    (``verrechne_stunde`` setzt sie leer, wenn ``pv_kw``/``verbrauch_kw`` fehlen). ``_ueberschuss_jetzt_kw`` überspringt
+    sie deshalb richtig — ``stand`` nahm dagegen ``zeilen[-1]`` und meldete damit das Ende einer Stunde, die noch gar
+    nicht gemessen ist: **eine Stunde voraus**."""
+    letzte, letzte_index = None, -1
+    for i, zeile in enumerate(zeilen):
+        if _ueberschuss_jetzt_kw(zeile) is not None:
+            letzte, letzte_index = zeile, i
+    return letzte, letzte_index
+
+
+async def _letzte_stunde_ueber_mitternacht(db, anlage_id: int, heute: date) -> tuple[list, object, int]:
+    """N-864 (R-T1, Gernot 11.12.2026 «Letzte gemessene Stunde»): trägt noch keine Stunde von heute einen Wert, zeigen
+    «Überschuss jetzt» und «verfügbar» die letzte gemessene volle Stunde des Vortags — um 00:00:05 die Stunde 22–23, ab
+    dem Stundenlauf die Stunde 23–24. Über die Lesestelle ``stunden_der_tage`` (wie die Stunden von heute), nur in dieser
+    Lage gelesen. Rückgabe ``(zeilen des Vortags, zeile, index)``; ohne gemessene Stunde ``(…, None, -1)``."""
+    from backend.services.energie_profil.kanal_stunden import stunden_der_tage
+
+    gestern = heute - timedelta(days=1)
+    zeilen = [z for z in await stunden_der_tage(db, anlage_id, gestern, gestern, felder=_STEUERUNG_FELDER)
+              if z.datum == gestern]
+    return (zeilen, *_letzte_stunde_mit_wert(zeilen))
 
 
 def _beginn(zeile) -> str:
@@ -234,7 +285,7 @@ def _ueberschuss_jetzt_kw(zeile) -> Optional[float]:
     # `spannen`) ist kein Stundenmittel — ihr Überschuss wäre das n-Fache und
     # liefe als „jetzt" in Automationen. Sie zählt hier wie eine fehlende
     # Stunde (so stand die Zeile vor 4.0.51 leer); die Energie bleibt in
-    # `eedc_ueberschuss_heute_kwh` über die Tageszeile erhalten.
+    # `eedc_ueberschuss_heute_kwh` erhalten (N-864: dort die Zahl von Cockpit → Tag).
     if verbrauch_gebuendelt(zeile):
         return None
     ueber = zeile.ueberschuss_kw
@@ -285,39 +336,31 @@ async def steuerungs_sensoren(
     prognose = prognose or {}
     preis = preis or {}
 
-    zeilen, tageszeile = await _lade_tagesprofil(db, anlage.id, heute)
+    zeilen, tageszeile, spitze_vortag_kw = await _lade_tagesprofil(db, anlage.id, heute)
     speicher_laufend = await _laufende_speicher(db, anlage.id, heute)
 
-    # Die letzte Stundenzeile **mit Wert** — nicht einfach `zeilen[-1]`.
-    #
-    # ⭐ **N-544/W9: die laufende Stunde hat schon eine Zeile, aber noch keine
-    # Zählerwerte.** `live_tagesverlauf_service` rastert bis `now`, der
-    # Aggregator legt den Bucket an und schreibt die Zeile — um 14:30 existiert
-    # also Zeile `stunde=15` mit `ueberschuss_kw`/`defizit_kw` = `None`
-    # (`verrechne_stunde` setzt sie leer, wenn `pv_kw`/`verbrauch_kw` fehlen).
-    # `_ueberschuss_jetzt_kw` überspringt sie deshalb richtig — `stand` nahm
-    # dagegen `zeilen[-1]` und meldete damit das Ende einer Stunde, die noch
-    # gar nicht gemessen ist: **eine Stunde voraus**.
-    letzte = None
-    letzte_index = -1
-    for i, zeile in enumerate(zeilen):
-        if _ueberschuss_jetzt_kw(zeile) is not None:
-            letzte, letzte_index = zeile, i
+    # Die letzte Stundenzeile **mit Wert** — nicht einfach `zeilen[-1]` (N-544/W9, s. `_letzte_stunde_mit_wert`).
+    letzte, letzte_index = _letzte_stunde_mit_wert(zeilen)
 
     # ── E1 · Überschuss heute + letzte volle Stunde ──────────────────────────
-    # HA-Bauform S5 (E-S5-2/E-S5-3): an einem Kanal-Tag Σ der Mischzeilen (wie Cockpit → Tag), sonst die Tageszeile.
-    ueberschuss_heute, defizit_heute = await _ueberschuss_heute(db, anlage.id, heute)
+    # N-864 (R-T2): die Zahl von Cockpit → Tag; R-T1: ab Mitternacht 0, wenn der Vortag gemessen hat.
+    ueberschuss_heute, defizit_heute, ab_mitternacht = await _ueberschuss_heute(db, anlage, heute, zeilen)
     if ueberschuss_heute is not None:
         _anhaengen(
             sensor_values, "eedc_ueberschuss_heute_kwh", ueberschuss_heute,
             {
                 "defizit_heute_kwh": defizit_heute,
                 # End-Angabe: „bis wann ist gerechnet" = Ende des letzten Slots
-                # mit Wert (am Raster der Zeile, S4-R-3b).
-                "stand": _ende(letzte) if letzte is not None else None,
+                # mit Wert (am Raster der Zeile, S4-R-3b); ab Mitternacht ohne gemessene Stunde „00:00".
+                "stand": "00:00" if ab_mitternacht else (_ende(letzte) if letzte is not None else None),
             },
             berechnung="Σ der Stundenüberschüsse heute (aus dem 15-Minuten-Takt aggregiert)",
         )
+
+    # N-864 (R-T1): noch keine Stunde von heute mit Wert ⇒ die letzte gemessene Stunde des Vortags («jetzt», «verfügbar»).
+    jetzt_zeilen = zeilen
+    if letzte is None:
+        jetzt_zeilen, letzte, letzte_index = await _letzte_stunde_ueber_mitternacht(db, anlage.id, heute)
 
     if letzte is not None:
         jetzt_kw = _ueberschuss_jetzt_kw(letzte)
@@ -343,7 +386,7 @@ async def steuerungs_sensoren(
         # ── E2 · Überschuss verfügbar ───────────────────────────────────────
         _anhaengen(
             sensor_values, "eedc_ueberschuss_verfuegbar", bool(jetzt_kw and jetzt_kw > 0),
-            {"seit": _ueberschuss_seit(zeilen, letzte_index)},
+            {"seit": _ueberschuss_seit(jetzt_zeilen, letzte_index)},
         )
 
     # ── E2 · günstige Stunde ────────────────────────────────────────────────
@@ -453,14 +496,20 @@ async def steuerungs_sensoren(
         )
 
     # ── E5 · Netzbezugs-Spitze ──────────────────────────────────────────────
-    if tageszeile is not None and tageszeile.peak_netzbezug_kw is not None:
+    # N-864 (R-T1, Gernot 11.12.2026): trägt die Tageszeile von heute noch keine Spitze und hatte der Vortag eine, steht
+    # der Sensor ab Mitternacht auf 0 bis zum ersten Wert. Gespeichert wird die 0 nicht (`aggregator.py`: eine Spitze von
+    # 0 kW wäre in der Tageszeile eine Behauptung) — sie entsteht nur hier. Ohne Spitze am Vortag kein Sensor.
+    spitze_kw = tageszeile.peak_netzbezug_kw if tageszeile is not None else None
+    if spitze_kw is None and spitze_vortag_kw is not None:
+        spitze_kw = 0.0
+    if spitze_kw is not None:
         mittel = netzbezug_stundenmittel(zeilen)
         grundlast = next(
             (sv.value for sv in sensor_values if sv.definition.key == "eedc_grundlast_kw"),
             None,
         )
         _anhaengen(
-            sensor_values, "eedc_netzbezug_spitze_heute_kw", tageszeile.peak_netzbezug_kw,
+            sensor_values, "eedc_netzbezug_spitze_heute_kw", spitze_kw,
             {
                 # ⚠ Andere Größe als der Wert daneben — s. die Definition.
                 # N-544: Beginn-Angabe (die Stunde, in der das Maximum lag).
