@@ -1712,7 +1712,7 @@ Datei herausgeben (`bereitstellen`, `sicherung/bereitstellen`) steht bei gesetzt
 |---|---|
 | `live_dashboard.py` (356 Z.) | `GET /api/live/{id}`, `GET /api/live/{id}/tagesverlauf` |
 | `live_mqtt_inbound.py` | `GET/POST/DELETE /api/live/mqtt/*` |
-| `live_wetter.py` | `GET /api/live/{id}/wetter` + Helfer |
+| `live_wetter.py` | `GET /api/live/{id}/wetter` + Helfer (Lernfaktor und Registry der Prognose-Quellen seit 11.12.2026 in `services/lernfaktor.py`, hier re-exportiert) |
 
 ### MQTT Inbound Service (NEU v3.0.0)
 

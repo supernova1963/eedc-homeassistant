@@ -1,7 +1,7 @@
 """Prognose-Genauigkeit: welcher Prognosewert eines Tages gilt, und der mittlere Fehler der letzten N Tage.
 
 Zwei Dinge stehen hier, und beide brauchen die Auswertung *Prognosen → Genauigkeit*
-(``api/routes/prognosen.py::get_prognosen_genauigkeit``) **und** die Abweichungs-Ampel des
+(``api/routes/prognose_guete.py::get_prognosen_genauigkeit``) **und** die Abweichungs-Ampel des
 HA-Exports (S3/P6, ``eedc_mae_prozent``) — damit beide dieselbe Zahl nennen:
 
 1. :func:`prognosen_zum_zeitpunkt` — der Prognosewert je Quelle für einen vergangenen Tag,

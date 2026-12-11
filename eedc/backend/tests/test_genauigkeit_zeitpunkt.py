@@ -55,8 +55,8 @@ def _profil(summe: float, stunde: int = 12) -> list[float]:
 
 @pytest.fixture
 def uhr(monkeypatch):
-    from backend.api.routes import prognosen
-    monkeypatch.setattr(prognosen, "date", _Tag)
+    from backend.api.routes import prognose_guete
+    monkeypatch.setattr(prognose_guete, "date", _Tag)
 
 
 @pytest.fixture

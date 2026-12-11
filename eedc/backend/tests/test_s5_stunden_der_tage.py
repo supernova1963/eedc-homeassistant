@@ -484,10 +484,10 @@ async def test_prognose_leser_pv_ist_am_kanal_tag(uhr, monkeypatch):
     ``kanal_tage`` (``pv_ist_je_tag``); die IST-Stunden von heute (Prognosen → Vergleich) kommen aus der Ladefunktion;
     ohne Kanal dieselben Ergebnisse wie mit der Tageszeile."""
     _kein_wetter_archiv(monkeypatch)
-    from backend.api.routes import live_wetter, prognosen
+    from backend.api.routes import live_wetter, prognose_guete, prognosen
     from backend.services import prognose_genauigkeit_service as pg
 
-    monkeypatch.setattr(prognosen, "date", _Tag)
+    monkeypatch.setattr(prognose_guete, "date", _Tag)
 
     async def faktor(*_a, **_k):
         return 1.0

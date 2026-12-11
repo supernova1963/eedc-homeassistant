@@ -150,7 +150,7 @@ def _aggregate_skalar_o12(
     daten: list[tuple[date, float, float]],
     heute: date,
 ) -> tuple[Optional[float], int]:
-    """O1+O2 — identische Formel wie live_wetter._aggregiere_o12, aber
+    """O1+O2 — identische Formel wie lernfaktor._aggregiere_o12, aber
     eigenständig, damit der Aggregator-Job keine API-Route importiert.
 
     Eingabe: Liste `(datum, ist_kwh, prog_kwh)` pro Tag.

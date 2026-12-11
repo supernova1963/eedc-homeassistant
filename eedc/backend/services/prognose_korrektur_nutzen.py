@@ -1,6 +1,6 @@
 """Wächter «Korrektur nur, wenn sie hilft» — die Messung je Anlage und Tag (Päckchen CC, 9.11.2026).
 
-Je Anlage einmal am Tag (Tagescache, Muster ``live_wetter._get_lernfaktor_detail``; kein Scheduler-Job — der Kanon fragt
+Je Anlage einmal am Tag (Tagescache, Muster ``lernfaktor._get_lernfaktor_detail``; kein Scheduler-Job — der Kanon fragt
 beim ersten Aufruf des Tages): die letzten 30 Tage mit IST, je Tag der relative Tagesfehler der **Kaskade**
 (Σ ``pv_prognose_kaskade_stundenprofil``, für Tage vor der Spalte Σ ``pv_prognose_stundenprofil`` — bis dahin identisch,
 weil die Korrektur nie ausgesetzt war) und der **Rohprognose** (Σ ``lern_soll_stundenprofil_kwh``, OpenMeteo gekappt,
