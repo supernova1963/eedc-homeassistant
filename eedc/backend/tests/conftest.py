@@ -134,6 +134,18 @@ def _korrektur_nutzen_leer():
 
 
 @pytest.fixture(autouse=True)
+def _spanne_faktoren_leer():
+    """«App: Prognose-Seiten» C3, Sitzung 5: der Tagesspeicher der Spannen-Faktoren (``services/prognose_spanne_lage.py``)
+    hängt wie der Wächter oben an Anlagen-ID und Tag — ein Worker öffnet viele Datenbanken mit derselben ID 1. Jeder Test
+    beginnt kalt."""
+    from backend.services import prognose_spanne_lage
+
+    prognose_spanne_lage.cache_leeren()
+    yield
+    prognose_spanne_lage.cache_leeren()
+
+
+@pytest.fixture(autouse=True)
 def _wetter_cache_ohne_l2_persist(monkeypatch):
     """`main.py` setzt beim Lifespan-Start `wetter.cache._loop_running = True`, und
     niemand setzte es zurück — im selben Worker feuerte danach JEDER Prognose-Test

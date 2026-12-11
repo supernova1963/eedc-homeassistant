@@ -466,3 +466,38 @@ def test_lage_satz_raender_und_schwellen(monkeypatch):
     assert pn.lage_satz(0.99, 0.99, 2.0) == pn.LAGE_WIE_VORHERGESAGT, "Gegenprobe ohne die 1-kWh-Grenze"
     monkeypatch.setattr(pn, "LAGE_MIN_ANTEIL", 0.0)
     assert pn.lage_satz(1.99, 1.99, 10.0) == pn.LAGE_WIE_VORHERGESAGT, "Gegenprobe ohne die Mindestmenge"
+
+
+# ── «App: Prognose-Seiten» C3, Sitzung 5: Überschuss vor dem Auto (K3-6) und «nichts zu verschieben» (K3-11) im Layer ──
+
+
+def test_ueberschuss_vor_dem_auto_klemme_und_gemeinsame_laenge():
+    """K3-6: je Stunde ``max(0; PV − max(0; Verbrauch − Wallbox-Anteil))``, eine Stelle, über die gemeinsame Länge.
+    Gegenprobe: Anteil 0 ⇒ der Überschuss selbst; ein Anteil über dem Verbrauch zählt nur bis zum Verbrauch (Klemme)."""
+    from backend.core.berechnungen.heute_steuern import ueberschuss_vor_dem_auto_kwh, verbrauch_ohne_auto_kwh
+
+    pv, verbrauch = [0.0, 3.0, 4.0, 2.0], [1.0, 2.0, 5.0, 1.0]
+    assert verbrauch_ohne_auto_kwh(verbrauch, [0.0, 0.5, 3.5, 2.0]) == [1.0, 1.5, 1.5, 0.0]       # 1,0 − 2,0 ⇒ 0
+    assert ueberschuss_vor_dem_auto_kwh(pv, verbrauch, [0.0, 0.5, 3.5, 2.0]) == 6.0              # 0 + 1,5 + 2,5 + 2,0
+    ueberschuss = round(sum(max(0.0, p - v) for p, v in zip(pv, verbrauch)), 1)
+    assert ueberschuss_vor_dem_auto_kwh(pv, verbrauch, [0.0] * 4) == ueberschuss == 2.0, "Gegenprobe: Anteil 0"
+    assert ueberschuss_vor_dem_auto_kwh(pv, verbrauch, [0.0, 0.5]) == 1.5, "gemeinsame Länge, nichts aufgefüllt"
+    assert ueberschuss_vor_dem_auto_kwh([0.333] * 3, [0.0] * 3, [0.0] * 3) == 1.0                  # eine Stelle
+
+
+@pytest.mark.parametrize(("ersparnisse", "ueberschuss", "erwartet"), [
+    ([], 2.9, True),                        # kein Fenster, unter der Schwelle
+    ([], 3.0, False),                       # an der Schwelle: nicht «nichts zu verschieben»
+    ([0.0, None, -4.0], 2.9, True),         # Fenster ohne Ersparnis über 0 zählen nicht
+    ([0.0, 0.1], 2.9, False),               # Gegenprobe: nur die Überschuss-Bedingung erfüllt
+    ([0.0], 7.5, False),                    # Gegenprobe: nur die Fenster-Bedingung erfüllt
+    ([12.0], 0.0, False),
+    ([], None, None),                       # ohne erwarteten Überschuss (kein Verbrauchsprofil) keine Aussage
+    ([12.0], None, None),
+])
+def test_nichts_zu_verschieben_beide_bedingungen(ersparnisse, ueberschuss, erwartet):
+    """K3-11: ``(kein Fenster mit Ersparnis > 0) UND (erwarteter Überschuss < 3,0 kWh)``; die Schwelle ist benannt."""
+    from backend.core.berechnungen.heute_steuern import NICHTS_ZU_VERSCHIEBEN_SCHWELLE_KWH, nichts_zu_verschieben
+
+    assert NICHTS_ZU_VERSCHIEBEN_SCHWELLE_KWH == 3.0
+    assert nichts_zu_verschieben(ersparnisse, ueberschuss) is erwartet

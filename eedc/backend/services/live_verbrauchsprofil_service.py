@@ -183,8 +183,9 @@ async def get_verbrauchsprofil(
     return result
 
 
-#: Lade-Hinweis für `stunden_der_tage` (HA-Bauform S5-R1): `waermepumpe_kw` holt die WP-Gruppe dazu.
-_PROFIL_FELDER = ("verbrauch_kw", "waermepumpe_kw", "temperatur_c", "betriebsmodus_je_wp", "komponenten")
+#: Lade-Hinweis für `stunden_der_tage` (HA-Bauform S5-R1): `waermepumpe_kw` holt die WP-Gruppe dazu, `wallbox_kw` die
+#: E-Mob-Gruppe («App: Prognose-Seiten» C3, K3-6 — nur für den Anteil «Wallbox und E-Auto-Heimladung», das Profil liest es nicht).
+_PROFIL_FELDER = ("verbrauch_kw", "waermepumpe_kw", "temperatur_c", "betriebsmodus_je_wp", "komponenten", "wallbox_kw")
 
 
 async def _profil_from_db(
@@ -216,6 +217,20 @@ async def _profil_from_db(
     nur, wenn in der Lernwoche eine davon > 0 ist. Woher die Trennung einer
     Stunde kommt: ``_wp_teilmengen_der_stunde``. ``_profil_from_ha`` und
     ``_profil_from_mqtt`` trennen nicht (benannte Grenze).
+
+    ⭐ **K3-6 («App: Prognose-Seiten» C3): der Anteil «Wallbox und E-Auto-Heimladung»**
+    (``wallbox_<tagtyp>``, kW je Backward-Slot) — ``wallbox_kw`` ist die Summe
+    aus ``ladung_wallbox`` und ``verbrauch_eauto`` auf der Achse «wallbox».
+    Eine Stunde zählt dafür nur, wenn sie fürs Profil zählt **und** die Achse
+    «wallbox» nicht gebündelt ist (eine Lücke am Wallbox-Zähler bündelt mehrere
+    Stunden Ladung in einen Slot); sonst fällt sie für beide Zähler aus. Eine
+    Stunde, die zählt, aber keinen Wallbox-Wert trägt, zählt mit 0 — derselbe
+    Nenner wie die Verbrauchsstunden des Slots, sonst stünde der Anteil über dem
+    Verbrauch, ohne dass eine Stunde es tut (``_wallbox_stichprobe``). Die
+    Reihe gibt es nur, wo das Profil des Tagtyps besteht und die Lernwoche
+    Wallbox-Werte trägt (``_wallbox_reihen``). Das Profil selbst und seine
+    Leser bewegen sich nicht; ``_profil_from_ha``/``_profil_from_mqtt`` lernen
+    den Anteil nicht (benannte Grenze).
     """
     from backend.services.energie_profil.kanal_stunden import stunden_der_tage
 
@@ -260,6 +275,9 @@ async def _profil_from_db(
     ww_sums = {False: {h: [] for h in range(24)}, True: {h: [] for h in range(24)}}
     kuehl_sums = {False: {h: [] for h in range(24)}, True: {h: [] for h in range(24)}}
     hat_teilmenge = False
+    # K3-6: Wallbox und E-Auto-Heimladung je Tagtyp und Slot (Docstring).
+    wb_sums = {False: {h: [] for h in range(24)}, True: {h: [] for h in range(24)}}
+    wb_gesehen = {False: False, True: False}
     # „Genau EINE aktive Wärmepumpe" — dann ist die Zählermenge der Stunde ihre Menge (C-F2 ii).
     eine_wp = len((await db.execute(select(Investition.id).where(
         Investition.anlage_id == anlage_id, Investition.typ == "waermepumpe", aktiv_jetzt(),
@@ -286,6 +304,11 @@ async def _profil_from_db(
 
         ist_wochenende = datum.weekday() >= 5
         tag_str = datum.isoformat()
+
+        wallbox_kw, wallbox_wert = _wallbox_stichprobe(row, zeile_gebuendelt(row, "wallbox"))
+        if wallbox_kw is not None:
+            wb_sums[ist_wochenende][stunde].append(wallbox_kw)
+            wb_gesehen[ist_wochenende] = wb_gesehen[ist_wochenende] or wallbox_wert
 
         if waermepumpe_kw is not None:
             # N-594: auch 0,0 anhängen — derselbe Nenner wie die WP-Reihe.
@@ -323,7 +346,29 @@ async def _profil_from_db(
             hat_reihe = ergebnis.get(f"wp_{tagtyp}") is not None
             ergebnis[f"wp_ww_{tagtyp}"] = _mittel_je_stunde(ww_sums[ist_we]) if hat_reihe else None
             ergebnis[f"wp_kuehlen_{tagtyp}"] = _mittel_je_stunde(kuehl_sums[ist_we]) if hat_reihe else None
+    if ergebnis is not None:
+        _wallbox_reihen(ergebnis, wb_sums, wb_gesehen)
     return ergebnis
+
+
+def _wallbox_stichprobe(row, gebuendelt: bool) -> tuple[Optional[float], bool]:
+    """K3-6: die Stichprobe «Wallbox und E-Auto-Heimladung» einer Stunde, die fürs Profil zählt, und ob sie einen Wert
+    trägt. Gebündelt an der Achse «wallbox» ⇒ keine Stichprobe; ohne Wert ⇒ 0 (derselbe Nenner wie der Verbrauch des Slots).
+    ``getattr``: Bestands- und Kanal-Zeile tragen das Feld immer (Modell-Spalte, ``stunden_adapter.FELDER``); eine Zeile ohne
+    das Feld (gestellte Zeilen älterer Tests) zählt wie eine Stunde ohne Wert."""
+    if gebuendelt:
+        return None, False
+    wert = getattr(row, "wallbox_kw", None)
+    return (wert if wert is not None else 0.0), wert is not None
+
+
+def _wallbox_reihen(ergebnis: dict, wb_sums: dict[bool, dict[int, list[float]]], gesehen: dict[bool, bool]) -> None:
+    """K3-6: ``wallbox_<tagtyp>`` — das Stundenmittel «Wallbox und E-Auto-Heimladung» je Slot (wie ``_mittel_je_stunde``),
+    nur wo das Profil des Tagtyps besteht und die Lernwoche des Tagtyps Wallbox-Werte trägt. Sonst kein Schlüssel: eine
+    Anlage ohne Wallbox-Werte bekommt dasselbe Ergebnis wie vorher."""
+    for tagtyp, ist_we in (("werktag", False), ("wochenende", True)):
+        if ergebnis.get(tagtyp) is not None and gesehen[ist_we]:
+            ergebnis[f"wallbox_{tagtyp}"] = _mittel_je_stunde(wb_sums[ist_we])
 
 
 def _mittel_je_stunde(sums: dict[int, list[float]]) -> dict[int, float]:

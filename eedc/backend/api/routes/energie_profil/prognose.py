@@ -22,7 +22,7 @@ from backend.api.deps import get_db
 from backend.models.anlage import Anlage
 from backend.models.investition import Investition, InvestitionTyp
 from backend.models.tages_energie_profil import TagesEnergieProfil
-from ._shared import StundenPrognose, TagesPrognoseResponse, logger
+from ._shared import StundenPrognose, TagesPrognoseRechengrundlage, TagesPrognoseResponse, logger
 
 router = APIRouter()
 
@@ -187,10 +187,17 @@ async def get_tagesprognose(
     # Diese deskriptive Ganztags-Vorschau simuliert ab Mitternacht (start_soc =
     # 7-Tage-Mittel, start_stunde=0) — bewusst anders parametrisiert als der
     # HA-Export (ab aktuellem SoC), daher kein Symmetrie-Paar.
-    return _bilanz_und_antwort(
+    antwort = _bilanz_und_antwort(
         datum, pv_stunden, verbrauch_stunden, speicher_kap, speicher_eta, start_soc,
         vp, pv_quelle, hinweise,
     )
+    # K3-10: die Rechengrundlage — ein Feld, kein Wert ändert sich. SFML und NoxCast sind hier keine Grundlage
+    # (benannte Grenze); ist eine davon gewählt, rechnet die Tagesprognose mit der eedc-Prognose und sagt es.
+    if pv_profil_vorhanden:
+        antwort.rechengrundlage = TagesPrognoseRechengrundlage(
+            quelle="solcast" if pv_quelle == "solcast" else "eedc", gewaehlt=pq.gewuenscht or "eedc",
+        )
+    return antwort
 
 # ── Phasen von get_tagesprognose (RF-37, 23.10.2026) ───────────────────────
 # Reiner Umzug in Lesereihenfolge. Die Uhr (`date.today()`) liest jede Phase

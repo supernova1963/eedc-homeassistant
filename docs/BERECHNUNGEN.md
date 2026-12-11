@@ -4834,7 +4834,8 @@ Daten, eedc-Prognose aktiv.» — dieselbe Regel wie bei SFML und Solcast (`live
 
 **Prognosen-Vergleich:** keine eigene NoxCast-Spalte; die Gesamtspalte «verbleibend» folgt bei gewählter NoxCast-Quelle
 «Erwartung heute» (`prognosen.py::_verbleibend`), ohne diesen Wert der bisherigen Folge (Solcast, eedc, OpenMeteo).
-Die Energieprofil-Tagesprognose und der HA-Export rechnen weiter mit der eedc-Prognose.
+Die Energieprofil-Tagesprognose und der HA-Export rechnen weiter mit der eedc-Prognose (die Tagesprognose nennt es im Feld
+`rechengrundlage`, §4.1h).
 
 ### 4.1f Güte in kWh, Regel F-21, Nutzen der Korrektur (neue Felder der Genauigkeits-Antwort)
 
@@ -4941,6 +4942,13 @@ Stunde höchstens auf der Grenze (dem gekappten Slot des Rohprofils) — beide R
 Spanne des Tages bleibt ungekappt (sie ist aus gemessenen Tagessummen gebildet, die Kappung steckt im Ist). `tage` nennt,
 aus wie vielen Tagen die eedc-Spanne gebildet ist.
 
+**Tagesspeicher der Faktoren** (`prognose_spanne_lage._faktoren_cache`, Muster des Lernfaktors `lernfaktor._lernfaktor_cache`):
+die Faktoren `u`, `o` und `tage` der eedc-Spanne (heute und morgen) hängen nur an vergangenen Tagen und werden je Anlage und
+Tag einmal gebildet. Verworfen wird der Speicher am Tageswechsel (Schlüssel = Tag) und mit dem Prozess — auch die
+Wiederherstellung eines Vollbackups startet eedc neu. Eine Reparatur oder Neuberechnung eines vergangenen Tages wirkt auf die
+Spanne deshalb ab dem nächsten Tag, wie beim Lernfaktor. Der Modell-Tageswert `V_T` und das Band je Stunde werden bei jeder
+Antwort neu gerechnet. Kein Wert ändert sich durch den Speicher.
+
 **Lage-Satz** (`lage_satz.satz`: `heller` · `wie_vorhergesagt` · `trueber`): `v = Ist ÷ Soll` mit Ist = gemessenes PV bis
 zur Messgrenze (`ist_bisher_kwh`) und Soll = Σ der Slots des Stands «Morgen» der Seiten-Quelle (letzter Stand der Stunden
 6–8, §4.1d) bis einschließlich Messgrenze. `v ≥ 1,2` ⇒ heller, `v ≤ 0,8` ⇒ trüber, sonst wie vorhergesagt. Kein Satz
@@ -4948,6 +4956,64 @@ zur Messgrenze (`ist_bisher_kwh`) und Soll = Σ der Slots des Stands «Morgen» 
 Tagesart mit lieferndem sonstigem Erzeuger — die Lesestelle des PV-Ist meldet ihn über `PvIstHeute.summe_kwh`
 (`ohne_pv_stunden`) · ohne Messgrenze oder Ist (`keine_messgrenze`) · Soll unter 1,0 kWh oder unter 20 % des Tageswerts
 des Stands «Morgen» (`soll_zu_klein`).
+
+### 4.1h Überschuss vor dem Auto, «nichts zu verschieben», Rechengrundlage der Energieprofil-Tagesprognose
+
+Noch ohne Oberfläche und ohne Route (Stufe C3 «App: Prognose-Seiten»; die Route «Heute steuern» kommt in Sitzung 6, sichtbar
+mit C4). Formeln im Layer `core/berechnungen/heute_steuern.py`. Kein Sensor liest die neuen Größen; jeder bestehende Wert
+bleibt gleich.
+
+**Wallbox-Anteil des Verbrauchsprofils** (`live_verbrauchsprofil_service._profil_from_db`, Schlüssel `wallbox_werktag` /
+`wallbox_wochenende`, kW je Backward-Slot, in der Antwort «Wallbox und E-Auto-Heimladung»): der Lerner liest zur Lernwoche
+zusätzlich `wallbox_kw` (Summe aus `ladung_wallbox` und `verbrauch_eauto`, Achse «wallbox»). Eine Stunde zählt für den
+Anteil nur, wenn sie fürs Verbrauchsprofil zählt **und** die Achse «wallbox» nicht gebündelt ist; trägt sie keinen
+Wallbox-Wert, zählt sie mit 0 — so hat der Anteil eines Slots denselben Nenner wie der Verbrauch des Slots.
+
+```
+Wallbox-Anteil[slot] = Σ Wallbox der zählenden Stunden des Slots ÷ Anzahl dieser Stunden    (3 Stellen)
+```
+
+Den Schlüssel gibt es nur, wo das Profil des Tagtyps besteht und die Lernwoche dieses Tagtyps mindestens einen Wallbox-Wert
+trägt; sonst ist das Ergebnis dasselbe wie ohne das Feld. Das Verbrauchsprofil selbst und seine Leser (Überschuss-Reihe,
+Fenster, Verbrauchsprognose-Sensoren, Live-Kachel) bewegen sich nicht. Die Lerner aus HA-Verlauf und MQTT lernen den Anteil
+nicht (benannte Grenze). Die Verbrauchsprognose führt ihn je Position wie die Verbrauchsreihe
+(`VerbrauchsprognoseHeute.wallbox_stunden_kwh`; ein Slot ohne Wert ist 0).
+
+**Überschuss vor dem Auto** (K3-6; `ueberschuss_vor_dem_auto_kwh`, Aufruf `verbrauchsprognose_heute.ueberschuss_vor_dem_auto`):
+der erwartete Überschuss, wenn das Auto heute nicht lädt.
+
+```
+Verbrauch ohne Auto[i] = max(0; Verbrauch[i] − Wallbox-Anteil[i])
+Überschuss vor dem Auto = Σ max(0; PV[i] − Verbrauch ohne Auto[i])      (1 Stelle)
+```
+
+`Verbrauch` ist die Verbrauchsprognose der Stunde, `PV` das Modell-Profil der PV; gepaart nach Position wie «Überschuss-Prognose
+heute», über die gemeinsame Länge. Ohne Verbrauchsprognose, ohne PV-Reihe oder ohne gelernten Wallbox-Anteil: kein Wert. Mit
+einem Anteil von 0 in jeder Stunde ist der Wert der Überschuss selbst. *Grund:* das Verbrauchsprofil enthält das Laden der
+letzten Tage; an Tagen ohne Ladung steht der Überschuss damit zu niedrig. Greift die Klemme `max(0; …)`, liegt in der
+Lernwoche eine Stunde mit mehr Wallbox als Hausverbrauch (Doppelzählung oder Lücke der Quelle) oder eine Stunde, die nur an
+der Achse «wallbox» gebündelt ist (sie fällt nur aus dem Anteil). eedc löst nicht: ein Lade-Fenster fürs Auto, ein Auto ohne
+Wallbox-Zähler, die Aufteilung zwischen Speicher und Auto.
+
+**«Heute gibt es nichts zu verschieben»** (K3-11; `nichts_zu_verschieben`):
+
+```
+nichts_zu_verschieben = (kein Fenster mit Ersparnis > 0) UND (erwarteter Überschuss < 3,0 kWh)
+```
+
+Die Schwelle ist die benannte Konstante `NICHTS_ZU_VERSCHIEBEN_SCHWELLE_KWH`, gezählt an der Größe «vor dem Auto».
+«Erwarteter Überschuss» ist der Überschuss vor dem Auto, wo es ihn gibt, sonst die Überschuss-Prognose heute. «Ersparnis» ist
+`ersparnis_cent_vs_jetzt` der Fenster mit Dauer bzw. `ersparnis_cent_vs_profil` des Heizfensters aus demselben Sensor-Lauf;
+ein Fenster ohne Ersparnis (`None`) zählt nicht. Ohne erwarteten Überschuss (kein Verbrauchsprofil) ist das Ergebnis leer —
+die Seite zeigt dann den Satz zur fehlenden Grundlage, nicht «nichts zu verschieben». eedc löst nicht, ob eine Empfehlung am
+Abend richtig war.
+
+**Rechengrundlage der Energieprofil-Tagesprognose** (K3-10; `GET /api/energie-profil/{id}/tagesprognose`, Feld
+`rechengrundlage`): `quelle` nennt, womit die PV-Hälfte gerechnet ist — `solcast` nur, wenn Solcast gewählt ist und liefert,
+sonst `eedc`; `gewaehlt` nennt die gewählte Prognosequelle (`prognose_router.resolve_prognose_quelle`, vor dem Rückfall).
+Mit SFML oder NoxCast gewählt rechnet die Tagesprognose wie bisher mit der eedc-Prognose; das Feld sagt es. Ohne PV-Prognose
+für den Tag fehlt das Feld. Kein anderer Wert der Antwort ändert sich. eedc löst nicht: SFML und NoxCast als Grundlage dieser
+Tagesprognose.
 
 ### 4.2 Langfrist-Prognose (12 Monate)
 

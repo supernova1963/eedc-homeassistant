@@ -70,6 +70,9 @@ class ProfilWahl:
     #: (``heizgradtage.wp_strom_skaliert``).
     wp_ww_profil: Optional[dict] = None
     wp_kuehlen_profil: Optional[dict] = None
+    #: K3-6 («App: Prognose-Seiten» C3): der gelernte Anteil «Wallbox und E-Auto-Heimladung» des Tagtyps (kW je Slot) —
+    #: vom Lerner nur geliefert, wenn die Lernwoche Stunden der Wallbox trägt; ``None`` sonst.
+    wallbox_profil: Optional[dict] = None
     #: Heizgradtage der Lernwoche (Mittel der Tages-Heizgradtage, N-593) —
     #: bis 01.10.2026 ``referenz_temp_c`` (Mittel aller Stundentemperaturen).
     referenz_hdd_kd: Optional[float] = None
@@ -128,6 +131,7 @@ async def waehle_verbrauchsprofil(
     wahl.wp_profil = ind_profil_data.get(f"wp_{tagtyp}")
     wahl.wp_ww_profil = ind_profil_data.get(f"wp_ww_{tagtyp}")
     wahl.wp_kuehlen_profil = ind_profil_data.get(f"wp_kuehlen_{tagtyp}")
+    wahl.wallbox_profil = ind_profil_data.get(f"wallbox_{tagtyp}")
     wahl.referenz_hdd_kd = ind_profil_data.get("referenz_hdd_kd")
     return wahl
 
@@ -183,6 +187,24 @@ class VerbrauchsprognoseHeute:
     #: Liste gibt dann beide wieder; welche gewinnt, entscheidet der Leser (der Fenster-Kontext
     #: nimmt die erste).
     stunden_label: list[int] = field(default_factory=list)
+    #: K3-6: der gelernte Anteil «Wallbox und E-Auto-Heimladung» je Position (kWh, dasselbe Label wie ``stunden_kwh``;
+    #: ein Slot ohne Wallbox-Stunde in der Lernwoche ist 0) — ``None`` ohne diesen Anteil. ⚠ Teilmenge von
+    #: ``stunden_kwh``, kein Summand; kein Sensor liest ihn (Leser: ``ueberschuss_vor_dem_auto``).
+    wallbox_stunden_kwh: Optional[list[float]] = None
+
+
+def ueberschuss_vor_dem_auto(
+    vp: Optional[VerbrauchsprognoseHeute], pv_kwh: Optional[list[float]],
+) -> Optional[float]:
+    """K3-6 — der erwartete Überschuss, wenn das Auto heute nicht lädt: Σ max(0; PV − max(0; Verbrauch − Wallbox-Anteil))
+    je Stunde (Layer ``heute_steuern.ueberschuss_vor_dem_auto_kwh``), gepaart wie «Überschuss-Prognose heute» (Position
+    ``i`` der PV-Reihe ↔ Position ``i`` der Verbrauchsreihe). ``None`` ohne Verbrauchsprognose, ohne PV-Reihe oder ohne
+    gelernten Wallbox-Anteil (keine Wallbox, keine Stundenwerte der Wallbox in der Lernwoche)."""
+    from backend.core.berechnungen.heute_steuern import ueberschuss_vor_dem_auto_kwh
+
+    if vp is None or not pv_kwh or vp.wallbox_stunden_kwh is None:
+        return None
+    return ueberschuss_vor_dem_auto_kwh(pv_kwh, vp.stunden_kwh, vp.wallbox_stunden_kwh)
 
 
 def summe_verbrauchsprofil_kwh(profil: list[dict]) -> float:
@@ -343,6 +365,11 @@ def _rechne_tagesprognose(
         # Stelle, an der es entstehen kann — der Forecast-Zeitstempel verlässt
         # den Dienst sonst nicht.
         stunden_label=[int(p["zeit"].split(":")[0]) for p in profil],
+        # K3-6: der Wallbox-Anteil nach demselben Label wie die Verbrauchsreihe (``_stundenwert``: fehlender Slot ⇒ 0).
+        wallbox_stunden_kwh=(
+            [round(_stundenwert(wahl.wallbox_profil, int(p["zeit"].split(":")[0])), 2) for p in profil]
+            if wahl.wallbox_profil else None
+        ),
     )
 
 

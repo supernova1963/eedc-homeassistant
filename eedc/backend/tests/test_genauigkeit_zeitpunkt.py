@@ -903,15 +903,37 @@ async def test_spanne_und_lage_aus_den_tagen_der_anlage(db, monkeypatch):
     assert (ohne["satz"], ohne["grund"]) == (None, "ohne_pv_stunden")
 
     # Gegenproben: der Tag ohne PV-Schlüssel als Ist 0 ⇒ er zählt (r = 0, 61 Tage, P10 an Rang 6 ⇒ 0,585 × 20 = 11,7);
-    # ein Tag weniger ⇒ keine Spanne.
+    # ein Tag weniger ⇒ keine Spanne. Jede Gegenprobe beginnt mit leerem Tagesspeicher (Sitzung 5, Punkt A).
+    sl.cache_leeren()
     with monkeypatch.context() as m:
         m.setattr(pv_ist_heute, "pv_ist_gemessen_je_tag", ks.pv_ist_je_tag)
         g = await sl.eedc_spanne_heute(db, a.id, HEUTE, kanon)
     assert (g["unten_kwh"], g["oben_kwh"], g["tage"]) == (11.7, 28.0, 61)
+    sl.cache_leeren()
+    assert (await sl.eedc_spanne_heute(db, a.id, HEUTE, kanon))["unten_kwh"] == 12.0, "Speicher wieder mit 60 Tagen"
+    assert (await sl.eedc_spanne_morgen(db, a.id, HEUTE, SimpleNamespace(eedc_kwh=30.0)))["tage"] == 60
     await db.execute(TagesZusammenfassung.__table__.delete().where(
         TagesZusammenfassung.anlage_id == a.id, TagesZusammenfassung.datum == tage[0]))
     from backend.models.prognose_stand import PrognoseStand
     await db.execute(PrognoseStand.__table__.delete().where(
         PrognoseStand.anlage_id == a.id, PrognoseStand.zieltag == tage[0]))
+
+    # Punkt A (Sitzung 5) — Tagesspeicher wie der Lernfaktor: nach der Änderung an einem vergangenen Tag liefert der nächste
+    # Aufruf am selben Tag ohne Verwerfen die alten Faktoren und liest keinen Tag; nach dem Verwerfen (Neustart,
+    # ``cache_leeren``) die neuen; ein Eintrag von gestern gilt heute nicht.
+    gelesen = []
+    echt = pv_ist_heute.pv_ist_gemessen_je_tag
+
+    async def _zaehlt(*args, **kw):
+        gelesen.append(1)
+        return await echt(*args, **kw)
+
+    monkeypatch.setattr(pv_ist_heute, "pv_ist_gemessen_je_tag", _zaehlt)
+    alt_h = await sl.eedc_spanne_heute(db, a.id, HEUTE, kanon)
+    alt_m = await sl.eedc_spanne_morgen(db, a.id, HEUTE, SimpleNamespace(eedc_kwh=30.0))
+    assert (alt_h["tage"], alt_h["unten_kwh"], alt_m["tage"], gelesen) == (60, 12.0, 60, []), "ohne Verwerfen: die alten"
+    sl._faktoren_cache[(a.id, "heute")] = ((HEUTE - timedelta(days=1)).isoformat(), sl._faktoren_cache[(a.id, "heute")][1])
+    assert await sl.eedc_spanne_heute(db, a.id, HEUTE, kanon) is None and gelesen, "Eintrag von gestern gilt heute nicht"
+    sl.cache_leeren()
     assert await sl.eedc_spanne_heute(db, a.id, HEUTE, kanon) is None, "59 Tage"
     assert await sl.eedc_spanne_morgen(db, a.id, HEUTE, SimpleNamespace(eedc_kwh=30.0)) is None, "59 Stände des Vortags"

@@ -27,6 +27,13 @@ einem Tag der älteren Tagesart mit lieferndem sonstigem Erzeuger — die Lesest
 ``pv_ist_heute.PvIstHeute.summe_kwh`` (gesetzt nur an einem solchen Tag: ``PvStunden.ohne_pv_stunden``); dort wächst die
 Messgrenze mit dem Erzeuger, während das PV-Ist steht (A-02 Schritt 4, GP-7). Der Grund steht im Feld ``grund``.
 
+**Tagesspeicher der Faktoren** (Sitzung 5, Punkt A — Muster ``lernfaktor._lernfaktor_cache``): ``u``/``o`` für heute und
+für morgen entstehen nur aus Tagen vor ``heute`` und ändern sich höchstens einmal am Tag. Je Anlage und Art (``heute`` ·
+``morgen``) hält ``_faktoren_cache`` das Ergebnis samt Tag; ein Eintrag eines anderen Tags gilt nicht. Verworfen wird er
+wie der Lernfaktor: am Tageswechsel und mit dem Prozess (eine Vollbackup-Wiederherstellung startet eedc neu). Eine
+Reparatur oder Neuberechnung eines vergangenen Tags wirkt — wie beim Lernfaktor — ab dem nächsten Tag. ``cache_leeren``
+für Tests (ein Worker öffnet viele Datenbanken mit derselben Anlagen-ID) und Messläufe.
+
 Schwestern: ``services/prognose_genauigkeit_service.py`` (Güte K3-3, ``profil_tageswert_kwh``), ``services/prognose_staende.py``
 (Mitschrift), ``services/energie_profil/pv_ist_heute.py`` (Ist).
 """
@@ -56,10 +63,33 @@ GRUND_OHNE_PV_STUNDEN = "ohne_pv_stunden"
 GRUND_KEINE_MESSGRENZE = "keine_messgrenze"
 GRUND_SOLL_ZU_KLEIN = "soll_zu_klein"
 
+#: (anlage_id, Art ``heute``/``morgen``) → (Tag ISO, Faktoren oder ``None``) — Tagesspeicher (Modulkopf).
+_faktoren_cache: dict[tuple[int, str], tuple[str, Optional[SpanneFaktoren]]] = {}
+
+
+def cache_leeren() -> None:
+    """Modulzustand zurücksetzen (Tests, Messläufe; ein Worker öffnet viele Datenbanken)."""
+    _faktoren_cache.clear()
+
+
+async def _vom_tag(anlage_id: int, art: str, heute: date, bilde) -> Optional[SpanneFaktoren]:
+    """Die Faktoren der Art für ``heute`` aus dem Tagesspeicher, sonst einmal gebildet (``bilde()``) und gemerkt."""
+    tag = heute.isoformat()
+    alt = _faktoren_cache.get((anlage_id, art))
+    if alt is not None and alt[0] == tag:
+        return alt[1]
+    f = await bilde()
+    _faktoren_cache[(anlage_id, art)] = (tag, f)
+    return f
+
 
 async def eedc_faktoren_heute(db, anlage_id: int, heute: date) -> Optional[SpanneFaktoren]:
     """``u``/``o`` der eedc-Spanne für ``heute`` aus den Vortagswerten der Tage vor ``heute`` (Modulkopf) — ``None`` unter
-    60 Tagen."""
+    60 Tagen. Einmal je Anlage und Tag gebildet (Tagesspeicher)."""
+    return await _vom_tag(anlage_id, "heute", heute, lambda: _bilde_faktoren_heute(db, anlage_id, heute))
+
+
+async def _bilde_faktoren_heute(db, anlage_id: int, heute: date) -> Optional[SpanneFaktoren]:
     from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
     from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
     from backend.services.prognose_genauigkeit_service import profil_tageswert_kwh
@@ -85,7 +115,11 @@ async def eedc_faktoren_heute(db, anlage_id: int, heute: date) -> Optional[Spann
 
 async def eedc_faktoren_morgen(db, anlage_id: int, heute: date) -> Optional[SpanneFaktoren]:
     """``u``/``o`` der eedc-Spanne für morgen: ``Ist ÷ letzter Stand des Vortags`` (Mitschrift, Quelle ``eedc``) über die
-    Tage vor ``heute`` — ``None`` unter 60 Tagen (Modulkopf)."""
+    Tage vor ``heute`` — ``None`` unter 60 Tagen (Modulkopf). Einmal je Anlage und Tag gebildet (Tagesspeicher)."""
+    return await _vom_tag(anlage_id, "morgen", heute, lambda: _bilde_faktoren_morgen(db, anlage_id, heute))
+
+
+async def _bilde_faktoren_morgen(db, anlage_id: int, heute: date) -> Optional[SpanneFaktoren]:
     from backend.models.prognose_stand import PrognoseStand
     from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
     from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich

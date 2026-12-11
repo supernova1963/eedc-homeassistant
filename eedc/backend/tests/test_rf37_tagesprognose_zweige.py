@@ -58,8 +58,9 @@ async def _anlage(db, *, lat=48.0, lon=11.0, module=(("Süd", 6.0, "Süd", date(
     return a.id
 
 
-def _fakes(monkeypatch, *, vp=VP, kanon=None, solcast="aus", gsp=None, lernfaktor=None):
-    """Patch-Ziele wie in den Bestandstests; `solcast="aus"` = Solcast nicht gewählt."""
+def _fakes(monkeypatch, *, vp=VP, kanon=None, solcast="aus", gsp=None, lernfaktor=None, gewaehlt=None):
+    """Patch-Ziele wie in den Bestandstests; `solcast="aus"` = Solcast nicht gewählt. `gewaehlt`: die gewünschte Quelle
+    des Resolvers (K3-10; ohne Angabe `solcast` bzw. `eedc`)."""
     from backend.api.routes import live_wetter as lw
     from backend.services import prognose_router, solar_forecast_service as sfs, solcast_service
     from backend.services import verbrauch_prognose_service as vps
@@ -74,8 +75,9 @@ def _fakes(monkeypatch, *, vp=VP, kanon=None, solcast="aus", gsp=None, lernfakto
         return kanon
     monkeypatch.setattr(P, "_pv_stunden_aus_kanon", _kanon)
 
+    gewuenscht = gewaehlt or ("eedc" if solcast == "aus" else "solcast")
     monkeypatch.setattr(prognose_router, "resolve_prognose_quelle",
-                        lambda anlage: SimpleNamespace(ist_solcast=solcast != "aus"))
+                        lambda anlage: SimpleNamespace(ist_solcast=solcast != "aus", gewuenscht=gewuenscht))
     if solcast != "aus":
         async def _sc(_anlage):
             if isinstance(solcast, Exception):
@@ -208,3 +210,35 @@ async def test_verbrauch_null_ergibt_autarkie_null(db, monkeypatch):
     _fakes(monkeypatch, vp={"stunden_kw": [0.0] * 24, "basis": "wochenmuster", "daten_tage": 3}, kanon=[1.0] * 24)
     r = await P.get_tagesprognose(anlage_id=await _anlage(db), datum=MORGEN, db=db)
     assert r.verbrauch_summe_kwh == 0.0 and r.autarkie_prozent == 0.0
+
+
+@pytest.mark.asyncio
+async def test_k3_10_rechengrundlage_nennt_quelle_und_wahl_kein_wert_bewegt_sich(db, monkeypatch):
+    """«App: Prognose-Seiten» C3, K3-10 — das Feld ``rechengrundlage`` nennt, womit die PV-Hälfte gerechnet ist
+    (``solcast`` nur, wenn Solcast gewählt ist und liefert, sonst ``eedc``) und welche Quelle gewählt ist. SFML gewählt:
+    gerechnet mit eedc, jeder andere Wert der Antwort gleich wie mit eedc gewählt (Gegenprobe). Ohne PV-Prognose kein
+    Feld."""
+    aid = await _anlage(db)
+    with monkeypatch.context() as m:
+        _fakes(m, kanon=[1.0] * 24)
+        eedc = await P.get_tagesprognose(anlage_id=aid, datum=MORGEN, db=db)
+    with monkeypatch.context() as m:
+        _fakes(m, kanon=[1.0] * 24, gewaehlt="sfml")
+        sfml = await P.get_tagesprognose(anlage_id=aid, datum=MORGEN, db=db)
+    assert eedc.rechengrundlage.model_dump() == {"quelle": "eedc", "gewaehlt": "eedc"}
+    assert sfml.rechengrundlage.model_dump() == {"quelle": "eedc", "gewaehlt": "sfml"}
+    assert sfml.model_dump(exclude={"rechengrundlage"}) == eedc.model_dump(exclude={"rechengrundlage"}), "kein Wert"
+    assert sfml.model_dump() != eedc.model_dump(), "Gegenprobe: das Feld unterscheidet die Wahl"
+    with monkeypatch.context() as m:
+        _fakes(m, solcast=_solcast([0.0] * 8 + [1.5] * 8 + [0.0] * 8), kanon=[9.0] * 24)
+        sc = await P.get_tagesprognose(anlage_id=aid, datum=HEUTE, db=db)
+    assert (sc.pv_quelle, sc.rechengrundlage.quelle, sc.rechengrundlage.gewaehlt) == ("solcast", "solcast", "solcast")
+    with monkeypatch.context() as m:
+        _fakes(m, solcast=None, kanon=[2.0] * 24)
+        rueck = await P.get_tagesprognose(anlage_id=aid, datum=MORGEN, db=db)
+    assert (rueck.pv_quelle, rueck.rechengrundlage.quelle, rueck.rechengrundlage.gewaehlt) == ("openmeteo", "eedc", "solcast")
+    with monkeypatch.context() as m:
+        _fakes(m, gsp=None)
+        leer = await P.get_tagesprognose(anlage_id=await _anlage(
+            db, module=(("Süd", 6.0, "Süd", MORGEN + timedelta(days=3)),)), datum=MORGEN, db=db)
+    assert leer.rechengrundlage is None and KEINE_PV in leer.hinweise[0]
