@@ -11,6 +11,7 @@
  */
 import { PROGNOSE_QUELLEN_NAME, fmtZahl } from '../../lib'
 import type { LageSatz, SpanneTag } from '../../api/aussichten'
+import { nichtGezaehltSatz as nichtGezaehltSatzF21 } from '../prognose/gueteTexte'
 
 /** Name einer Quelle für die Anzeige (`PROGNOSE_QUELLEN_NAME`); ein unbekannter Schlüssel bleibt, wie er ist. */
 export function quelleName(q: string | null | undefined): string {
@@ -85,6 +86,32 @@ export function sollKurz(soll: number): string {
 }
 
 export const REST_HEUTE_ERKLAERUNG = 'Rest heute: was die Prognose ab jetzt bis zum Ende des Tages noch erwartet.'
+/** «Rest heute», wenn eedc ihn nach dem bisherigen Tag nachführt (Feld `nachfuehr_faktor` der Antwort gesetzt — nur bei
+ *  der eedc-Prognose; eine fremde Quelle liefert ihren Rest selbst). */
+export const REST_HEUTE_NACHGEFUEHRT_ERKLAERUNG = 'Rest heute: was die Prognose ab jetzt bis zum Ende des Tages noch'
+  + ' erwartet, angepasst an den bisherigen Tag — eedc vergleicht das bisher Gemessene mit der Prognose bis zur selben'
+  + ' Stunde und hebt oder senkt den Rest danach.'
+export function restHeuteErklaerung(nachgefuehrt: boolean): string {
+  return nachgefuehrt ? REST_HEUTE_NACHGEFUEHRT_ERKLAERUNG : REST_HEUTE_ERKLAERUNG
+}
+
+/**
+ * Die Zeile «Prognose … kWh» im Tooltip an «Heute» (Cockpit → Live, Kachel «Solar-Aussicht»): was der Wert der Quelle
+ * ist. eedc: der Modell-Tageswert des Prognose-Kanons, der jedem Wetterabruf folgt (`live_wetter_antwort._pv_prognose_aktiv`);
+ * NoxCast: sein Sensor «Prognose heute», den NoxCast um 06:00 festschreibt; Solcast und SFML: der Wert ihres Sensors für
+ * heute, wie eedc ihn gerade liest. Der zweite Satz gilt für alle.
+ */
+const PROGNOSE_HEUTE_ERKLAERUNG: Record<string, string> = {
+  eedc: 'Die Tagesprognose von eedc, ohne das bisher Gemessene — sie folgt dem jeweils letzten Wetterbericht.',
+  noxcast: 'Die Tagesprognose von NoxCast («Prognose heute»), ohne das bisher Gemessene — NoxCast schreibt sie um 06:00 fest.',
+}
+const PROGNOSE_HEUTE_GROSSE_ZAHL = 'Die große Zahl zeigt, worauf der Tag nach dem bisher Gemessenen hinausläuft.'
+export function prognoseHeuteErklaerung(quelle: string): string {
+  const erster = PROGNOSE_HEUTE_ERKLAERUNG[quelle]
+    ?? `Die Tagesprognose von ${quelleName(quelle)}, ohne das bisher Gemessene — der Wert, den ${quelleName(quelle)} zuletzt`
+      + ' für heute meldet.'
+  return `${erster} ${PROGNOSE_HEUTE_GROSSE_ZAHL}`
+}
 
 export const MORGEN_ERKLAERUNG = 'Morgen: die Prognose für morgen.'
 
@@ -158,21 +185,11 @@ export const OHNE_PV_STUNDEN_SATZ =
 
 /**
  * Regel F-21 (Stufen-Blatt C4, Gesetzt 5): ein Satz je Grund für die Quellen, die an dieser Anlage nicht gezählt werden.
- * Er nennt die Regel und fordert zu nichts auf.
+ * Er nennt die Regel und fordert zu nichts auf. Der Wortlaut steht an einer Stelle (`prognose/gueteTexte.ts`); im
+ * Tagesverlauf fehlt der Quelle die Linie.
  */
 export function nichtGezaehltSatz(grund: string, quellen: readonly string[]): string {
-  const namen = quellen.map(quelleName)
-  const liste = namen.length > 1 ? `${namen.slice(0, -1).join(', ')} und ${namen[namen.length - 1]}` : namen[0]
-  const mehrere = namen.length > 1
-  if (grund === 'nicht_gewaehlt') {
-    return `${liste} ${mehrere ? 'kommen' : 'kommt'} aus Home Assistant und ${mehrere ? 'gehören' : 'gehört'} zu keiner`
-      + ` bestimmten Anlage. eedc zeigt ${mehrere ? 'jede davon' : 'sie'} nur an der Anlage, deren Prognosequelle sie ist.`
-  }
-  if (grund === 'keine_mitschrift') {
-    return `Für ${liste} schreibt eedc an dieser Anlage keine Stände mit — dafür braucht die Anlage Koordinaten und ein`
-      + ' aktives PV-Modul oder Balkonkraftwerk mit Ausrichtung. Deshalb steht hier keine Linie.'
-  }
-  return `${liste}: an dieser Anlage nicht gezählt.`
+  return nichtGezaehltSatzF21(grund, quellen, 'Linie')
 }
 
 // ─── Nächste Tage (O-3) ──────────────────────────────────────────────────────────

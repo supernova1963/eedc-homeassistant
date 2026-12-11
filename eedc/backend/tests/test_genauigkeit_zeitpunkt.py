@@ -991,9 +991,11 @@ async def test_tag_ohne_pv_schluessel_ist_in_der_guete_kein_ist(db, uhr, monkeyp
     # O-10: am 13.10. (kein PV-Messwert) stehen die Prognosen ohne Ist — die Vergleichsgrößen nicht; am 11.10. (0 kWh
     # gemessen) die Prognosen wie an jedem gezählten Tag.
     assert tl[t2.isoformat()].werte["eedc"] == 3.0 and tl[t4.isoformat()].werte == {"eedc": 15.0, "openmeteo": 16.0}
-    # Wettersymbol aus den Stunden (10./11.10.), ohne Stunden keins; Höchsttemperatur der Tageszeile, ganzzahlig.
+    # Wettersymbol aus den Stunden (10./11.10.), ohne Stunden keins; Höchsttemperatur wie die Tageszeile sie führt —
+    # ungerundet (C5: vorher rundete die Route mit ``round`` zur geraden Zahl, der Client die kommenden Tage von der Null
+    # weg; jetzt formatiert der Client beide).
     assert [tl[d.isoformat()].wetter_symbol is not None for d in (t1, t2, t3)] == [True, True, False]
-    assert (tl[t1.isoformat()].temperatur_max_c, tl["2026-11-08"].temperatur_max_c) == (8, None)
+    assert (tl[t1.isoformat()].temperatur_max_c, tl["2026-11-08"].temperatur_max_c) == (7.6, None)
     # Lernfaktor, Stufe «gesamt» (10.10.–8.11.): Prognose und Ist über 0,5 kWh am 10. und 12.10.; der 11.10. (Ist 0) und
     # der 13.10. (kein PV-Schlüssel ⇒ 0,0) zählen nicht. Gegenprobe: Prognose des 12.10. unter 0,5 kWh ⇒ ein Tag weniger.
     assert (gl.lernfaktor_lerntage.tage, gl.lernfaktor_lerntage.mindest_tage, gl.lernfaktor_lerntage.fenster_tage) == (2, 7, 30)

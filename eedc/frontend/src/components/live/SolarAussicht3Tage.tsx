@@ -25,7 +25,7 @@ import type { SolarPrognoseTag } from '../../api/wetter'
 import { SimpleTooltip } from '../ui/FormelTooltip'
 import { fmtZahl, DATENROLLE, PROGNOSE_QUELLEN_NAME, pvErtragKwh, pvVormittagKwh, pvNachmittagKwh, verbrauchsprofilBasis } from '../../lib'
 import type { SpanneTag } from '../../api/aussichten'
-import { LAGE_ERKLAERUNG, lageBezug, lageText, spanneErklaerung, spanneKurz } from '../aussicht/aussichtHeuteTexte'
+import { LAGE_ERKLAERUNG, lageBezug, lageText, prognoseHeuteErklaerung, spanneErklaerung, spanneKurz } from '../aussicht/aussichtHeuteTexte'
 
 /** Eine Angabe im Tooltip an «Heute»: die Zeile, wie sie vorher sichtbar stand, und ihre Erklärung darunter. */
 interface HeuteAngabe { id: string; zeile: string; erklaerung: string; farbe?: string }
@@ -65,9 +65,9 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
   // Solcast/SFML/eedc); Morgen/Übermorgen kommen immer aus der Solar-Prognose
   // und zeigen dort seit v4.0.1 den eedc-korrigierten Wert (Fallback: OpenMeteo
   // roh). Der Tooltip sagt beides, damit Zahl und Beschriftung zusammenpassen.
-  const heuteQuelle = wetter?.prognose_quelle === 'solcast' ? 'Solcast-Prognose (pur)'
-    : wetter?.prognose_quelle === 'sfml' ? 'Solar Forecast ML (pur)'
-    : wetter?.prognose_quelle === 'noxcast' ? 'NoxCast (pur, aus Home Assistant)'
+  const heuteQuelle = wetter?.prognose_quelle === 'solcast' ? `${PROGNOSE_QUELLEN_NAME.solcast}-Prognose (pur)`
+    : wetter?.prognose_quelle === 'sfml' ? `${PROGNOSE_QUELLEN_NAME.sfml} (pur)`
+    : wetter?.prognose_quelle === 'noxcast' ? `${PROGNOSE_QUELLEN_NAME.noxcast} (pur, aus Home Assistant)`
     : 'eedc-Prognose (Open-Meteo + Korrektur)'
   const folgetageKanon = prognose3Tage.slice(1).some(t => t.eedc_kwh != null)
     ? 'eedc-Prognose (Open-Meteo + Korrektur)'
@@ -118,7 +118,7 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
   return (
     <div>
       <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-        Solar-Aussicht{wetter?.prognose_quelle && wetter.prognose_quelle !== 'eedc' && ` (${PROGNOSE_QUELLEN_NAME[wetter.prognose_quelle] ?? wetter.prognose_quelle})`} <SimpleTooltip text={`Zahlen aus der gewählten Quelle: ${heuteQuelle}. Wo sie einen Tag nicht abdeckt, steht „eedc" am Tag; liefert sie für einen Tag keinen Stundenverlauf, kommt die VM/NM-Aufteilung aus der eedc-Prognose und „eedc" steht an VM/NM — die Teile addieren sich dann nicht zur Tageszahl (eedc-Werte: ${folgetageKanon}). „Heute" zeigt den nachgeführten Wert — bisher gemessen plus erwarteter Rest; die ursprüngliche Tagesprognose steht klein darunter. VM/NM = Split an Solar Noon.`}><Info className="inline w-3 h-3 text-gray-400 dark:text-gray-500 opacity-50 cursor-help" /></SimpleTooltip>
+        Solar-Aussicht{wetter?.prognose_quelle && wetter.prognose_quelle !== 'eedc' && ` (${PROGNOSE_QUELLEN_NAME[wetter.prognose_quelle] ?? wetter.prognose_quelle})`} <SimpleTooltip text={`Zahlen aus der gewählten Quelle: ${heuteQuelle}. Wo sie einen Tag nicht abdeckt, steht „eedc" am Tag; liefert sie für einen Tag keinen Stundenverlauf, kommt die VM/NM-Aufteilung aus der eedc-Prognose und „eedc" steht an VM/NM — die Teile addieren sich dann nicht zur Tageszahl (eedc-Werte: ${folgetageKanon}). „Heute" zeigt den nachgeführten Wert — bisher gemessen plus erwarteter Rest; die Tagesprognose steht im Tooltip an „Heute". VM/NM = Split an Solar Noon.`}><Info className="inline w-3 h-3 text-gray-400 dark:text-gray-500 opacity-50 cursor-help" /></SimpleTooltip>
       </h3>
       {/* N-690 (P4): die eedc-Werte von heute stammen aus einem unvollständigen
           Wetterabruf — der Satz kommt vom Backend, die Zahl bleibt stehen. Bei
@@ -251,7 +251,9 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
             ...(ursprungKwh != null && kopfKwh != null && Math.abs(ursprungKwh - kopfKwh) >= 0.1 ? [{
               id: 'aussicht-prognose-heute',
               zeile: `Prognose ${fmtZahl(ursprungKwh, 1)} kWh`,
-              erklaerung: 'Die Tagesprognose von heute Morgen — unverändert. Die große Zahl zeigt, worauf der Tag nach dem bisher Gemessenen hinausläuft.',
+              // C5 (Lesedurchgang Punkt 3): was der Wert ist, je Quelle (eedc folgt jedem Wetterabruf, NoxCast schreibt um
+              // 06:00 fest) — nach einem Rückfall die eedc-Prognose.
+              erklaerung: prognoseHeuteErklaerung(rueckfallEedc(0) ? 'eedc' : (wetter?.prognose_quelle ?? 'eedc')),
             }] : []),
             ...((verbleibenKwh != null && verbleibenKwh > 0) || abweichungProzent != null ? [{
               id: 'aussicht-verbleibend',

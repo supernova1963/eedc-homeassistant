@@ -81,12 +81,12 @@ describe('O-7 · Fehlerkalender', () => {
 
   it('die Treffer-Grenze kommt aus «stufen_grenzen» — Gegenprobe mit anderem Feld', () => {
     const { container, unmount } = render(<GueteFehlerkalender antwort={antwort()} />)
-    expect(container.textContent).toContain('Treffer: höchstens 25 % (mindestens 1 kWh) daneben')
+    expect(container.textContent).toContain('Treffer: höchstens 25 % des gemessenen Ertrags (mindestens 1 kWh) daneben')
     unmount()
     const anders = antwort()
     anders.stufen_grenzen = { ...anders.stufen_grenzen, treffer_anteil: 0.3, treffer_untergrenze_kwh: 1.5 }
     const zwei = render(<GueteFehlerkalender antwort={anders} />).container
-    expect(zwei.textContent).toContain('Treffer: höchstens 30 % (mindestens 1,5 kWh) daneben')
+    expect(zwei.textContent).toContain('Treffer: höchstens 30 % des gemessenen Ertrags (mindestens 1,5 kWh) daneben')
   })
 
   it('Wochenraster ab Montag: ein Zeitraum, der am Mittwoch beginnt, hat zwei leere Felder davor', () => {
@@ -103,7 +103,7 @@ describe('O-7 · Fehlerkalender', () => {
       tage_liste: [tag('2026-11-30', null, null, 'keine_prognose')],
     })
     const { container, unmount } = render(<GueteFehlerkalender antwort={a} />)
-    expect(container.textContent).toContain('liegt von SFML an keinem Tag eine Prognose vor')
+    expect(container.textContent).toContain('liegt von SFML für keinen Tag mit gemessenem Ertrag eine Prognose vor')
     expect(kacheln(container)[0].getAttribute('aria-label')).toBe('30.11.2026: keine Prognose.')
     unmount()
     const leer = render(<GueteFehlerkalender antwort={antwort({ tage_liste: [], tage: 0, tage_mit_abweichung: 0 })} />)

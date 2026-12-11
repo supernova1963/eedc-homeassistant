@@ -87,7 +87,7 @@ vi.mock('../components/prognose/GueteLagen', () => ({
 vi.mock('../components/prognose/PrognoseStaendeTabelle', () => ({ PrognoseStaendeTabelle: () => <p>Stände-Tabelle</p> }))
 
 import AuswertungenPrognoseV4 from './AuswertungenPrognoseV4'
-import { WAHL_GEMEINSAM_SATZ, quellenLagenGrundmengeSatz } from '../components/prognose/kalenderLagenTexte'
+import { wahlGemeinsamSatz, quellenLagenGrundmengeSatz } from '../components/prognose/kalenderLagenTexte'
 
 describe('AuswertungenPrognoseV4 (Sub 4)', () => {
   beforeEach(() => { localStorage.clear(); guete.quelle = 'eedc'; guete.nichtGezaehlt = [] })
@@ -179,7 +179,9 @@ describe('AuswertungenPrognoseV4 (Sub 4)', () => {
     fireEvent.click(screen.getByText('Fehlerkalender'))
     expect(abrufe.kalender.at(-1)).toEqual([1, 30, 'vortag'])
     expect(screen.getByText('Kalender')).toBeInTheDocument()
-    expect(screen.getByText(WAHL_GEMEINSAM_SATZ)).toBeInTheDocument()
+    // Ohne fremde Quelle steht kein Block «Quellen-Vergleich» — der Satz nennt ihn dann nicht (C5, Lesedurchgang Punkt 9).
+    expect(screen.getByText(wahlGemeinsamSatz(false))).toBeInTheDocument()
+    expect(screen.queryByText(wahlGemeinsamSatz(true))).toBeNull()
     expect([abrufe.lagen.length, abrufe.staende.length]).toEqual([0, 0])
     fireEvent.click(screen.getByText('Nach Wetterlage und Monat'))
     expect(abrufe.lagen.at(-1)).toEqual([1, 30, 'vortag'])
@@ -190,7 +192,7 @@ describe('AuswertungenPrognoseV4 (Sub 4)', () => {
     expect(screen.getByText('Stände-Tabelle')).toBeInTheDocument()
     // Die gemeinsame Wahl steht an jedem der drei Blöcke, die sie nutzen (Prognosegüte, Kalender, Lagen).
     fireEvent.click(screen.getByText('Prognosegüte'))
-    expect(screen.getAllByText(WAHL_GEMEINSAM_SATZ)).toHaveLength(3)
+    expect(screen.getAllByText(wahlGemeinsamSatz(false))).toHaveLength(3)
     // Ohne fremde Quelle keine zweite Gruppierung, auch wenn die Antwort das Feld trägt.
     expect(screen.queryByText('Gruppen lagen Quellen')).toBeNull()
   })

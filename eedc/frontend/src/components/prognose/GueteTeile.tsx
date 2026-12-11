@@ -27,6 +27,7 @@ import {
   MARKE_NICHT_BELASTBAR, nichtBelastbarSatz, gemeinsameTageSatz, MINDESTFALL_EINLEITUNG, LEER_SATZ,
   MONATSMITTEL_FEHLT_SATZ, MINDESTFALL_ZEILEN, ZEILE_TIPP, mindestfallName, quelleName,
   QUELLEN_VERGLEICH_EINLEITUNG, QUELLEN_VERGLEICH_LEER, MARKE_QUELLE_DER_ANLAGE, SFML_VORTAG_SATZ, seitSatz, nichtGezaehltSatz,
+  type NichtGezaehltOrt,
   TAGE_EINLEITUNG, SPALTE_IST, SPALTE_ZAEHLT, grundText,
   NUTZEN_EINLEITUNG, NUTZEN_GRUNDMENGE, SPALTE_MONAT, SPALTE_NUTZEN, SPALTE_NUTZEN_TAGE, monatText,
   korrekturAusgesetztSatz,
@@ -204,14 +205,15 @@ export function hatFremdeZeile(antwort: GueteAntwort): boolean {
 }
 
 /** Regel F-21: ein Satz je Grund für die Quellen, die an dieser Anlage nicht gezählt werden — keine leere Zeile, kein
- *  Knopf, kein Sprung. */
-export function GueteNichtGezaehlt({ antwort }: { antwort: GueteAntwort }) {
+ *  Knopf, kein Sprung. `ort`: was im Block fehlt («Zeile» im Quellen-Vergleich; im Block «Prognosegüte» `null` — dort
+ *  steht eine fremde Quelle nie). */
+export function GueteNichtGezaehlt({ antwort, ort = 'Zeile' }: { antwort: GueteAntwort; ort?: NichtGezaehltOrt }) {
   const jeGrund = new Map<string, string[]>()
   for (const q of antwort.quellen_nicht_gezaehlt) jeGrund.set(q.grund, [...(jeGrund.get(q.grund) ?? []), q.quelle])
   if (jeGrund.size === 0) return null
   return (
     <div className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
-      {[...jeGrund.entries()].map(([grund, quellen]) => <p key={grund}>{nichtGezaehltSatz(grund, quellen)}</p>)}
+      {[...jeGrund.entries()].map(([grund, quellen]) => <p key={grund}>{nichtGezaehltSatz(grund, quellen, ort)}</p>)}
     </div>
   )
 }
@@ -232,7 +234,7 @@ export function GueteTageTabelle({ antwort }: { antwort: GueteAntwort }) {
             <MobilKarte
               key={t.datum}
               titel={formatDatum(t.datum)}
-              kopfWert={<span className={`tabular-nums ${quellenKlasse('ist')}`}>{ist(t.ist_kwh)} kWh</span>}
+              kopfWert={<span className={`tabular-nums ${quellenKlasse('ist')}`}>{t.ist_kwh === null ? LEER : `${ist(t.ist_kwh)} kWh`}</span>}
               unterzeile={t.grund === null ? undefined : grundText(t.grund)}
               zeilen={spalten.map((q) => ({ label: quelleName(q), klasse: quellenKlasse(q), wert: wert(t.werte[q]) }))}
             />

@@ -52,7 +52,8 @@ async def test_wettersymbol_aus_stundenprofil(db: AsyncSession):
     resp = await _call(anlage_id, db)
     eintrag = next(e for e in resp.tage_liste if e.datum == gestern.isoformat())
     assert eintrag.wetter_symbol == "sunny"  # <20 % Bewölkung
-    assert eintrag.temperatur_max_c == 18  # gerundet
+    # Wie die Tageszeile sie führt (Stufe C5): gerundet wird nur im Client, gleich wie bei den kommenden Tagen.
+    assert eintrag.temperatur_max_c == 18.4
 
 
 async def test_wettersymbol_regentag(db: AsyncSession):

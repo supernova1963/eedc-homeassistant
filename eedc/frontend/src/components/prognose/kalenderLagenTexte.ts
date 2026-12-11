@@ -15,9 +15,14 @@ import { GRUND_TEXT, nichtGezaehltSatz, quelleName } from './gueteTexte'
 
 // ─── Eine Wahl für drei Blöcke ──────────────────────────────────────────────────
 
-/** Steht an jedem Block, der Zeitraum und Stand der Prognosegüte nutzt: die Wahl gilt für alle drei zugleich. */
-export const WAHL_GEMEINSAM_SATZ = 'Zeitraum und Stand gelten für die Blöcke «Prognosegüte», «Fehlerkalender» und «Nach'
-  + ' Wetterlage und Monat» gemeinsam.'
+/** Steht an jedem Block, der Zeitraum und Stand der Prognosegüte nutzt: die Wahl gilt für alle zugleich — auch für den
+ *  Block «Quellen-Vergleich» (derselbe Abruf «guete»), der nur mit fremder Quelle steht und dann mitgenannt wird. */
+export function wahlGemeinsamSatz(mitQuellenVergleich: boolean): string {
+  const bloecke = mitQuellenVergleich
+    ? '«Prognosegüte», «Quellen-Vergleich», «Fehlerkalender» und «Nach Wetterlage und Monat»'
+    : '«Prognosegüte», «Fehlerkalender» und «Nach Wetterlage und Monat»'
+  return `Zeitraum und Stand gelten für die Blöcke ${bloecke} gemeinsam.`
+}
 
 // ─── Fehlerkalender (O-7) ───────────────────────────────────────────────────────
 
@@ -34,16 +39,18 @@ export function kalenderGrundmengeSatz(
   const kopf = `Jeder Tag des Zeitraums steht als Kachel (${mitAnzahl(tageZeitraum, 'Tag', 'Tage')}).`
   if (inPrognoseguete) {
     return `${kopf} Gefärbt sind die gemeinsamen Tage (${tageGefaerbt}) — dieselben, über die die Prognosegüte zählt;`
-      + ' die übrigen bleiben grau und nennen ihren Grund.'
+      + ' die übrigen bleiben grau, ihr Grund steht im Tooltip der Kachel.'
   }
   return `${kopf} Gefärbt sind die gemeinsamen Tage der Prognosegüte (${tagePrognoseguete}), an denen auch`
-    + ` ${quelleName(quelle)} eine Prognose hat (${tageGefaerbt}); die übrigen bleiben grau und nennen ihren Grund.`
+    + ` ${quelleName(quelle)} eine Prognose hat (${tageGefaerbt}); die übrigen bleiben grau, ihr Grund steht im Tooltip`
+    + ' der Kachel.'
 }
 
-/** Die Quelle der Seite hat in diesem Zeitraum und Stand an keinem Tag eine Prognose (`zeile_vorhanden = false`). */
+/** Die Quelle der Seite hat in diesem Zeitraum und Stand für keinen Tag mit gemessenem Ertrag (und Tagesvergleich) eine
+ *  Prognose (`zeile_vorhanden = false`). */
 export function kalenderOhneZeileSatz(quelle: string): string {
-  return `Für diesen Zeitraum und Stand liegt von ${quelleName(quelle)} an keinem Tag eine Prognose vor — deshalb ist`
-    + ' keine Kachel gefärbt.'
+  return `Für diesen Zeitraum und Stand liegt von ${quelleName(quelle)} für keinen Tag mit gemessenem Ertrag eine Prognose`
+    + ' vor — deshalb ist keine Kachel gefärbt.'
 }
 
 export const STUFE_NAME: Record<KalenderStufe, string> = {
@@ -55,13 +62,13 @@ export const STUFE_NAME: Record<KalenderStufe, string> = {
 /** Legende je Stufe — die Grenzen kommen aus dem Feld `stufen_grenzen` der Route. */
 export function stufeLegende(stufe: KalenderStufe, g: KalenderStufenGrenzen): string {
   if (stufe === 'treffer') {
-    return `Treffer: höchstens ${fmtZahl(g.treffer_anteil * 100, 0)} % (mindestens ${fmtZahl(g.treffer_untergrenze_kwh, Number.isInteger(g.treffer_untergrenze_kwh) ? 0 : 1)}`
+    return `Treffer: höchstens ${fmtZahl(g.treffer_anteil * 100, 0)} % des gemessenen Ertrags (mindestens ${fmtZahl(g.treffer_untergrenze_kwh, Number.isInteger(g.treffer_untergrenze_kwh) ? 0 : 1)}`
       + ' kWh) daneben'
   }
   return stufe === 'zu_hoch' ? 'zu hoch: die Prognose lag weiter darüber' : 'zu niedrig: die Prognose lag weiter darunter'
 }
 
-export const LEGENDE_OHNE = 'grau: der Tag zählt nicht — der Grund steht an der Kachel'
+export const LEGENDE_OHNE = 'grau: der Tag zählt nicht — der Grund steht im Tooltip der Kachel'
 
 /** «+2,3» — die Abweichung der Route mit Vorzeichen (eine Stelle). Ein negatives Vorzeichen setzt `fmtZahl`. */
 export function abweichungKurz(v: number): string {
@@ -105,10 +112,15 @@ export const LAGE_NAME: Record<string, string> = {
   ohne_wetter: 'ohne Wetterdaten',
 }
 
+/** Die Schwellen je Stunde wörtlich aus `services/wetter/utils.klassifiziere_stunde`; der Tag bekommt die häufigste
+ *  Stundenlage (`klassifiziere_tag`) — der Satz dazu ist `LAGE_REGEL_SATZ`. */
+const LAGE_TAG_SATZ = ` ${LAGE_REGEL_SATZ}`
+const OHNE_NIEDERSCHLAG = 'weniger als 0,2 mm Niederschlag, kein Nebel, Regen, Schnee, Schauer oder Gewitter'
 export const LAGE_TIPP: Record<string, string> = {
-  klar: 'klar: Bewölkung unter 30 %, kein Niederschlag, kein Nebel.',
-  diffus: 'diffus: Bewölkung über 70 %, kein Niederschlag — gleichmäßig bedeckt.',
-  wechselhaft: 'wechselhaft: Bewölkung dazwischen, oder Niederschlag, Nebel, Schauer, Gewitter.',
+  klar: `klar — je Stunde: Bewölkung unter 30 %, ${OHNE_NIEDERSCHLAG}.${LAGE_TAG_SATZ}`,
+  diffus: `diffus — je Stunde: Bewölkung über 70 %, ${OHNE_NIEDERSCHLAG} — gleichmäßig bedeckt.${LAGE_TAG_SATZ}`,
+  wechselhaft: 'wechselhaft — je Stunde: Bewölkung von 30 bis 70 %, oder mindestens 0,2 mm Niederschlag, oder Nebel,'
+    + ` Regen, Schnee, Schauer, Gewitter.${LAGE_TAG_SATZ}`,
   ohne_wetter: 'ohne Wetterdaten: für keine Stunde des Tages mit Sonnenstrahlung liegen Wetterdaten vor.',
 }
 
@@ -149,8 +161,7 @@ export const IST_GRUND_TEXT: Record<string, string> = {
 export const OHNE_TAGESVERGLEICH_SATZ = 'An diesem Tag gibt es keinen Tagesvergleich (Energie über Mitternacht gebündelt'
   + ' oder Werte verworfen): der Ertrag steht hier, zählt aber in keiner Prognosegüte.'
 
-/** Regel F-21 an der Stände-Tabelle: eine nicht gezählte Quelle hat keine Spalte (sonst wie `nichtGezaehltSatz`). */
+/** Regel F-21 an der Stände-Tabelle und im Stundenvergleich: eine nicht gezählte Quelle hat keine Spalte. */
 export function staendeNichtGezaehltSatz(grund: string, quellen: readonly string[]): string {
-  const satz = nichtGezaehltSatz(grund, quellen)
-  return grund === 'keine_mitschrift' ? satz.replace(/Deshalb steht hier keine Zeile\.$/, 'Deshalb steht hier keine Spalte.') : satz
+  return nichtGezaehltSatz(grund, quellen, 'Spalte')
 }

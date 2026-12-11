@@ -123,7 +123,7 @@ describe('Prognosen-Vergleich mobil — beide Render-Pfade, kein Wegsperren', ()
     )
     const mobil = mobilText(container)
 
-    expect(mobil).toContain('OM')
+    expect(mobil).toContain('Open-Meteo')       // C5 (Lesedurchgang Punkt 24): in der Karte der volle Name
     expect(mobil).toContain('Solcast')
     expect(mobil).toContain('SFML')
     // SFML 11,5 gegen IST 10,5 am 04.08. — bis zur Stufe C4 stand SFML hier ohne Einwertung.

@@ -70,9 +70,9 @@ GRUND_MQTT = "MQTT-Empfang nicht verbunden"
 
 SATZ_LAUFEND = "PV-Zähler «{name}» liefert seit {seit} keine Stundenwerte"
 SATZ_VORBEI = "PV-Zähler «{name}» hat an {tage} keine Stundenwerte geliefert ({von} … {bis})"
-SATZ_EINLEITUNG = ("An {tage} hatte eedc von diesem Zähler{quelle} für keine Stunde mit Sonne einen Stundenwert. Die Nacht "
-                   "zählt dabei nicht — auch nicht ein Wechselrichter, der nachts abschaltet —, und ein Zähler, der 0 kWh "
-                   "meldet, liefert Werte.")
+SATZ_EINLEITUNG = ("An {tage} hatte eedc von diesem Zähler{quelle} für keine Stunde mit Sonne einen Stundenwert. Nachtstunden "
+                   "zählen nicht — ein Wechselrichter, der nachts abschaltet, löst den Hinweis nicht aus —, und ein "
+                   "Zähler, der 0 kWh meldet, liefert Werte.")
 SATZ_ZEITRAUM_LAUFEND = "Seit {von} fehlen die Stundenwerte ({tage} mit Sonne ohne Wert)."
 SATZ_ZEITRAUM_VORBEI = ("Vom {von} bis {bis} fehlten die Stundenwerte ({tage} mit Sonne ohne Wert); die Menge dieser Zeit "
                         "steht in der Stunde ab {bis}.")

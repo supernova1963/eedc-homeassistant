@@ -62,7 +62,9 @@ describe('Zeile «Heute»: sichtbar nur Zahl und Lage-Wort', () => {
     // die bisherigen Erklärungen (vorher `title` bzw. Tooltip der Zeile) stehen dabei
     const text = tipp.textContent ?? ''
     for (const satz of [
-      'Die Tagesprognose von heute Morgen — unverändert. Die große Zahl zeigt, worauf der Tag nach dem bisher Gemessenen hinausläuft.',
+      // C5 (Lesedurchgang Punkt 3): der eedc-Wert folgt jedem Wetterabruf — nicht «von heute Morgen, unverändert».
+      'Die Tagesprognose von eedc, ohne das bisher Gemessene — sie folgt dem jeweils letzten Wetterbericht. Die große Zahl'
+        + ' zeigt, worauf der Tag nach dem bisher Gemessenen hinausläuft.',
       'Noch ~4,2 kWh erwartet (Prognose der restlichen Stunden)',
       'Tag läuft auf ~20,1 kWh hinaus (bisher gemessen + Prognose der Stunden danach)',
       'Spanne: so weit lag der Ertrag an vier von fünf der letzten 90 Tage um die Prognose. Gezählt sind 90 Tage mit'

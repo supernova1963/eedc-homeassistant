@@ -205,9 +205,10 @@ class GueteTag(BaseModel):
     #: Die Prognose je Zeile der Tabelle (Name → kWh) — nur, wo die Zeile an dem Tag einen Wert hat; an einem Tag, den die
     #: Tabelle nicht zählt, die Prognose jeder gezählten Quelle (O-10), ohne die Vergleichsgrößen.
     werte: dict = {}
-    #: O-10 (Stufe C4, 7-Tage-Vergleich): das Tages-Wettersymbol (#296 #2) und die Tageshöchsttemperatur (°C, ganzzahlig).
+    #: O-10 (Stufe C4, 7-Tage-Vergleich): das Tages-Wettersymbol (#296 #2) und die Tageshöchsttemperatur (°C, wie die
+    #: Tageszeile sie führt; der Client formatiert sie wie die kommenden Tage).
     wetter_symbol: Optional[str] = None
-    temperatur_max_c: Optional[int] = None
+    temperatur_max_c: Optional[float] = None
 
 
 class KorrekturStand(BaseModel):
@@ -418,7 +419,8 @@ async def _seite_der_guete(db: AsyncSession, anlage, g) -> dict:
     seit = await erster_stand_je_quelle(db, anlage.id)
     waechter = await korrektur_nutzen(db, anlage.id, date.today())
     wetter = await wetter_symbol_je_tag(db, anlage.id, g.von, g.bis)
-    tmax = {tz.datum: round(tz.temperatur_max_c) for tz in g.tageszeilen if tz.temperatur_max_c is not None}
+    # Höchsttemperatur wie die Tageszeile sie führt (eine Nachkommastelle); gerundet für die Anzeige wird nur im Client.
+    tmax = {tz.datum: tz.temperatur_max_c for tz in g.tageszeilen if tz.temperatur_max_c is not None}
     return {
         "quelle_der_anlage": _seiten_quelle(anlage, g.quellen),
         "mitschrift_seit": {q: seit[q].isoformat() for q in NUR_MITSCHRIFT if q in seit and g.quellen.get(q, "") is None},

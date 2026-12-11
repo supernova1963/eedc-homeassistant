@@ -30,7 +30,7 @@ import type { Tageshaelfte } from '../../api/aussichten'
 import { energieProfilApi } from '../../api/energie_profil'
 import { Wetterklasse } from '../../api/korrekturprofil'
 import { KorrekturprofilHeatmapCard } from '../../pages/aussichten/KorrekturprofilHeatmapCard'
-import { PROGNOSE_QUELLEN_COLORS, PROGNOSE_DASH, fmtZahl, xAchse, yAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, slotZeitspanne, heuteIso } from '../../lib'
+import { PROGNOSE_QUELLEN_COLORS, PROGNOSE_QUELLEN_NAME, PROGNOSE_DASH, fmtZahl, xAchse, yAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, slotZeitspanne, heuteIso } from '../../lib'
 import { useChartTheme } from '../../context/ThemeContext'
 import { useSperre } from '../../context/SperreContext'
 import {
@@ -156,7 +156,7 @@ function StundenTooltip({ active, payload, label, hasEedc }: { active?: boolean;
         if (key === 'ist' && p.value === null) return null
         if (key === 'eedc' && !hasEedc) return null
         if (key === 'sfml' && p.value === null) return null
-        const labels: Record<string, string> = { openmeteo: 'OpenMeteo (roh)', eedc: 'eedc (kalibriert)', solcast: 'Solcast', sfml: 'SFML (gewählte Quelle)', ist: 'IST' }
+        const labels: Record<string, string> = { openmeteo: `${PROGNOSE_QUELLEN_NAME.openmeteo} (roh)`, eedc: 'eedc (kalibriert)', solcast: 'Solcast', sfml: 'SFML (gewählte Quelle)', ist: 'IST' }
         return (
           <div key={key} className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: p.stroke || p.fill }} />
@@ -188,7 +188,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
   const hasSfml = data.sfml_verfuegbar === true
   const hasEedc = data.eedc_lernfaktor !== null || data.eedc_heute_kwh !== null
   const lf = data.eedc_lernfaktor
-  const progBasisLabel = 'OpenMeteo'
+  const progBasisLabel = PROGNOSE_QUELLEN_NAME.openmeteo
   // Mobil (< sm): je Tag eine Karte, Quellen als Zeilen — dieselbe Datenlage
   // transponiert. Die Tabelle ist quellen-spaltig, die Karte tag-weise; das ist
   // die Leserichtung, die auf einem schmalen Gerät trägt.
@@ -213,7 +213,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
     },
   ]
   const quellenSpalten: { label: string; klasse: string; haelften: (Tageshaelfte | null)[] | null | undefined }[] = [
-    { label: 'OpenMeteo', klasse: Q.openmeteo, haelften: data.openmeteo_tageshaelften },
+    { label: PROGNOSE_QUELLEN_NAME.openmeteo, klasse: Q.openmeteo, haelften: data.openmeteo_tageshaelften },
     { label: 'eedc', klasse: eedcKlasse(hasEedc), haelften: data.eedc_tageshaelften },
     { label: 'Solcast', klasse: Q.solcast, haelften: data.solcast_tageshaelften },
     { label: 'IST', klasse: Q.ist, haelften: null },
@@ -257,7 +257,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
               <th className={KOPF_ZELLE} aria-hidden="true" />
               <th className={`${KOPF_ZELLE} text-left text-gray-500 dark:text-gray-400`}></th>
               <th className={`${KOPF_ZELLE} text-right ${Q.openmeteo}`}>
-                <SimpleTooltip text="Open-Meteo: GTI-basierte Prognose aus Wettermodell (ICON/ECMWF), 14 Tage Horizont"><span>OpenMeteo</span></SimpleTooltip>
+                <SimpleTooltip text="Open-Meteo: GTI-basierte Prognose aus Wettermodell (ICON/ECMWF), 14 Tage Horizont"><span>{PROGNOSE_QUELLEN_NAME.openmeteo}</span></SimpleTooltip>
               </th>
               <th className={KOPF_ZELLE} aria-hidden="true" />
               <th className={`${KOPF_ZELLE} text-right ${eedcKlasse(hasEedc)}`}>
@@ -388,6 +388,13 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
   )
 }
 
+/** Warum die eedc-Spalte fehlt (C5, Lesedurchgang Punkt 7; `api/routes/prognosen.py::_kanon_spalten`): die eedc-Prognose
+ *  kommt aus der Wetterprognose (Prognose-Kanon) — sie fehlt ohne Koordinaten, ohne aktives PV-Modul oder wenn der Abruf bei
+ *  Open-Meteo scheitert; erst dann greift der Ersatzweg über den Lernfaktor, und auch der fehlt noch. */
+const EEDC_FEHLT_SATZ = 'eedc-Prognose nicht verfügbar — die Wetterprognose liefert für diese Anlage gerade keinen Wert'
+  + ' (ohne Koordinaten oder aktives PV-Modul, oder der Abruf bei Open-Meteo ist ausgefallen), und der Ersatzweg über den'
+  + ' Lernfaktor (Verhältnis IST/Prognose)'
+
 export function PvgStatusHinweise({ vm, parkbar }: {
   vm: PrognoseVergleichVM
   /** v4: parkbar umhüllen (Chip-id/-titel). IST-Sicht ruft ohne Prop → DOM-gleich. */
@@ -412,10 +419,10 @@ export function PvgStatusHinweise({ vm, parkbar }: {
         return (
           <div className="rounded-lg p-4 text-sm bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-200">
             {lt
-              ? <>eedc-Prognose nicht verfügbar — der Lernfaktor (Verhältnis IST/Prognose) braucht mindestens {lt.mindest_tage} Tage aus den letzten {lt.fenster_tage}, an denen Prognose und Ertrag über 0,5 kWh lagen
+              ? <>{EEDC_FEHLT_SATZ} braucht mindestens {lt.mindest_tage} Tage aus den letzten {lt.fenster_tage}, an denen Prognose und Ertrag über 0,5 kWh lagen
                 {' '}(<strong>{lt.tage} von {lt.mindest_tage} Tagen</strong>{fehlend > 0 ? `, noch ${fehlend} Tag${fehlend === 1 ? '' : 'e'}` : ''}).</>
-              : <>eedc-Prognose nicht verfügbar — der Lernfaktor (Verhältnis IST/Prognose) braucht mindestens 7 Tage aus den letzten 30, an denen Prognose und Ertrag über 0,5 kWh lagen.</>}
-            {' '}Der Lernfaktor kalibriert die OpenMeteo-Prognose anlagenspezifisch und gleicht systematische Abweichungen (Verschattung, Ausrichtung, Alterung) aus.
+              : <>{EEDC_FEHLT_SATZ} braucht mindestens 7 Tage aus den letzten 30, an denen Prognose und Ertrag über 0,5 kWh lagen.</>}
+            {' '}Der Lernfaktor kalibriert die {PROGNOSE_QUELLEN_NAME.openmeteo}-Prognose anlagenspezifisch und gleicht systematische Abweichungen (Verschattung, Ausrichtung, Alterung) aus.
           </div>
         )
       })()}
@@ -450,10 +457,10 @@ export function PvgLernfaktorO12({ vm }: { vm: PrognoseVergleichVM }) {
         <BarChart3 className="h-4 w-4 text-orange-500" />Lernfaktor — Doppel-Variante O1+O2
       </h3>
       <div className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-        Trim-Mean (entfernt Ausreißer-Tage durch Sensor-Aussetzer) + Recency-Boost (gewichtet die letzten 30 Tage stärker). Läuft parallel zum Live-Faktor — eine Aktivierung als Default erfolgt erst nach mehrwöchiger Beobachtung.
+        Trim-Mean (ab 10 Tagen verwirft er je 10 % der Tage mit dem höchsten und dem niedrigsten Verhältnis IST/Prognose) + Recency-Boost (gewichtet die letzten 30 Tage stärker). Mit O1+O2 rechnet eedc live; der einfache Mittelwert ohne Trim und Recency (Legacy) gilt nur, wenn O1+O2 keinen Wert hat — Δ vergleicht beide.
       </div>
       <div className="grid grid-cols-2 gap-3 text-sm">
-        <div><div className="text-xs text-gray-500 dark:text-gray-400">Live (Legacy)</div><div className="font-mono text-base font-semibold">{data.eedc_lernfaktor != null ? fmtZahl(data.eedc_lernfaktor, 3) : '—'}</div></div>
+        <div><div className="text-xs text-gray-500 dark:text-gray-400">Live</div><div className="font-mono text-base font-semibold">{data.eedc_lernfaktor != null ? fmtZahl(data.eedc_lernfaktor, 3) : '—'}</div></div>
         <div><div className="text-xs text-gray-500 dark:text-gray-400">O1+O2</div><div className="font-mono text-base font-semibold">{fmtZahl(data.eedc_lernfaktor_o12, 3)}</div></div>
       </div>
       {data.eedc_lernfaktor_o12_delta_pct != null && (
@@ -511,7 +518,7 @@ export function PvgStratifizierung({ vm }: { vm: PrognoseVergleichVM }) {
       <Card>
         <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2"><Cloud className="h-4 w-4 text-gray-500" />Wetter-Stratifizierung</h3>
         <div className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-          Wetter-Historie (Bewölkung, Niederschlag, WMO-Code) für {Math.max(stratifizierung.tage_ohne_wetter, stratifizierung.tep_tage_ohne_wetter)} Tage noch nicht geladen. eedc kann sie kostenlos aus dem Open-Meteo-Archiv nachholen. {stratifizierung.tage_mit_prognose > 0 ? (<>Danach zeigt diese Card MAPE/MPE getrennt nach <em>klar</em>, <em>diffus</em> und <em>wechselhaft</em>.</>) : (<>Solange noch keine Day-Ahead-Stundenprofile gespeichert sind, bleibt die Stratifizierungs-Tabelle leer — die Wetter-Daten dienen dann der Vorbereitung für das stündliche Korrekturprofil (Päckchen 2).</>)}
+          Wetter-Historie (Bewölkung, Niederschlag, WMO-Code) für {Math.max(stratifizierung.tage_ohne_wetter, stratifizierung.tep_tage_ohne_wetter)} Tage noch nicht geladen. eedc kann sie kostenlos aus dem Open-Meteo-Archiv nachholen. {stratifizierung.tage_mit_prognose > 0 ? (<>Danach zeigt diese Card MAPE/MPE getrennt nach <em>klar</em>, <em>diffus</em> und <em>wechselhaft</em>.</>) : (<>Solange noch keine Day-Ahead-Stundenprofile gespeichert sind, bleibt die Stratifizierungs-Tabelle leer — die Wetter-Daten dienen dann der Vorbereitung für das stündliche Korrekturprofil.</>)}
         </div>
         {/* B15: Aktions-Button → Button-SoT (primary; das frühere bg-blue-600 war
             eine lokale Improvisation neben dem primary-Kanon). */}
@@ -562,7 +569,7 @@ export function PvgStundenprofil({ vm }: { vm: PrognoseVergleichVM }) {
                 sein (Backlog-Beifang R21-1). „×Faktor" stand hier noch aus der
                 Zeit des reinen Skalars; korrigiert wird längst pro Stunden-Slot
                 (Korrekturprofil-Kaskade) — der Skalar ist nur noch Fallback. */}
-            <Legend content={<ChartLegende onItemClick={legende.onItemClick} formatter={(v) => ({ ist: 'IST', eedc: 'eedc (kalibriert)', solcast: 'Solcast', openmeteo: 'OpenMeteo (roh)', sfml: 'SFML (gewählte Quelle)' }[v] || v)} />} />
+            <Legend content={<ChartLegende onItemClick={legende.onItemClick} formatter={(v) => ({ ist: 'IST', eedc: 'eedc (kalibriert)', solcast: 'Solcast', openmeteo: `${PROGNOSE_QUELLEN_NAME.openmeteo} (roh)`, sfml: 'SFML (gewählte Quelle)' }[v] || v)} />} />
             {data.aktuelle_stunde !== null && (<ReferenceLine x={`${data.aktuelle_stunde}:00`} stroke={achsen.referenz} strokeDasharray="3 3" label={{ value: 'Jetzt', position: 'top', fontSize: 10, fill: achsen.achse }} />)}
             <Area dataKey="ist" stroke={PROGNOSE_QUELLEN_COLORS.ist} fill={PROGNOSE_QUELLEN_COLORS.ist} fillOpacity={0.3} strokeWidth={2} dot={false} name="ist" connectNulls={false} hide={legende.istVersteckt('ist')} />
             {hasSfml && <Line dataKey="sfml" stroke={PROGNOSE_QUELLEN_COLORS.sfml} strokeWidth={2} strokeDasharray={PROGNOSE_DASH} dot={false} name="sfml" connectNulls={false} hide={legende.istVersteckt('sfml')} />}

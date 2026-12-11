@@ -39,11 +39,24 @@ export default function PrognoseQuellenBefund({ quelle, status }: {
   // Entität anders?" überhaupt der richtige Rat.
   const ueberNamen = s.menge_quelle !== 'integration_entities'
 
+  // C5 (Lesedurchgang Punkt 2): mit Grund (nur NoxCast) SIND Sensoren da — eedc kann sie nur nicht verwenden. Dann steht
+  // der Grund im Klartext der Antwort (`grund_text`), und die Sätze zu fehlenden oder anders benannten Entitäten entfallen.
+  if (!s.gefunden && s.grund_text) {
+    return (
+      <div className="mt-2">
+        <Alert type="warning">
+          <span className="font-medium">{name} ist in Home Assistant vorhanden, eedc kann es aber nicht verwenden:</span>{' '}
+          {s.grund_text}.
+        </Alert>
+      </div>
+    )
+  }
+
   if (!s.gefunden) {
     return (
       <div className="mt-2">
         <Alert type="warning">
-          <span className="font-medium">Keine {name}-Sensoren erkannt{s.grund ? ` (${s.grund})` : ''}.</span>{' '}
+          <span className="font-medium">Keine {name}-Sensoren erkannt.</span>{' '}
           {s.fehler ?? (ueberNamen
             ? 'Home Assistant hat nicht mitgeteilt, welche Entitäten zu dieser Integration gehören — eedc sucht deshalb an der Entity-ID.'
             : 'Home Assistant kennt die Integration, meldet dafür aber keine Entitäten.')}{' '}

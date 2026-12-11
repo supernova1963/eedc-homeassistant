@@ -23,12 +23,12 @@ export const STAND_OPTIONEN: { key: GueteStand; label: string }[] = [
 
 /** Was der gewählte Stand je Quelle meint (K3-3 Punkt 2, K2-2, K2-5). */
 export const STAND_ERKLAERUNG: Record<GueteStand, string> = {
-  vortag: 'Stand «Vortag»: für eedc, Open-Meteo und Solcast die Prognose, die eedc in der Nacht (bis 00:45) gespeichert'
-    + ' hat; für SFML und NoxCast der letzte Stand des Vortags.',
+  vortag: 'Stand «Vortag»: für eedc, Open-Meteo und Solcast die erste Prognose, die eedc für den Tag gespeichert hat —'
+    + ' normalerweise in der Nacht bis 00:45; für SFML und NoxCast der letzte Stand des Vortags.',
   morgen: 'Stand «Morgen»: der letzte Stand zwischen 6 und 8 Uhr, aus den Ständen, die eedc stündlich mitschreibt.',
   mittag: 'Stand «Mittag»: der erste Stand zwischen 12 und 14 Uhr.',
-  abend: 'Stand «Abend»: für eedc, Open-Meteo und Solcast der Stand, den eedc nach Sonnenuntergang festhält; für SFML'
-    + ' und NoxCast der letzte Stand des Tages.',
+  abend: 'Stand «Abend»: für eedc und Open-Meteo der Stand, den eedc nach Sonnenuntergang festhält; für Solcast der'
+    + ' letzte Wert des Tages; für SFML und NoxCast der letzte Stand des Tages.',
 }
 
 // ─── Kennzahlen (K3-3 Punkt 11) ─────────────────────────────────────────────────
@@ -43,7 +43,7 @@ export const TIPP_SCHIEFLAGE = 'Schieflage: plus heißt, die Prognose lag im Mit
 export const TIPP_FEHLER_JE_ERTRAG =
   'Fehler ÷ Ertrag: alle Abweichungen der gemeinsamen Tage zusammen, geteilt durch den ganzen gemessenen Ertrag dieser Tage.'
 export const TIPP_TREFFER =
-  'Treffer: Anteil der Tage, an denen die Prognose höchstens 25 % (mindestens 1 kWh) danebenlag.'
+  'Treffer: Anteil der Tage, an denen die Prognose höchstens 25 % des gemessenen Ertrags (mindestens 1 kWh) danebenlag.'
 
 export const MARKE_NICHT_BELASTBAR = 'noch nicht belastbar'
 export function nichtBelastbarSatz(abTagen: number): string {
@@ -59,8 +59,8 @@ export function gemeinsameTageSatz(tage: number, zeitraum: string): string {
 export const MINDESTFALL_EINLEITUNG = 'Wie weit die eedc-Prognose neben dem gemessenen Ertrag lag — und zum Vergleich:'
   + ' «wie gestern», der Wetterdienst ohne Korrektur und das langjährige Monatsmittel.'
 
-export const LEER_SATZ = 'Für diesen Zeitraum und Stand gibt es noch keinen Tag, an dem eine Prognose und ein gemessener'
-  + ' Ertrag vorliegen.'
+export const LEER_SATZ = 'Für diesen Zeitraum und Stand gibt es noch keinen Tag, an dem jede Zeile dieser Tabelle eine'
+  + ' Prognose hat und ein Ertrag gemessen ist.'
 
 export const MONATSMITTEL_FEHLT_SATZ = 'Ohne aktive PVGIS-Prognose für diese Anlage fehlt die Zeile «Monatsmittel».'
 
@@ -96,21 +96,33 @@ export const QUELLEN_VERGLEICH_EINLEITUNG = 'Jede Quelle mit denselben Kennzahle
   + ' über die Tage, an denen jede Quelle dieser Tabelle einen Wert hat, in der Reihenfolge der Quellen, nicht nach Rang.'
   + ' Eine Quelle mit wenigen Tagen kürzt nur diese Tabelle. Zeitraum und Stand gelten wie dort eingestellt.'
 /** Der Block steht, weil die Prognosequelle der Anlage eine fremde ist — für diesen Stand fehlt ihr aber jeder Wert. */
-export const QUELLEN_VERGLEICH_LEER = 'Für diesen Zeitraum und Stand liegt von keiner fremden Quelle eine Prognose vor.'
+export const QUELLEN_VERGLEICH_LEER = 'Für diesen Zeitraum und Stand liegt von keiner fremden Quelle eine Prognose für'
+  + ' einen Tag mit gemessenem Ertrag vor.'
 export const MARKE_QUELLE_DER_ANLAGE = 'Quelle dieser Anlage'
 /** K2-5 Punkt 11 — an der Zeile SFML im Stand «Vortag». */
 export const SFML_VORTAG_SATZ = 'SFML legt den Wert für morgen am Morgen fest und ändert ihn danach nicht mehr.'
 
 export function seitSatz(datumText: string): string {
-  return `seit ${datumText}`
+  return `Mitschrift seit ${datumText}`
 }
 
 /**
- * Regel F-21 (Stufen-Blatt C4, Gesetzt 5): ein Satz je Grund für die Quellen, die an dieser Anlage nicht gezählt werden.
- * Er nennt die Regel und fordert zu nichts auf — kein «wähle», kein Knopf, kein Sprung. Die Regel im selben Wortlaut wie
- * auf der Seite «Aussicht» (`nichtGezaehltSatz` dort).
+ * Die Bedingung der Mitschrift (`prognose_staende.schreibt_mitschrift`: Koordinaten und ein aktiver Erzeuger mit
+ * mindestens einem Abruf, `pv_orientation.erzeuger_abrufe`: kWp > 0 — die Ausrichtung fällt ohne Eintrag auf Süd und wird
+ * nicht verlangt). Ein Wortlaut für alle Stellen, die sie nennen (Prognosegüte, Quellen-Vergleich, Stände, Stundenvergleich,
+ * Aussicht → Heute).
  */
-export function nichtGezaehltSatz(grund: string, quellen: readonly string[]): string {
+export const MITSCHRIFT_BEDINGUNG = 'Koordinaten und ein aktives PV-Modul oder Balkonkraftwerk mit eingetragener Leistung (kWp)'
+
+/** Was an der Stelle fehlt, an der der Satz steht — `null`: die Stelle zeigt die Quelle ohnehin nie (Block «Prognosegüte»). */
+export type NichtGezaehltOrt = 'Zeile' | 'Spalte' | 'Linie' | null
+
+/**
+ * Regel F-21 (Stufen-Blatt C4, Gesetzt 5): ein Satz je Grund für die Quellen, die an dieser Anlage nicht gezählt werden.
+ * Er nennt die Regel und fordert zu nichts auf — kein «wähle», kein Knopf, kein Sprung. **Die eine Stelle des Wortlauts**
+ * für beide Seiten (Auswertungen → Prognose und Aussicht → Heute); `ort` nennt, was an der Stelle fehlt.
+ */
+export function nichtGezaehltSatz(grund: string, quellen: readonly string[], ort: NichtGezaehltOrt = 'Zeile'): string {
   const namen = quellen.map(quelleName)
   const liste = namen.length > 1 ? `${namen.slice(0, -1).join(', ')} und ${namen[namen.length - 1]}` : namen[0]
   const mehrere = namen.length > 1
@@ -119,8 +131,9 @@ export function nichtGezaehltSatz(grund: string, quellen: readonly string[]): st
       + ` bestimmten Anlage. eedc zeigt ${mehrere ? 'jede davon' : 'sie'} nur an der Anlage, deren Prognosequelle sie ist.`
   }
   if (grund === 'keine_mitschrift') {
-    return `Für ${liste} schreibt eedc an dieser Anlage keine Stände mit — dafür braucht die Anlage Koordinaten und ein`
-      + ' aktives PV-Modul oder Balkonkraftwerk mit Ausrichtung. Deshalb steht hier keine Zeile.'
+    const folge = ort ? ` Deshalb steht hier keine ${ort}.` : ''
+    return `Für ${liste} schreibt eedc an dieser Anlage keine Stände mit — dafür braucht die Anlage ${MITSCHRIFT_BEDINGUNG}.`
+      + folge
   }
   return `${liste}: an dieser Anlage nicht gezählt.`
 }
@@ -128,7 +141,8 @@ export function nichtGezaehltSatz(grund: string, quellen: readonly string[]): st
 // ─── Tage des Zeitraums (Tages-Ist neben der Güte) ──────────────────────────────
 
 export const TAGE_EINLEITUNG = 'Jeder Tag des Zeitraums mit dem gemessenen Ertrag und der Prognose jeder Zeile. «—» beim'
-  + ' Ertrag heißt: für den Tag gibt es keinen PV-Messwert. Ein Tag mit gemessenen 0 kWh zählt wie jeder andere.'
+  + ' Ertrag heißt: für den Tag gibt es keinen PV-Messwert. Ein Tag mit 0 kWh zählt wie jeder andere — auch ein Tag, an'
+  + ' dem der PV-Zähler nichts geliefert hat (0 kWh wie in Home Assistant; den Ausfall nennt der Daten-Checker).'
 export const SPALTE_IST = 'Ertrag gemessen'
 export const SPALTE_ZAEHLT = 'gezählt'
 
@@ -137,7 +151,7 @@ export const GRUND_TEXT: Record<string, string> = {
   kein_ist: 'kein PV-Messwert',
   ohne_tagesvergleich: 'kein Tagesvergleich (Energie über Mitternacht gebündelt oder Werte verworfen)',
   keine_prognose: 'keine Prognose',
-  nicht_in_allen_zeilen: 'nicht jede Zeile hat einen Wert',
+  nicht_in_allen_zeilen: 'nicht jede Zeile der Prognosegüte hat einen Wert',
 }
 export function grundText(grund: string | null): string {
   if (grund === null) return 'ja'

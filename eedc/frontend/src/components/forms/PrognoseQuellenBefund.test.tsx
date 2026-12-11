@@ -89,11 +89,15 @@ describe('PrognoseQuellenBefund — NoxCast', () => {
     noxcast: { ...status({}).sfml, integration: 'noxcast', ...over } as PrognoseQuellenStatus,
   })
 
-  it('nennt NoxCast und den Grund, wenn die Integration nicht erkannt ist', () => {
+  it('nennt den Grund im Klartext der Antwort, wenn NoxCast da ist, eedc es aber nicht verwenden kann (C5 Punkt 2)', () => {
     const { container } = render(<PrognoseQuellenBefund quelle="noxcast" status={nox({
       gefunden: false, grund: 'mehrere Systeme', rollen: [], anzahl_gefunden: 0, anzahl_gesamt: 0,
+      grund_text: 'Home Assistant führt mehr als ein NoxCast-System, eedc kann keines dieser Anlage zuordnen',
     })} />)
-    expect(container.textContent).toContain('Keine NoxCast-Sensoren erkannt (mehrere Systeme).')
+    expect(container.textContent).toBe('NoxCast ist in Home Assistant vorhanden, eedc kann es aber nicht verwenden:'
+      + ' Home Assistant führt mehr als ein NoxCast-System, eedc kann keines dieser Anlage zuordnen.')
+    // Gegenprobe: kein internes Kürzel, kein «keine Sensoren», kein Rat zu Entitäten oder Namen.
+    expect(container.textContent).not.toMatch(/mehrere Systeme|Keine NoxCast-Sensoren|Entitäten|heißen/)
   })
 
   it('meldet die vollständige Erkennung mit dem Namen NoxCast; ohne Grund keine Klammer', () => {

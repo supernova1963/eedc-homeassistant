@@ -942,8 +942,8 @@ class EnergieprofilChecks:
                 f"({ohne[0].isoformat()} … {ohne[-1].isoformat()})"
             ),
             details=(
-                "An diesen Tagen kommen PV, Netz und Speicher weder aus den bei eedc gespeicherten Stundenwerten aus Home "
-                "Assistant noch aus den eigenen Zählerständen. eedc liest ihre Mengen deshalb aus seinen Stunden- und "
+                "An diesen Tagen kommen PV, Netz oder Speicher nicht aus den bei eedc gespeicherten Stundenwerten aus Home "
+                "Assistant und nicht aus den eigenen Zählerständen. eedc liest ihre Mengen deshalb aus seinen Stunden- und "
                 "Tageswerten von damals — so wie vor der Umstellung. Tage vor dem ersten gespeicherten Zählerstand sind "
                 "kein Fehler und brauchen keinen Handgriff. Liegen Tage danach, fehlen dort die Stundenwerte eines "
                 "Zählers, der vorher schon geliefert hat — eine Lücke der Quelle, die an der Quelle behoben wird; für "

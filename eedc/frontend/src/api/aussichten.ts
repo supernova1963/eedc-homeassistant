@@ -341,6 +341,9 @@ export interface PrognoseQuellenStatus {
   anzahl_entities: number
   /** Warum eine vorhandene Integration «nicht erkannt» ist (nur NoxCast), sonst `null`. */
   grund?: string | null
+  /** Derselbe Grund in Anwender-Sprache (`prognose_discovery.GRUND_TEXT`, derselbe Text wie im Daten-Checker) — die
+   *  Oberfläche zeigt nur ihn, nie das Kürzel `grund`. */
+  grund_text?: string | null
   /** Ob die Quelle im Feld «PV-Prognose-Quelle» wählbar ist (Regel `prognose_router.quelle_waehlbar`, C3 K3-1). */
   waehlbar?: boolean
 }

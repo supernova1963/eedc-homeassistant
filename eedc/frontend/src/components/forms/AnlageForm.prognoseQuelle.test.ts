@@ -67,8 +67,26 @@ describe('PV-Prognose-Quelle — NoxCast wählbar je Feld der Antwort', () => {
 
   it('gesperrt, wenn die Antwort es nicht sagt — auch bei «gefunden» (der Client entscheidet nicht selbst)', () => {
     expect(nox(true, status({ waehlbar: false })).disabled).toBe(true)
-    expect(nox(true, status({ waehlbar: false })).label).toBe('NoxCast (pur) — in Home Assistant nicht erkannt')
+    // «gefunden», aber nicht wählbar: die Antwort sah Home Assistant nicht erreichbar (`quelle_waehlbar`) — C5 Punkt 21.
+    expect(nox(true, status({ waehlbar: false })).label).toBe('NoxCast (pur) — nur mit verbundenem Home Assistant')
+    expect(nox(true, status({ waehlbar: false, gefunden: false })).label).toBe('NoxCast (pur) — in Home Assistant nicht erkannt')
     expect(nox(true, null).disabled).toBe(true)        // Antwort noch nicht da
+  })
+
+  it('eine gesperrte Option nennt ihren Grund wie SFML: lädt noch · nicht abrufbar · Klartext der Erkennung (C5 Punkt 21)', () => {
+    expect(nox(true, null).label).toBe('NoxCast (pur) — Erkennung läuft noch')
+    expect(bauePrognoseQuelleOptionen(true, null, 'fehler').find(o => o.value === 'noxcast')!.label)
+      .toBe('NoxCast (pur) — Status nicht abrufbar')
+    const mitGrund = nox(true, status({
+      waehlbar: false, gefunden: false, grund: 'mehrere Systeme',
+      grund_text: 'Home Assistant führt mehr als ein NoxCast-System, eedc kann keines dieser Anlage zuordnen',
+    }))
+    expect(mitGrund).toEqual({
+      value: 'noxcast', disabled: true,
+      label: 'NoxCast (pur) — nicht verwendbar: Home Assistant führt mehr als ein NoxCast-System, eedc kann keines dieser'
+        + ' Anlage zuordnen',
+    })
+    expect(mitGrund.label).not.toContain('mehrere Systeme')     // kein internes Kürzel
   })
 
   it('ohne Home Assistant nie wählbar, auch wenn eine alte Antwort `waehlbar` trüge', () => {

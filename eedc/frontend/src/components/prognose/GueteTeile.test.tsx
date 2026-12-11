@@ -139,7 +139,7 @@ describe('O-6 · Quellen-Vergleich', () => {
     const zeilen = Array.from(container.querySelectorAll('tbody tr')).map((z) => z.textContent ?? '')
     expect(zeilen).toHaveLength(3) // eedc, Open-Meteo, SFML — keine Vergleichsgrößen
     expect(zeilen[2]).toContain('SFML')
-    expect(zeilen[2]).toContain('Quelle dieser Anlage · seit 09.10.2026')
+    expect(zeilen[2]).toContain('Quelle dieser Anlage · Mitschrift seit 09.10.2026')
     expect(zeilen[2]).toContain('1,7 kWh')
     expect(zeilen[0]).not.toContain('Quelle dieser Anlage')
     // K2-5: an SFML im Stand «Vortag» der Satz zur Festlegung am Morgen.
@@ -167,7 +167,7 @@ describe('O-6 · Quellen-Vergleich', () => {
   it('ohne Wert der fremden Quelle für diesen Stand ein Satz statt einer Tabelle', () => {
     const { container } = render(<GueteQuellenVergleich antwort={antwort({ quelle_der_anlage: 'sfml' })} />)
     expect(container.querySelector('table')).toBeNull()
-    expect(container.textContent).toContain('liegt von keiner fremden Quelle eine Prognose vor')
+    expect(container.textContent).toContain('liegt von keiner fremden Quelle eine Prognose für einen Tag mit gemessenem Ertrag vor')
   })
 
   it('F-21: eine nicht gezählte Quelle bekommt einen Satz je Grund — er fordert zu nichts auf', () => {
@@ -183,8 +183,13 @@ describe('O-6 · Quellen-Vergleich', () => {
       'Solcast und NoxCast kommen aus Home Assistant und gehören zu keiner bestimmten Anlage. eedc zeigt jede davon nur'
         + ' an der Anlage, deren Prognosequelle sie ist.',
       'Für SFML schreibt eedc an dieser Anlage keine Stände mit — dafür braucht die Anlage Koordinaten und ein aktives'
-        + ' PV-Modul oder Balkonkraftwerk mit Ausrichtung. Deshalb steht hier keine Zeile.',
+        + ' PV-Modul oder Balkonkraftwerk mit eingetragener Leistung (kWp). Deshalb steht hier keine Zeile.',
     ])
+    // C5 (Lesedurchgang Punkt 15): im Block «Prognosegüte» steht eine fremde Quelle nie — dort ohne «Deshalb …».
+    const imBlockGuete = render(<GueteNichtGezaehlt antwort={a} ort={null} />).container
+    expect(Array.from(imBlockGuete.querySelectorAll('p')).map((p) => p.textContent)[1]).toBe(
+      'Für SFML schreibt eedc an dieser Anlage keine Stände mit — dafür braucht die Anlage Koordinaten und ein aktives'
+        + ' PV-Modul oder Balkonkraftwerk mit eingetragener Leistung (kWp).')
     // Gegenprobe Gesetzt 5: kein «wähle», kein Knopf, kein Sprung.
     expect(container.textContent).not.toMatch(/wähl/i)
     expect(container.querySelector('button, a')).toBeNull()
@@ -217,7 +222,9 @@ describe('Tages-Ist neben der Güte', () => {
     expect(Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent)).not.toContain('Solcast (kWh)')
     // Die Karten unter sm tragen dasselbe.
     const mobil = Array.from(container.querySelectorAll('.sm\\:hidden')).map((e) => e.textContent ?? '').join(' ')
-    expect(mobil).toContain('— kWh')
+    // C5 (Lesedurchgang Punkt 25): ohne Wert «—» ohne Einheit; gemessene 0 kWh mit Einheit.
+    expect(mobil).not.toContain('— kWh')
+    expect(mobil).toContain('09.12.2026—kein PV-Messwert')
     expect(mobil).toContain('0,0 kWh')
   })
 })

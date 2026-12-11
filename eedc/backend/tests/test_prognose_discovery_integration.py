@@ -637,7 +637,7 @@ async def test_noxcast_status_und_waehlbarkeit(monkeypatch):
         "heute_kwh", "heute_erwartung_kwh", "heute_rest_kwh", "morgen_kwh", "uebermorgen_kwh"]
     assert [r["label"] for r in status["rollen"]][:2] == ["Prognose heute", "Erwartung heute"]
     assert status["gefunden"] and status["anzahl_gefunden"] == status["anzahl_gesamt"] == 5
-    assert status["fehlend_wesentlich"] == [] and status["grund"] is None
+    assert status["fehlend_wesentlich"] == [] and status["grund"] is None and status["grund_text"] is None
     assert [r["wesentlich"] for r in status["rollen"]] == [True, True, True, True, False]
     alt = [rolle for _s, rolle in disc.SOLCAST_PATTERNS]
     assert len(alt) == 13 and "heute_erwartung_kwh" not in alt       # Gegenprobe: so stand es vor K3-1
@@ -660,6 +660,10 @@ async def test_noxcast_status_und_waehlbarkeit(monkeypatch):
     route = await prognosen.get_prognose_quellen_status(anlage_id=None, db=None)
     assert (route["noxcast"]["gefunden"], route["noxcast"]["grund"], route["noxcast"]["waehlbar"]) == (
         False, disc.GRUND_SCHEMA, False)
+    # «App: Prognose-Seiten» C5 (Lesedurchgang Punkt 2): der Grund kommt auch in Anwender-Sprache — derselbe Text wie im
+    # Daten-Checker (``GRUND_TEXT``), das Kürzel bleibt im Feld ``grund``.
+    assert route["noxcast"]["grund_text"] == "NoxCast liefert seine Werte in einer Form, die eedc nicht lesen kann"
+    assert route["sfml"]["grund_text"] is None
     assert route["noxcast"]["anzahl_gefunden"] == 0 and route["sfml"]["grund"] is None
 
     # Ohne Home Assistant: keine Quelle des Home Assistant wählbar; Solcast nur mit dem Schlüssel der Anlage.

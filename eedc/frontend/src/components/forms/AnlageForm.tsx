@@ -76,9 +76,14 @@ type PflichtFeld = 'anlagenname' | 'leistung_kwp'
  * `/aussichten/prognose-quellen/status`, Regel `prognose_router.quelle_waehlbar`: erreichbarer Home Assistant und
  * erkannte Integration) — der Client entscheidet das nicht selbst. Ohne Verbindung nie wählbar; solange die Antwort
  * fehlt, gesperrt. Eine gespeicherte Wahl `noxcast` steht damit immer als eigene Option im Feld.
+ *
+ * Eine gesperrte NoxCast-Option nennt ihren Grund wie die SFML-Option (C5, Lesedurchgang Punkt 21): nicht verbunden ·
+ * Erkennung läuft noch (`statusLage` «laedt») · Status nicht abrufbar («fehler») · der Grund der Erkennung im Klartext
+ * (`grund_text`) · nicht erkannt. Die Bedingung der Sperre bleibt `waehlbar`; nur der Text unterscheidet die Lagen.
  */
 export function bauePrognoseQuelleOptionen(
   haVerbunden: boolean, status: Record<string, PrognoseQuellenStatus> | null = null,
+  statusLage: 'laedt' | 'fehler' = 'laedt',
 ): SelectOption[] {
   const N = PROGNOSE_QUELLEN_NAME
   const noxcastWaehlbar = haVerbunden && status?.noxcast?.waehlbar === true
@@ -94,14 +99,23 @@ export function bauePrognoseQuelleOptionen(
     },
     {
       value: 'noxcast',
-      label: !haVerbunden
-        ? `${N.noxcast} (pur) — nur mit verbundenem Home Assistant`
-        : status?.noxcast && !noxcastWaehlbar
-          ? `${N.noxcast} (pur) — in Home Assistant nicht erkannt`
-          : `${N.noxcast} (pur, aus Home Assistant)`,
+      label: noxcastWaehlbar ? `${N.noxcast} (pur, aus Home Assistant)` : `${N.noxcast} (pur) — ${noxcastSperrgrund(haVerbunden, status, statusLage)}`,
       disabled: !noxcastWaehlbar,
     },
   ]
+}
+
+/** Warum die NoxCast-Option gesperrt ist — nur Text; ob sie gesperrt ist, sagt `waehlbar` der Antwort. */
+function noxcastSperrgrund(
+  haVerbunden: boolean, status: Record<string, PrognoseQuellenStatus> | null, statusLage: 'laedt' | 'fehler',
+): string {
+  const s = status?.noxcast
+  if (!haVerbunden) return 'nur mit verbundenem Home Assistant'
+  if (!s) return status === null && statusLage === 'laedt' ? 'Erkennung läuft noch' : 'Status nicht abrufbar'
+  if (s.grund_text) return `nicht verwendbar: ${s.grund_text}`
+  // Erkannt, aber nicht wählbar: die Antwort sah Home Assistant nicht erreichbar (`quelle_waehlbar`).
+  if (s.gefunden) return 'nur mit verbundenem Home Assistant'
+  return 'in Home Assistant nicht erkannt'
 }
 
 /** Erklärtext unter dem Auswahlfeld — hängt an derselben Bedingung. */
@@ -117,7 +131,7 @@ export function prognoseQuelleHinweis(quelle: string, haVerbunden: boolean): str
   if (quelle === 'noxcast') {
     return 'NoxCast-Prognose direkt aus der Integration in Home Assistant, ohne eedc-Korrektur. Setzt eine verbundene Home-Assistant-Instanz voraus — als Add-on oder über einen langlebigen Zugriffstoken.'
   }
-  return 'Solar Forecast ML direkt aus der HA-Integration, ohne eedc-Korrektur. eedc nutzt dabei SFMLs echtes Stundenprofil (bis zu 3 Tage, aus dem evcc-Prognose-Sensor). Setzt eine verbundene Home-Assistant-Instanz voraus — als Add-on oder über einen langlebigen Zugriffstoken.'
+  return 'Solar Forecast ML (SFML) direkt aus der Integration in Home Assistant, ohne eedc-Korrektur. eedc nutzt dabei SFMLs echtes Stundenprofil (bis zu 3 Tage, aus dem evcc-Prognose-Sensor). Setzt eine verbundene Home-Assistant-Instanz voraus — als Add-on oder über einen langlebigen Zugriffstoken.'
 }
 
 export default function AnlageForm({ anlage, onSubmit, onCancel }: AnlageFormProps) {
@@ -155,16 +169,18 @@ export default function AnlageForm({ anlage, onSubmit, onCancel }: AnlageFormPro
   // `sensor.none_*`, weil eine frühe Fassung den Gerätenamen nicht setzte.
   // Er musste in den Add-on-Container sehen, um das herauszufinden.
   const [quellenStatus, setQuellenStatus] = useState<Record<string, PrognoseQuellenStatus> | null>(null)
+  // Ob der letzte Abruf scheiterte — nur für den Text der gesperrten NoxCast-Option («lädt noch» oder «nicht abrufbar»).
+  const [quellenStatusFehler, setQuellenStatusFehler] = useState(false)
 
   // Laden, sobald Home Assistant verbunden ist: die Erkennung fragt Home Assistant, und ihre Antwort sagt auch, ob
   // NoxCast wählbar ist (Stufe C4) — das muss feststehen, bevor jemand die Quelle wechselt. Ohne Verbindung gibt es
   // nichts zu erkennen. Einmal je Öffnen des Formulars, nicht je Wechsel der Auswahl.
   useEffect(() => {
-    if (!haVerbunden) { setQuellenStatus(null); return }
+    if (!haVerbunden) { setQuellenStatus(null); setQuellenStatusFehler(false); return }
     let aktiv = true
     aussichtenApi.getPrognoseQuellenStatus()
-      .then(r => { if (aktiv) setQuellenStatus(r) })
-      .catch(() => { if (aktiv) setQuellenStatus(null) })
+      .then(r => { if (aktiv) { setQuellenStatus(r); setQuellenStatusFehler(false) } })
+      .catch(() => { if (aktiv) { setQuellenStatus(null); setQuellenStatusFehler(true) } })
     return () => { aktiv = false }
   }, [haVerbunden])
   const [submitted, setSubmitted] = useState(false)
@@ -338,7 +354,7 @@ export default function AnlageForm({ anlage, onSubmit, onCancel }: AnlageFormPro
       }))
     : WETTER_PROVIDER_FALLBACK
 
-  const prognoseQuelleOptionen = bauePrognoseQuelleOptionen(haVerbunden, quellenStatus)
+  const prognoseQuelleOptionen = bauePrognoseQuelleOptionen(haVerbunden, quellenStatus, quellenStatusFehler ? 'fehler' : 'laedt')
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>

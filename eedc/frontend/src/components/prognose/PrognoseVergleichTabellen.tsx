@@ -11,7 +11,7 @@ import { Card, Table, TableHead, TableBody, TableFoot, MobilKarte, MobilKarten, 
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
 import { SimpleTooltip } from '../ui/FormelTooltip'
 import { PrognosenVergleich, VergleichsTageAntwort } from '../../api/aussichten'
-import { PROGNOSE_QUELLEN_TEXT, fmtZahl, heuteIso, verschiebeIsoTage } from '../../lib'
+import { PROGNOSE_QUELLEN_NAME, PROGNOSE_QUELLEN_TEXT, fmtZahl, heuteIso, verschiebeIsoTage } from '../../lib'
 import type { PrognoseVergleichVM } from './usePrognoseVergleich'
 import { Abweichung, AbweichungKopf } from './PrognoseAbweichung'
 
@@ -333,11 +333,11 @@ export function Pvg24hTabelle({ vm }: { vm: PrognoseVergleichVM }) {
                 Spaltenplan beider Tabellen deckungsgleich (s. colgroup oben). */}
             <th className={KOPF_ZELLE} aria-hidden="true" />
             <th className={`${KOPF_ZELLE} text-left text-gray-500`}>Std.</th>
-            <th className={`${KOPF_ZELLE} text-right ${Q.openmeteo}`}>OM</th>
-            <AbweichungKopf quelle="OpenMeteo" klasse={Q.openmeteo} />
+            <th className={`${KOPF_ZELLE} text-right ${Q.openmeteo}`}><SimpleTooltip text={PROGNOSE_QUELLEN_NAME.openmeteo}><span>OM</span></SimpleTooltip></th>
+            <AbweichungKopf quelle={PROGNOSE_QUELLEN_NAME.openmeteo} klasse={Q.openmeteo} />
             <th className={`${KOPF_ZELLE} text-right ${eedcKlasse(hasEedc)}`}>eedc</th>
             <AbweichungKopf quelle="eedc" klasse={eedcKlasse(hasEedc)} />
-            {hasSolcast && <th className={`${KOPF_ZELLE} text-right ${Q.solcast}`}>SC</th>}
+            {hasSolcast && <th className={`${KOPF_ZELLE} text-right ${Q.solcast}`}><SimpleTooltip text={PROGNOSE_QUELLEN_NAME.solcast}><span>SC</span></SimpleTooltip></th>}
             {hasSolcast && <AbweichungKopf quelle="Solcast" klasse={Q.solcast} />}
             {hasSfml && <th className={`${KOPF_ZELLE} text-right ${Q.sfml}`}>SFML</th>}
             {hasSfml && <AbweichungKopf quelle="SFML" klasse={Q.sfml} />}
@@ -405,7 +405,7 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
           const devRef = tag.ist_partiell ? mean : (tag.vergangen ? ref : (ref ?? mean))
           const devGemessen = !tag.ist_partiell && ref !== null
           const quellen: { label: string; klasse: string; wert: number | null; bewertet: boolean; extra?: React.ReactNode }[] = [
-            { label: 'OM', klasse: Q.openmeteo, wert: tag.om_kwh, bewertet: true },
+            { label: PROGNOSE_QUELLEN_NAME.openmeteo, klasse: Q.openmeteo, wert: tag.om_kwh, bewertet: true },
             { label: 'eedc', klasse: eedcKlasse(hasEedc), wert: hasEedc ? tag.eedc_kwh : null, bewertet: true },
           ]
           if (hasSolcast) quellen.push({
@@ -451,8 +451,8 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
             <tr className="border-b border-gray-200 dark:border-gray-700">
               <th className={KOPF_ZELLE} aria-label="Wetter"></th>
               <th className={`${KOPF_ZELLE} text-left text-gray-500`}>Datum</th>
-              <th className={`${KOPF_ZELLE} text-right ${Q.openmeteo}`}>OM</th>
-              <AbweichungKopf quelle="OpenMeteo" klasse={Q.openmeteo} />
+              <th className={`${KOPF_ZELLE} text-right ${Q.openmeteo}`}><SimpleTooltip text={PROGNOSE_QUELLEN_NAME.openmeteo}><span>OM</span></SimpleTooltip></th>
+              <AbweichungKopf quelle={PROGNOSE_QUELLEN_NAME.openmeteo} klasse={Q.openmeteo} />
               <th className={`${KOPF_ZELLE} text-right ${eedcKlasse(hasEedc)}`}>eedc</th>
               <AbweichungKopf quelle="eedc" klasse={eedcKlasse(hasEedc)} />
               {hasSolcast && <th className={`${KOPF_ZELLE} text-right ${Q.solcast}`}>Solcast</th>}

@@ -19,7 +19,7 @@ import { SimpleTooltip } from '../ui/FormelTooltip'
 import { LEER_TOKEN, fmtZahl } from '../../lib'
 import type { HeuteAntwort } from '../../api/aussichten'
 import {
-  ERWARTET_HEUTE_ERKLAERUNG, BIS_JETZT_ERKLAERUNG, REST_HEUTE_ERKLAERUNG, MORGEN_ERKLAERUNG, LAGE_ERKLAERUNG,
+  ERWARTET_HEUTE_ERKLAERUNG, BIS_JETZT_ERKLAERUNG, restHeuteErklaerung, MORGEN_ERKLAERUNG, LAGE_ERKLAERUNG,
   OHNE_PV_STUNDEN_SATZ, amMorgenSatz, amMorgenErklaerung, sollKurz, spanneKurz, spanneErklaerung, spanneFuss, lageText, lageBezug,
   quelleName, rueckfallErklaerung, LUECKE_ERKLAERUNG, uhrAusIso, restAbJetzt, zeitgrenzenSatz,
 } from './aussichtHeuteTexte'
@@ -54,7 +54,7 @@ export function AussichtHeuteKopf({ antwort }: { antwort: HeuteAntwort }) {
     {
       title: 'Rest heute', value: wert(k.rest_heute_kwh), unit: 'kWh', color: 'gray', icon: Hourglass,
       subtitle: k.rest_heute_kwh != null && uhr ? restAbJetzt(uhr) : undefined,
-      hinweis: saetze(REST_HEUTE_ERKLAERUNG, LUECKE_ERKLAERUNG),
+      hinweis: saetze(restHeuteErklaerung(k.nachfuehr_faktor != null), LUECKE_ERKLAERUNG),
     },
     {
       title: morgenRueckfall ? 'Morgen (eedc)' : 'Morgen', value: wert(k.morgen_kwh), unit: 'kWh', color: 'gray',

@@ -105,7 +105,7 @@ describe('HeuteSteuern', () => {
   it('«Heute gibt es nichts zu verschieben» aus dem Feld — statt der Karten, mit der Schwelle aus der Antwort', () => {
     render(<HeuteSteuern antwort={steuernAntwort({ nichts_zu_verschieben: true, nichts_zu_verschieben_schwelle_kwh: 3 })} />)
     expect(screen.getByTestId('steuern-nichts-zu-verschieben')).toHaveTextContent(
-      'Heute gibt es nichts zu verschieben: es wird kaum Überschuss erwartet (unter 3,0 kWh), und kein Zeitfenster ist günstiger als jetzt.')
+      'Heute gibt es nichts zu verschieben: es wird kaum Überschuss erwartet (unter 3,0 kWh), und kein Zeitfenster bringt eine Ersparnis.')
     expect(screen.queryByTestId('steuern-karten')).not.toBeInTheDocument()
     expect(screen.queryByText(OHNE_GRUNDLAGE_SATZ)).not.toBeInTheDocument()
     // Die Werte stehen weiter.

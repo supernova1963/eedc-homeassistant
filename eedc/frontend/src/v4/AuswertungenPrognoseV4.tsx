@@ -66,7 +66,7 @@ import { GueteLagen } from '../components/prognose/GueteLagen'
 import { PrognoseStaendeTabelle } from '../components/prognose/PrognoseStaendeTabelle'
 import { useGueteKalender, useGueteLagen, useStaende } from '../components/prognose/useKalenderLagen'
 import {
-  LAGEN_EINLEITUNG, QUELLEN_LAGEN_TITEL, WAHL_GEMEINSAM_SATZ, lagenGrundmengeSatz, quellenLagenGrundmengeSatz,
+  LAGEN_EINLEITUNG, QUELLEN_LAGEN_TITEL, wahlGemeinsamSatz, lagenGrundmengeSatz, quellenLagenGrundmengeSatz,
 } from '../components/prognose/kalenderLagenTexte'
 import {
   SonnenangebotChart, SONNENANGEBOT_SPALTEN, baueSonnenangebot, hatSonnenangebot,
@@ -239,7 +239,7 @@ function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, melde }: {
         <>
           <Parkbar id="tabelle:guete-mindestfall" titel="Prognosegüte"><GueteMindestfall antwort={a} /></Parkbar>
           {satzHier && (
-            <Parkbar id="hinweis:quellen-nicht-gezaehlt" titel="Nicht gezählte Quellen"><GueteNichtGezaehlt antwort={a} /></Parkbar>
+            <Parkbar id="hinweis:quellen-nicht-gezaehlt" titel="Nicht gezählte Quellen"><GueteNichtGezaehlt antwort={a} ort={null} /></Parkbar>
           )}
           {a.tage_liste.length > 0 && (
             <Parkbar id="tabelle:guete-tage" titel="Tage des Zeitraums"><GueteTageTabelle antwort={a} /></Parkbar>
@@ -247,7 +247,7 @@ function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, melde }: {
           <Parkbar id="tabelle:korrektur-nutzen" titel="Nutzen der Korrektur"><KorrekturNutzen antwort={a} /></Parkbar>
         </>
       )}
-      {vm.loading && <TabellenSkeleton label="Lade Genauigkeits-Daten…" />}
+      {vm.loading && <TabellenSkeleton label="Lade Lernfaktor, Wetter-Stratifizierung und Korrekturprofil…" />}
       {vm.error && <Alert type="error">{vm.error}</Alert>}
       {vm.data && (
         <>
@@ -280,12 +280,13 @@ function BlockQuellenVergleich({ guete, melde }: { guete: PrognoseGueteVM; melde
   )
 }
 
-// Zeitraum und Stand — eine Wahl für Prognosegüte, Fehlerkalender und Wetterlage/Monat, an jedem dieser Blöcke sichtbar.
+// Zeitraum und Stand — eine Wahl für Prognosegüte, Quellen-Vergleich (derselbe Abruf), Fehlerkalender und Wetterlage/Monat,
+// an jedem dieser Blöcke außer dem Quellen-Vergleich sichtbar; der Satz nennt ihn, wenn er steht (dieselbe Bedingung).
 function GueteWahlGemeinsam({ vm }: { vm: PrognoseGueteVM }) {
   return (
     <div className="space-y-1">
       <GueteWahl vm={vm} />
-      <p className="text-xs text-gray-500 dark:text-gray-400">{WAHL_GEMEINSAM_SATZ}</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">{wahlGemeinsamSatz(hatQuellenVergleich(vm.antwort))}</p>
     </div>
   )
 }
@@ -521,7 +522,7 @@ function PrognoseInner({ basis }: { basis: AuswertungBasis }) {
     }] : []),
     ...(mitQuellenVergleich && sichtbar('quellen-vergleich') ? [{
       id: 'quellen-vergleich', title: 'Quellen-Vergleich', icon: Scale, farbe: 'text-blue-500', defaultOpen: false,
-      summary: 'Jede gezählte Quelle mit denselben Kennzahlen über dieselben Tage — nicht nach Rang',
+      summary: 'Jede gezählte Quelle mit denselben Kennzahlen über ihre gemeinsamen Tage — nicht nach Rang',
       render: () => <BlockQuellenVergleich guete={guete} melde={melde} />,
     }] : []),
     ...(sichtbar('fehlerkalender') ? [{

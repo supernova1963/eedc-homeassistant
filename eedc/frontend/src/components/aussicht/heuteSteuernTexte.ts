@@ -125,13 +125,15 @@ export const KARTE_FENSTER = 'Gerät ins günstigste Fenster'
 /** K3-11 Punkt 11 (Entwurf), mit der Schwelle aus der Antwort. */
 export function nichtsZuVerschiebenSatz(schwelleKwh: number): string {
   return `Heute gibt es nichts zu verschieben: es wird kaum Überschuss erwartet (unter ${fmtZahl(schwelleKwh, 1)} kWh),`
-    + ' und kein Zeitfenster ist günstiger als jetzt.'
+    + ' und kein Zeitfenster bringt eine Ersparnis.'
 }
 
-/** K3-11 Punkt 2: ohne erwarteten Überschuss (kein Verbrauchsprofil) keine Aussage — nicht «nichts zu verschieben». */
+/** K3-11 Punkt 2: ohne erwarteten Überschuss keine Aussage — nicht «nichts zu verschieben». Die Überschuss-Prognose fehlt
+ *  ohne Verbrauchsprofil und ohne eine Monatszeile der Anlage (der Sensor-Rechner steigt dann früh aus,
+ *  `ha_export/anlage_sensoren.py`). */
 export const OHNE_GRUNDLAGE_SATZ =
-  'Für heute fehlt die Grundlage: ohne Verbrauchsprofil gibt es keine Überschuss-Prognose, und eedc sagt nicht, ob sich'
-  + ' etwas verschieben lässt.'
+  'Für heute fehlt die Grundlage: ohne Verbrauchsprofil oder ohne erfasste Monatsdaten gibt es keine Überschuss-Prognose,'
+  + ' und eedc sagt nicht, ob sich etwas verschieben lässt.'
 
 /** K3-6 Punkt 11 (Entwurf wörtlich). */
 export const VOR_DEM_AUTO_ERKLAERUNG = 'Überschuss vor dem Auto: der erwartete Überschuss, wenn das Auto heute nicht lädt.'

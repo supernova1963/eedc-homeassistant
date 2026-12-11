@@ -233,6 +233,13 @@ NOXCAST_SCHEMA_VERSION = 1
 GRUND_REGISTRY = "Registry nicht lesbar"
 GRUND_SCHEMA = "andere Form (schema_version)"
 GRUND_MEHRERE = "mehrere Systeme"
+#: Derselbe Grund in Anwender-Sprache — eine Stelle für Daten-Checker (``prognosequelle``) und Oberfläche (Feld
+#: ``grund_text`` von ``/aussichten/prognose-quellen/status``, Anlagen-Formular).
+GRUND_TEXT: dict[str, str] = {
+    GRUND_MEHRERE: "Home Assistant führt mehr als ein NoxCast-System, eedc kann keines dieser Anlage zuordnen",
+    GRUND_SCHEMA: "NoxCast liefert seine Werte in einer Form, die eedc nicht lesen kann",
+    GRUND_REGISTRY: "eedc kann die Zuordnung der NoxCast-Sensoren in Home Assistant nicht lesen",
+}
 
 # Normalisierter Anzeigename → Rolle. Zweiter Rückfall, falls die Entity-
 # Registry nicht lesbar ist (alte HA-Version, WebSocket gesperrt). Deutsche
@@ -553,6 +560,8 @@ async def discovery_status(integration: str) -> dict:
         "anzahl_entities": res.anzahl_entities,
         # Warum eine vorhandene Integration «nicht erkannt» ist (nur NoxCast, ``GRUND_*``), sonst ``None``.
         "grund": res.grund,
+        # Derselbe Grund in Anwender-Sprache (``GRUND_TEXT``) — die Oberfläche zeigt ihn, nicht das Kürzel.
+        "grund_text": GRUND_TEXT.get(res.grund, res.grund) if res.grund is not None else None,
     }
 
 

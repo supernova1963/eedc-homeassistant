@@ -32,22 +32,15 @@ from .ziele import ziel_anlage
 #: Die Quellen, für die der Befund gilt, mit dem Namen der Oberfläche.
 NAMEN: dict[str, str] = {"sfml": "Solar Forecast ML", "noxcast": "NoxCast", "solcast": "Solcast"}
 
-#: Warum eine vorhandene NoxCast-Integration «nicht erkannt» ist (``prognose_discovery.GRUND_*``) — in Anwender-Sprache.
-_NOXCAST_GRUND: dict[str, str] = {
-    "mehrere Systeme": "Home Assistant führt mehr als ein NoxCast-System, eedc kann keines dieser Anlage zuordnen",
-    "andere Form (schema_version)": "NoxCast liefert seine Werte in einer Form, die eedc nicht lesen kann",
-    "Registry nicht lesbar": "eedc kann die Zuordnung der NoxCast-Sensoren in Home Assistant nicht lesen",
-}
-
 
 async def _grund_ha_integration(quelle: str) -> Optional[str]:
     """SFML und NoxCast: warum die Quelle für heute keinen Tageswert liefert — ``None``, wenn sie einen liefert."""
-    from backend.services.prognose_discovery import ROLLEN_LABELS, discover_prognose_sensoren
+    from backend.services.prognose_discovery import GRUND_TEXT, ROLLEN_LABELS, discover_prognose_sensoren
 
     disc = await discover_prognose_sensoren(quelle)
     if not disc.gefunden:
         if disc.grund is not None:
-            return _NOXCAST_GRUND.get(disc.grund, disc.grund)
+            return GRUND_TEXT.get(disc.grund, disc.grund)
         return f"eedc findet in Home Assistant keine Sensoren von {NAMEN[quelle]}"
     if disc.wert("heute_kwh") is None:
         return f"der Sensor «{ROLLEN_LABELS['heute_kwh']}» hat keinen Wert"
