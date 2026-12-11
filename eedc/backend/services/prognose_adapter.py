@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from backend.core.berechnungen.slot_konvention import (
@@ -332,6 +332,25 @@ def noxcast_stundenprofil_aus_hourly(hourly, tag: date) -> list[float] | None:
             slots[slot] += kwh
             getroffen = True
     return slots if getroffen else None
+
+
+#: Die NoxCast-Rollen, deren ``hourly`` ein Tagesprofil trägt — Index = Tage ab heute (K3-1: «Prognose heute», «Prognose
+#: morgen», «Prognose übermorgen»).
+NOXCAST_TAGES_ROLLEN: tuple[str, ...] = ("heute_kwh", "morgen_kwh", "uebermorgen_kwh")
+
+
+def noxcast_tagesprofile(disc, heute: date) -> list[list[float] | None] | None:
+    """Die Stundenprofile der NoxCast-Tage ab ``heute`` (Live-Sicht, K3-1) — je Tag ``noxcast_stundenprofil_aus_hourly``
+    über das Attribut ``hourly`` der Rolle aus ``NOXCAST_TAGES_ROLLEN``; ein Tag ohne lesbares ``hourly`` ist ``None``.
+
+    Das Profil von heute kommt aus «Prognose heute» (um 06:00 festgeschrieben), wie in der Mitschrift (C2, F-8).
+    Returns ``None``, wenn kein Tag ein Profil trägt."""
+    tage = []
+    for i, rolle in enumerate(NOXCAST_TAGES_ROLLEN):
+        sensor = disc.sensoren.get(rolle)
+        hourly = sensor.attribute.get("hourly") if sensor is not None else None
+        tage.append(noxcast_stundenprofil_aus_hourly(hourly, heute + timedelta(days=i)))
+    return tage if any(t is not None for t in tage) else None
 
 
 def sfml_profil(slots_kw, datum: date | None = None) -> StundenProfil:

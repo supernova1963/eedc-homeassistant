@@ -15,6 +15,10 @@ liefert aktuell keine Daten, eedc-Prognose aktiv.", die Zahlen sind die des
 Kanons (Tageswert, Rest, rollend), keine Quellen-Tage.
 
 Gestellt wie ``test_n689_live_wetter_antwortmodell.py``; über HTTP.
+
+**Zulässige Werte (C3 K3-1)** am Ende: die Schreib-Route der Anlage nimmt nur
+``prognose_router.ZULAESSIGE_PROGNOSEQUELLEN``; ein unbekannter Bestandswert wird
+weiter gelesen und fällt in der Live-Sicht mit Hinweis auf eedc zurück.
 Schwesterdateien: ``test_n695_live_wetter_vm_nm_quelle.py``, Frontend
 ``components/live/SolarAussichtTeilwerte.test.tsx``.
 """
@@ -181,3 +185,41 @@ async def test_sfml_rueckfall_unveraendert_und_solcast_wird_weiter_mitgeschriebe
     assert res["prognose_quelle_hinweis"] == SFML_HINWEIS
     assert res["pv_prognose_kwh"] == pytest.approx(21.4)
     assert naehte["gespeichert"] and naehte["gespeichert"][0]["solcast_kwh"] == pytest.approx(18.6)
+
+
+async def test_schreib_route_lehnt_unbekannte_quelle_ab_bestandswert_bleibt_lesbar(db, naehte):
+    """``POST``/``PUT /api/anlagen`` lehnen jeden Wert außerhalb der Liste ab (422), auch eine andere Schreibweise;
+    ``noxcast`` wird angenommen. Ein Bestandswert außerhalb der Liste bleibt lesbar (``GET`` 200, ``AnlageResponse``
+    prüft nicht) und ergibt in der Live-Sicht eedc mit dem Hinweis «Unbekannte Quelle …». Gegenprobe im selben Test:
+    an der Prüfung vorbei (``model_construct``) speichert dieselbe Route den Wert — die Prüfung ist das Schema."""
+    from backend.api.routes import anlagen
+
+    app = FastAPI()
+    app.include_router(anlagen.router, prefix="/api/anlagen")
+
+    async def _db():
+        yield db
+
+    app.dependency_overrides[get_db] = _db
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        neu = {"anlagenname": "K3-1", "leistung_kwp": 5.0}
+        for wert in ("NoxCast", "foo", ""):
+            resp = await client.post("/api/anlagen/", json={**neu, "prognose_quelle": wert})
+            assert resp.status_code == 422, (wert, resp.text)
+        resp = await client.post("/api/anlagen/", json={**neu, "prognose_quelle": "noxcast"})
+        assert resp.status_code == 201 and resp.json()["prognose_quelle"] == "noxcast"
+        aid = resp.json()["id"]
+        resp = await client.put(f"/api/anlagen/{aid}", json={"prognose_quelle": "Solcast"})
+        assert resp.status_code == 422, resp.text
+        for wert in ("sfml", "solcast", "eedc", None):
+            resp = await client.put(f"/api/anlagen/{aid}", json={"prognose_quelle": wert})
+            assert resp.status_code == 200 and resp.json()["prognose_quelle"] == wert
+
+        # Gegenprobe: an der Prüfung vorbei speichert die Route jeden Wert.
+        await anlagen.update_anlage(aid, anlagen.AnlageUpdate.model_construct(prognose_quelle="foo"), db)
+        resp = await client.get(f"/api/anlagen/{aid}")
+        assert resp.status_code == 200 and resp.json()["prognose_quelle"] == "foo"
+
+    res = await _http(db, "foo")
+    assert (res["prognose_quelle"], res["prognose_quelle_hinweis"]) == ("eedc", "Unbekannte Quelle 'foo'. eedc-Prognose aktiv.")
+    assert res["pv_prognose_kwh"] == pytest.approx(21.4)

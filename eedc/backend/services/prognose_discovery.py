@@ -137,6 +137,7 @@ SOLCAST_PATTERNS: list[tuple[str, str]] = [
 ROLLEN_LABELS: dict[str, str] = {
     "stundenprofil": "Stundenprofil (Mehrtages-Verlauf)",
     "heute_kwh": "Prognose heute",
+    "heute_erwartung_kwh": "Erwartung heute",
     "heute_rest_kwh": "Prognose Rest heute",
     "morgen_kwh": "Prognose morgen",
     "uebermorgen_kwh": "Prognose übermorgen",
@@ -159,6 +160,8 @@ ROLLEN_LABELS: dict[str, str] = {
 ROLLEN_WESENTLICH: dict[str, tuple[str, ...]] = {
     "sfml": ("heute_kwh", "morgen_kwh", "stundenprofil"),
     "solcast": ("heute_kwh", "morgen_kwh"),
+    # K3-1: Tagesprognose, nachgeführter Wert und Rest heute kommen aus je einem Sensor (nichts nachgerechnet).
+    "noxcast": ("heute_kwh", "heute_erwartung_kwh", "heute_rest_kwh", "morgen_kwh"),
 }
 
 SFML_PREFIXES = ["sensor.solar_forecast_ml_", "sensor.prognose_", "sensor.beste_stunde",
@@ -221,8 +224,10 @@ NOXCAST_UNIQUE_KERNE: dict[str, str] = {
 }
 #: Attribute, die an jedem NoxCast-Sensor mitgenommen werden (``DiscoveredSensor.attribute``).
 NOXCAST_ATTRIBUTE: tuple[str, ...] = ("hourly", "schema_version")
-#: Die Rollen, die eedc liest — ihre ``schema_version`` muss 1 sein (die abgelegte Form).
-NOXCAST_GELESEN: tuple[str, ...] = ("heute_erwartung_kwh", "morgen_kwh", "heute_kwh")
+#: Die Rollen, die eedc liest — ihre ``schema_version`` muss 1 sein (die abgelegte Form). ``heute_rest_kwh`` seit C3
+#: K3-1 (die Live-Sicht liest den Rest); ``uebermorgen_kwh`` liest die Live-Sicht auch, ihre Attribute sind in der
+#: abgelegten Form nicht abgerufen — ohne bekannte Form keine Prüfung (sonst wäre NoxCast ohne Beleg «nicht erkannt»).
+NOXCAST_GELESEN: tuple[str, ...] = ("heute_erwartung_kwh", "morgen_kwh", "heute_kwh", "heute_rest_kwh")
 NOXCAST_SCHEMA_VERSION = 1
 
 GRUND_REGISTRY = "Registry nicht lesbar"
@@ -284,7 +289,7 @@ async def discover_prognose_sensoren(integration: str) -> PrognoseDiscoveryResul
     Erkennt Sensoren einer Prognose-Integration aus den HA-States.
 
     Args:
-        integration: "sfml" oder "solcast"
+        integration: "sfml", "solcast" oder "noxcast"
 
     Returns:
         PrognoseDiscoveryResult mit gematchten Sensoren und aktuellen Werten.
@@ -471,7 +476,7 @@ async def _noxcast_grund(aufl, eintraege: Optional[dict], states: list[dict]) ->
 
     Registry nicht lesbar (bis zur Lab-Messung gibt es keinen Rückfall, F-19) · die Gesamt-Sensoren der Integration
     tragen mehr als ein ``config_entry_id`` (die Stufe «Kennung» nähme sonst je Rolle den ersten Treffer und mischte zwei
-    Systeme) · einer der drei gelesenen Sensoren trägt eine ``schema_version`` ungleich 1 oder keine."""
+    Systeme) · einer der gelesenen Sensoren (``NOXCAST_GELESEN``) trägt eine ``schema_version`` ungleich 1 oder keine."""
     from backend.services.ha_integration_aufloeser import integration_entity_ids
 
     if eintraege is None:
@@ -515,10 +520,9 @@ async def discovery_status(integration: str) -> dict:
     dem Anwender zu überlassen, es im Container nachzusehen.
     """
     res = await discover_prognose_sensoren(integration)
-    patterns = SFML_PATTERNS if integration == "sfml" else SOLCAST_PATTERNS
     wesentlich = ROLLEN_WESENTLICH.get(integration, ())
     rollen = []
-    for _suffix, rolle in patterns:
+    for rolle in _status_rollen(integration):
         s = res.sensoren.get(rolle)
         rollen.append({
             "rolle": rolle,
@@ -547,4 +551,16 @@ async def discovery_status(integration: str) -> dict:
         "menge_quelle": res.menge_quelle,
         "rolle_quelle": res.rolle_quelle,
         "anzahl_entities": res.anzahl_entities,
+        # Warum eine vorhandene Integration «nicht erkannt» ist (nur NoxCast, ``GRUND_*``), sonst ``None``.
+        "grund": res.grund,
     }
+
+
+def _status_rollen(integration: str) -> list[str]:
+    """Die Rollen der Status-Anzeige je Integration, in fester Reihenfolge — NoxCast aus seinen Kernen (die Listen der
+    Stufe Muster sind für NoxCast leer); bis C3 nahm ``noxcast`` hier die Solcast-Muster."""
+    if integration == "sfml":
+        return [rolle for _suffix, rolle in SFML_PATTERNS]
+    if integration == "noxcast":
+        return list(dict.fromkeys(NOXCAST_UNIQUE_KERNE.values()))
+    return [rolle for _suffix, rolle in SOLCAST_PATTERNS]

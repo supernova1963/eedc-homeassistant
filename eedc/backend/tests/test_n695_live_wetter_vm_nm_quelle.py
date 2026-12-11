@@ -22,6 +22,9 @@ Solcast-Folgetage per Datum zugeordnet werden können (kein ``date.today()`` in
 der Probe, Wächter ``test_konformitaet_echte_uhr_in_tests.py``).
 Schwesterdateien: ``test_n689_live_wetter_antwortmodell.py``,
 ``test_n696_live_wetter_solcast_rueckfall.py``.
+
+**NoxCast (C3 K3-1)** am Ende: die Erkennung läuft echt über die Attrappe aus ``form.json`` (Gerüst aus
+``test_prognose_discovery_integration.py``), ihr Ergebnis geht über dieselbe Naht in die Route.
 """
 from __future__ import annotations
 
@@ -35,6 +38,7 @@ from fastapi import FastAPI
 from backend.api.deps import get_db
 from backend.api.routes import live_wetter, live_wetter_antwort
 from backend.models import Anlage
+from backend.services.prognose_discovery import discover_prognose_sensoren as _echte_erkennung
 
 pytestmark = pytest.mark.asyncio
 
@@ -119,7 +123,7 @@ def naehte(monkeypatch):
     import backend.services.solcast_service as scs
     import backend.services.verbrauchsprognose_heute as vph
 
-    stand = {"solcast": _solcast(), "sfml": _sfml_ohne_forecast()}
+    stand = {"solcast": _solcast(), "sfml": _sfml_ohne_forecast(), "noxcast": None}
 
     async def _lade(anlage, gruppen, cache_key):  # noqa: ARG001
         return (_om(), None, True)
@@ -136,8 +140,8 @@ def naehte(monkeypatch):
     async def _solcast_f(anlage):  # noqa: ARG001
         return stand["solcast"]
 
-    async def _disc(integration):  # noqa: ARG001
-        return stand["sfml"]
+    async def _disc(integration):
+        return stand["noxcast"] if integration == "noxcast" else stand["sfml"]
 
     class _HA:
         is_available = True
@@ -214,3 +218,89 @@ async def test_eedc_hat_keine_quellen_tage(db, naehte):
     """eedc: kein Feld zu beschriften — der Kanon gilt für alle Zahlen."""
     res = await _http(db, "eedc")
     assert res["prognose_quelle_tage"] is None
+
+
+# ── NoxCast als Quelle (C3 K3-1) ─────────────────────────────────────────────
+
+
+async def _noxcast_erkannt(monkeypatch, **schema):
+    """Die echte Erkennung über die Attrappe aus ``form.json`` (Gerüst der Discovery-Tests), mit Stunden für ``TAG``:
+    «Prognose heute» trägt 0,4 kWh am Schlüssel 08:00 (+01:00) und 0,5 von 09:00 bis 15:00, «Prognose morgen» 0,6 von
+    09:00 bis 15:00 am Folgetag. ``schema``: ``schema_version`` je System-Sensor (Endung der Entity-ID). Die Stellung
+    der Erkennung gilt nur im Block; der Zwischenspeicher wird danach geleert."""
+    from backend.services import prognose_discovery as pdisc
+    from backend.tests.test_prognose_discovery_integration import _nox_welt, _stelle_nox
+
+    def hourly(tag: int, werte: dict) -> dict:
+        return {f"{_iso(tag)}T{h:02d}:00:00+01:00": werte.get(h, 0) for h in range(24)}
+
+    states, menge, eintraege = _nox_welt()
+    attrs = {"prognose_heute": {"hourly": hourly(0, {8: 0.4, **{h: 0.5 for h in range(9, 16)}})},
+             "prognose_morgen": {"hourly": hourly(1, {h: 0.6 for h in range(9, 16)})}}
+    for endung, version in schema.items():
+        attrs.setdefault(endung, {})["schema_version"] = version
+    for st in states:
+        endung = st["entity_id"].removeprefix("sensor.system_noxcast_")
+        st["attributes"].update(attrs.get(endung, {}))
+    try:
+        with monkeypatch.context() as m:
+            _stelle_nox(m, states, menge=menge, eintraege=eintraege)
+            return await _echte_erkennung("noxcast")
+    finally:
+        pdisc.invalidate_cache()
+
+
+async def test_noxcast_gewaehlt_liefert_und_schema_2_faellt_zurueck(db, naehte, monkeypatch):
+    """NoxCast gewählt und erkannt: Tagesprognose heute aus «Prognose heute» (7,3, nicht «Erwartung heute» 6,9),
+    nachgeführt und Rest aus «Erwartung heute»/«Erwartung Rest heute» (nichts nachgerechnet), morgen/übermorgen aus
+    ihren Sensoren, die Kurve aus ``hourly`` mit Versatz (Schlüssel 08:00 = Stundenbeginn ⇒ Backward-Slot 9). Die
+    Vergleichs-Route folgt demselben nachgeführten Wert; bei eedc, Solcast oder SFML ändert ein erkanntes NoxCast an
+    der Antwort nichts. Gegenprobe im selben Test: ``schema_version`` 2 an «Prognose heute» ⇒ nicht erkannt ⇒ eedc mit
+    Hinweis, alle Zahlen aus dem Kanon."""
+    from backend.api.routes import prognosen
+    from backend.services.prognose_router import PrognoseQuelleResult
+
+    naehte["noxcast"] = await _noxcast_erkannt(monkeypatch)
+    res = await _http(db, "noxcast")
+
+    assert (res["prognose_quelle"], res["prognose_quelle_hinweis"]) == ("noxcast", None)
+    assert res["pv_prognose_kwh"] == pytest.approx(7.3)
+    assert (res["pv_prognose_heute_rollend_kwh"], res["pv_prognose_rest_kwh"]) == (6.9, 2.1)
+    assert res["pv_prognose_nachfuehr_faktor"] is None
+    tage = res["prognose_quelle_tage"]
+    assert [t["kwh"] for t in tage] == [7.3, 11.4, 9.0]
+    assert [t["rueckfall"] for t in tage] == [None, None, None]
+    assert [t.get("vm_nm_rueckfall") for t in tage] == [None, None, "eedc"]
+    assert tage[1]["vm_kwh"] + tage[1]["nm_kwh"] == pytest.approx(4.2), "VM/NM morgen aus «Prognose morgen».hourly"
+    assert res["prognose_quelle_hat_profil"] is True
+    reihe = {p["zeit"]: p.get("pv_ml_prognose_kw") for p in res["verbrauchsprofil"]}
+    assert (reihe["08:00"], reihe["09:00"], reihe["10:00"]) == (0.0, 0.4, 0.5), "Versatz: Stundenbeginn 08:00 ⇒ Slot 9"
+
+    pq = PrognoseQuelleResult(quelle="noxcast", gewuenscht="noxcast")
+    erwartung = await prognosen._noxcast_erwartung_heute(pq)
+    leer = SimpleNamespace(openmeteo_stundenprofil=[], eedc_stundenprofil=[])
+    ohne_sfml = SimpleNamespace(sfml_verfuegbar=False, sfml_tagesprofile=[[]])
+    gesamt = prognosen._verbleibend(pq, 3.0, 10, leer, _solcast(), ohne_sfml, noxcast_erwartung=erwartung)
+    assert erwartung == gesamt.verbleibend_kwh == res["pv_prognose_heute_rollend_kwh"]
+    # Ohne den Wert greift die Kaskade der Gesamtspalte wie bei SFML ohne Daten (zuerst Solcast).
+    ohne = prognosen._verbleibend(pq, 3.0, 10, leer, _solcast(), ohne_sfml)
+    assert ohne.verbleibend_kwh == ohne.verbleibend_solcast_kwh != erwartung
+    assert await prognosen._noxcast_erwartung_heute(PrognoseQuelleResult(quelle="sfml")) is None
+
+    # Reichweite: ist eine andere Quelle gewählt, ändert ein erkanntes NoxCast an der Antwort nichts.
+    for quelle in ("eedc", "solcast", "sfml"):
+        mit = await _http(db, quelle)
+        erkannt, naehte["noxcast"] = naehte["noxcast"], None
+        ohne = await _http(db, quelle)
+        naehte["noxcast"] = erkannt
+        assert {**mit, "anlage_id": 0} == {**ohne, "anlage_id": 0}, quelle
+
+    # Gegenprobe: dieselbe Lage mit schema_version 2 an «Prognose heute».
+    naehte["noxcast"] = await _noxcast_erkannt(monkeypatch, prognose_heute=2)
+    assert (naehte["noxcast"].gefunden, naehte["noxcast"].grund) == (False, "andere Form (schema_version)")
+    res = await _http(db, "noxcast")
+    assert res["prognose_quelle"] == "eedc"
+    assert res["prognose_quelle_hinweis"] == "NoxCast liefert aktuell keine Daten, eedc-Prognose aktiv."
+    assert (res["pv_prognose_kwh"], res["pv_prognose_rest_kwh"], res["pv_prognose_heute_rollend_kwh"]) == (21.4, 7.3, 20.5)
+    assert res["prognose_quelle_tage"] is None and res["prognose_quelle_hat_profil"] is False
+    assert all(p.get("pv_ml_prognose_kw") is None for p in res["verbrauchsprofil"])

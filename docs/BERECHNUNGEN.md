@@ -4776,8 +4776,10 @@ Zeile); Zusatzfelder tragen diese Zeilen nicht.
   Stufen Anzeigename und Entity-ID sind für NoxCast leer, bis gemessen ist, ob sie Anlage und Fläche unterscheiden. Sensoren
   je PV-Fläche (Registry-Feld `config_subentry_id` gesetzt) nehmen nicht teil. **Nicht erkannt** (mit Grund, Log `info`):
   ohne lesbare Registry («Registry nicht lesbar»), wenn die Gesamt-Sensoren mehr als einen Eintrag (`config_entry_id`)
-  tragen («mehrere Systeme» — eedc weiß dann nicht, welches System zu welcher Anlage gehört) und wenn einer der drei
-  gelesenen Sensoren eine andere `schema_version` als 1 oder keine trägt («andere Form»).
+  tragen («mehrere Systeme» — eedc weiß dann nicht, welches System zu welcher Anlage gehört) und wenn einer der vier
+  gelesenen Sensoren («Prognose heute», «Erwartung heute», «Erwartung Rest heute», «Prognose morgen») eine andere
+  `schema_version` als 1 oder keine trägt («andere Form»; «Prognose übermorgen» wird nicht geprüft, seine Form ist nicht
+  gemessen).
 - **Mehrere Anlagen:** die Erkennung gilt für das Home Assistant — jede Anlage mit Koordinaten und aktiver PV bekommt
   dieselben Zeilen `sfml`, `noxcast` und `solcast` (über Home Assistant); welche Anlage eedc sie zeigt, ist offen (Stufe C3).
   Je Stundenlauf liest eedc jede Integration einmal: die Erkennung hält ihr Ergebnis 5 Minuten, Menge und Registry 15 Minuten,
@@ -4800,6 +4802,39 @@ der Anlage (Fremdschlüssel) und nach **400 Tagen**: der Job «API-Cache Cleanup
 als 400 Tage (der Tag genau 400 Tage zurück bleibt), mit einer Log-Zeile, ohne Eintrag im Aktivitäts-Protokoll. Ein Fehler
 des Schreibers erreicht den Stundenlauf nicht; er steht als Warnung im Log und höchstens einmal je Tag im
 Aktivitäts-Protokoll («Prognose-Mitschrift fehlgeschlagen», Kategorie `scheduler`).
+
+### 4.1e NoxCast als gewählte Quelle (Live-Sicht und Prognosen-Vergleich)
+
+Noch ohne Oberfläche: das Feld «PV-Prognose-Quelle» bietet NoxCast erst mit der Stufe C4 an; bis dahin trägt keine
+Anlage den Wert. **Zulässige Werte** von `prognose_quelle`: `eedc`, `solcast`, `sfml`, `noxcast` — an einer Stelle
+(`services/prognose_router.py::ZULAESSIGE_PROGNOSEQUELLEN`). Anlegen und Ändern einer Anlage weisen jeden anderen Wert ab
+(HTTP 422; leer = nicht gesetzt bleibt erlaubt und gilt als `eedc`; Groß-/Kleinschreibung zählt). Ein gespeicherter
+unbekannter Wert wird weiter gelesen: eedc-Prognose mit dem Hinweis «Unbekannte Quelle '…'».
+
+**Wählbar** (`prognose_router.quelle_waehlbar`, Feld `waehlbar` der Route `GET /api/aussichten/prognose-quellen/status`,
+mit `anlage_id` für den Solcast-API-Schlüssel): `eedc` immer · `solcast` mit erreichbarem Home Assistant oder API-Schlüssel
+der Anlage · `sfml` und `noxcast` mit erreichbarem Home Assistant **und** erkannter Integration (§4.1d «Erkennung NoxCast»;
+`grund` nennt, warum nicht).
+
+**Was eedc liest, wenn NoxCast gewählt ist** — die Werte der Sensoren, nichts nachgerechnet, ohne Lernfaktor:
+
+| Live-Feld | NoxCast-Sensor (Kern der `unique_id`) |
+|-----------|---------------------------------------|
+| Tagesprognose heute (`pv_prognose_kwh`, Tag 0) | «Prognose heute» (`energy_today`, um 06:00 festgeschrieben) |
+| nachgeführter Tageswert (`pv_prognose_heute_rollend_kwh`) | «Erwartung heute» (`energy_expected_today`), eine Nachkommastelle |
+| verbleibender Ertrag (`pv_prognose_rest_kwh`) | «Erwartung Rest heute» (`energy_expected_remaining_today`), eine Nachkommastelle |
+| Tag 1 und Tag 2 | «Prognose morgen» (`energy_tomorrow`), «Prognose übermorgen» (`energy_day_after`) |
+| Stundenreihe je Tag (Kurve, VM/NM-Split) | Attribut `hourly` des Tages-Sensors, Stundenbeginn ⇒ Backward-Slot = Stunde + 1 (§4.1d «NoxCast-Profil») |
+
+`pv_prognose_nachfuehr_faktor`, `pv_prognose_rest_modell_kwh` und `pv_prognose_soll_bisher_kwh` stehen leer (sie gehören zur eedc-Nachführung). Fehlt einem Folgetag der
+Tageswert, gilt die Summe seiner Stunden; fehlt beides, steht «eedc» an dem Tag. **Rückfall:** ohne erreichbares Home
+Assistant «NoxCast braucht eine verbundene Home-Assistant-Instanz. eedc-Prognose aktiv.»; erkennt eedc NoxCast nicht
+(fehlt, mehrere Systeme, andere `schema_version`) oder liefert «Prognose heute» keinen Wert, «NoxCast liefert aktuell keine
+Daten, eedc-Prognose aktiv.» — dieselbe Regel wie bei SFML und Solcast (`live_wetter_antwort._pq_nach_abruf`).
+
+**Prognosen-Vergleich:** keine eigene NoxCast-Spalte; die Gesamtspalte «verbleibend» folgt bei gewählter NoxCast-Quelle
+«Erwartung heute» (`prognosen.py::_verbleibend`), ohne diesen Wert der bisherigen Folge (Solcast, eedc, OpenMeteo).
+Die Energieprofil-Tagesprognose und der HA-Export rechnen weiter mit der eedc-Prognose.
 
 ### 4.2 Langfrist-Prognose (12 Monate)
 

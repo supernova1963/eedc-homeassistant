@@ -9,12 +9,13 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from datetime import date
 
 from backend.api.deps import get_db
 from backend.core.exceptions import not_found
 from backend.models.anlage import Anlage, AnlageFoto
+from backend.services.prognose_router import pruefe_prognose_quelle
 from backend.services.infothek_datei_service import verarbeite_bild, validiere_dateityp, ist_bild
 
 
@@ -65,7 +66,7 @@ class AnlageBase(BaseModel):
     # Energiefluss-Anzeige
     netz_puffer_w: Optional[int] = Field(100, ge=0, le=1000, description="Netz-Puffer in Watt: unterhalb wird Balance (grün) angezeigt")
     # Prognosequelle pro Anlage
-    prognose_quelle: Optional[str] = Field("eedc", max_length=30, description="Prognosequelle: eedc (Default, mit Lernfaktor), solcast (pur), sfml (pur, nur HA)")
+    prognose_quelle: Optional[str] = Field("eedc", max_length=30, description="Prognosequelle: eedc (Default, mit Lernfaktor), solcast (pur), sfml (pur, nur HA), noxcast (pur, nur HA)")
     # §51 EEG: Wegfall der Einspeisevergütung in Negativpreis-Stunden (manueller Schalter)
     unterliegt_eeg_51: Optional[bool] = Field(False, description="§51 EEG: Einspeisevergütung entfällt in Stunden mit negativem Börsenpreis (nur Neuanlagen ab Solarpaket I). Default aus.")
     # Günstig-Schwelle der Börsenpreis-Sensoren (HA-Export)
@@ -76,6 +77,10 @@ class AnlageCreate(AnlageBase):
     """Schema für Anlage-Erstellung."""
     # community_hash wird nicht bei Create akzeptiert (nur über Community-API gesetzt)
     community_hash: None = None
+
+    # K3-1: nur die Schreib-Schemas prüfen den Wert — ``AnlageResponse`` erbt ``AnlageBase`` und muss einen
+    # unbekannten Bestandswert weiter lesen können (der Resolver macht daraus «eedc mit Hinweis»).
+    _prognose_quelle_zulaessig = field_validator("prognose_quelle")(pruefe_prognose_quelle)
 
 
 class AnlageUpdate(BaseModel):
@@ -108,6 +113,8 @@ class AnlageUpdate(BaseModel):
     prognose_quelle: Optional[str] = Field(None, max_length=30)
     unterliegt_eeg_51: Optional[bool] = None
     guenstig_schwelle_prozent: Optional[float] = Field(None, ge=0, le=50)
+
+    _prognose_quelle_zulaessig = field_validator("prognose_quelle")(pruefe_prognose_quelle)
 
 
 class SensorConfigUpdate(BaseModel):

@@ -354,17 +354,34 @@ def _profil_zu_eintraegen(p: StundenProfil) -> list[StundenProfilEintrag]:
 
 
 @router.get("/prognose-quellen/status")
-async def get_prognose_quellen_status():
-    """Was die Auto-Erkennung für SFML und Solcast je Rolle findet.
+async def get_prognose_quellen_status(anlage_id: Optional[int] = None, db: AsyncSession = Depends(get_db)):
+    """Was die Auto-Erkennung für SFML, Solcast und NoxCast je Rolle findet — und ob die Quelle wählbar ist.
 
     ⚑ Der Pfad heißt bewusst NICHT ``/prognosen/…`` — darunter liegt
     ``/prognosen/{anlage_id}``, und FastAPI würde ein Wort dahinter als
     Anlagen-ID lesen. Ein eigener Zweig ist billiger als eine Reihenfolge-Wette.
 
-    Anlagenunabhängig: die Erkennung fragt die HA-Instanz, nicht die Anlage.
+    Die Erkennung ist anlagenunabhängig: sie fragt die HA-Instanz, nicht die Anlage. ``waehlbar`` (C3 K3-1, Feld der
+    Antwort statt Client-Wissen, Regel ``prognose_router.quelle_waehlbar``) braucht die Anlage nur für Solcast mit
+    eigenem API-Schlüssel — ohne ``anlage_id`` zählt nur der Weg über Home Assistant. ``eedc`` ist immer wählbar und
+    steht hier nicht.
     """
+    from backend.services.ha_state_service import get_ha_state_service
     from backend.services.prognose_discovery import discovery_status
-    return {i: await discovery_status(i) for i in ("sfml", "solcast")}
+    from backend.services.prognose_router import quelle_waehlbar
+
+    anlage = None
+    if anlage_id is not None:
+        anlage = await db.get(Anlage, anlage_id)
+        if anlage is None:
+            raise not_found("Anlage", anlage_id)
+    ha_erreichbar = get_ha_state_service().is_available
+    status = {i: await discovery_status(i) for i in ("sfml", "solcast", "noxcast")}
+    for integration, eintrag in status.items():
+        eintrag["waehlbar"] = quelle_waehlbar(
+            integration, ha_erreichbar=ha_erreichbar, erkannt=eintrag["gefunden"], anlage=anlage,
+        )
+    return status
 
 
 # ── Zwischenstände der Vergleichs-Route (RF-28) ──────────────────────────────
@@ -498,11 +515,13 @@ async def get_prognosen_vergleich(
     # HA-Add-on; KEIN Cross-Quellen-Genauigkeits-Ranking.
     pq = resolve_prognose_quelle(anlage)
     sfml = await _sfml_spalte(pq, heute)
+    noxcast_erwartung = await _noxcast_erwartung_heute(pq)
 
     ist = await _ist_heute(db, anlage_id, heute, now, ist_rows.zeilen, tagessumme_kwh=ist_rows.summe_kwh)
 
     aktuelle_stunde = now.hour
-    verbleibend = _verbleibend(pq, ist.ist_heute_kwh, ist.ist_bis_slot, kanon, solcast, sfml)
+    verbleibend = _verbleibend(pq, ist.ist_heute_kwh, ist.ist_bis_slot, kanon, solcast, sfml,
+                               noxcast_erwartung=noxcast_erwartung)
     sc = _solcast_aufbereiten(solcast, heute)
     haelften = _tageshaelften(anlage, heute, kanon, sfml, sc.solcast_stundenprofil, solcast, ist.ist_stundenprofil)
 
@@ -786,6 +805,22 @@ async def _sfml_discovery(pq, heute: date):
     return sfml_tagesprofile, sfml_heute_kwh, sfml_morgen_kwh, sfml_uebermorgen_kwh
 
 
+async def _noxcast_erwartung_heute(pq) -> Optional[float]:
+    """C3 K3-1: bei gewählter NoxCast-Quelle ihr nachgeführter Wert «Erwartung heute» (eine Nachkommastelle) — die
+    Gesamtspalte folgt ihm wie die Live-Sicht (gelesen, nicht aus Slots projiziert). Sonst, ohne Erkennung oder ohne
+    Wert ``None``. Eine NoxCast-Spalte trägt die Route nicht."""
+    if not pq.ist_noxcast:
+        return None
+    try:
+        from backend.services.prognose_discovery import discover_prognose_sensoren
+        disc = await discover_prognose_sensoren("noxcast")
+        wert = disc.wert("heute_erwartung_kwh") if disc.gefunden else None
+    except Exception as e:
+        logger.debug(f"NoxCast-Discovery (Prognosen-Tab) fehlgeschlagen: {e}")
+        return None
+    return round(wert, 1) if wert is not None else None
+
+
 async def _sfml_spalte(pq, heute: date) -> _SfmlSpalte:
     """SFML-Spalte: Discovery, Tagessummen aus dem Profil, Schema-Einträge je Tag."""
     sfml_tagesprofile, sfml_heute_kwh, sfml_morgen_kwh, sfml_uebermorgen_kwh = await _sfml_discovery(pq, heute)
@@ -847,8 +882,11 @@ async def _ist_heute(db: AsyncSession, anlage_id: int, heute: date, now: datetim
 
 def _verbleibend(
     pq, ist_heute_kwh: float, ist_bis_slot: Optional[int], kanon: _KanonSpalten, solcast, sfml: _SfmlSpalte,
+    noxcast_erwartung: Optional[float] = None,
 ) -> _Verbleibend:
-    """Verbleibend je Quelle und für die Gesamtspalte (gewählte Quelle mit Fallback-Kaskade)."""
+    """Verbleibend je Quelle und für die Gesamtspalte (gewählte Quelle mit Fallback-Kaskade).
+
+    ``noxcast_erwartung``: NoxCasts eigener nachgeführter Wert (C3 K3-1), nur bei gewählter NoxCast-Quelle."""
     # ── Verbleibend = Tagesprojektion (IST bisher + Reststunden der Quelle) ──
     # Einheitliches Verfahren für ALLE Spalten (#296 #3/#5/#6):
     #   • #6: nicht mehr „Tagesprognose − IST" je Quelle vs. „IST + Reststunden"
@@ -876,6 +914,8 @@ def _verbleibend(
         verbleibend_kwh = _projektion(sfml_arr)
     elif pq.ist_solcast and verbleibend_solcast_kwh is not None:
         verbleibend_kwh = verbleibend_solcast_kwh
+    elif pq.ist_noxcast and noxcast_erwartung is not None:
+        verbleibend_kwh = noxcast_erwartung
     elif pq.ist_eedc and verbleibend_eedc_kwh is not None:
         verbleibend_kwh = verbleibend_eedc_kwh
     else:

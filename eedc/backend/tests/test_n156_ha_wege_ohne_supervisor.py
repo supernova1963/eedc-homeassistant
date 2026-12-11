@@ -122,6 +122,27 @@ def test_solcast_ohne_ha_und_ohne_key_faellt_zurueck(ha_verbindung):
     assert ergebnis.ist_fallback
 
 
+def test_noxcast_wie_sfml_nur_mit_ha_verbindung(ha_verbindung):
+    """C3 K3-1: NoxCast geht denselben Weg wie SFML — mit HA-Verbindung (auch per Token) gilt die Wahl, ohne fällt sie
+    mit eigenem Hinweis auf eedc zurück. Gegenprobe im selben Test: der SFML-Hinweis bleibt wörtlich, und ein Wert
+    außerhalb der Liste bleibt «Unbekannte Quelle» (vor K3-1 fiel ``noxcast`` genau dorthin)."""
+    from backend.services.prognose_router import resolve_prognose_quelle
+
+    ha_verbindung("langlebiger-token")
+    ergebnis = resolve_prognose_quelle(_anlage_prognose("noxcast"))
+    assert (ergebnis.quelle, ergebnis.ist_noxcast, ergebnis.ist_fallback, ergebnis.hinweis) == ("noxcast", True, False, None)
+
+    ha_verbindung(None)
+    ergebnis = resolve_prognose_quelle(_anlage_prognose("noxcast"))
+    assert (ergebnis.quelle, ergebnis.ist_fallback, ergebnis.gewuenscht) == ("eedc", True, "noxcast")
+    assert ergebnis.hinweis == "NoxCast braucht eine verbundene Home-Assistant-Instanz. eedc-Prognose aktiv."
+    assert resolve_prognose_quelle(_anlage_prognose("sfml")).hinweis == (
+        "SFML braucht eine verbundene Home-Assistant-Instanz. eedc-Prognose aktiv.")
+    for unbekannt in ("NoxCast", "nox"):
+        ergebnis = resolve_prognose_quelle(_anlage_prognose(unbekannt))
+        assert (ergebnis.quelle, ergebnis.hinweis) == ("eedc", f"Unbekannte Quelle '{unbekannt}'. eedc-Prognose aktiv.")
+
+
 # ─── Solcast: Abruf und Statustext stellen dieselbe Frage ─────────────────────
 
 

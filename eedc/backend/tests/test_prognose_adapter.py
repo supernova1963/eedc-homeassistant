@@ -391,6 +391,37 @@ def test_noxcast_hourly_backward_slots_zonenversatz_23_uhr_und_form():
     assert noxcast_stundenprofil_aus_hourly([], DATUM) is None
 
 
+def test_noxcast_tagesprofile_je_tag_aus_seinem_sensor():
+    """C3 K3-1: Tag ``i`` aus dem ``hourly`` der Rolle ``NOXCAST_TAGES_ROLLEN[i]`` («Prognose heute», «… morgen», «…
+    übermorgen»), je mit seinem Datum; ein Tag ohne ``hourly`` bleibt ``None``; kein Tag ⇒ ``None``. Gegenprobe im
+    selben Test: das ``hourly`` von «Prognose morgen» trägt keinen Schlüssel von heute — an Tag 0 gelegt, gäbe es kein
+    Profil (der Tag gehört zur Rolle, nicht zur Position)."""
+    from types import SimpleNamespace
+
+    from backend.services.prognose_adapter import NOXCAST_TAGES_ROLLEN, noxcast_tagesprofile
+    from backend.services.prognose_discovery import DiscoveredSensor, PrognoseDiscoveryResult
+
+    morgen = date(2026, 6, 5)
+
+    def sensor(rolle, hourly):
+        return DiscoveredSensor(entity_id=f"sensor.{rolle}", rolle=rolle, attribute={"hourly": hourly, "schema_version": 1})
+
+    disc = PrognoseDiscoveryResult(integration="noxcast", gefunden=True, sensoren={
+        "heute_kwh": sensor("heute_kwh", _hourly(DATUM, "+02:00")),
+        "morgen_kwh": sensor("morgen_kwh", _hourly(morgen, "+02:00")),
+        "uebermorgen_kwh": DiscoveredSensor(entity_id="sensor.ue", rolle="uebermorgen_kwh"),
+    })
+    tage = noxcast_tagesprofile(disc, DATUM)
+    assert NOXCAST_TAGES_ROLLEN == ("heute_kwh", "morgen_kwh", "uebermorgen_kwh")
+    assert tage[0] == noxcast_stundenprofil_aus_hourly(_hourly(DATUM, "+02:00"), DATUM) and tage[0][9] == 0.8
+    assert tage[1] == noxcast_stundenprofil_aus_hourly(_hourly(morgen, "+02:00"), morgen) and tage[1][9] == 0.8
+    assert tage[2] is None
+    assert noxcast_stundenprofil_aus_hourly(_hourly(morgen, "+02:00"), DATUM) is None     # Gegenprobe
+    assert noxcast_tagesprofile(SimpleNamespace(sensoren={}), DATUM) is None
+    ohne_heute = SimpleNamespace(sensoren={"morgen_kwh": disc.sensoren["morgen_kwh"]})
+    assert noxcast_tagesprofile(ohne_heute, DATUM)[:2] == [None, tage[1]]
+
+
 def test_sfml_profil_heute_forecast_vor_hours_tag_aus_dem_parameter():
     """Die eine Folge (Live-Sicht und Mitschrift): ``forecast`` Tag 0 vor ``hours``; leeres ``forecast`` ⇒ ``hours``; der Tag
     kommt aus dem Parameter (Gegenprobe: mit dem Folgetag als ``heute`` kommt Tag 1 der Reihe)."""

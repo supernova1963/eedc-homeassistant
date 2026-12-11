@@ -114,7 +114,9 @@ class Anlage(Base):
     netz_puffer_w: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=100)
 
     # Prognosequelle pro Anlage: welche PV-Prognose-Quelle aktiv ist.
-    # "eedc" (Default, OpenMeteo × Lernfaktor), "solcast" (pur), "sfml" (pur, nur HA-Add-on)
+    # "eedc" (Default, OpenMeteo × Lernfaktor), "solcast" (pur), "sfml" und "noxcast" (pur, nur mit Home Assistant).
+    # Zulässige Werte: `services/prognose_router.py::ZULAESSIGE_PROGNOSEQUELLEN` (die Schreib-Route prüft, C3 K3-1);
+    # kein CheckConstraint — ein unbekannter Bestandswert wird gelesen und fällt mit Hinweis auf eedc zurück.
     prognose_quelle: Mapped[Optional[str]] = mapped_column(String(30), nullable=True, default="eedc")
 
     # Günstig-Schwelle der Börsenpreis-Sensoren (HA-Export): Preis muss mindestens

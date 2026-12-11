@@ -5,13 +5,16 @@ Zentrale Stelle, über die alle prognose-konsumierenden Endpoints die
 effektive Quelle und ggf. deren Daten abfragen. Keine Endpoint-Logik
 darf mehr direkt prognose_quelle lesen und eigene Switch-Logik bauen.
 
-Quellen:
+Quellen (die zulässigen Werte stehen EINMAL in ``ZULAESSIGE_PROGNOSEQUELLEN``):
   - eedc:    OpenMeteo × Lernfaktor (Default, überall verfügbar)
   - solcast: Solcast pur, ohne Korrektur (HA-Sensor oder API-Token)
-  - sfml:    Solar Forecast ML pur, ohne Korrektur (nur HA-Add-on)
+  - sfml:    Solar Forecast ML pur, ohne Korrektur (nur mit Home Assistant)
+  - noxcast: NoxCast pur, ohne Korrektur (nur mit Home Assistant; «App: Prognose-Seiten» C3, Regelblatt K3-1)
 
 Bei Nicht-Verfügbarkeit der gewählten Quelle: automatischer Fallback
-auf eedc, mit Hinweis-Text für die Response.
+auf eedc, mit Hinweis-Text für die Response. Ein unbekannter Bestandswert
+(die Schreib-Route nimmt seit K3-1 nur ``ZULAESSIGE_PROGNOSEQUELLEN``) bleibt beim Lesen
+«eedc mit Hinweis».
 """
 
 from __future__ import annotations
@@ -22,13 +25,47 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+#: Die zulässigen Werte von ``anlagen.prognose_quelle`` — die EINE Stelle (K3-1). Die Schreib-Route prüft dagegen
+#: (``pruefe_prognose_quelle``), der Resolver und die Wählbarkeit (``quelle_waehlbar``) lesen sie.
+ZULAESSIGE_PROGNOSEQUELLEN: tuple[str, ...] = ("eedc", "solcast", "sfml", "noxcast")
+#: Quellen, die nur über Home Assistant kommen (Erkennung der Integration) — Name im Hinweis.
+HA_QUELLEN: dict[str, str] = {"sfml": "SFML", "noxcast": "NoxCast"}
+
+
+def pruefe_prognose_quelle(wert: Optional[str]) -> Optional[str]:
+    """Für die Schreib-Route (``AnlageCreate``/``AnlageUpdate``): ``None`` geht durch wie bisher (gelesen als eedc), jeder
+    andere Wert muss in ``ZULAESSIGE_PROGNOSEQUELLEN`` stehen — sonst ``ValueError`` (Pydantic ⇒ 422). Gelesen wird nicht hier."""
+    if wert is None or wert in ZULAESSIGE_PROGNOSEQUELLEN:
+        return wert
+    raise ValueError(f"Unbekannte Prognosequelle '{wert}' — zulässig: {', '.join(ZULAESSIGE_PROGNOSEQUELLEN)}")
+
+
+def solcast_api_schluessel(anlage) -> bool:
+    """Trägt die Anlage einen Solcast-API-Schlüssel (``sensor_mapping.solcast_config.api_key``)?"""
+    sensor_mapping = getattr(anlage, "sensor_mapping", None) or {}
+    solcast_config = sensor_mapping.get("solcast_config")
+    return bool(solcast_config and solcast_config.get("api_key"))
+
+
+def quelle_waehlbar(quelle: str, *, ha_erreichbar: bool, erkannt: bool = False, anlage=None) -> bool:
+    """Wählbarkeit einer Quelle (K3-1, Feld der Antwort statt Client-Wissen): ``eedc`` immer · ``solcast`` mit
+    erreichbarem Home Assistant oder API-Schlüssel der Anlage · ``sfml``/``noxcast`` mit erreichbarem Home Assistant
+    und erkannter Integration. Ein Wert außerhalb ``ZULAESSIGE_PROGNOSEQUELLEN`` ist nie wählbar."""
+    if quelle == "eedc":
+        return True
+    if quelle == "solcast":
+        return ha_erreichbar or (anlage is not None and solcast_api_schluessel(anlage))
+    if quelle in HA_QUELLEN:
+        return ha_erreichbar and erkannt
+    return False
+
 
 @dataclass
 class PrognoseQuelleResult:
     """Ergebnis der Quellen-Auflösung."""
 
     # Effektive Quelle (kann von der gewählten abweichen bei Fallback)
-    quelle: str  # "eedc" | "solcast" | "sfml"
+    quelle: str  # ein Wert aus ZULAESSIGE_PROGNOSEQUELLEN
 
     # Ob die gewünschte Quelle verfügbar war oder Fallback griff
     ist_fallback: bool = False
@@ -55,6 +92,10 @@ class PrognoseQuelleResult:
     @property
     def ist_sfml(self) -> bool:
         return self.quelle == "sfml"
+
+    @property
+    def ist_noxcast(self) -> bool:
+        return self.quelle == "noxcast"
 
 
 def resolve_prognose_quelle(anlage) -> PrognoseQuelleResult:
@@ -87,21 +128,22 @@ def resolve_prognose_quelle(anlage) -> PrognoseQuelleResult:
     if gewuenscht == "eedc":
         return PrognoseQuelleResult(quelle="eedc", gewuenscht="eedc")
 
-    # SFML braucht eine erreichbare HA-Instanz (Add-on ODER Token)
-    if gewuenscht == "sfml":
+    # SFML und NoxCast brauchen eine erreichbare HA-Instanz (Add-on ODER Token)
+    if gewuenscht in HA_QUELLEN:
+        name = HA_QUELLEN[gewuenscht]
         if not ha_erreichbar:
             logger.info(
-                "Anlage %s: SFML gewählt, aber kein HA — Fallback auf eedc",
-                getattr(anlage, "id", "?"),
+                "Anlage %s: %s gewählt, aber kein HA — Fallback auf eedc",
+                getattr(anlage, "id", "?"), name,
             )
             return PrognoseQuelleResult(
                 quelle="eedc",
                 ist_fallback=True,
-                hinweis="SFML braucht eine verbundene Home-Assistant-Instanz. "
+                hinweis=f"{name} braucht eine verbundene Home-Assistant-Instanz. "
                         "eedc-Prognose aktiv.",
-                gewuenscht="sfml",
+                gewuenscht=gewuenscht,
             )
-        return PrognoseQuelleResult(quelle="sfml", gewuenscht="sfml")
+        return PrognoseQuelleResult(quelle=gewuenscht, gewuenscht=gewuenscht)
 
     # Solcast: HA-Integration (Auto-Discovery) oder API-Token (ohne HA)
     if gewuenscht == "solcast":
@@ -110,9 +152,7 @@ def resolve_prognose_quelle(anlage) -> PrognoseQuelleResult:
             return PrognoseQuelleResult(quelle="solcast", gewuenscht="solcast")
 
         # Standalone: braucht API-Token in solcast_config
-        sensor_mapping = getattr(anlage, "sensor_mapping", None) or {}
-        solcast_config = sensor_mapping.get("solcast_config")
-        if solcast_config and solcast_config.get("api_key"):
+        if solcast_api_schluessel(anlage):
             return PrognoseQuelleResult(quelle="solcast", gewuenscht="solcast")
 
         logger.info(

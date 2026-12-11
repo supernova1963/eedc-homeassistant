@@ -48,6 +48,7 @@ from backend.api.routes.live_wetter_antwort import (
     _ha_aussentemperatur,
     _kanon_zahlen,
     _mqtt_aussentemperatur,
+    _noxcast_quelle,
     _persistenz_auftrag,
     _pq_nach_abruf,
     _prognose_quelle_tage,
@@ -244,7 +245,7 @@ class LiveWetterResponse(BaseModel):
     #: uebrigen Slots kommen aus der BDEW-Standard-Grundlast. Ohne diese Zahl liest sich
     #: `profil_tage` wie die Guete des Profils.
     profil_slots: Optional[int] = None
-    prognose_quelle: Optional[str] = None  # Aktive Prognosequelle: "eedc", "solcast", "sfml"
+    prognose_quelle: Optional[str] = None  # Aktive Prognosequelle: "eedc", "solcast", "sfml", "noxcast"
     prognose_quelle_hinweis: Optional[str] = None  # Fallback-Hinweis wenn gewünschte Quelle nicht verfügbar
     #: Tageszahlen der gewählten Quelle (None bei eedc — dann gilt der Kanon).
     #: N-689: fehlte bis 11.10.2026 im Modell und wurde aus der Antwort gestrichen.
@@ -1153,6 +1154,7 @@ async def get_live_wetter(
 
         stand = _QuellenStand()
         await _sfml_quelle(pq, profil, stand)
+        await _noxcast_quelle(pq, stand)
 
         _mqtt_aussentemperatur(anlage, aktuelle_stunde, ha_temp_found)
 

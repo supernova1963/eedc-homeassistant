@@ -556,10 +556,11 @@ async def test_noxcast_ueber_die_kennung_ohne_flaechen(monkeypatch):
 
 
 async def test_noxcast_nicht_erkannt_mit_grund(monkeypatch, caplog):
-    """Andere Form (``schema_version`` ≠ 1 oder fehlt, an einem der drei gelesenen Sensoren) · zwei Systeme · Registry nicht
-    lesbar — je «nicht erkannt» mit Grund (Log ``info``); SFML wird im selben Home Assistant ohne Registry weiter über den
-    Namen erkannt (der Rückfall für SFML und Solcast bleibt). Gegenproben: eine andere ``schema_version`` an einem Sensor,
-    den eedc nicht liest, und zwei Dach-Flächen desselben Systems ⇒ erkannt."""
+    """Andere Form (``schema_version`` ≠ 1 oder fehlt, an einem der gelesenen Sensoren ``NOXCAST_GELESEN``; seit C3 K3-1
+    auch «Erwartung Rest heute») · zwei Systeme · Registry nicht lesbar — je «nicht erkannt» mit Grund (Log ``info``);
+    SFML wird im selben Home Assistant ohne Registry weiter über den Namen erkannt (der Rückfall für SFML und Solcast
+    bleibt). Gegenproben: eine andere ``schema_version`` an «Prognose übermorgen» (Form nicht abgerufen, nicht geprüft),
+    die Liste vor K3-1 lässt den Rest ungeprüft, und zwei Dach-Flächen desselben Systems ⇒ erkannt."""
     import logging
 
     caplog.set_level(logging.INFO, logger=disc.__name__)
@@ -574,12 +575,20 @@ async def test_noxcast_nicht_erkannt_mit_grund(monkeypatch, caplog):
     for aendern, grund in (({"prognose_morgen": {"schema_version": 2}}, disc.GRUND_SCHEMA),
                            ({"erwartung_heute": {"schema_version": None}}, disc.GRUND_SCHEMA),
                            ({"prognose_heute": {"schema_version": True}}, disc.GRUND_SCHEMA),
-                           ({"prognose_ubermorgen": {"schema_version": 2}}, None)):         # Gegenprobe: nicht gelesen
+                           ({"erwartung_rest_heute": {"schema_version": 2}}, disc.GRUND_SCHEMA),     # seit C3 K3-1
+                           ({"prognose_ubermorgen": {"schema_version": 2}}, None)):         # Gegenprobe: nicht geprüft
         states, menge, eintraege = lage(**aendern)
         _stelle_nox(monkeypatch, states, menge=menge, eintraege=eintraege)
         res = await disc.discover_prognose_sensoren("noxcast")
         assert (res.gefunden, res.grund) == (grund is None, grund), aendern
         assert res.sensoren == {} or grund is None
+    # Gegenprobe zur Liste: ohne «Erwartung Rest heute» in NOXCAST_GELESEN (Stand C2) bliebe die andere Form unbemerkt.
+    states, menge, eintraege = lage(erwartung_rest_heute={"schema_version": 2})
+    with monkeypatch.context() as m:
+        m.setattr(disc, "NOXCAST_GELESEN", ("heute_erwartung_kwh", "morgen_kwh", "heute_kwh"))
+        _stelle_nox(m, states, menge=menge, eintraege=eintraege)
+        assert (await disc.discover_prognose_sensoren("noxcast")).gefunden
+    disc.invalidate_cache()
 
     # Zwei Systeme: ein zweiter Eintrag mit eigenem Gesamt-Sensor ⇒ nicht erkannt, auch wenn er nach dem ersten steht.
     zweites = _nox("sensor.zweites_noxcast_prognose_morgen", "energy_tomorrow", "5.0", ulid=_NOX_SYS2, entry=_NOX_SYS2)
@@ -604,8 +613,74 @@ async def test_noxcast_nicht_erkannt_mit_grund(monkeypatch, caplog):
     assert sfml.gefunden and sfml.sensoren["heute_kwh"].stufe == "name"
     assert [r.getMessage() for r in caplog.records if "nicht erkannt" in r.getMessage()] == [
         f"Prognose-Discovery noxcast: nicht erkannt — {g}"
-        for g in (disc.GRUND_SCHEMA, disc.GRUND_SCHEMA, disc.GRUND_SCHEMA, disc.GRUND_MEHRERE, disc.GRUND_REGISTRY)]
+        for g in (disc.GRUND_SCHEMA,) * 4 + (disc.GRUND_MEHRERE, disc.GRUND_REGISTRY)]
     assert all(r.levelno == logging.INFO for r in caplog.records if "nicht erkannt" in r.getMessage())
+
+
+async def test_noxcast_status_und_waehlbarkeit(monkeypatch):
+    """C3 K3-1: der Status nennt für NoxCast die fünf NoxCast-Rollen (bis C3 nahm ``discovery_status("noxcast")`` die
+    Solcast-Muster) und den Grund, wenn NoxCast nicht erkannt ist; die Route ``/prognose-quellen/status`` trägt je Quelle
+    ``waehlbar`` nach ``prognose_router.quelle_waehlbar``. Gegenproben im selben Test: die Solcast-Muster gäben dreizehn
+    Rollen ohne «Erwartung heute»; NoxCast ohne Erkennung oder ohne Home Assistant ist nicht wählbar; Solcast ohne
+    Home Assistant nur mit dem API-Schlüssel der Anlage."""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from backend.api.routes import prognosen
+    from backend.services.prognose_router import ZULAESSIGE_PROGNOSEQUELLEN, quelle_waehlbar
+
+    states, menge, eintraege = _nox_welt()
+    _stelle_nox(monkeypatch, states, menge=menge, eintraege=eintraege)
+    status = await disc.discovery_status("noxcast")
+    assert [r["rolle"] for r in status["rollen"]] == [
+        "heute_kwh", "heute_erwartung_kwh", "heute_rest_kwh", "morgen_kwh", "uebermorgen_kwh"]
+    assert [r["label"] for r in status["rollen"]][:2] == ["Prognose heute", "Erwartung heute"]
+    assert status["gefunden"] and status["anzahl_gefunden"] == status["anzahl_gesamt"] == 5
+    assert status["fehlend_wesentlich"] == [] and status["grund"] is None
+    assert [r["wesentlich"] for r in status["rollen"]] == [True, True, True, True, False]
+    alt = [rolle for _s, rolle in disc.SOLCAST_PATTERNS]
+    assert len(alt) == 13 and "heute_erwartung_kwh" not in alt       # Gegenprobe: so stand es vor K3-1
+
+    class _Db:
+        def __init__(self, anlage):
+            self.anlage = anlage
+
+        async def get(self, _modell, _id):
+            return self.anlage
+
+    route = await prognosen.get_prognose_quellen_status(anlage_id=None, db=None)
+    assert set(route) == {"sfml", "solcast", "noxcast"}
+    assert {q: e["waehlbar"] for q, e in route.items()} == {"sfml": False, "solcast": True, "noxcast": True}
+    assert route["noxcast"]["rollen"] == status["rollen"]
+
+    # NoxCast mit anderer Form: nicht erkannt, mit Grund, nicht wählbar.
+    states[2]["attributes"]["schema_version"] = 2              # «Prognose heute» des Systems
+    _stelle_nox(monkeypatch, states, menge=menge, eintraege=eintraege)
+    route = await prognosen.get_prognose_quellen_status(anlage_id=None, db=None)
+    assert (route["noxcast"]["gefunden"], route["noxcast"]["grund"], route["noxcast"]["waehlbar"]) == (
+        False, disc.GRUND_SCHEMA, False)
+    assert route["noxcast"]["anzahl_gefunden"] == 0 and route["sfml"]["grund"] is None
+
+    # Ohne Home Assistant: keine Quelle des Home Assistant wählbar; Solcast nur mit dem Schlüssel der Anlage.
+    monkeypatch.setattr("backend.services.ha_state_service.get_ha_state_service",
+                        lambda: SimpleNamespace(is_available=False))
+    disc.invalidate_cache()
+    mit = SimpleNamespace(sensor_mapping={"solcast_config": {"api_key": "x"}})
+    for anlage, solcast in ((None, False), (SimpleNamespace(sensor_mapping={}), False), (mit, True)):
+        route = await prognosen.get_prognose_quellen_status(anlage_id=None if anlage is None else 7, db=_Db(anlage))
+        assert {q: e["waehlbar"] for q, e in route.items()} == {"sfml": False, "solcast": solcast, "noxcast": False}
+    with pytest.raises(HTTPException) as fehlt:
+        await prognosen.get_prognose_quellen_status(anlage_id=99, db=_Db(None))
+    assert fehlt.value.status_code == 404
+    disc.invalidate_cache()
+
+    # Die Regel selbst: eedc immer; Erkennung ohne Home Assistant zählt nicht; ein fremder Wert nie.
+    assert ZULAESSIGE_PROGNOSEQUELLEN == ("eedc", "solcast", "sfml", "noxcast")
+    assert quelle_waehlbar("eedc", ha_erreichbar=False)
+    assert not quelle_waehlbar("noxcast", ha_erreichbar=False, erkannt=True)
+    assert not quelle_waehlbar("noxcast", ha_erreichbar=True, erkannt=False)
+    assert not quelle_waehlbar("foo", ha_erreichbar=True, erkannt=True)
 
 
 async def test_registry_eine_abfrage_zwei_lesestellen(monkeypatch):
