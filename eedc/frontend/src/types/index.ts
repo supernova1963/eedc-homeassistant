@@ -41,7 +41,7 @@ export type WetterModell =
   | 'ecmwf_ifs04'
 
 // Prognosequelle pro Anlage
-export type PrognoseQuelle = 'eedc' | 'solcast' | 'sfml'
+export type PrognoseQuelle = 'eedc' | 'solcast' | 'sfml' | 'noxcast'
 
 // Steuerliche Behandlung
 export type SteuerlicheBehandlung = 'keine_ust' | 'regelbesteuerung'

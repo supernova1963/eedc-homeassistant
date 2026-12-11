@@ -480,11 +480,12 @@ async def test_korrekturprofil_stunden_auf_dem_slot(uhr, monkeypatch):
 
 
 async def test_prognose_leser_pv_ist_am_kanal_tag(uhr, monkeypatch):
-    """L11/L12/L14 (M01): MAE des HA-Exports, *Prognosen → Genauigkeit* und Lernfaktor nehmen das PV-IST am Kanal-Tag aus
+    """L11/L12/L14 (M01): MAE des HA-Exports, die Tage der Prognosegüte (``…/guete``, seit Stufe C4 statt der alten Felder
+    von *Prognosen → Genauigkeit*) und Lernfaktor nehmen das PV-IST am Kanal-Tag aus
     ``kanal_tage`` (``pv_ist_je_tag``); die IST-Stunden von heute (Prognosen → Vergleich) kommen aus der Ladefunktion;
     ohne Kanal dieselben Ergebnisse wie mit der Tageszeile."""
     _kein_wetter_archiv(monkeypatch)
-    from backend.api.routes import live_wetter, prognose_guete, prognosen
+    from backend.api.routes import live_wetter, prognose_guete
     from backend.services import prognose_genauigkeit_service as pg
 
     monkeypatch.setattr(prognose_guete, "date", _Tag)
@@ -510,8 +511,7 @@ async def test_prognose_leser_pv_ist_am_kanal_tag(uhr, monkeypatch):
             TagesZusammenfassung.anlage_id == ds.aid))).scalars().all()
         kanal = await bilanz_leser.kanal_tage(ds.db, ds.aid, date(2026, 6, 1), date(2026, 7, 3))
         ist = await ks.pv_ist_je_tag(ds.db, ds.aid, tz)
-        gen = await prognosen.get_prognosen_genauigkeit(anlage_id=ds.aid, tage=30, ausreisser_ausblenden=False,
-                                                        db=ds.db)
+        gen = await prognose_guete.get_guete(anlage_id=ds.aid, tage=30, stand="vortag", db=ds.db)
         heute_zeilen = await ks.stunden_der_tage(ds.db, ds.aid, date(2026, 7, 3), date(2026, 7, 3), felder=("pv_kw",))
         mae_kanal = await pg.eedc_mae_prozent(ds.db, ds.aid, heute=heute)
         lf_kanal = await live_wetter._get_lernfaktor_detail(ds.aid, ds.db, heute=heute)
@@ -522,14 +522,13 @@ async def test_prognose_leser_pv_ist_am_kanal_tag(uhr, monkeypatch):
         await ds.db.commit()
         live_wetter._lernfaktor_cache.clear()
         neu = (await pg.eedc_mae_prozent(ds.db, ds.aid, heute=heute),
-               (await prognosen.get_prognosen_genauigkeit(anlage_id=ds.aid, tage=30, ausreisser_ausblenden=False,
-                                                          db=ds.db)).model_dump(),
+               (await prognose_guete.get_guete(anlage_id=ds.aid, tage=30, stand="vortag", db=ds.db)).model_dump(),
                await live_wetter._get_lernfaktor_detail(ds.aid, ds.db, heute=heute))
         live_wetter._lernfaktor_cache.clear()
         bestand_ist = await ks.pv_ist_je_tag(ds.db, ds.aid, tz)
     assert kanal and all(ist[d] == pytest.approx(summe_pv_bkw_kwh(k.komponenten_kwh)) for d, k in kanal.items() if d in ist)
-    eintrag = {e.datum: e for e in gen.tage}[TAG.isoformat()]
-    assert eintrag.ist_kwh == round(ist[TAG], 1)
+    eintrag = {e.datum: e for e in gen.tage_liste}[TAG.isoformat()]
+    assert eintrag.ist_kwh == pytest.approx(ist[TAG])
     assert heute_zeilen and all(ist_beginn_raster(z) for z in heute_zeilen)
     assert bestand_ist == {z.datum: (summe_pv_bkw_kwh(z.komponenten_kwh) if z.komponenten_kwh else None) for z in tz}
     assert neu[0][1] > 0 and neu[2].faktor is not None

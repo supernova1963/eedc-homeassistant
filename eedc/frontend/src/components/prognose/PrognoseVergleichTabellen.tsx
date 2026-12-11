@@ -3,14 +3,14 @@
  * (`Pvg7TageTabelle`) samt Zellen (Teilung T4 aus `PrognoseVergleichTeile.tsx`).
  *
  * Hier stehen auch die Teile, die die Karten in `PrognoseVergleichTeile.tsx` mit diesen Tabellen teilen —
- * Quellen-Klassen, Spaltenplan, abgeleitete Daten, Datumsformat, Zeitpunkt-Namen, die Zellen —, damit die
+ * Quellen-Klassen, Spaltenplan, abgeleitete Daten, Datumsformat, die Zellen —, damit die
  * Abhängigkeit nur in eine Richtung läuft (Karten → Tabellen, nie zurück).
  */
 import { Sun, CloudSun, Cloud, CloudRain, CloudSnow, CloudLightning } from 'lucide-react'
 import { Card, Table, TableHead, TableBody, TableFoot, MobilKarte, MobilKarten, TabelleAbSm } from '../ui'
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
 import { SimpleTooltip } from '../ui/FormelTooltip'
-import { PrognosenVergleich, GenauigkeitsResponse, GenauigkeitsZeitpunkt } from '../../api/aussichten'
+import { PrognosenVergleich, VergleichsTageAntwort } from '../../api/aussichten'
 import { PROGNOSE_QUELLEN_TEXT, fmtZahl, heuteIso, verschiebeIsoTage } from '../../lib'
 import type { PrognoseVergleichVM } from './usePrognoseVergleich'
 import { Abweichung, AbweichungKopf } from './PrognoseAbweichung'
@@ -84,7 +84,8 @@ export function prognoseSpaltenplan({
   const G = SPALTEN_GEWICHT
   const gewichte = [G.platzhalter, G.label, G.wert, G.delta, G.wert, G.delta]
   if (hasSolcast) gewichte.push(G.wert, G.delta)
-  if (hasSfml) gewichte.push(G.wert)
+  // SFML mit Abweichung wie jede Quelle (Stufe C4, O-10; bis dahin nur die Wertspalte).
+  if (hasSfml) gewichte.push(G.wert, G.delta)
   gewichte.push(G.wert)  // IST
   const summe = gewichte.reduce((a, b) => a + b, 0)
   // Die letzte Spalte bekommt den Rest, damit Rundungsfehler die 100 % nicht
@@ -202,20 +203,22 @@ export function stundenSummeVon(chartData: ReturnType<typeof chartDatenVon>, akt
   }
 }
 
-function vergleichsTageVon(data: PrognosenVergleich, genauigkeit: GenauigkeitsResponse | null, hasEedc: boolean) {
+function vergleichsTageVon(data: PrognosenVergleich, vergleichsTage: VergleichsTageAntwort | null, hasEedc: boolean) {
   // LOKALES Datum (F-5): mit `toISOString()` stand hier zwischen 00:00 und 02:00
   // Ortszeit noch gestern, während `data.*_heute_kwh` vom Backend den heutigen
   // Tag beschreibt. Die „heute"-Zeile trug dann das Datum D−1 mit den Werten
   // von D, und `zukunft` (Filter `> heute`) lieferte D gleich noch einmal —
   // zwei Zeilen mit identischen Zahlen in allen drei Quellenspalten.
   const heute = heuteIso()
-  const historisch = (genauigkeit?.tage ?? []).filter(t => t.datum < heute).slice(-4).map(t => ({
-    datum: t.datum, om_kwh: t.openmeteo_kwh, eedc_kwh: t.eedc_kwh, sc_kwh: t.solcast_kwh,
+  // Zurückliegende Tage (Stufe C4, O-10): die Tage der Güte-Route im Stand «Vortag» — je Quelle der Wert, den sie dort
+  // hat (SFML aus der Mitschrift, eine Quelle des Home Assistant nur, wo sie an dieser Anlage zählt), das gemessene IST
+  // (`null` nur ohne PV-Messwert ⇒ «—», gemessene 0 kWh stehen als 0,0).
+  const historisch = (vergleichsTage?.tage_liste ?? []).filter(t => t.datum < heute).slice(-4).map(t => ({
+    datum: t.datum, om_kwh: t.werte.openmeteo ?? null, eedc_kwh: t.werte.eedc ?? null, sc_kwh: t.werte.solcast ?? null,
     sc_p10: null as number | null, sc_p90: null as number | null,
-    // SFML hat für die Vergangenheit keinen Wert: eedc führt darüber bewusst keine
-    // Mitschrift — genau die wäre das „rolling", gegen das die Tom-HA-Zusage geht.
-    sfml_kwh: null as number | null,
+    sfml_kwh: t.werte.sfml ?? null,
     wetter_symbol: t.wetter_symbol ?? null, temp_max: t.temperatur_max_c ?? null, ist_kwh: t.ist_kwh, ist_partiell: false,
+    vergangen: true,
   }))
   const omHeute = data.openmeteo_tage.find(om => om.datum === heute)
   const heuteZeile = {
@@ -223,7 +226,7 @@ function vergleichsTageVon(data: PrognosenVergleich, genauigkeit: GenauigkeitsRe
     sc_kwh: data.solcast_heute_kwh, sc_p10: data.solcast_p10_kwh ?? null, sc_p90: data.solcast_p90_kwh ?? null,
     sfml_kwh: data.sfml_heute_kwh ?? null,
     wetter_symbol: (omHeute?.wetter_symbol ?? null) as string | null, temp_max: (omHeute?.temperatur_max_c ?? null) as number | null,
-    ist_kwh: data.ist_heute_kwh, ist_partiell: true,
+    ist_kwh: data.ist_heute_kwh, ist_partiell: true, vergangen: false,
   }
   // SFML liefert zwei Zukunftstage (morgen, übermorgen); der dritte bleibt leer.
   // Zuordnung über das **Datum**, nicht über die Position in der OpenMeteo-Liste:
@@ -243,7 +246,7 @@ function vergleichsTageVon(data: PrognosenVergleich, genauigkeit: GenauigkeitsRe
       sc_kwh: sc?.kwh ?? null, sc_p10: sc?.p10 ?? null, sc_p90: sc?.p90 ?? null,
       sfml_kwh: sfmlJeDatum[om.datum] ?? null,
       wetter_symbol: om.wetter_symbol as string | null, temp_max: om.temperatur_max_c as number | null,
-      ist_kwh: null as number | null, ist_partiell: false,
+      ist_kwh: null as number | null, ist_partiell: false, vergangen: false,
     }
   })
   return [...historisch, heuteZeile, ...zukunft]
@@ -264,8 +267,6 @@ function WetterIcon({ symbol, className = 'h-5 w-5' }: { symbol: string; classNa
 export function formatDatum(datum: string): string {
   return new Date(datum).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })
 }
-
-export const ZEITPUNKT_LABEL: Record<GenauigkeitsZeitpunkt, string> = { day_ahead: 'Day-Ahead', mittag: 'Mittag', abend: 'Abend' }
 
 /**
  * Eine Prognose-Spalte: **zwei** Zellen — der Wert, daneben seine Einwertung
@@ -299,29 +300,6 @@ export function PvgPrognoseZelle({ wert, ist, klasse = '', stellen = 2, leerGedi
         {wert !== null && ist !== null && <Abweichung prognose={wert} ist={ist} gemessen={gemessen} stellen={stellen} />}
       </td>
     </>
-  )
-}
-
-/**
- * Eine Prognose-Zelle **ohne** Einwertung — der Weg, auf dem SFML in den
- * Vergleich kommt.
- *
- * Warum ohne Δ: eedc hat Tom-HA zugesagt, SFML in **keine** Genauigkeits-
- * Gegenüberstellung gegen eedc/Solcast zu stellen. Die Zusage steht seit jeher
- * im Backend, an genau der Stelle, die die SFML-Werte liefert
- * (`api/routes/prognosen.py`: „Einzelquellen-Treue (#110 A) … KEIN
- * Cross-Quellen-Genauigkeits-Ranking").
- *
- * Den **Wert treu anzuzeigen** ist davon ausdrücklich nicht betroffen — und er
- * fehlte bisher ausgerechnet denen, die SFML als Quelle gewählt haben: das
- * Backend liefert `sfml_*` seit jeher mit, der Vergleich las es nie. Sie sahen
- * drei Zahlen, aber nicht die, mit der eedc bei ihnen rechnet.
- */
-export function PvgWertZelle({ wert, klasse = '', stellen = 2 }: { wert: number | null; klasse?: string; stellen?: number }) {
-  return (
-    <td className={`${ZELLE} text-right font-mono ${klasse}`}>
-      {wert === null ? <span className="text-gray-400 dark:text-gray-500">—</span> : fmtZahl(wert, stellen)}
-    </td>
   )
 }
 
@@ -361,13 +339,8 @@ export function Pvg24hTabelle({ vm }: { vm: PrognoseVergleichVM }) {
             <AbweichungKopf quelle="eedc" klasse={eedcKlasse(hasEedc)} />
             {hasSolcast && <th className={`${KOPF_ZELLE} text-right ${Q.solcast}`}>SC</th>}
             {hasSolcast && <AbweichungKopf quelle="Solcast" klasse={Q.solcast} />}
-            {hasSfml && (
-              <th className={`${KOPF_ZELLE} text-right ${Q.sfml}`}>
-                <SimpleTooltip text="Solar Forecast ML — deine gewählte Prognosequelle. Wird als Wert gezeigt, aber nicht gegen die anderen Quellen bewertet.">
-                  <span>SFML</span>
-                </SimpleTooltip>
-              </th>
-            )}
+            {hasSfml && <th className={`${KOPF_ZELLE} text-right ${Q.sfml}`}>SFML</th>}
+            {hasSfml && <AbweichungKopf quelle="SFML" klasse={Q.sfml} />}
             <th className={`${KOPF_ZELLE} text-right ${Q.ist}`}>IST</th>
           </tr>
         </TableHead>
@@ -383,7 +356,7 @@ export function Pvg24hTabelle({ vm }: { vm: PrognoseVergleichVM }) {
                 <PvgPrognoseZelle wert={row.openmeteo} ist={istVal} />
                 <PvgPrognoseZelle wert={hasEedc ? row.eedc : null} ist={istVal} klasse={eedcKlasse(hasEedc)} />
                 {hasSolcast && <PvgPrognoseZelle wert={row.solcast} ist={istVal} />}
-                {hasSfml && <PvgWertZelle wert={row.sfml} klasse={Q.sfml} />}
+                {hasSfml && <PvgPrognoseZelle wert={row.sfml} ist={istVal} klasse={Q.sfml} />}
                 <td className={`${ZELLE} text-right font-mono font-semibold text-green-600 dark:text-green-400`}>{istVal !== null ? fmtZahl(istVal, 2) : <span className="text-gray-400 dark:text-gray-500">—</span>}</td>
               </tr>
             )
@@ -403,7 +376,7 @@ export function Pvg24hTabelle({ vm }: { vm: PrognoseVergleichVM }) {
             <PvgPrognoseZelle wert={summe.openmeteo} ist={summe.ist} klasse={Q.openmeteo} stellen={1} />
             <PvgPrognoseZelle wert={hasEedc ? summe.eedc : null} ist={summe.ist} klasse={eedcKlasse(hasEedc)} stellen={1} />
             {hasSolcast && <PvgPrognoseZelle wert={summe.solcast} ist={summe.ist} klasse={Q.solcast} stellen={1} />}
-            {hasSfml && <PvgWertZelle wert={summe.sfml} klasse={Q.sfml} stellen={1} />}
+            {hasSfml && <PvgPrognoseZelle wert={summe.sfml} ist={summe.ist} klasse={Q.sfml} stellen={1} />}
             <td className={`${ZELLE} text-right font-mono ${Q.ist}`}>{summe.ist !== null ? fmtZahl(summe.ist, 1) : '—'}</td>
           </tr>
         </TableFoot>
@@ -413,21 +386,23 @@ export function Pvg24hTabelle({ vm }: { vm: PrognoseVergleichVM }) {
 }
 
 export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
-  const { data, genauigkeit } = vm
+  const { data } = vm
   if (!data) return null
   const hasSolcast = data.solcast_verfuegbar
   const hasEedc = data.eedc_lernfaktor !== null || data.eedc_heute_kwh !== null
   const hasSfml = data.sfml_verfuegbar === true
-  const vergleichsTage = vergleichsTageVon(data, genauigkeit, hasEedc)
+  const mitVergangenheit = (vm.vergleichsTage?.tage_liste.length ?? 0) > 0
+  const vergleichsTage = vergleichsTageVon(data, vm.vergleichsTage, hasEedc)
   return (
     <Card>
-      <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">7-Tage-Vergleich{genauigkeit && genauigkeit.tage.length > 0 && <span className="text-sm font-normal text-gray-500 ml-2">(zurückliegende Tage: Stand {ZEITPUNKT_LABEL[vm.genauigkeitsZeitpunkt]})</span>}</h3>
+      <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">7-Tage-Vergleich{mitVergangenheit && <span className="text-sm font-normal text-gray-500 ml-2">(zurückliegende Tage: Stand «Vortag»)</span>}</h3>
       <MobilKarten>
         {vergleichsTage.map((tag) => {
           const ref = tag.ist_kwh
           const prognosen = [tag.om_kwh, tag.eedc_kwh, tag.sc_kwh].filter((v): v is number => v !== null)
           const mean = prognosen.length > 1 ? prognosen.reduce((a, b) => a + b, 0) / prognosen.length : null
-          const devRef = tag.ist_partiell ? mean : (ref ?? mean)
+          // Ein zurückliegender Tag ohne PV-Messwert hat keine Referenz — kein Mittel der Prognosen an seiner Stelle.
+          const devRef = tag.ist_partiell ? mean : (tag.vergangen ? ref : (ref ?? mean))
           const devGemessen = !tag.ist_partiell && ref !== null
           const quellen: { label: string; klasse: string; wert: number | null; bewertet: boolean; extra?: React.ReactNode }[] = [
             { label: 'OM', klasse: Q.openmeteo, wert: tag.om_kwh, bewertet: true },
@@ -439,9 +414,7 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
               ? <span className="text-gray-400 dark:text-gray-500 text-[10px] ml-1">({fmtZahl(tag.sc_p10, 0)}–{fmtZahl(tag.sc_p90, 0)})</span>
               : null,
           })
-          // SFML steht als Wert, ohne Δ und ohne Bewertung — dieselbe Linie wie
-          // in der Tabelle (kein Cross-Quellen-Ranking).
-          if (hasSfml) quellen.push({ label: 'SFML', klasse: Q.sfml, wert: tag.sfml_kwh, bewertet: false })
+          if (hasSfml) quellen.push({ label: 'SFML', klasse: Q.sfml, wert: tag.sfml_kwh, bewertet: true })
           return (
             <MobilKarte
               key={tag.datum}
@@ -456,7 +429,7 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
                 <span className={`font-mono font-semibold tabular-nums ${tag.ist_kwh !== null ? Q.ist : 'text-gray-400 dark:text-gray-500'}`}>
                   {tag.ist_kwh !== null
                     ? <>IST {fmtZahl(tag.ist_kwh, 1)}{tag.ist_partiell && <span className="text-gray-400 dark:text-gray-500 text-[10px] font-normal ml-1">bisher</span>}</>
-                    : <span className="text-xs">⌀ {mean != null ? fmtZahl(mean, 0) : '—'}</span>}
+                    : tag.vergangen ? '—' : <span className="text-xs">⌀ {mean != null ? fmtZahl(mean, 0) : '—'}</span>}
                 </span>
               }
               zeilen={quellen.map((q) => ({
@@ -484,13 +457,8 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
               <AbweichungKopf quelle="eedc" klasse={eedcKlasse(hasEedc)} />
               {hasSolcast && <th className={`${KOPF_ZELLE} text-right ${Q.solcast}`}>Solcast</th>}
               {hasSolcast && <AbweichungKopf quelle="Solcast" klasse={Q.solcast} />}
-              {hasSfml && (
-                <th className={`${KOPF_ZELLE} text-right ${Q.sfml}`}>
-                  <SimpleTooltip text="Solar Forecast ML — deine gewählte Prognosequelle. Wird als Wert gezeigt, aber nicht gegen die anderen Quellen bewertet; für zurückliegende Tage führt eedc dazu keine Mitschrift.">
-                    <span>SFML</span>
-                  </SimpleTooltip>
-                </th>
-              )}
+              {hasSfml && <th className={`${KOPF_ZELLE} text-right ${Q.sfml}`}>SFML</th>}
+              {hasSfml && <AbweichungKopf quelle="SFML" klasse={Q.sfml} />}
               <th className={`${KOPF_ZELLE} text-right ${Q.ist}`}>IST</th>
             </tr>
           </TableHead>
@@ -499,14 +467,14 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
               const ref = tag.ist_kwh
               const prognosen = [tag.om_kwh, tag.eedc_kwh, tag.sc_kwh].filter((v): v is number => v !== null)
               const mean = prognosen.length > 1 ? prognosen.reduce((a, b) => a + b, 0) / prognosen.length : null
-              const devRef = tag.ist_partiell ? mean : (ref ?? mean)
+              const devRef = tag.ist_partiell ? mean : (tag.vergangen ? ref : (ref ?? mean))
               // Die Referenz ist nur dann ein gemessenes IST, wenn der Tag durch ist.
               // Beim laufenden Tag und in der Zukunft steht dort das Mittel der
               // Prognosen — dagegen ist ein „± 0,0" keine Aussage über die Welt.
               // Vorher rief diese Tabelle als einzige nie mit `gemessen`, weshalb sie
               // auch für abgeschlossene Tage unterdrückte (P-5, am Code gefunden).
               const devGemessen = !tag.ist_partiell && ref !== null
-              const isFirstFuture = idx > 0 && vergleichsTage[idx - 1].ist_kwh !== null && tag.ist_kwh === null
+              const isFirstFuture = idx > 0 && !tag.vergangen && vergleichsTage[idx - 1].ist_kwh !== null && tag.ist_kwh === null
               return (
                 <tr key={tag.datum} className={`border-b border-gray-100 dark:border-gray-800${isFirstFuture ? ' border-t-2 border-t-gray-300 dark:border-t-gray-600' : ''}`}>
                   <td className={`${ZELLE} text-center`}>{tag.wetter_symbol !== null ? (<div className="flex items-center justify-center gap-1"><WetterIcon symbol={tag.wetter_symbol} className="h-4 w-4" />{tag.temp_max !== null && <span className="text-xs text-gray-500">{tag.temp_max}°</span>}</div>) : null}</td>
@@ -521,8 +489,8 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
                         : null}
                     />
                   )}
-                  {hasSfml && <PvgWertZelle wert={tag.sfml_kwh} klasse={Q.sfml} stellen={1} />}
-                  <td className={`${ZELLE} text-right font-mono font-semibold text-green-600 dark:text-green-400`}>{tag.ist_kwh !== null ? (<>{fmtZahl(tag.ist_kwh, 1)}{tag.ist_partiell && <span className="text-gray-400 dark:text-gray-500 text-[10px] font-normal ml-1">bisher</span>}</>) : <span className="text-gray-400 dark:text-gray-500 text-xs">⌀{mean != null ? fmtZahl(mean, 0) : '—'}</span>}</td>
+                  {hasSfml && <PvgPrognoseZelle wert={tag.sfml_kwh} ist={devRef} klasse={Q.sfml} stellen={1} gemessen={devGemessen} />}
+                  <td className={`${ZELLE} text-right font-mono font-semibold text-green-600 dark:text-green-400`}>{tag.ist_kwh !== null ? (<>{fmtZahl(tag.ist_kwh, 1)}{tag.ist_partiell && <span className="text-gray-400 dark:text-gray-500 text-[10px] font-normal ml-1">bisher</span>}</>) : tag.vergangen ? <span className="text-gray-400 dark:text-gray-500">—</span> : <span className="text-gray-400 dark:text-gray-500 text-xs">⌀{mean != null ? fmtZahl(mean, 0) : '—'}</span>}</td>
                 </tr>
               )
             })}

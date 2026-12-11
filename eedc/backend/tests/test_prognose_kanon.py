@@ -921,9 +921,9 @@ async def test_persist_final_rollt_dann_gefroren(db, monkeypatch):
 
 
 async def test_genauigkeit_liest_final_wert(db, _patch):
-    """Genauigkeits-Ranking nutzt pv_prognose_final_kwh (Fallback rollend)."""
+    """Die Güte (Stand «Abend») nutzt pv_prognose_final_kwh (Fallback rollend) — seit Stufe C4 (O-10) über ``tage_liste``."""
     from backend.models import TagesZusammenfassung
-    from backend.api.routes.prognosen import get_prognosen_genauigkeit
+    from backend.api.routes.prognose_guete import get_guete
 
     anlage = await _seed(db)
     vortag = date.today() - timedelta(days=2)
@@ -937,8 +937,8 @@ async def test_genauigkeit_liest_final_wert(db, _patch):
     await db.flush()
 
     # N-782: der Endwert ist der Abendstand — Zeitpunkt «abend».
-    resp = await get_prognosen_genauigkeit(anlage.id, tage=30, ausreisser_ausblenden=False, zeitpunkt="abend", db=db)
-    eintrag = next(e for e in resp.tage if e.datum == vortag.isoformat())
-    # openmeteo_kwh spiegelt den Endwert (14.0), NICHT den rollenden 10.0.
-    assert eintrag.openmeteo_kwh == pytest.approx(14.0)
+    resp = await get_guete(anlage_id=anlage.id, tage=30, stand="abend", db=db)
+    eintrag = next(e for e in resp.tage_liste if e.datum == vortag.isoformat())
+    # Die Open-Meteo-Prognose spiegelt den Endwert (14.0), NICHT den rollenden 10.0.
+    assert eintrag.werte["openmeteo"] == pytest.approx(14.0)
     assert eintrag.ist_kwh == pytest.approx(15.0)

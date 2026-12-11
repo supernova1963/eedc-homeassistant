@@ -10,6 +10,7 @@ import { aussichtenApi, type PrognoseQuellenStatus } from '../../api/aussichten'
 import PrognoseQuellenBefund from './PrognoseQuellenBefund'
 import type { Anlage, AnlageCreate, VersorgerDaten } from '../../types'
 import { useHAVerbunden } from '../../hooks/useHAAvailable'
+import { PROGNOSE_QUELLEN_NAME } from '../../lib/constants'
 
 interface AnlageFormProps {
   anlage?: Anlage | null
@@ -70,17 +71,35 @@ type PflichtFeld = 'anlagenname' | 'leistung_kwp'
  *
  * Als reine Funktion, damit die Bedingung prüfbar ist statt im Rendering zu
  * stehen (dieselbe Form wie `fehlendeHAVoraussetzung`).
+ *
+ * NoxCast (Stufe C4): wählbar nur, wenn die Antwort der Erkennung es sagt (`waehlbar` aus
+ * `/aussichten/prognose-quellen/status`, Regel `prognose_router.quelle_waehlbar`: erreichbarer Home Assistant und
+ * erkannte Integration) — der Client entscheidet das nicht selbst. Ohne Verbindung nie wählbar; solange die Antwort
+ * fehlt, gesperrt. Eine gespeicherte Wahl `noxcast` steht damit immer als eigene Option im Feld.
  */
-export function bauePrognoseQuelleOptionen(haVerbunden: boolean): SelectOption[] {
+export function bauePrognoseQuelleOptionen(
+  haVerbunden: boolean, status: Record<string, PrognoseQuellenStatus> | null = null,
+): SelectOption[] {
+  const N = PROGNOSE_QUELLEN_NAME
+  const noxcastWaehlbar = haVerbunden && status?.noxcast?.waehlbar === true
   return [
     { value: 'eedc', label: 'eedc-optimiert (Standard)' },
-    { value: 'solcast', label: 'Solcast (pur, ohne Korrektur)' },
+    { value: 'solcast', label: `${N.solcast} (pur, ohne Korrektur)` },
     {
       value: 'sfml',
       label: haVerbunden
-        ? 'Solar Forecast ML (pur, aus Home Assistant)'
-        : 'Solar Forecast ML (pur) — nur mit verbundenem Home Assistant',
+        ? `${N.sfml} (pur, aus Home Assistant)`
+        : `${N.sfml} (pur) — nur mit verbundenem Home Assistant`,
       disabled: !haVerbunden,
+    },
+    {
+      value: 'noxcast',
+      label: !haVerbunden
+        ? `${N.noxcast} (pur) — nur mit verbundenem Home Assistant`
+        : status?.noxcast && !noxcastWaehlbar
+          ? `${N.noxcast} (pur) — in Home Assistant nicht erkannt`
+          : `${N.noxcast} (pur, aus Home Assistant)`,
+      disabled: !noxcastWaehlbar,
     },
   ]
 }
@@ -94,6 +113,9 @@ export function prognoseQuelleHinweis(quelle: string, haVerbunden: boolean): str
     return haVerbunden
       ? 'Solcast-Prognose direkt über die Solcast-Integration in Home Assistant, ohne eedc-Korrektur und ohne eigenen API-Schlüssel.'
       : 'Solcast-Prognose direkt via API-Token, ohne eedc-Korrektur. API-Token muss konfiguriert sein.'
+  }
+  if (quelle === 'noxcast') {
+    return 'NoxCast-Prognose direkt aus der Integration in Home Assistant, ohne eedc-Korrektur. Setzt eine verbundene Home-Assistant-Instanz voraus — als Add-on oder über einen langlebigen Zugriffstoken.'
   }
   return 'Solar Forecast ML direkt aus der HA-Integration, ohne eedc-Korrektur. eedc nutzt dabei SFMLs echtes Stundenprofil (bis zu 3 Tage, aus dem evcc-Prognose-Sensor). Setzt eine verbundene Home-Assistant-Instanz voraus — als Add-on oder über einen langlebigen Zugriffstoken.'
 }
@@ -134,17 +156,17 @@ export default function AnlageForm({ anlage, onSubmit, onCancel }: AnlageFormPro
   // Er musste in den Add-on-Container sehen, um das herauszufinden.
   const [quellenStatus, setQuellenStatus] = useState<Record<string, PrognoseQuellenStatus> | null>(null)
 
-  // Nur laden, wenn eine Fremdquelle gewählt ist: die Erkennung fragt Home
-  // Assistant, und für die eedc-Eigenprognose gibt es nichts zu erkennen.
+  // Laden, sobald Home Assistant verbunden ist: die Erkennung fragt Home Assistant, und ihre Antwort sagt auch, ob
+  // NoxCast wählbar ist (Stufe C4) — das muss feststehen, bevor jemand die Quelle wechselt. Ohne Verbindung gibt es
+  // nichts zu erkennen. Einmal je Öffnen des Formulars, nicht je Wechsel der Auswahl.
   useEffect(() => {
-    const q = formData.prognose_quelle
-    if (!haVerbunden || (q !== 'sfml' && q !== 'solcast')) { setQuellenStatus(null); return }
+    if (!haVerbunden) { setQuellenStatus(null); return }
     let aktiv = true
     aussichtenApi.getPrognoseQuellenStatus()
       .then(r => { if (aktiv) setQuellenStatus(r) })
       .catch(() => { if (aktiv) setQuellenStatus(null) })
     return () => { aktiv = false }
-  }, [formData.prognose_quelle, haVerbunden])
+  }, [haVerbunden])
   const [submitted, setSubmitted] = useState(false)
   const feldRefs = useRef<Record<PflichtFeld, HTMLDivElement | null>>({
     anlagenname: null,
@@ -316,7 +338,7 @@ export default function AnlageForm({ anlage, onSubmit, onCancel }: AnlageFormPro
       }))
     : WETTER_PROVIDER_FALLBACK
 
-  const prognoseQuelleOptionen = bauePrognoseQuelleOptionen(haVerbunden)
+  const prognoseQuelleOptionen = bauePrognoseQuelleOptionen(haVerbunden, quellenStatus)
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>

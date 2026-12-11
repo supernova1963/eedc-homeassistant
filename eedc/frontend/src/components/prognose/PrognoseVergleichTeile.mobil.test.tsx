@@ -23,7 +23,7 @@ import { render } from '@testing-library/react'
 import { PvgKpiMatrix } from './PrognoseVergleichTeile'
 import { Pvg7TageTabelle } from './PrognoseVergleichTabellen'
 import type { PrognoseVergleichVM } from './usePrognoseVergleich'
-import type { PrognosenVergleich, GenauigkeitsResponse, StundenProfilEintrag } from '../../api/aussichten'
+import type { PrognosenVergleich, VergleichsTageAntwort, VergleichsTag, StundenProfilEintrag } from '../../api/aussichten'
 
 const profil = (werte: Record<number, number | null>): StundenProfilEintrag[] =>
   Object.entries(werte).map(([h, kw]) => ({ stunde: Number(h), kw, p10_kw: null, p90_kw: null }))
@@ -47,31 +47,22 @@ const daten = (over: Partial<PrognosenVergleich> = {}): PrognosenVergleich => ({
   ...over,
 })
 
-const genauigkeit = (over: Partial<GenauigkeitsResponse> = {}): GenauigkeitsResponse => ({
-  anzahl_tage: 2,
-  tage: [
-    { datum: '2026-08-03', openmeteo_kwh: 14.0, eedc_kwh: 13.6, solcast_kwh: 12.9, ist_kwh: 12.0, ist_ausreisser: false },
-    { datum: '2026-08-04', openmeteo_kwh: 11.0, eedc_kwh: 10.7, solcast_kwh: 10.2, ist_kwh: 10.5, ist_ausreisser: false },
-  ],
-  openmeteo_mae_prozent: 8.0, openmeteo_mbe_prozent: 4.0,
-  eedc_mae_prozent: 6.0, eedc_mbe_prozent: 2.0,
-  solcast_mae_prozent: 5.0, solcast_mbe_prozent: -1.0,
-  openmeteo_asymmetrie: null, eedc_asymmetrie: null, solcast_asymmetrie: null,
-  anzahl_ausreisser: 0, ausreisser_schwelle_prozent: 50,
-  ...over,
-} as GenauigkeitsResponse)
+/** Ein zurückliegender Tag des 7-Tage-Vergleichs, wie ihn die Güte-Route liefert (Stufe C4, O-10). */
+const tag = (datum: string, ist_kwh: number | null, werte: Record<string, number>): VergleichsTag => ({
+  datum, ist_kwh, grund: null, werte, wetter_symbol: null, temperatur_max_c: null,
+})
 
-const vmVon = (over: Partial<PrognosenVergleich> = {}, g?: GenauigkeitsResponse) => ({
+const vergleichsTage = (tage?: VergleichsTag[]): VergleichsTageAntwort => ({
+  tage_liste: tage ?? [
+    tag('2026-08-03', 12.0, { openmeteo: 14.0, eedc: 13.6, solcast: 12.9 }),
+    tag('2026-08-04', 10.5, { openmeteo: 11.0, eedc: 10.7, solcast: 10.2, sfml: 11.5 }),
+  ],
+  lernfaktor_lerntage: null,
+})
+
+const vmVon = (over: Partial<PrognosenVergleich> = {}, t?: VergleichsTageAntwort) => ({
   data: daten(over),
-  genauigkeit: g ?? genauigkeit(),
-  genauigkeitsTage: 7,
-  genauigkeitsModus: 'kompakt',
-  genauigkeitsZeitpunkt: 'day_ahead',
-  ausreisserAusblenden: false,
-  setGenauigkeitsTage: () => {},
-  setGenauigkeitsModus: () => {},
-  setGenauigkeitsZeitpunkt: () => {},
-  setAusreisserAusblenden: () => {},
+  vergleichsTage: t ?? vergleichsTage(),
   anlageId: 1,
   reload: () => {},
 } as unknown as PrognoseVergleichVM)
@@ -125,7 +116,7 @@ describe('Prognosen-Vergleich mobil — beide Render-Pfade, kein Wegsperren', ()
     expect(mobil).toContain('VM/NM')
   })
 
-  it('7-Tage-Vergleich: Karte je Tag, SFML ohne Δ', () => {
+  it('7-Tage-Vergleich: Karte je Tag, SFML mit Δ wie jede Quelle (Stufe C4, O-10)', () => {
     const { container } = render(
       <Pvg7TageTabelle vm={vmVon({ sfml_verfuegbar: true } as Partial<PrognosenVergleich>)} />
     )
@@ -134,6 +125,8 @@ describe('Prognosen-Vergleich mobil — beide Render-Pfade, kein Wegsperren', ()
     expect(mobil).toContain('OM')
     expect(mobil).toContain('Solcast')
     expect(mobil).toContain('SFML')
+    // SFML 11,5 gegen IST 10,5 am 04.08. — bis zur Stufe C4 stand SFML hier ohne Einwertung.
+    expect(mobil).toContain('▲ 1,0 (10 %)')
   })
 })
 
@@ -141,12 +134,8 @@ describe('N-128 — die relative Abweichung ist gekappt', () => {
   // Seit O-5 (Stufe C4) trägt der 7-Tage-Vergleich die Probe — das Genauigkeits-Tracking ist entfallen.
   it('zeigt „> 999 %" statt einer vierstelligen Prozentzahl', () => {
     // Ausfalltag: IST 0,2 kWh, Prognosen im normalen Bereich.
-    const g = genauigkeit({
-      tage: [
-        { datum: '2026-08-04', openmeteo_kwh: 5.0, eedc_kwh: 4.8, solcast_kwh: 4.5, ist_kwh: 0.2, ist_ausreisser: false },
-      ],
-    } as Partial<GenauigkeitsResponse>)
-    const { container } = render(<Pvg7TageTabelle vm={vmVon({}, g)} />)
+    const t = vergleichsTage([tag('2026-08-04', 0.2, { openmeteo: 5.0, eedc: 4.8, solcast: 4.5 })])
+    const { container } = render(<Pvg7TageTabelle vm={vmVon({}, t)} />)
 
     expect(container.textContent).toContain('> 999 %')
     expect(container.textContent).not.toMatch(/\(\d{4,} %\)/)

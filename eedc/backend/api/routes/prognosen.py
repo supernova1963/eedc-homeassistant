@@ -49,10 +49,7 @@ from backend.services.prognose_router import resolve_prognose_quelle
 # Teilung T3 (11.12.2026): Prognosen → Genauigkeit steht in `prognose_guete.py`. Re-Export der Namen für die
 # bestehenden Importeure; der Router hängt am Ende dieser Datei an `router` (Pfad, Reihenfolge, Tags wie vorher).
 from backend.api.routes.prognose_guete import (  # noqa: F401 — Re-Export
-    AsymmetrieEintrag,
-    GenauigkeitsEintrag,
     GenauigkeitsResponse,
-    _empfehlung_und_status,
     get_prognosen_genauigkeit,
     router as _guete_router,
 )
@@ -171,8 +168,8 @@ class PrognosenVergleichResponse(BaseModel):
     solcast_tage: List[SolcastTagSchema] = []
     solcast_tageshaelften: List[Optional[TageshaelfteSchema]] = []
 
-    # SFML / Tom-HA (nur HA-Add-on, wenn als Quelle gewählt) — echtes
-    # mehrtägiges Stundenprofil, KEIN Cross-Quellen-Ranking (#110 „A").
+    # SFML (Solar Forecast ML, über Home Assistant, wenn als Quelle gewählt) — echtes
+    # mehrtägiges Stundenprofil (#110 „A"); in der Güte zählt SFML wie jede Quelle (Stufe C4, O-10).
     sfml_verfuegbar: bool = False
     sfml_heute_kwh: Optional[float] = None
     sfml_morgen_kwh: Optional[float] = None
@@ -510,10 +507,10 @@ async def get_prognosen_vergleich(
         openmeteo_heute_kwh, openmeteo_morgen_kwh, openmeteo_uebermorgen_kwh,
     )
 
-    # ── SFML / Tom-HA: echtes mehrtägiges Stundenprofil (wenn als Quelle gewählt) ──
+    # ── SFML: echtes mehrtägiges Stundenprofil (wenn als Quelle gewählt) ──
     # Einzelquellen-Treue (#110 „A"): bei gewählter SFML-Quelle SFMLs eigene
-    # Kurvenform (evcc `forecast`, 3 Tage stündlich) statt GTI-Schmier. Nur
-    # HA-Add-on; KEIN Cross-Quellen-Genauigkeits-Ranking.
+    # Kurvenform (evcc `forecast`, 3 Tage stündlich) statt GTI-Schmier; mit
+    # verbundenem Home Assistant (Add-on oder Zugriffstoken).
     pq = resolve_prognose_quelle(anlage)
     sfml = await _sfml_spalte(pq, heute)
     noxcast_erwartung = await _noxcast_erwartung_heute(pq)

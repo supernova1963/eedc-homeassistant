@@ -81,3 +81,25 @@ describe('PrognoseQuellenBefund nennt den benutzten Weg', () => {
     expect(screen.getByText(/nicht mitgeteilt, welche Entitäten/)).toBeInTheDocument()
   })
 })
+
+// Stufe C4 («App: Prognose-Seiten», O-10): der Befund kennt NoxCast und nennt den Grund, den die Erkennung liefert;
+// die Namen kommen aus der einen Namensliste (`PROGNOSE_QUELLEN_NAME`).
+describe('PrognoseQuellenBefund — NoxCast', () => {
+  const nox = (over: Partial<PrognoseQuellenStatus>): Record<string, PrognoseQuellenStatus> => ({
+    noxcast: { ...status({}).sfml, integration: 'noxcast', ...over } as PrognoseQuellenStatus,
+  })
+
+  it('nennt NoxCast und den Grund, wenn die Integration nicht erkannt ist', () => {
+    const { container } = render(<PrognoseQuellenBefund quelle="noxcast" status={nox({
+      gefunden: false, grund: 'mehrere Systeme', rollen: [], anzahl_gefunden: 0, anzahl_gesamt: 0,
+    })} />)
+    expect(container.textContent).toContain('Keine NoxCast-Sensoren erkannt (mehrere Systeme).')
+  })
+
+  it('meldet die vollständige Erkennung mit dem Namen NoxCast; ohne Grund keine Klammer', () => {
+    const { container } = render(<PrognoseQuellenBefund quelle="noxcast" status={nox({ grund: null })} />)
+    expect(container.textContent).toMatch(/^NoxCast: alle 2 Sensoren erkannt/)
+    // Gegenprobe: für die eedc-Prognose gibt es nichts zu erkennen.
+    expect(render(<PrognoseQuellenBefund quelle="eedc" status={nox({})} />).container.textContent).toBe('')
+  })
+})

@@ -205,7 +205,7 @@ def _tagesverlauf(live: dict, kanon: Any, ist: dict, morgen: Optional[list], que
 
 async def _quellen_linien(db: AsyncSession, anlage, heute: date, quelle: Optional[str]) -> tuple[list, list]:
     """Regel F-21: je gezählter weiterer Quelle ihr letzter Stand von heute mit Profil; die nicht gezählten mit Grund."""
-    from backend.services.prognose_genauigkeit_service import GUETE_QUELLEN, quellen_der_anlage
+    from backend.services.prognose_genauigkeit_service import GUETE_QUELLEN, nicht_gezaehlt_genannt, quellen_der_anlage
     from backend.services.prognose_staende import letztes_profil
 
     quellen = await quellen_der_anlage(db, anlage)
@@ -216,7 +216,7 @@ async def _quellen_linien(db: AsyncSession, anlage, heute: date, quelle: Optiona
         s = await letztes_profil(db, anlage.id, q, heute)
         if s is not None:
             linien.append(QuellenLinie(quelle=q, stand_stunde=s.stunde, kwh=s.kwh, stundenprofil=list(s.stundenprofil)))
-    return linien, [QuelleOhneLinie(quelle=q, grund=g) for q, g in quellen.items() if g is not None]
+    return linien, [QuelleOhneLinie(quelle=q, grund=g) for q, g in nicht_gezaehlt_genannt(quellen)]
 
 
 @router.get("/heute/{anlage_id}", response_model=HeuteAntwort)

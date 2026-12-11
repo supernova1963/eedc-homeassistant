@@ -221,7 +221,6 @@ _BASELINE: frozenset[str] = frozenset({
     "test_etappe_4_migrate.py",
     "test_etappe_5_peaks.py",
     "test_etappe_6_drift_check.py",
-    "test_genauigkeit_ausreisser_296.py",
     "test_genauigkeit_pv_only.py",
     "test_genauigkeit_wetter_296.py",
     "test_ha_aktivierung_mqtt_default_b7_5c.py",

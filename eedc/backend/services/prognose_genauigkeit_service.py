@@ -1,8 +1,7 @@
 """Prognose-Genauigkeit: welcher Prognosewert eines Tages gilt, und der mittlere Fehler der letzten N Tage.
 
-Zwei Dinge stehen hier, und beide brauchen die Auswertung *Prognosen → Genauigkeit*
-(``api/routes/prognose_guete.py::get_prognosen_genauigkeit``) **und** die Abweichungs-Ampel des
-HA-Exports (S3/P6, ``eedc_mae_prozent``) — damit beide dieselbe Zahl nennen:
+Zwei Dinge stehen hier: der Prognosewert eines Tages je Quelle und Stand (die Güte, ``api/routes/prognose_guete.py``)
+und die Abweichungs-Ampel des HA-Exports (S3/P6, ``eedc_mae_prozent``):
 
 1. :func:`prognosen_zum_zeitpunkt` — der Prognosewert je Quelle für einen vergangenen Tag,
    zu einem von drei **Zeitpunkten** (N-782, «Mittag» seit Päckchen CC):
@@ -171,8 +170,8 @@ async def eedc_mae_prozent(
 
 # ── «App: Prognose-Seiten» C3 — Güte in kWh (K3-3, K3-2), Nutzen der Korrektur (K3-4), Regel F-21 ──────────────────────
 #
-# Die neuen Felder der Route ``/genauigkeit`` stehen NEBEN den alten (``mae``/``mbe``, Ausreißer, ``beste_quelle``,
-# ``tage[]``); die alten bleiben bis zur Stufe C4 unverändert. Die Formeln stehen im Layer
+# Seit der Stufe C4 (O-10) trägt die Route ``/genauigkeit`` nur noch diese Felder — die alten (``mae``/``mbe``, Ausreißer,
+# ``beste_quelle``, ``tage[]``) sind entfallen, SFML zählt wie jede Quelle. Die Formeln stehen im Layer
 # (``core/berechnungen/prognose_genauigkeit.py``); hier wird nur gesammelt: welche Quelle zählt, welche Tage, welcher Stand.
 
 #: K3-3 / K3-2: die Quellen der Güte-Tabelle, in dieser Reihenfolge — jede mit denselben Formeln, keine Ausnahme mehr.
@@ -189,6 +188,14 @@ ZEITPUNKT_ZU_STAND: dict[str, str] = {"day_ahead": "vortag", "mittag": "mittag",
 #: F-21: Gründe, aus denen eine Quelle an einer Anlage nicht gezeigt und nicht gezählt wird.
 GRUND_NICHT_GEWAEHLT = "nicht_gewaehlt"      # Home Assistant führt die Quelle, an dieser Anlage ist sie nicht gewählt
 GRUND_KEINE_MITSCHRIFT = "keine_mitschrift"  # an diese Anlage schreibt die Mitschrift nicht
+#: F-21 (Stufe C4, Nebenfund 3 der Sitzung 4): die Quelle gibt es an dieser Installation nicht — sie zählt nicht und wird
+#: auch nicht als «nicht gezählt» genannt (:func:`nicht_gezaehlt_genannt`). Regel: :func:`_quellen_der_installation`.
+GRUND_NICHT_VORHANDEN = "nicht_vorhanden"
+#: Die Gründe, die eine Antwort als «nicht gezählt» nennt (ein Satz je Grund auf der Seite).
+GRUENDE_GENANNT: tuple[str, ...] = (GRUND_NICHT_GEWAEHLT, GRUND_KEINE_MITSCHRIFT)
+#: Wie weit vor der jüngsten Tageszeile eine Tageszeile als Spur einer Quelle zählt — so lange, wie die Mitschrift ihre
+#: Stände aufbewahrt (ohne Uhr: die Spur altert mit den Daten, nicht mit dem Kalender).
+SPUR_TAGE = 400
 #: K3-3: die Vergleichsgrößen ohne Prognosequelle («Wetterdienst ohne Korrektur» ist die Zeile ``openmeteo``).
 VERGLEICH_WIE_GESTERN = "wie_gestern"
 VERGLEICH_MONATSMITTEL = "monatsmittel"
@@ -206,6 +213,9 @@ async def quellen_der_anlage(db, anlage) -> dict[str, Optional[str]]:
     Demo-Anlage zählt dabei nicht mit (Merkmal ``ist_demo_anlage``). Die Regel gilt für den heutigen Bestand an Anlagen,
     nicht je Tag. *Grund:* eine Integration sagt den Ertrag eines Dachs voraus; gegen das Ist einer anderen Anlage gezählt,
     wäre jeder Tagesfehler falsch.
+
+    Eine fragliche Quelle, die es an der Installation nicht gibt (:func:`_quellen_der_installation`), trägt den Grund
+    :data:`GRUND_NICHT_VORHANDEN`: sie zählt nicht (wie jede Quelle mit Grund) und wird nicht genannt.
     """
     from backend.services.prognose_router import resolve_prognose_quelle
     from backend.services.solcast_service import solcast_weg
@@ -214,7 +224,44 @@ async def quellen_der_anlage(db, anlage) -> dict[str, Optional[str]]:
     fraglich = [q for q in HA_INTEGRATIONEN
                 if q != gewuenscht and not (q == "solcast" and solcast_weg(anlage) == "api")]
     grund = await _grund_ohne_wahl(db, anlage) if fraglich else None
-    return {q: (grund if q in fraglich else None) for q in GUETE_QUELLEN}
+    vorhanden = await _quellen_der_installation(db) if fraglich else set()
+    return {q: ((grund if q in vorhanden else GRUND_NICHT_VORHANDEN) if q in fraglich else None) for q in GUETE_QUELLEN}
+
+
+def nicht_gezaehlt_genannt(quellen: dict[str, Optional[str]]) -> list[tuple[str, str]]:
+    """Die Quellen, die eine Antwort als «nicht gezählt» nennt, mit Grund — ohne die, die es an der Installation nicht gibt.
+    Die eine Stelle für jede Route mit dem Feld ``quellen_nicht_gezaehlt`` (Güte, Kalender, Lagen, Stände, «heute»)."""
+    return [(q, g) for q, g in quellen.items() if g in GRUENDE_GENANNT]
+
+
+async def _quellen_der_installation(db) -> set[str]:
+    """F-21 (Stufe C4): welche Quellen des Home Assistant es an dieser Installation gibt — nur aus dem, was eedc schon
+    gespeichert hat, ohne Abruf an Home Assistant. Eine Quelle gibt es, wenn (1) die Mitschrift an irgendeiner Anlage
+    einen Stand von ihr trägt (``prognose_staende``, 400 Tage), (2) sie an irgendeiner Anlage als Prognosequelle eingestellt
+    ist (``anlagen.prognose_quelle``), oder (3) eine Tageszeile irgendeiner Anlage der :data:`SPUR_TAGE` Tage vor der jüngsten Tageszeile einen
+    Wert von ihr trägt (``solcast_*`` bzw. ``sfml_*``: Tageswert, Mittagsstand, Day-Ahead-Profil; NoxCast hat keine
+    Spalte). *Grenzen:* eine Integration, die eben erst eingerichtet ist und noch keine Spur hat, fehlt bis zum ersten
+    Stand; eine entfernte bleibt so lange genannt, wie ihre Spur reicht."""
+    from sqlalchemy import String, and_, cast, func, or_
+
+    from backend.models.anlage import Anlage
+    from backend.models.prognose_stand import PrognoseStand
+
+    TZ = TagesZusammenfassung
+    da = set((await db.execute(select(PrognoseStand.quelle).distinct())).scalars().all())
+    da |= {q for q in (await db.execute(select(Anlage.prognose_quelle).distinct())).scalars().all() if q}
+    juengste = (await db.execute(select(func.max(TZ.datum)))).scalar()
+    seit = juengste - timedelta(days=SPUR_TAGE) if juengste is not None else None
+    for q, zahlen, profil in (("solcast", (TZ.solcast_prognose_kwh, TZ.solcast_mittag_kwh), TZ.solcast_prognose_stundenprofil),
+                              ("sfml", (TZ.sfml_prognose_kwh, TZ.sfml_mittag_kwh), TZ.sfml_prognose_stundenprofil)):
+        if q in da or seit is None:
+            continue
+        # Ein Profil ist eine Spur, wenn es gespeichert ist — auch ein als JSON-«null» geschriebenes ``None`` ist keine.
+        spur = or_(*[z.isnot(None) for z in zahlen], and_(profil.isnot(None), cast(profil, String) != "null"))
+        treffer = (await db.execute(select(TZ.id).where(TZ.datum >= seit, spur).limit(1))).first()
+        if treffer is not None:
+            da.add(q)
+    return da & set(HA_INTEGRATIONEN)
 
 
 async def _grund_ohne_wahl(db, anlage) -> Optional[str]:
@@ -398,6 +445,9 @@ class GueteGrundlage:
     ohne_vergleich: set
     quellen: dict
     tabelle: GueteTabelle
+    #: O-10 (Stufe C4): die Prognose jeder gezählten Quelle an den Tagen, die die Tabelle nicht zählt (ohne Ist oder ohne
+    #: Tagesvergleich) — ``{Quelle: {Tag: kWh}}``; für die Tage des Fensters neben der Güte, nie für eine Kennzahl.
+    prognosen_ungezaehlt: dict = field(default_factory=dict)
 
 
 async def guete_grundlage(db, anlage, *, heute: date, tage: int, stand: str) -> GueteGrundlage:
@@ -405,6 +455,7 @@ async def guete_grundlage(db, anlage, *, heute: date, tage: int, stand: str) -> 
     Route ``/genauigkeit`` (``prognose_guete._guete_felder``)."""
     from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
     from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
+    from backend.services.prognose_staende import quellen_mit_staenden
 
     von, bis = heute - timedelta(days=tage), heute - timedelta(days=1)
     zeilen = list((await db.execute(select(TagesZusammenfassung).where(
@@ -415,7 +466,16 @@ async def guete_grundlage(db, anlage, *, heute: date, tage: int, stand: str) -> 
     ist = await pv_ist_gemessen_je_tag(db, anlage.id, zeilen)
     quellen = await quellen_der_anlage(db, anlage)
     tabelle = await guete_tabelle(db, anlage.id, zeilen, ist, ohne, stand, quellen)
-    return GueteGrundlage(von, bis, zeilen, ist, ohne, quellen, tabelle)
+    rest = [tz for tz in zeilen if tz.datum not in tabelle.ist]
+    ungezaehlt: dict = {}
+    if rest:
+        mit_staenden = await quellen_mit_staenden(db, anlage.id)
+        for q in GUETE_QUELLEN:
+            if quellen.get(q) is None:
+                werte = await _prognose_je_tag(db, anlage.id, q, stand, rest, mit_staenden)
+                if werte:
+                    ungezaehlt[q] = werte
+    return GueteGrundlage(von, bis, zeilen, ist, ohne, quellen, tabelle, ungezaehlt)
 
 
 def _grund_ohne_abweichung(g: GueteGrundlage, reihe: Optional[dict], tag: date) -> str:
@@ -433,12 +493,15 @@ def tage_der_tabelle(g: GueteGrundlage) -> list[tuple[date, Optional[float], Opt
     Zeile)``. Grund ``None`` genau an den gemeinsamen Tagen der Tabelle; sonst der Grund wie im Kalender — für die ganze
     Tabelle: ohne jede Zeile mit Wert ``keine_prognose``, mit einer ``nicht_in_allen_zeilen``. Das Ist ist das gezählte
     (``pv_ist_gemessen_je_tag``): ein Tag ohne PV-Schlüssel hat keins, ein Tag mit gemessenen 0 kWh steht mit 0. Kein Tag
-    fällt heraus. Die Prognose je Zeile kommt aus der Tabelle selbst (``reihen``) — nur Tage mit Tagesvergleich und Ist."""
+    fällt heraus. Die Prognose je Zeile kommt an den Tagen mit Tagesvergleich und Ist aus der Tabelle selbst (``reihen``);
+    an den übrigen Tagen (O-10) die Prognose jeder gezählten Quelle zum selben Stand (``prognosen_ungezaehlt``) — die
+    Vergleichsgrößen «wie gestern» und «Monatsmittel» stehen nur an Tagen mit Ist."""
     gemeinsam = set(g.tabelle.gemeinsame_tage)
     out = []
     tag = g.von
     while tag <= g.bis:
         werte = {name: r[tag] for (name, _art), r in g.tabelle.reihen.items() if tag in r}
+        werte.update({q: r[tag] for q, r in g.prognosen_ungezaehlt.items() if tag in r and q not in werte})
         # ``_grund_ohne_abweichung`` fragt eine Reihe: eine mit Wert an diesem Tag, wenn irgendeine Zeile einen hat.
         grund = None if tag in gemeinsam else _grund_ohne_abweichung(g, {tag: None} if werte else None, tag)
         out.append((tag, g.ist_je_tag.get(tag), grund, werte))
@@ -463,6 +526,34 @@ def kalender_der_quelle(g: GueteGrundlage, quelle: str) -> list[tuple[date, Opti
         else:
             out.append((tag, None, None, _grund_ohne_abweichung(g, reihe, tag)))
         tag += timedelta(days=1)
+    return out
+
+
+async def wetter_symbol_je_tag(db, anlage_id: int, von: date, bis: date) -> dict[date, str]:
+    """Das Tages-Wettersymbol je Tag (#296 #2; aus der Route ``/genauigkeit`` hierher, Stufe C4 O-10): die Stunden des
+    Energieprofils tragen den Wettercode, der Tag nicht — je Tag mittlere Bewölkung, Summe Niederschlag und der Code der
+    Stunde nächst 13 Uhr, über ``wetter_symbol_aus_tag`` (dieselben Symbole wie der Vorhersage-Weg)."""
+    from backend.models.tages_energie_profil import TagesEnergieProfil as TEP
+    from backend.services.wetter.utils import wetter_symbol_aus_tag
+
+    zeilen = (await db.execute(select(TEP.datum, TEP.stunde, TEP.bewoelkung_prozent, TEP.niederschlag_mm, TEP.wetter_code)
+                               .where(TEP.anlage_id == anlage_id, TEP.datum >= von, TEP.datum <= bis))).all()
+    bew: dict = {}
+    nieder: dict = {}
+    codes: dict = {}
+    for datum, stunde, b, n, code in zeilen:
+        if b is not None:
+            bew.setdefault(datum, []).append(b)
+        if n is not None:
+            nieder[datum] = nieder.get(datum, 0.0) + n
+        if code is not None:
+            codes.setdefault(datum, []).append((stunde, code))
+    out: dict[date, str] = {}
+    for d in set(bew) | set(nieder) | set(codes):
+        c = codes.get(d)
+        mittag_code = min(c, key=lambda x: abs(x[0] - 13))[1] if c else None
+        b = bew.get(d)
+        out[d] = wetter_symbol_aus_tag(mittag_code, sum(b) / len(b) if b else None, nieder.get(d))
     return out
 
 

@@ -1,7 +1,8 @@
 """
-Prognosen → Genauigkeit — Prognose vs. IST für die letzten N Tage.
+Prognosen → Güte — Prognose gegen das gemessene Ist (Stufen C3/C4 «App: Prognose-Seiten»).
 
-GET /api/aussichten/prognosen/{anlage_id}/genauigkeit
+GET /api/aussichten/prognosen/{anlage_id}/genauigkeit  (nur noch die Felder der Güte in kWh; die alten Felder — MAPE/MPE,
+    Asymmetrie, Ausreißer, ``beste_quelle``, ``tage[]`` — sind mit der Stufe C4 (O-10) entfallen, kein Client liest sie)
 GET /api/aussichten/prognosen/{anlage_id}/guete · …/guete/kalender · …/guete/lagen · …/staende  (K3-9, Stufe C3)
 
 Ausgelagert aus ``prognosen.py`` (Teilung T3, Stufe C3 «App: Prognose-Seiten», 11.12.2026) — nur verschoben. Pfad
@@ -20,60 +21,18 @@ from pydantic import BaseModel
 
 from backend.core.exceptions import not_found
 from backend.api.deps import get_db
-from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag
-from backend.core.berechnungen.prognose_genauigkeit import (
-    mae_prozent,
-    mbe_prozent,
-    relativer_tagesfehler_prozent,
-)
 from backend.models.anlage import Anlage
-from backend.models.tages_energie_profil import TagesEnergieProfil, TagesZusammenfassung
-from backend.services.wetter.utils import wetter_symbol_aus_tag
+from backend.models.tages_energie_profil import TagesZusammenfassung
 from backend.services.prognose_genauigkeit_service import (
     ZEITPUNKT_STANDARD,
     Stand,
     Zeitpunkt,
-    prognosen_zum_zeitpunkt,
 )
 
 router = APIRouter()
 #: Der Datums-Typ selbst — Proben ersetzen ``date`` dieses Moduls durch eine feste Uhr; die Typprüfung des Parameters
 #: ``tag`` (Route «staende») bleibt am echten Typ.
 _DATUM = date
-
-
-class GenauigkeitsEintrag(BaseModel):
-    datum: str
-    openmeteo_kwh: Optional[float] = None
-    eedc_kwh: Optional[float] = None
-    solcast_kwh: Optional[float] = None
-    # Wurde längst mitgeschrieben (`TagesZusammenfassung.sfml_prognose_kwh`),
-    # aber nie ausgeliefert — die SFML-Spalte der Historie zeigte deshalb einen
-    # festen Gedankenstrich (Burkard #401). ⛔ Die Ausreißer-Markierung darunter
-    # bezieht SFML bewusst NICHT ein: das würde bestehende Markierungen
-    # rückwirkend verschieben, und das ist eine eigene Entscheidung, keine
-    # Nebenwirkung dieser Anzeige.
-    sfml_kwh: Optional[float] = None
-    ist_kwh: Optional[float] = None
-    # Repräsentatives Tages-Wettersymbol (aus Stundenprofil aggregiert, #296 #2)
-    wetter_symbol: Optional[str] = None
-    temperatur_max_c: Optional[float] = None
-    # Tag mit großer Abweichung (max |Prognose−IST| über alle Quellen > Schwelle).
-    # Wird NIE still weggerechnet (#296 #9) — nur markiert; Ausschluss aus MAE/MBE
-    # nur auf ausdrücklichen Wunsch (ausreisser_ausblenden=True).
-    ist_ausreisser: bool = False
-
-
-class AsymmetrieEintrag(BaseModel):
-    """Asymmetrie-Diagnostik: über vs. unter IST getrennt aggregiert.
-
-    Zeigt ob die Streuung symmetrisch (Rauschen) oder einseitig (systematische
-    Über-/Unterschätzung in bestimmten Wettersituationen) ist.
-    """
-    over_count: int = 0
-    over_avg_prozent: Optional[float] = None
-    under_count: int = 0
-    under_avg_prozent: Optional[float] = None
 
 
 class GueteZeile(BaseModel):
@@ -123,46 +82,11 @@ class NutzenMonat(BaseModel):
 
 
 class GenauigkeitsResponse(BaseModel):
-    """Response für Genauigkeits-Tracking.
-
-    Werte sind pro Tag durch den IST-Wert normiert ((Prognose−IST)/IST·100),
-    also streng genommen MAPE/MPE (Rainer-PN 2026-06-23). Feldnamen behalten
-    aus Kompatibilität das `_mae_/_mbe_`-Schema; die UI labelt MAPE/MPE.
-
-    MAPE = mittlerer absoluter prozentualer Fehler (mit abs()) — Streuung
-    MPE  = mittlerer prozentualer Fehler (ohne abs(), vorzeichenbehaftet) — systematischer Bias
-    Asymmetrie = MPE aufgeteilt in „darüber" / „darunter" (Rainer-Mockup #151)
-    Alle Werte in Prozent vom IST.
-    """
-    tage: List[GenauigkeitsEintrag] = []
-    openmeteo_mae_prozent: Optional[float] = None
-    openmeteo_mbe_prozent: Optional[float] = None
-    openmeteo_asymmetrie: Optional[AsymmetrieEintrag] = None
-    eedc_mae_prozent: Optional[float] = None
-    eedc_mbe_prozent: Optional[float] = None
-    eedc_asymmetrie: Optional[AsymmetrieEintrag] = None
-    solcast_mae_prozent: Optional[float] = None
-    solcast_mbe_prozent: Optional[float] = None
-    solcast_asymmetrie: Optional[AsymmetrieEintrag] = None
-    anzahl_tage: int = 0
-    # Anzahl als Ausreißer markierter Tage (>Schwelle Abweichung), #296 #9
-    anzahl_ausreisser: int = 0
-    # Schwelle in % (für UI-Text)
-    ausreisser_schwelle_prozent: float = 50.0
-    #: N-782: welcher Prognosestand je Quelle in `tage` und den Kennzahlen steht —
-    #: ``day_ahead`` (gespeicherte Stundenprofile), ``mittag`` (Stand ab 12:00, Päckchen CC) oder ``abend``
-    #: (eingefrorene Abendstände).
-    zeitpunkt: Zeitpunkt = ZEITPUNKT_STANDARD
-    #: Päckchen CC (Quellen-Empfehlung): die Quelle mit der kleinsten MAE zu diesem Zeitpunkt unter denen mit mindestens
-    #: 14 Tagen Werten (eedc, OpenMeteo, Solcast — SFML nicht, Tom-HA-Regel); ``None`` bei zu wenig Tagen.
-    beste_quelle: Optional[Literal["eedc", "openmeteo", "solcast"]] = None
-    beste_quelle_mae_prozent: Optional[float] = None
-    #: Päckchen CC: die in der Anlage gewählte Prognosequelle (``eedc``/``solcast``/``sfml``, Einstellung) — für den Satz
-    #: «kann als Quelle gewählt werden».
-    prognose_quelle: Optional[str] = None
-    #: Päckchen CC: Wächter «Korrektur nur, wenn sie hilft» — ``{ausgesetzt, mae_kaskade_prozent, mae_roh_prozent, tage}``.
-    korrektur_status: Optional[dict] = None
-    #: «App: Prognose-Seiten» C3 (K3-3, K3-2): die Güte in kWh je Stand — neben den alten Feldern, die bis C4 bleiben.
+    """Die Güte der Route ``/genauigkeit`` (K3-3, K3-2, K3-4, Regel F-21). Seit der Stufe C4 (O-10) nur diese Felder: die
+    alten Felder (MAPE/MPE je Quelle, Asymmetrie, Ausreißer, ``beste_quelle``, ``tage[]``, Wächter-Prozente) liest kein
+    Client mehr — die Seite liest die Route ``…/guete``. Der Sensor ``eedc_mae_prozent`` rechnet im Service
+    (``prognose_genauigkeit_service.eedc_mae_prozent``), nicht über diese Route."""
+    #: «App: Prognose-Seiten» C3 (K3-3, K3-2): die Güte in kWh je Stand.
     guete: Optional[GueteTabelleAntwort] = None
     #: Regel F-21: Quellen des Home Assistant, die an dieser Anlage nicht gezeigt und nicht gezählt werden, mit Grund.
     quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
@@ -174,187 +98,39 @@ class GenauigkeitsResponse(BaseModel):
 async def get_prognosen_genauigkeit(
     anlage_id: int,
     tage: int = Query(default=30, ge=7, le=90, description="Anzahl Tage für Genauigkeit"),
-    ausreisser_ausblenden: bool = Query(
-        default=False,
-        description="Ausreißer-Tage (große Abweichung) aus MAE/MBE ausschließen (#296 #9, Default aus)",
-    ),
     zeitpunkt: Zeitpunkt = Query(
         default=ZEITPUNKT_STANDARD,
-        description="Welcher Prognosestand je Quelle: day_ahead (gespeicherte Stundenprofile, Stand bis 00:45) "
-                    "oder abend (eingefrorene Abendstände) — N-782",
+        description="Stand der Güte-Tabelle, wenn ``stand`` fehlt: day_ahead → vortag, mittag, abend",
     ),
     stand: Optional[Stand] = Query(
         default=None,
         description="Stand der Güte-Tabelle (Feld guete): vortag, morgen, mittag oder abend; ohne Angabe der Stand "
-                    "zum Zeitpunkt (day_ahead → vortag). Die alten Felder folgen weiter nur dem Zeitpunkt.",
+                    "zum Zeitpunkt (day_ahead → vortag).",
     ),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Genauigkeits-Tracking: Prognose vs. IST für die letzten N Tage.
+    """Die Güte der letzten N Tage (Tage ``heute − tage`` bis gestern) — Felder ``guete``, ``quellen_nicht_gezaehlt``,
+    ``korrektur_nutzen_je_monat`` (``_guete_felder``)."""
+    from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
 
-    Die Prognosewerte je Quelle und Zeitpunkt kommen aus
-    ``prognose_genauigkeit_service.prognosen_zum_zeitpunkt`` (N-782): die eedc-Spalte ist die
-    Prognose, die eedc an dem Tag gezeigt hat — nicht mehr OpenMeteo × heutiger Lernfaktor.
-    Tage-Liste, MAE/MBE, Asymmetrie und Ausreißer-Markierung rechnen mit den Werten des gewählten
-    Zeitpunkts.
-    """
     # Direktaufrufe ohne Parameter (Tests) bekommen das Query-Objekt — alles außer "abend"/"mittag" ist Day-Ahead.
     zeitpunkt = zeitpunkt if zeitpunkt in ("abend", "mittag") else ZEITPUNKT_STANDARD
-    result = await db.execute(select(Anlage).where(Anlage.id == anlage_id))
-    anlage = result.scalar_one_or_none()
-    if not anlage:
-        raise not_found("Anlage")
-
+    stand = stand if isinstance(stand, str) else None
+    anlage = await _anlage(db, anlage_id)
     von = date.today() - timedelta(days=tage)
-    result = await db.execute(
+    tage_daten = (await db.execute(
         select(TagesZusammenfassung).where(
             TagesZusammenfassung.anlage_id == anlage_id,
             TagesZusammenfassung.datum >= von,
             TagesZusammenfassung.datum < date.today(),
         ).order_by(TagesZusammenfassung.datum)
-    )
-    tage_daten = result.scalars().all()
-
-    # ── Repräsentatives Tages-Wettersymbol je Tag (#296 #2) ──
-    # TagesZusammenfassung trägt keinen WMO-Code; er liegt nur stündlich im
-    # TagesEnergieProfil. Pro Tag: mittlere Bewölkung + Tagessumme Niederschlag +
-    # Code der Mittagsstunde → SoT-Helper wetter_symbol_aus_tag (gleiche Symbole
-    # wie der Forecast-Pfad, damit Rück- und Vorausschau konsistent aussehen).
-    tep_result = await db.execute(
-        select(TagesEnergieProfil).where(
-            TagesEnergieProfil.anlage_id == anlage_id,
-            TagesEnergieProfil.datum >= von,
-            TagesEnergieProfil.datum < date.today(),
-        )
-    )
-    _bew: dict = {}
-    _nieder: dict = {}
-    _codes: dict = {}
-    for row in tep_result.scalars().all():
-        if row.bewoelkung_prozent is not None:
-            _bew.setdefault(row.datum, []).append(row.bewoelkung_prozent)
-        if row.niederschlag_mm is not None:
-            _nieder[row.datum] = _nieder.get(row.datum, 0.0) + row.niederschlag_mm
-        if row.wetter_code is not None:
-            _codes.setdefault(row.datum, []).append((row.stunde, row.wetter_code))
-    wetter_pro_tag: dict = {}
-    for d in set(_bew) | set(_nieder) | set(_codes):
-        codes = _codes.get(d)
-        # Code der Stunde, die am nächsten an der Mittagsstunde (13 Uhr) liegt.
-        mittag_code = min(codes, key=lambda c: abs(c[0] - 13))[1] if codes else None
-        bews = _bew.get(d)
-        bew = sum(bews) / len(bews) if bews else None
-        wetter_pro_tag[d] = wetter_symbol_aus_tag(mittag_code, bew, _nieder.get(d))
-
-    eintraege = []
-    om_signed = []  # vorzeichenbehaftete relative Fehler (Prognose - IST) / IST * 100
-    eedc_signed = []
-    sc_signed = []
-    # Ausreißer-Schwelle: ein Tag, an dem irgendeine Quelle > 50 % daneben lag,
-    # gilt als Ausreißer (Sensor-Aussetzer, Datenlücke …). Bewusst KEIN stiller
-    # Cap (#296 #9) — die Tage bleiben sichtbar, MAE/MBE schließt sie nur auf
-    # Wunsch aus.
-    AUSREISSER_SCHWELLE = 50.0
-    anzahl_ausreisser = 0
-
-    # ⭐ Zählerlücken wie HA (§2): Tage um ein Mitternachtsbündel (D und D+1) und
-    # Tage mit verworfener PV bleiben sichtbar, gehen aber nicht in MAE/MBE —
-    # ihr Tageswert ist um die Energie der Lücke verschoben (wie im HA-Dashboard).
-    from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
+    )).scalars().all()
+    # ⭐ Zählerlücken wie HA (§2): Tage um ein Mitternachtsbündel (D und D+1) und Tage mit verworfener PV zählen in keiner
+    # Güte — ihr Tageswert ist um die Energie der Lücke verschoben (wie im HA-Dashboard).
     ohne_vergleich = await tage_ohne_tagesvergleich(
         db, anlage_id, "pv", von=von, bis=date.today() - timedelta(days=1),
     )
-
-    # PV-IST über den SoT-Helper `summe_pv_bkw_kwh` — Whitelist und v>0-Filter
-    # gehören zentral nach `core/berechnungen/energie.py` (ADR-001, BKW-Drift-
-    # Klasse 2026-05-19, Rainer-PN). Frontend-Pendant: `PV_KOMPONENTEN_PREFIXE`
-    # in `frontend/src/lib/constants.ts`.
-    # HA-Bauform S5 (§3 (A) 11–15): an einem Kanal-Tag aus `kanal_tage` — `pv_ist_je_tag`, die eine Stelle.
-    ist_je_tag = await pv_ist_je_tag(db, anlage_id, tage_daten)
-    for tz in tage_daten:
-        ist_kwh = ist_je_tag.get(tz.datum)
-
-        # N-782: die Werte des gewählten Zeitpunkts je Quelle — Day-Ahead aus den gespeicherten
-        # first-write-Stundenprofilen, Abend aus den eingefrorenen Tageswerten (Prognose-Kanon §6:
-        # OpenMeteo `pv_prognose_final_kwh`, Fallback rollend). Bis N-782 stand hier für eedc
-        # `forecast_kwh × lernfaktor` mit dem HEUTIGEN Skalar, rückwirkend für alle Tage.
-        prog = prognosen_zum_zeitpunkt(tz, zeitpunkt)
-        forecast_kwh = prog.openmeteo_kwh
-        eedc_kwh = prog.eedc_kwh
-        solcast_kwh = prog.solcast_kwh
-
-        # Vorzeichenbehaftete relative Tagesfehler je Quelle (nur bei brauchbarem IST)
-        # ⭐ Seit 21.09.2026 aus dem Layer (`relativer_tagesfehler_prozent`): die
-        # Abweichungs-Ampel des HA-Exports (S3/P6) braucht dieselbe Rechnung als
-        # Schwelle, und zwei Fassungen hiessen zwei mittlere Fehler unter einem
-        # Namen. Die Bedingung `IST > 0,5 kWh` steckt jetzt in der Funktion — sie
-        # galt hier fuer alle drei Quellen gemeinsam und gilt dort ebenso.
-        om_err = relativer_tagesfehler_prozent(forecast_kwh, ist_kwh)
-        eedc_err = relativer_tagesfehler_prozent(eedc_kwh, ist_kwh)
-        sc_err = relativer_tagesfehler_prozent(solcast_kwh, ist_kwh)
-
-        abweichungen = [abs(e) for e in (om_err, eedc_err, sc_err) if e is not None]
-        ist_ausreisser = bool(abweichungen) and max(abweichungen) > AUSREISSER_SCHWELLE
-        if ist_ausreisser:
-            anzahl_ausreisser += 1
-
-        eintraege.append(GenauigkeitsEintrag(
-            datum=tz.datum.isoformat(),
-            openmeteo_kwh=round(forecast_kwh, 1) if forecast_kwh is not None else None,
-            eedc_kwh=round(eedc_kwh, 1) if eedc_kwh is not None else None,
-            solcast_kwh=round(solcast_kwh, 1) if solcast_kwh is not None else None,
-            sfml_kwh=round(prog.sfml_kwh, 1) if prog.sfml_kwh is not None else None,
-            ist_kwh=round(ist_kwh, 1) if ist_kwh is not None else None,
-            wetter_symbol=wetter_pro_tag.get(tz.datum),
-            temperatur_max_c=round(tz.temperatur_max_c) if tz.temperatur_max_c is not None else None,
-            ist_ausreisser=ist_ausreisser,
-        ))
-
-        # Auf Wunsch Ausreißer-Tage aus der MAE/MBE-Aggregation ausschließen (#296 #9).
-        if ausreisser_ausblenden and ist_ausreisser:
-            continue
-        if tz.datum in ohne_vergleich:
-            continue
-        if om_err is not None:
-            om_signed.append(om_err)
-        if eedc_err is not None:
-            eedc_signed.append(eedc_err)
-        if sc_err is not None:
-            sc_signed.append(sc_err)
-
-    _mae = mae_prozent    # Layer-SoT (21.09.2026) — die Namen bleiben, der Rechner ist einer
-    _mbe = mbe_prozent
-
-    def _asymmetrie(xs) -> AsymmetrieEintrag:
-        """Splittet signed errors an 0 in „darüber" (Prognose > IST) und „darunter"."""
-        over = [x for x in xs if x > 0]
-        under = [x for x in xs if x < 0]
-        return AsymmetrieEintrag(
-            over_count=len(over),
-            over_avg_prozent=round(sum(over) / len(over), 1) if over else None,
-            under_count=len(under),
-            under_avg_prozent=round(sum(under) / len(under), 1) if under else None,
-        )
-
-    return GenauigkeitsResponse(
-        tage=eintraege,
-        openmeteo_mae_prozent=_mae(om_signed),
-        openmeteo_mbe_prozent=_mbe(om_signed),
-        openmeteo_asymmetrie=_asymmetrie(om_signed),
-        eedc_mae_prozent=_mae(eedc_signed),
-        eedc_mbe_prozent=_mbe(eedc_signed),
-        eedc_asymmetrie=_asymmetrie(eedc_signed),
-        solcast_mae_prozent=_mae(sc_signed),
-        solcast_mbe_prozent=_mbe(sc_signed),
-        solcast_asymmetrie=_asymmetrie(sc_signed),
-        anzahl_tage=len(eintraege),
-        anzahl_ausreisser=anzahl_ausreisser,
-        ausreisser_schwelle_prozent=AUSREISSER_SCHWELLE,
-        zeitpunkt=zeitpunkt,
-        **await _empfehlung_und_status(db, anlage, eedc_signed, om_signed, sc_signed),
-        **await _guete_felder(db, anlage, tage_daten, ohne_vergleich, stand, zeitpunkt),
-    )
+    return GenauigkeitsResponse(**await _guete_felder(db, anlage, tage_daten, ohne_vergleich, stand, zeitpunkt))
 
 
 def _kennzahlen_felder(k) -> dict:
@@ -366,10 +142,9 @@ def _kennzahlen_felder(k) -> dict:
 
 
 async def _guete_felder(db: AsyncSession, anlage, tage_daten, ohne_vergleich, stand, zeitpunkt) -> dict:
-    """«App: Prognose-Seiten» C3: die neuen Felder (K3-3, K3-2, K3-4, Regel F-21) aus denselben Tageszeilen und denselben
-    Tagen ohne Tagesvergleich wie die alten Felder. F-21 entscheidet VOR der Tabelle. Das Ist ist das gemessene
-    (``pv_ist_gemessen_je_tag``, Sitzung 4 Punkt 0): ein Tag ohne PV-Schlüssel zählt nicht — die alten Felder lesen
-    weiter ``pv_ist_je_tag`` (dort ist er 0,0 und fällt an der Mindestmenge heraus)."""
+    """«App: Prognose-Seiten» C3: die Felder der Güte (K3-3, K3-2, K3-4, Regel F-21) aus den Tageszeilen des Fensters und
+    den Tagen ohne Tagesvergleich. F-21 entscheidet VOR der Tabelle. Das Ist ist das gemessene
+    (``pv_ist_gemessen_je_tag``, Sitzung 4 Punkt 0): ein Tag ohne PV-Schlüssel zählt nicht."""
     from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
     from backend.services.prognose_genauigkeit_service import (
         guete_tabelle,
@@ -389,31 +164,9 @@ async def _guete_felder(db: AsyncSession, anlage, tage_daten, ohne_vergleich, st
                     for name, art, k in tabelle.zeilen],
             monatsmittel_fehlt=tabelle.monatsmittel_fehlt,
         ),
-        "quellen_nicht_gezaehlt": [QuelleNichtGezaehlt(quelle=q, grund=g) for q, g in quellen.items() if g is not None],
+        "quellen_nicht_gezaehlt": _nicht_gezaehlt(quellen),
         "korrektur_nutzen_je_monat": [NutzenMonat(monat=m, nutzen_kwh_je_tag=n, tage=t)
                                       for m, n, t in korrektur_nutzen_je_monat(tage_daten, ist_je_tag, ohne_vergleich)],
-    }
-
-
-async def _empfehlung_und_status(db: AsyncSession, anlage, eedc_signed, om_signed, sc_signed) -> dict:
-    """Päckchen CC: Quellen-Empfehlung (Layer ``beste_quelle``), gewählte Quelle und Wächter-Stand für Block ④."""
-    from backend.core.berechnungen.prognose_genauigkeit import beste_quelle
-    from backend.services.prognose_korrektur_nutzen import korrektur_nutzen
-
-    # eedc zuerst: bei gleicher MAE empfiehlt eedc keinen Wechsel.
-    beste = beste_quelle({"eedc": eedc_signed, "openmeteo": om_signed, "solcast": sc_signed})
-    nutzen = await korrektur_nutzen(db, anlage.id, date.today())
-    return {
-        "beste_quelle": beste[0] if beste else None,
-        "beste_quelle_mae_prozent": beste[1] if beste else None,
-        # die GEWÄHLTE Quelle (Einstellung), nicht die nach einem Rückfall wirksame — der Satz nennt die Einstellung.
-        "prognose_quelle": getattr(anlage, "prognose_quelle", None) or "eedc",
-        "korrektur_status": {
-            "ausgesetzt": nutzen.ausgesetzt,
-            "mae_kaskade_prozent": nutzen.mae_kaskade_prozent,
-            "mae_roh_prozent": nutzen.mae_roh_prozent,
-            "tage": nutzen.tage,
-        },
     }
 
 
@@ -430,6 +183,8 @@ GRUNDMENGE_TAGE_LISTE = ("jeder Kalendertag des Fensters von … bis; Grund leer
                          "Ist leer nur ohne PV-Schlüssel")
 GRUNDMENGE_WAECHTER = ("Tage des Korrektur-Wächters: die letzten 30 Tage mit Tagesvergleich und einem Ist über 0,5 kWh — "
                        "unabhängig vom Zeitraum und vom Stand der Seite")
+GRUNDMENGE_LERNTAGE = ("Tage des Lernfaktors (Stufe «gesamt»): die letzten 30 Tage mit Tagesvergleich und mit Prognose und Ist "
+                       "über 0,5 kWh — unabhängig vom Zeitraum und vom Stand der Seite")
 GRUNDMENGE_NUTZEN = ("Tage des Monats im Fenster mit Tagesvergleich, gemessenem Ist und beiden Day-Ahead-Profilen (roh und "
                      "korrigiert) — unabhängig von der Regel F-21 und vom Stand")
 
@@ -442,8 +197,12 @@ class GueteTag(BaseModel):
     #: ``None`` an den gemeinsamen Tagen der Tabelle; sonst ``kein_ist`` · ``ohne_tagesvergleich`` · ``keine_prognose`` ·
     #: ``nicht_in_allen_zeilen`` (wie der Kalender, für die ganze Tabelle).
     grund: Optional[str] = None
-    #: Die Prognose je Zeile der Tabelle (Name → kWh) — nur, wo die Zeile an dem Tag einen Wert hat.
+    #: Die Prognose je Zeile der Tabelle (Name → kWh) — nur, wo die Zeile an dem Tag einen Wert hat; an einem Tag, den die
+    #: Tabelle nicht zählt, die Prognose jeder gezählten Quelle (O-10), ohne die Vergleichsgrößen.
     werte: dict = {}
+    #: O-10 (Stufe C4, 7-Tage-Vergleich): das Tages-Wettersymbol (#296 #2) und die Tageshöchsttemperatur (°C, ganzzahlig).
+    wetter_symbol: Optional[str] = None
+    temperatur_max_c: Optional[int] = None
 
 
 class KorrekturStand(BaseModel):
@@ -452,6 +211,14 @@ class KorrekturStand(BaseModel):
     ausgesetzt: bool
     #: Tage des Wächters: die letzten ``fenster_tage`` Tage mit Tagesvergleich und einem Ist über 0,5 kWh.
     tage: int
+    fenster_tage: int
+
+
+class LerntageStand(BaseModel):
+    """O-10 (Stufe C4): wie viele Tage die Stufe «gesamt» des Lernfaktors heute nutzen kann — die Zahl des Hinweises
+    «eedc-Prognose nicht verfügbar … (n von 7 Tagen)» (``lernfaktor.lerntage_gesamt``)."""
+    tage: int
+    mindest_tage: int
     fenster_tage: int
 
 
@@ -475,6 +242,8 @@ class GueteRouteAntwort(BaseModel):
     tage_liste: List[GueteTag] = []
     #: O-5: Stand des Korrektur-Wächters.
     korrektur_status: Optional[KorrekturStand] = None
+    #: O-10: Tage, die der Lernfaktor (Stufe «gesamt») heute nutzen kann.
+    lernfaktor_lerntage: Optional[LerntageStand] = None
 
 
 class KalenderTag(BaseModel):
@@ -562,7 +331,9 @@ async def _anlage(db: AsyncSession, anlage_id: int):
 
 
 def _nicht_gezaehlt(quellen: dict) -> list:
-    return [QuelleNichtGezaehlt(quelle=q, grund=g) for q, g in quellen.items() if g is not None]
+    """F-21: die nicht gezählten Quellen mit Grund — ohne die, die es an der Installation nicht gibt (Stufe C4)."""
+    from backend.services.prognose_genauigkeit_service import nicht_gezaehlt_genannt
+    return [QuelleNichtGezaehlt(quelle=q, grund=g) for q, g in nicht_gezaehlt_genannt(quellen)]
 
 
 def _tabelle_antwort(tabelle) -> GueteTabelleAntwort:
@@ -604,28 +375,37 @@ async def get_guete(
         guete=_tabelle_antwort(g.tabelle), belastbar_ab_tagen=GUETE_BELASTBAR_AB_TAGEN,
         quellen_nicht_gezaehlt=_nicht_gezaehlt(g.quellen), korrektur_nutzen_je_monat=_nutzen(g),
         grundmenge={"guete.tage": GRUNDMENGE_GUETE, "korrektur_nutzen_je_monat[].tage": GRUNDMENGE_NUTZEN,
-                    "tage_liste[]": GRUNDMENGE_TAGE_LISTE, "korrektur_status.tage": GRUNDMENGE_WAECHTER},
+                    "tage_liste[]": GRUNDMENGE_TAGE_LISTE, "korrektur_status.tage": GRUNDMENGE_WAECHTER,
+                    "lernfaktor_lerntage.tage": GRUNDMENGE_LERNTAGE},
         **await _seite_der_guete(db, anlage, g),
     )
 
 
 async def _seite_der_guete(db: AsyncSession, anlage, g) -> dict:
-    """O-5 und O-6 (Stufe C4, Gesetzt 4): die Felder, die die Seite neben der Tabelle braucht — aus vorhandenen Lesestellen,
-    ohne neuen Rechenweg (Quelle der Seite, erster Stand der Mitschrift, Tage des Fensters, Stand des Korrektur-Wächters)."""
+    """O-5, O-6 und O-10 (Stufe C4, Gesetzt 4): die Felder, die die Seite neben der Tabelle braucht — aus vorhandenen
+    Lesestellen, ohne neuen Rechenweg (Quelle der Seite, erster Stand der Mitschrift, Tage des Fensters mit Wettersymbol,
+    Stand des Korrektur-Wächters, Tage des Lernfaktors)."""
     from backend.core.berechnungen.prognose_korrektur_nutzen import KORREKTUR_FENSTER_TAGE
-    from backend.services.prognose_genauigkeit_service import NUR_MITSCHRIFT, tage_der_tabelle
+    from backend.services.lernfaktor import LERNFAKTOR_FENSTER_TAGE, LERNFAKTOR_MINDEST_TAGE, lerntage_gesamt
+    from backend.services.prognose_genauigkeit_service import NUR_MITSCHRIFT, tage_der_tabelle, wetter_symbol_je_tag
     from backend.services.prognose_korrektur_nutzen import korrektur_nutzen
     from backend.services.prognose_staende import erster_stand_je_quelle
 
     seit = await erster_stand_je_quelle(db, anlage.id)
     waechter = await korrektur_nutzen(db, anlage.id, date.today())
+    wetter = await wetter_symbol_je_tag(db, anlage.id, g.von, g.bis)
+    tmax = {tz.datum: round(tz.temperatur_max_c) for tz in g.tageszeilen if tz.temperatur_max_c is not None}
     return {
         "quelle_der_anlage": _seiten_quelle(anlage, g.quellen),
         "mitschrift_seit": {q: seit[q].isoformat() for q in NUR_MITSCHRIFT if q in seit and g.quellen.get(q, "") is None},
-        "tage_liste": [GueteTag(datum=d.isoformat(), ist_kwh=ist, grund=grund, werte=werte)
+        "tage_liste": [GueteTag(datum=d.isoformat(), ist_kwh=ist, grund=grund, werte=werte, wetter_symbol=wetter.get(d),
+                                temperatur_max_c=tmax.get(d))
                        for d, ist, grund, werte in tage_der_tabelle(g)],
         "korrektur_status": KorrekturStand(ausgesetzt=waechter.ausgesetzt, tage=waechter.tage,
                                            fenster_tage=KORREKTUR_FENSTER_TAGE),
+        "lernfaktor_lerntage": LerntageStand(tage=await lerntage_gesamt(anlage.id, db, date.today()),
+                                             mindest_tage=LERNFAKTOR_MINDEST_TAGE,
+                                             fenster_tage=LERNFAKTOR_FENSTER_TAGE),
     }
 
 

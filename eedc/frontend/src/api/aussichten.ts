@@ -6,6 +6,7 @@
 
 import { api } from './client'
 import type { SensorExportItem } from './ha'
+import type { GueteTag } from './prognoseGuete'
 
 // =============================================================================
 // Tages-Prognose Types (Prognosen → Vergleich, `openmeteo_tage`)
@@ -272,8 +273,8 @@ export interface PrognosenVergleich {
   solcast_tage: SolcastTag[]
   solcast_tageshaelften: (Tageshaelfte | null)[]
 
-  // SFML / Tom-HA (bei verbundener HA-Instanz, wenn als Quelle gewählt) — echtes
-  // mehrtägiges Stundenprofil, KEIN Cross-Quellen-Ranking (#110 „A")
+  // SFML (bei verbundener HA-Instanz, wenn als Quelle gewählt) — echtes mehrtägiges
+  // Stundenprofil; in der Prognosegüte zählt SFML wie jede Quelle (Stufe C4, O-10)
   sfml_verfuegbar?: boolean
   sfml_heute_kwh?: number | null
   sfml_morgen_kwh?: number | null
@@ -334,69 +335,35 @@ export interface PrognoseQuellenStatus {
   menge_quelle: 'integration_entities' | 'praefix'
   rolle_quelle: 'unique_id' | 'name' | 'muster'
   anzahl_entities: number
-}
-
-export interface GenauigkeitsEintrag {
-  datum: string
-  openmeteo_kwh: number | null
-  eedc_kwh: number | null
-  solcast_kwh: number | null
-  sfml_kwh?: number | null
-  ist_kwh: number | null
-  // Repräsentatives Tages-Wettersymbol (aus Stundenprofil aggregiert, #296 #2)
-  wetter_symbol?: string | null
-  temperatur_max_c?: number | null
-  // Tag mit großer Abweichung — markiert, nie still weggerechnet (#296 #9)
-  ist_ausreisser?: boolean
-}
-
-export interface AsymmetrieEintrag {
-  over_count: number
-  over_avg_prozent: number | null
-  under_count: number
-  under_avg_prozent: number | null
-}
-
-export interface GenauigkeitsResponse {
-  tage: GenauigkeitsEintrag[]
-  openmeteo_mae_prozent: number | null
-  openmeteo_mbe_prozent: number | null
-  openmeteo_asymmetrie: AsymmetrieEintrag | null
-  eedc_mae_prozent: number | null
-  eedc_mbe_prozent: number | null
-  eedc_asymmetrie: AsymmetrieEintrag | null
-  solcast_mae_prozent: number | null
-  solcast_mbe_prozent: number | null
-  solcast_asymmetrie: AsymmetrieEintrag | null
-  anzahl_tage: number
-  anzahl_ausreisser?: number
-  ausreisser_schwelle_prozent?: number
-  // N-782: welcher Prognosestand je Quelle in `tage` und den Kennzahlen steht
-  zeitpunkt?: GenauigkeitsZeitpunkt
-  // Päckchen CC: Quellen-Empfehlung — die Quelle mit der kleinsten MAPE zu diesem Zeitpunkt (≥ 14 Tage Werte), im Backend gewählt
-  beste_quelle?: 'eedc' | 'openmeteo' | 'solcast' | null
-  beste_quelle_mae_prozent?: number | null
-  // Päckchen CC: die in der Anlage gewählte Prognosequelle (Einstellung)
-  prognose_quelle?: string | null
-  // Päckchen CC: Wächter «Korrektur nur, wenn sie hilft» (letzte 30 Tage, Day-Ahead)
-  korrektur_status?: KorrekturStatus | null
-}
-
-/** Päckchen CC: Stand des Wächters «Korrektur nur, wenn sie hilft» — `ausgesetzt` ⇒ eedc zeigt die Rohprognose. */
-export interface KorrekturStatus {
-  ausgesetzt: boolean
-  mae_kaskade_prozent: number | null
-  mae_roh_prozent: number | null
-  tage: number
+  /** Warum eine vorhandene Integration «nicht erkannt» ist (nur NoxCast), sonst `null`. */
+  grund?: string | null
+  /** Ob die Quelle im Feld «PV-Prognose-Quelle» wählbar ist (Regel `prognose_router.quelle_waehlbar`, C3 K3-1). */
+  waehlbar?: boolean
 }
 
 /**
- * Zeitpunkt des Genauigkeits-Trackings (N-782): `day_ahead` = gespeicherte
- * Stundenprofile (eedc/OpenMeteo/Solcast bis 00:45, SFML beim ersten Aufruf der
- * Live-Sicht), `mittag` = Stand beim ersten Lauf ab 12:00 (Päckchen CC),
- * `abend` = nach Sonnenuntergang eingefrorene Tageswerte.
+ * Die zurückliegenden Tage des 7-Tage-Vergleichs (Auswertungen → Prognose, «Tages-/Stundenprofil») — die Tage der
+ * Güte-Route (`…/guete?tage=7&stand=vortag`, Feld `tage_liste`) mit Wettersymbol und Höchsttemperatur, dazu der Stand
+ * der Lerntage für den Status-Hinweis. Seit «App: Prognose-Seiten» Stufe C4 (O-10) statt der alten Felder der Route
+ * `/genauigkeit` (`tage[]`); `ist_kwh` ist `null` nur ohne PV-Messwert (die Tabelle zeigt «—»), gemessene 0 kWh stehen als 0.
  */
-export type GenauigkeitsZeitpunkt = 'day_ahead' | 'mittag' | 'abend'
+export interface VergleichsTag extends GueteTag {
+  wetter_symbol: string | null
+  temperatur_max_c: number | null
+}
+
+/** Tage, aus denen der Lernfaktor (Stufe «gesamt») lernt: Tage der letzten `fenster_tage` mit mehr als 0,5 kWh
+ *  Prognose und Ertrag und mit Tagesvergleich; er braucht `mindest_tage` davon. */
+export interface LerntageStand {
+  tage: number
+  mindest_tage: number
+  fenster_tage: number
+}
+
+export interface VergleichsTageAntwort {
+  tage_liste: VergleichsTag[]
+  lernfaktor_lerntage: LerntageStand | null
+}
 
 // =============================================================================
 // API Functions
@@ -589,13 +556,10 @@ export const aussichtenApi = {
   },
 
   /**
-   * Holt das Genauigkeits-Tracking (Prognose vs. IST).
+   * Die zurückliegenden Tage des 7-Tage-Vergleichs (Stand «Vortag») und die Lerntage — aus der Güte-Route.
    */
-  async getPrognosenGenauigkeit(
-    anlageId: number, tage: number = 30, ausreisserAusblenden: boolean = false,
-    zeitpunkt: GenauigkeitsZeitpunkt = 'day_ahead',
-  ): Promise<GenauigkeitsResponse> {
-    return api.get<GenauigkeitsResponse>(`/aussichten/prognosen/${anlageId}/genauigkeit?tage=${tage}&ausreisser_ausblenden=${ausreisserAusblenden}&zeitpunkt=${zeitpunkt}`)
+  async getVergleichsTage(anlageId: number): Promise<VergleichsTageAntwort> {
+    return api.get<VergleichsTageAntwort>(`/aussichten/prognosen/${anlageId}/guete?tage=7&stand=vortag`)
   },
 
   /**

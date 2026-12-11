@@ -5,7 +5,7 @@
  * `PrognoseVergleichTeile.tsx` und `PrognoseVergleichTabellen.tsx` sind reine Darstellung.
  */
 import { useState, useEffect, useCallback } from 'react'
-import { aussichtenApi, PrognosenVergleich, GenauigkeitsResponse, GenauigkeitsZeitpunkt } from '../../api/aussichten'
+import { aussichtenApi, PrognosenVergleich, VergleichsTageAntwort } from '../../api/aussichten'
 import { getStratifizierung, StratifizierungResponse, wetterBackfill } from '../../api/korrekturprofil'
 
 // ── Daten-/State-Hook (geteilt von IST + v4) ──────────────────────────────────
@@ -13,19 +13,11 @@ export interface PrognoseVergleichVM {
   loading: boolean
   error: string | null
   data: PrognosenVergleich | null
-  genauigkeit: GenauigkeitsResponse | null
+  /** Die zurückliegenden Tage des 7-Tage-Vergleichs (Stand «Vortag») und die Lerntage des Status-Hinweises — aus der
+   *  Güte-Route (Stufe C4, O-10; vorher die alten Felder der Route `/genauigkeit`). */
+  vergleichsTage: VergleichsTageAntwort | null
   stratifizierung: StratifizierungResponse | null
   anlageId: number
-  genauigkeitsModus: 'kompakt' | 'diagnostisch'
-  setGenauigkeitsModus: (m: 'kompakt' | 'diagnostisch') => void
-  genauigkeitsTage: number
-  setGenauigkeitsTage: (t: number) => void
-  // N-782: welcher Prognosestand je Quelle im Genauigkeits-Tracking (und in den
-  // zurückliegenden Zeilen des 7-Tage-Vergleichs) steht.
-  genauigkeitsZeitpunkt: GenauigkeitsZeitpunkt
-  setGenauigkeitsZeitpunkt: (z: GenauigkeitsZeitpunkt) => void
-  ausreisserAusblenden: boolean
-  setAusreisserAusblenden: (v: boolean) => void
   backfillRunning: boolean
   backfillResult: string | null
   backfillError: string | null
@@ -35,15 +27,11 @@ export interface PrognoseVergleichVM {
 
 export function usePrognoseVergleich(anlageId: number): PrognoseVergleichVM {
   const [data, setData] = useState<PrognosenVergleich | null>(null)
-  const [genauigkeit, setGenauigkeit] = useState<GenauigkeitsResponse | null>(null)
+  const [vergleichsTage, setVergleichsTage] = useState<VergleichsTageAntwort | null>(null)
   const [stratifizierung, setStratifizierung] = useState<StratifizierungResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadTick, setReloadTick] = useState(0)
-  const [genauigkeitsModus, setGenauigkeitsModus] = useState<'kompakt' | 'diagnostisch'>('kompakt')
-  const [genauigkeitsTage, setGenauigkeitsTage] = useState(10)
-  const [genauigkeitsZeitpunkt, setGenauigkeitsZeitpunkt] = useState<GenauigkeitsZeitpunkt>('day_ahead')
-  const [ausreisserAusblenden, setAusreisserAusblenden] = useState(false)
   const [backfillRunning, setBackfillRunning] = useState(false)
   const [backfillResult, setBackfillResult] = useState<string | null>(null)
   const [backfillError, setBackfillError] = useState<string | null>(null)
@@ -102,17 +90,14 @@ export function usePrognoseVergleich(anlageId: number): PrognoseVergleichVM {
 
   useEffect(() => {
     let cancelled = false
-    aussichtenApi.getPrognosenGenauigkeit(anlageId, genauigkeitsTage, ausreisserAusblenden, genauigkeitsZeitpunkt)
-      .then(acc => { if (!cancelled) setGenauigkeit(acc) })
-      .catch(() => { if (!cancelled) setGenauigkeit(null) })
+    aussichtenApi.getVergleichsTage(anlageId)
+      .then(t => { if (!cancelled) setVergleichsTage(t) })
+      .catch(() => { if (!cancelled) setVergleichsTage(null) })
     return () => { cancelled = true }
-  }, [anlageId, genauigkeitsTage, ausreisserAusblenden, genauigkeitsZeitpunkt, reloadTick])
+  }, [anlageId, reloadTick])
 
   return {
-    loading, error, data, genauigkeit, stratifizierung, anlageId,
-    genauigkeitsModus, setGenauigkeitsModus, genauigkeitsTage, setGenauigkeitsTage,
-    genauigkeitsZeitpunkt, setGenauigkeitsZeitpunkt,
-    ausreisserAusblenden, setAusreisserAusblenden,
+    loading, error, data, vergleichsTage, stratifizierung, anlageId,
     backfillRunning, backfillResult, backfillError, handleWetterBackfill,
     reload: () => setReloadTick(t => t + 1),
   }

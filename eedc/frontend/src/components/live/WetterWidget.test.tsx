@@ -153,7 +153,14 @@ describe('Wetter heute — PV-Prognosekurve aus der gewählten Quelle (N-761)', 
     it('SFML mit Profil: die gestrichelte Reihe summiert sich zur Kopfzahl, der Titel nennt die Quelle', () => {
       const { container } = renderMitProvidern(<WetterWidget wetter={wetter({})} />)
       expect(gestrichelt()).toBeCloseTo(9.0, 5)
-      expect(container.querySelector('[title="PV-Tagesprognose aus Solar Forecast ML"]')).not.toBeNull()
+      // Stufe C4: der Name aus `PROGNOSE_QUELLEN_NAME` (vorher «Solar Forecast ML» als zweite Fassung).
+      expect(container.querySelector('[title="PV-Tagesprognose aus SFML"]')).not.toBeNull()
+    })
+
+    it('NoxCast als Quelle: der Titel nennt NoxCast, nicht den Rohwert «noxcast»', () => {
+      const { container } = renderMitProvidern(<WetterWidget wetter={wetter({ prognose_quelle: 'noxcast' })} />)
+      expect(container.querySelector('[title="PV-Tagesprognose aus NoxCast"]')).not.toBeNull()
+      expect(container.querySelector('[title="PV-Tagesprognose aus noxcast"]')).toBeNull()
     })
 
     it('Solcast mit Profil: die gestrichelte Reihe summiert sich zur Kopfzahl, der Titel nennt Solcast', () => {

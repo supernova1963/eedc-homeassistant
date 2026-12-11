@@ -8,7 +8,7 @@ um ein Mitternachtsbündel mit Energie aus (D und D+1), dazu Tage mit
 
 ⚠ **Vier Stellen lesen die echte Uhr** (`date.today()`, Baseline in
 `test_konformitaet_echte_uhr_in_tests.py`): die Prüflinge
-`stratifizierung_endpoint`, `get_prognosen_genauigkeit`,
+`stratifizierung_endpoint`, `get_guete` (bis Stufe C4 `get_prognosen_genauigkeit`),
 `_check_pv_ueber_erfassung` und `_profil_from_db` bilden ihr Fenster selbst aus
 `date.today()` und nehmen keinen Stichtag entgegen. Die Proben legen ihre Tage
 deshalb relativ zu heute — die Zusicherungen hängen an keiner Uhrzeit (nur an
@@ -204,6 +204,9 @@ async def test_lernfaktor_laesst_d_und_d_plus_1_aus(db):
     r = await _get_lernfaktor_detail(a.id, db, quelle="openmeteo", heute=heute)
     assert r.tage_count == 8
     assert r.faktor == pytest.approx(1.0)
+    # Stufe C4 (O-10): die Zahl des Hinweises «(n von 7 Tagen)» zählt dieselben Tage wie die Stufe «gesamt».
+    from backend.services.lernfaktor import lerntage_gesamt
+    assert await lerntage_gesamt(a.id, db, heute) == r.tage_count
 
 
 async def test_genauigkeit_service_laesst_d_und_d_plus_1_aus(db):
@@ -217,14 +220,19 @@ async def test_genauigkeit_service_laesst_d_und_d_plus_1_aus(db):
 
 
 async def test_genauigkeit_route_laesst_d_und_d_plus_1_aus_der_mae(db):
-    from backend.api.routes.prognosen import get_prognosen_genauigkeit
+    """Seit Stufe C4 (O-10) über die Güte-Route: D und D+1 zählen nicht, die Tage bleiben in ``tage_liste`` sichtbar."""
+    from backend.api.routes.prognose_guete import get_guete
 
     a = await _anlage(db)
     heute = date.today()
     await _seed_prognose_tage(db, a.id, heute, buendel_tag=heute - timedelta(days=5))
-    r = await get_prognosen_genauigkeit(a.id, tage=30, ausreisser_ausblenden=False, zeitpunkt="abend", db=db)
-    assert r.openmeteo_mae_prozent == 0.0
-    assert r.anzahl_tage == 10                               # die Tage bleiben sichtbar
+    r = await get_guete(anlage_id=a.id, tage=30, stand="abend", db=db)
+    om = {z.quelle: z for z in r.guete.zeilen}["openmeteo"]
+    assert om.tagesfehler_kwh == 0.0
+    tage = {t.datum: t for t in r.tage_liste if t.ist_kwh is not None}
+    assert len(tage) == 10                                   # die Tage bleiben sichtbar
+    d = heute - timedelta(days=5)
+    assert {tage[x.isoformat()].grund for x in (d, d + timedelta(days=1))} == {"ohne_tagesvergleich"}
 
 
 async def test_checker_pv_ueber_erfassung_laesst_d_plus_1_aus(db):

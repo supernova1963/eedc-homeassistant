@@ -39,7 +39,7 @@ import { render } from '@testing-library/react'
 import { PvgKpiMatrix } from './PrognoseVergleichTeile'
 import { Pvg24hTabelle, Pvg7TageTabelle, prognoseSpaltenplan } from './PrognoseVergleichTabellen'
 import type { PrognoseVergleichVM } from './usePrognoseVergleich'
-import type { PrognosenVergleich, StundenProfilEintrag, GenauigkeitsResponse } from '../../api/aussichten'
+import type { PrognosenVergleich, StundenProfilEintrag, VergleichsTageAntwort, VergleichsTag } from '../../api/aussichten'
 
 const profil = (werte: Record<number, number | null>): StundenProfilEintrag[] =>
   Object.entries(werte).map(([h, kw]) => ({ stunde: Number(h), kw, p10_kw: null, p90_kw: null }))
@@ -72,12 +72,18 @@ const daten = (over: Partial<PrognosenVergleich> = {}): PrognosenVergleich => ({
  *  Spalte 0 ist ein Platzhalter — sie hält den Spaltenplan deckungsgleich zur
  *  7-Tage-Tabelle, die direkt darunter steht (Wetter-Symbol, Gernot 2026-08-15). */
 const SP24 = { platz: 0, std: 1, om: 2, omD: 3, eedc: 4, eedcD: 5, sc: 6, scD: 7, ist: 8 } as const
-/** Dieselbe Tabelle, wenn SFML die gewählte Quelle ist — eine Wertspalte mehr, kein Δ. */
-const SP24_SFML = { ...SP24, sfml: 8, ist: 9 } as const
+/** Dieselbe Tabelle, wenn SFML die gewählte Quelle ist — Wert und Δ wie jede Quelle (Stufe C4, O-10). */
+const SP24_SFML = { ...SP24, sfml: 8, sfmlD: 9, ist: 10 } as const
 /** Spalten der 7-Tage-Tabelle (Wetter-Icon und Datum vorweg). */
 const SP7 = { wetter: 0, datum: 1, om: 2, omD: 3, eedc: 4, eedcD: 5, sc: 6, scD: 7, ist: 8 } as const
-/** Dieselbe Tabelle, wenn SFML die gewählte Quelle ist — eine Wertspalte mehr. */
-const SP7_SFML = { ...SP7, sfml: 8, ist: 9 } as const
+/** Dieselbe Tabelle, wenn SFML die gewählte Quelle ist — Wert und Δ wie jede Quelle (Stufe C4, O-10). */
+const SP7_SFML = { ...SP7, sfml: 8, sfmlD: 9, ist: 10 } as const
+
+/** Ein zurückliegender Tag des 7-Tage-Vergleichs, wie ihn die Güte-Route liefert (`tage_liste`, Stufe C4, O-10). */
+const vtag = (datum: string, ist_kwh: number | null, werte: Record<string, number>): VergleichsTag => ({
+  datum, ist_kwh, grund: ist_kwh === null ? 'kein_ist' : null, werte, wetter_symbol: 'cloudy', temperatur_max_c: 18,
+})
+const vTage = (...tage: VergleichsTag[]): VergleichsTageAntwort => ({ tage_liste: tage, lernfaktor_lerntage: null })
 
 const zellen = (tr: Element) => Array.from(tr.querySelectorAll('td')).map(td => td.textContent ?? '')
 
@@ -227,7 +233,7 @@ describe('Zeilenfilter kennt jede Quelle (N-51)', () => {
   })
 })
 
-describe('SFML — gewählte Quelle wird gezeigt, aber nicht bewertet', () => {
+describe('SFML — gewählte Quelle, bewertet wie jede Quelle (Stufe C4, O-10)', () => {
   const mitSfml = (over: Partial<PrognosenVergleich> = {}) => daten({
     sfml_verfuegbar: true,
     sfml_heute_kwh: 11.7, sfml_morgen_kwh: 9.2, sfml_uebermorgen_kwh: null,
@@ -246,10 +252,9 @@ describe('SFML — gewählte Quelle wird gezeigt, aber nicht bewertet', () => {
     expect(kopf).toHaveLength(9)
   })
 
-  it('zeigt im Stundenvergleich den SFML-Wert — und KEINE Abweichung dazu', () => {
-    // Die Tom-HA-Zusage: SFML treu anzeigen ja, Genauigkeits-Ranking nein.
-    // Der Beweis ist die Spaltenzahl: neun statt zehn — eine Wertspalte mehr,
-    // aber kein zusätzliches Δ.
+  it('zeigt im Stundenvergleich den SFML-Wert — und die Abweichung dazu', () => {
+    // Bis zur Stufe C4 stand SFML hier als Wert ohne Δ (neun statt zehn Spalten mit Δ); seit O-10 zählt SFML wie
+    // jede Quelle: eine Wertspalte und ein Δ mehr.
     const { container } = render(<Pvg24hTabelle vm={{ data: mitSfml() } as PrognoseVergleichVM} />)
     const kopf = Array.from(container.querySelectorAll('thead th')).map(th => th.textContent ?? '')
     const tr = Array.from(container.querySelectorAll('tbody tr'))
@@ -257,27 +262,30 @@ describe('SFML — gewählte Quelle wird gezeigt, aber nicht bewertet', () => {
     if (!tr) throw new Error('Stundenzeile 9:00 nicht gerendert')
     const z = zellen(tr)
 
-    expect(kopf).toEqual(['', 'Std.', 'OM', 'Δ', 'eedc', 'Δ', 'SC', 'Δ', 'SFML', 'IST'])
-    expect(kopf.filter(k => k === 'Δ')).toHaveLength(3)
-    expect(z[SP24_SFML.sfml]).toBe('2,90')          // SFML-Wert steht
-    expect(z[SP24_SFML.sfml]).not.toMatch(/[▲▼±%]/) // ohne jede Einwertung
-    expect(z[SP24_SFML.ist]).toBe('2,69')           // IST daneben unverändert
+    expect(kopf).toEqual(['', 'Std.', 'OM', 'Δ', 'eedc', 'Δ', 'SC', 'Δ', 'SFML', 'Δ', 'IST'])
+    expect(kopf.filter(k => k === 'Δ')).toHaveLength(4)
+    expect(z[SP24_SFML.sfml]).toBe('2,90')               // SFML-Wert steht
+    expect(z[SP24_SFML.sfmlD]).toBe('▲ 0,21 (8 %)')      // 2,90 gegen IST 2,69 — eingewertet wie OM, eedc, SC
+    expect(z[SP24_SFML.ist]).toBe('2,69')                // IST daneben unverändert
   })
 
-  it('zeigt im 7-Tage-Vergleich heute und morgen, aber nichts Vergangenes', () => {
-    // Für zurückliegende Tage führt eedc keine SFML-Mitschrift — genau die wäre
-    // das „rolling", gegen das die Zusage geht. Die Spalte bleibt dort leer.
-    const vm = { data: mitSfml(), genauigkeit: null } as PrognoseVergleichVM
+  it('zeigt im 7-Tage-Vergleich zurückliegende Tage aus der Mitschrift, heute und morgen', () => {
+    // Bis zur Stufe C4 blieb die SFML-Spalte für zurückliegende Tage leer; seit O-10 kommt der Wert aus der Mitschrift
+    // (Feld `werte.sfml` der Güte-Route) und wird gegen das gemessene IST eingewertet.
+    const vm = { data: mitSfml(), vergleichsTage: vTage(vtag('2020-06-11', 4.2, { openmeteo: 5.0, eedc: 5.0, sfml: 4.6 })) } as PrognoseVergleichVM
     const { container } = render(<Pvg7TageTabelle vm={vm} />)
     const kopf = Array.from(container.querySelectorAll('thead th')).map(th => th.textContent ?? '')
-    const heute = Array.from(container.querySelectorAll('tbody tr'))
-      .find(r => zellen(r)[SP7_SFML.ist].includes('bisher'))
+    const zeilen = Array.from(container.querySelectorAll('tbody tr'))
+    const heute = zeilen.find(r => zellen(r)[SP7_SFML.ist].includes('bisher'))
     if (!heute) throw new Error('Heute-Zeile nicht gerendert')
+    const gestern = zellen(zeilen[0])
 
     expect(kopf).toContain('SFML')
-    expect(kopf.filter(k => k === 'Δ')).toHaveLength(3)
+    expect(kopf.filter(k => k === 'Δ')).toHaveLength(4)
     expect(zellen(heute)[SP7_SFML.sfml]).toBe('11,7')
-    expect(zellen(heute)[SP7_SFML.sfml]).not.toMatch(/[▲▼±%]/)
+    expect(gestern[SP7_SFML.sfml]).toBe('4,6')
+    expect(gestern[SP7_SFML.sfmlD]).toBe('▲ 0,4 (10 %)')
+    expect(gestern[SP7_SFML.ist]).toBe('4,2')
   })
 
   it('setzt den Übermorgen-Wert aufs Datum, nicht auf die Position', () => {
@@ -299,7 +307,7 @@ describe('SFML — gewählte Quelle wird gezeigt, aber nicht bewertet', () => {
         sfml_uebermorgen_kwh: 7.4,
         openmeteo_tage: [omTag(tagPlus(1)), omTag(tagPlus(3))],
       } as Partial<PrognosenVergleich>),
-      genauigkeit: null,
+      vergleichsTage: null,
     } as PrognoseVergleichVM
     const { container } = render(<Pvg7TageTabelle vm={vm} />)
     const zeilen = Array.from(container.querySelectorAll('tbody tr')).map(r => zellen(r))
@@ -336,16 +344,8 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
   // Bewusst weit in der Vergangenheit: `vergleichsTageVon` filtert gegen das
   // heutige Datum, und ein Test darf nicht an der Uhr der Maschine hängen.
   const TAG = '2020-06-11'
-  const genauigkeit = (): GenauigkeitsResponse => ({
-    anzahl_tage: 1, anzahl_ausreisser: 0, ausreisser_schwelle_prozent: 50,
-    openmeteo_mae_prozent: null, openmeteo_mbe_prozent: null, openmeteo_asymmetrie: [],
-    eedc_mae_prozent: null, eedc_mbe_prozent: null, eedc_asymmetrie: [],
-    solcast_mae_prozent: null, solcast_mbe_prozent: null, solcast_asymmetrie: [],
-    tage: [{
-      datum: TAG, openmeteo_kwh: 5.0, eedc_kwh: 5.0, solcast_kwh: 5.0, ist_kwh: 4.2,
-      wetter_symbol: 'cloudy', temperatur_max_c: 18, ist_ausreisser: false,
-    }],
-  } as unknown as GenauigkeitsResponse)
+  const vergleichsTage = (ist: number | null = 4.2, wert = 5.0) =>
+    vTage(vtag(TAG, ist, { openmeteo: wert, eedc: wert, solcast: wert }))
 
   /** Dieselbe Paarung: Prognose 5,0 gegen IST 4,2 ⇒ Δ 0,8 kWh = 19 %. */
   const ERWARTET = '▲ 0,8 (19 %)'
@@ -367,7 +367,7 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
   }
 
   it('7-Tage-Vergleich sagt zu demselben Tag dasselbe', () => {
-    const vm = { data: daten(), genauigkeit: genauigkeit() } as PrognoseVergleichVM
+    const vm = { data: daten(), vergleichsTage: vergleichsTage() } as PrognoseVergleichVM
     const { container } = render(<Pvg7TageTabelle vm={vm} />)
     const tr = Array.from(container.querySelectorAll('tbody tr'))
       .find(r => zellen(r)[SP7.ist] === '4,2')
@@ -398,7 +398,7 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
     // Der eigentliche N-50-Beweis, unabhängig von Nachkommastellen: hätte eine
     // Tabelle wieder eine eigene Sprache (etwa „+19 %" ohne Pfeil und ohne
     // absoluten Wert), schlüge `aussage` beim Zerlegen fehl.
-    const vm = { data: daten(), genauigkeit: genauigkeit() } as PrognoseVergleichVM
+    const vm = { data: daten(), vergleichsTage: vergleichsTage() } as PrognoseVergleichVM
     const { container } = render(<Pvg7TageTabelle vm={vm} />)
     // Die erste Zeile ist der zurückliegende Tag (11.06.2020) — danach heute und die nächsten Tage.
     const tr = container.querySelector('tbody tr')
@@ -422,16 +422,7 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
     //    über der alten Schwelle `ABW_NULL_KWH = 0.05` — und die Annotation
     //    behauptete daneben „▲ 0,1". Jetzt sagt sie „± 0,0": die beiden Zahlen
     //    auf dem Schirm sind gleich.
-    const vm = {
-      data: daten(),
-      genauigkeit: {
-        ...genauigkeit(),
-        tage: [{
-          datum: TAG, openmeteo_kwh: 5.04, eedc_kwh: 5.04, solcast_kwh: 5.04, ist_kwh: 4.98,
-          wetter_symbol: 'cloudy', temperatur_max_c: 18, ist_ausreisser: false,
-        }],
-      },
-    } as unknown as PrognoseVergleichVM
+    const vm = { data: daten(), vergleichsTage: vergleichsTage(4.98, 5.04) } as PrognoseVergleichVM
     const { container } = render(<Pvg7TageTabelle vm={vm} />)
     // Die erste Zeile ist der zurückliegende Tag (11.06.2020) — danach heute und die nächsten Tage.
     const tr = container.querySelector('tbody tr')
@@ -456,7 +447,7 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
   it('7-Tage-Vergleich: ohne gemessenes IST bleibt die Unterdrückung', () => {
     // Die Zukunfts-/Heute-Zeilen vergleichen gegen das Mittel der Prognosen —
     // dort ist ein „± 0,0" keine Aussage über die Wirklichkeit.
-    const vm = { data: daten(), genauigkeit: genauigkeit() } as PrognoseVergleichVM
+    const vm = { data: daten(), vergleichsTage: vergleichsTage() } as PrognoseVergleichVM
     const { container } = render(<Pvg7TageTabelle vm={vm} />)
     const heute = Array.from(container.querySelectorAll('tbody tr'))
       .find(r => zellen(r)[SP7.ist].includes('bisher'))
@@ -465,6 +456,29 @@ describe('Eine Abweichungs-Sprache in allen drei Tabellen (N-50)', () => {
     // OM 12,4 · eedc 12,0 · SC 11,0 ⇒ Mittel 11,8; die Abweichungen stehen,
     // aber sie messen die Streuung der Prognosen, nicht die Wirklichkeit.
     expect(zellen(heute)[SP7.omD]).toMatch(/▲/)
+  })
+
+  it('7-Tage-Vergleich: ein zurückliegender Tag ohne PV-Messwert zeigt «—», gemessene 0 kWh stehen als 0,0', () => {
+    // Stufe C4 (O-10): die Güte-Route liefert für einen Tag ohne PV-Messwert kein IST (`null`). Die Zeile zeigt «—»
+    // und keine Abweichung — weder gegen 0 noch gegen das Mittel der Prognosen (das gilt nur für heute und die
+    // nächsten Tage). Über die alten Felder stand hier «IST 0,0» mit «▲ 5,0».
+    const zeileVon = (ist: number | null) => {
+      const vm = { data: daten(), vergleichsTage: vergleichsTage(ist) } as PrognoseVergleichVM
+      const { container } = render(<Pvg7TageTabelle vm={vm} />)
+      const breit = container.querySelector('.hidden.sm\\:block') as Element
+      const mobil = Array.from(container.querySelectorAll('.sm\\:hidden')).map(e => e.textContent ?? '').join(' ')
+      return { z: zellen(breit.querySelector('tbody tr') as Element), mobil }
+    }
+    const ohne = zeileVon(null)
+    expect(ohne.z[SP7.om]).toBe('5,0')                    // die Prognose des Tages steht
+    expect(ohne.z[SP7.ist]).toBe('—')
+    expect([ohne.z[SP7.omD], ohne.z[SP7.eedcD], ohne.z[SP7.scD]]).toEqual(['', '', ''])
+    expect(ohne.mobil).not.toMatch(/IST 0,0|⌀ 5/)
+    // Gegenprobe: gemessene 0 kWh sind ein Messwert — IST 0,0 und die Abweichung dazu.
+    const null_kwh = zeileVon(0)
+    expect(null_kwh.z[SP7.ist]).toBe('0,0')
+    expect(null_kwh.z[SP7.omD]).toMatch(/^▲ 5,0/)
+    expect(null_kwh.mobil).toContain('IST 0,0')
   })
 })
 
@@ -492,7 +506,7 @@ describe('Spaltenflucht: alle Quellen-Tabellen tragen denselben Spaltenplan', ()
     Array.from(c.querySelectorAll('colgroup col')).map(col => (col as HTMLElement).style.width)
 
   const beide = (data: PrognosenVergleich) => {
-    const vm = { data, genauigkeit: null } as PrognoseVergleichVM
+    const vm = { data, vergleichsTage: null } as PrognoseVergleichVM
     return {
       stunden: spaltenplan(render(<Pvg24hTabelle vm={vm} />).container),
       tage: spaltenplan(render(<Pvg7TageTabelle vm={vm} />).container),
@@ -538,19 +552,10 @@ describe('Spaltenflucht: alle Quellen-Tabellen tragen denselben Spaltenplan', ()
    * Seither kommt der Plan aus `prognoseSpaltenplan` — eine Stelle statt vier
    * Kopien. Dieser Block prüft, dass jede Tabelle ihn wirklich benutzt.
    */
-  const genauigkeitFix = (): GenauigkeitsResponse => ({
-    anzahl_tage: 1, anzahl_ausreisser: 0, ausreisser_schwelle_prozent: 50,
-    openmeteo_mae_prozent: null, openmeteo_mbe_prozent: null, openmeteo_asymmetrie: [],
-    eedc_mae_prozent: null, eedc_mbe_prozent: null, eedc_asymmetrie: [],
-    solcast_mae_prozent: null, solcast_mbe_prozent: null, solcast_asymmetrie: [],
-    tage: [{
-      datum: '2020-06-11', openmeteo_kwh: 5.0, eedc_kwh: 5.0, solcast_kwh: 5.0, ist_kwh: 4.2,
-      wetter_symbol: 'cloudy', temperatur_max_c: 18, ist_ausreisser: false,
-    }],
-  } as unknown as GenauigkeitsResponse)
+  const tageFix = (): VergleichsTageAntwort => vTage(vtag('2020-06-11', 4.2, { openmeteo: 5.0, eedc: 5.0, solcast: 5.0 }))
 
-  const alleVier = (data: PrognosenVergleich, genauigkeit: GenauigkeitsResponse) => {
-    const vm = { data, genauigkeit, genauigkeitsTage: 7, ausreisserAusblenden: false, genauigkeitsZeitpunkt: 'day_ahead' } as PrognoseVergleichVM
+  const alleVier = (data: PrognosenVergleich, vergleichsTage: VergleichsTageAntwort) => {
+    const vm = { data, vergleichsTage } as PrognoseVergleichVM
     return {
       quellen: spaltenplan(render(<PvgKpiMatrix vm={vm} />).container),
       stunden: spaltenplan(render(<Pvg24hTabelle vm={vm} />).container),
@@ -588,7 +593,7 @@ describe('Spaltenflucht: alle Quellen-Tabellen tragen denselben Spaltenplan', ()
   })
 
   it('alle drei Tabellen fluchten — Regelfall (das Genauigkeits-Tracking ist mit O-5 entfallen)', () => {
-    const { quellen, stunden, tage } = alleVier(daten(), genauigkeitFix())
+    const { quellen, stunden, tage } = alleVier(daten(), tageFix())
     expect(stunden).toEqual(tage)
     expect(quellen).toEqual(tage)
   })
@@ -600,7 +605,7 @@ describe('Spaltenflucht: alle Quellen-Tabellen tragen denselben Spaltenplan', ()
       sfml_heute_kwh: 11.7, sfml_morgen_kwh: 9.2, sfml_uebermorgen_kwh: null,
       sfml_stundenprofil: profil(TAGESGANG),
     })
-    const { quellen, stunden, tage } = alleVier(d, genauigkeitFix())
+    const { quellen, stunden, tage } = alleVier(d, tageFix())
     expect(stunden).toEqual(tage)
     expect(quellen).toEqual(tage)
   })
@@ -628,7 +633,7 @@ describe('Spaltenflucht: alle Quellen-Tabellen tragen denselben Spaltenplan', ()
           sfml_stundenprofil: profil(TAGESGANG),
         })
       : daten()
-    const vm = { data, genauigkeit: genauigkeitFix(), genauigkeitsTage: 7, ausreisserAusblenden: false, genauigkeitsZeitpunkt: 'day_ahead' } as PrognoseVergleichVM
+    const vm = { data, vergleichsTage: tageFix() } as PrognoseVergleichVM
     const soll = prognoseSpaltenplan({ hasSolcast: true, hasSfml: mitSfml }).length
     for (const [name, el] of [
       ['Quellen-Genauigkeit', <PvgKpiMatrix vm={vm} />],

@@ -272,6 +272,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
               )}
               {hasSolcast && <th className={KOPF_ZELLE} aria-hidden="true" />}
               {hasSfml && <th className={`${KOPF_ZELLE} text-right ${Q.sfml}`}>SFML</th>}
+              {hasSfml && <th className={KOPF_ZELLE} aria-hidden="true" />}
               <th className={`${KOPF_ZELLE} text-right ${Q.ist}`}>
                 <SimpleTooltip text="IST: Tatsächliche PV-Erzeugung aus Sensor-Daten (TagesEnergieProfil)"><span>IST</span></SimpleTooltip>
               </th>
@@ -288,6 +289,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
               {hasSolcast && <td className={`${ZELLE} text-right font-mono`}>{fmtKwhBand(data.solcast_heute_kwh, data.solcast_p10_kwh, data.solcast_p90_kwh)}</td>}
               {hasSolcast && <td className={ZELLE} aria-hidden="true" />}
               {hasSfml && <td className={`${ZELLE} text-right font-mono`}>{fmtKwh(data.sfml_heute_kwh)}</td>}
+              {hasSfml && <td className={ZELLE} aria-hidden="true" />}
               <td className={`${ZELLE} text-right font-mono font-semibold text-green-600 dark:text-green-400`}>
                 {fmtKwh(data.ist_heute_kwh)}
                 {data.ist_unvollstaendig && (
@@ -307,6 +309,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
               {hasSolcast && <td className={`${ZELLE} text-right font-mono text-gray-500`}>{fmtKwh(data.verbleibend_solcast_kwh)}</td>}
               {hasSolcast && <td className={ZELLE} aria-hidden="true" />}
               {hasSfml && <td className={`${ZELLE} text-right font-mono text-gray-500`}>{fmtKwh(data.verbleibend_sfml_kwh)}</td>}
+              {hasSfml && <td className={ZELLE} aria-hidden="true" />}
               <td className={`${ZELLE} text-right font-mono text-emerald-500`}>{fmtKwh(data.verbleibend_kwh)}</td>
             </tr>
             <tr className="border-b border-gray-100 dark:border-gray-800">
@@ -322,6 +325,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
                   die Antwort trägt kein `sfml_tageshaelften`. Eine Hälfte aus
                   fremder Kurvenform zu schätzen wäre eine erfundene Zahl. */}
               {hasSfml && <td className={`${ZELLE} text-right font-mono text-gray-400 dark:text-gray-500`}>—</td>}
+              {hasSfml && <td className={ZELLE} aria-hidden="true" />}
               <td className={`${ZELLE} text-right font-mono text-green-500`}>{fmtVmNm(data.ist_tageshaelfte)}</td>
             </tr>
             <tr className="border-b border-gray-100 dark:border-gray-800">
@@ -334,6 +338,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
               {hasSolcast && <td className={`${ZELLE} text-right font-mono`}>{fmtKwhBand(data.solcast_morgen_kwh, data.solcast_morgen_p10_kwh, data.solcast_morgen_p90_kwh)}</td>}
               {hasSolcast && <td className={ZELLE} aria-hidden="true" />}
               {hasSfml && <td className={`${ZELLE} text-right font-mono`}>{fmtKwh(data.sfml_morgen_kwh)}</td>}
+              {hasSfml && <td className={ZELLE} aria-hidden="true" />}
               <td className={`${ZELLE} text-right text-gray-400 dark:text-gray-500`}>—</td>
             </tr>
             <tr className="border-b border-gray-100 dark:border-gray-800">
@@ -346,6 +351,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
               {hasSolcast && <td className={`${ZELLE} text-right font-mono text-gray-500`}>{fmtVmNm(data.solcast_tageshaelften?.[1])}</td>}
               {hasSolcast && <td className={ZELLE} aria-hidden="true" />}
               {hasSfml && <td className={`${ZELLE} text-right font-mono text-gray-400 dark:text-gray-500`}>—</td>}
+              {hasSfml && <td className={ZELLE} aria-hidden="true" />}
               <td className={ZELLE}></td>
             </tr>
             <tr className="border-b border-gray-100 dark:border-gray-800">
@@ -358,6 +364,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
               {hasSolcast && <td className={`${ZELLE} text-right font-mono`}>{fmtKwh(data.solcast_uebermorgen_kwh)}</td>}
               {hasSolcast && <td className={ZELLE} aria-hidden="true" />}
               {hasSfml && <td className={`${ZELLE} text-right font-mono`}>{fmtKwh(data.sfml_uebermorgen_kwh)}</td>}
+              {hasSfml && <td className={ZELLE} aria-hidden="true" />}
               <td className={`${ZELLE} text-right text-gray-400 dark:text-gray-500`}>—</td>
             </tr>
             <tr>
@@ -370,6 +377,7 @@ export function PvgKpiMatrix({ vm }: { vm: PrognoseVergleichVM }) {
               {hasSolcast && <td className={`${ZELLE} text-right font-mono text-gray-500`}>{fmtVmNm(data.solcast_tageshaelften?.[2])}</td>}
               {hasSolcast && <td className={ZELLE} aria-hidden="true" />}
               {hasSfml && <td className={`${ZELLE} text-right font-mono text-gray-400 dark:text-gray-500`}>—</td>}
+              {hasSfml && <td className={ZELLE} aria-hidden="true" />}
               <td className={ZELLE}></td>
             </tr>
           </TableBody>
@@ -384,7 +392,7 @@ export function PvgStatusHinweise({ vm, parkbar }: {
   /** v4: parkbar umhüllen (Chip-id/-titel). IST-Sicht ruft ohne Prop → DOM-gleich. */
   parkbar?: { id: string; titel: string }
 }) {
-  const { data, genauigkeit } = vm
+  const { data, vergleichsTage } = vm
   if (!data) return null
   const hasEedc = data.eedc_lernfaktor !== null || data.eedc_heute_kwh !== null
   const zeigeSolcast = !!(data.solcast_status && data.solcast_status !== 'ok' && data.solcast_hinweis)
@@ -396,13 +404,17 @@ export function PvgStatusHinweise({ vm, parkbar }: {
         <div className={`rounded-lg p-4 text-sm ${data.solcast_status === 'tageslimit' ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200' : 'bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-200'}`}>{data.solcast_hinweis}</div>
       )}
       {!hasEedc && (() => {
-        const usableDays = (genauigkeit?.tage ?? []).filter(t => t.openmeteo_kwh != null && t.openmeteo_kwh > 0 && t.ist_kwh != null && t.ist_kwh > 0.5).length
-        const fehlend = Math.max(0, 7 - usableDays)
+        // Stufe C4 (O-10): die Zahl der Lerntage kommt aus der Route (dieselben Tage, aus denen der Lernfaktor lernt) —
+        // vorher zählte der Client hier selbst, über andere Tage (10 statt 30) und ohne die Tage ohne Tagesvergleich.
+        const lt = vergleichsTage?.lernfaktor_lerntage ?? null
+        const fehlend = lt ? Math.max(0, lt.mindest_tage - lt.tage) : 0
         return (
           <div className="rounded-lg p-4 text-sm bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-200">
-            eedc-Prognose nicht verfügbar — benötigt mindestens 7 Tage mit IST-Ertragsdaten, um den Lernfaktor (Verhältnis IST/Prognose) zu berechnen
-            {' '}(<strong>{usableDays} von 7 Tagen</strong>{fehlend > 0 ? `, noch ${fehlend} Tag${fehlend === 1 ? '' : 'e'}` : ''}).
-            Der Lernfaktor kalibriert die OpenMeteo-Prognose anlagenspezifisch und gleicht systematische Abweichungen (Verschattung, Ausrichtung, Alterung) aus.
+            {lt
+              ? <>eedc-Prognose nicht verfügbar — der Lernfaktor (Verhältnis IST/Prognose) braucht mindestens {lt.mindest_tage} Tage aus den letzten {lt.fenster_tage}, an denen Prognose und Ertrag über 0,5 kWh lagen
+                {' '}(<strong>{lt.tage} von {lt.mindest_tage} Tagen</strong>{fehlend > 0 ? `, noch ${fehlend} Tag${fehlend === 1 ? '' : 'e'}` : ''}).</>
+              : <>eedc-Prognose nicht verfügbar — der Lernfaktor (Verhältnis IST/Prognose) braucht mindestens 7 Tage aus den letzten 30, an denen Prognose und Ertrag über 0,5 kWh lagen.</>}
+            {' '}Der Lernfaktor kalibriert die OpenMeteo-Prognose anlagenspezifisch und gleicht systematische Abweichungen (Verschattung, Ausrichtung, Alterung) aus.
           </div>
         )
       })()}

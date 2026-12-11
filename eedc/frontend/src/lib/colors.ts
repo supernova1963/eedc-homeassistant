@@ -400,9 +400,8 @@ export const SOLL_IST_COLORS = {
 }
 
 /** Prognose-Quellen — eine Quelle = überall dieselbe Farbe (Vergleichs-Tab, Charts).
- *  `sfml` ist die vom Anwender gewählte externe Quelle (Solar Forecast ML, nur im
- *  HA-Add-on) — sie erscheint im Vergleich als **Wert**, nie im Genauigkeits-Ranking
- *  ([[project_sfml_tom_ha]], `api/routes/prognosen.py` „KEIN Cross-Quellen-Ranking"). */
+ *  `sfml` ist die vom Anwender gewählte externe Quelle (Solar Forecast ML, mit verbundenem
+ *  Home Assistant) — seit «App: Prognose-Seiten» Stufe C4 (O-10) mit Abweichung wie jede Quelle. */
 export const PROGNOSE_QUELLEN_COLORS = {
   ist: '#22c55e',
   openmeteo: '#eab308',

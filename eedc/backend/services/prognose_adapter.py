@@ -181,13 +181,13 @@ def solcast_profil(solcast, datum: date | None = None) -> StundenProfil:
     )
 
 
-# ── SFML (Tom-HA / Solar Forecast ML) Stundenprofil ──────────────────────────
+# ── SFML (Solar Forecast ML) Stundenprofil ───────────────────────────────────
 # Anders als OpenMeteo/Solcast liefert SFML ein *echtes* mehrtägiges Stundenprofil
 # (evcc-Sensor `…_evcc_solar_prognose`, Attribut `forecast`). Diese Normalizer
 # bilden die Roh-Buckets auf das kanonische Backward-Slot-Raster ab, damit das
 # Live-Dashboard bei gewählter SFML-Quelle SFMLs eigene Kurvenform zeigt statt
 # SFMLs Tagessumme über die OpenMeteo-GTI-Form zu „schmieren" (Einzelquellen-
-# Treue, Tracking #110 „A"). KEIN Cross-Quellen-Vergleich.
+# Treue, Tracking #110 „A"). In der Güte zählt SFML wie jede Quelle (Stufe C4, O-10).
 
 def _parse_lokale_zeit(wert) -> datetime | None:
     """SFML-Zeitstring → naive Lokalzeit (Europe/Berlin).

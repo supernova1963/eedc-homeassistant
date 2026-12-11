@@ -157,6 +157,10 @@ def _aggregiere_legacy(
 #: Faktor, der Kanon-Fallback bleibt beim Roh-Faktor.
 _MIN_TAGE_GEKAPPT = 7
 
+#: Die Stufe «gesamt» der Kaskade: so viele Tage zurück, und so viele brauchbare Tage braucht sie mindestens.
+LERNFAKTOR_FENSTER_TAGE = 30
+LERNFAKTOR_MINDEST_TAGE = 7
+
 _O1_RECENCY_DAYS = 30      # Tage jünger als N erhalten Recency-Boost
 _O1_RECENCY_BOOST = 1.30   # +30 % Gewicht für junge Tage
 _O2_TRIM_PCT = 0.10        # 10 % oberste/unterste Tage werden verworfen
@@ -290,7 +294,7 @@ async def _get_lernfaktor_detail(
     # Tage in Pools aufteilen
     aktueller_monat = heute.month
     q_nr, q_monate = _quartal_fuer_monat(aktueller_monat)
-    vor_30_tagen = heute - timedelta(days=30)
+    vor_30_tagen = heute - timedelta(days=LERNFAKTOR_FENSTER_TAGE)
 
     pool_monat = [t for t in alle_tage if t.datum.month == aktueller_monat]
     pool_quartal = [t for t in alle_tage if t.datum.month in q_monate]
@@ -322,7 +326,7 @@ async def _get_lernfaktor_detail(
             pool_aktiv = pool_quartal
         else:
             daten = _filtere_tage(pool_gesamt, db_feld, ist)
-            if len(daten) >= 7:
+            if len(daten) >= LERNFAKTOR_MINDEST_TAGE:
                 stufe = "gesamt"
                 label = f"gesamt ({len(daten)} Tage)"
                 daten_aktiv = daten
@@ -437,3 +441,27 @@ async def _get_lernfaktor_gekappt(
     """
     result = await _get_lernfaktor_detail(anlage_id, db, quelle=quelle, heute=heute)
     return result.faktor_gekappt
+
+
+async def lerntage_gesamt(anlage_id: int, db: AsyncSession, heute: date, quelle: str = "openmeteo") -> int:
+    """Wie viele Tage die Stufe «gesamt» des Lernfaktors heute nutzen kann (Stufe C4, O-10: die Zahl des Hinweises
+    «eedc-Prognose nicht verfügbar … (n von 7 Tagen)», als Feld statt im Client gezählt) — dieselben Tage wie
+    :func:`_get_lernfaktor_detail`: die letzten :data:`LERNFAKTOR_FENSTER_TAGE` Tage vor ``heute`` mit gespeicherter
+    Prognose, ohne Tage ohne Tagesvergleich, gefiltert mit :func:`_filtere_tage` (Prognose und Ist über 0,5 kWh, Ist aus
+    ``pv_ist_je_tag``). Keine neue Regel: nur die Zahl, die die Stufe «gesamt» mit :data:`LERNFAKTOR_MINDEST_TAGE`
+    vergleicht."""
+    from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag
+    from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
+
+    db_feld = PROGNOSE_QUELLEN[quelle]["db_feld"]
+    spalte = getattr(TagesZusammenfassung, db_feld)
+    tage = (await db.execute(select(TagesZusammenfassung).where(
+        TagesZusammenfassung.anlage_id == anlage_id, TagesZusammenfassung.datum < heute,
+        TagesZusammenfassung.datum >= heute - timedelta(days=LERNFAKTOR_FENSTER_TAGE),
+        spalte.isnot(None), spalte > 0,
+    ))).scalars().all()
+    if not tage:
+        return 0
+    ohne = await tage_ohne_tagesvergleich(db, anlage_id, "pv", von=min(t.datum for t in tage), bis=heute)
+    tage = [t for t in tage if t.datum not in ohne]
+    return len(_filtere_tage(tage, db_feld, await pv_ist_je_tag(db, anlage_id, tage)))

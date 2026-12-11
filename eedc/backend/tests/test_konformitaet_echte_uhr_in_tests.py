@@ -94,7 +94,6 @@ _BASELINE: dict[str, int] = {
     "test_eedc_prognose_kaskade.py": 1,
     "test_etappe_6_drift_check.py": 9,
     "test_f54_cloud_import_kein_phantom_connector.py": 1,
-    "test_genauigkeit_ausreisser_296.py": 2,
     "test_genauigkeit_pv_only.py": 4,
     "test_genauigkeit_wetter_296.py": 3,
     "test_ha_export_prognose_150.py": 4,

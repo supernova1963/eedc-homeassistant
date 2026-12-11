@@ -15,8 +15,12 @@ Geprüft:
      → IST muss exakt 67 sein, NICHT 71.7 (alt) oder 67 + 4.7 = 71.7
   2. komponenten_kwh = {pv_3: 50, bkw_4: 17, sonstiges_8: 2}
      → IST muss exakt 67 (pv + bkw), nicht 69 (inkl. sonstiges)
-  3. komponenten_kwh nur Verbraucher (negative Werte) → IST = 0
+  3. komponenten_kwh nur Verbraucher (negative Werte), kein PV-Schlüssel → kein IST (``None``, die Seite zeigt «—»;
+     «App: Prognose-Seiten» C3 Punkt 0 — bis zur Stufe C4 stand hier über die alten Felder 0,0)
   4. komponenten_kwh leer/None → ist_kwh = None
+
+Gelesen über die Tage der Güte-Route (``…/guete``, Feld ``tage_liste``) — die alten Felder der Route ``/genauigkeit``
+(``tage[]``) sind mit der Stufe C4 (O-10) entfallen; das IST kommt aus ``pv_ist_gemessen_je_tag`` (Whitelist ``pv_``/``bkw_``).
 """
 
 from __future__ import annotations
@@ -49,9 +53,11 @@ async def _seed_tz(
     ))
 
 
-async def _call_genauigkeit(anlage_id: int, db: AsyncSession):
-    from backend.api.routes.prognosen import get_prognosen_genauigkeit
-    return await get_prognosen_genauigkeit(anlage_id=anlage_id, tage=30, db=db)
+async def _gestern(anlage_id: int, db: AsyncSession, gestern: date):
+    """Der Tag gestern aus ``tage_liste`` der Route «guete»."""
+    from backend.api.routes.prognose_guete import get_guete
+    res = await get_guete(anlage_id=anlage_id, tage=30, stand="vortag", db=db)
+    return {t.datum: t for t in res.tage_liste}[gestern.isoformat()]
 
 
 async def test_batterie_nettoladen_zaehlt_nicht(db):
@@ -66,8 +72,7 @@ async def test_batterie_nettoladen_zaehlt_nicht(db):
     }, pv_prognose_kwh=68.0)
     await db.commit()
 
-    res = await _call_genauigkeit(anlage_id, db)
-    eintrag = res.tage[0]
+    eintrag = await _gestern(anlage_id, db, gestern)
     assert eintrag.ist_kwh == 67.0, (
         f"IST muss exakt PV sein (67.0), bekommen: {eintrag.ist_kwh}"
     )
@@ -84,16 +89,15 @@ async def test_pv_und_bkw_werden_summiert(db):
     })
     await db.commit()
 
-    res = await _call_genauigkeit(anlage_id, db)
-    eintrag = res.tage[0]
+    eintrag = await _gestern(anlage_id, db, gestern)
     assert eintrag.ist_kwh == 67.0, (
         f"IST = pv + bkw = 67.0; bekommen: {eintrag.ist_kwh} "
         "(falls 69.0: sonstiges fälschlich mitgezählt)"
     )
 
 
-async def test_nur_verbraucher_ist_null(db):
-    """Tag ohne PV-Erzeugung (z. B. Wartung): IST = 0."""
+async def test_nur_verbraucher_ist_kein_ist(db):
+    """Tag ohne PV-Schlüssel (nur Verbraucher): kein IST — «—», nicht 0,0 (C3 Punkt 0)."""
     anlage_id = await _make_anlage(db)
     gestern = date.today() - timedelta(days=1)
     await _seed_tz(db, anlage_id, gestern, komponenten_kwh={
@@ -102,10 +106,9 @@ async def test_nur_verbraucher_ist_null(db):
     })
     await db.commit()
 
-    res = await _call_genauigkeit(anlage_id, db)
-    eintrag = res.tage[0]
-    assert eintrag.ist_kwh == 0.0, (
-        f"Reine Verbraucher: IST=0, bekommen: {eintrag.ist_kwh}"
+    eintrag = await _gestern(anlage_id, db, gestern)
+    assert eintrag.ist_kwh is None and eintrag.grund == "kein_ist", (
+        f"Reine Verbraucher ohne PV-Schlüssel: kein IST, bekommen: {eintrag.ist_kwh}"
     )
 
 
@@ -116,8 +119,7 @@ async def test_leeres_komponenten_kwh_keine_ist(db):
     await _seed_tz(db, anlage_id, gestern, komponenten_kwh=None)
     await db.commit()
 
-    res = await _call_genauigkeit(anlage_id, db)
-    eintrag = res.tage[0]
+    eintrag = await _gestern(anlage_id, db, gestern)
     assert eintrag.ist_kwh is None, (
         f"Leeres komponenten_kwh → ist_kwh=None, bekommen: {eintrag.ist_kwh}"
     )

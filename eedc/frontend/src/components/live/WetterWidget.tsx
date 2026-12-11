@@ -20,6 +20,7 @@ import type { LiveWetterResponse, TagesverlaufResponse } from '../../api/liveDas
 import { CHART_COLORS, COLORS, KATEGORIE_FARBEN, NICHT_ENERGIE_KATEGORIEN, xAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, fmtStundenDauer, fmtZahl, slotZeitspanne, slotAusIntervallStart, slotAusZeitpunkt, verbrauchsprofilBasis, pvPrognoseKwDerQuelle } from '../../lib'
 import { useChartTheme } from '../../context/ThemeContext'
 import { liesSpeicher, schreibeSpeicher } from '../../lib/browserSpeicher'
+import { PROGNOSE_QUELLEN_NAME } from '../../lib/constants'
 
 // Wetter-Symbol zu Lucide-Icon Mapping
 function WetterIcon({ symbol, className = 'h-5 w-5' }: { symbol: string; className?: string }) {
@@ -39,9 +40,10 @@ function WetterIcon({ symbol, className = 'h-5 w-5' }: { symbol: string; classNa
   }
 }
 
-/** Anzeigename der gewählten Prognosequelle (Quellenvermerk und Kopfzahl-Titel). */
+/** Anzeigename der gewählten Prognosequelle (Quellenvermerk und Kopfzahl-Titel) — aus der einen Namensliste
+ *  (`PROGNOSE_QUELLEN_NAME`, mit NoxCast; Stufe C4). */
 function prognoseQuellenName(q: string): string {
-  return q === 'solcast' ? 'Solcast' : q === 'sfml' ? 'Solar Forecast ML' : q
+  return PROGNOSE_QUELLEN_NAME[q] ?? q
 }
 
 // Verbrauchs-Kategorien für gestapeltes Chart

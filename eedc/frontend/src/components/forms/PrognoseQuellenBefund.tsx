@@ -20,17 +20,19 @@
 import { Alert } from '../ui'
 import type { PrognoseQuellenStatus } from '../../api/aussichten'
 import { mitAnzahl, plural } from '../../lib/plural'
+import { PROGNOSE_QUELLEN_NAME } from '../../lib/constants'
 
-const LABEL: Record<string, string> = { sfml: 'Solar Forecast ML', solcast: 'Solcast' }
+/** Die Quellen, die eedc in Home Assistant sucht (Stufe C4: mit NoxCast). */
+const ERKANNTE_QUELLEN = ['sfml', 'solcast', 'noxcast']
 
 export default function PrognoseQuellenBefund({ quelle, status }: {
   quelle: string
   status: Record<string, PrognoseQuellenStatus> | null
 }) {
-  if (quelle !== 'sfml' && quelle !== 'solcast') return null
+  if (!ERKANNTE_QUELLEN.includes(quelle)) return null
   const s = status?.[quelle]
   if (!s) return null
-  const name = LABEL[quelle] ?? quelle
+  const name = PROGNOSE_QUELLEN_NAME[quelle] ?? quelle
 
   // Hat Home Assistant selbst gesagt, welche Entitäten zur Integration gehören?
   // Wenn nicht, gilt wieder die alte Namensliste — und nur dann ist „heißt deine
@@ -41,7 +43,7 @@ export default function PrognoseQuellenBefund({ quelle, status }: {
     return (
       <div className="mt-2">
         <Alert type="warning">
-          <span className="font-medium">Keine {name}-Sensoren erkannt.</span>{' '}
+          <span className="font-medium">Keine {name}-Sensoren erkannt{s.grund ? ` (${s.grund})` : ''}.</span>{' '}
           {s.fehler ?? (ueberNamen
             ? 'Home Assistant hat nicht mitgeteilt, welche Entitäten zu dieser Integration gehören — eedc sucht deshalb an der Entity-ID.'
             : 'Home Assistant kennt die Integration, meldet dafür aber keine Entitäten.')}{' '}
