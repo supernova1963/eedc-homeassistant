@@ -23,6 +23,7 @@ import {
   EXPORT_AUS_SATZ, GEHT_AN_HA, GEHT_AN_HA_ERKLAERUNG, GEHT_NICHT_AN_HA, GEHT_NICHT_AN_HA_ERKLAERUNG,
   GEMEINSAMES_HEIZFENSTER_SATZ, KARTE_FENSTER, KARTE_SPEICHER, KEIN_SENSOR, MQTT_EXPORT_HREF, NUR_SONNE_SATZ,
   OHNE_GRUNDLAGE_SATZ, VOR_DEM_AUTO_ERKLAERUNG, VOR_DEM_AUTO_NAME, ZWEI_ANNAHMEN_SATZ, fensterBetraege, fensterZeit,
+  UEBERSCHUSS_PROGNOSE_BEZUG, UEBERSCHUSS_PROGNOSE_ERKLAERUNG, UEBERSCHUSS_PROGNOSE_KEY,
   modellKurz, nichtsZuVerschiebenSatz, sensorWert, uhrAusIso, wertBezug,
 } from './heuteSteuernTexte'
 
@@ -107,9 +108,9 @@ function Modell({ modell, modelle }: { modell: SteuerWert['modell']; modelle: Re
  * Ein Sensorwert trägt seinen Formel-Tooltip aus derselben Antwort (`formel` und `berechnung` des Sensors, A6); ein Wert
  * ohne Sensor seinen Erklärsatz.
  */
-function WertZeile({ name, bezug, wert, sensor, erklaerung, fuss, zusatz }: {
-  name: string; bezug?: string | null; wert: string; sensor?: SteuerWert['sensor']; erklaerung?: string; fuss: ReactNode
-  zusatz?: string[]
+function WertZeile({ name, bezug, bezugTipp, wert, sensor, erklaerung, fuss, zusatz }: {
+  name: string; bezug?: string | null; bezugTipp?: string; wert: string; sensor?: SteuerWert['sensor']; erklaerung?: string
+  fuss: ReactNode; zusatz?: string[]
 }) {
   const inhalt = sensor
     ? <FormelTooltip formel={sensor.formel} berechnung={sensor.berechnung ?? undefined}>{wert}</FormelTooltip>
@@ -119,7 +120,12 @@ function WertZeile({ name, bezug, wert, sensor, erklaerung, fuss, zusatz }: {
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <span className="text-sm text-gray-700 dark:text-gray-200">
           {name}
-          {bezug && <span className="text-xs text-gray-500 dark:text-gray-400"> · {bezug}</span>}
+          {bezug && (
+            <span className="text-xs text-gray-500 dark:text-gray-400"> · {bezugTipp
+              ? <SimpleTooltip text={bezugTipp}><span className="cursor-help" data-testid="steuern-bezug-tipp">{bezug}</span></SimpleTooltip>
+              : bezug}
+            </span>
+          )}
         </span>
         <span className="text-sm font-semibold text-gray-900 dark:text-white">
           {inhalt}
@@ -162,7 +168,11 @@ function Werte({ werte, antwort }: { werte: SteuerWert[]; antwort: SteuernAntwor
     <div>
       {werte.map((w) => (
         <WertZeile
-          key={w.sensor.key} name={w.sensor.name} bezug={wertBezug(w)} wert={sensorWert(w, antwort.stand)}
+          key={w.sensor.key} name={w.sensor.name} wert={sensorWert(w, antwort.stand)}
+          // Die Überschuss-Prognose gilt für den ganzen Tag und rechnet das Gemessene nicht ein — die Zeile sagt es.
+          {...(w.sensor.key === UEBERSCHUSS_PROGNOSE_KEY
+            ? { bezug: UEBERSCHUSS_PROGNOSE_BEZUG, bezugTipp: UEBERSCHUSS_PROGNOSE_ERKLAERUNG }
+            : { bezug: wertBezug(w) })}
           sensor={w.sensor} fuss={<SensorFuss w={w} modelle={antwort.modelle} />}
         />
       ))}

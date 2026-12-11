@@ -154,3 +154,15 @@ export const GEMEINSAMES_HEIZFENSTER_SATZ =
 export function modellKurz(m: SteuerWert['modell']): string {
   return m ? `Modell ${m}` : 'gemessen'
 }
+
+// ─── Überschuss-Prognose heute (Nacharbeit der Sitzung 5, eingewertet von der Master-Sitzung) ─────────────────────
+
+/** Der Sensor «Überschuss-Prognose heute» (P2): Σ max(0; PV-Prognose − Verbrauchsprognose) über alle 24 Stunden des
+ *  Tages — die PV-Reihe ist das Modell-Profil (`stundenprofil_heute`), nicht nach dem Gemessenen nachgeführt
+ *  (`api/routes/ha_export/anlage_steuerung.py`, Abschnitt «P2»; `services/ha_export_prognose.py`). Deshalb steht er neben
+ *  dem gemessenen Überschuss mit diesem Zusatz. */
+export const UEBERSCHUSS_PROGNOSE_KEY = 'eedc_ueberschuss_prognose_heute_kwh'
+export const UEBERSCHUSS_PROGNOSE_BEZUG = 'für den ganzen Tag, aus der Prognose'
+export const UEBERSCHUSS_PROGNOSE_ERKLAERUNG =
+  'Die Zahl ist die Prognose für den ganzen Tag. Was heute schon gemessen ist, ist nicht eingerechnet — an einem Tag,'
+  + ' der sonniger läuft als vorhergesagt, kann der gemessene Überschuss schon darüber liegen.'

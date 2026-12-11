@@ -4,6 +4,7 @@
 
 import { api } from './client'
 import type { GrundAngabe, KorrekturLaufStart, QuellePruefung } from './datenquellen'
+import type { LageSatz, SpanneTag } from './aussichten'
 
 export interface LiveKomponente {
   key: string
@@ -293,6 +294,12 @@ export interface LiveWetterResponse {
   solar_noon?: string | null  // Solar Noon als "HH:MM"
   sunrise?: string | null  // Sonnenaufgang als "HH:MM"
   sunset?: string | null  // Sonnenuntergang als "HH:MM"
+  /** «App: Prognose-Seiten» C3 (K3-5) / C4 (O-9): die Spanne der Quelle der Seite für heute und morgen — dieselben Felder
+   *  wie im Kopf «Heute» (Cockpit → Aussicht); fehlt eine, entfällt ihre Zeile. */
+  spanne_heute?: SpanneTag | null
+  spanne_morgen?: SpanneTag | null
+  /** K3-7 / O-9: der Lage-Satz von heute — `satz` oder `null` mit `grund`. */
+  lage_satz?: LageSatz | null
 }
 
 export interface TagesverlaufSerie {

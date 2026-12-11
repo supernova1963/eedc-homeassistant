@@ -66,7 +66,22 @@ vi.mock('../components/prognose/GueteTeile', () => ({
   GueteNichtGezaehlt: () => <p>Satz F-21</p>, GueteTageTabelle: () => null, KorrekturNutzen: () => null,
 }))
 
+// Fehlerkalender, Wetterlage/Monat, Stände (O-7/O-8): je Block ein Abruf, erst beim Aufklappen — die Hooks zählen mit.
+const abrufe = vi.hoisted(() => ({ kalender: [] as unknown[][], lagen: [] as unknown[][], staende: [] as unknown[][] }))
+vi.mock('../components/prognose/useKalenderLagen', () => ({
+  useGueteKalender: (...args: unknown[]) => { abrufe.kalender.push(args); return { loading: false, error: null, antwort: { tage_liste: [] } } },
+  useGueteLagen: (...args: unknown[]) => { abrufe.lagen.push(args); return { loading: false, error: null, antwort: { tage: 0 } } },
+  useStaende: (...args: unknown[]) => {
+    abrufe.staende.push(args)
+    return { loading: false, error: null, antwort: { tag: new Date().toISOString().slice(0, 10) }, tag: null, setTag: () => {} }
+  },
+}))
+vi.mock('../components/prognose/GueteFehlerkalender', () => ({ GueteFehlerkalender: () => <p>Kalender</p> }))
+vi.mock('../components/prognose/GueteLagen', () => ({ GueteLagen: ({ art }: { art: string }) => <p>{`Gruppen ${art}`}</p> }))
+vi.mock('../components/prognose/PrognoseStaendeTabelle', () => ({ PrognoseStaendeTabelle: () => <p>Stände-Tabelle</p> }))
+
 import AuswertungenPrognoseV4 from './AuswertungenPrognoseV4'
+import { WAHL_GEMEINSAM_SATZ } from '../components/prognose/kalenderLagenTexte'
 
 describe('AuswertungenPrognoseV4 (Sub 4)', () => {
   beforeEach(() => { localStorage.clear(); guete.quelle = 'eedc'; guete.nichtGezaehlt = [] })
@@ -139,5 +154,36 @@ describe('AuswertungenPrognoseV4 (Sub 4)', () => {
     expect(screen.getByText(/Parkplatz \(2\)/)).toBeInTheDocument()
     fireEvent.click(screen.getByText('Prognosegüte'))
     expect(screen.getByText('Mindestfall')).toBeInTheDocument()
+  })
+
+  it('O-7/O-8: drei neue Blöcke nach Prognosegüte und Quellen-Vergleich, vor dem Tages-/Stundenprofil', () => {
+    guete.quelle = 'solcast'
+    render(<AuswertungenPrognoseV4 basis={basis()} />)
+    const folge = ['Prognosegüte', 'Quellen-Vergleich', 'Fehlerkalender', 'Nach Wetterlage und Monat', 'Stände eines Tages',
+      'Tages-/Stundenprofil'].map((t) => screen.getByText(t))
+    for (let i = 1; i < folge.length; i++) {
+      expect(folge[i - 1].compareDocumentPosition(folge[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
+  it('O-7/O-8: kein Abruf, solange die Blöcke zu sind — Aufklappen ruft je Block seine Route, mit der Wahl der Prognosegüte', () => {
+    abrufe.kalender.length = 0; abrufe.lagen.length = 0; abrufe.staende.length = 0
+    render(<AuswertungenPrognoseV4 basis={basis()} />)
+    expect([abrufe.kalender.length, abrufe.lagen.length, abrufe.staende.length]).toEqual([0, 0, 0])
+    fireEvent.click(screen.getByText('Fehlerkalender'))
+    expect(abrufe.kalender.at(-1)).toEqual([1, 30, 'vortag'])
+    expect(screen.getByText('Kalender')).toBeInTheDocument()
+    expect(screen.getByText(WAHL_GEMEINSAM_SATZ)).toBeInTheDocument()
+    expect([abrufe.lagen.length, abrufe.staende.length]).toEqual([0, 0])
+    fireEvent.click(screen.getByText('Nach Wetterlage und Monat'))
+    expect(abrufe.lagen.at(-1)).toEqual([1, 30, 'vortag'])
+    expect(screen.getByText('Gruppen lagen')).toBeInTheDocument()
+    expect(screen.getByText('Gruppen monate')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Stände eines Tages'))
+    expect(abrufe.staende.at(-1)).toEqual([1])
+    expect(screen.getByText('Stände-Tabelle')).toBeInTheDocument()
+    // Die gemeinsame Wahl steht an jedem der drei Blöcke, die sie nutzen (Prognosegüte, Kalender, Lagen).
+    fireEvent.click(screen.getByText('Prognosegüte'))
+    expect(screen.getAllByText(WAHL_GEMEINSAM_SATZ)).toHaveLength(3)
   })
 })

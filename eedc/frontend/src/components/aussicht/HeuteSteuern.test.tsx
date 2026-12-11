@@ -4,10 +4,11 @@
  * aus dem Feld der Antwort, die drei Grenz-Sätze an der Stelle, nach Mitternacht die Stunde aus der Antwort.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { HeuteSteuern } from './HeuteSteuern'
 import {
   EXPORT_AUS_SATZ, GEMEINSAMES_HEIZFENSTER_SATZ, MQTT_EXPORT_HREF, NUR_SONNE_SATZ, OHNE_GRUNDLAGE_SATZ, ZWEI_ANNAHMEN_SATZ,
+  UEBERSCHUSS_PROGNOSE_ERKLAERUNG,
 } from './heuteSteuernTexte'
 import { steuernAntwort } from '../../test/steuernAntwort'
 
@@ -141,6 +142,22 @@ describe('HeuteSteuern', () => {
     ohneHeiz.fenster[0].fenster.splice(1, 1)
     const { container } = render(<HeuteSteuern antwort={ohneHeiz} />)
     expect(within(container).getByTestId('steuern-grenzen')).not.toHaveTextContent(GEMEINSAMES_HEIZFENSTER_SATZ)
+  })
+
+  it('Überschuss-Prognose: die Zeile sagt «für den ganzen Tag, aus der Prognose» — neben dem gemessenen Überschuss', () => {
+    // Nacharbeit (Sitzung 5): «Überschuss-Prognose heute 6 kWh» stand neben «Überschuss heute 9 kWh bis 13:00 Uhr» und las
+    // sich wie ein Rest. Der Sensor zählt Σ max(0; PV-Prognose − Verbrauchsprognose) über alle 24 Stunden des Modells.
+    render(<HeuteSteuern antwort={steuernAntwort()} />)
+    const prognose = zeile('Überschuss-Prognose heute')
+    expect(prognose).toHaveTextContent('Überschuss-Prognose heute · für den ganzen Tag, aus der Prognose')
+    expect(within(prognose).getByText('6 kWh')).toBeInTheDocument()
+    fireEvent.mouseEnter(within(prognose).getByTestId('steuern-bezug-tipp'))
+    expect(screen.getByText(UEBERSCHUSS_PROGNOSE_ERKLAERUNG)).toBeInTheDocument()
+    expect(UEBERSCHUSS_PROGNOSE_ERKLAERUNG).toContain('Was heute schon gemessen ist, ist nicht eingerechnet')
+    // Gegenprobe: der gemessene Überschuss behält seine Stunde und bekommt den Zusatz nicht.
+    const gemessen = zeile('Überschuss heute')
+    expect(gemessen).toHaveTextContent('· bis 13:00 Uhr')
+    expect(gemessen).not.toHaveTextContent('für den ganzen Tag')
   })
 
   it('nach Mitternacht: die Sicht zeigt, was die Antwort trägt — 0 bis 00:00 Uhr und die letzte Stunde des Vortags', () => {

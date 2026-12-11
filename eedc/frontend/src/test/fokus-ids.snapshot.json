@@ -20,13 +20,16 @@
     "uebersicht"
   ],
   "src/v4/AuswertungenPrognoseV4.tsx": [
+    "fehlerkalender",
     "genauigkeit",
+    "guete-lagen",
     "mehrjahr",
     "profil",
     "pvgis",
     "pvstrings",
     "quellen-vergleich",
-    "sonnenangebot"
+    "sonnenangebot",
+    "staende"
   ],
   "src/v4/AuswertungenRoiV4.tsx": [
     "amortisation",

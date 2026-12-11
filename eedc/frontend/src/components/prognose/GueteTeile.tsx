@@ -315,3 +315,7 @@ export function KorrekturNutzen({ antwort }: { antwort: GueteAntwort }) {
     </Card>
   )
 }
+
+/** Die Formatierer der Kennzahlen für die Bausteine der Stufe C4, Sitzung 5 (Güte nach Wetterlage und Monat) — dieselbe
+ *  Form wie in den Tabellen oben, eine Stelle. */
+export const GUETE_FORMAT = { kwh, mitVorzeichen, prozent, treffer, quellenKlasse, KOPF, LEER } as const

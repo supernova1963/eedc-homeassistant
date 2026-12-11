@@ -7,12 +7,31 @@
  * fließt in den „verbleibend/übertroffen"-Vergleich der Heute-Zeile ein — ist er
  * `null` (Erzeugung unbekannt), entfällt die Vergleichszeile ganz, statt 0
  * anzunehmen.
+ *
+ * «App: Prognose-Seiten», Stufe C4, O-9: die Kachel trägt dieselben Felder wie der Kopf «Heute» (Cockpit → Aussicht) —
+ * die Spanne der Quelle der Seite (`spanne_heute` an «Heute», `spanne_morgen` an «Morgen», nur wenn sie von derselben
+ * Quelle ist wie die Zahl daneben) und den Lage-Satz (`lage_satz`), im selben Wortlaut (`aussicht/aussichtHeuteTexte.ts`,
+ * Beschriftung der Spanne nach «Weg 1»: was gemessen ist, keine Zusage für den Tag). Die übrigen Zeilen und Tooltips
+ * bleiben; der Titel nennt NoxCast wie SFML und Solcast.
  */
 import { Info } from 'lucide-react'
 import type { LiveWetterResponse } from '../../api/liveDashboard'
 import type { SolarPrognoseTag } from '../../api/wetter'
 import { SimpleTooltip } from '../ui/FormelTooltip'
-import { fmtZahl, DATENROLLE, pvErtragKwh, pvVormittagKwh, pvNachmittagKwh, verbrauchsprofilBasis } from '../../lib'
+import { fmtZahl, DATENROLLE, PROGNOSE_QUELLEN_NAME, pvErtragKwh, pvVormittagKwh, pvNachmittagKwh, verbrauchsprofilBasis } from '../../lib'
+import type { SpanneTag } from '../../api/aussichten'
+import { LAGE_ERKLAERUNG, lageBezug, lageText, spanneErklaerung, spanneKurz } from '../aussicht/aussichtHeuteTexte'
+
+/** «Spanne a–b kWh» unter einer Tageszahl, mit der Erklärung nach «Weg 1» im Tooltip. */
+function SpanneZeile({ s, tag }: { s: SpanneTag; tag: 'heute' | 'morgen' }) {
+  return (
+    <SimpleTooltip text={spanneErklaerung(s, null, tag)}>
+      <span className="text-[10px] text-gray-500 dark:text-gray-400 cursor-help" data-testid={`aussicht-spanne-${tag}`}>
+        Spanne {spanneKurz(s)}
+      </span>
+    </SimpleTooltip>
+  )
+}
 
 export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }: {
   prognose3Tage: SolarPrognoseTag[]
@@ -26,6 +45,7 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
   // roh). Der Tooltip sagt beides, damit Zahl und Beschriftung zusammenpassen.
   const heuteQuelle = wetter?.prognose_quelle === 'solcast' ? 'Solcast-Prognose (pur)'
     : wetter?.prognose_quelle === 'sfml' ? 'Solar Forecast ML (pur)'
+    : wetter?.prognose_quelle === 'noxcast' ? 'NoxCast (pur, aus Home Assistant)'
     : 'eedc-Prognose (Open-Meteo + Korrektur)'
   const folgetageKanon = prognose3Tage.slice(1).some(t => t.eedc_kwh != null)
     ? 'eedc-Prognose (Open-Meteo + Korrektur)'
@@ -59,10 +79,24 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
     const teilwertEedc = q ? q.vm_nm_rueckfall === 'eedc' : fremdeQuelle
     return teilwertEedc && !rueckfallEedc(i)
   }
+  // O-9: die Spanne steht nur an einer Zahl derselben Quelle — «Heute» zeigt die gewählte Quelle, «Morgen» die Quelle
+  // oder (Rückfall) die eedc-Prognose bzw. Open-Meteo ohne Korrektur.
+  const zahlQuelle = (i: number, tag: SolarPrognoseTag): string => {
+    const q = qTag(i)
+    if (i === 0) return wetter?.prognose_quelle ?? 'eedc'
+    if (q && q.rueckfall == null) return wetter?.prognose_quelle ?? 'eedc'
+    return tag.eedc_kwh != null ? 'eedc' : 'openmeteo'
+  }
+  const spanneAn = (i: number, tag: SolarPrognoseTag): SpanneTag | null => {
+    const s = i === 0 ? wetter?.spanne_heute : i === 1 ? wetter?.spanne_morgen : null
+    return s && s.quelle === zahlQuelle(i, tag) ? s : null
+  }
+  const lage = wetter?.lage_satz ?? null
+  const lageSatz = lageText(lage)
   return (
     <div>
       <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-        Solar-Aussicht{wetter?.prognose_quelle && wetter.prognose_quelle !== 'eedc' && ` (${wetter.prognose_quelle === 'solcast' ? 'Solcast' : 'SFML'})`} <SimpleTooltip text={`Zahlen aus der gewählten Quelle: ${heuteQuelle}. Wo sie einen Tag nicht abdeckt, steht „eedc" am Tag; liefert sie für einen Tag keinen Stundenverlauf, kommt die VM/NM-Aufteilung aus der eedc-Prognose und „eedc" steht an VM/NM — die Teile addieren sich dann nicht zur Tageszahl (eedc-Werte: ${folgetageKanon}). „Heute" zeigt den nachgeführten Wert — bisher gemessen plus erwarteter Rest; die ursprüngliche Tagesprognose steht klein darunter. VM/NM = Split an Solar Noon.`}><Info className="inline w-3 h-3 text-gray-400 dark:text-gray-500 opacity-50 cursor-help" /></SimpleTooltip>
+        Solar-Aussicht{wetter?.prognose_quelle && wetter.prognose_quelle !== 'eedc' && ` (${PROGNOSE_QUELLEN_NAME[wetter.prognose_quelle] ?? wetter.prognose_quelle})`} <SimpleTooltip text={`Zahlen aus der gewählten Quelle: ${heuteQuelle}. Wo sie einen Tag nicht abdeckt, steht „eedc" am Tag; liefert sie für einen Tag keinen Stundenverlauf, kommt die VM/NM-Aufteilung aus der eedc-Prognose und „eedc" steht an VM/NM — die Teile addieren sich dann nicht zur Tageszahl (eedc-Werte: ${folgetageKanon}). „Heute" zeigt den nachgeführten Wert — bisher gemessen plus erwarteter Rest; die ursprüngliche Tagesprognose steht klein darunter. VM/NM = Split an Solar Noon.`}><Info className="inline w-3 h-3 text-gray-400 dark:text-gray-500 opacity-50 cursor-help" /></SimpleTooltip>
       </h3>
       {/* N-690 (P4): die eedc-Werte von heute stammen aus einem unvollständigen
           Wetterabruf — der Satz kommt vom Backend, die Zahl bleibt stehen. Bei
@@ -245,6 +279,7 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
                       : ''}
                   </span>
                 ) : null}
+                {spanneAn(i, tag) && <SpanneZeile s={spanneAn(i, tag)!} tag={i === 0 ? 'heute' : 'morgen'} />}
                 {nachfuehrProzent != null && (
                   <span className="text-[10px] text-gray-400 dark:text-gray-500"
                         title="eedc vergleicht das bisher Gemessene mit der Prognose bis zur selben Stunde und führt den Rest des Tages nach — gedämpft, solange erst ein kleiner Teil des Tages vorbei ist.">
@@ -268,6 +303,16 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
                 ) : null}
               </span>
             </div>
+            {/* O-9: der Lage-Satz unter «Heute» — derselbe Wortlaut wie im Kopf «Heute» (Cockpit → Aussicht). */}
+            {i === 0 && lageSatz && lage && (
+              <p className="px-3 pt-1 text-[11px] text-gray-600 dark:text-gray-300" data-testid="aussicht-lage-satz">
+                <span className="font-semibold">{lageSatz}</span>
+                <span className="text-gray-500 dark:text-gray-400"> — {lageBezug(lage)}</span>
+                <SimpleTooltip text={LAGE_ERKLAERUNG}>
+                  <Info className="inline w-3 h-3 ml-1 text-gray-400 dark:text-gray-500 cursor-help" />
+                </SimpleTooltip>
+              </p>
+            )}
             {/* Verbrauchsprognose im Stil der Prognose-Zeilen — nur unter Heute */}
             {verbrPrognKwh != null && (
               <div className="grid grid-cols-[auto_1fr_7rem] items-center gap-x-2 rounded-lg px-3 py-1 bg-gray-50 dark:bg-gray-700/50">

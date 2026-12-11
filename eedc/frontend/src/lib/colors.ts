@@ -751,3 +751,17 @@ export const VERGLEICH_BADGE = {
 export const AREA_FILL_OPACITY = 0.3        // Flächen-Füllung (Butterfly/Tagesverlauf)
 export const SERIE_GEDIMMT = 0.45           // gedimmte/Teildaten-Serie (Fokus/unvollständig)
 export const KONFIDENZ_BAND_OPACITY = 0.1   // Prognose-Konfidenzband
+
+/**
+ * Fehlerkalender (Auswertungen → Prognose; «App: Prognose-Seiten», Stufe C4, O-7): die Kachel-Tönung je Stufe, die die
+ * Route liefert (`treffer` · `zu_hoch` · `zu_niedrig`), und `ohne` für einen Tag ohne Abweichung (kein PV-Messwert, kein
+ * Tagesvergleich, keine Prognose) — neutral-grau, **keine Fehlerfarbe**. Treffer aus der Status-Achse (grün); die beiden
+ * Richtungen zweipolig Orange/Blau, damit «zu hoch» und «zu niedrig» auch ohne Rot-Grün-Sehen auseinanderzuhalten sind;
+ * Signal-Rot bleibt Kosten und Fehlern vorbehalten. Hell/Dunkel-Paar je Stufe.
+ */
+export const FEHLERKALENDER_STUFE = {
+  treffer: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200',
+  zu_hoch: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200',
+  zu_niedrig: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200',
+  ohne: 'bg-gray-50 text-gray-500 dark:bg-gray-800/60 dark:text-gray-400',
+} as const

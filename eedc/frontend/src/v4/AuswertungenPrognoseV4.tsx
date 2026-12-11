@@ -7,13 +7,18 @@
  * Code-Wahrheit mit den IST-Sichten); hier nur Komposition + Park-Hüllen.
  *   ① Jahres-SOLL/IST gegen PVGIS · ② SOLL/IST pro PV-String · ③ Mehrjahres-
  *   Performance (data-gated „Alle Jahre") · ④ Prognosegüte · ④b Quellen-Vergleich (nur mit fremder Quelle) ·
- *   ⑤ Tages-/Stundenprofil.
+ *   ④c Fehlerkalender · ④d Nach Wetterlage und Monat · ④e Stände eines Tages · ⑤ Tages-/Stundenprofil.
  *
  * Prognosegüte und Quellen-Vergleich («App: Prognose-Seiten», Stufe C4, O-5/O-6): EIN Abruf der Route «guete» auf
  * Sicht-Ebene trägt beide Blöcke (dieselben Tage) und entscheidet, ob der Quellen-Vergleich steht. Die Karten
  * «Genauigkeits-Tracking» (entfallen) und «KPI-Matrix» (zeigt Heute/Morgen/Übermorgen, keine Güte — steht jetzt im
  * Tages-/Stundenprofil, ebenso die Status-Hinweise) gehören nicht mehr zur Güte. Eine gespeicherte Park-ID der
  * entfallenen Karte bleibt als Chip im Parkplatz stehen, verbirgt keinen Block und löst keinen Fehler aus.
+ *
+ * Fehlerkalender, Wetterlage/Monat und Stände («App: Prognose-Seiten», Stufe C4, O-7/O-8): je Block ein eigener Abruf,
+ * erst wenn er aufgeklappt ist (der Inhalt der Seite wartet nicht darauf). Kalender und Gruppen nutzen die eine Wahl von
+ * Zeitraum und Stand der Prognosegüte — sie zählen über dieselben gemeinsamen Tage; jeder dieser drei Blöcke zeigt die
+ * Wahl und sagt, dass sie gemeinsam gilt. Die Stände haben ihre eigene Wahl: den Tag.
  *
  * R5: EINE Jahr-Steuerung speist ①②③ — seit R18-3 (Option B) sitzt sie in der
  * Dispatcher-Steuerleiste (`AuswertungenV4`), `basis` kommt als Prop. R18-3a:
@@ -31,8 +36,10 @@
  * und lässt einen Block weg, sobald ALLE gemeldeten IDs geparkt sind.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Target, Sun, TrendingUp, GitCompareArrows, Scale, Clock } from 'lucide-react'
-import { Alert, ChartDatenTabelle, FehlerZustand, KpiStripSkeleton, ChartSkeleton, TabellenSkeleton } from '../components/ui'
+import { Target, Sun, TrendingUp, GitCompareArrows, Scale, Clock, CalendarDays, CloudSun, ListOrdered } from 'lucide-react'
+import {
+  Alert, ChartDatenTabelle, DatumPicker, FehlerZustand, KpiStripSkeleton, ChartSkeleton, TabellenSkeleton,
+} from '../components/ui'
 import { BlockShell, BlockStackSkeleton, KpiStrip, type Block } from '../components/blocks'
 import { ParkProvider, ParkFuss, Parkbar, usePark } from '../components/park'
 import {
@@ -54,10 +61,16 @@ import { usePrognoseGuete, hatQuellenVergleich, type PrognoseGueteVM } from '../
 import {
   GueteWahl, GueteMindestfall, GueteQuellenVergleich, GueteNichtGezaehlt, GueteTageTabelle, KorrekturNutzen,
 } from '../components/prognose/GueteTeile'
+import { GueteFehlerkalender } from '../components/prognose/GueteFehlerkalender'
+import { GueteLagen } from '../components/prognose/GueteLagen'
+import { PrognoseStaendeTabelle } from '../components/prognose/PrognoseStaendeTabelle'
+import { useGueteKalender, useGueteLagen, useStaende } from '../components/prognose/useKalenderLagen'
+import { LAGEN_EINLEITUNG, WAHL_GEMEINSAM_SATZ, lagenGrundmengeSatz } from '../components/prognose/kalenderLagenTexte'
 import {
   SonnenangebotChart, SONNENANGEBOT_SPALTEN, baueSonnenangebot, hatSonnenangebot,
 } from '../components/prognose/SonnenangebotTeile'
 import { useSelectedAnlage } from '../hooks'
+import { heuteIso } from '../lib'
 import type { AggregierteMonatsdaten } from '../api/monatsdaten'
 import type { AuswertungBasis } from './useAuswertungBasis'
 import { AuswertungKopf } from './AuswertungKopf'
@@ -217,7 +230,7 @@ function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, melde }: {
   useEffect(() => melde('genauigkeit', ids), [melde, ids])
   return (
     <div className="space-y-4">
-      <GueteWahl vm={guete} />
+      <GueteWahlGemeinsam vm={guete} />
       {guete.loading && !a && <TabellenSkeleton label="Lade Prognosegüte…" />}
       {guete.error && <Alert type="error">{guete.error}</Alert>}
       {a && (
@@ -261,6 +274,73 @@ function BlockQuellenVergleich({ guete, melde }: { guete: PrognoseGueteVM; melde
       {mitSatz && (
         <Parkbar id="hinweis:quellen-nicht-gezaehlt" titel="Nicht gezählte Quellen"><GueteNichtGezaehlt antwort={a} /></Parkbar>
       )}
+    </div>
+  )
+}
+
+// Zeitraum und Stand — eine Wahl für Prognosegüte, Fehlerkalender und Wetterlage/Monat, an jedem dieser Blöcke sichtbar.
+function GueteWahlGemeinsam({ vm }: { vm: PrognoseGueteVM }) {
+  return (
+    <div className="space-y-1">
+      <GueteWahl vm={vm} />
+      <p className="text-xs text-gray-500 dark:text-gray-400">{WAHL_GEMEINSAM_SATZ}</p>
+    </div>
+  )
+}
+
+// ④c Fehlerkalender (O-7) — Abruf erst beim Aufklappen; dieselbe Wahl wie die Prognosegüte ─────────────────────
+function BlockFehlerkalender({ anlageId, guete, melde }: { anlageId: number; guete: PrognoseGueteVM; melde: MeldeFn }) {
+  const k = useGueteKalender(anlageId, guete.zeitraum, guete.stand)
+  const a = k.antwort
+  const ids = useMemo(() => (a ? ['chart:fehlerkalender'] : []), [a])
+  useEffect(() => melde('fehlerkalender', ids), [melde, ids])
+  return (
+    <div className="space-y-4">
+      <GueteWahlGemeinsam vm={guete} />
+      {k.loading && !a && <ChartSkeleton label="Lade Fehlerkalender…" />}
+      {k.error && <Alert type="error">{k.error}</Alert>}
+      {a && <Parkbar id="chart:fehlerkalender" titel="Fehlerkalender"><GueteFehlerkalender antwort={a} /></Parkbar>}
+    </div>
+  )
+}
+
+// ④d Nach Wetterlage und Monat (O-8) — Abruf erst beim Aufklappen; dieselbe Wahl wie die Prognosegüte ──────────
+function BlockLagen({ anlageId, guete, melde }: { anlageId: number; guete: PrognoseGueteVM; melde: MeldeFn }) {
+  const l = useGueteLagen(anlageId, guete.zeitraum, guete.stand)
+  const a = l.antwort
+  const ids = useMemo(() => (a ? ['tabelle:guete-lagen', 'tabelle:guete-monate'] : []), [a])
+  useEffect(() => melde('guete-lagen', ids), [melde, ids])
+  return (
+    <div className="space-y-4">
+      <GueteWahlGemeinsam vm={guete} />
+      {l.loading && !a && <TabellenSkeleton label="Lade Güte nach Wetterlage und Monat…" />}
+      {l.error && <Alert type="error">{l.error}</Alert>}
+      {a && (
+        <>
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            {LAGEN_EINLEITUNG} <span className="text-gray-500 dark:text-gray-400">{lagenGrundmengeSatz(a.tage)}</span>
+          </p>
+          <Parkbar id="tabelle:guete-lagen" titel="Nach Wetterlage"><GueteLagen antwort={a} art="lagen" /></Parkbar>
+          <Parkbar id="tabelle:guete-monate" titel="Nach Monat"><GueteLagen antwort={a} art="monate" /></Parkbar>
+        </>
+      )}
+    </div>
+  )
+}
+
+// ④e Stände eines Tages (O-8) — Abruf erst beim Aufklappen; eigene Wahl: der Tag (ohne Wahl heute) ─────────────
+function BlockStaende({ anlageId, melde }: { anlageId: number; melde: MeldeFn }) {
+  const s = useStaende(anlageId)
+  const a = s.antwort
+  const ids = useMemo(() => (a ? ['tabelle:staende'] : []), [a])
+  useEffect(() => melde('staende', ids), [melde, ids])
+  const heute = heuteIso()
+  return (
+    <div className="space-y-4">
+      <DatumPicker modus="tag" ariaLabel="Tag" value={s.tag ?? a?.tag ?? heute} max={heute} onChange={(t) => s.setTag(t)} />
+      {s.loading && !a && <TabellenSkeleton label="Lade Stände…" />}
+      {s.error && <Alert type="error">{s.error}</Alert>}
+      {a && <Parkbar id="tabelle:staende" titel="Stände eines Tages"><PrognoseStaendeTabelle antwort={a} /></Parkbar>}
     </div>
   )
 }
@@ -417,6 +497,42 @@ function PrognoseInner({ basis }: { basis: AuswertungBasis }) {
       id: 'quellen-vergleich', title: 'Quellen-Vergleich', icon: Scale, farbe: 'text-blue-500', defaultOpen: false,
       summary: 'Jede gezählte Quelle mit denselben Kennzahlen über dieselben Tage — nicht nach Rang',
       render: () => <BlockQuellenVergleich guete={guete} melde={melde} />,
+    }] : []),
+    ...(sichtbar('fehlerkalender') ? [{
+      id: 'fehlerkalender', title: 'Fehlerkalender', icon: CalendarDays, farbe: 'text-orange-500', defaultOpen: false,
+      summary: 'Je Tag: lag die Prognose zu hoch, zu niedrig oder war sie ein Treffer?',
+      render: () => (
+        <div className="space-y-4">
+          {basis.jahr !== 'alle' && (
+            <ZeitraumHinweis text="Der Jahr-Filter wirkt hier nicht — der Zeitraum der Prognosegüte (14/30/90 Tage) bezieht sich immer auf die jüngste Zeit." />
+          )}
+          <BlockFehlerkalender anlageId={anlageId} guete={guete} melde={melde} />
+        </div>
+      ),
+    }] : []),
+    ...(sichtbar('guete-lagen') ? [{
+      id: 'guete-lagen', title: 'Nach Wetterlage und Monat', icon: CloudSun, farbe: 'text-sky-500', defaultOpen: false,
+      summary: 'Die Kennzahlen der Prognosegüte je Wetterlage und je Monat',
+      render: () => (
+        <div className="space-y-4">
+          {basis.jahr !== 'alle' && (
+            <ZeitraumHinweis text="Der Jahr-Filter wirkt hier nicht — der Zeitraum der Prognosegüte (14/30/90 Tage) bezieht sich immer auf die jüngste Zeit." />
+          )}
+          <BlockLagen anlageId={anlageId} guete={guete} melde={melde} />
+        </div>
+      ),
+    }] : []),
+    ...(sichtbar('staende') ? [{
+      id: 'staende', title: 'Stände eines Tages', icon: ListOrdered, farbe: 'text-blue-400', defaultOpen: false,
+      summary: 'Was jede Quelle zu jeder Stunde für den ganzen Tag erwartet hat — und was gemessen wurde',
+      render: () => (
+        <div className="space-y-4">
+          {basis.jahr !== 'alle' && (
+            <ZeitraumHinweis text="Der Jahr-Filter wirkt hier nicht — die Stände gelten für den Tag, den du hier wählst." />
+          )}
+          <BlockStaende anlageId={anlageId} melde={melde} />
+        </div>
+      ),
     }] : []),
     ...(sichtbar('profil') ? [{
       id: 'profil', title: 'Tages-/Stundenprofil', icon: Clock, farbe: 'text-blue-400', defaultOpen: false,
