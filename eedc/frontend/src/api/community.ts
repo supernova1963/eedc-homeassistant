@@ -29,6 +29,11 @@ export interface MonatswertPreview {
   netzbezug_kwh: number | null
   autarkie_prozent: number | null
   eigenverbrauch_prozent: number | null
+  eigenverbrauch_kwh?: number
+  /** PVGIS-SOLL des Monats — nur mit aktiver PVGIS-Prognose. */
+  soll_ertrag_kwh?: number
+  /** Vermiedenes CO₂ des Monats (PV, Wärmepumpe, E-Mobilität) — nur, wenn größer 0. */
+  co2_vermieden_kg?: number
   // Speicher
   speicher_ladung_kwh?: number
   speicher_entladung_kwh?: number
@@ -37,6 +42,11 @@ export interface MonatswertPreview {
   wp_stromverbrauch_kwh?: number
   wp_heizwaerme_kwh?: number
   wp_warmwasser_kwh?: number
+  /** Ob der Server die Arbeitszahl dieses Monats verwenden darf (ja/nein). */
+  wp_jaz_belastbar?: boolean
+  wp_strom_kuehlen_kwh?: number
+  /** Strom, den der Server von der Arbeitszahl abzieht (Kühlen · Lüften · Entfeuchten). */
+  wp_strom_funktionsfremd_abzug_kwh?: number
   // E-Auto
   eauto_ladung_gesamt_kwh?: number
   eauto_ladung_pv_kwh?: number
@@ -70,9 +80,13 @@ export interface CommunityDataPreview {
   hat_balkonkraftwerk: boolean
   hat_sonstiges: boolean
   wp_art: string | null
+  /** Kühlung der (ersten) Wärmepumpe: `keine` · `aktiv` · `passiv`; `null` ohne Wärmepumpe. */
+  kuehlung_art?: string | null
   wallbox_kw: number | null
   bkw_wp: number | null
   sonstiges_bezeichnung: string | null
+  /** PVGIS-SOLL im Jahr — `null` ohne aktive PVGIS-Prognose. */
+  soll_jahr_kwh?: number | null
   monatswerte: MonatswertPreview[]
   /** N-833: sendende eedc-Fassung (App-Version) und Herkunft. */
   eedc_version?: string

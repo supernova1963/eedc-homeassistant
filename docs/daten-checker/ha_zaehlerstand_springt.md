@@ -27,7 +27,7 @@ dieser Fall in der Zeile, hat sie keinen Knopf: der Lösungsweg liegt in Home As
    Assistant inzwischen Werte vor dieser ersten Stunde (etwa eine importierte Historie), holt eedc sie, bildet die Tage ab
    dort neu, und der Befund verschwindet — ohne Klick geschieht das beim nächtlichen Abgleich. Einen Monat, den du schon
    gespeichert hast, ändert eedc dabei nicht: den übernimmst du selbst neu (Schritt 4); abgeschlossene Monate nennt der
-   Daten-Checker danach mit „Gespeicherter Monatswert passt nicht mehr zur Quelle“, den laufenden Monat nicht. Nur wenn
+   Daten-Checker danach mit „Gespeicherter Monatswert passt nicht mehr zur Quelle“, den laufenden Monat erst, wenn er vorbei ist. Nur wenn
    der Befund bleibt, beginnt die Statistik in Home Assistant wirklich mit diesem Stand — dann weiter mit Schritt 2.
    Schließen die importierten Summen nicht an die späteren an, zeigt eedc nach dem Nachholen wie Home Assistant eine
    negative Stunde und einen negativen Monat; zu berichtigen ist dann die Statistik in Home Assistant (wie in Schritt 2),

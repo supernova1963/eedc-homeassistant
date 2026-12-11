@@ -23,6 +23,7 @@ import { useSelectedAnlage } from '../hooks'
 import { anlagenApi } from '../api'
 import { communityApi, type PreviewResponse, type MonatswertPreview, type CommunityDataPreview } from '../api/community'
 import { REGION_NAMEN, WP_ART_LABELS, MONAT_NAMEN } from '../lib/constants'
+import { WP_KUEHLUNG_OPTIONEN } from '../lib/investitionParameter'
 import { fmtZahl } from '../lib'
 import Button from '../components/ui/Button'
 import Switch from '../components/ui/Switch'
@@ -77,12 +78,16 @@ export function CommunityTeilenSchalter() {
 // Reihenfolge: Basis, dann Komponenten in INVESTITION_TYP_ORDER-Logik
 // (Speicher → BKW → WP → Wallbox → E-Auto → Sonstiges). Gerendert wird NUR,
 // was im echten Payload vorkommt — die Liste hier liefert nur Label + Einheit.
-const MONATSWERT_FELDER: { key: keyof MonatswertPreview; label: string; einheit: string }[] = [
+// `janein`: ein Feld, das der Datensatz als ja/nein trägt (kein Zahlwert).
+const MONATSWERT_FELDER: { key: keyof MonatswertPreview; label: string; einheit: string; janein?: boolean }[] = [
   { key: 'ertrag_kwh', label: 'PV-Ertrag', einheit: 'kWh' },
+  { key: 'soll_ertrag_kwh', label: 'SOLL (PVGIS)', einheit: 'kWh' },
   { key: 'einspeisung_kwh', label: 'Einspeisung', einheit: 'kWh' },
   { key: 'netzbezug_kwh', label: 'Netzbezug', einheit: 'kWh' },
+  { key: 'eigenverbrauch_kwh', label: 'Eigenverbrauch', einheit: 'kWh' },
   { key: 'autarkie_prozent', label: 'Autarkie', einheit: '%' },
   { key: 'eigenverbrauch_prozent', label: 'Eigenverbrauchsquote', einheit: '%' },
+  { key: 'co2_vermieden_kg', label: 'CO₂ eingespart', einheit: 'kg' },
   { key: 'speicher_ladung_kwh', label: 'Speicher-Ladung', einheit: 'kWh' },
   { key: 'speicher_entladung_kwh', label: 'Speicher-Entladung', einheit: 'kWh' },
   { key: 'speicher_ladung_netz_kwh', label: 'Speicher-Ladung aus Netz', einheit: 'kWh' },
@@ -95,6 +100,9 @@ const MONATSWERT_FELDER: { key: keyof MonatswertPreview; label: string; einheit:
   // „Heizwärme" darüber sagt die Größe, diese Zeile sagte sie nicht — dieselbe
   // Klasse, halb gelöst. Beide Werte sind thermisch (01.09.2026).
   { key: 'wp_warmwasser_kwh', label: 'Wärmepumpe Warmwasser-Wärme', einheit: 'kWh' },
+  { key: 'wp_strom_kuehlen_kwh', label: 'Wärmepumpe Strom Kühlen', einheit: 'kWh' },
+  { key: 'wp_strom_funktionsfremd_abzug_kwh', label: 'Wärmepumpe Strom-Abzug für die Arbeitszahl (Kühlen · Lüften · Entfeuchten)', einheit: 'kWh' },
+  { key: 'wp_jaz_belastbar', label: 'Wärmepumpe Arbeitszahl belastbar', einheit: '', janein: true },
   { key: 'wallbox_ladung_kwh', label: 'Wallbox-Ladung', einheit: 'kWh' },
   { key: 'wallbox_ladung_pv_kwh', label: 'Wallbox-Ladung aus PV', einheit: 'kWh' },
   { key: 'wallbox_ladevorgaenge', label: 'Wallbox-Ladevorgänge', einheit: '' },
@@ -117,7 +125,7 @@ function letzterWert(monatswerte: MonatswertPreview[], key: keyof MonatswertPrev
   for (let i = monatswerte.length - 1; i >= 0; i--) {
     const wert = monatswerte[i][key]
     if (wert !== null && wert !== undefined) {
-      return { wert: wert as number, jahr: monatswerte[i].jahr, monat: monatswerte[i].monat }
+      return { wert: wert as number | boolean, jahr: monatswerte[i].jahr, monat: monatswerte[i].monat }
     }
   }
   return null
@@ -144,8 +152,14 @@ export function GeteilteFelderDetail({ v }: { v: CommunityDataPreview }) {
   ]
   // N-833: ohne gepflegtes Installationsdatum geht kein Jahr mit — dann auch keine Zeile.
   if (v.installation_jahr != null) anlagenZeilen.push({ label: 'Installationsjahr', wert: String(v.installation_jahr) })
+  if (v.soll_jahr_kwh) anlagenZeilen.push({ label: 'SOLL im Jahr (PVGIS)', wert: `${fmtZahl(v.soll_jahr_kwh, 0)} kWh` })
   if (v.speicher_kwh) anlagenZeilen.push({ label: 'Speicher-Kapazität', wert: `${fmtZahl(v.speicher_kwh, 1)} kWh` })
   if (v.wp_art) anlagenZeilen.push({ label: 'Wärmepumpen-Art', wert: WP_ART_LABELS[v.wp_art] || v.wp_art })
+  // Kühlung der Wärmepumpe: dieselben Wörter wie im Formular der Wärmepumpe (Feld „Kühlung").
+  if (v.kuehlung_art) anlagenZeilen.push({
+    label: 'Kühlung',
+    wert: WP_KUEHLUNG_OPTIONEN.find((o) => o.value === v.kuehlung_art)?.label ?? v.kuehlung_art,
+  })
   if (v.wallbox_kw) anlagenZeilen.push({ label: 'Wallbox-Ladeleistung', wert: `${fmtZahl(v.wallbox_kw, 1)} kW` })
   if (v.bkw_wp) anlagenZeilen.push({ label: 'BKW-Leistung', wert: `${fmtZahl(v.bkw_wp, 0)} Wp` })
   if (v.sonstiges_bezeichnung) anlagenZeilen.push({ label: 'Sonstiges-Bezeichnung', wert: v.sonstiges_bezeichnung })
@@ -174,9 +188,10 @@ export function GeteilteFelderDetail({ v }: { v: CommunityDataPreview }) {
     const nk = feld.einheit === '' ? 0 : 1
     const abweichend = !juengster || w.jahr !== juengster.jahr || w.monat !== juengster.monat
     // Regel 0a: % mit Leerzeichen.
-    const wert = `${fmtZahl(w.wert, nk)}${feld.einheit ? ` ${feld.einheit}` : ''}${
-      abweichend ? ` (${MONAT_NAMEN[w.monat]} ${w.jahr})` : ''
-    }`
+    const anzeige = feld.janein
+      ? (w.wert ? 'ja' : 'nein')
+      : `${fmtZahl(w.wert as number, nk)}${feld.einheit ? ` ${feld.einheit}` : ''}`
+    const wert = `${anzeige}${abweichend ? ` (${MONAT_NAMEN[w.monat]} ${w.jahr})` : ''}`
     return [{ label: feld.label, wert }]
   })
 
@@ -208,6 +223,8 @@ export function GeteilteFelderDetail({ v }: { v: CommunityDataPreview }) {
           <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
             Die Liste zeigt genau die Felder, die deine Anlage tatsächlich überträgt —
             Kennzahlen ohne Daten (z.&nbsp;B. nicht vorhandene Komponenten) werden nicht gesendet.
+            Dazu gehen mit: ob die Anlage Wärmepumpe, E-Auto, Wallbox, Balkonkraftwerk oder sonstige
+            Geräte hat (ja oder nein) und ob die Sendung alle Monate enthält.
           </p>
         </div>
       </div>

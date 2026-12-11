@@ -41,6 +41,27 @@ from backend.services.plz_to_state import PLZ_TO_STATE
 # Community Server URL
 COMMUNITY_SERVER_URL = "https://energy.raunet.eu"
 
+#: Höchstlänge von ``sonstiges_bezeichnung`` — Vertrag des Community-Servers (``eedc-community/backend/schemas.py``,
+#: ``AnlageSubmitInput.sonstiges_bezeichnung``: ``max_length=100``; Spalte ``String(100)`` in ``models.py``). Länger
+#: weist der Server die GANZE Sendung mit 422 ab (gemessen 11.12.2026: drei Namen, zusammen 128 Zeichen).
+SONSTIGES_BEZEICHNUNG_MAX = 100
+
+
+def sonstiges_bezeichnung_kette(namen: Sequence[str]) -> str | None:
+    """Die Namen der Geräte «Sonstiges» (höchstens drei, ohne leere) mit ``", "`` — ganze Namen in ihrer Reihenfolge,
+    solange die Kette höchstens ``SONSTIGES_BEZEICHNUNG_MAX`` Zeichen lang bleibt; ist schon der erste Name länger, geht er
+    gekürzt mit «…» am Ende mit. ``None`` ohne Namen."""
+    kette: str | None = None
+    for name in [n for n in namen if n][:3]:
+        kandidat = name if kette is None else f"{kette}, {name}"
+        if len(kandidat) > SONSTIGES_BEZEICHNUNG_MAX:
+            break
+        kette = kandidat
+    if kette is None and any(namen):
+        erster = next(n for n in namen if n)
+        kette = erster[:SONSTIGES_BEZEICHNUNG_MAX - 1] + "…"
+    return kette
+
 
 def get_region_from_plz(plz: str | None, land: str | None = None) -> str | None:
     """
@@ -219,12 +240,8 @@ async def _stammdaten(db: AsyncSession, anlage: Anlage, anlage_id: int) -> _Comm
     heute_ = date.today()
     investitionen_heute = [inv for inv in investitionen if inv.ist_aktiv_an(heute_)]
 
-    # Sonstiges Bezeichnung
-    sonstiges_bezeichnung = None
-    sonstige = [inv for inv in investitionen if inv.typ == "sonstiges"]
-    if sonstige:
-        bezeichnungen = [inv.bezeichnung for inv in sonstige if inv.bezeichnung]
-        sonstiges_bezeichnung = ", ".join(bezeichnungen[:3]) if bezeichnungen else None
+    # Sonstiges Bezeichnung — höchstens 100 Zeichen (Vertrag des Servers, `SONSTIGES_BEZEICHNUNG_MAX`).
+    bezeichnung_sonstige = sonstiges_bezeichnung_kette([inv.bezeichnung for inv in investitionen if inv.typ == "sonstiges"])
 
     return _CommunityKontext(
         anlage=anlage,
@@ -236,7 +253,7 @@ async def _stammdaten(db: AsyncSession, anlage: Anlage, anlage_id: int) -> _Comm
         hat_wallbox=hat_wallbox,
         hat_balkonkraftwerk=hat_balkonkraftwerk,
         hat_sonstiges=hat_sonstiges,
-        sonstiges_bezeichnung=sonstiges_bezeichnung,
+        sonstiges_bezeichnung=bezeichnung_sonstige,
         heute=heute_,
         investitionen_heute=investitionen_heute,
     )

@@ -17,20 +17,26 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   die Warnung stehen und nennt weiter beide Werte: Hinweise des Daten-Checkers lassen sich nicht quittieren. Aus der Liste
   verschwindet der Monat, wenn du den Wert der Quelle übernimmst. Im Monatsformular gilt deine Bestätigung wie bisher (das
   Feld zeigt „geprüft (weicht vom Sensor ab)“).
+- **Community-Share: „Geteilte Felder im Detail“ nennt jetzt jedes übertragene Feld.** Die Liste unter *Einstellungen →
+  Community-Share* sagt, sie zeige genau die Felder, die deine Anlage überträgt – es fehlten aber acht: je Monat „SOLL
+  (PVGIS)“, „Eigenverbrauch“ in kWh, „CO₂ eingespart“ und bei einer Wärmepumpe „Strom Kühlen“, der Strom-Abzug für die
+  Arbeitszahl und ob die Arbeitszahl belastbar ist (ja/nein); je Anlage „SOLL im Jahr (PVGIS)“ und die Kühlung der
+  Wärmepumpe. Jetzt stehen sie dort, wenn deine Anlage sie überträgt. Was eedc sendet, ändert sich nicht.
 
 ### Fixed
 
 - **HA-Export: „Überschuss heute“ fehlte nachts und an manchen Tagen ganz; „Überschuss letzte Stunde“, „Überschuss
   verfügbar“ und „Netzbezugs-Spitze heute“ waren nach Mitternacht leer.** Beim Versand um Mitternacht setzte eedc
   „Überschuss heute“, „Überschuss letzte Stunde“ und „Netzbezugs-Spitze heute“ auf unbekannt und meldete „Überschuss
-  verfügbar“ als nicht verfügbar; „Überschuss heute“ blieb danach bis
-  etwa 2:10 Uhr unbekannt, obwohl *Cockpit → Tag* schon 0,0 kWh zeigte. An einem Tag, den eedc aus seinen eigenen
+  verfügbar“ als nicht verfügbar; „Überschuss heute“ blieb danach bis etwa 2:10 Uhr unbekannt, obwohl *Cockpit → Tag*
+  schon 0,0 kWh zeigte. An einem Tag, den eedc aus seinen eigenen
   Stundenwerten rechnet, fehlte der Sensor den ganzen Tag, wenn der gespeicherte Tageswert keinen Überschuss trug (an einer
   Testanlage bei 58,2 kWh in *Cockpit → Tag*). Jetzt steht „Überschuss heute“ ab Mitternacht auf 0 (Attribut `stand`
   „00:00“) und zeigt danach die Zahl von *Cockpit → Tag* — auch an Tagen, die eedc aus seinen eigenen Stundenwerten rechnet;
   dort zeigte er bisher den gespeicherten Tageswert, der von der Ansicht abweichen konnte. Die 0 gibt es nur für eine
   Anlage, die am Vortag gemessen hat. „Überschuss letzte Stunde“ und „Überschuss verfügbar“ zeigen über Mitternacht die
-  letzte gemessene Stunde des Vortags weiter (kurz nach Mitternacht 22–23 Uhr, ab etwa fünf nach 23–24 Uhr), bis die erste
+  letzte gemessene Stunde des Vortags weiter (die Stunde 22–23 Uhr, bis eedc die Stunde 23–24 Uhr übernommen hat – an Tagen
+  aus dem HA-Spiegel gegen fünf nach Mitternacht –, danach 23–24 Uhr), bis die erste
   Stunde des neuen Tages gemessen ist. „Netzbezugs-Spitze heute“ steht ab Mitternacht auf 0, bis der erste Wert des Tages
   da ist — wenn der Vortag eine Spitze hatte; liefert die Leistungsmessung an einem Tag keinen Wert, bleibt die 0 stehen.
   „Prognose-Abweichung auffällig“ war von Mitternacht bis zur ersten Sonnenstunde nicht verfügbar; jetzt steht der
@@ -48,14 +54,15 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   geht es mit „Aus Home Assistant neu übernehmen“ (Knopf des Befunds „Zählerstand springt“). Das Aktivitäts-Protokoll
   nennt je Feld, wie viele Stundenwerte ab wann nachgeholt wurden. Einen schon gespeicherten Monat ändert eedc nicht: den
   nennt der Daten-Checker mit „Gespeicherter Monatswert passt nicht mehr zur Quelle“ (Knopf „Monat öffnen“), dort übernimmst
-  du ihn neu; einen gespeicherten laufenden Monat nennt er nicht. Schließen die importierten Summen nicht an die bisherigen
-  an, zeigt eedc wie Home Assistant eine negative erste Stunde. Nach einem Sensorwechsel mit „Bisherige Werte bleiben“
-  holt eedc nichts nach. Die Meldung von „Aus Home Assistant neu übernehmen“ zählt jetzt Felder statt Einträge (vorher
-  etwa „4 Kanäle“ für zwei Felder).
+  du ihn neu; einen gespeicherten laufenden Monat nennt er erst, wenn der Monat vorbei ist. Schließen die importierten
+  Summen nicht an die bisherigen an, zeigt eedc wie Home Assistant eine negative Stunde und einen negativen Monat. Nach
+  einem Sensorwechsel mit „Bisherige Werte bleiben“ holt eedc nichts nach. Die Meldung von „Aus Home Assistant neu
+  übernehmen“ zählt jetzt Felder statt Einträge (vorher etwa „4 Kanäle“ für zwei Felder).
 - **HA-Export: die Sensoren aus gemessenen Stunden standen bis zu einer Stunde hinter der Messung.** eedc veröffentlicht
   zur vollen Stunde, übernimmt die abgelaufene Stunde aber erst um fünf nach. „PV-Prognose heute (nachgeführt)“,
   „PV-Prognose Rest heute“, „Prognose-Abweichung heute“ und „Prognose-Abweichung auffällig“, „Speicher voll um“, „Speicher
-  reicht bis Mitternacht“, „Überschuss heute“, „Überschuss jetzt“, „Überschuss verfügbar“, „Grundlast“ und die Attribute von
+  reicht bis Mitternacht“, „Überschuss heute“, „Überschuss letzte Stunde“, „Überschuss verfügbar“, „Grundlast“ (nur
+  nach den Nachtstunden bis 5 Uhr, aus denen sie rechnet) und die Attribute von
   „Netzbezugs-Spitze heute“ trugen deshalb bis zum nächsten Versand den Stand der Stunde davor (an einer Testanlage um 11 Uhr:
   nachgeführt 18,7 statt 6,0 kWh). Jetzt veröffentlicht eedc nach der abgeschlossenen Stunde kurz nach fünf nach noch einmal,
   wenn es zur vollen Stunde veröffentlicht hat; eine Automation, die auf eine Änderung dieser Sensoren reagiert, kann dadurch
@@ -64,13 +71,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Aktivitäts-Protokoll steht der zweite Versand nur, wenn ein Sensor fehlschlug. Die Rechenregeln der Sensoren ändern sich
   nicht; den Ladestand, mit dem die Speicher-Vorschau beginnt, liest eedc weiter alle 15 Minuten.
 - **HA-Export: für die Stunden von morgen rechneten die Fenster ohne Überschuss.** Liegen die Börsenpreise für morgen vor
-  (ab etwa 13 Uhr), suchen „Bestes Fenster“ (`eedc_bestes_fenster_ab`) und das Fenster eines sonstigen Verbrauchers
+  (ab etwa 13 Uhr), suchen „Bestes Fenster ab“ (`eedc_bestes_fenster_ab`) und das Fenster eines sonstigen Verbrauchers
   (`sonstiges_fenster_ab`) auch in den Stunden von morgen — dort rechnete eedc bisher ohne Überschuss, jede Stunde von
   morgen erschien zum vollen Preis, und ein Fenster blieb heute, obwohl morgen Überschuss erwartet wurde. Jetzt rechnet
   eedc dort mit dem für morgen erwarteten Überschuss (PV-Prognose minus Verbrauchsprognose von morgen); am Nachmittag
   liegt das Fenster deshalb oft morgen früh, und ein nach morgen gewandertes Fenster nimmt vom Überschuss von morgen.
-  Ohne Börsenpreise für morgen oder ohne gelerntes Verbrauchsprofil für heute und für den Tagestyp von morgen bleibt es
-  bei heute. Die Fenster der Wärmepumpe und der Arbitrage-Vorschlag ändern sich nicht.
+  Ohne Börsenpreise für morgen bleibt es bei heute; ohne gelerntes Verbrauchsprofil für heute oder für den Tagestyp von
+  morgen rechnet eedc für morgen weiter ohne Überschuss. Die Fenster der Wärmepumpe und der Arbitrage-Vorschlag ändern
+  sich nicht.
 - **HA-Export: mehrere Geräte-Fenster teilen sich den erwarteten Überschuss.** Hatte eine Anlage mehrere Geräte-Fenster
   (`wp_warmwasser_fenster_ab`, `wp_heizfenster_stunden`, `wp_kuehlfenster_ab`, `sonstiges_fenster_ab`), verplante jedes
   denselben Überschuss: mehrere Fenster zeigten dieselben Stunden als kostenlos, und wer nach dem zweiten schaltete, bezog
@@ -80,7 +88,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   mehreren Wärmepumpen an jedem Gerät gleich. Ein stillgelegtes oder ausgeschaltetes Gerät bekommt kein Fenster mehr.
   `ueberschuss_kwh_im_fenster` (Kühlfenster) nennt jetzt den Überschuss, der nach den vorrangigen Fenstern bleibt,
   `ersparnis_cent_vs_profil` (Heizfenster) rechnet auf dem Überschuss nach dem Warmwasser-Fenster. Eine Anlage mit nur einem
-  Fenster und die anlagenweiten Sensoren („Bestes Fenster“, Arbitrage-Vorschlag, Überschuss-Prognose, „Einspeisung
+  Fenster und die anlagenweiten Sensoren („Bestes Fenster ab“, Arbitrage-Vorschlag, Überschuss-Prognose, „Einspeisung
   unerwünscht“) ändern sich nicht.
 - **Prognose-Güte: ein BHKW entscheidet nicht mehr mit, welche Tage in den Vergleich gehen.** Hast du ein Gerät
   „Sonstiges“ mit Erzeugungszähler (etwa ein BHKW oder ein Windrad), wählte eedc die Tage für den Vergleich Prognose gegen
@@ -165,16 +173,22 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **HA-Export: der Arbitrage-Vorschlag entsteht jetzt auch mit einem dynamischen Tarif.** Mit einem dynamischen Stromtarif
   galt bisher keine Stunde als günstig, und `eedc_arbitrage_vorschlag_kwh` entstand nie. Jetzt gelten dort die günstigen
   Stunden der Börse (dieselben wie bei „Günstige Stunde“), gerechnet wird mit deinem Preis, also Börse plus Aufschlag (an einer
-  Testanlage: 12 kWh mit 486 ct Ersparnis bzw. 9 kWh mit 214 ct, bisher kein Vorschlag). Ohne Tarif und mit Zeitfenster-Tarif
+  Testanlage: 12 kWh mit 486 ct Ersparnis bzw. 9 kWh mit 214 ct, bisher kein Vorschlag); lässt sich der Aufschlag nicht
+  ableiten, mit dem Börsenpreis. Ohne Tarif und mit Zeitfenster-Tarif
   ändert sich nichts; mit einem Festpreis entsteht der Vorschlag weiterhin nicht, weil keine Stunde billiger ist als die
   andere.
 - **Handbuch: Solcast mit eigenem API-Schlüssel.** Handbuch *Prognosen*, Sensor-Referenz und Berechnungs-Referenz sagten,
   Solcast führe seinen Tageswert tagsüber per Satellit nach – das gilt über die Home-Assistant-Integration –, und für den
   eigenen API-Schlüssel, eedc halte das Kontingent von 10 Abrufen am Tag ein und der Zwischenspeicher überlebe einen
   Neustart. Mit eigenem API-Schlüssel ist der Solcast-Wert für heute nach Sonnenaufgang der Rest des Tages ab dem Abruf – die Zeitpunkte „Mittag“ und „Abend“
-  des Genauigkeits-Trackings sind für Solcast dort nicht belastbar, „Day-Ahead“ schon –, eedc fragt im freien Zugang 11- bis
+  des Genauigkeits-Trackings sind für Solcast dort nicht belastbar, „Day-Ahead“ schon –, eedc fragt im freien Zugang je Dachfläche 11- bis
   12-mal am Tag, und nach einem Neustart fragt es neu. Die Texte sagen das jetzt (benannte Grenze); an eedc selbst ändert
   sich nichts.
+- **Community-Share: lange Namen von Geräten „Sonstiges“ ließen das Teilen scheitern.** eedc schickt die Namen von bis zu
+  drei Geräten „Sonstiges“ mit. Ergaben sie zusammen mehr als 100 Zeichen, wies der Community-Server die ganze Übertragung
+  ab – beim Monatsabschluss wie bei „Jetzt übertragen“, und die App zeigte es nicht an. Jetzt gehen so viele ganze Namen
+  mit, wie in 100 Zeichen passen (ist schon der erste länger, geht er gekürzt mit); die Vorschau unter „Geteilte Felder im
+  Detail“ zeigt dieselbe Bezeichnung.
 
 ## [4.3.7] - 2026-12-09
 

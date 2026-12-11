@@ -3537,7 +3537,7 @@ dieser Fall in der Zeile, hat sie keinen Knopf: der Lösungsweg liegt in Home As
    Assistant inzwischen Werte vor dieser ersten Stunde (etwa eine importierte Historie), holt eedc sie, bildet die Tage ab
    dort neu, und der Befund verschwindet — ohne Klick geschieht das beim nächtlichen Abgleich. Einen Monat, den du schon
    gespeichert hast, ändert eedc dabei nicht: den übernimmst du selbst neu (Schritt 4); abgeschlossene Monate nennt der
-   Daten-Checker danach mit „Gespeicherter Monatswert passt nicht mehr zur Quelle“, den laufenden Monat nicht. Nur wenn
+   Daten-Checker danach mit „Gespeicherter Monatswert passt nicht mehr zur Quelle“, den laufenden Monat erst, wenn er vorbei ist. Nur wenn
    der Befund bleibt, beginnt die Statistik in Home Assistant wirklich mit diesem Stand — dann weiter mit Schritt 2.
    Schließen die importierten Summen nicht an die späteren an, zeigt eedc nach dem Nachholen wie Home Assistant eine
    negative Stunde und einen negativen Monat; zu berichtigen ist dann die Statistik in Home Assistant (wie in Schritt 2),
@@ -3593,14 +3593,15 @@ und Tabelle bei der Zunahme des Stands und der Monatswert bei der Summe — für
 
 ### 4.8j Zählerstände – Gespeicherter Monatswert passt nicht mehr <a name="48j-zaehlerstaende--gespeicherter-monatswert-passt-nicht-mehr"></a>
 
-Ein Wechsel der Quelle mit «Bisherige Werte bleiben» oder ein eingetragener Zählertausch ändert, was eedc für einen Monat
-aus der Quelle bildet. Ein Monatswert, den du vorher gespeichert hast (Monatsabschluss, «Aus HA laden», Import),
+Ein Wechsel der Quelle mit «Bisherige Werte bleiben», ein eingetragener Zählertausch, die Übernahme der Werte des
+zugeordneten Sensors oder das Nachholen früherer Werte aus Home Assistant ändert, was eedc für einen Monat aus der Quelle
+bildet. Ein Monatswert, den du vorher gespeichert hast (Monatsabschluss, «Aus HA laden», Import),
 bleibt dabei, wie er ist — und alles, was eedc für diesen Monat zeigt, rechnet mit ihm. Diese Kategorie nennt einen solchen
 Monat, wenn der gespeicherte Wert und der Wert, den die Quelle heute für den ganzen Monat ergibt, um mindestens 1 kWh
 auseinanderliegen (dieselbe Schwelle wie die Vorschau von «Monatsdaten aus HA-Statistik laden»).
 
-**Was kein Befund ist.** Ein Monat, den kein Wechsel berührt; ein Monat nach dem Monat, in dem der Wechsel eingetragen wurde
-(diesen Wert hast du schon mit dem Wechsel gespeichert); ein Monat ohne gespeicherten Wert; ein Monat, für den eedc heute
+**Was kein Befund ist.** Ein Monat, den kein solcher Anlass berührt; ein Monat nach dem Monat des Anlasses
+(diesen Wert hast du schon danach gespeichert); ein Monat ohne gespeicherten Wert; ein Monat, für den eedc heute
 keinen vollen Wert hat (fehlt Home Assistant am Monatsende die Statistik des Sensors, vergleicht eedc diesen Monat nicht);
 der laufende Monat. Ein Wert, den du im Monatsabschluss mit «gespeicherten behalten» bestätigt hast, bleibt ein Befund:
 die Warnung bleibt stehen und nennt beide Werte. Nicht geprüft werden der
@@ -3618,10 +3619,11 @@ und einmal beim Update macht: ab diesem Beginn zeigt eedc für den Monat die Wer
 früherer Werte: führt Home Assistant für den zugeordneten Sensor inzwischen Werte vor dem bisherigen Beginn (etwa eine
 importierte Historie), holt eedc sie beim nächtlichen Abgleich oder mit «Aus Home Assistant neu übernehmen» nach und bildet
 die Monate ab dort neu. eedc prüft
-nur Monate bis zu dem Monat, in dem der Wechsel eingetragen wurde; einen späteren Monat hast du schon mit dem Wechsel gespeichert.
+nur Monate bis zu dem Monat, in dem der Wechsel eingetragen, die Werte übernommen oder nachgeholt wurden; einen späteren
+Monat hast du danach schon gespeichert.
 Fehlt Home Assistant am Monatsende die Statistik des Sensors, vergleicht eedc diesen Monat nicht. Die
 Meldung nennt Feld und Monat, die Details den gespeicherten Wert, den Wert der Quelle und seit wann er gilt (Wechsel,
-Zählertausch, Übernahme oder Nachholen). Einen gespeicherten laufenden Monat nennt eedc nicht. Alles, was eedc für
+Zählertausch, Übernahme oder Nachholen). Einen gespeicherten laufenden Monat nennt eedc erst, wenn er vorbei ist. Alles, was eedc für
 diesen Monat zeigt, rechnet mit dem gespeicherten Wert.
 
 **Lösungsweg**

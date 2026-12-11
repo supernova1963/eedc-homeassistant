@@ -86,6 +86,19 @@ async def test_sonstiges_hoechstens_drei_bezeichnungen_ohne_leere(db):
     d = await prepare_community_data(db, aid, include_monatswerte=False)
     assert (d["hat_sonstiges"], d["sonstiges_bezeichnung"]) == (True, "Sauna, Pool, Teich")
 
+    # Höchstens 100 Zeichen (Vertrag des Community-Servers, `SONSTIGES_BEZEICHNUNG_MAX`; länger weist er die ganze
+    # Sendung mit 422 ab): ganze Namen, solange die Kette passt. Gegenprobe: die ungekürzte Kette wäre zu lang.
+    lang = ("Blockheizkraftwerk im Keller (Vaillant ecoPOWER 1.0)", "Poolpumpe mit Wärmetauscher Garten",
+            "Heizstab im Pufferspeicher Erdgeschoss")
+    assert len(", ".join(lang)) > community_service.SONSTIGES_BEZEICHNUNG_MAX == 100
+    aid = await _anlage_mit(db, [dict(typ="sonstiges", bezeichnung=b) for b in lang])
+    d = await prepare_community_data(db, aid, include_monatswerte=False)
+    assert d["sonstiges_bezeichnung"] == "Blockheizkraftwerk im Keller (Vaillant ecoPOWER 1.0), Poolpumpe mit Wärmetauscher Garten"
+    # Ist schon der erste Name länger, geht er gekürzt mit (Bezeichnung bis 255 Zeichen).
+    aid = await _anlage_mit(db, [dict(typ="sonstiges", bezeichnung="X" * 120), dict(typ="sonstiges", bezeichnung="Pool")])
+    d = await prepare_community_data(db, aid, include_monatswerte=False)
+    assert d["sonstiges_bezeichnung"] == "X" * 99 + "…" and len(d["sonstiges_bezeichnung"]) == 100
+
 
 async def test_ohne_installationsdatum_kein_jahr(db):
     """N-833: ohne Installationsdatum geht kein Jahr mit (bis 4.3.4: das Jahr der Uhr — ein erfundener Wert)."""

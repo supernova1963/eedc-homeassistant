@@ -1083,7 +1083,7 @@ STEUERUNG_SENSOREN = [
         unit="kWh",
         icon="mdi:solar-power-variant",
         category=SensorCategory.STEUERUNG,
-        formel="Σ max(0; Erzeugung − Verbrauch) heute bis jetzt (15-Minuten-Takt); Defizit als Attribut",
+        formel="Σ max(0; Erzeugung − Verbrauch) je Stunde, heute bis jetzt — die Zahl von Cockpit → Tag; Defizit als Attribut",
         device_class="energy",
         # ⚠ `total` und nicht `measurement`: das IST ein Zaehler, er faengt nur
         # jede Nacht bei 0 an. HA kennt genau dafuer `total` (ein Rueckfall auf

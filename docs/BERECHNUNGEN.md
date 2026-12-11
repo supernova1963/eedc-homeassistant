@@ -1671,7 +1671,9 @@ Tageszeile einen anderen Überschuss trägt als die Summe der Stunden, zeigt der
                     = Zahl von Cockpit → Tag        sonst (ohne Wert kein Sensor)
 Überschuss jetzt    = letzte Stunde von heute mit Überschuss oder Defizit;
   und «verfügbar»     ohne sie die letzte solche Stunde des Vortags (Lesestelle stunden_der_tage)
-                      — um 00:00:05 die Stunde 22–23, ab dem Stundenlauf 00:05 die Stunde 23–24
+                      — an einem Kanal-Tag um 00:00:05 die Stunde 22–23, ab dem Stundenlauf 00:05 die Stunde 23–24;
+                      an einem Bestandstag 23–24, sobald ihre Stundenzeile einen Wert trägt (15-Minuten-Lauf
+                      bzw. Vortags-Abschluss 00:15)
 ```
 ```
 Netzbezugs-Spitze   = 0                             wenn die Tageszeile von heute keine Spitze trägt UND die des
@@ -4290,7 +4292,8 @@ Monatsabschluss, Nachsende-Lauf).
 > **Veröffentlicht nach dem Stundenlauf (Entscheid Gernot 9./10.12.2026).** Der Publish-Takt läuft um H:00:05, der
 > Stundenlauf schreibt die abgelaufene Stunde um H:05 — die HA-Sensoren aus gemessenen Stunden (der Kasten hier: «heute
 > (nachgeführt)», «Rest heute» mit `nachfuehr_faktor`, «Speicher voll um» und End-SoC; dazu die Prognose-Abweichung samt
-> «auffällig», «Überschuss heute/jetzt/verfügbar», Grundlast und das Stundenmittel der Netzbezugs-Spitze) standen bis zum
+> «auffällig», «Überschuss heute/jetzt/verfügbar», Grundlast — sie liest nur die Stunden 0–4 des Monats, bewegt sich also nur
+> nach einer Nachtstunde — und das Stundenmittel der Netzbezugs-Spitze) standen bis zum
 > nächsten Takt eine Stunde hinter der Messung (Lab-Kopie 4.12.2026, Anlage 4, 11 Uhr: nachgeführt 18,7 statt 6,0 kWh,
 > Faktor 1,0 statt 0,444; Prognose-Abweichung `bis_stunde` 10:00 statt 11:00). Seit 10.12.2026 stößt
 > `services/scheduler.py::sensor_snapshot_job` nach dem Commit seiner Sitzung (nach `offene_anstossen`) den vorhandenen Job
@@ -5660,8 +5663,9 @@ Proben: `test_sensorwechsel_u2c_proben.py`; Wirkung `test_daten_checker_handgrif
 `core/berechnungen/monatswert_vergleich.py`; Rechenweg G2): Warnung mit «Monat öffnen».
 
 ```
-berührt      = Monate ab ab_ts jeder gültigen Fortsetzung («bleiben», «Zähler getauscht»)
-               je bis min(letzter abgeschlossener Monat, Monat von eingetragen_ts)                    (U3-K, B5)
+berührt      = Monate ab ab_ts jeder gültigen Fortsetzung («bleiben», «Zähler getauscht»), der Spur einer Übernahme (N6)
+               und der Spur des Nachholens (konsistenz.NACHGEHOLT, N-865)
+               je bis min(letzter abgeschlossener Monat, Monat von eingetragen_ts bzw. des Nachholens)  (U3-K, B5)
 gespeichert  = Monatsdaten.einspeisung_kwh / netzbezug_kwh (Regel N-739 «erfasst») bzw. InvestitionMonatsdaten.verbrauch_daten[feld]
 Quelle       = Kanal-Δ über den Kalendermonat, nur bei echter Deckung (kanal/feld_leser.kanal_feldwerte_je_fenster)
 Zeile        ⇔ berührt ∧ gespeichert ∧ Quelle ∧ |Quelle − gespeichert| ≥ 1 kWh (MONATSWERT_TOLERANZ_KWH = Import-Vorschau)

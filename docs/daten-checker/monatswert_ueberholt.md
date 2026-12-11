@@ -8,10 +8,11 @@ und einmal beim Update macht: ab diesem Beginn zeigt eedc für den Monat die Wer
 früherer Werte: führt Home Assistant für den zugeordneten Sensor inzwischen Werte vor dem bisherigen Beginn (etwa eine
 importierte Historie), holt eedc sie beim nächtlichen Abgleich oder mit «Aus Home Assistant neu übernehmen» nach und bildet
 die Monate ab dort neu. eedc prüft
-nur Monate bis zu dem Monat, in dem der Wechsel eingetragen wurde; einen späteren Monat hast du schon mit dem Wechsel gespeichert.
+nur Monate bis zu dem Monat, in dem der Wechsel eingetragen, die Werte übernommen oder nachgeholt wurden; einen späteren
+Monat hast du danach schon gespeichert.
 Fehlt Home Assistant am Monatsende die Statistik des Sensors, vergleicht eedc diesen Monat nicht. Die
 Meldung nennt Feld und Monat, die Details den gespeicherten Wert, den Wert der Quelle und seit wann er gilt (Wechsel,
-Zählertausch, Übernahme oder Nachholen). Einen gespeicherten laufenden Monat nennt eedc nicht. Alles, was eedc für
+Zählertausch, Übernahme oder Nachholen). Einen gespeicherten laufenden Monat nennt eedc erst, wenn er vorbei ist. Alles, was eedc für
 diesen Monat zeigt, rechnet mit dem gespeicherten Wert.
 
 ## Lösungsweg

@@ -97,6 +97,33 @@ describe('GeteilteFelderDetail', () => {
     expect(screen.getByText(/16 Felder/)).toBeInTheDocument()
   })
 
+  it('die übrigen gesendeten Felder (SOLL, CO₂, Eigenverbrauch, Kühlung, Arbeitszahl) stehen nur, wenn die Sendung sie trägt', () => {
+    const MIT = ['SOLL im Jahr (PVGIS)', 'Kühlung', 'SOLL (PVGIS)', 'Eigenverbrauch', 'CO₂ eingespart', 'Wärmepumpe Strom Kühlen',
+      'Wärmepumpe Strom-Abzug für die Arbeitszahl (Kühlen · Lüften · Entfeuchten)', 'Wärmepumpe Arbeitszahl belastbar']
+    // Gegenprobe: ohne die Felder in der Sendung keine Zeile.
+    const { unmount } = render(<GeteilteFelderDetail v={PAYLOAD} />)
+    for (const label of MIT) expect(screen.queryByText(label)).toBeNull()
+    unmount()
+
+    const juni = PAYLOAD.monatswerte[1]
+    render(<GeteilteFelderDetail v={{
+      ...PAYLOAD, kuehlung_art: 'passiv', soll_jahr_kwh: 11984.1,
+      monatswerte: [PAYLOAD.monatswerte[0], {
+        ...juni, soll_ertrag_kwh: 1650, eigenverbrauch_kwh: 600, co2_vermieden_kg: 228.4,
+        wp_jaz_belastbar: false, wp_strom_kuehlen_kwh: 0, wp_strom_funktionsfremd_abzug_kwh: 0,
+      }],
+    }} />)
+    for (const label of MIT) expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText('11.984 kWh')).toBeInTheDocument()
+    expect(screen.getByText('Passiv (nur Umwälzpumpen, „natural cooling")')).toBeInTheDocument()
+    expect(screen.getByText('228,4 kg')).toBeInTheDocument()
+    // ja/nein statt Zahl; eine gesendete 0 ist ein Wert und steht da.
+    expect(screen.getByText('nein')).toBeInTheDocument()
+    expect(screen.getAllByText('0,0 kWh')).toHaveLength(2)
+    // 7 + 2 Anlagendaten, 9 + 6 Monats-Kennzahlen
+    expect(screen.getByText(/24 Felder/)).toBeInTheDocument()
+  })
+
   it('R15-8: der laufende Monat ist NICHT der Beispiel-Monat', () => {
     const heute = new Date()
     const lauf = { jahr: heute.getFullYear(), monat: heute.getMonth() + 1 }

@@ -354,7 +354,7 @@ async def steuerungs_sensoren(
                 # mit Wert (am Raster der Zeile, S4-R-3b); ab Mitternacht ohne gemessene Stunde „00:00".
                 "stand": "00:00" if ab_mitternacht else (_ende(letzte) if letzte is not None else None),
             },
-            berechnung="Σ der Stundenüberschüsse heute (aus dem 15-Minuten-Takt aggregiert)",
+            berechnung="Σ der Stundenüberschüsse heute, die Zahl von Cockpit → Tag",
         )
 
     # N-864 (R-T1): noch keine Stunde von heute mit Wert ⇒ die letzte gemessene Stunde des Vortags («jetzt», «verfügbar»).
