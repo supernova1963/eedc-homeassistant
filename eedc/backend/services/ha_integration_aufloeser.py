@@ -44,7 +44,8 @@ niemandem etwas verschlechtern, auch nicht bei einer HA-Version, die eine Stufe
 nicht liefert — wessen Sensoren heute gefunden werden, merkt nichts.
 
 Aufrufer (drei, absichtlich über **einen** Auflöser):
-``services/prognose_discovery.py`` (SFML **und** Solcast) und
+``services/prognose_discovery.py`` (SFML, Solcast **und** NoxCast — NoxCast seit C2 K2-3 nur über die Stufe
+``unique_id``, die Listen der Stufen Name und Muster sind leer) und
 ``services/solcast_service.py`` (die zweite, eigene Solcast-Erkennung).
 """
 
@@ -73,7 +74,9 @@ _REGISTRY_TTL = 900.0
 _FEHLSCHLAG_TTL = 300.0
 
 _menge_cache: dict[str, tuple[float, Optional[set[str]]]] = {}
-_registry_cache: tuple[float, Optional[dict[str, str]]] = (0.0, None)
+#: ``entity_id → {"unique_id", "config_entry_id", "config_subentry_id"}`` — EIN Zwischenspeicher für beide Lesestellen
+#: (``entity_registry_unique_ids`` und ``entity_registry_eintraege``, C2 K2-3 Nr. 4).
+_registry_cache: tuple[float, Optional[dict[str, dict]]] = (0.0, None)
 
 _TEMPLATE_TIMEOUT = 10.0
 _WS_TIMEOUT = 10.0
@@ -163,6 +166,20 @@ async def integration_entity_ids(domain: str) -> Optional[set[str]]:
 async def entity_registry_unique_ids() -> Optional[dict[str, str]]:
     """``entity_id → unique_id`` aus der Entity-Registry — ``None`` bei Ausfall.
 
+    Liest denselben Zwischenspeicher wie ``entity_registry_eintraege`` (eine Abfrage, eine Frist).
+    """
+    eintraege = await entity_registry_eintraege()
+    if eintraege is None:
+        return None
+    return {eid: e["unique_id"] for eid, e in eintraege.items()}
+
+
+async def entity_registry_eintraege() -> Optional[dict[str, dict]]:
+    """``entity_id → {"unique_id", "config_entry_id", "config_subentry_id"}`` aus der Entity-Registry — ``None`` bei Ausfall.
+
+    Die zwei Kennungen des Eintrags braucht NoxCast (C2 K2-3 Nr. 3/4): ``config_subentry_id`` gesetzt = Sensor einer
+    PV-Fläche, ``config_entry_id`` = das System. Fehlt ein Feld (ältere HA), steht ``None``.
+
     Nur über WebSocket erreichbar (``config/entity_registry/list``); die
     REST-API kennt die Registry nicht, und Templates kommen nicht an die
     ``unique_id`` heran — beides gemessen am 31.08.2026.
@@ -179,7 +196,7 @@ async def entity_registry_unique_ids() -> Optional[dict[str, str]]:
         if (now - _registry_cache[0]) < ttl:
             return _registry_cache[1]
 
-    ergebnis: Optional[dict[str, str]] = None
+    ergebnis: Optional[dict[str, dict]] = None
     ws = None
     try:
         from backend.services.ha_state_service import get_ha_state_service
@@ -220,7 +237,11 @@ async def entity_registry_unique_ids() -> Optional[dict[str, str]]:
                     (nachricht.get("error") or {}).get("message", "abgelehnt")
                 )
             ergebnis = {
-                e["entity_id"]: e.get("unique_id") or ""
+                e["entity_id"]: {
+                    "unique_id": e.get("unique_id") or "",
+                    "config_entry_id": e.get("config_entry_id"),
+                    "config_subentry_id": e.get("config_subentry_id"),
+                }
                 for e in (nachricht.get("result") or [])
                 if e.get("entity_id")
             }

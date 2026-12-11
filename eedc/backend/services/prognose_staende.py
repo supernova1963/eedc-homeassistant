@@ -16,6 +16,20 @@ heute=stand_tag)``), nur an Anlagen mit Koordinaten und aktiver PV (dieselbe Bed
 * ``openmeteo`` heute/morgen: ``tage[i].om_kwh``, nur bei ``om_vollstaendig`` und vorhandener Stundenreihe (wie der Prefetch
   ``lern_soll_kwh``); Profil ``tage[0].om_stundenprofil_kwh``.
 
+**Die drei Integrationen (K2-3)** — jede, die eedc erkennt, nicht nur die gewählte; was sie nennt, unverändert:
+
+* ``solcast`` über Home Assistant (``get_solcast_forecast`` wie der Prefetch): heute/morgen = Eintrag von ``tage_voraus`` mit
+  dem Datum ``stand_tag`` bzw. ``stand_tag + 1`` (nicht ``daily_kwh``/``tomorrow_kwh`` — die meinen den Tag des Abrufs und
+  tragen eine 0 von eedc, wo die Quelle den Tag nicht nennt); Profil ``profil_fuer(stand_tag)``. Mit API-Schlüssel (Modus
+  ``api``) nur die Zeile für morgen aus dem Zwischenspeicher (``solcast_api_zwischenspeicher``) — kein eigener Abruf (F-20),
+  keine Zeile für heute (F-22).
+* ``sfml``: Rollen ``heute_kwh``/``morgen_kwh``; Profil über ``prognose_adapter.sfml_profil_heute`` mit ``stand_tag``.
+* ``noxcast``: heute = «Erwartung heute» (``heute_erwartung_kwh``, F-8), morgen = ``morgen_kwh``; Profil aus dem Attribut
+  ``hourly`` von «Prognose heute» (``prognose_adapter.noxcast_stundenprofil_aus_hourly``).
+
+Die Erkennung gilt für das Home Assistant: jede Anlage bekommt dieselben Zeilen; je Stundenlauf liest eedc jede Integration
+einmal (Zwischenspeicher der Erkennung 5 Minuten). Ein Fehler einer Quelle kostet nur ihre Zeilen.
+
 Kein Wert ⇒ keine Zeile, eine gelieferte 0,0 ist ein Wert (``is not None``). Das Profil steht nur an ``zieltag = stand_tag``,
 am ersten Stand des Tages je Quelle und an jedem Stand der Stunden 6, 7, 8.
 
@@ -119,12 +133,83 @@ async def schreibt_mitschrift(db, anlage) -> bool:
     return bool(traeger) and bool(erzeuger_string_configs(traeger))
 
 
+def _zwei_staende(quelle: str, stand_tag: date, heute: Optional[float], morgen: Optional[float],
+                  profil: Optional[list]) -> list[Stand]:
+    """Stand für heute (mit Profil) und für morgen — je nur mit Wert; eine gelieferte 0,0 ist ein Wert."""
+    out: list[Stand] = []
+    if heute is not None:
+        out.append(Stand(quelle, stand_tag, heute, list(profil) if profil is not None else None))
+    if morgen is not None:
+        out.append(Stand(quelle, stand_tag + timedelta(days=1), morgen))
+    return out
+
+
+def _tag_kwh(tage_voraus, tag: date) -> Optional[float]:
+    """``kwh`` des Eintrags mit dem Datum ``tag`` aus Solcasts ``tage_voraus`` — kein Eintrag ⇒ ``None``."""
+    eintrag = next((t for t in tage_voraus or [] if t.get("datum") == tag.isoformat()), None)
+    return eintrag.get("kwh") if eintrag is not None else None
+
+
+async def _staende_solcast(anlage, stand_tag: date) -> list[Stand]:
+    """Solcast über das Datum (K2-3); mit API-Schlüssel nur morgen, aus dem Zwischenspeicher, ohne Abruf (F-20, F-22)."""
+    from backend.services import solcast_service as scs
+
+    cfg = (anlage.sensor_mapping or {}).get("solcast_config") or {}
+    if cfg.get("modus") == "api":
+        fc = scs.solcast_api_zwischenspeicher(anlage)
+        return _zwei_staende("solcast", stand_tag, None, _tag_kwh(fc.tage_voraus, stand_tag + timedelta(days=1)), None) \
+            if fc is not None else []
+    fc = await scs.get_solcast_forecast(anlage)
+    if fc is None:
+        return []
+    profil = fc.profil_fuer(stand_tag)
+    return _zwei_staende("solcast", stand_tag, _tag_kwh(fc.tage_voraus, stand_tag),
+                         _tag_kwh(fc.tage_voraus, stand_tag + timedelta(days=1)), profil.p50 if profil else None)
+
+
+async def _staende_sfml(stand_tag: date) -> list[Stand]:
+    from backend.services.prognose_adapter import sfml_profil_heute
+    from backend.services.prognose_discovery import discover_prognose_sensoren
+
+    disc = await discover_prognose_sensoren("sfml")
+    if not disc.gefunden:
+        return []
+    profil, _tage = sfml_profil_heute(disc.attribut("stundenprofil"), disc.attribut("heute_kwh"), stand_tag)
+    return _zwei_staende("sfml", stand_tag, disc.wert("heute_kwh"), disc.wert("morgen_kwh"), profil)
+
+
+async def _staende_noxcast(stand_tag: date) -> list[Stand]:
+    from backend.services.prognose_adapter import noxcast_stundenprofil_aus_hourly
+    from backend.services.prognose_discovery import discover_prognose_sensoren
+
+    disc = await discover_prognose_sensoren("noxcast")
+    if not disc.gefunden:
+        return []
+    prognose_heute = disc.sensoren.get("heute_kwh")
+    profil = noxcast_stundenprofil_aus_hourly(prognose_heute.attribute.get("hourly"), stand_tag) if prognose_heute else None
+    return _zwei_staende("noxcast", stand_tag, disc.wert("heute_erwartung_kwh"), disc.wert("morgen_kwh"), profil)
+
+
+async def staende_der_integrationen(anlage, stand_tag: date) -> list[Stand]:
+    """Solcast, SFML, NoxCast (K2-3) — jede für sich; ein Fehler einer Quelle kostet nur ihre Zeilen."""
+    out: list[Stand] = []
+    for quelle, lesen in (("solcast", lambda: _staende_solcast(anlage, stand_tag)),
+                          ("sfml", lambda: _staende_sfml(stand_tag)),
+                          ("noxcast", lambda: _staende_noxcast(stand_tag))):
+        try:
+            out += await lesen()
+        except Exception as e:  # noqa: BLE001 — eine Quelle darf die anderen nicht aufhalten
+            logger.warning("Prognose-Mitschrift: Quelle %s ohne Stand: %s: %s", quelle, type(e).__name__, e)
+    return out
+
+
 async def sammeln(db, anlage, stand_tag: date) -> list[Stand]:
-    """EIN Kanon-Lauf (nur lesend, er hat schon gewartet), daraus die Stände."""
+    """EIN Kanon-Lauf (nur lesend, er hat schon gewartet), daraus die Stände von eedc und Open-Meteo; dazu die Stände der
+    Integrationen (keine Schreib-Transaktion offen — die Sitzung des Aufrufers liest nur)."""
     from backend.services.prognose_kanon import KANON_MIN_DAYS, kanon_tagesprognose
 
     kanon = await kanon_tagesprognose(db, anlage, days=KANON_MIN_DAYS, skip_jitter=True, heute=stand_tag)
-    return staende_aus_kanon(kanon, stand_tag)
+    return staende_aus_kanon(kanon, stand_tag) + await staende_der_integrationen(anlage, stand_tag)
 
 
 async def schreiben(db, anlage_id: int, stand_tag: date, stunde: int, staende: list[Stand],

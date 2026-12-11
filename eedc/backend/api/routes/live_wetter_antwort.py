@@ -422,27 +422,19 @@ async def _sfml_quelle(pq, profil: list[dict], stand: _QuellenStand) -> None:  #
 
 
 def _sfml_stundenprofile(sfml_disc, stand: _QuellenStand) -> None:
-    from backend.services.prognose_adapter import (
-        sfml_stundenprofil_aus_hours,
-        sfml_stundenprofile_aus_forecast,
-    )
+    from backend.services.prognose_adapter import sfml_profil_heute
     # Echtes SFML-Stundenprofil bevorzugen (evcc `forecast`,
     # 3 Tage stündlich, Wh). Fallback: `prognose_heute.hours`
     # (24 h, kWh). KEINE GTI-Schmier mehr, solange ein echtes
     # Stundenprofil vorliegt — Einzelquellen-Treue (#110 „A").
-    heute_d = date.today()
-    forecast_attr = sfml_disc.attribut("stundenprofil")
-    if forecast_attr:
-        tage = sfml_stundenprofile_aus_forecast(forecast_attr, heute_d)
-        if tage and any(v for v in tage[0]):
-            stand.sfml_stundenprofil_heute = tage[0]
-            stand.quelle_tagesprofile = tage
-    if stand.sfml_stundenprofil_heute is None:
-        hours_attr = sfml_disc.attribut("heute_kwh")
-        if hours_attr:
-            kandidat = sfml_stundenprofil_aus_hours(hours_attr)
-            if any(v for v in kandidat):
-                stand.sfml_stundenprofil_heute = kandidat
+    # Die Folge steht EINMAL im Adapter (C2 K2-3 Nr. 7; die Mitschrift ruft sie mit ihrem Stand-Tag).
+    profil, tage = sfml_profil_heute(
+        sfml_disc.attribut("stundenprofil"), sfml_disc.attribut("heute_kwh"), date.today(),
+    )
+    if profil is not None:
+        stand.sfml_stundenprofil_heute = profil
+    if tage is not None:
+        stand.quelle_tagesprofile = tage
 
 
 def _quelle_ins_profil(profil: list[dict], pq, stand: _QuellenStand) -> None:

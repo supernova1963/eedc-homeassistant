@@ -178,8 +178,7 @@ def get_solcast_status(anlage) -> tuple[str, str]:
                     "Diese findest du unter solcast.com → My Sites.")
 
         # Prüfe Error-Cache (429 = Tageslimit)
-        rid_str = ",".join(sorted(r["id"] for r in resource_ids))
-        cache_key = f"solcast_api:{rid_str}"
+        cache_key = _api_cache_key(resource_ids)
         if _error_cache_check(cache_key):
             tier = cfg.get("tier", "free")
             return ("tageslimit",
@@ -214,6 +213,25 @@ def get_solcast_status(anlage) -> tuple[str, str]:
 
 # ── API-Pfad ───────────────────────────────────────────────────────────────────
 
+def _api_cache_key(resource_ids: list[dict]) -> str:
+    """Schlüssel des Zwischenspeichers eines API-Abrufs — über die sortierten Resource-IDs (eine Stelle für Abruf, Status
+    und die Lesestelle der Mitschrift)."""
+    return "solcast_api:" + ",".join(sorted(r["id"] for r in resource_ids))
+
+
+def solcast_api_zwischenspeicher(anlage) -> Optional[SolcastForecast]:
+    """Was der Zwischenspeicher des API-Abrufs für diese Anlage trägt — ``None``, wenn nichts (oder nicht Modus ``api``).
+
+    Für die Mitschrift der Prognose-Stände (C2 K2-3 Nr. 6, F-20): sie löst keinen Abruf aus — diese Funktion ruft weder
+    ``_fetch_solcast_api`` noch setzt sie einen Fehler-Vermerk; den Abruf machen die Sichten und der Prefetch.
+    """
+    cfg = (anlage.sensor_mapping or {}).get("solcast_config") or {}
+    resource_ids = cfg.get("resource_ids") or []
+    if cfg.get("modus") != "api" or not resource_ids:
+        return None
+    return _cache_get(_api_cache_key(resource_ids))
+
+
 async def _fetch_solcast_api(
     api_key: str,
     resource_ids: list[dict],
@@ -229,8 +247,7 @@ async def _fetch_solcast_api(
         return None
 
     # Cache-Key: Hash über sortierte Resource-IDs
-    rid_str = ",".join(sorted(r["id"] for r in resource_ids))
-    cache_key = f"solcast_api:{rid_str}"
+    cache_key = _api_cache_key(resource_ids)
 
     cached = _cache_get(cache_key)
     if cached is not None:

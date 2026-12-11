@@ -8,6 +8,7 @@ Die Uhr ist die der Welt (``P.UHR``), nie ``datetime.now()`` im Testmodul.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -56,6 +57,191 @@ async def _kanon(w, tag):
     k = await kanon_tagesprognose(w.db, await P.anlage(w), days=KANON_MIN_DAYS, skip_jitter=True, heute=tag)
     await w.db.commit()
     return k
+
+
+class _HA:
+    is_available = True
+    api_url = "http://ha.attrappe/api"
+    token = "attrappe"
+
+
+#: Die Attrappe von Home Assistant für K2-3 — States (veränderlich), Menge je Domäne, Registry-Einträge; Zähler der Abrufe.
+HA = {"states": [], "menge": {}, "eintraege": {}, "get_states": 0}
+
+
+class _Client:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def get(self, url, **_k):
+        assert url.endswith("/states"), url            # nichts anderes darf hier nach außen gehen
+        HA["get_states"] += 1
+        return SimpleNamespace(status_code=200, json=lambda: [dict(x) for x in HA["states"]])
+
+
+def _sensor(eid, state, attrs=None):
+    return {"entity_id": eid, "state": state, "attributes": {"unit_of_measurement": "kWh", **(attrs or {})}}
+
+
+def _ha_lage(tag):
+    """SFML (forecast für ``tag``, hours) und NoxCast (System + eine Fläche, Form aus ``form.json``) wie in Home Assistant."""
+    from backend.services.prognose_adapter import NOXCAST_HOURLY_SCHLUESSEL
+
+    fc = [{"start": f"{tag}T{h:02d}:00:00", "end": f"{tag}T{h + 1:02d}:00:00", "value": 100.0 * (h - 7)} for h in range(8, 16)]
+    hourly = {f"{tag}T{h:02d}:00:00+01:00": round(0.05 * h, 2) for h in range(NOXCAST_HOURLY_SCHLUESSEL)}
+    sys, dach = "01JNOXSYSTEMAAAAAAAAAAAAAA", "01JNOXDACHXXXXXXXXXXXXXXXX"
+    nox = {"sensor.noxcast_dach_prognose_heute": (f"{dach}_energy_today", "1.111", "sub"),
+           "sensor.nox_prognose_heute": (f"{sys}_energy_today", "8.800", None),
+           "sensor.nox_erwartung_heute": (f"{sys}_energy_expected_today", "7.700", None),
+           "sensor.nox_prognose_morgen": (f"{sys}_energy_tomorrow", "0.000", None)}
+    HA["states"] = ([_sensor("sensor.prognose_heute", "12.5", {"hours": {"09:00": 0.7}}),
+                     _sensor("sensor.prognose_morgen", "14.0"), _sensor("sensor.sfml_evcc", "0", {"forecast": fc})]
+                    + [_sensor(eid, st, {"schema_version": 1, "hourly": hourly}) for eid, (_u, st, _s) in nox.items()])
+    HA["menge"] = {"solar_forecast_ml": {"sensor.prognose_heute", "sensor.prognose_morgen", "sensor.sfml_evcc"},
+                   "noxcast": set(nox)}
+    HA["eintraege"] = {"sensor.prognose_heute": {"unique_id": "e_ml_expected_daily_production"},
+                       "sensor.prognose_morgen": {"unique_id": "e_ml_forecast_tomorrow"},
+                       "sensor.sfml_evcc": {"unique_id": "e_ml_evcc_forecast"},
+                       **{eid: {"unique_id": u, "config_entry_id": sys, "config_subentry_id": sub}
+                          for eid, (u, _st, sub) in nox.items()}}
+    return fc, hourly
+
+
+def _solcast_fc(tage: dict, profil_tag=None, tomorrow=None):
+    """Ein Solcast-Ergebnis wie aus dem Zwischenspeicher; ``daily_kwh``/``tomorrow_kwh`` meinen den Tag des Abrufs (ohne
+    Eintrag für den Folgetag setzt ``solcast_service._heute_morgen`` 0 — ``tomorrow=0``)."""
+    from backend.services.solcast_service import SolcastForecast, TagesStundenprofil
+
+    tv = [{"datum": d.isoformat(), "kwh": k, "p10": 0.0, "p90": 0.0} for d, k in tage.items()]
+    werte = list(tage.values())
+    profile = {} if profil_tag is None else {
+        profil_tag.isoformat(): TagesStundenprofil(profil_tag, p50=[0.0] * 10 + [1.5, 2.5] + [0.0] * 12)}
+    return SolcastForecast(daily_kwh=werte[0], daily_p10_kwh=0, daily_p90_kwh=0, tomorrow_kwh=werte[1] if tomorrow is None else tomorrow,
+                           tomorrow_p10_kwh=0, tomorrow_p90_kwh=0, tage_voraus=tv, stundenprofile=profile, quelle="solcast_ha")
+
+
+async def _integrationen(w, monkeypatch, tag3):  # noqa: C901 — ein Ablauf über eine Welt (CLAUDE.md «Testkosten»)
+    """K2-3 an der Attrappe: zwei Anlagen, drei Integrationen, vier Stände am ``tag3`` (00, 06, 09, 10 Uhr)."""
+    import httpx
+
+    import backend.services.ha_integration_aufloeser as aufl
+    import backend.services.prognose_discovery as disc
+    import backend.services.solcast_service as scs
+    from backend.models.anlage import Anlage
+    from backend.models.investition import Investition
+    from backend.services import prognose_staende as ps
+    from backend.services.prognose_adapter import (
+        noxcast_stundenprofil_aus_hourly,
+        sfml_stundenprofil_aus_hours,
+        sfml_stundenprofile_aus_forecast,
+    )
+    from backend.services.wetter import cache as wcache
+
+    w.db.add(Anlage(id=98, anlagenname="Zweite", leistung_kwp=4.0, latitude=48.8, longitude=9.2, sensor_mapping={}))
+    w.db.add(Investition(id=50, anlage_id=98, typ="pv-module", bezeichnung="PV Zwei", leistung_kwp=4.0,
+                         anschaffungsdatum=datetime(2024, 1, 1).date()))
+    await w.db.commit()
+    gestern, morgen, uebermorgen = tag3 - timedelta(days=1), tag3 + timedelta(days=1), tag3 + timedelta(days=2)
+    fc, hourly = _ha_lage(tag3)
+    aufrufe = {"solcast": 0, "api": 0}
+    # Solcast: Ergebnis vom Abruf «gestern 23:10» (Zwischenspeicher über Mitternacht) — daily/tomorrow meinen gestern/heute.
+    solcast = {"fc": _solcast_fc({gestern: 11.0, tag3: 22.0, morgen: 33.0}, profil_tag=tag3)}
+
+    async def gsf(_anlage):
+        aufrufe["solcast"] += 1
+        if isinstance(solcast["fc"], Exception):
+            raise solcast["fc"]
+        return solcast["fc"]
+
+    async def abruf(*_a, **_k):
+        aufrufe["api"] += 1
+        return None
+
+    async def menge(domain):
+        return HA["menge"].get(domain, set())
+
+    async def eintraege():
+        return {e: {"config_entry_id": None, "config_subentry_id": None, **v} for e, v in HA["eintraege"].items()}
+
+    echt_gsf = scs.get_solcast_forecast
+    with monkeypatch.context() as m:
+        m.setattr("backend.services.ha_state_service.get_ha_state_service", lambda: _HA())
+        m.setattr(httpx, "AsyncClient", lambda *a, **k: _Client())
+        m.setattr(aufl, "integration_entity_ids", menge)
+        m.setattr(aufl, "entity_registry_eintraege", eintraege)
+        m.setattr(scs, "get_solcast_forecast", gsf)
+        m.setattr(scs, "_fetch_solcast_api", abruf)
+
+        async def stand(h: int) -> dict:
+            disc.invalidate_cache()
+            HA["get_states"] = 0
+            P.UHR.stelle(datetime.combine(tag3, datetime.min.time()) + timedelta(hours=h, minutes=5))
+            erg = await ps.schreiber_lauf(datetime.combine(tag3, datetime.min.time()) + timedelta(hours=h))
+            P.frisch(w)
+            return erg
+
+        def je(zeilen):
+            return {(r.quelle, r.zieltag): r for r in zeilen if r.quelle in ("solcast", "sfml", "noxcast")}
+
+        # 00:05 — erster Stand des Tages; zwei Anlagen, dieselben Zeilen; jede Integration einmal gelesen.
+        assert await stand(0) == {w.a.id: 10, 98: 10}
+        assert (HA["get_states"], aufrufe["solcast"]) == (2, 2), "SFML und NoxCast je ein GET /states für beide Anlagen"
+        z0, z0b = je(await _zeilen(w, stand_tag=tag3, stunde=0)), je(await _zeilen(w, anlage_id=98, stand_tag=tag3, stunde=0))
+        assert z0 == z0b
+        assert {k: r.kwh for k, r in z0.items()} == {
+            ("solcast", str(tag3)): 22.0, ("solcast", str(morgen)): 33.0,          # nach dem Datum …
+            ("sfml", str(tag3)): 12.5, ("sfml", str(morgen)): 14.0,
+            ("noxcast", str(tag3)): 7.7, ("noxcast", str(morgen)): 0.0}           # «Erwartung heute» (F-8); 0,0 ist ein Wert
+        assert solcast["fc"].daily_kwh == 11.0 != 22.0, "Gegenprobe: daily_kwh trüge den Tag des Abrufs (gestern) als heute"
+        profile = dict((await w.db.execute(text(
+            "SELECT quelle, stundenprofil FROM prognose_staende WHERE anlage_id = :a AND stand_tag = :t AND stunde = 0 "
+            "AND zieltag = :t"), {"a": w.a.id, "t": str(tag3)})).all())
+        import json as _json
+        assert _json.loads(profile["sfml"]) == sfml_stundenprofile_aus_forecast(fc, tag3)[0]
+        assert _json.loads(profile["noxcast"]) == noxcast_stundenprofil_aus_hourly(hourly, tag3)
+        assert _json.loads(profile["noxcast"])[9] == hourly[f"{tag3}T08:00:00+01:00"], "Stundenbeginn 08:00 ⇒ Slot 9"
+        assert _json.loads(profile["solcast"])[11] == 2.5
+        # Nr. 9: der Tag des Profils kommt vom Anstoß, nicht aus `date.today()` (hier = tag3): für den Vortag trägt `forecast`
+        # keinen Wert, also gilt `hours` — mit dem Tag der Uhr stünde das forecast-Profil von tag3 da.
+        vortag = [x for x in await ps.staende_der_integrationen(await w.db.get(Anlage, 98), gestern) if x.zieltag == gestern]
+        assert {x.quelle: x.profil for x in vortag} == {"solcast": None, "sfml": sfml_stundenprofil_aus_hours({"09:00": 0.7}),
+                                                         "noxcast": None}
+
+        # 06:05 — Morgen-Sensoren nicht verfügbar ⇒ keine Zeile für morgen (Gegenprobe: tomorrow_kwh trüge 0,0).
+        next(x for x in HA["states"] if x["entity_id"] == "sensor.nox_prognose_morgen")["state"] = "unavailable"
+        solcast["fc"] = _solcast_fc({tag3: 21.0, uebermorgen: 30.0}, profil_tag=tag3, tomorrow=0)
+        assert await stand(6) == {w.a.id: 8, 98: 8}
+        z6 = je(await _zeilen(w, stand_tag=tag3, stunde=6))
+        assert set(z6) == {("solcast", str(tag3)), ("sfml", str(tag3)), ("sfml", str(morgen)), ("noxcast", str(tag3))}
+        assert solcast["fc"].tomorrow_kwh == 0, "Gegenprobe: das Feld des Abrufs nennt 0,0 für einen Tag ohne Eintrag"
+        assert not any(r.ohne_profil for k, r in z6.items() if k[1] == str(tag3)), "Stand 6 trägt das Profil"
+
+        # 09:05 — Solcast wirft (nur seine Zeilen fehlen); kein Profil mehr; die zweite Anlage mit API-Schlüssel und leerem
+        # Zwischenspeicher: keine Solcast-Zeile und KEIN Abruf.
+        solcast["fc"] = RuntimeError("gestellter Fehler der Quelle")
+        api = {"solcast_config": {"modus": "api", "api_key": "k", "resource_ids": [{"id": "r2"}, {"id": "r1"}]}}
+        await w.db.execute(text("UPDATE anlagen SET sensor_mapping = :m WHERE id = 98"), {"m": _json.dumps(api)})
+        await w.db.commit()
+        assert await stand(9) == {w.a.id: 7, 98: 7}
+        z9, z9b = await _zeilen(w, stand_tag=tag3, stunde=9), await _zeilen(w, anlage_id=98, stand_tag=tag3, stunde=9)
+        assert sorted({r.quelle for r in z9}) == ["eedc", "noxcast", "openmeteo", "sfml"]
+        assert all(r.ohne_profil for r in z9) and set(je(z9)) == set(je(z9b))
+        assert aufrufe["api"] == 0
+        await echt_gsf(await w.db.get(Anlage, 98))                       # Gegenprobe: der Weg der Sichten ruft ab
+        assert aufrufe["api"] == 1
+
+        # 10:05 — Zwischenspeicher trägt ein Ergebnis ⇒ nur die Zeile für morgen (F-22), wieder ohne Abruf.
+        solcast["fc"] = None
+        schluessel = scs._api_cache_key(api["solcast_config"]["resource_ids"])
+        m.setitem(wcache._cache, schluessel, (time.monotonic() + 600, _solcast_fc({tag3: 5.0, morgen: 6.0}, profil_tag=tag3)))
+        assert await stand(10) == {w.a.id: 7, 98: 8}
+        assert {k: r.kwh for k, r in je(await _zeilen(w, anlage_id=98, stand_tag=tag3, stunde=10)).items()} == {
+            ("solcast", str(morgen)): 6.0, ("sfml", str(tag3)): 12.5, ("sfml", str(morgen)): 14.0, ("noxcast", str(tag3)): 7.7}
+        assert aufrufe["api"] == 1
+    disc.invalidate_cache()
 
 
 async def test_mitschrift_der_prognose_staende_in_der_welt(db, monkeypatch, stehende_uhr, caplog):  # noqa: F811
@@ -203,6 +389,9 @@ async def test_mitschrift_der_prognose_staende_in_der_welt(db, monkeypatch, steh
     await scheduler.api_cache_cleanup_job()
     assert [r.stand_tag for r in await _zeilen(w, stunde=12)] == [str(tag2 - timedelta(days=400))]
     assert (await db.execute(text("SELECT COUNT(*) FROM activity_log"))).scalar_one() == n_protokoll
+
+    # K2-3 — die drei Integrationen, an einer Attrappe (Home Assistant über `GET /states`, Menge und Registry gestellt).
+    await _integrationen(w, monkeypatch, tag2 + timedelta(days=1))
 
     # Anlage löschen nimmt die Stände mit — nur mit eingeschaltetem Fremdschlüssel (in der Test-Datenbank aus, conftest).
     # Gegenprobe: ohne ihn bleiben die Stände einer gelöschten Anlage stehen.

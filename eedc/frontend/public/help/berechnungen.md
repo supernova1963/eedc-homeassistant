@@ -4710,8 +4710,8 @@ Tageshälften (Vormittag/Nachmittag) werden nicht hart bei 12:00 Uhr Clockzeit g
 **Service:** `services/prognose_staende.py` · **Tabelle:** `prognose_staende` (`models/prognose_stand.py`) · **Anstoß:**
 `services/scheduler.py::sensor_snapshot_job` · **Aufräumen:** `services/scheduler.py::api_cache_cleanup_job`
 
-eedc hält jede Stunde fest, was die eedc-Prognose und Open-Meteo in dieser Stunde als Ertrag des ganzen Tages für heute und
-für morgen nennen. Eine Vorhersage lässt sich nur an dem messen, was sie damals gesagt hat; ein Stand lässt sich nicht
+eedc hält jede Stunde fest, was die eedc-Prognose, Open-Meteo und die Integrationen Solcast, Solar Forecast ML (SFML) und
+NoxCast in dieser Stunde als Ertrag des ganzen Tages für heute und für morgen nennen. Eine Vorhersage lässt sich nur an dem messen, was sie damals gesagt hat; ein Stand lässt sich nicht
 nachträglich herstellen. Deshalb wird ein Stand nie geändert und nie nachgefüllt — fehlt eine Stunde (eedc lief nicht, vor
 dem Update), fehlt ihr Stand. Bisher liest noch keine Sicht die Mitschrift.
 
@@ -4743,6 +4743,47 @@ Schlüssel `(Anlage, Quelle, stand_tag, stunde, zieltag)` wird verworfen — der
   der Minute des Schreibens** (`erstellt_am`), nicht ab `grenze_slot`.
 - **Profil** nur an Zeilen `zieltag = stand_tag`, und dort nur am **ersten Stand des Tages** je Quelle und an **jedem Stand der
   Stunden 6, 7, 8**; sonst `NULL`.
+
+**Die Integrationen** (`staende_der_integrationen`). Mitgeschrieben wird jede Integration, die eedc erkennt — nicht nur die
+als Prognosequelle gewählte. Was sie nennt, wird unverändert übernommen (kein Wert ⇒ keine Zeile, eine gelieferte 0,0 ⇒
+Zeile); Zusatzfelder tragen diese Zeilen nicht.
+
+| Quelle | erkannt, wenn | `kwh` heute | `kwh` morgen | `stundenprofil` |
+| --- | --- | --- | --- | --- |
+| `solcast` über Home Assistant | `get_solcast_forecast(anlage)` liefert ein Ergebnis (Modus `ha_auto`/`ha_sensor` oder keine Konfiguration und Home Assistant erreichbar) — derselbe Weg wie der Prefetch | Eintrag von `tage_voraus` mit `datum = stand_tag`, Feld `kwh` | Eintrag mit `datum = stand_tag + 1` | `profil_fuer(stand_tag)` |
+| `solcast` mit API-Schlüssel (Modus `api`) | der Zwischenspeicher des Abrufs trägt ein Ergebnis (`solcast_api_zwischenspeicher`) | **keine Zeile** | Eintrag mit `datum = stand_tag + 1` | — |
+| `sfml` | `discover_prognose_sensoren("sfml")` findet Sensoren | Rolle `heute_kwh` | Rolle `morgen_kwh` | `prognose_adapter.sfml_profil_heute` mit `stand_tag` |
+| `noxcast` | `discover_prognose_sensoren("noxcast")` findet Sensoren (Erkennung unten) | «Erwartung heute» (`energy_expected_today`) | «Prognose morgen» (`energy_tomorrow`) | Attribut `hourly` von «Prognose heute» (`energy_today`), `prognose_adapter.noxcast_stundenprofil_aus_hourly` |
+
+- **Solcast über das Datum, nicht über `daily_kwh`/`tomorrow_kwh`.** Die zwei Felder meinen den Tag des Abrufs, und der
+  Zwischenspeicher reicht über Mitternacht (im freien Zugang 2 Stunden): um 00:05 trüge `daily_kwh` den Wert von gestern.
+  Sie tragen außerdem eine 0 von eedc, wo die Quelle den Tag nicht nennt (über Home Assistant bei nicht lesbarem
+  Morgen-Sensor). Ohne Eintrag für das Datum entsteht keine Zeile.
+- **Solcast mit API-Schlüssel:** die Mitschrift löst keinen Abruf aus — sie liest nur, was der letzte Abruf einer Sicht oder
+  des Prefetch im Zwischenspeicher hinterlassen hat (kein Kontingent, kein Fehler-Vermerk). Eine Zeile für heute gibt es in
+  diesem Modus nicht: der Tageswert für heute ist dort nach Sonnenaufgang der Rest des Tages (Absatz «Solcast über die API
+  mit eigenem Schlüssel» in §4.1c).
+- **SFML-Profil:** dieselbe Folge wie die Live-Sicht — Attribut `forecast` der Rolle `stundenprofil` für den Tag; trägt es
+  dort keinen Wert, das Attribut `hours` der Rolle `heute_kwh`. `hours` trägt kein Datum: es ist, was SFML gerade als heute
+  führt.
+- **NoxCast-Profil:** die 24 Schlüssel von `hourly` nennen den **Stundenbeginn** (ISO-Zeit mit Zonenversatz; gezählt wird
+  die Wanduhr des Schlüssels) ⇒ Backward-Slot = Stunde + 1 (`backward_slot_aus_period_start`); die Stunde 23:00 fällt auf
+  Slot 0 des Folgetags und wird verworfen (wie bei SFML `hours`). Eine andere Schlüsselzahl als 24 ⇒ kein Profil, die
+  Tageswerte bleiben; ein unlesbarer Schlüssel wird übersprungen.
+- **Erkennung NoxCast** (`services/prognose_discovery.py`, Integration `noxcast`): durch denselben Auflöser wie SFML und
+  Solcast, aber nur über die **Kennung in der Registry** (`unique_id` = `<Kennung des Eintrags>_<Kern>`, Kerne
+  `energy_today`, `energy_expected_today`, `energy_expected_remaining_today`, `energy_tomorrow`, `energy_day_after`); die
+  Stufen Anzeigename und Entity-ID sind für NoxCast leer, bis gemessen ist, ob sie Anlage und Fläche unterscheiden. Sensoren
+  je PV-Fläche (Registry-Feld `config_subentry_id` gesetzt) nehmen nicht teil. **Nicht erkannt** (mit Grund, Log `info`):
+  ohne lesbare Registry («Registry nicht lesbar»), wenn die Gesamt-Sensoren mehr als einen Eintrag (`config_entry_id`)
+  tragen («mehrere Systeme» — eedc weiß dann nicht, welches System zu welcher Anlage gehört) und wenn einer der drei
+  gelesenen Sensoren eine andere `schema_version` als 1 oder keine trägt («andere Form»).
+- **Mehrere Anlagen:** die Erkennung gilt für das Home Assistant — jede Anlage mit Koordinaten und aktiver PV bekommt
+  dieselben Zeilen `sfml`, `noxcast` und `solcast` (über Home Assistant); welche Anlage eedc sie zeigt, ist offen (Stufe C3).
+  Je Stundenlauf liest eedc jede Integration einmal: die Erkennung hält ihr Ergebnis 5 Minuten, Menge und Registry 15 Minuten,
+  das Solcast-Ergebnis 5 Minuten. Hat kurz vorher eine Sicht gelesen, ist ein Stand bis zu 5 Minuten älter als `erstellt_am`.
+- **Ein Fehler einer Quelle** (Home Assistant nicht erreichbar, Zeitüberschreitung, unlesbares Attribut) kostet nur ihre
+  Zeilen; `eedc` und `openmeteo` der Stunde werden geschrieben.
 
 **«Morgen» und «Vortag»** (Lesestellen `stand_morgen`, `stand_vortag`):
 

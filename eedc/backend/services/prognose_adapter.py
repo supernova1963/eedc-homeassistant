@@ -277,6 +277,63 @@ def sfml_stundenprofil_aus_hours(hours) -> list[float]:
     return [round(v, 3) for v in slots]
 
 
+def sfml_profil_heute(forecast_attr, hours_attr, heute: date) -> tuple[list[float] | None, list[list[float]] | None]:
+    """Das SFML-Stundenprofil des Tages ``heute`` — die EINE Rückfall-Folge (Live-Sicht und Mitschrift, C2 K2-3 Nr. 7).
+
+    Attribut ``forecast`` der Rolle ``stundenprofil``, Tag 0 ab ``heute``; trägt es dort keinen Wert (fehlt, leer, nur
+    Nullen), das Attribut ``hours`` der Rolle ``heute_kwh``. Der Rückfall ``hours`` trägt kein Datum: er ist, was SFML
+    gerade als «heute» führt. Den Tag nennt der Aufrufer (die Live-Sicht ``date.today()``, die Mitschrift ihren
+    ``stand_tag``).
+
+    Returns ``(profil, tagesprofile)`` — ``profil`` 24 Backward-Slots in kWh oder ``None``; ``tagesprofile`` die Tage aus
+    ``forecast`` (Index 0 = ``heute``), nur wenn ``forecast`` getragen hat, sonst ``None``.
+    """
+    if forecast_attr:
+        tage = sfml_stundenprofile_aus_forecast(forecast_attr, heute)
+        if tage and any(v for v in tage[0]):
+            return tage[0], tage
+    if hours_attr:
+        kandidat = sfml_stundenprofil_aus_hours(hours_attr)
+        if any(v for v in kandidat):
+            return kandidat, None
+    return None, None
+
+
+# ── NoxCast Stundenprofil (C2 K2-3) ─────────────────────────────────────────
+# Form abgelegt am 9.12.2026 (``noxcast-form-2026-12-09/form.json``); kein Quelltext von NoxCast gelesen.
+
+#: So viele Schlüssel trägt ``hourly`` an einem Tag; eine andere Zahl ist eine andere Form ⇒ kein Profil.
+NOXCAST_HOURLY_SCHLUESSEL = 24
+
+
+def noxcast_stundenprofil_aus_hourly(hourly, tag: date) -> list[float] | None:
+    """NoxCast ``hourly`` (Sensor «Prognose heute») → 24 Backward-Slots in kWh des Tages ``tag`` — oder ``None``.
+
+    ``hourly``: Dict mit 24 Schlüsseln; Schlüssel = ISO-Zeit mit Zonenversatz am **Stundenbeginn**, Wert = kWh der Stunde,
+    die dann beginnt. Stundenbeginn ⇒ Backward-Slot = Stunde + 1 über ``backward_slot_aus_period_start``; die Stunde 23:00
+    fällt auf Slot 0 des Folgetags und wird verworfen (wie SFML ``hours``). Gezählt wird die Wanduhr des Schlüssels — die
+    Uhr, in der NoxCast den Tag führt; der Zonenversatz wird nicht in eine andere Zone umgerechnet.
+
+    Andere Schlüsselzahl als 24 ⇒ ``None`` (die Tageswerte bleiben). Ein unlesbarer Schlüssel oder Wert wird übersprungen
+    (sein Slot bleibt 0); trägt kein Schlüssel einen Slot des Tages ``tag``, ``None``. Die Werte werden nicht gerundet.
+    """
+    if not isinstance(hourly, dict) or len(hourly) != NOXCAST_HOURLY_SCHLUESSEL:
+        return None
+    slots = [0.0] * 24
+    getroffen = False
+    for schluessel, wert in hourly.items():
+        try:
+            beginn = datetime.fromisoformat(str(schluessel))
+            kwh = float(wert)
+        except (ValueError, TypeError):
+            continue
+        slot_tag, slot = backward_slot_aus_period_start(beginn.replace(tzinfo=None))
+        if slot_tag == tag:
+            slots[slot] += kwh
+            getroffen = True
+    return slots if getroffen else None
+
+
 def sfml_profil(slots_kw, datum: date | None = None) -> StundenProfil:
     """Verpackt ein bereits Backward-Slot-aligntes SFML-Tagesprofil (24 kWh-Werte)
     in das kanonische ``StundenProfil`` (für den Vergleich-Tab, analog
