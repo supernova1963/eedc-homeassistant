@@ -732,8 +732,9 @@ async def _abweichungs_ampel(*, anlage, db, sensor_values, prognose, heute, jetz
     # Der Kanon sagt jetzt selbst, bis wohin er gemessen hat.
     #
     # `ist_bisher_bis_slot` ist der **höchste Slot mit Wert** und wird deshalb
-    # INKLUSIVE summiert. Fehlt er (ältere Prognose-Dicts, keine Messzeile),
-    # bleibt es beim bisherigen Uhr-Schnitt.
+    # INKLUSIVE summiert. Fehlt er (heute noch kein PV-Messwert), entscheidet
+    # die Uhr nur noch, ob die erste Sonnenstunde vorbei ist (Zweig «Soll 0»
+    # unten, N-864) — eine Abweichung gibt es ohne Messung nicht (s. u.).
     bis_slot = prognose.get("ist_bisher_bis_slot")
     if bis_slot is None:
         bis_index = max(0, jetzt_stunde)
@@ -758,7 +759,10 @@ async def _abweichungs_ampel(*, anlage, db, sensor_values, prognose, heute, jetz
             mae, tage = await eedc_mae_prozent(db, anlage.id, heute=heute)
             _auffaellig_anhaengen(sensor_values, mae, tage, stundenprofil[:bis_index], None)
         return
-    if ist is None:
+    # Ohne PV-Messwert für heute (keine Messgrenze) gibt es kein Ist — der Kanon führt es dann als 0,0, und die Quote
+    # stünde auf −100 % (Lab-Kopie 3.12.2026, PV-Zähler ohne Zeile). Beide Sensoren bleiben weg wie bei fehlender
+    # Grundlage («unbekannt» bzw. «nicht verfügbar»); eine gemessene 0 kWh hat eine Grenze und bleibt −100 %.
+    if ist is None or bis_slot is None:
         return
 
     abweichung = (float(ist) - soll) / soll * 100

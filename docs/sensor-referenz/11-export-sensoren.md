@@ -73,6 +73,11 @@ Stufe 1 der Sensorliste sagt, **was ist**. Diese Gruppe sagt, **was jetzt gilt**
 >   Ohne Genauigkeits-Tracking gibt es sie nicht (siehe unten).
 > - **Tag ohne Prognose für heute:** liegt für heute keine Prognose vor (oder erwartet sie in keiner Stunde Sonne),
 >   fehlen beide Sensoren den ganzen Tag — ohne erwartete Erzeugung gibt es nichts zu vergleichen.
+> - **Tag ohne PV-Messwert:** hat der PV-Zähler heute noch keine Stunde geliefert (etwa weil der Sensor in Home Assistant
+>   nicht verfügbar ist), gibt es kein Ist: ab der ersten Sonnenstunde der Prognose bleibt **Prognose-Abweichung heute**
+>   unbekannt und **Prognose-Abweichung auffällig** nicht verfügbar, bis die erste Stunde gemessen ist; davor gilt das
+>   „aus“ mit Grund wie oben. Eine **gemessene** 0 kWh (der Zähler liefert, zählt aber nichts) ist ein Ist und ergibt
+>   −100 %. Bis v4.3.7 stand auch ohne Messwert −100 %, und „auffällig“ konnte auf **an** gehen.
 > - **PV-Prognose in 3 Tagen** (`eedc_prognose_day_plus_3_kwh`) bleibt unbekannt, bis die Prognose den neuen dritten
 >   Tag enthält; eine 0 wäre dort eine erfundene Prognose.
 
@@ -86,7 +91,7 @@ Stufe 1 der Sensorliste sagt, **was ist**. Diese Gruppe sagt, **was jetzt gilt**
 >
 > **Was du damit anfangen kannst:** die Größenordnung und die **Uhrzeiten**. `stundenprofil_kwh` zeigt, in welchen Stunden gekappt wird — das sind die Stunden, in denen sich eine verschiebbare Last am meisten lohnt, weil ihr Strom sonst gar nicht erst entsteht. `grenzen_kw` nennt die Grenzen, an denen gekappt wird, `rest_heute_kwh` den noch bevorstehenden Teil.
 
-> **Warum die Ampel „Prognose-Abweichung auffällig" heißt und nicht „Anlage defekt".** eedc sieht Verschattung, Schnee auf den Modulen, einen ausgefallenen Sensor und einen echten Defekt als **dieselbe Zahl**. Ein Urteil wäre eine Behauptung über eine Ursache, die eedc nicht kennt. Die Schwelle ist außerdem **anlagenspezifisch**: Sie hängt am mittleren Fehler *deiner* Anlage der letzten 30 Tage — eine Anlage mit 8 % Streuung schlägt bei 16 % an, eine mit 25 % erst bei 50 %. Ein fester Prozentwert hätte je nach Anlage entweder dauernd oder nie ausgelöst. **Ohne Genauigkeits-Tracking gibt es die Ampel nicht.**
+> **Warum die Ampel „Prognose-Abweichung auffällig" heißt und nicht „Anlage defekt".** eedc sieht Verschattung, Schnee auf den Modulen, einen hängenden Zähler (er liefert Werte, zählt aber nicht weiter) und einen echten Defekt als **dieselbe Zahl**; liefert der Zähler gar keinen Wert, gibt es keine Zahl. Ein Urteil wäre eine Behauptung über eine Ursache, die eedc nicht kennt. Die Schwelle ist außerdem **anlagenspezifisch**: Sie hängt am mittleren Fehler *deiner* Anlage der letzten 30 Tage — eine Anlage mit 8 % Streuung schlägt bei 16 % an, eine mit 25 % erst bei 50 %. Ein fester Prozentwert hätte je nach Anlage entweder dauernd oder nie ausgelöst. **Ohne Genauigkeits-Tracking gibt es die Ampel nicht.**
 
 ### Was ein `binary_sensor` in eedc ist — und was er nicht kann
 

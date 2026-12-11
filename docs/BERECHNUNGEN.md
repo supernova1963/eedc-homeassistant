@@ -1696,7 +1696,9 @@ begründet):** Prognose-Abweichung heute (bis zur ersten gemessenen Stunde mit S
 in 3 Tagen (bis die Prognose den Tag enthält). **Prognose-Abweichung auffällig** steht in der Zeit mit Soll 0 auf AUS mit
 `grund` und `sonnenstunden_bisher` 0 — dieselbe Regel wie bis zur dritten Sonnenstunde (Entscheid Gernot 11.12.2026;
 `anlage_steuerung._abweichungs_ampel` → `_auffaellig_anhaengen`); nur mit Schwelle (Genauigkeits-Tracking) und nur, wenn
-das Stundenprofil für heute eine Stunde über 0 trägt — ohne Stundenprofil (alle Slots 0) fehlen beide Sensoren. Anwender-Wortlaut:
+das Stundenprofil für heute eine Stunde über 0 trägt — ohne Stundenprofil (alle Slots 0) fehlen beide Sensoren. Ohne
+PV-Messwert für heute (keine Messgrenze) fehlen beide ab der ersten Sonnenstunde der Uhr (Kasten «SOLL bis zur IST-Grenze»
+in §4). Anwender-Wortlaut:
 [SENSOR-REFERENZ, Steuerungshilfen](SENSOR-REFERENZ.md#steuerungshilfen--die-gruppe-für-automationen-neu).
 
 #### Welche Stunde gilt — Ladestand, Preis und Menge (N-387, 2026-09-23)
@@ -4687,6 +4689,11 @@ N-544). Im selben Modul steht der Nachführ-Faktor für «Rest heute» (`nachfue
 1,6)`, Backtest Winterborn 1.9.–8.11.2026) — verdrahtet im Kanon (Kasten «Heute nachgeführt» oben). Die Grenze ist seit
 N-784 an jedem Tag ein Backward-Index: an einem Kanal-Tag lag das IST bis dahin im Beginn-Raster (eine Stunde vor dem
 Prognose-Slot), und die Ampel verglich das IST mit dem SOLL bis eine Stunde vorher (5.11.2026 12:30: +95 % statt +16 %).
+**Ohne Grenze kein IST (11.12.2026):** hat heute noch kein PV-Slot einen Wert (`ist_bisher_bis_slot` `None`), führt der
+Kanon `ist_bisher_kwh` als 0,0 — die Ampel nimmt das nicht als IST: die Uhr entscheidet dann nur, ob die erste
+Sonnenstunde vorbei ist (davor der Zweig «Soll 0», N-864), danach fehlen beide Sensoren wie bei fehlender Grundlage
+(`anlage_steuerung._abweichungs_ampel`). Bis dahin stand ab der ersten Sonnenstunde −100 % (Lab-Kopie 3.12.2026, PV-Zähler
+ohne Stundenzeile). Eine gemessene 0 (Slot mit Wert 0) hat eine Grenze und bleibt −100 %.
 
 #### Asymmetrie-Diagnostik (v3.23.3, #151 Variante B)
 
