@@ -944,8 +944,11 @@ class EnergieprofilChecks:
             details=(
                 "An diesen Tagen kommen PV, Netz und Speicher weder aus den bei eedc gespeicherten Stundenwerten aus Home "
                 "Assistant noch aus den eigenen Zählerständen. eedc liest ihre Mengen deshalb aus seinen Stunden- und "
-                "Tageswerten von damals — so wie vor der Umstellung. Das ist kein Fehler und braucht keinen Handgriff; "
-                "typisch sind Tage vor dem ersten gespeicherten Zählerstand. Mit gespeicherten Stundenwerten aus Home "
+                "Tageswerten von damals — so wie vor der Umstellung. Tage vor dem ersten gespeicherten Zählerstand sind "
+                "kein Fehler und brauchen keinen Handgriff. Liegen Tage danach, fehlen dort die Stundenwerte eines "
+                "Zählers, der vorher schon geliefert hat — eine Lücke der Quelle, die an der Quelle behoben wird; für "
+                "einen PV-Zähler nennt sie der Hinweis «PV-Zähler … liefert keine Stundenwerte» mit seinem Lösungsweg. "
+                "eedc füllt die Lücke nicht. Mit gespeicherten Stundenwerten aus Home "
                 f"Assistant: {len(kanal)} Tag(e)."
             ),
         )]

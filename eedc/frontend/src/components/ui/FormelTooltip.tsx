@@ -7,16 +7,19 @@ import { useState, useRef, useEffect, useLayoutEffect, ReactNode } from 'react'
 import { Info } from 'lucide-react'
 
 /**
- * Zentralisierte Tooltip-Interaktionslogik (Desktop + Mobile).
- * - Desktop: onMouseEnter/Leave
- * - Mobile:  onClick toggle + document-click schließt
+ * Zentralisierte Tooltip-Interaktionslogik (Desktop + Mobile), gleich für jeden `SimpleTooltip` und `FormelTooltip`.
+ * - Maus: Hover öffnet, Verlassen schließt; ein Klick schaltet um.
+ * - Antippen (Touch, Stift): öffnet und schließt per Klick; ein Klick daneben schließt (document-click).
  *
- * `nurMausHover` (nur `SimpleTooltip ausfuehrlich`): Hover öffnet nur bei einer echten Maus (`pointerType`). Gemessen
- * 11.12.2026 (Chromium, Touch-Emulation 390 px): ein Antippen löst nach `touchend` noch `mouseenter` und dann `click`
- * aus — `mouseenter` öffnet, `click` schaltet sofort wieder zu; der Tooltip erscheint nicht.
+ * Hover öffnet nur bei einer echten Maus. Gemessen 11.12.2026 (Chromium, Touch-Emulation 390 px): ein Antippen löst nach
+ * `touchend` noch `mouseenter` und dann `click` aus — `mouseenter` öffnete, `click` schaltete sofort wieder zu; der
+ * Tooltip erschien nicht. Deshalb merkt sich der Auslöser die Zeigerart aus `pointerenter`, das der Browser vor den
+ * Maus-Ereignissen eines Antippens schickt, und lässt `mouseenter`/`mouseleave` eines Fingers oder Stifts aus. Ohne
+ * Zeiger-Ereignis davor (jsdom in den Tests) gilt `mouseenter` als Maus.
  */
-function useTooltipInteraction(nurMausHover = false) {
+function useTooltipInteraction() {
   const [isVisible, setIsVisible] = useState(false)
+  const zeigerArt = useRef<string | null>(null)
 
   useEffect(() => {
     if (!isVisible) return
@@ -25,18 +28,13 @@ function useTooltipInteraction(nurMausHover = false) {
     return () => document.removeEventListener('click', close)
   }, [isVisible])
 
-  const onClick = (e: React.MouseEvent) => { e.stopPropagation(); setIsVisible(v => !v) }
-  const interactionProps = nurMausHover
-    ? {
-        onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') setIsVisible(true) },
-        onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') setIsVisible(false) },
-        onClick,
-      }
-    : {
-        onMouseEnter: () => setIsVisible(true),
-        onMouseLeave: () => setIsVisible(false),
-        onClick,
-      }
+  const istMaus = () => zeigerArt.current === null || zeigerArt.current === 'mouse'
+  const interactionProps = {
+    onPointerEnter: (e: React.PointerEvent) => { zeigerArt.current = e.pointerType },
+    onMouseEnter: () => { if (istMaus()) setIsVisible(true) },
+    onMouseLeave: () => { if (istMaus()) setIsVisible(false) },
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); setIsVisible(v => !v) },
+  }
 
   return { isVisible, setIsVisible, interactionProps }
 }
@@ -180,8 +178,8 @@ export function fmtCalc(num: number | null | undefined, decimals = 2, fallback =
  * (`text` darf dann ein Baustein sein). Der Tooltip nimmt seine volle Breite (`max-w-xs`) unabhängig davon, wo er
  * steht — sonst drückt ihn die rechte Bildschirmhälfte am Telefon auf die halbe Breite —, und er bleibt in der Höhe
  * im Bildschirm: nach oben nur, wenn er dort ganz Platz hat, sonst dorthin, wo mehr Platz ist, notfalls über den
- * Auslöser geschoben. Er öffnet am Telefon auf Antippen (Hover nur mit der Maus, s. `useTooltipInteraction`).
- * Ohne die Angabe bleibt alles wie bisher.
+ * Auslöser geschoben. Ohne die Angabe bleiben Breite und Lage wie bisher. Antippen und Hover regelt für jeden Tooltip
+ * `useTooltipInteraction` (Hover nur mit der Maus).
  */
 interface SimpleTooltipProps {
   children: ReactNode
@@ -198,7 +196,7 @@ export function SimpleTooltip({
   position: fixedPosition = 'auto',
   ausfuehrlich = false,
 }: SimpleTooltipProps) {
-  const { isVisible, interactionProps } = useTooltipInteraction(ausfuehrlich)
+  const { isVisible, interactionProps } = useTooltipInteraction()
   const [position, setPosition] = useState<'top' | 'bottom'>('bottom')
   const [coords, setCoords] = useState({ top: 0, left: 0, pfeil: true })
   const triggerRef = useRef<HTMLSpanElement>(null)

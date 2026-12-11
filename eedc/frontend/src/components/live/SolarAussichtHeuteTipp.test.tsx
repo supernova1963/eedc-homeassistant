@@ -4,8 +4,8 @@
  * Zusagen: sichtbar stehen nur die Zahl mit VM/NM und das Lage-Wort · jede Angabe, die vorher unter der Zahl stand, steht
  * Wort für Wort und Zahl für Zahl im einen Tooltip an «Heute ⓘ», mit ihrer bisherigen Erklärung · ohne Lage-Satz keine
  * Kurzzeile und keine Lage-Angabe im Tooltip · ohne Spanne keine Spannen-Angabe · eine fremde Spanne «liefert die Quelle»
- * (Gegenprobe «vergleichbar» bleibt) · der Tooltip öffnet auf Antippen: die am Telefon gemessene Folge `mouseenter` →
- * `click` lässt ihn offen · «Morgen» bleibt unverändert.
+ * (Gegenprobe «vergleichbar» bleibt) · der Tooltip öffnet auf Antippen: die am Telefon gemessene Folge `pointerenter`
+ * (Finger) → `mouseenter` → `click` lässt ihn offen · «Morgen» bleibt unverändert.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
@@ -108,9 +108,13 @@ describe('Zeile «Heute»: sichtbar nur Zahl und Lage-Wort', () => {
     expect(tipp.textContent).not.toMatch(/90 Tage|vier von fünf|vergleichbar/)
   })
 
-  it('Antippen: die am Telefon gemessene Folge mouseenter → click lässt den Tooltip offen; ein zweites Antippen schließt', () => {
+  it('Antippen: die am Telefon gemessene Folge pointerenter (Finger) → mouseenter → click lässt den Tooltip offen; ein zweites Antippen schließt', () => {
     render(<SolarAussicht3Tage prognose3Tage={drei} wetter={wetter()} heutePvKwh={15.0} />)
     const ausloeser = screen.getByTestId('aussicht-heute-info')
+    // jsdom kennt kein PointerEvent: die Zeigerart des Antippens steht als Eigenschaft am `pointerover` (React: onPointerEnter).
+    const finger = new MouseEvent('pointerover', { bubbles: true })
+    Object.defineProperty(finger, 'pointerType', { value: 'touch' })
+    fireEvent(ausloeser.parentElement as HTMLElement, finger)
     fireEvent.mouseEnter(ausloeser.parentElement as HTMLElement)
     fireEvent.click(ausloeser)
     expect(screen.getByTestId('aussicht-heute-tipp')).toBeInTheDocument()

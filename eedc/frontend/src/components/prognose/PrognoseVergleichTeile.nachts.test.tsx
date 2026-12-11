@@ -142,4 +142,20 @@ describe('Prognosen-Vergleich um 00:40 Ortszeit (F-5)', () => {
     const vortag = zeileMit(container, '05.08.')
     expect(vortag).toContain('49,4')
   })
+
+  it('Temperatur: zurückliegende und kommende Tage in derselben Schreibweise, ganze Grad (Tabelle und Karten)', () => {
+    // Gemessen 11.12.2026: die Zukunfts-Zeilen zeigten den Wert von Open-Meteo roh («5.5°»), die zurückliegenden die
+    // ganzen Grad der Güte-Route («2°»). Hier: Vortag 2 °C aus der Güte-Route, morgen 21,2 °C und übermorgen 24,3 °C.
+    vi.setSystemTime(new Date('2026-08-06T10:00:00Z'))
+    const v = vm()
+    v.vergleichsTage!.tage_liste[1] = { ...v.vergleichsTage!.tage_liste[1], wetter_symbol: 'sunny', temperatur_max_c: 2 }
+    const { container } = render(<Pvg7TageTabelle vm={v} />)
+    expect(zeileMit(container, '05.08.')).toContain('2°')
+    expect(zeileMit(container, '07.08.')).toContain('21°')
+    expect(zeileMit(container, '08.08.')).toContain('24°')
+    // Weder Punkt noch Nachkommastelle — in keinem der beiden Render-Pfade (Mobil-Karten, dann Breit-Tabelle): je
+    // Temperatur-Feld (das <span> mit «°») der ganze Text.
+    const grad = [...container.querySelectorAll('span')].map(e => e.textContent ?? '').filter(t => /^-?[\d.,]+°$/.test(t))
+    expect(grad).toEqual(['2°', '24°', '21°', '24°', '2°', '24°', '21°', '24°'])
+  })
 })

@@ -422,7 +422,7 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
                 <span className="flex items-center gap-1.5">
                   {tag.wetter_symbol !== null && <WetterIcon symbol={tag.wetter_symbol} className="h-4 w-4" />}
                   {formatDatum(tag.datum)}
-                  {tag.temp_max !== null && <span className="text-xs font-normal text-gray-500">{tag.temp_max}°</span>}
+                  {tag.temp_max !== null && <span className="text-xs font-normal text-gray-500">{fmtZahl(tag.temp_max, 0)}°</span>}
                 </span>
               }
               kopfWert={
@@ -477,7 +477,7 @@ export function Pvg7TageTabelle({ vm }: { vm: PrognoseVergleichVM }) {
               const isFirstFuture = idx > 0 && !tag.vergangen && vergleichsTage[idx - 1].ist_kwh !== null && tag.ist_kwh === null
               return (
                 <tr key={tag.datum} className={`border-b border-gray-100 dark:border-gray-800${isFirstFuture ? ' border-t-2 border-t-gray-300 dark:border-t-gray-600' : ''}`}>
-                  <td className={`${ZELLE} text-center`}>{tag.wetter_symbol !== null ? (<div className="flex items-center justify-center gap-1"><WetterIcon symbol={tag.wetter_symbol} className="h-4 w-4" />{tag.temp_max !== null && <span className="text-xs text-gray-500">{tag.temp_max}°</span>}</div>) : null}</td>
+                  <td className={`${ZELLE} text-center`}>{tag.wetter_symbol !== null ? (<div className="flex items-center justify-center gap-1"><WetterIcon symbol={tag.wetter_symbol} className="h-4 w-4" />{tag.temp_max !== null && <span className="text-xs text-gray-500">{fmtZahl(tag.temp_max, 0)}°</span>}</div>) : null}</td>
                   <td className={`${ZELLE} text-gray-900 dark:text-white`}>{formatDatum(tag.datum)}</td>
                   <PvgPrognoseZelle wert={tag.om_kwh} ist={devRef} stellen={1} gemessen={devGemessen} />
                   <PvgPrognoseZelle wert={hasEedc ? tag.eedc_kwh : null} ist={devRef} klasse={eedcKlasse(hasEedc)} stellen={1} gemessen={devGemessen} />

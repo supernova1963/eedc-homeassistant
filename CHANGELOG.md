@@ -214,6 +214,24 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   ab – beim Monatsabschluss wie bei „Jetzt übertragen“, und die App zeigte es nicht an. Jetzt gehen so viele ganze Namen
   mit, wie in 100 Zeichen passen (ist schon der erste länger, geht er gekürzt mit); die Vorschau unter „Geteilte Felder im
   Detail“ zeigt dieselbe Bezeichnung.
+- **Anlagen-Formular: Solar Forecast ML blieb manchmal gesperrt, obwohl Home Assistant verbunden war.**
+  Kam die Antwort, ob Home Assistant verbunden ist, in einem ungünstigen Moment des Seitenaufbaus an, blieb ein Teil der
+  Seite bis zum Neuladen bei „nicht verbunden“ – im Anlagen-Formular stand Solar Forecast ML dann mit „nur mit
+  verbundenem Home Assistant“ und ließ sich nicht wählen. Dieselbe Erkennung nutzen die Einstellungen (Statistik-Import),
+  Backup und Wiederherstellen, die Ersteinrichtung und der Einrichtungs-Assistent. Jetzt übernimmt jeder Teil der Seite die
+  Antwort, auch wenn sie schon da war.
+- **Auswertungen → Prognose, 7-Tage-Vergleich: Temperatur der kommenden Tage mit Punkt und Nachkommastelle.** Die
+  kommenden Tage zeigten die Höchsttemperatur so, wie der Wetterdienst sie liefert („5.5°“), die zurückliegenden in ganzen
+  Grad („2°“). Jetzt stehen alle Tage in ganzen Grad.
+- **Tooltips öffneten am Telefon nicht.** Ein Antippen eines ⓘ, eines gepunktet unterstrichenen Werts oder eines
+  Formel-Werts öffnete den Tooltip und schloss ihn im selben Augenblick wieder – etwa in der Home-Assistant-App auf Android.
+  Jetzt öffnet ein Antippen den Tooltip, ein zweites Antippen oder ein Antippen daneben schließt ihn. Mit der Maus bleibt es
+  wie bisher: Darüberfahren öffnet, Wegfahren schließt.
+- **Daten-Checker: „Tage mit Mengen aus den gespeicherten Stundenwerten“ nannte eine Lücke des Zählers „kein Fehler“.** Der
+  Hinweis sagte für alle seine Tage „Das ist kein Fehler“ – auch für Tage, an denen ein Zähler keine Stundenwerte geliefert
+  hat, die derselbe Daten-Checker als „PV-Zähler … liefert keine Stundenwerte“ meldet. Jetzt unterscheidet er: Tage vor dem
+  ersten gespeicherten Zählerstand sind kein Fehler; Tage danach sind eine Lücke der Quelle, und der Lösungsweg führt zur
+  Quelle bzw. zum Hinweis „PV-Zähler … liefert keine Stundenwerte“.
 
 ## [4.3.7] - 2026-12-09
 

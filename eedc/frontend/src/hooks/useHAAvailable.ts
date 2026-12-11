@@ -32,7 +32,10 @@ function useSettingsFlag(cache: 'addon' | 'verbunden'): boolean {
 
   useEffect(() => {
     const vorhanden = cache === 'addon' ? cachedResult : cachedVerbunden
-    if (vorhanden !== null) return
+    // Kam die Antwort zwischen dem Rendern dieses Bausteins und seinem Effekt an (ein anderer Baustein hatte sie
+    // angefragt), trägt der Zustand noch den Startwert `false` — der Effekt übernimmt den inzwischen vorhandenen Wert,
+    // sonst bliebe der Baustein bis zum Neuladen «nicht verbunden» (gemessen 11.12.2026 im Anlagen-Formular).
+    if (vorhanden !== null) { setWert(vorhanden); return }
 
     api.get<SettingsFlags>('/settings')
       .then(data => {
