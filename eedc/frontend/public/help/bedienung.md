@@ -1674,7 +1674,7 @@ Der Community-Bereich hat **sechs Reiter**: **Übersicht · PV-Ertrag · Kompone
 
 ### 5.3 Datenschutz
 
-- Nur aggregierte Statistiken werden angezeigt; kein Rückschluss auf einzelne Anlagen.
+- Die Auswertungen sind öffentlich: auf energy.raunet.eu und als offene Daten zum Herunterladen (Lizenz CC BY 4.0). Ist deine Anlage in einem Monat die einzige ihres Bundeslands oder ihrer Größenklasse, ist die dort gezeigte Zahl ihr Wert – ohne Namen, Adresse und Kennung. Löschst du deine Daten, verschwinden sie von der Seite und aus neuen Dateien; bereits heruntergeladene Dateien bleiben.
 - Die geteilten Daten einer Anlage sind jederzeit wieder löschbar (*Einstellungen → Stammdaten → Community-Share*, „Geteilte Daten löschen“).
 - Server: https://energy.raunet.eu (Open Source).
 - Bei jedem Aufruf des Community-Servers nennt eedc **Produktvariante und Version** (`eedc-homeassistant/4.0.47` oder `eedc/4.0.47`), so wie ein Browser seinen Namen mitschickt. Damit lässt sich im Zugriffsprotokoll des Servers zählen, wie viele Installationen aktiv sind und welche Versionen laufen. Es geht keine Kennung deiner Installation mit, und es entsteht kein zusätzlicher Kontakt: Die Angabe steckt nur in Aufrufen, die es vorher schon gab.

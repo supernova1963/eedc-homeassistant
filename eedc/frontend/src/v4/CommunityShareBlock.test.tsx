@@ -199,6 +199,11 @@ describe('Vorschau «Was wird geteilt» (N-833)', () => {
     render(<CommunityShareBlockInhalt />)
     expect(await screen.findByText(/2 Monatswerte würden geteilt/)).toBeInTheDocument()
     expect(screen.queryByText(/Demo-Anlage/)).toBeNull()
+    // Gernot 11.12.2026: der Absatz über die öffentlichen Auswertungen steht am Schalter, als eigener Absatz.
+    const absatz = screen.getByText(/Die Auswertungen sind öffentlich: auf energy\.raunet\.eu und als offene Daten/)
+    expect(absatz.textContent).toMatch(/einzige ihres Bundeslands oder ihrer\s+Größenklasse, ist die dort gezeigte Zahl ihr Wert — ohne Namen, Adresse und Kennung\./)
+    expect(absatz.textContent).toMatch(/bereits heruntergeladene\s+Dateien bleiben\.$/)
+    expect(absatz.textContent).not.toMatch(/Anonyme Kennzahlen/) // eigener Absatz, nicht an den Einleitungssatz gehängt
   })
 })
 

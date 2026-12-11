@@ -331,6 +331,15 @@ export function CommunityShareBlockInhalt() {
         {' '}Jede Übertragung sendet dabei <strong>alle Monatsdaten in dieser Form erneut</strong> —
         nicht nur den neuen Monat; rückwirkende Korrekturen erreichen die Community automatisch.
       </p>
+      {/* Gernot 11.12.2026 (Wortlaut abgenommen): was mit den geteilten Daten öffentlich geschieht — derselbe
+          Inhalt wie die Datenschutz-Erklärung des Community-Servers (Abschnitt 3.3). */}
+      <p className="text-sm text-gray-600 dark:text-gray-300">
+        Die Auswertungen sind öffentlich: auf energy.raunet.eu und als offene Daten zum Herunterladen
+        (Lizenz CC BY 4.0). Ist deine Anlage in einem Monat die einzige ihres Bundeslands oder ihrer
+        Größenklasse, ist die dort gezeigte Zahl ihr Wert — ohne Namen, Adresse und Kennung. Löschst du
+        deine Daten, verschwinden sie von der Seite und aus neuen Dateien; bereits heruntergeladene
+        Dateien bleiben.
+      </p>
 
       <div>
         {laden && !preview ? (

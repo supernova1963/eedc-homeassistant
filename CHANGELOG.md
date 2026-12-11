@@ -17,6 +17,12 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   die Warnung stehen und nennt weiter beide Werte: Hinweise des Daten-Checkers lassen sich nicht quittieren. Aus der Liste
   verschwindet der Monat, wenn du den Wert der Quelle übernimmst. Im Monatsformular gilt deine Bestätigung wie bisher (das
   Feld zeigt „geprüft (weicht vom Sensor ab)“).
+- **Community-Share: der Text am Schalter „Teilen“ sagt, was mit den geteilten Daten öffentlich geschieht.** Unter
+  *Einstellungen → Stammdaten → Community-Share* steht ein neuer Absatz: „Die Auswertungen sind öffentlich: auf
+  energy.raunet.eu und als offene Daten zum Herunterladen (Lizenz CC BY 4.0). Ist deine Anlage in einem Monat die einzige
+  ihres Bundeslands oder ihrer Größenklasse, ist die dort gezeigte Zahl ihr Wert – ohne Namen, Adresse und Kennung. Löschst
+  du deine Daten, verschwinden sie von der Seite und aus neuen Dateien; bereits heruntergeladene Dateien bleiben.“ Was eedc
+  sendet, ändert sich nicht.
 - **Community-Share: „Geteilte Felder im Detail“ nennt jetzt jedes übertragene Feld.** Die Liste unter *Einstellungen →
   Community-Share* sagt, sie zeige genau die Felder, die deine Anlage überträgt – es fehlten aber acht: je Monat „SOLL
   (PVGIS)“, „Eigenverbrauch“ in kWh, „CO₂ eingespart“ und bei einer Wärmepumpe „Strom Kühlen“, der Strom-Abzug für die
