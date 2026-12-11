@@ -563,3 +563,241 @@ async def test_n835_migration_leert_nur_den_eedc_mittagsstand(db):
     assert (z.pv_prognose_om_mittag_kwh, z.solcast_mittag_kwh, z.sfml_mittag_kwh) == (45.0, 39.0, 43.0)
     assert z.pv_prognose_eedc_final_kwh == 39.0 and sum(z.pv_prognose_stundenprofil) == pytest.approx(42.0)
     assert await migriere(db) == 0, "zweiter Lauf: nichts mehr zu leeren"
+
+
+# ── 10 · «App: Prognose-Seiten» C3: Güte in kWh (K3-3, K3-2), Nutzen der Korrektur (K3-4), Regel F-21 ───────────────
+
+
+def test_guete_kennzahlen_raender_und_nutzen_ohne_datenbank(monkeypatch):
+    """K3-3/K3-4 Punkt 7 — Layer ohne Datenbank: die vier Kennzahlen, ``ΣI = 0``, ein Tag, die Treffer-Untergrenze 1 kWh
+    (Gegenprobe: ohne sie fällt der trübe Tag heraus), Monatsmittel je Tag, Nutzen (Gegenprobe: roh und korrigiert
+    vertauscht ⇒ das Vorzeichen kippt)."""
+    from backend.core.berechnungen import prognose_genauigkeit as pg
+
+    paare = [(12.0, 10.0), (8.0, 10.0), (13.5, 10.0), (1.8, 1.0)]
+    k = pg.guete_kennzahlen(paare)
+    # Σ|P−I| = 2 + 2 + 3,5 + 0,8 = 8,3 → 8,3 ÷ 4 = 2,075; Σ(P−I) = 4,3 → 1,075; ΣI = 31 → 8,3 ÷ 31 = 26,8 %.
+    assert (k.tage, k.tagesfehler_kwh, k.schieflage_kwh, k.fehler_je_ertrag_prozent) == (4, 2.1, 1.1, 27)
+    # Treffer: 2 ≤ 2,5 · 2 ≤ 2,5 · 3,5 > 2,5 · 0,8 ≤ max(0,25; 1,0) — der trübe Tag trifft nur über die Untergrenze.
+    assert (k.treffer_tage, k.treffer_prozent) == (3, 75)
+    monkeypatch.setattr(pg, "TREFFER_UNTERGRENZE_KWH", 0.0)
+    assert pg.guete_kennzahlen(paare).treffer_tage == 2, "Gegenprobe: ohne Untergrenze zählt der trübe Tag nicht"
+    monkeypatch.undo()
+
+    ein_tag = pg.guete_kennzahlen([(0.5, 0.0)])
+    assert ein_tag.fehler_je_ertrag_prozent is None, "ΣI = 0: kein Fehler ÷ Ertrag"
+    assert (ein_tag.tage, ein_tag.tagesfehler_kwh, ein_tag.schieflage_kwh, ein_tag.treffer_prozent) == (1, 0.5, 0.5, 100)
+    assert pg.guete_kennzahlen([]) is None, "kein Tag ist keine Güte von 0"
+
+    assert pg.monatsmittel_je_tag_kwh(310.0, 2026, 12) == 10.0
+    assert pg.monatsmittel_je_tag_kwh(290.0, 2028, 2) == 10.0, "Schaltjahr: 29 Tage"
+
+    assert pg.korrektur_nutzen_tag_kwh(14.0, 11.0, 10.0) == 3.0
+    assert pg.korrektur_nutzen_tag_kwh(11.0, 14.0, 10.0) == -3.0, "Gegenprobe: vertauscht kippt das Vorzeichen"
+    assert pg.korrektur_nutzen_tag_kwh(None, 11.0, 10.0) is None and pg.korrektur_nutzen_tag_kwh(14.0, 11.0, None) is None
+    assert pg.mittel_je_tag_kwh([3.0, -1.0]) == 1.0 and pg.mittel_je_tag_kwh([]) is None
+
+
+async def _anlage_mit_mitschrift(db, **felder):
+    """Eine Anlage, an die die Mitschrift schreibt (Koordinaten, aktive PV mit String) — ``schreibt_mitschrift``."""
+    a = await factories.anlage(db, latitude=51.0, longitude=11.0, **felder)
+    await factories.investition(
+        db, a.id, "pv-module", leistung_kwp=10.0, ausrichtung="Süd", neigung_grad=30, aktiv=True, parameter={},
+    )
+    return a
+
+
+def _stand(anlage_id, quelle, stand_tag, stunde, zieltag, kwh):
+    from datetime import datetime
+    from backend.models.prognose_stand import PrognoseStand
+    return PrognoseStand(anlage_id=anlage_id, quelle=quelle, stand_tag=stand_tag, stunde=stunde, zieltag=zieltag, kwh=kwh,
+                         erstellt_am=datetime(2026, 1, 1))
+
+
+def _zeilen(r) -> dict:
+    return {z.quelle: z for z in r.guete.zeilen}
+
+
+async def _route_stand(db, anlage_id, stand):
+    from backend.api.routes.prognosen import get_prognosen_genauigkeit
+    return await get_prognosen_genauigkeit(anlage_id=anlage_id, tage=30, ausreisser_ausblenden=False,
+                                           zeitpunkt="day_ahead", stand=stand, db=db)
+
+
+async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr):
+    """K3-3, K3-2, K3-4 an der Route: drei Tage im Oktober, Ist 10 · 20 · 30 kWh, dazu das Ist des Tags vor dem Fenster
+    (9.10., 12 kWh) für «wie gestern» des ersten Tags. Stand «Vortag» aus den Tageszeilen, SFML aus der Mitschrift (K3-2,
+    keine Ausnahme mehr), «Morgen»/«Mittag»/«Abend» aus der Mitschrift; Monatsmittel aus der aktiven PVGIS-Prognose
+    (Oktober 310 kWh ⇒ 10 kWh je Tag); Nutzen je Monat. Die alten Felder stehen daneben unverändert."""
+    from datetime import datetime
+    from backend.models.pvgis_prognose import PVGISMonatsprognose, PVGISPrognose
+
+    a = await _anlage_mit_mitschrift(db)
+    t1, t2, t3 = date(2026, 10, 10), date(2026, 10, 11), date(2026, 10, 12)     # Fenster ab 10.10. (HEUTE − 30)
+    db.add(TagesZusammenfassung(anlage_id=a.id, datum=t1 - timedelta(days=1), komponenten_kwh={"pv_1": 12.0}))
+    for d, ist, eedc, om, sc in ((t1, 10.0, 12.0, 15.0, 10.0), (t2, 20.0, 18.0, 25.0, 20.0), (t3, 30.0, 33.0, 20.0, 30.0)):
+        db.add(TagesZusammenfassung(
+            anlage_id=a.id, datum=d, komponenten_kwh={"pv_1": ist}, pv_prognose_stundenprofil=_profil(eedc),
+            lern_soll_stundenprofil_kwh=_profil(om), solcast_prognose_stundenprofil=_profil(sc),
+            sfml_prognose_stundenprofil=_profil(ist + 5.0),                   # alte Spalte — die neue Güte liest sie nicht
+        ))
+        db.add(_stand(a.id, "sfml", d - timedelta(days=1), 23, d, ist + 1.0))   # «Vortag»
+        db.add(_stand(a.id, "sfml", d - timedelta(days=1), 22, d, ist + 9.0))   # früherer Stand des Vortags
+        db.add(_stand(a.id, "sfml", d, 7, d, ist - 1.0))                      # «Morgen» (letzter 6–8)
+        db.add(_stand(a.id, "sfml", d, 6, d, ist + 9.0))
+        db.add(_stand(a.id, "sfml", d, 12, d, ist + 2.0))                     # «Mittag» (erster 12/13)
+        db.add(_stand(a.id, "sfml", d, 13, d, ist + 9.0))
+        db.add(_stand(a.id, "sfml", d, 23, d, ist + 0.5))                     # «Abend» (letzter des Tages)
+        db.add(_stand(a.id, "eedc", d, 8, d, ist + 3.0))                      # eedc «Morgen»
+    p = PVGISPrognose(anlage_id=a.id, abgerufen_am=datetime(2026, 1, 1), latitude=51.0, longitude=11.0, neigung_grad=30.0,
+                      ausrichtung_grad=0.0, jahresertrag_kwh=3000.0, spezifischer_ertrag_kwh_kwp=300.0,
+                      gesamt_leistung_kwp=10.0, ist_aktiv=True)
+    db.add(p)
+    await db.flush()
+    db.add(PVGISMonatsprognose(prognose_id=p.id, monat=10, ertrag_kwh=310.0, einstrahlung_kwh_m2=50.0))
+    await db.flush()
+
+    r = await _route_stand(db, a.id, "vortag")
+    z = _zeilen(r)
+    assert r.guete.stand == "vortag" and r.guete.tage == 3 and r.guete.belastbar is False
+    assert [(q, z[q].art) for q in z] == [("eedc", "quelle"), ("openmeteo", "quelle"), ("solcast", "quelle"),
+                                         ("sfml", "quelle"), ("wie_gestern", "vergleich"), ("monatsmittel", "vergleich")]
+    # eedc: +2 −2 +3 ⇒ 7 ÷ 3 = 2,3 · Schieflage 1,0 · 7 ÷ 60 = 12 % · Treffer 3 von 3.
+    assert (z["eedc"].tagesfehler_kwh, z["eedc"].schieflage_kwh, z["eedc"].fehler_je_ertrag_prozent,
+            z["eedc"].treffer_tage, z["eedc"].treffer_prozent) == (2.3, 1.0, 12, 3, 100)
+    # Open-Meteo: +5 +5 −10 ⇒ 6,7 · 0,0 · 33 % · Treffer nur am 11.10. (5 ≤ 5).
+    assert (z["openmeteo"].tagesfehler_kwh, z["openmeteo"].schieflage_kwh, z["openmeteo"].treffer_tage) == (6.7, 0.0, 1)
+    assert z["solcast"].tagesfehler_kwh == 0.0
+    assert z["sfml"].tagesfehler_kwh == 1.0, "SFML «Vortag» = letzter Stand des Vortags aus der Mitschrift, nicht die Spalte"
+    # wie gestern: 12 (Ist 9.10., vor dem Fenster) · 10 · 20 gegen 10 · 20 · 30 ⇒ 2 + 10 + 10 = 22 ÷ 3 = 7,3; −6,0.
+    assert (z["wie_gestern"].tagesfehler_kwh, z["wie_gestern"].schieflage_kwh) == (7.3, -6.0)
+    # Monatsmittel 10 je Tag ⇒ 0 + 10 + 20 = 10,0 · −10,0 · 50 %.
+    assert (z["monatsmittel"].tagesfehler_kwh, z["monatsmittel"].fehler_je_ertrag_prozent) == (10.0, 50)
+    assert r.guete.monatsmittel_fehlt is None and r.quellen_nicht_gezaehlt == []
+    # Nutzen: |15−10|−|12−10| = 3 · |25−20|−|18−20| = 3 · |20−30|−|33−30| = 7 ⇒ 13 ÷ 3 = 4,3 je Tag.
+    assert [(n.monat, n.nutzen_kwh_je_tag, n.tage) for n in r.korrektur_nutzen_je_monat] == [("2026-10", 4.3, 3)]
+    # Alte Felder daneben: SFML weiter ohne Kennzahl, eedc-MAE wie vorher (relativ, Prozent).
+    assert [t.sfml_kwh for t in r.tage] == [15.0, 25.0, 35.0] and r.beste_quelle is None, "9.10. liegt vor dem Fenster"
+
+    morgen = _zeilen(await _route_stand(db, a.id, "morgen"))
+    assert set(morgen) == {"eedc", "sfml", "wie_gestern", "monatsmittel"}, "«Morgen» nur aus der Mitschrift"
+    assert (morgen["eedc"].tagesfehler_kwh, morgen["sfml"].schieflage_kwh) == (3.0, -1.0)
+    assert _zeilen(await _route_stand(db, a.id, "mittag"))["sfml"].schieflage_kwh == 2.0, "erster Stand 12/13"
+    abend = _zeilen(await _route_stand(db, a.id, "abend"))
+    assert abend["sfml"].schieflage_kwh == 0.5 and "eedc" not in abend, "eedc «Abend» ohne Endwert: keine Zeile"
+    ohne_param = await get_prognosen_genauigkeit_direkt(db, a.id, "mittag")
+    assert ohne_param.guete.stand == "mittag", "ohne Parameter folgt der Stand dem Zeitpunkt"
+
+    # Gegenprobe «wie gestern»: ohne das Ist vor dem Fenster fehlt der Wert am 10.10. ⇒ zwei gemeinsame Tage.
+    await db.execute(TagesZusammenfassung.__table__.delete().where(
+        TagesZusammenfassung.anlage_id == a.id, TagesZusammenfassung.datum == t1 - timedelta(days=1)))
+    assert (await _route_stand(db, a.id, "vortag")).guete.tage == 2
+    # Gegenprobe Nutzen: roh und korrigiert vertauscht ⇒ das Vorzeichen kippt.
+    for d, eedc, om in ((t1, 12.0, 15.0), (t2, 18.0, 25.0), (t3, 33.0, 20.0)):
+        zeile = await _zeile(db, a.id, d)
+        zeile.pv_prognose_stundenprofil, zeile.lern_soll_stundenprofil_kwh = _profil(om), _profil(eedc)
+    await db.flush()
+    assert [n.nutzen_kwh_je_tag for n in (await _route_stand(db, a.id, "vortag")).korrektur_nutzen_je_monat] == [-4.3]
+
+
+async def get_prognosen_genauigkeit_direkt(db, anlage_id, zeitpunkt):
+    """Direktaufruf ohne ``stand`` (die Route bekommt das Query-Objekt, wie die vorhandenen Tests)."""
+    from backend.api.routes.prognosen import get_prognosen_genauigkeit
+    return await get_prognosen_genauigkeit(anlage_id=anlage_id, tage=30, ausreisser_ausblenden=False,
+                                           zeitpunkt=zeitpunkt, db=db)
+
+
+async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzigen_anlage(db, uhr, monkeypatch):
+    """Regel F-21 (Stufen-Blatt C3, Gesetzt 1) — vier Lagen, je mit Gegenprobe:
+    (2) eigene Anlage plus Demo-Anlage ⇒ Solcast aus Home Assistant zählt an der eigenen ·
+    (3) eine nicht gezählte Quelle mit weniger Tagen ändert «Tage» und Tagesfehler der Zeile eedc nicht ·
+    (4) Anlage B ohne Wahl neben Anlage A ⇒ keine Solcast-Zeile, Grund ``nicht_gewaehlt`` (Verdacht N-869) ·
+    (1) SFML an A gewählt, Home Assistant nicht erreichbar ⇒ die Zeile bleibt (``gewuenscht``, nicht ``quelle``)."""
+    from backend.services import community_senden, ha_state_service, prognose_router
+    from backend.services.prognose_genauigkeit_service import guete_tabelle, quellen_der_anlage
+
+    class _OhneHA:
+        is_available = False
+    monkeypatch.setattr(ha_state_service, "get_ha_state_service", lambda: _OhneHA())
+
+    a = await _anlage_mit_mitschrift(db, anlagenname="A")
+    demo = await _anlage_mit_mitschrift(db, anlagenname="Demo")
+    await factories.monatsdaten(db, demo.id, 2025, 1, datenquelle="demo")
+    tage = [GESTERN - timedelta(days=i) for i in range(4, -1, -1)]                  # 4.11. … 8.11.
+    # eedc: Fehler +1 · +1 · +1 · +5 · +5 (Ist 20); Solcast nur an den ersten drei Tagen (wie eine Integration, die
+    # später dazukam); SFML-Stände «Vortag» an allen Tagen.
+    for i, d in enumerate(tage):
+        felder = dict(anlage_id=a.id, datum=d, komponenten_kwh={"pv_1": 20.0},
+                      pv_prognose_stundenprofil=_profil(21.0 if i < 3 else 25.0))
+        if i < 3:
+            felder["solcast_prognose_stundenprofil"] = _profil(30.0)
+        db.add(TagesZusammenfassung(**felder))
+        db.add(_stand(a.id, "sfml", d - timedelta(days=1), 23, d, 22.0))
+    await db.flush()
+
+    # (2) A + Demo: A ist die einzige echte Anlage mit Mitschrift ⇒ Solcast zählt; gemeinsame Tage = Tage mit Solcast
+    #     und «wie gestern» (5.11., 6.11.).
+    r = await _route(db, a.id, "day_ahead")
+    assert "solcast" in _zeilen(r) and r.quellen_nicht_gezaehlt == [] and r.guete.tage == 2
+    echt_demo = community_senden.ist_demo_anlage
+    monkeypatch.setattr(community_senden, "ist_demo_anlage", lambda *_a, **_k: _falsch())
+    gegen = await _route(db, a.id, "day_ahead")
+    assert "solcast" not in _zeilen(gegen), "Gegenprobe: zählte die Demo-Anlage mit, wäre Solcast verborgen"
+    assert {(q.quelle, q.grund) for q in gegen.quellen_nicht_gezaehlt} >= {("solcast", "nicht_gewaehlt")}
+    monkeypatch.setattr(community_senden, "ist_demo_anlage", echt_demo)
+
+    # (3) Anlage B dazu ⇒ an A zählt keine Quelle des Home Assistant mehr; eedc über alle Tage mit «wie gestern».
+    b = await _anlage_mit_mitschrift(db, anlagenname="B")
+    for d in tage:     # B mit anderem Ist; Solcast aus Home Assistant liegt auch an B (der Prefetch speichert ihn dort)
+        db.add(TagesZusammenfassung(anlage_id=b.id, datum=d, komponenten_kwh={"pv_1": 5.0},
+                                    pv_prognose_stundenprofil=_profil(6.0), solcast_prognose_stundenprofil=_profil(30.0)))
+    await db.flush()
+    r = await _route(db, a.id, "day_ahead")
+    z = _zeilen(r)
+    assert set(z) == {"eedc", "wie_gestern"} and r.guete.tage == 4
+    assert z["eedc"].tagesfehler_kwh == 3.0, "eedc über 5.–8.11.: (1 + 1 + 5 + 5) ÷ 4"
+    assert {(q.quelle, q.grund) for q in r.quellen_nicht_gezaehlt} == {
+        ("solcast", "nicht_gewaehlt"), ("sfml", "nicht_gewaehlt"), ("noxcast", "nicht_gewaehlt")}
+    # Gegenprobe: erst die Schnittmenge über alle Quellen, dann die nicht gezählten weggefiltert ⇒ Tage schrumpfen.
+    tz = (await db.execute(select(TagesZusammenfassung).where(TagesZusammenfassung.anlage_id == a.id))).scalars().all()
+    from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag
+    ist = await pv_ist_je_tag(db, a.id, tz)
+    alle = await guete_tabelle(db, a.id, tz, ist, set(), "vortag", {q: None for q in ("eedc", "solcast", "sfml")})
+    eedc_spaet = [k for name, _art, k in alle.zeilen if name == "eedc"][0]
+    assert alle.tage == 2 and eedc_spaet.tagesfehler_kwh == 1.0, "Gegenprobe: Filter nach der Schnittmenge"
+
+    # (4) An B: keine Solcast-Zeile, Grund «nicht gewählt» — die alten Felder zählen Solcast dort weiter (bis C4).
+    rb = await _route(db, b.id, "day_ahead")
+    assert "solcast" not in _zeilen(rb)
+    assert ("solcast", "nicht_gewaehlt") in {(q.quelle, q.grund) for q in rb.quellen_nicht_gezaehlt}
+    assert rb.solcast_mae_prozent == 500.0, "altes Feld unverändert: Solcast aus Home Assistant gegen das Ist von B"
+    b.prognose_quelle = "solcast"
+    await db.flush()
+    rb = await _route(db, b.id, "day_ahead")
+    assert _zeilen(rb)["solcast"].tagesfehler_kwh == 25.0, "Gegenprobe: an B gewählt ⇒ die Zeile steht (b)"
+    b.prognose_quelle = None
+
+    # (1) SFML an A gewählt, Home Assistant nicht erreichbar (Rückfall auf eedc) ⇒ die SFML-Zeile bleibt.
+    a.prognose_quelle = "sfml"
+    await db.flush()
+    assert prognose_router.resolve_prognose_quelle(a).quelle == "eedc", "Rückfall greift"
+    z = _zeilen(await _route(db, a.id, "day_ahead"))
+    assert z["sfml"].tagesfehler_kwh == 2.0 and "solcast" not in z
+    echt = prognose_router.resolve_prognose_quelle
+
+    def _liest_quelle(anlage):
+        res = echt(anlage)
+        res.gewuenscht = res.quelle
+        return res
+    monkeypatch.setattr(prognose_router, "resolve_prognose_quelle", _liest_quelle)
+    assert "sfml" not in _zeilen(await _route(db, a.id, "day_ahead")), "Gegenprobe: mit `quelle` wäre die Zeile weg"
+    monkeypatch.setattr(prognose_router, "resolve_prognose_quelle", echt)
+
+    # Eine Anlage ohne Koordinaten: an sie schreibt die Mitschrift nicht.
+    c = await factories.anlage(db, anlagenname="C")
+    assert (await quellen_der_anlage(db, c))["sfml"] == "keine_mitschrift"
+    assert (await quellen_der_anlage(db, c))["eedc"] is None
+
+
+async def _falsch():
+    return False

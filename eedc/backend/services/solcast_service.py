@@ -115,29 +115,45 @@ async def get_solcast_forecast(anlage) -> Optional[SolcastForecast]:
         Fehlerstatus über get_solcast_status() abrufbar.
     """
     cfg = (anlage.sensor_mapping or {}).get("solcast_config")
+    weg = solcast_weg(anlage)
 
-    if cfg:
-        modus = cfg.get("modus")
-        if modus == "api":
-            return await _fetch_solcast_api(
-                cfg.get("api_key", ""),
-                cfg.get("resource_ids", []),
-                cfg.get("tier", "free"),
-            )
-        elif modus in ("ha_sensor", "ha_auto"):
-            return await _fetch_solcast_ha_auto()
-        else:
-            logger.warning(f"Unbekannter Solcast-Modus: {modus}")
-            return None
+    if weg == "api":
+        return await _fetch_solcast_api(
+            cfg.get("api_key", ""),
+            cfg.get("resource_ids", []),
+            cfg.get("tier", "free"),
+        )
+    if weg == "ha":
+        # Ohne explizite Config ebenfalls hier: per Auto-Discovery in HA versuchen.
+        #
+        # N-156/F-26: früher stand hier ein Gate auf `HA_INTEGRATION_AVAILABLE`
+        # (= SUPERVISOR_TOKEN). `_fetch_solcast_ha_auto` prüft `is_available` in
+        # seiner ersten Zeile selbst und liefert ohne HA `None` — das Gate war
+        # also nie nötig, sperrte aber jeden per Long-Lived-Token angebundenen
+        # Standalone-Betrieb von der Auto-Erkennung aus.
+        return await _fetch_solcast_ha_auto()
+    logger.warning(f"Unbekannter Solcast-Modus: {cfg.get('modus')}")
+    return None
 
-    # Keine explizite Config → per Auto-Discovery in HA versuchen.
-    #
-    # N-156/F-26: früher stand hier ein Gate auf `HA_INTEGRATION_AVAILABLE`
-    # (= SUPERVISOR_TOKEN). `_fetch_solcast_ha_auto` prüft `is_available` in
-    # seiner ersten Zeile selbst und liefert ohne HA `None` — das Gate war
-    # also nie nötig, sperrte aber jeden per Long-Lived-Token angebundenen
-    # Standalone-Betrieb von der Auto-Erkennung aus.
-    return await _fetch_solcast_ha_auto()
+
+def solcast_weg(anlage) -> Optional[str]:
+    """Woher Solcast für diese Anlage kommt — die Unterscheidung von :func:`get_solcast_forecast`, an EINER Stelle.
+
+    ``"api"``: eigener API-Schlüssel (``solcast_config.modus == "api"``) — die Prognose gehört zur Anlage mit dem Schlüssel ·
+    ``"ha"``: die Solcast-Integration im Home Assistant (``modus`` ``ha_auto``/``ha_sensor`` oder gar keine
+    ``solcast_config``) — sie gehört zum Home Assistant, nicht zu einer Anlage; jede Anlage ohne eigenen Schlüssel liest
+    dieselbe Prognose · ``None``: unbekannter Modus (kein Abruf). Die Güte entscheidet daran, ob die Regel F-21 greift
+    («App: Prognose-Seiten» C3, ``prognose_genauigkeit_service.quellen_der_anlage``).
+    """
+    cfg = (anlage.sensor_mapping or {}).get("solcast_config")
+    if not cfg:
+        return "ha"
+    modus = cfg.get("modus")
+    if modus == "api":
+        return "api"
+    if modus in ("ha_sensor", "ha_auto"):
+        return "ha"
+    return None
 
 
 def get_solcast_status(anlage) -> tuple[str, str]:

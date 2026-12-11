@@ -16,6 +16,8 @@ der Layer rechnet.
 
 from __future__ import annotations
 
+import calendar
+from dataclasses import dataclass
 from typing import Optional, Sequence
 
 #: Unterhalb dieser Tagesmenge sagt ein relativer Fehler nichts mehr aus: bei
@@ -85,3 +87,86 @@ def beste_quelle(
         if mae is not None and (beste is None or mae < beste[1]):
             beste = (quelle, mae)
     return beste
+
+
+# ── «App: Prognose-Seiten» C3, Regelblätter K3-3 und K3-4: Güte in kWh gegen das gemessene Ist ─────────────────────────
+#
+# Warum kWh statt Prozent (K3-3 Punkt 1): das Mittel der Tagesprozente oben wächst mit jedem trüben Tag (kleines Ist im
+# Nenner) und ist zwischen Quellen mit verschiedenen Tagen nicht vergleichbar. Die Funktionen hier rechnen über Paare
+# ``(Prognose, Ist)`` eines Tages; welche Tage gelten (gemeinsame Tage, Tagesvergleich, Stand) entscheidet der Aufrufer.
+
+#: K3-3: unter so vielen gemeinsamen Tagen trägt eine Tabelle «noch nicht belastbar» — die Zahlen stehen trotzdem da.
+GUETE_BELASTBAR_AB_TAGEN: int = 20
+#: K3-3 «Treffer»: höchstens dieser Anteil des Ist daneben …
+TREFFER_ANTEIL: float = 0.25
+#: … mindestens aber diese Menge — an einem trüben Tag mit 2 kWh Ist wären 25 % nur 0,5 kWh.
+TREFFER_UNTERGRENZE_KWH: float = 1.0
+
+
+@dataclass(frozen=True)
+class GueteKennzahlen:
+    """Die vier Kennzahlen einer Zeile der Güte-Tabelle (K3-3 Punkt 2) über ``tage`` Tage."""
+
+    tage: int
+    #: Mittel von ``|P − I|`` (kWh, eine Stelle).
+    tagesfehler_kwh: float
+    #: Mittel von ``P − I`` (kWh, eine Stelle; + = die Prognose lag im Mittel zu hoch).
+    schieflage_kwh: float
+    #: ``Σ|P − I| ÷ ΣI × 100`` (ganze Prozent); ``None`` bei ``ΣI = 0``.
+    fehler_je_ertrag_prozent: Optional[int]
+    #: Tage mit ``|P − I| ≤ max(0,25 × I; 1,0 kWh)`` und ihr Anteil (ganze Prozent).
+    treffer_tage: int
+    treffer_prozent: int
+
+
+def ist_treffer(prognose_kwh: float, ist_kwh: float) -> bool:
+    """K3-3 «Treffer»: ``|P − I| ≤ max(0,25 × I; 1,0 kWh)``."""
+    return abs(prognose_kwh - ist_kwh) <= max(TREFFER_ANTEIL * ist_kwh, TREFFER_UNTERGRENZE_KWH)
+
+
+def guete_kennzahlen(paare: Sequence[tuple[float, float]]) -> Optional[GueteKennzahlen]:
+    """Tagesfehler, Schieflage, Fehler ÷ Ertrag und Treffer über die Paare ``(Prognose, Ist)`` je Tag (K3-3 Punkt 2).
+
+    ``None`` ohne Paar — kein Tag ist keine Güte von 0. Gerundet wird erst hier, gerechnet mit den ungerundeten Werten.
+    """
+    werte = [(float(p), float(i)) for p, i in paare]
+    if not werte:
+        return None
+    n = len(werte)
+    summe_betrag = sum(abs(p - i) for p, i in werte)
+    summe_ist = sum(i for _, i in werte)
+    treffer = sum(1 for p, i in werte if ist_treffer(p, i))
+    return GueteKennzahlen(
+        tage=n,
+        tagesfehler_kwh=round(summe_betrag / n, 1),
+        schieflage_kwh=_ohne_minus_null(round(sum(p - i for p, i in werte) / n, 1)),
+        fehler_je_ertrag_prozent=round(summe_betrag / summe_ist * 100) if summe_ist > 0 else None,
+        treffer_tage=treffer,
+        treffer_prozent=round(treffer / n * 100),
+    )
+
+
+def monatsmittel_je_tag_kwh(monat_kwh: float, jahr: int, monat: int) -> float:
+    """K3-3 Vergleichsgröße «langjähriges Monatsmittel»: PVGIS-Monatsertrag ÷ Tage des Monats (A-25, ungerundet)."""
+    return float(monat_kwh) / calendar.monthrange(jahr, monat)[1]
+
+
+def korrektur_nutzen_tag_kwh(
+    roh_kwh: Optional[float], korrigiert_kwh: Optional[float], ist_kwh: Optional[float],
+) -> Optional[float]:
+    """K3-4: ``|roh − I| − |korrigiert − I|`` eines Tages (kWh; + = die gelernte Korrektur brachte die Prognose näher ans
+    Ist). ``None``, wenn eine der drei Größen fehlt — dann zählt der Tag nicht."""
+    if roh_kwh is None or korrigiert_kwh is None or ist_kwh is None:
+        return None
+    return abs(float(roh_kwh) - float(ist_kwh)) - abs(float(korrigiert_kwh) - float(ist_kwh))
+
+
+def mittel_je_tag_kwh(werte: Sequence[float]) -> Optional[float]:
+    """Mittel einer Tagesreihe in kWh je Tag, eine Stelle (K3-4 «je Monat»); ``None`` ohne Tag."""
+    reihe = list(werte)
+    return _ohne_minus_null(round(sum(reihe) / len(reihe), 1)) if reihe else None
+
+
+def _ohne_minus_null(wert: float) -> float:
+    """Eine auf 0 gerundete kleine Minuszahl ist 0,0, nicht «−0,0» (``-0.0 + 0.0 == 0.0``)."""
+    return wert + 0.0

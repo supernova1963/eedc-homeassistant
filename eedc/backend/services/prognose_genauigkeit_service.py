@@ -167,3 +167,199 @@ async def eedc_mae_prozent(
             anlage_id, type(e).__name__, e,
         )
         return None, 0
+
+
+# ── «App: Prognose-Seiten» C3 — Güte in kWh (K3-3, K3-2), Nutzen der Korrektur (K3-4), Regel F-21 ──────────────────────
+#
+# Die neuen Felder der Route ``/genauigkeit`` stehen NEBEN den alten (``mae``/``mbe``, Ausreißer, ``beste_quelle``,
+# ``tage[]``); die alten bleiben bis zur Stufe C4 unverändert. Die Formeln stehen im Layer
+# (``core/berechnungen/prognose_genauigkeit.py``); hier wird nur gesammelt: welche Quelle zählt, welche Tage, welcher Stand.
+
+#: K3-3 / K3-2: die Quellen der Güte-Tabelle, in dieser Reihenfolge — jede mit denselben Formeln, keine Ausnahme mehr.
+GUETE_QUELLEN: tuple[str, ...] = ("eedc", "openmeteo", "solcast", "sfml", "noxcast")
+#: F-21: die Quellen, die zum Home Assistant gehören und nicht zu einer Anlage (``solcast`` nur ohne eigenen API-Schlüssel).
+HA_INTEGRATIONEN: tuple[str, ...] = ("solcast", "sfml", "noxcast")
+#: K3-3 Punkt 2: diese Quellen nehmen alle vier Stände aus der Mitschrift (``prognose_staende``), die übrigen nur «Morgen».
+NUR_MITSCHRIFT: tuple[str, ...] = ("sfml", "noxcast")
+#: Die Stände der Güte (K3-3) und der Zeitpunkt der Tageszeile, den «Vortag», «Mittag», «Abend» lesen (N-782).
+Stand = Literal["vortag", "morgen", "mittag", "abend"]
+STAENDE: tuple[str, ...] = ("vortag", "morgen", "mittag", "abend")
+STAND_ZU_ZEITPUNKT: dict[str, str] = {"vortag": "day_ahead", "mittag": "mittag", "abend": "abend"}
+ZEITPUNKT_ZU_STAND: dict[str, str] = {"day_ahead": "vortag", "mittag": "mittag", "abend": "abend"}
+#: F-21: Gründe, aus denen eine Quelle an einer Anlage nicht gezeigt und nicht gezählt wird.
+GRUND_NICHT_GEWAEHLT = "nicht_gewaehlt"      # Home Assistant führt die Quelle, an dieser Anlage ist sie nicht gewählt
+GRUND_KEINE_MITSCHRIFT = "keine_mitschrift"  # an diese Anlage schreibt die Mitschrift nicht
+#: K3-3: die Vergleichsgrößen ohne Prognosequelle («Wetterdienst ohne Korrektur» ist die Zeile ``openmeteo``).
+VERGLEICH_WIE_GESTERN = "wie_gestern"
+VERGLEICH_MONATSMITTEL = "monatsmittel"
+
+
+async def quellen_der_anlage(db, anlage) -> dict[str, Optional[str]]:
+    """Regel F-21 — welche Quellen eedc an dieser Anlage zeigt und zählt, und warum eine nicht. Die EINE Stelle (Güte,
+    später die Lese-Routen der Stufe C3).
+
+    Je Quelle aus :data:`GUETE_QUELLEN`: ``None`` = zählt, sonst der Grund (:data:`GRUND_NICHT_GEWAEHLT`,
+    :data:`GRUND_KEINE_MITSCHRIFT`). ``eedc`` und ``openmeteo`` gehören zur Anlage, ebenso ``solcast`` mit eigenem
+    API-Schlüssel (``solcast_weg == "api"``). Eine Quelle des Home Assistant zählt, wenn (b) sie an dieser Anlage die
+    **gewünschte** Prognosequelle ist — ``gewuenscht`` des Resolvers, vor dem Rückfall (sonst verschwände ihre Güte, sobald
+    Home Assistant nicht erreichbar ist) — oder (a) diese Anlage die einzige ist, an die die Mitschrift schreibt; eine
+    Demo-Anlage zählt dabei nicht mit (Merkmal ``ist_demo_anlage``). Die Regel gilt für den heutigen Bestand an Anlagen,
+    nicht je Tag. *Grund:* eine Integration sagt den Ertrag eines Dachs voraus; gegen das Ist einer anderen Anlage gezählt,
+    wäre jeder Tagesfehler falsch.
+    """
+    from backend.services.prognose_router import resolve_prognose_quelle
+    from backend.services.solcast_service import solcast_weg
+
+    gewuenscht = resolve_prognose_quelle(anlage).gewuenscht
+    fraglich = [q for q in HA_INTEGRATIONEN
+                if q != gewuenscht and not (q == "solcast" and solcast_weg(anlage) == "api")]
+    grund = await _grund_ohne_wahl(db, anlage) if fraglich else None
+    return {q: (grund if q in fraglich else None) for q in GUETE_QUELLEN}
+
+
+async def _grund_ohne_wahl(db, anlage) -> Optional[str]:
+    """F-21 (a): ``None``, wenn diese Anlage die einzige ist, an die die Mitschrift schreibt (Demo-Anlagen daneben zählen
+    nicht mit) — sonst der Grund. Das Prädikat ist das des Schreibers (``prognose_staende.schreibt_mitschrift``)."""
+    from backend.models.anlage import Anlage
+    from backend.services.community_senden import ist_demo_anlage
+    from backend.services.prognose_staende import schreibt_mitschrift
+
+    if not await schreibt_mitschrift(db, anlage):
+        return GRUND_KEINE_MITSCHRIFT
+    andere = (await db.execute(select(Anlage).where(Anlage.id != anlage.id))).scalars().all()
+    for a in andere:
+        if await schreibt_mitschrift(db, a) and not await ist_demo_anlage(db, a.id):
+            return GRUND_NICHT_GEWAEHLT
+    return None
+
+
+def stand_der_anfrage(stand: Optional[str], zeitpunkt: str) -> str:
+    """Der Stand der Güte-Tabelle: der angefragte, sonst der zum Zeitpunkt der alten Felder (``day_ahead`` → ``vortag``)."""
+    return stand if stand in STAENDE else ZEITPUNKT_ZU_STAND.get(zeitpunkt, "vortag")
+
+
+async def _prognose_je_tag(db, anlage_id: int, quelle: str, stand: str, tageszeilen: Sequence,
+                           mit_staenden: set[str]) -> dict[date, float]:
+    """Die Prognose ``P`` einer Quelle je Tag zum Stand (K3-3 Punkt 2): ``eedc``/``openmeteo``/``solcast`` «Vortag»,
+    «Mittag», «Abend» aus der Tageszeile (:func:`prognosen_zum_zeitpunkt`), «Morgen» und jeder Stand von ``sfml``/``noxcast``
+    aus der Mitschrift (Lesestellen in ``prognose_staende``). Kein Wert ⇒ der Tag fehlt."""
+    from backend.services import prognose_staende as ps
+
+    if stand != "morgen" and quelle not in NUR_MITSCHRIFT:
+        zp = STAND_ZU_ZEITPUNKT[stand]
+        werte = {tz.datum: getattr(prognosen_zum_zeitpunkt(tz, zp), f"{quelle}_kwh") for tz in tageszeilen}
+        return {d: v for d, v in werte.items() if v is not None}
+    if quelle not in mit_staenden:
+        return {}
+    lesen = {"vortag": ps.stand_vortag, "morgen": ps.stand_morgen, "mittag": ps.stand_mittag,
+             "abend": ps.stand_abend}[stand]
+    out: dict[date, float] = {}
+    for tz in tageszeilen:
+        s = await lesen(db, anlage_id, quelle, tz.datum)
+        if s is not None:
+            out[tz.datum] = s.kwh
+    return out
+
+
+async def _ist_des_vortags(db, anlage_id: int, tag: date) -> Optional[float]:
+    """Das Ist des Tags vor dem Fenster, nur mit Tagesvergleich — die Vergleichsgröße «wie gestern» des ersten Tags."""
+    from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag
+    from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
+
+    zeile = (await db.execute(select(TagesZusammenfassung).where(
+        TagesZusammenfassung.anlage_id == anlage_id, TagesZusammenfassung.datum == tag))).scalar_one_or_none()
+    if zeile is None or tag in await tage_ohne_tagesvergleich(db, anlage_id, "pv", von=tag, bis=tag):
+        return None
+    return (await pv_ist_je_tag(db, anlage_id, [zeile])).get(tag)
+
+
+async def _wie_gestern(db, anlage_id: int, tage: list[date], ist: dict[date, float]) -> dict[date, float]:
+    """Vergleichsgröße «wie gestern»: ``P_d = I_{d−1}``, nur mit gültigem Ist des Vortags (vorhanden, mit Tagesvergleich)."""
+    if not tage:
+        return {}
+    vortag_erster = tage[0] - timedelta(days=1)
+    gueltig = dict(ist)
+    if vortag_erster not in gueltig:
+        wert = await _ist_des_vortags(db, anlage_id, vortag_erster)
+        if wert is not None:
+            gueltig[vortag_erster] = wert
+    return {d: gueltig[d - timedelta(days=1)] for d in tage if (d - timedelta(days=1)) in gueltig}
+
+
+async def _monatsmittel(db, anlage_id: int, tage: list[date]) -> Optional[dict[date, float]]:
+    """Vergleichsgröße «langjähriges Monatsmittel» aus der aktiven PVGIS-Prognose (A-25); ``None`` ohne aktive Prognose."""
+    from backend.core.berechnungen.prognose_genauigkeit import monatsmittel_je_tag_kwh
+    from backend.services.prognose_auswahl import lade_aktive_monatsprognosen
+
+    je_monat = {m.monat: m.ertrag_kwh for m in await lade_aktive_monatsprognosen(db, anlage_id)}
+    if not je_monat:
+        return None
+    return {d: monatsmittel_je_tag_kwh(je_monat[d.month], d.year, d.month) for d in tage
+            if je_monat.get(d.month) is not None}
+
+
+@dataclass(frozen=True)
+class GueteTabelle:
+    """Die Güte-Tabelle eines Stands (K3-3): Zeilen ``(Name, Art, Kennzahlen)`` über die gemeinsamen Tage."""
+
+    stand: str
+    tage: int
+    belastbar: bool
+    zeilen: list[tuple[str, str, object]]
+    monatsmittel_fehlt: Optional[str]
+
+
+async def guete_tabelle(db, anlage_id: int, tageszeilen: Sequence, ist_je_tag: dict, ohne_vergleich: set,
+                        stand: str, quellen: dict[str, Optional[str]]) -> GueteTabelle:
+    """K3-3 Punkt 2 — die Güte aller **gezählten** Quellen und der zwei Vergleichsgrößen «wie gestern» und
+    «Monatsmittel» über dieselben Tage.
+
+    Ein Tag zählt mit Tagesvergleich (nicht in ``ohne_vergleich``) und Ist; eine Zeile entsteht, wenn sie an mindestens
+    einem solchen Tag einen Wert hat; ohne jede Quellen-Zeile bleibt die Tabelle leer. Vergleichsmenge = die Tage, an denen **jede** Zeile einen Wert hat. ``quellen``:
+    das Ergebnis von :func:`quellen_der_anlage` — eine nicht gezählte Quelle (Grund gesetzt) wird **vor** der Bildung der
+    gemeinsamen Tage verworfen (F-21) und ändert weder «Tage» noch einen Tagesfehler.
+    """
+    from backend.core.berechnungen.prognose_genauigkeit import GUETE_BELASTBAR_AB_TAGEN, guete_kennzahlen
+    from backend.services.prognose_staende import quellen_mit_staenden
+
+    ist = {tz.datum: ist_je_tag[tz.datum] for tz in tageszeilen
+           if tz.datum not in ohne_vergleich and ist_je_tag.get(tz.datum) is not None}
+    zaehltage = [tz for tz in tageszeilen if tz.datum in ist]
+    mit_staenden = await quellen_mit_staenden(db, anlage_id)
+    reihen: dict[tuple[str, str], dict[date, float]] = {}
+    for q in GUETE_QUELLEN:
+        if quellen.get(q) is None:
+            reihen[(q, "quelle")] = await _prognose_je_tag(db, anlage_id, q, stand, zaehltage, mit_staenden)
+    tage = sorted(ist)
+    reihen[(VERGLEICH_WIE_GESTERN, "vergleich")] = await _wie_gestern(db, anlage_id, tage, ist)
+    monatsmittel = await _monatsmittel(db, anlage_id, tage)
+    if monatsmittel is not None:
+        reihen[(VERGLEICH_MONATSMITTEL, "vergleich")] = monatsmittel
+    reihen = {k: v for k, v in reihen.items() if v}
+    if not any(art == "quelle" for _name, art in reihen):
+        reihen = {}    # ohne eine Quelle mit Werten keine Tabelle — die Vergleichsgrößen stehen nur «daneben»
+    gemeinsam = [d for d in tage if reihen and all(d in r for r in reihen.values())]
+    zeilen = [(name, art, guete_kennzahlen([(r[d], ist[d]) for d in gemeinsam])) for (name, art), r in reihen.items()]
+    return GueteTabelle(
+        stand=stand, tage=len(gemeinsam), belastbar=len(gemeinsam) >= GUETE_BELASTBAR_AB_TAGEN,
+        zeilen=zeilen, monatsmittel_fehlt=None if monatsmittel is not None else "keine_aktive_prognose",
+    )
+
+
+def korrektur_nutzen_je_monat(tageszeilen: Sequence, ist_je_tag: dict, ohne_vergleich: set) -> list[tuple[str, Optional[float], int]]:
+    """K3-4 — je Kalendermonat ``(JJJJ-MM, Nutzen in kWh je Tag, Tage)``: um wie viel die gelernte Korrektur die Prognose
+    näher ans Ist gebracht hat. Je Tag mit Tagesvergleich aus den drei gespeicherten Größen — ``roh`` = Σ
+    ``lern_soll_stundenprofil_kwh``, ``korrigiert`` = Σ ``pv_prognose_stundenprofil`` (Stand Vortag, beide über
+    :func:`prognosen_zum_zeitpunkt`), Ist = ``pv_ist_je_tag``; fehlt eine, zählt der Tag nicht. Unabhängig von der Regel
+    F-21 und von ``services/prognose_korrektur_nutzen.py`` (dem 30-Tage-Wächter, unberührt)."""
+    from backend.core.berechnungen.prognose_genauigkeit import korrektur_nutzen_tag_kwh, mittel_je_tag_kwh
+
+    je_monat: dict[str, list[float]] = {}
+    for tz in tageszeilen:
+        if tz.datum in ohne_vergleich:
+            continue
+        p = prognosen_zum_zeitpunkt(tz, ZEITPUNKT_STANDARD)
+        nutzen = korrektur_nutzen_tag_kwh(p.openmeteo_kwh, p.eedc_kwh, ist_je_tag.get(tz.datum))
+        if nutzen is not None:
+            je_monat.setdefault(tz.datum.strftime("%Y-%m"), []).append(nutzen)
+    return [(m, mittel_je_tag_kwh(w), len(w)) for m, w in sorted(je_monat.items())]

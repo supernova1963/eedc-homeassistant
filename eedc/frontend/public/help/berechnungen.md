@@ -4643,7 +4643,7 @@ festen **Zeitpunkts** (Query `zeitpunkt`, Standard `day_ahead`; Auswahl in
 | eedc | `pv_prognose_stundenprofil` — die angezeigte Kanon-Reihe | `pv_prognose_eedc_mittag_kwh` = `heute_rollend_kwh` (IST bis zur Messgrenze + nachgeführte Slots danach, N-835) | `pv_prognose_eedc_final_kwh` (ab N-782, älter NULL) |
 | OpenMeteo | `lern_soll_stundenprofil_kwh` — roh, **gekappt** | `pv_prognose_om_mittag_kwh` = `KanonTag.om_kwh` des Laufs — roh, **gekappt** | `pv_prognose_final_kwh`, Fallback `pv_prognose_kwh` — roh, **ungekappt** |
 | Solcast | `solcast_prognose_stundenprofil` | `solcast_mittag_kwh` (HA-Integration: per Satellit nachgeführt; eigener API-Schlüssel: Rest des Tages ab dem Abruf, N-863) | `solcast_prognose_kwh` (letzter Schreiber; HA-Integration: per Satellit nachgeführt; eigener API-Schlüssel: Rest des Tages ab dem letzten Abruf, N-863) |
-| SFML (nur Wert, keine Kennzahl) | `sfml_prognose_stundenprofil` | `sfml_mittag_kwh` (nur die Live-Sicht schreibt) | `sfml_prognose_kwh` |
+| SFML (nur Wert, keine Kennzahl der alten Felder; die Güte in kWh, §4.1f, zählt SFML) | `sfml_prognose_stundenprofil` | `sfml_mittag_kwh` (nur die Live-Sicht schreibt) | `sfml_prognose_kwh` |
 
 **Mittag** ist der Stand des ersten Laufs im Fenster 12:00 bis vor 14:00 lokal (`live_wetter._mittag_einfrieren`,
 `MITTAG_AB_STUNDE`/`MITTAG_BIS_STUNDE`, je Spalte first-write): der Prefetch läuft alle 45 Minuten und schreibt also bis
@@ -4835,6 +4835,70 @@ Daten, eedc-Prognose aktiv.» — dieselbe Regel wie bei SFML und Solcast (`live
 **Prognosen-Vergleich:** keine eigene NoxCast-Spalte; die Gesamtspalte «verbleibend» folgt bei gewählter NoxCast-Quelle
 «Erwartung heute» (`prognosen.py::_verbleibend`), ohne diesen Wert der bisherigen Folge (Solcast, eedc, OpenMeteo).
 Die Energieprofil-Tagesprognose und der HA-Export rechnen weiter mit der eedc-Prognose.
+
+### 4.1f Güte in kWh, Regel F-21, Nutzen der Korrektur (neue Felder der Genauigkeits-Antwort)
+
+Noch ohne Oberfläche (Stufe C3 «App: Prognose-Seiten»; sichtbar mit C4). Die Route `GET
+/api/aussichten/prognosen/{id}/genauigkeit` (`api/routes/prognose_guete.py`) trägt **neben** den alten Feldern
+(MAPE/MPE, Ausreißer, `beste_quelle`, `tage[]` — unverändert bis C4) drei neue: `guete`, `quellen_nicht_gezaehlt`,
+`korrektur_nutzen_je_monat`. Formeln im Layer `core/berechnungen/prognose_genauigkeit.py`, Sammler und Regel F-21 in
+`services/prognose_genauigkeit_service.py`.
+
+**Warum kWh statt Prozent.** Das Mittel der Tagesprozente wächst mit jedem trüben Tag (kleines Ist im Nenner) und ist
+zwischen Quellen mit verschiedenen Tagen nicht vergleichbar. Die Güte zählt deshalb in kWh gegen das gemessene Ist, für
+jede Quelle mit denselben Formeln über **dieselben** Tage — SFML ohne Ausnahme.
+
+```
+je Tag d:  P = Prognose der Quelle zum Stand,  I = pv_ist_je_tag (Σ pv_/bkw_, ohne sonstige Erzeuger)
+Tagesfehler      = Ø |P − I|                       (kWh, eine Stelle)
+Schieflage       = Ø (P − I)                       (kWh, eine Stelle; + = zu hoch)
+Fehler ÷ Ertrag  = Σ|P − I| ÷ ΣI × 100             (ganze Prozent; kein Wert bei ΣI = 0)
+Treffer          = Anteil der Tage mit |P − I| ≤ max(0,25 × I; 1,0 kWh)   (dazu die Zahl der Tage)
+Tage             = gemeinsame Tage der Tabelle;  unter 20: belastbar = false (die Zahlen stehen trotzdem da)
+```
+
+**Welche Tage.** Ein Tag zählt mit Tagesvergleich (nicht in `tage_ohne_tagesvergleich`, wie die alten Felder) und Ist.
+Eine Zeile entsteht, wenn sie an mindestens einem solchen Tag einen Wert hat; **gemeinsame Tage** = die Tage, an denen
+jede Zeile der Tabelle einen Wert hat. Ohne jede Quellen-Zeile bleibt die Tabelle leer. Der Schalter «Ausreißer
+ausblenden» wirkt nur auf die alten Felder. Ein Tag mit Ist 0,0 zählt (die alten Felder lassen Tage mit Ist ≤ 0,5 kWh
+aus).
+
+**Vergleichsgrößen ohne Prognosequelle** (Zeilen mit `art = "vergleich"`): «wie gestern» `P_d = I_{d−1}` (nur mit
+gültigem Ist des Vortags — vorhanden und mit Tagesvergleich; für den ersten Tag des Zeitraums liest eedc den Tag davor) ·
+«langjähriges Monatsmittel» `P_d = PVGIS-Monatsertrag ÷ Tage des Monats` aus der aktiven PVGIS-Prognose (ohne aktive
+Prognose entfällt die Zeile, `monatsmittel_fehlt = "keine_aktive_prognose"`). «Wetterdienst ohne Korrektur» ist die
+Zeile `openmeteo`.
+
+**Stände** (Query `stand`: `vortag`, `morgen`, `mittag`, `abend`; ohne Angabe der Stand zum `zeitpunkt`, `day_ahead` →
+`vortag`):
+
+| Quelle | Vortag | Morgen | Mittag | Abend |
+| --- | --- | --- | --- | --- |
+| eedc, OpenMeteo, Solcast | Day-Ahead-Spalte (§4.1c) | Mitschrift: letzter Stand 6–8 Uhr (§4.1d) | Mittags-Spalte | Abend-Spalte |
+| SFML, NoxCast | Mitschrift: letzter Stand des Vortags | wie links | Mitschrift: erster Stand 12 oder 13 Uhr | Mitschrift: letzter Stand des Tages |
+
+**Regel F-21 — an welcher Anlage eine Quelle des Home Assistant zählt** (`quellen_der_anlage`, eine Stelle; gesetzt
+nach Empfehlung 11.12.2026). SFML, NoxCast und Solcast über Home Assistant gehören zum Home Assistant, nicht zu einer
+Anlage: an mehreren Anlagen liest eedc dieselbe Integration. Solcast mit eigenem API-Schlüssel (`solcast_config.modus =
+"api"`, `solcast_service.solcast_weg`) gehört zur Anlage mit dem Schlüssel; jede andere Solcast-Einstellung (keine,
+`ha_auto`, `ha_sensor`) liest die Integration. Eine Quelle des Home Assistant **zählt** an einer Anlage nur, wenn (a)
+diese Anlage die einzige ist, an die die Mitschrift schreibt (`prognose_staende.schreibt_mitschrift`; eine Demo-Anlage
+daneben zählt nicht mit, Merkmal `ist_demo_anlage`), oder (b) die Quelle dort die **gewünschte** Prognosequelle ist
+(`prognose_quelle` vor dem Rückfall — die Güte der gewählten Quelle bleibt, wenn Home Assistant nicht erreichbar ist).
+Die Entscheidung fällt **vor** der Bildung der gemeinsamen Tage: eine nicht gezählte Quelle ändert weder «Tage» noch
+einen Tagesfehler. Sie steht in `quellen_nicht_gezaehlt` mit Grund `nicht_gewaehlt` (Home Assistant führt die Quelle, an
+dieser Anlage ist sie nicht gewählt) oder `keine_mitschrift` (an diese Anlage schreibt die Mitschrift nicht).
+Benannte Grenzen: bei mehreren Anlagen zeigt eine Anlage höchstens eine Quelle des Home Assistant (die gewählte); die
+Mitschrift bleibt an allen Anlagen vollständig · wählen zwei Anlagen dieselbe Integration, zählt sie an beiden · im Fall
+(a) prüft eedc nicht, ob die Integration dasselbe Dach meint · fällt von zwei Anlagen eine weg, zählt die Mitschrift an
+der verbleibenden rückwirkend · mehrere NoxCast-Systeme bleiben «nicht erkannt». Die **alten** Felder zählen Solcast aus
+Home Assistant bis C4 an jeder Anlage ohne API-Schlüssel gegen deren Ist (Verdacht N-869).
+
+**Nutzen der gelernten Korrektur je Monat** (`korrektur_nutzen_je_monat`): je Tag mit Tagesvergleich
+`Nutzen = |roh − I| − |korrigiert − I|` mit `roh` = Σ `lern_soll_stundenprofil_kwh`, `korrigiert` = Σ
+`pv_prognose_stundenprofil` (beide Stand Vortag); fehlt eine der drei Größen, zählt der Tag nicht. Je Kalendermonat des
+Zeitraums das Mittel (kWh je Tag, eine Stelle; + = die Korrektur brachte die Prognose näher ans Ist) und die Zahl der
+Tage. Unabhängig vom Wächter «Korrektur nur, wenn sie hilft» (`prognose_korrektur_nutzen.py`, unberührt).
 
 ### 4.2 Langfrist-Prognose (12 Monate)
 

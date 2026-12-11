@@ -30,6 +30,7 @@ from backend.models.tages_energie_profil import TagesEnergieProfil, TagesZusamme
 from backend.services.wetter.utils import wetter_symbol_aus_tag
 from backend.services.prognose_genauigkeit_service import (
     ZEITPUNKT_STANDARD,
+    Stand,
     Zeitpunkt,
     prognosen_zum_zeitpunkt,
 )
@@ -69,6 +70,52 @@ class AsymmetrieEintrag(BaseModel):
     over_avg_prozent: Optional[float] = None
     under_count: int = 0
     under_avg_prozent: Optional[float] = None
+
+
+class GueteZeile(BaseModel):
+    """Eine Zeile der Güte-Tabelle («App: Prognose-Seiten» C3, K3-3): eine Quelle oder eine Vergleichsgröße, in kWh gegen
+    das gemessene Ist über die gemeinsamen Tage der Tabelle."""
+    #: ``eedc`` · ``openmeteo`` («Wetterdienst ohne Korrektur») · ``solcast`` · ``sfml`` · ``noxcast`` · ``wie_gestern`` ·
+    #: ``monatsmittel`` (langjähriges Monatsmittel aus der aktiven PVGIS-Prognose).
+    quelle: str
+    art: Literal["quelle", "vergleich"]
+    #: Mittel von |Prognose − Ist| (kWh, eine Stelle).
+    tagesfehler_kwh: Optional[float] = None
+    #: Mittel von Prognose − Ist (kWh, eine Stelle; + = im Mittel zu hoch).
+    schieflage_kwh: Optional[float] = None
+    #: Σ|Prognose − Ist| ÷ Σ Ist (ganze Prozent); ``None`` bei Σ Ist = 0.
+    fehler_je_ertrag_prozent: Optional[int] = None
+    #: Tage, an denen die Prognose höchstens 25 % (mindestens 1 kWh) danebenlag, und ihr Anteil (ganze Prozent).
+    treffer_tage: int = 0
+    treffer_prozent: Optional[int] = None
+
+
+class GueteTabelleAntwort(BaseModel):
+    """K3-3: die Güte eines Stands — alle gezählten Quellen und die Vergleichsgrößen über dieselben Tage."""
+    stand: Stand
+    #: Gemeinsame Tage (jede Zeile hat an jedem dieser Tage einen Wert, mit Tagesvergleich und Ist).
+    tage: int = 0
+    #: ``False`` unter 20 gemeinsamen Tagen — die Zahlen stehen trotzdem da.
+    belastbar: bool = False
+    zeilen: List[GueteZeile] = []
+    #: ``keine_aktive_prognose``, wenn die Zeile «Monatsmittel» fehlt, weil keine PVGIS-Prognose aktiv ist.
+    monatsmittel_fehlt: Optional[str] = None
+
+
+class QuelleNichtGezaehlt(BaseModel):
+    """Regel F-21: eine Quelle des Home Assistant, die an dieser Anlage weder gezeigt noch gezählt wird, mit Grund."""
+    quelle: str
+    #: ``nicht_gewaehlt`` — Home Assistant führt die Quelle, an dieser Anlage ist sie nicht gewählt · ``keine_mitschrift``
+    #: — an diese Anlage schreibt die Mitschrift nicht.
+    grund: Literal["nicht_gewaehlt", "keine_mitschrift"]
+
+
+class NutzenMonat(BaseModel):
+    """K3-4: um wie viele kWh je Tag die gelernte Korrektur die Prognose im Monat näher ans Ist gebracht hat."""
+    monat: str
+    #: kWh je Tag, eine Stelle; + = die Korrektur half.
+    nutzen_kwh_je_tag: Optional[float] = None
+    tage: int = 0
 
 
 class GenauigkeitsResponse(BaseModel):
@@ -111,6 +158,12 @@ class GenauigkeitsResponse(BaseModel):
     prognose_quelle: Optional[str] = None
     #: Päckchen CC: Wächter «Korrektur nur, wenn sie hilft» — ``{ausgesetzt, mae_kaskade_prozent, mae_roh_prozent, tage}``.
     korrektur_status: Optional[dict] = None
+    #: «App: Prognose-Seiten» C3 (K3-3, K3-2): die Güte in kWh je Stand — neben den alten Feldern, die bis C4 bleiben.
+    guete: Optional[GueteTabelleAntwort] = None
+    #: Regel F-21: Quellen des Home Assistant, die an dieser Anlage nicht gezeigt und nicht gezählt werden, mit Grund.
+    quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
+    #: K3-4: Nutzen der gelernten Korrektur je Kalendermonat des Zeitraums.
+    korrektur_nutzen_je_monat: List[NutzenMonat] = []
 
 
 @router.get("/prognosen/{anlage_id}/genauigkeit", response_model=GenauigkeitsResponse)
@@ -125,6 +178,11 @@ async def get_prognosen_genauigkeit(
         default=ZEITPUNKT_STANDARD,
         description="Welcher Prognosestand je Quelle: day_ahead (gespeicherte Stundenprofile, Stand bis 00:45) "
                     "oder abend (eingefrorene Abendstände) — N-782",
+    ),
+    stand: Optional[Stand] = Query(
+        default=None,
+        description="Stand der Güte-Tabelle (Feld guete): vortag, morgen, mittag oder abend; ohne Angabe der Stand "
+                    "zum Zeitpunkt (day_ahead → vortag). Die alten Felder folgen weiter nur dem Zeitpunkt.",
     ),
     db: AsyncSession = Depends(get_db),
 ):
@@ -291,7 +349,42 @@ async def get_prognosen_genauigkeit(
         ausreisser_schwelle_prozent=AUSREISSER_SCHWELLE,
         zeitpunkt=zeitpunkt,
         **await _empfehlung_und_status(db, anlage, eedc_signed, om_signed, sc_signed),
+        **await _guete_felder(db, anlage, tage_daten, ist_je_tag, ohne_vergleich, stand, zeitpunkt),
     )
+
+
+def _kennzahlen_felder(k) -> dict:
+    """Die Felder einer Zeile aus den Layer-Kennzahlen; ohne gemeinsamen Tag keine Kennzahl."""
+    if k is None:
+        return {}
+    return {f: getattr(k, f) for f in ("tagesfehler_kwh", "schieflage_kwh", "fehler_je_ertrag_prozent", "treffer_tage",
+                                       "treffer_prozent")}
+
+
+async def _guete_felder(db: AsyncSession, anlage, tage_daten, ist_je_tag, ohne_vergleich, stand, zeitpunkt) -> dict:
+    """«App: Prognose-Seiten» C3: die neuen Felder (K3-3, K3-2, K3-4, Regel F-21) aus denselben Tageszeilen, demselben
+    Ist und denselben Tagen ohne Tagesvergleich wie die alten Felder. F-21 entscheidet VOR der Tabelle."""
+    from backend.services.prognose_genauigkeit_service import (
+        guete_tabelle,
+        korrektur_nutzen_je_monat,
+        quellen_der_anlage,
+        stand_der_anfrage,
+    )
+
+    quellen = await quellen_der_anlage(db, anlage)
+    tabelle = await guete_tabelle(db, anlage.id, tage_daten, ist_je_tag, ohne_vergleich,
+                                  stand_der_anfrage(stand, zeitpunkt), quellen)
+    return {
+        "guete": GueteTabelleAntwort(
+            stand=tabelle.stand, tage=tabelle.tage, belastbar=tabelle.belastbar,
+            zeilen=[GueteZeile(quelle=name, art=art, **_kennzahlen_felder(k))
+                    for name, art, k in tabelle.zeilen],
+            monatsmittel_fehlt=tabelle.monatsmittel_fehlt,
+        ),
+        "quellen_nicht_gezaehlt": [QuelleNichtGezaehlt(quelle=q, grund=g) for q, g in quellen.items() if g is not None],
+        "korrektur_nutzen_je_monat": [NutzenMonat(monat=m, nutzen_kwh_je_tag=n, tage=t)
+                                      for m, n, t in korrektur_nutzen_je_monat(tage_daten, ist_je_tag, ohne_vergleich)],
+    }
 
 
 async def _empfehlung_und_status(db: AsyncSession, anlage, eedc_signed, om_signed, sc_signed) -> dict:

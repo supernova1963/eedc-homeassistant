@@ -39,7 +39,7 @@ Anstoßes, schreibt er nichts. Der Kanon-Lauf (jeder Abruf nach außen) liegt in
 (``INSERT … ON CONFLICT DO NOTHING`` — der erste Stand gilt) in einer eigenen kurzen Sitzung. Ein Fehler steht als Warnung im Log
 und höchstens einmal je Tag im Aktivitäts-Protokoll.
 
-**Lesestellen** «Morgen» (K2-2) und «Vortag» (K2-5); **Aufräumen** nach 400 Tagen aus dem Job «API-Cache Cleanup» (F-11), ohne
+**Lesestellen** «Morgen» (K2-2), «Vortag» (K2-5), dazu «Mittag» und «Abend» für die Güte (K3-3, Stufe C3); **Aufräumen** nach 400 Tagen aus dem Job «API-Cache Cleanup» (F-11), ohne
 Zeile im Aktivitäts-Protokoll. Keine Änderung an ``aggregate_day`` oder einem Lösch-Weg der Messwerte (K2-4): die Zeilen fallen
 nur mit der Anlage (Fremdschlüssel) und nach 400 Tagen.
 """
@@ -62,6 +62,8 @@ logger = logging.getLogger(__name__)
 
 #: Stunden, deren Stand für den laufenden Tag das Profil trägt — das Fenster des Stands «Morgen» (K2-2).
 PROFIL_STUNDEN = (6, 7, 8)
+#: Stunden des Stands «Mittag» der Güte (K3-3) — wie die Mittags-Spalten der Tageszeile (first-write 12:00–13:59).
+MITTAG_STUNDEN = (12, 13)
 AUFBEWAHRUNG_TAGE = 400
 #: Wartezeit vor dem Kanon-Lauf, einmal je Anstoß (Spanne wie ``wetter/cache.py`` vor einem Wetter-Abruf, F-7).
 WARTE_SPANNE_S = (1.0, 30.0)
@@ -252,6 +254,29 @@ async def stand_vortag(db, anlage_id: int, quelle: str, zieltag: date) -> Option
         PrognoseStand.anlage_id == anlage_id, PrognoseStand.quelle == quelle,
         PrognoseStand.stand_tag == zieltag - timedelta(days=1), PrognoseStand.zieltag == zieltag,
     ).order_by(PrognoseStand.stunde.desc()).limit(1))).scalar_one_or_none()
+
+
+async def stand_mittag(db, anlage_id: int, quelle: str, tag: date) -> Optional[PrognoseStand]:
+    """«Mittag» (K3-3 Punkt 2, für ``sfml`` und ``noxcast``): der erste Stand mit ``stunde`` 12 oder 13 für den laufenden Tag
+    — wie die Mittags-Spalten der Tageszeile (first-write 12:00–13:59); sonst ``None``."""
+    return (await db.execute(select(PrognoseStand).where(
+        PrognoseStand.anlage_id == anlage_id, PrognoseStand.quelle == quelle, PrognoseStand.stand_tag == tag,
+        PrognoseStand.zieltag == tag, PrognoseStand.stunde.in_(MITTAG_STUNDEN),
+    ).order_by(PrognoseStand.stunde.asc()).limit(1))).scalar_one_or_none()
+
+
+async def stand_abend(db, anlage_id: int, quelle: str, tag: date) -> Optional[PrognoseStand]:
+    """«Abend» (K3-3 Punkt 2, für ``sfml`` und ``noxcast``): der letzte Stand des Tages für den Tag selbst — sonst ``None``."""
+    return (await db.execute(select(PrognoseStand).where(
+        PrognoseStand.anlage_id == anlage_id, PrognoseStand.quelle == quelle, PrognoseStand.stand_tag == tag,
+        PrognoseStand.zieltag == tag,
+    ).order_by(PrognoseStand.stunde.desc()).limit(1))).scalar_one_or_none()
+
+
+async def quellen_mit_staenden(db, anlage_id: int) -> set[str]:
+    """Die Quellen, für die an dieser Anlage überhaupt ein Stand steht — die Güte fragt die Lesestellen nur für diese."""
+    return set((await db.execute(select(PrognoseStand.quelle).where(
+        PrognoseStand.anlage_id == anlage_id).distinct())).scalars().all())
 
 
 async def aufraeumen(db, heute: Optional[date] = None) -> int:
