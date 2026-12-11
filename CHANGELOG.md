@@ -61,13 +61,6 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Sonnenstunde (ohne Genauigkeits-Tracking gibt es ihn wie bisher nicht). Unbekannt bis zum ersten Wert bleiben
   „Prognose-Abweichung heute“ (vor der ersten Sonnenstunde gibt es keine Prozentzahl) und „PV-Prognose in 3 Tagen“; die
   Sensor-Referenz nennt je Sensor, wann und warum.
-- **HA-Export: „Prognose-Abweichung heute“ zeigte −100 %, wenn der PV-Zähler heute noch keinen Wert geliefert hatte.**
-  Lieferte der Erzeugungszähler deiner PV-Anlage an einem Tag keinen Stundenwert – etwa weil der Sensor in Home Assistant
-  nicht verfügbar war –, zählte eedc das bisher Erzeugte als 0 kWh: „Prognose-Abweichung heute“ stand ab der ersten
-  Sonnenstunde der Prognose auf −100 %, und „Prognose-Abweichung auffällig“ konnte ab drei Sonnenstunden auf „an“ gehen.
-  Ohne Messwert gibt es nichts zu vergleichen: jetzt bleibt „Prognose-Abweichung heute“ dann unbekannt und
-  „Prognose-Abweichung auffällig“ nicht verfügbar, bis die erste Stunde gemessen ist. Hat der Zähler gemessen und 0 kWh
-  gezählt (etwa unter Schnee), bleibt es bei −100 %. Bis zur ersten Sonnenstunde ändert sich nichts.
 - **Importierte Historie vor dem Beginn eines Zählers: eedc zählte die ganze Summe als Menge einer Stunde.** Bekam Home
   Assistant für einen Zähler, den eedc schon übernahm, später ältere Statistik dazu (etwa eine importierte Historie, deren
   Folgesummen Home Assistant anhebt), holte eedc diese Werte nie: Die erste übernommene Stunde zählte die ganze

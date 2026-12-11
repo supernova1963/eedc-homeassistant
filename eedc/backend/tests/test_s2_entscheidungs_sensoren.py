@@ -565,8 +565,7 @@ async def test_p6_ohne_genauigkeits_tracking_gibt_es_keine_ampel(db, monkeypatch
 async def test_p6_zahl_entsteht_sobald_der_tag_prognose_hatte(db, monkeypatch):
     anlage = await _anlage(db)
     await _tagesprofil(db, anlage.id, HEUTE)
-    # Das IST (9,0 kWh) reicht bis Slot 11 — die Messgrenze des Kanons (N-544); ohne sie gibt es kein IST.
-    _stelle_quellen(monkeypatch, _prognose(ist_bisher_bis_slot=11), _preis())
+    _stelle_quellen(monkeypatch, _prognose(), _preis())
 
     werte, _ = await _rechne(db, anlage)
     sv = _sv(werte, "eedc_prognose_abweichung_heute_prozent")
@@ -585,12 +584,7 @@ async def test_p6_zahl_entsteht_sobald_der_tag_prognose_hatte(db, monkeypatch):
 
 
 async def test_p6_ampel_mit_schwelle(db, monkeypatch):
-    """Mit Lernfaktor und Historie entsteht die Ampel — und sie rechnet 2 × MAE.
-
-    Auf derselben Welt: **ohne PV-Messwert für heute** (keine Messgrenze; der Kanon führt das IST dann als 0,0) gibt es
-    kein IST und damit keine Abweichung — beide Sensoren fehlen wie bei fehlender Grundlage, nicht −100 % (gemessen an
-    der Lab-Kopie 3.12.2026). Gegenprobe: eine **gemessene** 0 kWh (Messgrenze Slot 11) bleibt −100 % und schaltet.
-    """
+    """Mit Lernfaktor und Historie entsteht die Ampel — und sie rechnet 2 × MAE."""
     anlage = await _anlage(db)
     heute = HEUTE
     await _tagesprofil(db, anlage.id, heute)
@@ -610,7 +604,7 @@ async def test_p6_ampel_mit_schwelle(db, monkeypatch):
         return 1.0
 
     monkeypatch.setattr(live_wetter, "_get_lernfaktor", _lern)
-    _stelle_quellen(monkeypatch, _prognose(ist_bisher_bis_slot=11), _preis())
+    _stelle_quellen(monkeypatch, _prognose(), _preis())
 
     from backend.services.prognose_genauigkeit_service import eedc_mae_prozent
 
@@ -626,18 +620,6 @@ async def test_p6_ampel_mit_schwelle(db, monkeypatch):
     # Abweichung −25 % liegt über 2 × MAE (20 %), und vier Sonnenstunden sind
     # vergangen ⇒ die Ampel steht auf AN.
     assert ampel.value is True
-
-    p6 = {"eedc_prognose_abweichung_heute_prozent", "eedc_prognose_auffaellig"}
-    # Ohne PV-Messwert für heute: so liefert der Kanon das Dict (IST 0,0, keine Messgrenze) — kein IST, keine Abweichung.
-    _stelle_quellen(monkeypatch, _prognose(ist_bisher_kwh=0.0, ist_bisher_bis_slot=None), _preis())
-    werte, _ = await _rechne(db, anlage)
-    assert not _keys(werte) & p6, "ohne PV-Messwert kein IST: weder −100 % noch «auffällig» (bis 11.12.2026: −100 %)"
-    # Gegenprobe: gemessene 0 kWh bis Slot 11 — eine Messung, die Quote bleibt −100 % und liegt über der Schwelle.
-    _stelle_quellen(monkeypatch, _prognose(ist_bisher_kwh=0.0, ist_bisher_bis_slot=11), _preis())
-    werte, _ = await _rechne(db, anlage)
-    null = _sv(werte, "eedc_prognose_abweichung_heute_prozent")
-    assert (null.value, null.zusatz_attribute["ist_kwh"], null.zusatz_attribute["prognose_kwh"]) == (-100.0, 0.0, 12.0)
-    assert _sv(werte, "eedc_prognose_auffaellig").value is True
 
 
 # ── 6 · Degradation (ADR-002/P4) — die Pflichtmatrix ────────────────────────
