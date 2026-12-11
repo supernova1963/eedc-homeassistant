@@ -58,6 +58,7 @@ from backend.api.routes.live_wetter_antwort import (
     _sfml_quelle,
     _solcast_quelle,
     _sonnenstunden,
+    _spanne_und_lage,
     _teilsumme_hinweis,
     _wetter_stunden,
 )
@@ -194,6 +195,30 @@ class KorrekturStatus(BaseModel):
     tage: int = 0
 
 
+class SpanneTag(BaseModel):
+    """«App: Prognose-Seiten» C3 (K3-5): die Spanne eines Tages der Seiten-Quelle — ``tage`` nur bei eedc (aus so vielen
+    gemessenen Tagen), das Band je Stunde nur bei eedc für heute (24 Backward-Slots, kWh)."""
+    quelle: str
+    unten_kwh: float
+    oben_kwh: float
+    tage: Optional[int] = None
+    stunden_unten_kwh: Optional[list[Optional[float]]] = None
+    stunden_oben_kwh: Optional[list[Optional[float]]] = None
+
+
+class LageSatz(BaseModel):
+    """«App: Prognose-Seiten» C3 (K3-7): der Lage-Satz (``heller`` · ``wie_vorhergesagt`` · ``trueber``) oder ``None`` mit
+    ``grund`` (``kein_morgen_stand`` · ``ohne_pv_stunden`` · ``keine_messgrenze`` · ``soll_zu_klein``)."""
+    quelle: str
+    satz: Optional[str] = None
+    grund: Optional[str] = None
+    ist_kwh: Optional[float] = None
+    soll_kwh: Optional[float] = None
+    bis_slot: Optional[int] = None
+    morgen_stand_kwh: Optional[float] = None
+    morgen_stand_stunde: Optional[int] = None
+
+
 class LiveWetterResponse(BaseModel):
     anlage_id: int
     verfuegbar: bool
@@ -259,6 +284,11 @@ class LiveWetterResponse(BaseModel):
     solar_noon: Optional[str] = None  # Solar Noon als "HH:MM" (z.B. "12:27")
     sunrise: Optional[str] = None  # Sonnenaufgang als "HH:MM"
     sunset: Optional[str] = None  # Sonnenuntergang als "HH:MM"
+    #: «App: Prognose-Seiten» C3 (K3-5, K3-7): Spanne heute und morgen der Seiten-Quelle, Lage-Satz — neue Felder, die
+    #: alten bleiben unverändert (``live_wetter_antwort._spanne_und_lage``).
+    spanne_heute: Optional[SpanneTag] = None
+    spanne_morgen: Optional[SpanneTag] = None
+    lage_satz: Optional[LageSatz] = None
 
 
 # ── Typisches Haushaltsprofil (BDEW H0) ──────────────────────────────────────
@@ -1190,11 +1220,14 @@ async def get_live_wetter(
                 )
             )
 
-        return _antwort(
+        antwort = _antwort(
             anlage, stunden, aktuelle_stunde, daily, sonne, zahlen, pv_prognose_aktiv,
             grundlast, profil, wahl, ist_ind, pq, prognose_quelle_tage, quelle_hat_profil, stand,
             teilsumme_hinweis,
         )
+        # «App: Prognose-Seiten» C3 (K3-5, K3-7): Spanne und Lage-Satz als neue Felder neben den alten.
+        antwort.update(await _spanne_und_lage(db, anlage, pq, zahlen, stand))
+        return antwort
 
     except httpx.HTTPStatusError as e:
         status = e.response.status_code

@@ -262,15 +262,16 @@ async def _prognose_je_tag(db, anlage_id: int, quelle: str, stand: str, tageszei
 
 
 async def _ist_des_vortags(db, anlage_id: int, tag: date) -> Optional[float]:
-    """Das Ist des Tags vor dem Fenster, nur mit Tagesvergleich — die Vergleichsgröße «wie gestern» des ersten Tags."""
-    from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag
+    """Das Ist des Tags vor dem Fenster, nur mit Tagesvergleich — die Vergleichsgröße «wie gestern» des ersten Tags; das
+    gemessene Ist wie die Güte (``pv_ist_gemessen_je_tag``: ohne PV-Schlüssel kein Ist)."""
+    from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
     from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
 
     zeile = (await db.execute(select(TagesZusammenfassung).where(
         TagesZusammenfassung.anlage_id == anlage_id, TagesZusammenfassung.datum == tag))).scalar_one_or_none()
     if zeile is None or tag in await tage_ohne_tagesvergleich(db, anlage_id, "pv", von=tag, bis=tag):
         return None
-    return (await pv_ist_je_tag(db, anlage_id, [zeile])).get(tag)
+    return (await pv_ist_gemessen_je_tag(db, anlage_id, [zeile])).get(tag)
 
 
 async def _wie_gestern(db, anlage_id: int, tage: list[date], ist: dict[date, float]) -> dict[date, float]:
@@ -350,7 +351,7 @@ def korrektur_nutzen_je_monat(tageszeilen: Sequence, ist_je_tag: dict, ohne_verg
     """K3-4 — je Kalendermonat ``(JJJJ-MM, Nutzen in kWh je Tag, Tage)``: um wie viel die gelernte Korrektur die Prognose
     näher ans Ist gebracht hat. Je Tag mit Tagesvergleich aus den drei gespeicherten Größen — ``roh`` = Σ
     ``lern_soll_stundenprofil_kwh``, ``korrigiert`` = Σ ``pv_prognose_stundenprofil`` (Stand Vortag, beide über
-    :func:`prognosen_zum_zeitpunkt`), Ist = ``pv_ist_je_tag``; fehlt eine, zählt der Tag nicht. Unabhängig von der Regel
+    :func:`prognosen_zum_zeitpunkt`), Ist = ``pv_ist_gemessen_je_tag`` (der Aufrufer übergibt es); fehlt eine, zählt der Tag nicht. Unabhängig von der Regel
     F-21 und von ``services/prognose_korrektur_nutzen.py`` (dem 30-Tage-Wächter, unberührt)."""
     from backend.core.berechnungen.prognose_genauigkeit import korrektur_nutzen_tag_kwh, mittel_je_tag_kwh
 

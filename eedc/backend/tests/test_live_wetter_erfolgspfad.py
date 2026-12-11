@@ -117,6 +117,23 @@ async def test_profil_quelle_steht_im_antwort_dict(db, monkeypatch):
     assert "profil_quelle" in res
     assert "profil_typ" in res
 
+    # «App: Prognose-Seiten» C3, Sitzung 4: die neuen Felder Spanne und Lage-Satz stehen im Dict und im Antwortmodell
+    # (diese Anlage hat keine 60 Tage und keinen Morgen-Stand: Spanne None, Lage-Satz mit Grund).
+    assert res["spanne_heute"] is None and res["spanne_morgen"] is None
+    assert (res["lage_satz"]["satz"], res["lage_satz"]["grund"]) == (None, "kein_morgen_stand")
+    live_wetter.LiveWetterResponse(**res)
+    # Gegenprobe: stirbt der Sammler, fehlen nur die neuen Felder — jedes alte Feld bleibt gleich, die Route lebt.
+    from backend.services import prognose_spanne_lage
+
+    async def _stirbt(*_a, **_k):
+        raise RuntimeError("Probe")
+
+    monkeypatch.setattr(prognose_spanne_lage, "lage_heute", _stirbt)
+    res2 = await get_live_wetter(anlage_id=anlage.id, demo=False, db=db)
+    neu = ("spanne_heute", "spanne_morgen", "lage_satz")
+    assert res2["verfuegbar"] is True and all(res2[k] is None for k in neu)
+    assert {k: v for k, v in res2.items() if k not in neu} == {k: v for k, v in res.items() if k not in neu}
+
 
 async def test_kein_nameerror_im_log(db, monkeypatch, caplog):
     """Die Log-Zeile aus dem Smoketest darf nicht wiederkommen.

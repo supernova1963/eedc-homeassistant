@@ -4849,7 +4849,7 @@ zwischen Quellen mit verschiedenen Tagen nicht vergleichbar. Die Güte zählt de
 jede Quelle mit denselben Formeln über **dieselben** Tage — SFML ohne Ausnahme.
 
 ```
-je Tag d:  P = Prognose der Quelle zum Stand,  I = pv_ist_je_tag (Σ pv_/bkw_, ohne sonstige Erzeuger)
+je Tag d:  P = Prognose der Quelle zum Stand,  I = pv_ist_gemessen_je_tag (Σ pv_/bkw_, ohne sonstige Erzeuger)
 Tagesfehler      = Ø |P − I|                       (kWh, eine Stelle)
 Schieflage       = Ø (P − I)                       (kWh, eine Stelle; + = zu hoch)
 Fehler ÷ Ertrag  = Σ|P − I| ÷ ΣI × 100             (ganze Prozent; kein Wert bei ΣI = 0)
@@ -4862,6 +4862,16 @@ Eine Zeile entsteht, wenn sie an mindestens einem solchen Tag einen Wert hat; **
 jede Zeile der Tabelle einen Wert hat. Ohne jede Quellen-Zeile bleibt die Tabelle leer. Der Schalter «Ausreißer
 ausblenden» wirkt nur auf die alten Felder. Ein Tag mit Ist 0,0 zählt (die alten Felder lassen Tage mit Ist ≤ 0,5 kWh
 aus).
+
+**Tag ohne PV-Messung ist kein Ist** (Sitzung 4 der Stufe C3, Punkt 0; Grundregel: ein fehlender Wert der Quelle ist keine
+0). Das Ist der neuen Felder liest `services/energie_profil/pv_ist_heute.py::pv_ist_gemessen_je_tag` — dieselbe Tagessumme
+und dieselbe Mischung wie `kanal_stunden.pv_ist_je_tag` (ein Rumpf, Parameter `summe`), aber ein Tag, dessen Komponenten
+keinen PV-Schlüssel (`pv_…`, `bkw_…`) mit Zahl tragen (etwa nur `waermepumpe_…`), hat **kein** Ist und zählt nicht, wie
+ein Tag ohne Komponenten (`core/berechnungen/energie.py::pv_ist_gemessen_kwh`). Ein Tag mit PV-Schlüssel und Wert 0 bleibt
+ein gemessenes Ist von 0 — an einem Kanal-Tag trägt die Bilanz jeden PV-Träger mit gedecktem Δ, an einem Tag der älteren
+Tagesart schreibt der Tagesabschluss den Schlüssel. Dasselbe gilt für das Ist des Vortags («wie gestern»), den Nutzen der
+Korrektur und die Spanne (§4.1g). Die alten Felder, der Lernfaktor, der Daten-Checker und die Reparatur lesen weiter
+`pv_ist_je_tag` (dort ist ein solcher Tag 0,0 und fällt an der Mindestmenge 0,5 kWh heraus).
 
 **Vergleichsgrößen ohne Prognosequelle** (Zeilen mit `art = "vergleich"`): «wie gestern» `P_d = I_{d−1}` (nur mit
 gültigem Ist des Vortags — vorhanden und mit Tagesvergleich; für den ersten Tag des Zeitraums liest eedc den Tag davor) ·
@@ -4899,6 +4909,45 @@ Home Assistant bis C4 an jeder Anlage ohne API-Schlüssel gegen deren Ist (Verda
 `pv_prognose_stundenprofil` (beide Stand Vortag); fehlt eine der drei Größen, zählt der Tag nicht. Je Kalendermonat des
 Zeitraums das Mittel (kWh je Tag, eine Stelle; + = die Korrektur brachte die Prognose näher ans Ist) und die Zahl der
 Tage. Unabhängig vom Wächter «Korrektur nur, wenn sie hilft» (`prognose_korrektur_nutzen.py`, unberührt).
+
+### 4.1g Spanne und Lage-Satz (neue Felder der Live-Antwort)
+
+Noch ohne Oberfläche (Stufe C3 «App: Prognose-Seiten»; sichtbar mit C4). Die Antwort von `GET /api/live/{id}/wetter`
+trägt **neben** den alten Feldern (unverändert) drei neue: `spanne_heute`, `spanne_morgen`, `lage_satz`
+(`api/routes/live_wetter_antwort.py::_spanne_und_lage`). Formeln im Layer `core/berechnungen/prognose_spanne.py` und
+`core/berechnungen/prognose_nachfuehrung.py::lage_satz`, Sammler `services/prognose_spanne_lage.py`. Ein Fehler im Sammler
+kostet nur die drei Felder (`None`), nie die Antwort.
+
+**Spanne — die Seite zeigt die Spanne der Quelle, die sie führt** (nach dem Rückfall):
+
+```
+eedc, heute:   je Tag d vor heute mit Tagesvergleich, gemessenem Ist I_d (§4.1f, kein Ist ohne PV-Schlüssel) und
+               V_d = Σ pv_prognose_stundenprofil > 0 (Stand des ersten Prefetch-Laufs nach Mitternacht):  r_d = I_d ÷ V_d
+               über die jüngsten 90 solchen Tage, mindestens 60 (sonst keine Spanne):
+               u = 10. Perzentil, o = 90. Perzentil von r (linear zwischen den Rängen, Rang (n − 1) × p ÷ 100)
+               Spanne = [V_T × u ; V_T × o]   V_T = Modell-Tageswert von heute (Σ des korrigierten Profils, nicht der
+                                               nachgeführte Wert); eine Stelle, unten nicht unter 0
+               Band je Stunde = Slot × u und Slot × o (zwei Stellen)
+eedc, morgen:  r_d = I_d ÷ letzter Stand des Vortags für d (Mitschrift, Quelle eedc, §4.1d), ab 60 solchen Tagen;
+               V = Modell-Tageswert für morgen; kein Band je Stunde
+Solcast:       p10 / p90 des Abrufs (heute: Tageswerte, morgen: Eintrag von tage_voraus), nur bei p90 > 0
+NoxCast:       Attribute p10 / p90 der Sensoren «Erwartung heute» und «Prognose morgen» (§4.1e)
+SFML:          liefert keine Spanne
+```
+
+Eine fremde Spanne mit unten über oben zeigt eedc nicht. **Kappung je Stunde** (gesetzt nach Empfehlung, Stufen-Blatt
+C3): wo das Profil der Prognose an der Wechselrichter-Grenze gekappt ist (Slot mit Abregelung > 0), steht das Band dieser
+Stunde höchstens auf der Grenze (dem gekappten Slot des Rohprofils) — beide Ränder, damit unten nie über oben liegt; die
+Spanne des Tages bleibt ungekappt (sie ist aus gemessenen Tagessummen gebildet, die Kappung steckt im Ist). `tage` nennt,
+aus wie vielen Tagen die eedc-Spanne gebildet ist.
+
+**Lage-Satz** (`lage_satz.satz`: `heller` · `wie_vorhergesagt` · `trueber`): `v = Ist ÷ Soll` mit Ist = gemessenes PV bis
+zur Messgrenze (`ist_bisher_kwh`) und Soll = Σ der Slots des Stands «Morgen» der Seiten-Quelle (letzter Stand der Stunden
+6–8, §4.1d) bis einschließlich Messgrenze. `v ≥ 1,2` ⇒ heller, `v ≤ 0,8` ⇒ trüber, sonst wie vorhergesagt. Kein Satz
+(`satz = null`, Grund in `grund`): ohne Stand «Morgen» mit Profil (`kein_morgen_stand`) · an einem Tag der älteren
+Tagesart mit lieferndem sonstigem Erzeuger — die Lesestelle des PV-Ist meldet ihn über `PvIstHeute.summe_kwh`
+(`ohne_pv_stunden`) · ohne Messgrenze oder Ist (`keine_messgrenze`) · Soll unter 1,0 kWh oder unter 20 % des Tageswerts
+des Stands «Morgen» (`soll_zu_klein`).
 
 ### 4.2 Langfrist-Prognose (12 Monate)
 

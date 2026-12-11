@@ -40,7 +40,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.berechnungen.energie import (
-    SONSTIGES_KOMPONENTEN_PREFIX, WAERMEPUMPE_KOMPONENTEN_PREFIXE, WALLBOX_KOMPONENTEN_PREFIXE, verbraucher_als_betrag,
+    SONSTIGES_KOMPONENTEN_PREFIX, WAERMEPUMPE_KOMPONENTEN_PREFIXE, WALLBOX_KOMPONENTEN_PREFIXE, summe_pv_bkw_kwh, verbraucher_als_betrag,
 )
 from backend.core.berechnungen.slot_konvention import (
     FORWARD_FELDER, RASTER_BEGINN, RASTER_ENDE, bestandszeile_fuer_stundenbeginn,
@@ -511,20 +511,22 @@ class _MitZielen(dict):
         self.ziele = ziele
 
 
-async def pv_ist_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: Sequence[Any]) -> dict[date, Optional[float]]:
+async def pv_ist_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: Sequence[Any], *,
+                       summe: Callable[[Optional[dict]], Optional[float]] = summe_pv_bkw_kwh) -> dict[date, Optional[float]]:
     """**PV-IST je Tag — die eine Stelle der Prognose-Leser** (S5 §3 (A) 11–15: Prognose-Genauigkeit des HA-Exports,
     *Prognosen → Genauigkeit*, Lernfaktor). ``Σ PV/BKW`` (``summe_pv_bkw_kwh``) über ``komponenten_kwh`` des Tages — an
     einem Kanal-Tag der Bilanz gemischt wie ``tage-werte`` (PV-Träger aus ``kanal_tage``, B-3), sonst die Tageszeile.
     ``None``: kein Kanal-Tag und die Tageszeile trägt keine Komponenten. ``tageszeilen``: ``TagesZusammenfassung``-Zeilen
-    (``datum``, ``komponenten_kwh``); die Prognose-Felder liest der Aufrufer weiter aus ihnen."""
-    from backend.core.berechnungen import summe_pv_bkw_kwh
-
+    (``datum``, ``komponenten_kwh``); die Prognose-Felder liest der Aufrufer weiter aus ihnen. ``summe``: die Tagessumme
+    über die gemischten Komponenten — ohne Angabe ``summe_pv_bkw_kwh`` (jeder bestehende Leser); die Prognosegüte der
+    Stufe C3 und die Spanne rufen über ``pv_ist_heute.pv_ist_gemessen_je_tag`` mit ``pv_ist_gemessen_kwh`` (ein Tag ohne
+    PV-Schlüssel ist dort kein Ist) — derselbe Rumpf, keine zweite Mischung."""
     if not tageszeilen:
         return {}
     komp = {z.datum: z.komponenten_kwh for z in tageszeilen}
     gemischt = await _bilanz_gemischt(db, anlage_id, min(komp), max(komp), komp)
     komp = await tagesnaht.mit_naht_komponenten(db, anlage_id, komp, gemischt)   # 2t-N: Bestandstag an der Naht
-    return {d: (summe_pv_bkw_kwh(gemischt[d]) if d in gemischt else (summe_pv_bkw_kwh(k) if k else None))
+    return {d: (summe(gemischt[d]) if d in gemischt else (summe(k) if k else None))
             for d, k in komp.items()}
 
 

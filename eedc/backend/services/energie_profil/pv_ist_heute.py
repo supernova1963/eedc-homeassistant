@@ -37,6 +37,14 @@ Mischung wie ``tage-werte``, ``komponenten_der_tage``):
 
 ``pv_kw`` selbst, die Bilanz und die Performance Ratio bleiben unberührt; gespeichert wird nichts.
 
+**Das PV-Ist je Tag der neuen Prognosegüte und der Spanne** («App: Prognose-Seiten» C3, Sitzung 4, Punkt 0 —
+``pv_ist_gemessen_je_tag``): dieselbe Tagessumme wie ``kanal_stunden.pv_ist_je_tag`` (derselbe Rumpf, dieselbe Mischung),
+aber ein Tag, dessen Komponenten keinen PV-Schlüssel tragen, ist **kein Ist** (``None``) statt 0,0 — ein fehlender Wert
+der Quelle ist keine 0 (``core/berechnungen/energie.py::pv_ist_gemessen_kwh``). Ein Tag mit PV-Schlüssel und Wert 0 bleibt
+ein Ist von 0. Leser: die Felder ``guete`` und ``korrektur_nutzen_je_monat`` der Route ``/genauigkeit`` und die Spanne
+(``services/prognose_spanne_lage.py``). Lernfaktor, alte Güte-Felder, Prognosen-Vergleich, Daten-Checker und Reparatur
+lesen weiter ``pv_ist_je_tag`` — für sie bewegt sich nichts.
+
 Schwesterdateien: ``kanal_stunden.py`` (``stunden_der_tage``, ``pv_ist_je_tag``, ``komponenten_der_tage``),
 ``services/kanal/pv_stunden.py`` (die PV-Stunden eines Kanal-Tags), ``services/prognose_adapter.py`` (``ist_profil``),
 ``services/korrekturprofil_aggregator.py`` (der Lerner).
@@ -97,6 +105,15 @@ async def pv_ist_heute(db: AsyncSession, anlage_id: int, heute: date) -> PvIstHe
 async def _pv_ist_heute(db: AsyncSession, anlage_id: int, heute: date) -> PvIstHeute:
     p = await pv_stunden_der_tage(db, anlage_id, heute, heute, felder=("pv_kw",))
     return PvIstHeute(heute, p.zeilen, p.tagessumme.get(heute))
+
+
+async def pv_ist_gemessen_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: Sequence[Any]) -> dict[date, Optional[float]]:
+    """**PV-Ist je Tag, soweit gemessen** (Modulkopf): ``kanal_stunden.pv_ist_je_tag`` mit ``pv_ist_gemessen_kwh`` — ein Tag
+    ohne PV-Schlüssel ist ``None`` wie ein Tag ohne Komponenten."""
+    from backend.core.berechnungen.energie import pv_ist_gemessen_kwh
+    from backend.services.energie_profil import kanal_stunden as ks   # Modul-Attribut: Proben stellen den Leser dort
+
+    return await ks.pv_ist_je_tag(db, anlage_id, tageszeilen, summe=pv_ist_gemessen_kwh)
 
 
 async def pv_stunden_der_tage(db: AsyncSession, anlage_id: int, von: date, bis: date, *,

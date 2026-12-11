@@ -143,3 +143,37 @@ def slots_nachgefuehrt(
         return list(slots)
     return [v if (v is None or h < ab_slot) else v * faktor for h, v in enumerate(slots)]
 
+
+# ── Lage-Satz («App: Prognose-Seiten» C3, Regelblatt K3-7) ─────────────────────────────────────────────────────────────
+#
+# «Heller als vorhergesagt», «Wie vorhergesagt» oder «Trüber als vorhergesagt»: das gemessene Ist bis zur Messgrenze
+# gegen das, was der Stand «Morgen» der Seiten-Quelle für dieselben Stunden vorhergesagt hat (Soll = Σ der Slots des
+# Morgen-Profils bis einschließlich Messgrenze, :func:`soll_bisher_kwh`). Welche Lage keinen Satz bekommt, weil Stand,
+# Profil oder Messgrenze fehlen oder das Ist an diesem Tag nicht die PV meint, entscheidet der Sammler
+# (``services/prognose_spanne_lage.py``); hier nur die Schwellen.
+
+#: Ab so viel Abweichung (±20 %) heißt der Satz «heller» bzw. «trüber» (F-10, Gernot 10.12.2026: wie empfohlen).
+LAGE_SCHWELLE: float = 0.20
+#: Unter 1 kWh Soll bis zur Messgrenze ist das Verhältnis Rauschen — kein Satz.
+LAGE_MIN_SOLL_KWH: float = 1.0
+#: Kein Satz, solange das Soll bis zur Messgrenze unter 20 % des Tageswerts des Morgen-Stands liegt (F-10: am frühen
+#: Vormittag liegt die Prognose an der gemessenen Anlage systematisch zu hoch — der Satz hieße sonst «trüber» wegen des
+#: Modells, nicht wegen des Himmels).
+LAGE_MIN_ANTEIL: float = 0.20
+LAGE_HELLER, LAGE_WIE_VORHERGESAGT, LAGE_TRUEBER = "heller", "wie_vorhergesagt", "trueber"
+
+
+def lage_satz(ist_kwh: Optional[float], soll_kwh: Optional[float], tag_kwh: Optional[float]) -> Optional[str]:
+    """Der Lage-Satz (K3-7): ``v = Ist ÷ Soll``; ``v ≥ 1 + s`` ⇒ :data:`LAGE_HELLER`, ``v ≤ 1 − s`` ⇒ :data:`LAGE_TRUEBER`,
+    sonst :data:`LAGE_WIE_VORHERGESAGT`. ``None`` (kein Satz) ohne Ist, Soll oder Tageswert, bei ``Soll <``
+    :data:`LAGE_MIN_SOLL_KWH` und solange ``Soll <`` :data:`LAGE_MIN_ANTEIL` × Tageswert des Morgen-Stands."""
+    if ist_kwh is None or soll_kwh is None or tag_kwh is None:
+        return None
+    if soll_kwh < LAGE_MIN_SOLL_KWH or soll_kwh < LAGE_MIN_ANTEIL * tag_kwh:
+        return None
+    v = ist_kwh / soll_kwh
+    if v >= 1.0 + LAGE_SCHWELLE:
+        return LAGE_HELLER
+    if v <= 1.0 - LAGE_SCHWELLE:
+        return LAGE_TRUEBER
+    return LAGE_WIE_VORHERGESAGT

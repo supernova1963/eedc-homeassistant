@@ -82,6 +82,8 @@ class _PrognoseZahlen:
     #: N-835: die Messgrenze des Kanons (``ist_bisher_bis_slot``) — ab ihr, nicht ab der Uhr, rechnet «heute
     #: (nachgeführt)» einer fremden Quelle die Slots.
     ist_bis_slot: Optional[int] = None
+    #: «App: Prognose-Seiten» C3 (K3-5): der Kanon-Tag von morgen — sein Modell-Tageswert ist ``V`` der Spanne für morgen.
+    kanon_morgen: object = None
 
 
 @dataclass
@@ -118,6 +120,11 @@ class _QuellenStand:
     noxcast_rest: Optional[float] = None
     noxcast_morgen: Optional[float] = None
     noxcast_uebermorgen: Optional[float] = None
+    #: C3 K3-5: die Spanne, wie NoxCast sie nennt (``p10``/``p90`` an «Erwartung heute» und «Prognose morgen», K3-1).
+    noxcast_p10_heute: Optional[float] = None
+    noxcast_p90_heute: Optional[float] = None
+    noxcast_p10_morgen: Optional[float] = None
+    noxcast_p90_morgen: Optional[float] = None
 
 
 @dataclass
@@ -297,6 +304,7 @@ async def _kanon_zahlen(db, anlage, profil: list[dict], pv_prognose: Optional[fl
         rest_modell=getattr(kanon, "rest_modell_kwh", None) if kanon is not None else None,
         soll_bisher=getattr(kanon, "soll_bisher_kwh", None) if kanon is not None else None,
         ist_bis_slot=getattr(kanon, "ist_bisher_bis_slot", None) if kanon is not None else None,
+        kanon_morgen=kanon.tage[1] if (kanon and len(kanon.tage) > 1) else None,
     )
 
 
@@ -466,11 +474,26 @@ async def _noxcast_quelle(pq, stand: _QuellenStand) -> None:
         stand.noxcast_rest = disc.wert("heute_rest_kwh")
         stand.noxcast_morgen = disc.wert("morgen_kwh")
         stand.noxcast_uebermorgen = disc.wert("uebermorgen_kwh")
+        stand.noxcast_p10_heute, stand.noxcast_p90_heute = _noxcast_p10_p90(disc, "heute_erwartung_kwh")
+        stand.noxcast_p10_morgen, stand.noxcast_p90_morgen = _noxcast_p10_p90(disc, "morgen_kwh")
         tage = noxcast_tagesprofile(disc, date.today())
         if tage is not None:
             stand.quelle_tagesprofile = tage
     except Exception as e:
         logger.debug(f"NoxCast-Discovery fehlgeschlagen: {e}")
+
+
+def _noxcast_p10_p90(disc, rolle: str) -> tuple[Optional[float], Optional[float]]:
+    """Die Attribute ``p10``/``p90`` (kWh des Tages) eines NoxCast-Sensors — gelesen, nicht gerechnet; unlesbar ⇒ ``None``."""
+    sensor = disc.sensoren.get(rolle)
+    attrs = (getattr(sensor, "attribute", None) or {}) if sensor is not None else {}
+    werte = []
+    for name in ("p10", "p90"):
+        try:
+            werte.append(float(attrs[name]) if attrs.get(name) is not None else None)
+        except (TypeError, ValueError):
+            werte.append(None)
+    return werte[0], werte[1]
 
 
 def _quelle_ins_profil(profil: list[dict], pq, stand: _QuellenStand) -> None:
@@ -805,6 +828,42 @@ def _mittag_werte(kanon_heute, kanon_rollend: Optional[float], stand: _QuellenSt
         "solcast_mittag_kwh": stand.solcast_kwh,
         "sfml_mittag_kwh": stand.sfml_kwh,
     }
+
+
+# ── Spanne und Lage-Satz («App: Prognose-Seiten» C3, K3-5/K3-7) ─────────────
+
+
+def _spanne_fremd(pq, stand: _QuellenStand, morgen: date) -> tuple[Optional[dict], Optional[dict]]:
+    """Die Spanne der fremden Seiten-Quelle für heute und morgen, wie sie sie liefert (``services/prognose_spanne_lage.py``)."""
+    from backend.services.prognose_spanne_lage import spanne_der_quelle
+
+    if pq.ist_solcast:
+        m = next((t for t in (stand.solcast_tage_voraus or []) if str(t.get("datum")) == morgen.isoformat()), {})
+        return (spanne_der_quelle("solcast", stand.solcast_p10, stand.solcast_p90),
+                spanne_der_quelle("solcast", m.get("p10"), m.get("p90")))
+    if pq.ist_noxcast:
+        return (spanne_der_quelle("noxcast", stand.noxcast_p10_heute, stand.noxcast_p90_heute),
+                spanne_der_quelle("noxcast", stand.noxcast_p10_morgen, stand.noxcast_p90_morgen))
+    return None, None    # SFML liefert keine Spanne
+
+
+async def _spanne_und_lage(db, anlage, pq, zahlen: _PrognoseZahlen, stand: _QuellenStand) -> dict:
+    """Die neuen Felder ``spanne_heute``, ``spanne_morgen`` und ``lage_satz`` der Seiten-Quelle (nach dem Rückfall) — sie
+    stehen neben den alten Feldern und ändern keines; ein Fehler kostet nur sie."""
+    from backend.services.prognose_spanne_lage import eedc_spanne_heute, eedc_spanne_morgen, lage_heute
+
+    heute = date.today()
+    try:
+        if pq.ist_eedc:
+            sp_heute = await eedc_spanne_heute(db, anlage.id, heute, zahlen.kanon_heute)
+            sp_morgen = await eedc_spanne_morgen(db, anlage.id, heute, zahlen.kanon_morgen)
+        else:
+            sp_heute, sp_morgen = _spanne_fremd(pq, stand, heute + timedelta(days=1))
+        lage = await lage_heute(db, anlage.id, pq.quelle, heute, zahlen.ist_bisher, zahlen.ist_bis_slot)
+    except Exception as e:  # die Live-Sicht darf an den neuen Feldern nicht sterben
+        logger.warning(f"Spanne/Lage-Satz fehlgeschlagen (Anlage {anlage.id}): {type(e).__name__}: {e}")
+        return {"spanne_heute": None, "spanne_morgen": None, "lage_satz": None}
+    return {"spanne_heute": sp_heute, "spanne_morgen": sp_morgen, "lage_satz": lage}
 
 
 # ── Antwort ──────────────────────────────────────────────────────────────────

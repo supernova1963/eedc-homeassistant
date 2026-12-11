@@ -93,6 +93,25 @@ def summe_pv_bkw_kwh(komponenten_kwh: Optional[dict]) -> float:
     return _summe_prefix(komponenten_kwh, PV_KOMPONENTEN_PREFIXE, nur_positiv=True)
 
 
+def pv_ist_gemessen_kwh(komponenten_kwh: Optional[dict]) -> Optional[float]:
+    """Das PV-Ist eines Tages, soweit die Quelle es misst: :func:`summe_pv_bkw_kwh`, aber ``None``, wenn kein Schlüssel
+    mit einem der ``PV_KOMPONENTEN_PREFIXE`` einen Zahlenwert trägt («App: Prognose-Seiten» C3, Sitzung 4, Punkt 0).
+
+    Grundregel (Quellentreue): ein fehlender Wert der Quelle ist keine 0. Ein Tag, dessen Komponenten keinen PV-Schlüssel
+    tragen (nur Wärmepumpe, Wallbox …), hat kein gemessenes PV-Ist — ``None``, wie ein Tag ohne Komponenten. Ein Tag mit
+    PV-Schlüssel und Wert 0 bleibt ein gemessenes Ist von 0 (an einem Kanal-Tag trägt die Bilanz-Komposition jeden
+    PV-Träger mit gedecktem Δ; an einem Tag der älteren Tagesart schreibt der Tagesabschluss den Schlüssel mit 0).
+    Leser nur die Prognosegüte der Stufe C3 (Felder ``guete``, ``korrektur_nutzen_je_monat``) und die Spanne (K3-5);
+    jeder andere Leser bleibt bei :func:`summe_pv_bkw_kwh`.
+    """
+    if not komponenten_kwh or not any(
+        str(k).startswith(PV_KOMPONENTEN_PREFIXE) and isinstance(v, (int, float)) and not isinstance(v, bool)
+        for k, v in komponenten_kwh.items()
+    ):
+        return None
+    return summe_pv_bkw_kwh(komponenten_kwh)
+
+
 def summe_pv_anlage_kwh(komponenten_kwh: Optional[dict]) -> float:
     """Tages-Σ NUR der PV-Anlagen-Module (`pv_`-Keys), ohne BKW (R17/Verlauf-Split).
 

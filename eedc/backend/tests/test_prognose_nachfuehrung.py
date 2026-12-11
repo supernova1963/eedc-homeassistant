@@ -387,3 +387,82 @@ def test_live_fremde_quelle_ab_der_grenze():
     _rest_der_quelle(SimpleNamespace(ist_eedc=False), stand, zahlen, datetime(2026, 11, 25, 12, 30))
     assert zahlen.rest == 0.5 * 2.0 + 2.0 * 3, "Rest der Quelle ab 12:30 (Slot 13 halb, 14…16)"
     assert zahlen.rollend == 3.0 + 2.0 * 5, "Slots 12…16 nach der Grenze 11"
+
+
+# ── «App: Prognose-Seiten» C3, Sitzung 4: Spanne (K3-5) und Lage-Satz (K3-7) im Layer ──────────────────────────────────
+
+
+def test_spanne_ab_60_tagen_perzentile_und_kappung_je_stunde(monkeypatch):
+    """K3-5 Punkt 7: 59 Tage ⇒ keine Spanne, 60 ⇒ Spanne; Perzentile an einer festen Reihe (linear zwischen den Rängen);
+    die jüngsten 90 Tage; Ist 0 zählt, ``V`` 0 nicht; unten nie unter 0; Band je Stunde mit Kappung (Gesetzt 2).
+    Gegenprobe im selben Test: mit 59 Tagen gerechnet gibt es eine Spanne."""
+    from backend.core.berechnungen import prognose_spanne as ps
+
+    assert ps.perzentil([3.0, 1.0, 2.0, 5.0, 4.0], 10.0) == pytest.approx(1.4)
+    assert ps.perzentil([3.0, 1.0, 2.0, 5.0, 4.0], 90.0) == pytest.approx(4.6)
+    assert ps.perzentil([7.0], 90.0) == 7.0
+    # r = 0,5 + i/59 (i = 0 … 59) ⇒ P10 an Rang 5,9 = 0,6 · P90 an Rang 53,1 = 1,4.
+    paare = [(10.0 * (0.5 + i / 59), 10.0) for i in range(60)]
+    f = ps.spanne_faktoren(paare)
+    assert (round(f.unten, 6), round(f.oben, 6), f.tage) == (0.6, 1.4, 60)
+    assert ps.spanne_faktoren(paare[1:]) is None, "59 Tage ⇒ keine Spanne"
+    assert ps.spanne_faktoren(paare[1:] + [(5.0, 0.0), (None, 10.0)]) is None, "V = 0 und fehlendes Ist zählen nicht"
+    assert ps.spanne_faktoren([(0.0, 10.0)] + paare[1:]).tage == 60, "ein gemessenes Ist 0 zählt"
+    juengste = ps.spanne_faktoren([(30.0, 10.0)] * 40 + paare + [(10.0, 10.0)] * 30)
+    assert juengste.tage == 90 and juengste.oben < 3.0, "nur die jüngsten 90 Tage — die 40 ältesten (r = 3) fallen heraus"
+    assert ps.spanne_kwh(20.0, f) == (12.0, 28.0)
+    assert ps.spanne_kwh(20.0, ps.SpanneFaktoren(-0.1, 1.2, 60)) == (0.0, 24.0), "unten nicht unter 0"
+    assert ps.spanne_kwh(None, f) is None and ps.spanne_kwh(20.0, None) is None
+    unten, oben = ps.band_je_stunde([None, 0.0, 4.0, 6.0], f, [None, None, None, 7.0])
+    assert (unten, oben) == ([None, 0.0, 2.4, 3.6], [None, 0.0, 5.6, 7.0]), "Slot 3 an der Grenze 7,0 gekappt"
+    assert ps.band_je_stunde([6.0], f, [3.0]) == ([3.0], [3.0]), "beide Ränder an der Grenze — unten nie über oben"
+    assert ps.band_je_stunde([6.0], f)[1] == [8.4], "ohne Kappung: Slot × o"
+
+    # Gegenprobe: mit 59 Tagen gerechnet zeigt eedc eine Spanne — die Schwelle trägt das «None» oben.
+    monkeypatch.setattr(ps, "SPANNE_MIN_TAGE", 59)
+    assert ps.spanne_faktoren(paare[1:]) is not None
+
+
+def test_spanne_der_fremden_quelle():
+    """K3-5 Punkt 2: Solcast ``p10``/``p90`` (heute aus dem Abruf, morgen aus ``tage_voraus``), NoxCast ``p10``/``p90`` der
+    zwei Sensoren, SFML keine; ``p90`` 0 (fehlendes Attribut) und unten über oben ⇒ keine Spanne."""
+    from backend.api.routes.live_wetter_antwort import _QuellenStand, _spanne_fremd
+    from backend.services.prognose_spanne_lage import spanne_der_quelle
+
+    morgen = date(2026, 12, 12)
+    solcast = SimpleNamespace(ist_solcast=True, ist_noxcast=False)
+    stand = _QuellenStand(solcast_p10=8.04, solcast_p90=15.96,
+                          solcast_tage_voraus=[{"datum": "2026-12-12", "p10": 3.0, "p90": 9.0}])
+    heute, m = _spanne_fremd(solcast, stand, morgen)
+    assert (heute["quelle"], heute["unten_kwh"], heute["oben_kwh"], heute["tage"]) == ("solcast", 8.0, 16.0, None)
+    assert (m["unten_kwh"], m["oben_kwh"]) == (3.0, 9.0)
+    assert _spanne_fremd(solcast, _QuellenStand(solcast_p10=0.0, solcast_p90=0.0), morgen) == (None, None)
+    nox = SimpleNamespace(ist_solcast=False, ist_noxcast=True)
+    h, m = _spanne_fremd(nox, _QuellenStand(noxcast_p10_heute=2.0, noxcast_p90_heute=6.0, noxcast_p10_morgen=7.0,
+                                            noxcast_p90_morgen=5.0), morgen)
+    assert (h["quelle"], h["unten_kwh"], h["oben_kwh"]) == ("noxcast", 2.0, 6.0) and m is None, "unten über oben: keine"
+    assert _spanne_fremd(SimpleNamespace(ist_solcast=False, ist_noxcast=False), _QuellenStand(), morgen) == (None, None)
+    assert spanne_der_quelle("solcast", None, 5.0) is None
+
+
+def test_lage_satz_raender_und_schwellen(monkeypatch):
+    """K3-7 Punkt 7: Soll 0,99 / 1,0; ``v`` genau an der Schwelle (1,2 ⇒ heller, 0,8 ⇒ trüber); Mindestmenge 19,9 % / 20 %
+    des Tageswerts. Gegenproben im selben Test: ohne die 1-kWh-Grenze, ohne die Mindestmenge."""
+    from backend.core.berechnungen import prognose_nachfuehrung as pn
+
+    assert pn.lage_satz(0.99, 0.99, 2.0) is None, "Soll unter 1 kWh"
+    assert pn.lage_satz(1.0, 1.0, 2.0) == pn.LAGE_WIE_VORHERGESAGT
+    assert pn.lage_satz(6.0, 5.0, 10.0) == pn.LAGE_HELLER, "v = 1,2 genau ⇒ heller"
+    assert pn.lage_satz(5.95, 5.0, 10.0) == pn.LAGE_WIE_VORHERGESAGT
+    assert pn.lage_satz(4.0, 5.0, 10.0) == pn.LAGE_TRUEBER, "v = 0,8 genau ⇒ trüber"
+    assert pn.lage_satz(4.05, 5.0, 10.0) == pn.LAGE_WIE_VORHERGESAGT
+    assert pn.lage_satz(0.0, 5.0, 10.0) == pn.LAGE_TRUEBER, "gemessene 0 ist ein Wert"
+    assert pn.lage_satz(1.99, 1.99, 10.0) is None, "19,9 % des Tageswerts"
+    assert pn.lage_satz(2.0, 2.0, 10.0) == pn.LAGE_WIE_VORHERGESAGT, "20 % des Tageswerts"
+    assert pn.lage_satz(None, 5.0, 10.0) is None and pn.lage_satz(5.0, None, 10.0) is None
+    assert pn.lage_satz(5.0, 5.0, None) is None
+
+    monkeypatch.setattr(pn, "LAGE_MIN_SOLL_KWH", 0.0)
+    assert pn.lage_satz(0.99, 0.99, 2.0) == pn.LAGE_WIE_VORHERGESAGT, "Gegenprobe ohne die 1-kWh-Grenze"
+    monkeypatch.setattr(pn, "LAGE_MIN_ANTEIL", 0.0)
+    assert pn.lage_satz(1.99, 1.99, 10.0) == pn.LAGE_WIE_VORHERGESAGT, "Gegenprobe ohne die Mindestmenge"

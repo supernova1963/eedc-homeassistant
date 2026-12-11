@@ -349,7 +349,7 @@ async def get_prognosen_genauigkeit(
         ausreisser_schwelle_prozent=AUSREISSER_SCHWELLE,
         zeitpunkt=zeitpunkt,
         **await _empfehlung_und_status(db, anlage, eedc_signed, om_signed, sc_signed),
-        **await _guete_felder(db, anlage, tage_daten, ist_je_tag, ohne_vergleich, stand, zeitpunkt),
+        **await _guete_felder(db, anlage, tage_daten, ohne_vergleich, stand, zeitpunkt),
     )
 
 
@@ -361,9 +361,12 @@ def _kennzahlen_felder(k) -> dict:
                                        "treffer_prozent")}
 
 
-async def _guete_felder(db: AsyncSession, anlage, tage_daten, ist_je_tag, ohne_vergleich, stand, zeitpunkt) -> dict:
-    """«App: Prognose-Seiten» C3: die neuen Felder (K3-3, K3-2, K3-4, Regel F-21) aus denselben Tageszeilen, demselben
-    Ist und denselben Tagen ohne Tagesvergleich wie die alten Felder. F-21 entscheidet VOR der Tabelle."""
+async def _guete_felder(db: AsyncSession, anlage, tage_daten, ohne_vergleich, stand, zeitpunkt) -> dict:
+    """«App: Prognose-Seiten» C3: die neuen Felder (K3-3, K3-2, K3-4, Regel F-21) aus denselben Tageszeilen und denselben
+    Tagen ohne Tagesvergleich wie die alten Felder. F-21 entscheidet VOR der Tabelle. Das Ist ist das gemessene
+    (``pv_ist_gemessen_je_tag``, Sitzung 4 Punkt 0): ein Tag ohne PV-Schlüssel zählt nicht — die alten Felder lesen
+    weiter ``pv_ist_je_tag`` (dort ist er 0,0 und fällt an der Mindestmenge heraus)."""
+    from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
     from backend.services.prognose_genauigkeit_service import (
         guete_tabelle,
         korrektur_nutzen_je_monat,
@@ -371,6 +374,7 @@ async def _guete_felder(db: AsyncSession, anlage, tage_daten, ist_je_tag, ohne_v
         stand_der_anfrage,
     )
 
+    ist_je_tag = await pv_ist_gemessen_je_tag(db, anlage.id, tage_daten)
     quellen = await quellen_der_anlage(db, anlage)
     tabelle = await guete_tabelle(db, anlage.id, tage_daten, ist_je_tag, ohne_vergleich,
                                   stand_der_anfrage(stand, zeitpunkt), quellen)

@@ -801,3 +801,117 @@ async def test_f21_quellen_des_home_assistant_nur_an_der_gewaehlten_oder_einzige
 
 async def _falsch():
     return False
+
+
+async def test_tag_ohne_pv_schluessel_ist_in_der_guete_kein_ist(db, uhr, monkeypatch):
+    """«App: Prognose-Seiten» C3, Sitzung 4, Punkt 0 — ein fehlender Wert der Quelle ist keine 0: ein Tag, dessen
+    Komponenten keinen PV-Schlüssel tragen (13.10.: nur Wärmepumpe), zählt in den Feldern ``guete`` und
+    ``korrektur_nutzen_je_monat`` nicht; ein Tag mit PV-Schlüssel und Wert 0 (11.10.) bleibt ein Ist von 0. Die alten Felder
+    und ``pv_ist_je_tag`` (Lernfaktor, Daten-Checker, Reparatur) bleiben bitgleich (der Tag ist dort 0,0)."""
+    from backend.services.energie_profil import kanal_stunden as ks
+    from backend.services.energie_profil import pv_ist_heute
+
+    a = await _anlage_mit_mitschrift(db)
+    t0, t1, t2, t3, t4 = (date(2026, 10, d) for d in (9, 10, 11, 12, 13))
+    db.add(TagesZusammenfassung(anlage_id=a.id, datum=t0, komponenten_kwh={"pv_1": 12.0}))
+    for d, komp, eedc, om in ((t1, {"pv_1": 10.0}, 12.0, 15.0), (t2, {"pv_1": 0.0}, 3.0, 4.0),
+                              (t3, {"pv_1": 20.0}, 18.0, 25.0), (t4, {"waermepumpe_9": 5.0}, 15.0, 16.0)):
+        db.add(TagesZusammenfassung(anlage_id=a.id, datum=d, komponenten_kwh=komp, pv_prognose_stundenprofil=_profil(eedc),
+                                    lern_soll_stundenprofil_kwh=_profil(om)))
+    await db.flush()
+    zeilen = list((await db.execute(select(TagesZusammenfassung).where(
+        TagesZusammenfassung.anlage_id == a.id).order_by(TagesZusammenfassung.datum))).scalars())
+
+    alt = await ks.pv_ist_je_tag(db, a.id, zeilen)
+    neu = await pv_ist_heute.pv_ist_gemessen_je_tag(db, a.id, zeilen)
+    assert (alt[t2], alt[t4]) == (0.0, 0.0), "bestehende Leser: unverändert 0,0"
+    assert (neu[t2], neu[t4]) == (0.0, None) and neu[t1] == alt[t1] == 10.0, "(b) bleibt 0, (c) ist kein Ist"
+
+    r = await _route_stand(db, a.id, "vortag")
+    eedc = _zeilen(r)["eedc"]
+    # eedc: |12−10| + |3−0| + |18−20| = 7 ÷ 3 = 2,3 — der 13.10. zählt nicht.
+    assert (r.guete.tage, eedc.tagesfehler_kwh) == (3, 2.3)
+    # Nutzen: 3 + 1 + 3 = 7 ÷ 3 = 2,3.
+    assert [(n.nutzen_kwh_je_tag, n.tage) for n in r.korrektur_nutzen_je_monat] == [(2.3, 3)]
+    assert [t.ist_kwh for t in r.tage] == [10.0, 0.0, 20.0, 0.0], "alte Felder: der Tag steht dort weiter mit 0,0"
+
+    # Gegenprobe im selben Test: ohne die Unterscheidung zählt der 13.10. als Ist 0 — ein Tag mehr, der Tagesfehler steigt.
+    monkeypatch.setattr(pv_ist_heute, "pv_ist_gemessen_je_tag", ks.pv_ist_je_tag)
+    g = await _route_stand(db, a.id, "vortag")
+    assert (g.guete.tage, _zeilen(g)["eedc"].tagesfehler_kwh) == (4, 5.5)
+    assert [(n.nutzen_kwh_je_tag, n.tage) for n in g.korrektur_nutzen_je_monat] == [(2.0, 4)]
+    assert [t.ist_kwh for t in g.tage] == [t.ist_kwh for t in r.tage]
+
+
+async def test_spanne_und_lage_aus_den_tagen_der_anlage(db, monkeypatch):
+    """«App: Prognose-Seiten» C3, Sitzung 4 — der Sammler (``services/prognose_spanne_lage.py``) an einer Anlage.
+
+    K3-5 heute: 60 Tage vor heute mit Vortagswert ``V`` 10 kWh und Ist ``10 × (0,5 + i/59)`` ⇒ ``u`` 0,6, ``o`` 1,4; dazu ein
+    älterer Tag ohne PV-Schlüssel (Punkt 0: kein Ist) und ein Tag mit ``V`` 0 — beide zählen nicht. Spanne bei ``V_T`` 20 =
+    [12,0; 28,0], Band je Stunde mit Kappung (Gesetzt 2). K3-5 morgen aus ``Ist ÷ letzter Stand des Vortags`` (Mitschrift
+    ``eedc``). K3-7 aus dem Stand «Morgen». Gegenproben im selben Test: ein Tag weniger ⇒ keine Spanne; der Tag ohne
+    PV-Schlüssel als 0 gezählt ⇒ 61 Tage und ``u`` am Rang 6 (unten 11,7); 59 Stände des Vortags ⇒ keine Spanne für morgen."""
+    from types import SimpleNamespace
+
+    from backend.services import prognose_spanne_lage as sl
+    from backend.services.energie_profil import kanal_stunden as ks
+    from backend.services.energie_profil import pv_ist_heute
+
+    a = await _anlage_mit_mitschrift(db)
+    tage = [HEUTE - timedelta(days=60 - i) for i in range(60)]          # ältester zuerst, letzter = gestern
+    for i, d in enumerate(tage):
+        db.add(TagesZusammenfassung(anlage_id=a.id, datum=d, komponenten_kwh={"pv_1": 10.0 * (0.5 + i / 59)},
+                                    pv_prognose_stundenprofil=_profil(10.0)))
+        db.add(_stand(a.id, "eedc", d - timedelta(days=1), 23, d, 10.0))               # «Vortag» für morgen
+    db.add(TagesZusammenfassung(anlage_id=a.id, datum=HEUTE - timedelta(days=61), komponenten_kwh={"waermepumpe_9": 4.0},
+                                pv_prognose_stundenprofil=_profil(10.0)))            # (c): kein Ist
+    db.add(TagesZusammenfassung(anlage_id=a.id, datum=HEUTE - timedelta(days=62), komponenten_kwh={"pv_1": 3.0},
+                                pv_prognose_stundenprofil=_profil(0.0)))             # V = 0: zählt nicht
+    await db.flush()
+
+    profil = SimpleNamespace(stundenprofil_export_kwh=[0.0] * 10 + [4.0, 6.0] + [0.0] * 12)
+    kanon = SimpleNamespace(eedc_kwh=20.0, profil=profil, om_stundenprofil_kwh=[0.0] * 11 + [7.0] + [0.0] * 12,
+                            abregelung_om_stundenprofil_kwh=[0.0] * 11 + [1.5] + [0.0] * 12)
+    sp = await sl.eedc_spanne_heute(db, a.id, HEUTE, kanon)
+    assert (sp["quelle"], sp["unten_kwh"], sp["oben_kwh"], sp["tage"]) == ("eedc", 12.0, 28.0, 60)
+    assert sp["stunden_unten_kwh"][10:12] == [2.4, 3.6] and sp["stunden_oben_kwh"][10:12] == [5.6, 7.0], "Slot 11 an 7,0"
+    assert await sl.eedc_spanne_heute(db, a.id, HEUTE, SimpleNamespace(eedc_kwh=None)) is None
+    sp_m = await sl.eedc_spanne_morgen(db, a.id, HEUTE, SimpleNamespace(eedc_kwh=30.0))
+    assert (sp_m["unten_kwh"], sp_m["oben_kwh"], sp_m["tage"], sp_m["stunden_oben_kwh"]) == (18.0, 42.0, 60, None)
+
+    # K3-7: Stand «Morgen» 7 Uhr, Tageswert 20, Slots 8 … 15 je 2,5 kWh; Messgrenze Slot 11 ⇒ Soll 10,0 (inklusive).
+    db.add(_stand(a.id, "eedc", HEUTE, 6, HEUTE, 30.0))
+    morgen = _stand(a.id, "eedc", HEUTE, 7, HEUTE, 20.0)
+    morgen.stundenprofil = [0.0] * 8 + [2.5] * 8 + [0.0] * 8
+    db.add(morgen)
+    await db.flush()
+    lage = await sl.lage_heute(db, a.id, "eedc", HEUTE, 12.0, 11)
+    assert (lage["satz"], lage["grund"], lage["soll_kwh"], lage["morgen_stand_kwh"], lage["morgen_stand_stunde"]) == (
+        "heller", None, 10.0, 20.0, 7)
+    assert (await sl.lage_heute(db, a.id, "eedc", HEUTE, 8.0, 11))["satz"] == "trueber"
+    assert (await sl.lage_heute(db, a.id, "eedc", HEUTE, 9.0, 11))["satz"] == "wie_vorhergesagt"
+    assert (await sl.lage_heute(db, a.id, "eedc", HEUTE, 1.0, 8))["grund"] == "soll_zu_klein", "2,5 < 20 % von 20"
+    assert (await sl.lage_heute(db, a.id, "eedc", HEUTE, None, None))["grund"] == "keine_messgrenze"
+    assert (await sl.lage_heute(db, a.id, "solcast", HEUTE, 12.0, 11))["grund"] == "kein_morgen_stand"
+
+    async def _sonstiger_erzeuger(*_a, **_k):        # die Lesestelle meldet einen Tag der älteren Tagesart mit Erzeuger
+        return SimpleNamespace(summe_kwh=7.0)
+
+    with monkeypatch.context() as m:
+        m.setattr(pv_ist_heute, "pv_ist_heute", _sonstiger_erzeuger)
+        ohne = await sl.lage_heute(db, a.id, "eedc", HEUTE, 12.0, 11)
+    assert (ohne["satz"], ohne["grund"]) == (None, "ohne_pv_stunden")
+
+    # Gegenproben: der Tag ohne PV-Schlüssel als Ist 0 ⇒ er zählt (r = 0, 61 Tage, P10 an Rang 6 ⇒ 0,585 × 20 = 11,7);
+    # ein Tag weniger ⇒ keine Spanne.
+    with monkeypatch.context() as m:
+        m.setattr(pv_ist_heute, "pv_ist_gemessen_je_tag", ks.pv_ist_je_tag)
+        g = await sl.eedc_spanne_heute(db, a.id, HEUTE, kanon)
+    assert (g["unten_kwh"], g["oben_kwh"], g["tage"]) == (11.7, 28.0, 61)
+    await db.execute(TagesZusammenfassung.__table__.delete().where(
+        TagesZusammenfassung.anlage_id == a.id, TagesZusammenfassung.datum == tage[0]))
+    from backend.models.prognose_stand import PrognoseStand
+    await db.execute(PrognoseStand.__table__.delete().where(
+        PrognoseStand.anlage_id == a.id, PrognoseStand.zieltag == tage[0]))
+    assert await sl.eedc_spanne_heute(db, a.id, HEUTE, kanon) is None, "59 Tage"
+    assert await sl.eedc_spanne_morgen(db, a.id, HEUTE, SimpleNamespace(eedc_kwh=30.0)) is None, "59 Stände des Vortags"
