@@ -24,7 +24,7 @@ import { useChartTheme, useTheme } from '../../context/ThemeContext'
 import { useLegendenToggle, useSchmaleAchse } from '../../hooks'
 import type { SonnenbahnAntwort, SonnenbahnFeld, SonnenbahnHeuteStunde } from '../../api/korrekturprofil'
 import {
-  BAHN_NAME, FARBE_SCHRAFFUR, FARBE_UEBER, FARBE_UM, FARBE_UNTER, LEGENDE_NAMEN, feldTitel, horizontTitel, pvTitel,
+  BAHN_NAME, FARBE_SCHRAFFUR, FARBE_UEBER, FARBE_UM, FARBE_UNTER, feldTitel, legendenName, horizontTitel, pvTitel,
   pvZeile, sonneTitel, stundeTitel, type SonnenbahnReiter,
 } from './sonnenbahnTexte'
 
@@ -128,11 +128,15 @@ function Vorne({ flaeche, a, farben, dunkel, kompakt, zeigen }: {
         const sx = x(s.az)
         const sy = y(s.hoehe)
         // Beschriftung unter der Sonne, unter der Stundenzahl — über der Bahn stehen die Faktor-Pillen; tief am Horizont
-        // darüber (unten stünde sie in der Achse).
+        // darüber (unten stünde sie in der Achse). Am Telefon (kompakt) stehen die Stundenzahlen zu dicht: dort trägt der
+        // Legenden-Eintrag «Sonne jetzt» die Uhrzeit, im Diagramm steht nur der Punkt (Nachbesserung 12.12.2026).
         return (
           <Titel text={sonneTitel(s)}>
             <circle cx={sx} cy={sy} r={8} fill={farben.sonne} stroke={farben.punkt} strokeWidth={2} data-testid="sonnenbahn-sonne" />
-            <text x={sx} y={s.hoehe < 6 ? sy - 14 : sy + 31} textAnchor="middle" fontSize={11} fontWeight={600} fill={farben.sonne}>jetzt {s.zeit}</text>
+            {!kompakt && (
+              <text x={sx} y={s.hoehe < 6 ? sy - 14 : sy + 31} textAnchor="middle" fontSize={11} fontWeight={600} fill={farben.sonne}
+                data-testid="sonnenbahn-sonne-zeit">jetzt {s.zeit}</text>
+            )}
           </Titel>
         )
       })()}
@@ -264,7 +268,7 @@ export function KorrekturprofilSonnenbahn({ antwort, reiter }: { antwort: Sonnen
         </ResponsiveContainer>
       </div>
       {antwort.horizont && <p className="sr-only">{horizontTitel(antwort.horizont)}</p>}
-      <ChartLegende payload={eintraege} onItemClick={legende.onItemClick} formatter={(v: string) => LEGENDE_NAMEN[v] ?? v} />
+      <ChartLegende payload={eintraege} onItemClick={legende.onItemClick} formatter={(v: string) => legendenName(v, kompakt, antwort)} />
       {(mitFaktoren || felder.length > 0) && (
         <FarbSchluessel farben={farben} dunkel={isDark} grenzen={antwort.grenzen} mitFeldern={felder.some((f) => !f.wirkt)} />
       )}

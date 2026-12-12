@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({ getProfile: vi.fn(), getSonnenbahn: vi.fn(), agg
 vi.mock('../../api/korrekturprofil', async (orig) => ({ ...(await orig<Record<string, unknown>>()), ...api }))
 
 import { KorrekturprofilHeatmapCard } from './KorrekturprofilHeatmapCard'
+import { legendenName } from './sonnenbahnTexte'
 
 const feld = (az: number, hoehe: number, faktor: number, stunden: number, wirkt: boolean) => ({
   az, az_bis: az + 10, az_bin: az, az_bin_bis: az + 10, hoehe, hoehe_bis: hoehe + 10, faktor, stunden, schwelle: 15, wirkt,
@@ -81,6 +82,11 @@ describe('KorrekturprofilHeatmapCard — Sonnenbahn und Korrekturprofil', () => 
     expect(screen.getByText(/Felder «Alle»: 2, davon wirken 1\./)).toBeInTheDocument()
     expect(screen.getByText(/Sonne jetzt \(08:11 Uhr\) unter dem Horizont\./)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Alle · 2' })).toBeInTheDocument()
+    // Keine eigene Überschrift in der Karte (der Blockkopf trägt sie, H2); «Neu aggregieren» bleibt, ebenso die Einleitung.
+    expect(screen.queryByRole('heading', { name: 'Sonnenbahn und Korrekturprofil' })).toBeNull()
+    expect(screen.queryByText('Sonnenbahn und Korrekturprofil')).toBeNull()
+    expect(screen.getByRole('button', { name: /Neu aggregieren/ })).toBeInTheDocument()
+    expect(screen.getByText(/^Wo die Sonne über der Anlage steht/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^Saison/ }))
     expect(container.querySelectorAll('[data-wirkt]')).toHaveLength(0)
@@ -91,7 +97,22 @@ describe('KorrekturprofilHeatmapCard — Sonnenbahn und Korrekturprofil', () => 
     api.getSonnenbahn.mockResolvedValue(antwort({ sonne_jetzt: { zeit: '11:00', az: 165, richtung: 'Süd', hoehe: 14, ueber_horizont: true } }))
     const { container, unmount } = renderMitProvidern(<KorrekturprofilHeatmapCard anlageId={1} />)
     await waitFor(() => expect(container.querySelector('[data-testid="sonnenbahn-sonne"]')).not.toBeNull())
+    expect(container.querySelector('[data-testid="sonnenbahn-sonne-zeit"]')?.textContent).toBe('jetzt 11:00')
     unmount()
+    // Telefon (schmale Achse): der Punkt bleibt, die Beschriftung «jetzt HH:MM» entfällt (sie lag über den Stundenzahlen der
+    // Bahn); die Uhrzeit steht in der Legende.
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({
+      matches: true, media: '', onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    }))
+    const k = renderMitProvidern(<KorrekturprofilHeatmapCard anlageId={1} />)
+    await waitFor(() => expect(k.container.querySelector('[data-testid="sonnenbahn-sonne"]')).not.toBeNull())
+    expect(k.container.querySelector('[data-testid="sonnenbahn-sonne-zeit"]')).toBeNull()
+    expect(legendenName('sonne', true, antwort({ sonne_jetzt: { zeit: '11:00', az: 165, richtung: 'Süd', hoehe: 14, ueber_horizont: true } })))
+      .toBe('Sonne jetzt (11:00 Uhr)')
+    expect(legendenName('sonne', false, antwort())).toBe('Sonne jetzt')
+    k.unmount()
+    stubMatchMedia()
 
     const t = renderMitProvidern(<KorrekturprofilHeatmapCard anlageId={1} ansicht="tabelle" />)
     await waitFor(() => expect(t.container.querySelector('table')).not.toBeNull())

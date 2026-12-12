@@ -1,20 +1,22 @@
 /**
- * Sonnenbahn und Korrekturprofil — Block in *Auswertungen → Prognose*, Abschnitt Prognosegüte (Parkbar-Kennung
- * `card:heatmap`; bis 4.3.x «Korrekturprofil-Heatmap»). «App: Prognose-Seiten», fünfte Stufe «Abnahme», Go Gernot
- * 12.12.2026 (Konzept `plans/konzept-sonnenbahn-2026-12-12.md`, E1).
+ * Sonnenbahn und Korrekturprofil — eigener Block in *Auswertungen → Prognose*, nach «Prognosegüte» (Parkbar-Kennung
+ * `card:heatmap`; bis 4.3.x «Korrekturprofil-Heatmap», bis 12.12.2026 eine Karte im Block «Prognosegüte»).
+ * «App: Prognose-Seiten», fünfte Stufe «Abnahme», Go Gernot 12.12.2026 (Konzept `plans/konzept-sonnenbahn-2026-12-12.md`, E1;
+ * eigener Block: Gernots Wort 12.12.2026).
  *
- * Zwei Ansichten über den Umschalter «Diagramm | Tabelle» im Kopf des Blocks «Prognosegüte» und im Fokus (`ansicht`):
+ * Zwei Ansichten über den eigenen Umschalter «Diagramm | Tabelle» im Kopf des Blocks und im Fokus (`ansicht`):
  * - **Diagramm** (`KorrekturprofilSonnenbahn`): die Sonnenbahn mit Horizont, den Feldern des Korrekturprofils und dem
  *   Faktor, mit dem eedc jede Stunde von heute rechnet — aus `GET …/sonnenbahn`.
  * - **Tabelle**: das Raster je Wetterklasse (Azimut × Elevation, eine Kachel je Feld) bzw. «Saison» (Monat × Stunde)
  *   aus `GET …/profile`; blass, was gesammelt ist, aber noch nicht wirkt (`wirkt` der Sonnenbahn-Antwort bzw.
  *   `saison[].wirkt`), im Tooltip die Stunden je Feld.
  * Reiter mit Anzahl der Felder, Vorwahl «Alle». Empty-State ohne Profil: «Neu aggregieren» stößt eine Aggregation an.
+ * Keine eigene Überschrift — die trägt der Blockkopf (`SONNENBAHN_TITEL`, gesetzt in `v4/AuswertungenPrognoseV4.tsx`).
  *
  * Strikt eedc-intern (kein Quellen-Vergleich, siehe Tom-HA-Versprechen).
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Sigma, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { Button, Card } from '../../components/ui'
 import { ScrollSchatten } from '../../components/ui/ScrollSchatten'
 import { fmtZahl, korrekturFaktorFarbe, SONNENBAHN_FARBEN } from '../../lib'
@@ -30,7 +32,7 @@ import {
 } from '../../api/korrekturprofil'
 import { KorrekturprofilSonnenbahn } from './KorrekturprofilSonnenbahn'
 import {
-  LADE_TEXT, OHNE_KOORDINATEN, SONNENBAHN_EINLEITUNG, SONNENBAHN_REITER, SONNENBAHN_TITEL, TABELLE_EINLEITUNG,
+  LADE_TEXT, OHNE_KOORDINATEN, SONNENBAHN_EINLEITUNG, SONNENBAHN_REITER, TABELLE_EINLEITUNG,
   feldTitel, reiterText, sonnenbahnSaetze, standText, type SonnenbahnReiter,
 } from './sonnenbahnTexte'
 
@@ -244,11 +246,9 @@ export function KorrekturprofilHeatmapCard({ anlageId, ansicht = 'chart' }: Prop
 
   return (
     <Card>
-      <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
-        <h3 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-          <Sigma className="h-4 w-4 text-orange-500" />
-          {SONNENBAHN_TITEL}
-        </h3>
+      {/* Keine eigene Überschrift: der Kopf des Blocks «Sonnenbahn und Korrekturprofil» (und des Vollbilds) trägt sie
+          (Entscheid Master-Sitzung 12.12.2026, H2). */}
+      <div className="flex justify-end mb-2" data-testid="sonnenbahn-kartenkopf">
         {/* D12-13: kein nativer `title` mehr — der lange Hinweis ragte am rechten
             Seitenrand aus dem Viewport. Dieselbe Erklärung („Datenbasis: Day-Ahead-
             Snapshots + stündliche Wetter-Historie") steht sichtbar im Kartentext unten. */}
@@ -276,10 +276,11 @@ export function KorrekturprofilHeatmapCard({ anlageId, ansicht = 'chart' }: Prop
 
       {isEmpty && !loading && !diagramm && (
         <div className="text-xs text-gray-500">
-          Noch kein Korrekturprofil aggregiert. Sobald die Beobachtungs-Phase
-          genug Tage gesammelt hat, läuft der Scheduler nightly. Du kannst
-          oben „Neu aggregieren" anstoßen, um den ersten Lauf manuell zu
-          starten.
+          Noch kein Korrekturprofil. eedc rechnet es jede Nacht um 02:30 Uhr
+          neu, aus den Tagen, für die eedc am Vortag die rohe Prognose gespeichert
+          hat und gemessene Stundenwerte vorliegen; Felder entstehen, sobald genug
+          solche Stunden beisammen sind. „Neu aggregieren“ oben startet die
+          Rechnung sofort.
         </div>
       )}
 

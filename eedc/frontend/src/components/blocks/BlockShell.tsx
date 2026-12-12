@@ -59,6 +59,17 @@ function loescheBlockState(key: string) {
   }
 }
 
+/** Setzt jede ID aus `neue` hinter ihren nächsten Vorgänger in der Block-Liste `ids`, der schon in `liste` steht (sonst
+ *  an den Anfang) — dieselbe Regel wie für neue Blöcke ohne gespeicherte Reihenfolge. */
+function reiheEin(liste: string[], neue: string[], ids: string[]): string[] {
+  const next = [...liste]
+  for (const id of neue) {
+    const vorgaenger = ids.slice(0, ids.indexOf(id)).reverse().find((v) => next.includes(v))
+    next.splice(vorgaenger === undefined ? 0 : next.indexOf(vorgaenger) + 1, 0, id)
+  }
+  return next
+}
+
 export function BlockShell({
   bloecke,
   sortierbar = false,
@@ -67,6 +78,7 @@ export function BlockShell({
   oeffneBeimMount,
   oeffnenAnlass,
   voranstellen,
+  einreihen,
   einbettenZusatz,
 }: {
   bloecke: Block[]
@@ -91,6 +103,10 @@ export function BlockShell({
    *  ohne gespeicherte Reihenfolge gilt die Block-Liste). Wirkt nur beim
    *  ersten Auftauchen der ID; wer ihn danach verschiebt, behält seine Wahl. */
   voranstellen?: string[]
+  /** Block-IDs, die als NEUE ID in einer gespeicherten Reihenfolge hinter ihren Vorgänger der Block-Liste kommen statt
+   *  ans Ende — für einen Block, der aus einem bestehenden herausgelöst wurde und an dessen Stelle stehen soll
+   *  (Sonnenbahn, 12.12.2026). Wirkt nur beim ersten Auftauchen der ID; wer ihn danach verschiebt, behält seine Wahl. */
+  einreihen?: string[]
   /** Nachlauf 4.2.1 N5: weitere Parameter für die Adresse von «Link / Einbetten» (z. B. `{ geraet: '31' }` auf einer
    *  Typ-Seite mit mehreren Geräten) — reicht sie an {@link EinbettenKnopf} durch. */
   einbettenZusatz?: Record<string, string>
@@ -117,7 +133,8 @@ export function BlockShell({
     // Reihenfolge nicht zerstören.
     const neu = ids.filter((id) => !gespeichert.includes(id))
     const vorn = neu.filter((id) => voranstellen?.includes(id))
-    return [...vorn, ...gespeichert, ...neu.filter((id) => !vorn.includes(id))]
+    return reiheEin([...vorn, ...gespeichert, ...neu.filter((id) => !vorn.includes(id) && !einreihen?.includes(id))],
+      neu.filter((id) => einreihen?.includes(id) && !vorn.includes(id)), ids)
   })
   const [zu, setZu] = useState<Set<string>>(() => {
     // D14-2: Klapp-Zustand wird überall gemerkt (die A3-Flüchtigkeit der
@@ -210,11 +227,13 @@ export function BlockShell({
         }
         return next
       }
-      // Mit gespeicherter Reihenfolge wie bisher: neue IDs hinten anhängen (bzw. vorn, `voranstellen`).
+      // Mit gespeicherter Reihenfolge wie bisher: neue IDs hinten anhängen (bzw. vorn, `voranstellen`; hinter den
+      // Vorgänger, `einreihen`).
       const vorn = neu.filter((id) => voranstellen?.includes(id))
-      return [...vorn, ...prev, ...neu.filter((id) => !vorn.includes(id))]
+      return reiheEin([...vorn, ...prev, ...neu.filter((id) => !vorn.includes(id) && !einreihen?.includes(id))],
+        neu.filter((id) => einreihen?.includes(id) && !vorn.includes(id)), ids)
     })
-  }, [ids, byId, voranstellen, oeffneBeimMount])
+  }, [ids, byId, voranstellen, einreihen, oeffneBeimMount])
 
   // Default-Klappzustand (defaultOpen === false → eingeklappt) für den Reset.
   const defaultZu = useMemo(

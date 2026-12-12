@@ -88,16 +88,17 @@ def wickle(az: float, mitte: int) -> float:
     return az + 360
 
 
-def horizont_richtungen(anzahl: int) -> list[float]:
-    """Richtung (Grad ab Nord, im Uhrzeigersinn) jedes Werts der gespeicherten Horizont-Liste.
+def horizont_richtungen(werte: Optional[list]) -> list[tuple[float, float]]:
+    """(Richtung ab Nord im Uhrzeigersinn, Höhe) jedes Werts der gespeicherten Horizont-Liste.
 
     ⛔ **Folgt der Lesart von PVGIS** (Entscheid Gernot E4; gemessen am Verhalten, Bericht
-    ``MESS-HORIZONTPROFIL-PVGIS-2026-12-12.md``): PVGIS liest ``userhorizon`` als ``anzahl`` Werte gleichmäßig im
-    Abstand 360/anzahl, beginnend bei Nord. So legt eedc die Liste an die Achse — dieselbe Lage, mit der die
-    PVGIS-Prognose rechnet. Berichtigt jemand die Sender (``api/routes/pvgis.py``, ``pvgis_kappung.py``) oder den
-    Upload-Parser, zieht diese Funktion mit.
+    ``MESS-HORIZONTPROFIL-PVGIS-2026-12-12.md``) über dieselbe Stelle wie die Sender: ``horizont_profil.richtungen``
+    (n Werte gleichmäßig im Abstand 360/n ab Nord; die alte 49er-Antwort von PVGIS ohne den doppelten Endpunkt, N-871).
+    So liegt das Profil an der Achse in den Richtungen, in denen PVGIS damit rechnet.
     """
-    return [i * 360 / anzahl for i in range(anzahl)]
+    from backend.services.horizont_profil import richtungen
+
+    return richtungen(werte)
 
 
 def richtung(az: float) -> str:
@@ -205,8 +206,7 @@ def _bahnen(lat: float, lon: float, heute: date, tz: tzinfo, mitte: int) -> list
 
 def horizont(werte: Optional[list], mitte: int) -> Optional[dict]:
     """Das gespeicherte Horizontprofil an der Achse; der Ring wird an beiden Rändern geschlossen."""
-    werte = list(werte or [])
-    paare = [(a, float(w)) for a, w in zip(horizont_richtungen(len(werte)), werte) if w is not None]
+    paare = horizont_richtungen(werte)
     if not paare:
         return None
     hoehen = [h for _, h in paare]

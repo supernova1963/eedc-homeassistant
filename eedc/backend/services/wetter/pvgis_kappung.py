@@ -122,8 +122,11 @@ async def _fetch_seriescalc(
         "startyear": SERIESCALC_VON_JAHR,
         "endyear": SERIESCALC_BIS_JAHR,
     }
-    if user_horizon:
-        params["userhorizon"] = ",".join(f"{v:.1f}" for v in user_horizon)
+    from backend.services.horizont_profil import userhorizon_param
+
+    userhorizon = userhorizon_param(user_horizon)  # dieselbe Stelle wie PVcalc (N-871)
+    if userhorizon:
+        params["userhorizon"] = userhorizon
 
     async with httpx.AsyncClient(timeout=SERIESCALC_TIMEOUT_S) as client:
         response = await client.get(f"{PVGIS_BASE_URL}/seriescalc", params=params)

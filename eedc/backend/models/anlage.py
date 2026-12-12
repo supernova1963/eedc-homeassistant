@@ -55,7 +55,9 @@ class Anlage(Base):
     longitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     # Horizont-Profil für PVGIS (userhorizon Parameter)
-    # Flat-Liste von Elevationswerten (Grad) bei gleichmäßigen Azimut-Schritten ab Nord (0°)
+    # Flat-Liste von Höhen (Grad) bei gleichmäßigen Azimut-Schritten ab Nord (0°) im Uhrzeigersinn, Abstand 360/n.
+    # Seit 12.12.2026 48 Werte (7,5°) oder 360 Werte (1°); ältere Abrufe tragen 49 Werte (erster = letzter = Nord).
+    # Lesart, Senden, Einlesen: services/horizont_profil.py (N-871, N-872).
     horizont_daten: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
     # Technische Daten

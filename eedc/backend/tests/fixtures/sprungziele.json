@@ -883,6 +883,15 @@
    "ziel": {
     "bereich": "stammdaten",
     "block": "solarprognose",
+    "params": {},
+    "anker": null
+   },
+   "pfad": "/einstellungen/stammdaten?block=solarprognose"
+  },
+  {
+   "ziel": {
+    "bereich": "stammdaten",
+    "block": "solarprognose",
     "params": {
      "feld": "system_losses"
     },

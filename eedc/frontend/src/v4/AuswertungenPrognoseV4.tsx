@@ -6,8 +6,9 @@
  * Render-Bausteine + Daten-Hooks liegen geteilt in `components/prognose/*` (eine
  * Code-Wahrheit mit den IST-Sichten); hier nur Komposition + Park-Hüllen.
  *   ① Jahres-SOLL/IST gegen PVGIS · ② SOLL/IST pro PV-String · ③ Mehrjahres-
- *   Performance (data-gated „Alle Jahre") · ④ Prognosegüte · ④b Quellen-Vergleich (nur mit fremder Quelle) ·
- *   ④c Fehlerkalender · ④d Nach Wetterlage und Monat · ④e Stände eines Tages · ⑤ Tages-/Stundenprofil.
+ *   Performance (data-gated „Alle Jahre") · ④ Prognosegüte · ④a Sonnenbahn und Korrekturprofil · ④b Quellen-Vergleich
+ *   (nur mit fremder Quelle) · ④c Fehlerkalender · ④d Nach Wetterlage und Monat · ④e Stände eines Tages ·
+ *   ⑤ Tages-/Stundenprofil.
  *
  * Prognosegüte und Quellen-Vergleich («App: Prognose-Seiten», Stufe C4, O-5/O-6): EIN Abruf der Route «guete» auf
  * Sicht-Ebene trägt beide Blöcke (dieselben Tage) und entscheidet, ob der Quellen-Vergleich steht. Die Karten
@@ -20,10 +21,17 @@
  * Zeitraum und Stand der Prognosegüte — sie zählen über dieselben gemeinsamen Tage; jeder dieser drei Blöcke zeigt die
  * Wahl und sagt, dass sie gemeinsam gilt. Die Stände haben ihre eigene Wahl: den Tag.
  *
- * Umschalter «Diagramm | Tabelle» (fünfte Stufe «Abnahme», Go Gernot 12.12.2026, «Weg 2»): Prognosegüte, Quellen-Vergleich
- * und Stände eines Tages tragen ihn sichtbar im Kopf des Blocks und im Fokus (`Block.umschalter`, gemerkt in der
- * `BlockShell`); er schaltet die Kennzahlen bzw. die Stände zwischen Diagramm (Standard) und der gepflegten Tabelle. Die
- * übrigen Teile des Blocks «Prognosegüte» (Tage des Zeitraums, Nutzen der Korrektur, Lernfaktor …) schaltet er nicht.
+ * Umschalter «Diagramm | Tabelle» (fünfte Stufe «Abnahme», Go Gernot 12.12.2026, «Weg 2»): Prognosegüte, Sonnenbahn und
+ * Korrekturprofil, Quellen-Vergleich und Stände eines Tages tragen ihn sichtbar im Kopf des Blocks und im Fokus
+ * (`Block.umschalter`, gemerkt je Block in der `BlockShell`); er schaltet die Kennzahlen, die Sonnenbahn bzw. die Stände
+ * zwischen Diagramm (Standard) und der gepflegten Tabelle. Die übrigen Teile des Blocks «Prognosegüte» (Tage des
+ * Zeitraums, Nutzen der Korrektur, Lernfaktor …) schaltet er nicht.
+ *
+ * Sonnenbahn und Korrekturprofil (Entscheid Gernot E1, eigener Block seit 12.12.2026): bis dahin die letzte Karte im Block
+ * «Prognosegüte». Die Park-Kennung bleibt `card:heatmap` — wer die Karte geparkt hatte, findet den Block verborgen und die
+ * Karte auf dem Parkplatz; in einer gespeicherten Reihenfolge reiht sich der Block hinter «Prognosegüte» ein
+ * (`BlockShell.einreihen`). Der Block lädt erst, wenn er aufgeklappt ist, und braucht den Prognosen-Vergleich nicht: ohne
+ * Koordinaten sagt die Karte selbst, wo Breiten- und Längengrad einzutragen sind.
  *
  * R5: EINE Jahr-Steuerung speist ①②③ — seit R18-3 (Option B) sitzt sie in der
  * Dispatcher-Steuerleiste (`AuswertungenV4`), `basis` kommt als Prop. R18-3a:
@@ -41,7 +49,7 @@
  * und lässt einen Block weg, sobald ALLE gemeldeten IDs geparkt sind.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Target, Sun, TrendingUp, GitCompareArrows, Scale, Clock, CalendarDays, CloudSun, ListOrdered } from 'lucide-react'
+import { Target, Sun, TrendingUp, GitCompareArrows, Scale, Clock, CalendarDays, CloudSun, ListOrdered, Sunrise } from 'lucide-react'
 import {
   Alert, ChartDatenTabelle, DatumPicker, FehlerZustand, KpiStripSkeleton, ChartSkeleton, TabellenSkeleton,
 } from '../components/ui'
@@ -76,6 +84,7 @@ import {
 import {
   SonnenangebotChart, SONNENANGEBOT_SPALTEN, baueSonnenangebot, hatSonnenangebot,
 } from '../components/prognose/SonnenangebotTeile'
+import { SONNENBAHN_TITEL } from '../pages/aussichten/sonnenbahnTexte'
 import { useSelectedAnlage } from '../hooks'
 import { heuteIso } from '../lib'
 import type { AggregierteMonatsdaten } from '../api/monatsdaten'
@@ -85,6 +94,9 @@ import { ZeitraumHinweis } from './ZeitraumHinweis'
 import { AnlageLeer } from './OnboardingLeer'
 
 const SICHT_KEY = 'v4-auswertungen-prognose'
+/** Blöcke, die in einer gespeicherten Reihenfolge hinter ihren Vorgänger der Block-Liste kommen (nicht ans Ende): die
+ *  Sonnenbahn stand bis 12.12.2026 als Karte im Block «Prognosegüte». */
+const EINREIHEN = ['sonnenbahn']
 
 /** Reporter: ein Kind meldet dem Parent die IDs, die es GERADE parkbar rendert. */
 type MeldeFn = (block: string, ids: string[]) => void
@@ -212,7 +224,8 @@ function BlockSonnenangebot({ zeilen, melde }: { zeilen: AggregierteMonatsdaten[
 
 // ④ Prognosegüte (O-5) ─────────────────────────────────────────────────────────
 //    Kennzahlen im Mindestfall, die Tage des Zeitraums, der Nutzen der Korrektur — aus der Route «guete» (Sicht-Ebene);
-//    darunter Lernfaktor O1+O2, Wetter-Stratifizierung und «Sonnenbahn und Korrekturprofil» (Umschalter des Blocks wirkt mit).
+//    darunter Lernfaktor O1+O2 und Wetter-Stratifizierung. «Sonnenbahn und Korrekturprofil» ist seit 12.12.2026 ein eigener
+//    Block (④a); der Umschalter der Prognosegüte schaltet sie nicht mehr.
 function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, ansicht, melde }: {
   anlageId: number; guete: PrognoseGueteVM; mitQuellenVergleich: boolean; ansicht: BlockAnsicht; melde: MeldeFn
 }) {
@@ -224,7 +237,6 @@ function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, ansicht, melde
     const alt = vm.loading || vm.error || !d ? [] : [
       hatLernfaktorO12(vm) ? 'card:lernfaktor-o12' : undefined,
       hatStratifizierung(vm) ? 'card:stratifizierung' : undefined,
-      'card:heatmap',
     ]
     const neu = !a ? [] : [
       'tabelle:guete-mindestfall',
@@ -252,16 +264,26 @@ function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, ansicht, melde
           <Parkbar id="tabelle:korrektur-nutzen" titel="Nutzen der Korrektur"><KorrekturNutzen antwort={a} /></Parkbar>
         </>
       )}
-      {vm.loading && <TabellenSkeleton label="Lade Lernfaktor, Wetter-Stratifizierung und Korrekturprofil…" />}
+      {vm.loading && <TabellenSkeleton label="Lade Lernfaktor und Wetter-Stratifizierung…" />}
       {vm.error && <Alert type="error">{vm.error}</Alert>}
       {vm.data && (
         <>
           {hatLernfaktorO12(vm) && <Parkbar id="card:lernfaktor-o12" titel="Lernfaktor O1+O2"><PvgLernfaktorO12 vm={vm} /></Parkbar>}
           {hatStratifizierung(vm) && <Parkbar id="card:stratifizierung" titel="Wetter-Stratifizierung"><PvgStratifizierung vm={vm} /></Parkbar>}
-          <Parkbar id="card:heatmap" titel="Sonnenbahn und Korrekturprofil"><PvgHeatmap vm={vm} ansicht={ansicht} /></Parkbar>
         </>
       )}
     </div>
+  )
+}
+
+// ④a Sonnenbahn und Korrekturprofil (E1, eigener Block seit 12.12.2026) — Park-Kennung der bisherigen Karte ─────────
+const SONNENBAHN_PARK_ID = 'card:heatmap'
+
+function BlockSonnenbahn({ anlageId, ansicht }: { anlageId: number; ansicht: BlockAnsicht }) {
+  return (
+    <Parkbar id={SONNENBAHN_PARK_ID} titel={SONNENBAHN_TITEL}>
+      <PvgHeatmap anlageId={anlageId} ansicht={ansicht} />
+    </Parkbar>
   )
 }
 
@@ -526,6 +548,13 @@ function PrognoseInner({ basis }: { basis: AuswertungBasis }) {
         </div>
       ),
     }] : []),
+    // Die Karte ist das einzige Element des Blocks: geparkt ⇒ Block weg (ohne Meldung des Kinds, die Kennung steht fest).
+    ...(!park.istGeparkt(SONNENBAHN_PARK_ID) ? [{
+      id: 'sonnenbahn', title: SONNENBAHN_TITEL, icon: Sunrise, farbe: 'text-orange-500', defaultOpen: false,
+      summary: 'Die Sonnenbahn mit Horizont und der Faktor, mit dem eedc jede Stunde von heute rechnet',
+      umschalter: true,
+      render: (_fokus: boolean, ansicht: BlockAnsicht = 'chart') => <BlockSonnenbahn anlageId={anlageId} ansicht={ansicht} />,
+    }] : []),
     ...(mitQuellenVergleich && sichtbar('quellen-vergleich') ? [{
       id: 'quellen-vergleich', title: 'Quellen-Vergleich', icon: Scale, farbe: 'text-blue-500', defaultOpen: false,
       summary: 'Jede gezählte Quelle mit denselben Kennzahlen über ihre gemeinsamen Tage — nicht nach Rang',
@@ -586,7 +615,7 @@ function PrognoseInner({ basis }: { basis: AuswertungBasis }) {
   return (
     <div className="p-3 sm:p-6 max-w-[1920px] mx-auto space-y-4">
       <AuswertungKopf titel="Prognose" />
-      <BlockShell key={`prog-${basis.jahr}`} persistKey={SICHT_KEY} bloecke={bloecke} sortierbar />
+      <BlockShell key={`prog-${basis.jahr}`} persistKey={SICHT_KEY} bloecke={bloecke} sortierbar einreihen={EINREIHEN} />
       <ParkFuss />
     </div>
   )

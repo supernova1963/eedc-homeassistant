@@ -46,11 +46,18 @@ export const TABELLE_EINLEITUNG =
 export const LEGENDE_NAMEN: Record<string, string> = {
   heute: 'Bahn heute, volle Stunden',
   vergleich: '21. Juni · 20. März · 21. Dez.',
-  horizont: 'Horizontprofil (Gelände)',
+  horizont: 'Horizontprofil',
   felder: 'Felder des Korrekturprofils',
   faktoren: 'Faktor je Stunde heute',
   sonne: 'Sonne jetzt',
   pv: 'PV-Fläche (Ausrichtung)',
+}
+
+/** Name eines Legenden-Eintrags; am Telefon (``kompakt``) trägt «Sonne jetzt» die Uhrzeit, weil die Beschriftung im
+ *  Diagramm dort die Stundenzahlen der Bahn überdecken würde. */
+export function legendenName(v: string, kompakt: boolean, a: SonnenbahnAntwort): string {
+  if (v === 'sonne' && kompakt && a.sonne_jetzt) return `${LEGENDE_NAMEN.sonne} (${a.sonne_jetzt.zeit} Uhr)`
+  return LEGENDE_NAMEN[v] ?? v
 }
 
 export const FARBE_UNTER = 'unter 1: weniger als die rohe Prognose'
@@ -125,7 +132,7 @@ export function pvZeile(f: { kwp: number; neigung: number }, kompakt: boolean): 
 }
 
 export function horizontTitel(h: NonNullable<SonnenbahnAntwort['horizont']>): string {
-  return `Horizontprofil (PVGIS, Geländemodell): ${h.anzahl} Punkte, ${fmtZahl(h.min, 1)}° bis ${fmtZahl(h.max, 1)}°`
+  return `Horizontprofil: ${h.anzahl} Punkte im Abstand von ${fmtZahl(h.schrittweite, 1)}°, ${fmtZahl(h.min, 1)}° bis ${fmtZahl(h.max, 1)}°`
 }
 
 function stufenSatz(a: SonnenbahnAntwort): string {
@@ -162,7 +169,7 @@ export function sonnenbahnSaetze(a: SonnenbahnAntwort, reiter: SonnenbahnReiter,
 
 export function standText(a: SonnenbahnAntwort): string {
   const hz = a.horizont
-    ? `PVGIS, ${a.horizont.anzahl} Punkte, ${fmtZahl(a.horizont.min, 1)}–${fmtZahl(a.horizont.max, 1)}°`
+    ? `${a.horizont.anzahl} Punkte, ${fmtZahl(a.horizont.min, 1)}–${fmtZahl(a.horizont.max, 1)}°`
     : 'keiner'
   return `Felder aus ${a.felder_tage ?? 0} Tagen · Bahnen für den ${formatDatum(a.datum)} · Horizont: ${hz}`
 }

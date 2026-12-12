@@ -47,6 +47,7 @@ from .wp_tarif import WpTarifChecks
 from .erfassung_stillstand import ErfassungStillstandChecks
 from .mqtt_export import MqttExportChecks
 from .prognosequelle import PrognosequelleChecks
+from .horizontprofil import HorizontprofilChecks
 from .pv_zaehler_luecke import PvZaehlerLueckeChecks
 
 
@@ -66,6 +67,7 @@ class DatenChecker(
     ErfassungStillstandChecks,
     MqttExportChecks,
     PrognosequelleChecks,
+    HorizontprofilChecks,
     PvZaehlerLueckeChecks,
     _CheckHelpers,
 ):
@@ -121,6 +123,8 @@ class DatenChecker(
         ergebnisse.extend(self._check_stammdaten(anlage, pvgis_prognose, pr, pr_count))
         # «App: Prognose-Seiten» C3 (K3-8): die gewählte fremde Prognosequelle liefert für heute keinen Tageswert.
         ergebnisse.extend(await self._check_prognosequelle_liefert(anlage))
+        # N-872: Horizontprofil aus einer Datei, die eedc vor 4.4.0 ohne ihre Richtungen eingelesen hat — neu hochladen.
+        ergebnisse.extend(self._check_horizontprofil_alte_datei(anlage))
         # N-267: Gibt es ueberhaupt Stundenwerte? Ein Zeittarif wird ueber sie
         # gewichtet; ohne sie rechnet eedc mit dem Hochtarif. Vom async Aufrufer
         # erhoben — `_check_strompreise` bleibt synchron.

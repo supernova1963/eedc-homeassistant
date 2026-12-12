@@ -31,7 +31,9 @@ Werkbank», `feld_wartet_auf_statistik` und `keine_geraet_zaehlt_weiter` «Senso
 gespeicherte Leistung, Sprung zum Feld «Leistung gesamt»). **Seit «App: Prognose-Seiten» C3 200** (`prognosequelle_liefert_nicht`
 «Anlage bearbeiten»: die gewählte fremde Prognosequelle liefert für heute keinen Tageswert, Sprung zum Feld
 «PV-Prognose-Quelle für diese Anlage»; Sprung 126). **Seit «App: Prognose-Seiten» C4 201** (`pv_zaehler_ohne_stundenwerte` «Zur Zuordnung»: ein PV-Zähler hat an
-ganzen Tagen mit Sonne keine Stundenwerte geliefert, Sprung an sein Feld in den Datenquellen; Sprung 127).
+ganzen Tagen mit Sonne keine Stundenwerte geliefert, Sprung an sein Feld in den Datenquellen; Sprung 127). **Seit N-872 202**
+(`horizontprofil_alte_datei` «Horizontprofil öffnen»: ein Horizontprofil aus einer Datei, die eedc vor 4.4.0 ohne ihre Richtungen
+eingelesen hat, Sprung in die Solarprognose; Sprung 128).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -211,6 +213,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'anlagenleistung_passt_nicht_zu_modulen': Handgriff(SPRUNG, 'Anlage bearbeiten', '41-stammdaten'),  # Nr 138
     'wr_modulleistung_vielfach': Handgriff(SPRUNG, 'Gerät bearbeiten', '41-stammdaten'),  # Nr 139
     'prognosequelle_liefert_nicht': Handgriff(SPRUNG, 'Anlage bearbeiten', '41-stammdaten'),  # «App: Prognose-Seiten» C3 (K3-8)
+    'horizontprofil_alte_datei': Handgriff(SPRUNG, 'Horizontprofil öffnen', '41-stammdaten'),  # N-872, 12.12.2026: alter Upload ohne Richtungen
     'kein_strompreis': Handgriff(SPRUNG, 'Tarif anlegen', '42-strompreise'),  # Nr 140
     'strompreise_ok': Handgriff(OK, None, '42-strompreise'),  # Nr 141
     'einspeisung_null_cent': Handgriff(SPRUNG, 'Tarif bearbeiten', '42-strompreise'),  # Nr 142

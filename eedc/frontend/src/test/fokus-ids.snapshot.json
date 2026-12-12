@@ -29,6 +29,7 @@
     "pvstrings",
     "quellen-vergleich",
     "sonnenangebot",
+    "sonnenbahn",
     "staende"
   ],
   "src/v4/AuswertungenRoiV4.tsx": [

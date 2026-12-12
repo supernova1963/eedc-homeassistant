@@ -9,8 +9,9 @@
  * dann gestrichelt (Regel C). **Der Baustein rechnet nichts** (`staendeDiagrammDaten.ts`); die Achse ist Darstellung
  * (`staendeAchse`). Legenden-Toggle (B7): eine Quelle mit anderer Größenordnung lässt sich ausblenden, die Achse folgt.
  *
- * Nicht gebaut: die Marken «Vortag · Morgen · Mittag · Abend» (Bau-Bericht C5 «Diagramme», Haltepunkt — für eedc,
- * Open-Meteo und Solcast liest die Prognosegüte drei der vier Stände aus der Tageszeile, nicht aus der Mitschrift).
+ * Keine Marken «Vortag · Morgen · Mittag · Abend» (entschieden Gernot 12.12.2026): die Prognosegüte liest für eedc,
+ * Open-Meteo und Solcast die Stände «Vortag», «Mittag» und «Abend» aus der Tageszeile, die keine Uhrzeit trägt. Das
+ * Diagramm zeichnet die Mitschrift je Stunde, eine Marke stünde also an einer Stunde, aus der der Wert nicht stammt.
  */
 import {
   ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine,

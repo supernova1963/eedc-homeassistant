@@ -36,6 +36,7 @@ from backend.utils.investition_filter import aktiv_jetzt
 from backend.models.pvgis_prognose import PVGISPrognose as PVGISPrognoseModel, PVGISMonatsprognose
 from backend.services.prognose_auswahl import lade_aktive_prognose
 from backend.services.pvgis_aktualitaet import pruefe_prognose
+from backend.services import horizont_profil
 from backend.services.pv_orientation import ausrichtung_text, get_pv_neigung, ist_ost_west
 from backend.services.wetter.pvgis_kappung import (
     KappungsModul,
@@ -250,7 +251,8 @@ async def fetch_pvgis_data(
         tilt: Modulneigung in Grad
         azimuth: Azimut (0=Süd)
         losses: Systemverluste in %
-        user_horizon: Benutzerdefiniertes Horizontprofil (Elevationswerte ab Nord)
+        user_horizon: gespeichertes Horizontprofil (``Anlage.horizont_daten``); der Parameter entsteht in
+            ``horizont_profil.userhorizon_param`` (N-871)
 
     Returns:
         dict: PVGIS Antwort
@@ -271,8 +273,9 @@ async def fetch_pvgis_data(
         "usehorizon": 1,  # PVGIS DEM-Geländehorizont verwenden
     }
 
-    if user_horizon:
-        params["userhorizon"] = ",".join(f"{v:.1f}" for v in user_horizon)
+    userhorizon = horizont_profil.userhorizon_param(user_horizon)
+    if userhorizon:
+        params["userhorizon"] = userhorizon
 
     url = f"{PVGIS_BASE_URL}/PVcalc"
 
@@ -815,8 +818,9 @@ async def get_pvgis_optimum(
         "usehorizon": 1,  # PVGIS DEM-Geländehorizont verwenden
     }
 
-    if anlage.horizont_daten:
-        params["userhorizon"] = ",".join(f"{v:.1f}" for v in anlage.horizont_daten)
+    userhorizon = horizont_profil.userhorizon_param(anlage.horizont_daten)
+    if userhorizon:
+        params["userhorizon"] = userhorizon
 
     url = f"{PVGIS_BASE_URL}/PVcalc"
 
@@ -1127,54 +1131,21 @@ async def loesche_prognose(
 # Horizont-Profil Endpoints
 # =============================================================================
 
-def _parse_horizont_datei(content: str) -> list[float]:
-    """
-    Parst eine PVGIS Horizont-Textdatei.
-
-    Format: Zeilen mit azimuth(°) und elevation(°), Whitespace-getrennt.
-    Kommentarzeilen (#) und Leerzeilen werden ignoriert.
-    """
-    punkte: list[tuple[float, float]] = []
-
-    for line in content.strip().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split()
-        if len(parts) < 2:
-            continue
-        try:
-            azimuth = float(parts[0])
-            elevation = float(parts[1])
-        except ValueError:
-            continue
-
-        if not (0 <= azimuth < 360):
-            continue
-        elevation = max(0.0, min(90.0, elevation))
-        punkte.append((azimuth, elevation))
-
-    if len(punkte) < 4:
-        raise ValueError(f"Zu wenige Datenpunkte ({len(punkte)}). Mindestens 4 erwartet.")
-
-    # Nach Azimut sortieren und nur Elevationswerte als Flat-Liste zurückgeben
-    punkte.sort(key=lambda p: p[0])
-    return [round(p[1], 2) for p in punkte]
-
-
 def _horizont_status(daten: Optional[list]) -> HorizontStatusResponse:
-    """Erzeugt HorizontStatusResponse aus gespeicherten Daten."""
-    if not daten:
+    """Status aus der gespeicherten Liste, in der Lesart von PVGIS (``horizont_profil.wirksame_werte``: die alte 49er-Antwort
+    ohne den doppelten Endpunkt) — Punktzahl und Schrittweite sind die, mit denen PVGIS rechnet."""
+    werte = horizont_profil.wirksame_werte(daten)
+    if not werte:
         return HorizontStatusResponse(hat_horizont=False)
 
-    anzahl = len(daten)
+    anzahl = len(werte)
     return HorizontStatusResponse(
         hat_horizont=True,
         anzahl_punkte=anzahl,
-        azimut_schrittweite=round(360 / anzahl, 1) if anzahl > 0 else 0,
-        min_elevation=round(min(daten), 1),
-        max_elevation=round(max(daten), 1),
-        daten=daten,
+        azimut_schrittweite=round(360 / anzahl, 1),
+        min_elevation=round(min(werte), 1),
+        max_elevation=round(max(werte), 1),
+        daten=werte,
     )
 
 
@@ -1197,9 +1168,9 @@ async def upload_horizont_datei(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """
-    Lädt eine PVGIS Horizont-Datei hoch und speichert das Profil.
+    Lädt eine Horizont-Datei hoch und speichert das Profil (Lesart und Formate: ``horizont_profil.lies_datei``, N-872).
 
-    Akzeptiert das PVGIS-Textformat mit azimuth/elevation Spalten.
+    Eine Datei, die sich nicht eindeutig lesen lässt, wird mit einer Meldung abgelehnt, die das erwartete Format nennt.
     """
     anlage = await db.get(Anlage, anlage_id)
     if not anlage:
@@ -1211,8 +1182,8 @@ async def upload_horizont_datei(
         raise HTTPException(status_code=400, detail="Datei muss eine UTF-8 Textdatei sein")
 
     try:
-        daten = _parse_horizont_datei(content)
-    except ValueError as e:
+        daten = horizont_profil.lies_datei(content, file.filename)
+    except horizont_profil.HorizontDateiFehler as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     anlage.horizont_daten = daten
@@ -1255,14 +1226,19 @@ async def abrufe_horizont_von_pvgis(
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"PVGIS API Fehler: {str(e)}")
 
-    # PVGIS liefert: outputs.horizon_profile = [{A: azimuth, H_hor: elevation}, ...]
+    # PVGIS liefert: outputs.horizon_profile = [{A: azimuth, H_hor: elevation}, ...] — A: 0 = Süd, −180 … 180 in 7,5°,
+    # erster und letzter Punkt Nord. Gespeichert werden 48 Werte ab Nord im Uhrzeigersinn, die Lesart von `userhorizon`
+    # (N-871: bis 12.12.2026 alle 49, von PVGIS um bis zu 7,3° verdreht gelesen).
     # (Ältere PVGIS-Versionen nutzten "horizon" statt "horizon_profile")
     outputs = data.get("outputs", {})
     horizon_data = outputs.get("horizon_profile", []) or outputs.get("horizon", [])
     if not horizon_data:
         raise HTTPException(status_code=502, detail="PVGIS lieferte keine Horizontdaten")
 
-    daten = [round(float(p.get("H_hor", 0)), 2) for p in horizon_data]
+    try:
+        daten = horizont_profil.aus_pvgis_profil(horizon_data)
+    except horizont_profil.HorizontDateiFehler as e:
+        raise HTTPException(status_code=502, detail=f"PVGIS lieferte ein unlesbares Horizontprofil: {e}")
 
     anlage.horizont_daten = daten
     await db.commit()

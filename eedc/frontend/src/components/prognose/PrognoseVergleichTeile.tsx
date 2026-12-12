@@ -6,7 +6,7 @@
  * bzw. direkt gerendert (IST). Datenladung + alle Steuer-States liegen im Hook
  * `usePrognoseVergleich` (einmal pro Sicht), die Karten sind reine Darstellung.
  *
- * Block ④ (Prognosegüte): Lernfaktor O1+O2 · Stratifizierung · Sonnenbahn und Korrekturprofil — die Kennzahlen der Güte kommen aus
+ * Block ④ (Prognosegüte): Lernfaktor O1+O2 · Stratifizierung; Block ④a: Sonnenbahn und Korrekturprofil — die Kennzahlen der Güte kommen aus
  * `GueteTeile.tsx` (Route «guete», Stufe C4 O-5/O-6); das Genauigkeits-Tracking ist dort aufgegangen.
  * Block ⑤ (Profil): KPI-Matrix (Heute/Morgen/Übermorgen) · Status · Stundenprofil-Chart · 24h-Tabelle · 7-Tage-Tabelle.
  *
@@ -30,6 +30,7 @@ import type { Tageshaelfte } from '../../api/aussichten'
 import { energieProfilApi } from '../../api/energie_profil'
 import { Wetterklasse } from '../../api/korrekturprofil'
 import { KorrekturprofilHeatmapCard } from '../../pages/aussichten/KorrekturprofilHeatmapCard'
+import type { BlockAnsicht } from '../blocks/types'
 import { PROGNOSE_QUELLEN_COLORS, PROGNOSE_QUELLEN_NAME, PROGNOSE_DASH, fmtZahl, xAchse, yAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, slotZeitspanne, heuteIso } from '../../lib'
 import { useChartTheme } from '../../context/ThemeContext'
 import { useSperre } from '../../context/SperreContext'
@@ -37,7 +38,6 @@ import {
   ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine,
 } from 'recharts'
 import type { PrognoseVergleichVM } from './usePrognoseVergleich'
-import type { BlockAnsicht } from '../blocks/types'
 import { Q, eedcKlasse, PrognoseColgroup, chartDatenVon, sichtbareStunden } from './PrognoseVergleichTabellen'
 import { staendeNichtGezaehltSatz } from './kalenderLagenTexte'
 
@@ -542,9 +542,10 @@ export function PvgStratifizierung({ vm }: { vm: PrognoseVergleichVM }) {
   return null
 }
 
-/** «Sonnenbahn und Korrekturprofil» (bis 4.3.x «Korrekturprofil-Heatmap»); `ansicht` = Umschalter des Blocks. */
-export function PvgHeatmap({ vm, ansicht }: { vm: PrognoseVergleichVM; ansicht?: BlockAnsicht }) {
-  return <KorrekturprofilHeatmapCard anlageId={vm.anlageId} ansicht={ansicht} />
+// «Sonnenbahn und Korrekturprofil» — seit 12.12.2026 ein eigener Block (`v4/AuswertungenPrognoseV4.tsx`, ④a) mit eigenem
+// Umschalter; braucht den Prognosen-Vergleich nicht, nur die Anlage.
+export function PvgHeatmap({ anlageId, ansicht }: { anlageId: number; ansicht?: BlockAnsicht }) {
+  return <KorrekturprofilHeatmapCard anlageId={anlageId} ansicht={ansicht} />
 }
 
 // ════ BLOCK ⑤ — Profil ═════════════════════════════════════════════════════════

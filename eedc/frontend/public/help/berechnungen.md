@@ -3743,6 +3743,11 @@ Faktor-Konstante, keine CO₂-Größe × | ÷ Zahl außer `× 1000`, keine Liter
 > | Horizontprofil | hinzugekommen oder entfernt |
 > | Strahlungsdatensatz | `raddatabase` der Zeile gegen den der konfigurierten API-Version |
 >
+> Ein Horizontprofil, das durch ein anderes ersetzt wird (neuer Upload über ein bestehendes), ist **kein** Auslöser — nur «da /
+> nicht da» wird verglichen (`horizont_verwendet`). Ebenso die Sende-Regel vom 12.12.2026 (die alte 49er-Antwort geht ohne den
+> doppelten Endpunkt hinaus): eine vorher abgerufene Prognose bleibt bis zum nächsten Abruf die alte (Wirkung ≤ 0,12 % im Jahr,
+> gemessen). Handbuch und Lösungsweg `horizontprofil_alte_datei` nennen deshalb «Prognose neu abrufen».
+>
 > **Das Alter ist ausdrücklich KEIN Auslöser.** PVGIS rechnet auf einem abgeschlossenen Klimamittel
 > (API v5_2 → PVGIS-SARAH2 2005–2020, v5_3 → PVGIS-SARAH3 2005–2023); bei unveränderten Eingaben
 > liefert ein zweiter Abruf dieselbe Zahl, ein turnusmäßiger Abruf wäre Last ohne Wirkung. Die
@@ -5178,9 +5183,17 @@ Stundenpunkte der Bahn, Sonne jetzt     volle Stunden in der Zeitzone des Prozes
 
 In der MEZ-Zone ist die Uhr von Bahn und Marken dieselbe. Die Achse ist die Himmelsrichtung (Azimut, Nord 0°, Ost 90°), gewickelt
 um Süd (Nordhalbkugel) bzw. Nord (Südhalbkugel) — eine Einheitenumrechnung. **Horizontprofil** (`anlagen.horizont_daten`, PVGIS
-oder eigene Datei): n Höhen, gelesen wie PVGIS die Liste liest — gleichmäßig über 360°, beginnend bei Nord, im Uhrzeigersinn
-(`korrekturprofil_sonnenbahn.horizont_richtungen`: Richtung_i = i × 360 / n); dieselbe Liste geht unverändert an PVGIS
-(`userhorizon`). **PV-Flächen** aus `pv_orientation.erzeuger_abrufe` je aktivem Erzeuger von heute (Ost-West als zwei Hälften, wie der Kanon sie abruft);
+oder eigene Datei): n Höhen, gelesen wie PVGIS die Liste liest — gleichmäßig über 360°, beginnend bei Nord, im Uhrzeigersinn,
+dazwischen linear (`horizont_profil.richtungen`: Richtung_i = i × 360 / n). **Eine Stelle für Lesart, Senden und Einlesen:**
+`services/horizont_profil.py`. `wirksame_werte` lässt bei der alten 49er-Antwort von PVGIS (Abruf bis 12.12.2026, erster =
+letzter Punkt = Nord) den doppelten Endpunkt weg — beim Senden (`userhorizon_param`: PVcalc, seriescalc der Kappung, Optimum),
+in der Status-Antwort und an der Sonnenbahn; gespeichert bleibt die Liste unverändert. Seit 12.12.2026 speichert eedc nur
+48 Werte (7,5°, Abruf und jede Datei in diesem Raster) oder 360 Werte (1°, jede andere Datei linear umgerechnet, mit Schluss
+über Nord). `lies_datei` liest «Azimut Höhe» ab Nord, eine Höhe je Zeile (Upload-Format von PVGIS) und die Horizont-Ausgabe
+von PVGIS (Achse 0 = Süd: «0 = S» im Text oder sechs Spalten −180 … 180; JSON `outputs.horizon_profile`; Umrechnung
+`(A + 180) mod 360`); Mehrdeutiges (Richtungen unter 0° ohne PVGIS-Achse, nicht aufsteigend, «Zahl,Ziffer» ohne Semikolon,
+`.hor`) wird abgelehnt. Ein alter Upload (jede Länge außer 48, 360 und der alten 49er-Antwort) ist der Daten-Checker-Befund
+`horizontprofil_alte_datei`. **PV-Flächen** aus `pv_orientation.erzeuger_abrufe` je aktivem Erzeuger von heute (Ost-West als zwei Hälften, wie der Kanon sie abruft);
 ohne gepflegte Ausrichtung keine Marke, gerechnet wird mit Süd.
 
 **Felder:** je Feld (10° Richtung × 10° Höhe, Wetterklasse) Faktor und Stunden aus `korrekturprofile`; «wirkt» = Stunden ≥ Schwelle

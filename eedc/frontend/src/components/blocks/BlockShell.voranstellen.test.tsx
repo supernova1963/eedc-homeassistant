@@ -45,4 +45,18 @@ describe('BlockShell voranstellen', () => {
     fireEvent.click(screen.getAllByLabelText('einklappen')[0])
     expect(screen.queryByText('Inhalt neu')).not.toBeInTheDocument()
   })
+
+  it('einreihen: neue ID kommt in einer gespeicherten Reihenfolge hinter ihren Vorgänger der Block-Liste', () => {
+    localStorage.setItem(LS, JSON.stringify({ order: ['c', 'a', 'b'], zu: [] }))
+    render(<BlockShell bloecke={[block('a'), block('neu'), block('b'), block('c')]} persistKey={KEY} einreihen={['neu']} />)
+    expect(titel()).toEqual(['Block c', 'Block a', 'Block neu', 'Block b'])
+    expect(JSON.parse(localStorage.getItem(LS)!).order).toEqual(['c', 'a', 'neu', 'b'])
+  })
+
+  it('einreihen im Effekt: ID taucht erst später auf ⇒ ebenfalls hinter den Vorgänger', () => {
+    localStorage.setItem(LS, JSON.stringify({ order: ['b', 'a', 'c'], zu: [] }))
+    const { rerender } = render(<BlockShell bloecke={[block('a'), block('b'), block('c')]} persistKey={KEY} einreihen={['neu']} />)
+    rerender(<BlockShell bloecke={[block('a'), block('neu'), block('b'), block('c')]} persistKey={KEY} einreihen={['neu']} />)
+    expect(titel()).toEqual(['Block b', 'Block a', 'Block neu', 'Block c'])
+  })
 })

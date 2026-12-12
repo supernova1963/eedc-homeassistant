@@ -44,7 +44,9 @@ vi.mock('../components/prognose/usePrognoseVergleich', () => ({
 vi.mock('../components/prognose/PrognoseVergleichTeile', () => ({
   hatLernfaktorO12: () => false, hatStratifizierung: () => false,
   PvgKpiMatrix: () => null, PvgStatusHinweise: () => null, PvgNichtGezaehlt: () => null, PvgLernfaktorO12: () => null,
-  PvgStratifizierung: () => null, PvgHeatmap: () => null, PvgStundenprofil: () => null,
+  PvgStratifizierung: () => null, PvgStundenprofil: () => null,
+  // Sonnenbahn und Korrekturprofil (eigener Block seit 12.12.2026): die Karte zeigt, welche Ansicht ihr Block ihr gibt.
+  PvgHeatmap: ({ ansicht }: { ansicht?: string }) => <p data-ansicht={ansicht}>Sonnenbahn-Karte</p>,
 }))
 vi.mock('../components/prognose/PrognoseVergleichTabellen', () => ({
   Pvg24hTabelle: () => null, Pvg7TageTabelle: () => null,
@@ -230,5 +232,56 @@ describe('AuswertungenPrognoseV4 (Sub 4)', () => {
     expect(screen.getByText('Gruppen lagen Quellen')).toBeInTheDocument()
     expect(screen.getByText('Gruppen monate Quellen')).toBeInTheDocument()
     expect(screen.getByText(quellenLagenGrundmengeSatz(1))).toBeInTheDocument()
+  })
+
+  it('Block «Sonnenbahn und Korrekturprofil»: eigener Block nach der Prognosegüte, eigener Umschalter, gemerkt', () => {
+    guete.quelle = 'solcast'
+    const { unmount } = render(<AuswertungenPrognoseV4 basis={basis()} />)
+    const folge = ['Prognosegüte', 'Sonnenbahn und Korrekturprofil', 'Quellen-Vergleich'].map((t) => screen.getByText(t))
+    for (let i = 1; i < folge.length; i++) {
+      expect(folge[i - 1].compareDocumentPosition(folge[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    // Lazy: zu ⇒ keine Karte; die Prognosegüte allein aufgeklappt rendert sie nicht mehr.
+    fireEvent.click(screen.getByText('Prognosegüte'))
+    expect(screen.queryByText('Sonnenbahn-Karte')).toBeNull()
+    fireEvent.click(screen.getByText('Sonnenbahn und Korrekturprofil'))
+    expect(screen.getAllByText('Sonnenbahn-Karte')).toHaveLength(1)
+    expect(screen.getByText('Sonnenbahn-Karte').dataset.ansicht).toBe('chart')
+    // Der Umschalter der Prognosegüte schaltet die Karte nicht mehr …
+    fireEvent.click(within(screen.getByRole('group', { name: 'Darstellung Prognosegüte' })).getByRole('button', { name: 'Tabelle' }))
+    expect(screen.getByText('Mindestfall').dataset.ansicht).toBe('tabelle')
+    expect(screen.getByText('Sonnenbahn-Karte').dataset.ansicht).toBe('chart')
+    // … der eigene schon, und er wird je Block gemerkt.
+    fireEvent.click(within(screen.getByRole('group', { name: 'Darstellung Sonnenbahn und Korrekturprofil' })).getByRole('button', { name: 'Tabelle' }))
+    expect(screen.getByText('Sonnenbahn-Karte').dataset.ansicht).toBe('tabelle')
+    expect(JSON.parse(localStorage.getItem('eedc-bloecke:v4-auswertungen-prognose')!).tabelle.sort()).toEqual(['genauigkeit', 'sonnenbahn'])
+    unmount()
+    render(<AuswertungenPrognoseV4 basis={basis()} />)
+    expect(screen.getByText('Sonnenbahn-Karte').dataset.ansicht).toBe('tabelle')
+  })
+
+  it('Block «Sonnenbahn»: geparkte Karte (card:heatmap) ⇒ Block verborgen, Karte einmal auf dem Parkplatz; Fokus zeigt die Karte', () => {
+    localStorage.setItem('eedc-park:v4-auswertungen-prognose', JSON.stringify([{ id: 'card:heatmap', titel: 'Sonnenbahn und Korrekturprofil' }]))
+    const { unmount } = render(<AuswertungenPrognoseV4 basis={basis()} />)
+    expect(screen.queryByText('Sonnenbahn-Karte')).toBeNull()
+    expect(screen.getByText(/Parkplatz \(1\)/)).toBeInTheDocument()
+    expect(screen.queryByText('Sonnenbahn und Korrekturprofil')).toBeNull()
+    fireEvent.click(screen.getByText(/Parkplatz \(1\)/))
+    expect(screen.getAllByText('Sonnenbahn und Korrekturprofil')).toHaveLength(1)
+    unmount(); localStorage.clear()
+    // Gespeicherte Reihenfolge von vor dem Block (Sonnenbahn unbekannt) ⇒ der Block reiht sich hinter die Prognosegüte ein.
+    localStorage.setItem('eedc-bloecke:v4-auswertungen-prognose', JSON.stringify({
+      order: ['genauigkeit', 'pvgis', 'pvstrings', 'mehrjahr', 'sonnenangebot', 'fehlerkalender', 'guete-lagen', 'staende', 'profil'], zu: [],
+    }))
+    render(<AuswertungenPrognoseV4 basis={basis()} />)
+    expect(JSON.parse(localStorage.getItem('eedc-bloecke:v4-auswertungen-prognose')!).order.slice(0, 3)).toEqual(['genauigkeit', 'sonnenbahn', 'pvgis'])
+    const kopf = screen.getByText('Sonnenbahn und Korrekturprofil').closest('section')!
+    fireEvent.click(within(kopf as HTMLElement).getByRole('button', { name: 'Fokus / Vollbild' }))
+    // Fokus: nur dieser Block, mit seinem Titel, seiner Karte und seinem Umschalter.
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/^Sonnenbahn und Korrekturprofil/)
+    expect(screen.getAllByText('Sonnenbahn-Karte')).toHaveLength(1)
+    expect(screen.queryByText('Prognosegüte')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Tabelle' }))
+    expect(screen.getByText('Sonnenbahn-Karte').dataset.ansicht).toBe('tabelle')
   })
 })

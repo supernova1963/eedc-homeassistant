@@ -33,14 +33,16 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Quelle (die Schieflage nach links „zu wenig erwartet“, nach rechts „zu viel erwartet“), die Stände als eine Linie je
   Quelle mit dem gemessenen Ertrag und dem Treffer-Bereich als Band. Der Schalter „Diagramm | Tabelle“ im Kopf des
   Blocks wechselt zur Tabelle; eedc merkt sich die Wahl je Block.
-- **Auswertungen → Prognose: „Sonnenbahn und Korrekturprofil“.** Die bisherige „Korrekturprofil-Heatmap“ zeigt jetzt, wo
+- **Auswertungen → Prognose: „Sonnenbahn und Korrekturprofil“ als eigener Block.** Die bisherige „Korrekturprofil-Heatmap“
+  (bisher eine Karte im Block „Prognosegüte“) steht jetzt als eigener Block nach der Prognosegüte und zeigt, wo
   die Sonne über der Anlage steht: waagrecht die Himmelsrichtung, senkrecht die Höhe über dem Horizont, die Bahn von heute
   mit den vollen Stunden und zum Vergleich die Bahnen vom 21. Juni, 20. März und 21. Dezember. Über jeder Stunde von heute
   steht der Faktor, mit dem die eedc-Prognose diese Stunde rechnet, im Tooltip mit der Stufe, aus der er kommt
   (Sonnenstand × Wetter, Monat × Stunde, Sonnenstand, Skalar oder Lernfaktor); dahinter die Felder des Korrekturprofils
   je Wetterklasse – voll, wenn sie wirken, schraffiert, solange noch Stunden fehlen. Dazu das geladene Horizontprofil, die
-  Sonne jetzt und die PV-Flächen als Dreiecke unter der Achse. Der Schalter „Diagramm | Tabelle“ des Blocks
-  „Prognosegüte“ wechselt zum Raster der Felder und zur Tafel „Monat × Stunde“. Das Diagramm sagt nicht, warum ein Faktor
+  Sonne jetzt und die PV-Flächen als Dreiecke unter der Achse. Der eigene Schalter „Diagramm | Tabelle“ im Kopf des
+  Blocks wechselt zum Raster der Felder und zur Tafel „Monat × Stunde“; der Block hat ein eigenes Vollbild. Wer die Karte
+  geparkt hatte, findet den Block verborgen und die Karte auf dem Parkplatz. Das Diagramm sagt nicht, warum ein Faktor
   unter 1 liegt – Schatten, Schnee oder das Wettermodell sehen gleich aus.
 - **NoxCast als Prognosequelle.** Im Anlagen-Formular steht „NoxCast (pur, aus Home Assistant)“ als vierte Wahl im Feld
   „PV-Prognose-Quelle für diese Anlage“ – in der Liste, wenn Home Assistant verbunden ist und eedc die NoxCast-Sensoren
@@ -54,6 +56,11 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Lösungsweg führt zuerst zur Integration in Home Assistant. Bis die Quelle wieder liefert, rechnet eedc wie bisher mit der
   eigenen Prognose. Ist Home Assistant nicht erreichbar, steht die Prüfung unter „nicht ausführbar“; Solcast mit eigenem
   API-Schlüssel prüft der Daten-Checker nicht, weil jeder Abruf gegen das Kontingent zählt.
+- **Daten-Checker: neuer Hinweis „Das hochgeladene Horizontprofil ist vielleicht in falschen Richtungen gespeichert“.**
+  Er steht unter „Stammdaten“ an jeder Anlage, deren Horizontprofil aus einer Datei stammt, die eedc vor dieser Version
+  eingelesen hat (siehe „Fixed“). Der Knopf „Horizontprofil öffnen“ führt zu *Einstellungen → Stammdaten → Solarprognose*;
+  der Lösungsweg: die Datei neu hochladen oder das Profil löschen, danach die PVGIS-Prognose neu abrufen. Der Hinweis
+  verschwindet, sobald das Profil neu hochgeladen, abgerufen oder gelöscht ist.
 - **Daten-Checker: neuer Hinweis „PV-Zähler liefert keine Stundenwerte“.** Hatte ein PV-Zähler (PV-Modul,
   Balkonkraftwerk oder Anlagenzähler „PV gesamt“) an einem ganzen Tag der letzten 90 Tage für keine Stunde mit Sonne
   einen Wert, nennt der Daten-Checker unter „Energieprofil – Zähler-Abdeckung“ den Zähler und seit wann er nichts liefert,
@@ -102,6 +109,25 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
 
 ### Fixed
 
+- **Einstellungen → Solarprognose: eine hochgeladene Horizont-Datei lag in falschen Himmelsrichtungen.** eedc verwarf beim
+  Hochladen Richtungen unter 0° und verteilte die übrigen Höhen gleichmäßig ab Nord, gleich welche Richtungen in der Datei
+  standen. Die Horizont-Ausgabe von PVGIS zählt ab Süd (−90° Ost, 90° West): von ihren 49 Punkten blieben 25, um bis zu
+  180° verdreht. An einem Ort in den Alpen lag die PVGIS-Jahresprognose damit bis zu 4,6 % daneben (Westdach; Süddach
+  1,5 %), einzelne Monate bis 12 %; Dateien mit ungleich verteilten Richtungen verloren ihre Richtungen ebenso.
+  Jetzt liest eedc „Azimut Höhe“ ab Nord in den Richtungen der Datei, das Format, das PVGIS zum Hochladen erwartet (eine
+  Höhe je Zeile), und die Horizont-Ausgabe von PVGIS (Text, CSV, JSON) mit Umrechnung auf Nord; was sich nicht eindeutig
+  lesen lässt (Richtungen unter 0°, ein Dezimalkomma ohne Semikolon, `.hor`-Dateien), lehnt eedc mit einer Meldung ab,
+  die das erwartete Format nennt. Der Hinweis unter dem Knopf sagt, wo 0° liegt. Ein schon gespeichertes Profil lässt sich
+  nicht berichtigen, die Richtungen fehlen: der Daten-Checker nennt es; lade die Datei neu hoch und rufe danach die
+  PVGIS-Prognose neu ab.
+- **Einstellungen → Solarprognose: das abgerufene „Geländeprofil von PVGIS“ ging um bis zu 7,5° verdreht zurück an
+  PVGIS.** PVGIS liefert 49 Punkte, deren erster und letzter beide Nord sind; eedc sandte alle 49, PVGIS las sie als 49
+  gleichmäßige Richtungen. Die PVGIS-Prognose wich damit um höchstens 0,12 % im Jahr und 1,5 % im schlechtesten Monat ab,
+  nur in den Bergen; im Flachland gar nicht. Jetzt sendet eedc die Punkte so, wie PVGIS sie liefert – auch für ein schon
+  gespeichertes Profil, ohne dein Zutun. Die gespeicherte Prognose bleibt bis zum nächsten Abruf die alte; wer die kleine
+  Abweichung mitnehmen will, ruft die PVGIS-Prognose einmal neu ab. Der Text in den Einstellungen sagt jetzt, dass das
+  abgerufene Profil die Prognose praktisch nicht ändert (PVGIS rechnet ohne Profil mit demselben Gelände) und dass Gebäude
+  und Bäume nur über eine eigene Datei hineinkommen.
 - **HA-Export: „Überschuss heute“ und „Verbrauch (Monat)“ eines Geräts zählten in der Statistik von Home Assistant
   rückwärts.** Beide Sensoren beginnen jeden Tag bzw. jeden Monat wieder bei 0. eedc meldete sie Home Assistant aber als
   Zähler, der nie neu beginnt – Home Assistant wertete den Rückfall auf 0 deshalb als Abnahme. In der Statistik-Karte

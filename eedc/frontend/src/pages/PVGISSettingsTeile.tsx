@@ -274,9 +274,9 @@ export function SolarprognoseVerwaltung({ anlageId, anlage, kopfZusatz }: {
             ) : (
               <div className="space-y-3">
                 <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Das Horizontprofil beschreibt, wie hoch Berge, Gebäude oder Bäume den Horizont
-                  in jeder Himmelsrichtung verdecken. Ohne Profil verwendet PVGIS automatisch
-                  Geländedaten (~90m Auflösung) bei der Ertragsprognose.
+                  Das Horizontprofil beschreibt, wie hoch der Horizont in jeder Himmelsrichtung ist.
+                  Ohne Profil rechnet PVGIS mit seinem eigenen Geländeprofil (Berge und Geländekanten
+                  aus einem Höhenmodell, rund 90 m Raster); Gebäude und Bäume kennt PVGIS nicht.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Button
@@ -313,23 +313,15 @@ export function SolarprognoseVerwaltung({ anlageId, anlage, kopfZusatz }: {
                     Eigene Datei hochladen
                   </Button>
                 </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  <strong>Geländeprofil:</strong> Erfasst Berge und große Geländestrukturen (aus Satellitendaten).
-                  <br />
-                  <strong>Eigene Datei:</strong> Für lokale Hindernisse (Gebäude, Bäume), die im Geländemodell fehlen.
-                  Kann z.B. mit Smartphone-Apps wie "Sun Surveyor" erstellt oder von{' '}
-                  <a href="https://re.jrc.ec.europa.eu/pvg_tools/en/" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
-                    PVGIS
-                  </a>
-                  {' '}heruntergeladen werden.
-                </p>
               </div>
             )}
+
+            <HorizontDateiHinweis />
 
             <input
               ref={horizontFileRef}
               type="file"
-              accept=".txt,.csv,.hor"
+              accept=".txt,.csv,.json"
               className="hidden"
               onChange={async (e) => {
                 const file = e.target.files?.[0]
@@ -816,5 +808,24 @@ export function SolarprognoseVerwaltung({ anlageId, anlage, kopfZusatz }: {
       )}
     </div>
     </SprungFeldKontext.Provider>
+  )
+}
+
+/** Unter den Knöpfen des Horizontprofils (mit und ohne Profil): was der Abruf bewirkt, welche Dateien gehen und wo 0° liegt
+ *  (N-871, N-872: Lesart und Formate in `backend/services/horizont_profil.py`). */
+function HorizontDateiHinweis() {
+  return (
+    <p className="text-xs text-gray-500 dark:text-gray-400">
+      <strong>Geländeprofil von PVGIS:</strong> dasselbe Geländeprofil, mit dem PVGIS ohnehin rechnet — die Prognose
+      ändert sich dadurch praktisch nicht; eedc zeigt es in der Sonnenbahn (Auswertungen → Prognose).
+      <br />
+      <strong>Eigene Datei:</strong> für Hindernisse, die im Geländemodell fehlen (Gebäude, Bäume) — sie ändert die
+      Prognose. Eine Zeile je Richtung mit Azimut und Höhe in Grad, Azimut ab Nord (0°) im Uhrzeigersinn: 90° Ost,
+      180° Süd, 270° West; oder eine Höhe je Zeile in gleichmäßigen Schritten ab Nord. Die Horizont-Ausgabe von{' '}
+      <a href="https://re.jrc.ec.europa.eu/pvg_tools/en/" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
+        PVGIS
+      </a>
+      {' '}(Text, CSV oder JSON) liest eedc unverändert. Zwischen zwei Punkten rechnet PVGIS linear.
+    </p>
   )
 }

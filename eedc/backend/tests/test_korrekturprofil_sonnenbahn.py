@@ -70,10 +70,15 @@ def test_suedhalbkugel_und_hohe_breiten_ohne_absturz():
 
 
 def test_horizont_nach_pvgis_lesart_und_ring():
-    """E4: Wert i liegt bei i·360/n ab Nord (PVGIS); der Ring ist an beiden Rändern geschlossen.
+    """E4: Wert i liegt bei i·360/n ab Nord (PVGIS); der Ring ist an beiden Rändern geschlossen. Die alte 49er-Antwort von
+    PVGIS (erster = letzter Punkt) liegt seit N-871 ohne den doppelten Endpunkt im 7,5°-Raster, wie PVGIS sie jetzt liest.
     Gegenprobe: eine Liste mit Spitze bei Index 12 von 48 (90°, Ost) steht an der Achse bei Ost."""
-    r = ks.horizont_richtungen(49)
-    assert r[0] == 0 and r[1] == pytest.approx(360 / 49) and len(r) == 49
+    r = ks.horizont_richtungen([3.0] + [1.0] * 47 + [3.0])
+    assert [a for a, _ in r][:2] == [0, 7.5] and len(r) == 48
+    r = ks.horizont_richtungen([1.0] * 49)
+    assert len(r) == 48
+    r = ks.horizont_richtungen([1.0, 2.0] * 18)
+    assert r[1][0] == pytest.approx(10.0) and len(r) == 36
     werte = [0.0] * 48
     werte[12] = 20.0
     hz = ks.horizont(werte, 180)
