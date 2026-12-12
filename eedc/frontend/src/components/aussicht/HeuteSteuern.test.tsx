@@ -237,9 +237,9 @@ describe('HeuteSteuern — ohne Grundlage (Lab rc73, Anlage 1 und 5: kein Verbra
     expect(screen.getByTestId('steuern-ohne-grundlage')).toHaveTextContent(OHNE_GRUNDLAGE_SATZ)
     expect(screen.queryByTestId('steuern-nichts-zu-verschieben')).not.toBeInTheDocument()
     expect(screen.getAllByTestId('steuern-herkunft')).toHaveLength(2)
-    expect(kachel('Günstigste 2 Stunden')).toHaveTextContent('07–09Uhrnicht günstiger als jetzt (31,5 ct/kWh)')
+    expect(kachel('Günstigste 2 Stunden')).toHaveTextContent('07–09Uhrnicht günstiger als jetzt — das günstigste Fenster kostet im Mittel 31,5 ct/kWh')
     expect(within(zeile('kosten')).getByTestId('leiste-satz')).toHaveTextContent(
-      'Bis zum Ende der Vorschau ist kein Fenster von 2 Stunden günstiger als jetzt (31,5 ct/kWh).')
+      'Bis zum Ende der Vorschau ist kein Fenster von 2 Stunden günstiger als jetzt; das günstigste kostet im Mittel 31,5 ct/kWh.')
     expect(screen.queryAllByTestId('leiste-streifen')).toHaveLength(0)
     expect(screen.queryByTestId('leiste-stand-uhr')).not.toBeInTheDocument()
     expect(screen.queryByText('Überschuss vor dem Auto')).not.toBeInTheDocument()

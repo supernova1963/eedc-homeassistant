@@ -7,7 +7,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unreleased]
+## [4.4.0] - 2026-12-13
+
+Neu sind die Prognose-Seiten: *Cockpit → Aussicht* öffnet mit dem Tag „Heute“ – was der Tag erwarten lässt, was bis jetzt erzeugt ist, die nächsten Tage mit dem Wetter-Symbol des Tages und „Heute steuern“ mit vier Kacheln zu Überschuss und günstigster Zeit und einer Tagesleiste von 0 bis 24 Uhr. In *Auswertungen → Prognose* zeigen „Prognosegüte“ und „Quellen-Vergleich“ als Diagramm in kWh, wie gut jede Quelle getroffen hat, „Stände eines Tages“ zeigt, was jede Quelle im Lauf der Zeit für einen Tag erwartet hat, und der neue Block „Sonnenbahn und Korrekturprofil“ zeigt, wo die Sonne steht und womit die eedc-Prognose heute rechnet; das Genauigkeits-Tracking entfällt. NoxCast steht neu als Prognosequelle zur Wahl; NoxCast und Solar Forecast ML stehen nur in der Liste, wenn eedc ihre Integration erkennt, und Solar Forecast ML wird gemessen wie jede Quelle. Berichtigt ist das Horizontprofil: eine hochgeladene Datei lag in falschen Himmelsrichtungen – der Daten-Checker nennt ein solches Profil; lade die Datei neu hoch und rufe danach die PVGIS-Prognose neu ab. Das abgerufene Geländeprofil von PVGIS ging leicht verdreht an PVGIS; wer die kleine Abweichung mitnehmen will, ruft die PVGIS-Prognose einmal neu ab. Dazu zählt ein BHKW oder ein anderer sonstiger Erzeuger nicht mehr als PV in Prognose, SOLL-Erreichung und Korrekturprofil, die Geräte-Fenster des HA-Exports teilen sich den erwarteten Überschuss, „Überschuss heute“ und „Verbrauch (Monat)“ zählen in der Statistik von Home Assistant nicht mehr rückwärts, und ältere Statistik, die in Home Assistant nachgetragen wurde, holt eedc von selbst nach – einen schon gespeicherten Monat nennt der Daten-Checker, dort übernimmst du ihn neu.
 
 Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
 
@@ -33,8 +35,9 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Quelle (die Schieflage nach links „zu wenig erwartet“, nach rechts „zu viel erwartet“), die Stände als eine Linie je
   Quelle mit dem gemessenen Ertrag und dem Treffer-Bereich als Band. Der Schalter „Diagramm | Tabelle“ im Kopf des
   Blocks wechselt zur Tabelle; eedc merkt sich die Wahl je Block.
-- **Auswertungen → Prognose: „Sonnenbahn und Korrekturprofil“ als eigener Block.** Die bisherige „Korrekturprofil-Heatmap“
-  (bisher eine Karte im Block „Prognosegüte“) steht jetzt als eigener Block nach der Prognosegüte und zeigt, wo
+- **Auswertungen → Prognose: „Sonnenbahn und Korrekturprofil“ als eigener Block.** Die bisherige Karte „Korrekturprofil — Sonnenstand
+  × Wetter“ (bisher im Block „Quellen-Genauigkeit“, der jetzt „Prognosegüte“ heißt) steht jetzt als eigener Block nach der
+  Prognosegüte und zeigt, wo
   die Sonne über der Anlage steht: waagrecht die Himmelsrichtung, senkrecht die Höhe über dem Horizont, die Bahn von heute
   mit den vollen Stunden und zum Vergleich die Bahnen vom 21. Juni, 20. März und 21. Dezember. Über jeder Stunde von heute
   steht der Faktor, mit dem die eedc-Prognose diese Stunde rechnet, im Tooltip mit der Stufe, aus der er kommt
@@ -101,7 +104,7 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   ihres Bundeslands oder ihrer Größenklasse, ist die dort gezeigte Zahl ihr Wert – ohne Namen, Adresse und Kennung. Löschst
   du deine Daten, verschwinden sie von der Seite und aus neuen Dateien; bereits heruntergeladene Dateien bleiben.“ Was eedc
   sendet, ändert sich nicht.
-- **Community-Share: „Geteilte Felder im Detail“ nennt jetzt jedes übertragene Feld.** Die Liste unter *Einstellungen →
+- **Community-Share: „Geteilte Felder im Detail“ nennt jetzt jedes übertragene Feld.** Die Liste unter *Einstellungen → Stammdaten →
   Community-Share* sagt, sie zeige genau die Felder, die deine Anlage überträgt – es fehlten aber acht: je Monat „SOLL
   (PVGIS)“, „Eigenverbrauch“ in kWh, „CO₂ eingespart“ und bei einer Wärmepumpe „Strom Kühlen“, der Strom-Abzug für die
   Arbeitszahl und ob die Arbeitszahl belastbar ist (ja/nein); je Anlage „SOLL im Jahr (PVGIS)“ und die Kühlung der
@@ -120,16 +123,16 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   die das erwartete Format nennt. Der Hinweis unter dem Knopf sagt, wo 0° liegt. Ein schon gespeichertes Profil lässt sich
   nicht berichtigen, die Richtungen fehlen: der Daten-Checker nennt es; lade die Datei neu hoch und rufe danach die
   PVGIS-Prognose neu ab.
-- **Einstellungen → Solarprognose: das abgerufene „Geländeprofil von PVGIS“ ging um bis zu 7,5° verdreht zurück an
+- **Einstellungen → Solarprognose: das abgerufene „Geländeprofil von PVGIS“ ging um bis zu 7,3° verdreht zurück an
   PVGIS.** PVGIS liefert 49 Punkte, deren erster und letzter beide Nord sind; eedc sandte alle 49, PVGIS las sie als 49
   gleichmäßige Richtungen. Die PVGIS-Prognose wich damit um höchstens 0,12 % im Jahr und 1,5 % im schlechtesten Monat ab,
-  nur in den Bergen; im Flachland gar nicht. Jetzt sendet eedc die Punkte so, wie PVGIS sie liefert – auch für ein schon
-  gespeichertes Profil, ohne dein Zutun. Die gespeicherte Prognose bleibt bis zum nächsten Abruf die alte; wer die kleine
+  nur in den Bergen; im Flachland gar nicht. Jetzt sendet eedc die Punkte ohne den doppelten Nordpunkt, in den Richtungen,
+  in denen PVGIS sie liefert – auch für ein schon gespeichertes Profil, ohne dein Zutun. Die gespeicherte Prognose bleibt bis zum nächsten Abruf die alte; wer die kleine
   Abweichung mitnehmen will, ruft die PVGIS-Prognose einmal neu ab. Der Text in den Einstellungen sagt jetzt, dass das
   abgerufene Profil die Prognose praktisch nicht ändert (PVGIS rechnet ohne Profil mit demselben Gelände) und dass Gebäude
   und Bäume nur über eine eigene Datei hineinkommen.
-- **HA-Export: „Überschuss heute“ und „Verbrauch (Monat)“ eines Geräts zählten in der Statistik von Home Assistant
-  rückwärts.** Beide Sensoren beginnen jeden Tag bzw. jeden Monat wieder bei 0. eedc meldete sie Home Assistant aber als
+- **HA-Export: „Überschuss heute“ der Anlage und „Verbrauch (Monat)“ eines sonstigen Verbrauchers zählten in der
+  Statistik von Home Assistant rückwärts.** Beide Sensoren beginnen jeden Tag bzw. jeden Monat wieder bei 0. eedc meldete sie Home Assistant aber als
   Zähler, der nie neu beginnt – Home Assistant wertete den Rückfall auf 0 deshalb als Abnahme. In der Statistik-Karte
   oder einem Statistik-Diagramm stand für einen Tag mit 3 kWh Überschuss 0 kWh, am Tag danach −3 kWh. Jetzt melden beide
   Sensoren sich als Zähler, der periodisch bei 0 beginnt („total_increasing“), wie der Verbrauchszähler-Helfer von Home
@@ -180,7 +183,8 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   du ihn neu; einen gespeicherten laufenden Monat nennt er erst, wenn der Monat vorbei ist. Schließen die importierten
   Summen nicht an die bisherigen an, zeigt eedc wie Home Assistant eine negative Stunde und einen negativen Monat. Nach
   einem Sensorwechsel mit „Bisherige Werte bleiben“ holt eedc nichts nach. Die Meldung von „Aus Home Assistant neu
-  übernehmen“ zählt jetzt Felder statt Einträge (vorher etwa „4 Kanäle“ für zwei Felder).
+  übernehmen“ zählt jetzt jedes Feld einmal (vorher etwa „4 Kanäle“ für zwei Felder, jetzt
+  „2 Kanäle“).
 - **HA-Export: die Sensoren aus gemessenen Stunden standen bis zu einer Stunde hinter der Messung.** eedc veröffentlicht
   zur vollen Stunde, übernimmt die abgelaufene Stunde aber erst um fünf nach. „PV-Prognose heute (nachgeführt)“,
   „PV-Prognose Rest heute“, „Prognose-Abweichung heute“ und „Prognose-Abweichung auffällig“, „Speicher voll um“, „Speicher
@@ -221,8 +225,8 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   einer Testanlage mit 1,5 kW BHKW, gemessen am früheren Genauigkeits-Tracking: MAPE eedc 49,6 statt 49,0 % bzw. 49,0
   statt 50,9 %). Jetzt entscheiden darüber nur die PV-Zähler und die übrigen Zähler ohne den Erzeuger. Das betrifft in
   *Auswertungen → Prognose* die Tage der Prognosegüte und alles, was dieselbe Tagesauswahl liest: das Attribut
-  `mae_30_tage_prozent` von „Prognose-Abweichung heute“ und damit „Prognose-Abweichung auffällig“, die Prüfung „Korrektur
-  ausgesetzt“, den Lernfaktor der eedc-Prognose und die Daten-Checker-Prüfung „Verdacht auf PV-Doppelerfassung“. Ohne
+  `mae_30_tage_prozent` von „Prognose-Abweichung heute“ und damit „Prognose-Abweichung auffällig“, die Prüfung, ob die Korrektur
+  ausgesetzt wird („Die Korrektur ist zurzeit ausgesetzt“ in der Prognosegüte), den Lernfaktor der eedc-Prognose und die Daten-Checker-Prüfung „Verdacht auf PV-Doppelerfassung“. Ohne
   sonstigen Erzeuger ändert sich nichts.
 - **HA-Export: die Fenster der Wärmepumpe nehmen den Wärmepumpen-Tarif.** Hast du einen eigenen Wärmepumpen-Tarif
   gepflegt, rechneten Warmwasser-Fenster, Heizfenster und Kühlfenster (`wp_warmwasser_fenster_ab`,
@@ -259,7 +263,7 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Erzeugungszähler (etwa ein BHKW), lernte das Korrekturprofil der eedc-Prognose seine Erzeugung als PV mit; die gelernten
   Faktoren lagen zu hoch und mit ihnen jede eedc-Prognose der Anlage — in der App, im Stundenprofil und in den HA-Sensoren (an
   einer Testanlage: 11,2 statt 9,9 kWh mit einem BHKW von 0,2 kW, 14,4 statt 9,9 kWh mit 1,5 kW). Betroffen waren auch die
-  Korrekturprofil-Stratifizierung und die Karte „Sonnenbahn und Korrekturprofil“ in *Auswertungen → Prognose*. Jetzt lernt eedc nur aus der
+  Korrekturprofil-Stratifizierung und der Block „Sonnenbahn und Korrekturprofil“ in *Auswertungen → Prognose*. Jetzt lernt eedc nur aus der
   Erzeugung der PV-Module und Balkonkraftwerke; eine Lücke eines PV-Zählers erkennt eedc auch, wenn das BHKW in der Zeit weiter
   lieferte. An Tagen, die eedc aus seinen eigenen Stundenwerten gebildet hat und an denen das BHKW lief, lernt eedc nur den
   Tagesfaktor (aus der Tagessumme der PV-Zähler). Dieselbe Lücken-Erkennung gilt für die Stundenkurve „Ist“ von heute in
@@ -267,8 +271,8 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Stunde. **Mit dem Update löscht eedc einmal das gelernte Korrekturprofil jeder Anlage, die ein Gerät „Sonstiges“ der Kategorie
   Erzeuger mit zugeordnetem Erzeugungszähler hat**; in der Nacht danach (02:30 Uhr) lernt eedc es aus den gespeicherten Daten
   neu. Bis dahin rechnet die eedc-Prognose dieser Anlage nur mit dem Lernfaktor (an der Testanlage 12,8 kWh, nach dem
-  nächtlichen Lauf 9,9 kWh); den Lauf kannst du in *Auswertungen → Prognose* in der Karte „Korrekturprofil — Sonnenstand ×
-  Wetter“ mit „Neu aggregieren“ auch selbst anstoßen. Messwerte, Tages- und Stundenwerte bleiben unberührt. Ohne sonstigen
+  nächtlichen Lauf 9,9 kWh); den Lauf kannst du in *Auswertungen → Prognose* im Block „Sonnenbahn und
+  Korrekturprofil“ mit „Neu aggregieren“ auch selbst anstoßen. Messwerte, Tages- und Stundenwerte bleiben unberührt. Ohne sonstigen
   Erzeuger ändert sich nichts.
 - **Tage aus eigenen Stundenwerten: ein BHKW wirft die PV nicht mehr aus der Stunde.** Rechnet eedc einen Tag aus seinen
   eigenen Stundenwerten (nicht aus der Langzeitstatistik von Home Assistant), prüft es jede Stunde gegen eine Schwelle von
@@ -279,8 +283,8 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   aus dem Güte-Vergleich (an einer Testanlage mit 2,8 kWp und 2,5 kW BHKW: Ist 4,1 statt 9,6 kWh, SOLL-Erreichung 23 statt
   55 %). Jetzt gilt die Schwelle nur der PV; die Erzeugung des BHKW zählt, wie der Zähler sie liefert. Der Daten-Checker
   prüft an Tagen, an denen das BHKW geliefert hat, die PV nicht mehr auf unmögliche Stundenwerte, weil eedc sie dort je
-  Stunde nicht von der Erzeugung des BHKW trennen kann; die Einspeisung prüft er weiter. Schon gespeicherte Tage ändern sich erst mit „Tag neu aufbauen“ bzw. „Mehrere Tage neu
-  aggregieren“. Ohne sonstigen Erzeuger ändert sich nichts.
+  Stunde nicht von der Erzeugung des BHKW trennen kann; die Einspeisung prüft er weiter. Schon gespeicherte Tage ändern sich erst mit „Tag neu aggregieren“ bzw.
+  „Mehrere Tage neu aggregieren“ in der Reparatur-Werkbank (*Einstellungen → Daten → Energieprofil-Pflege*). Ohne sonstigen Erzeuger ändert sich nichts.
 - **HA-Export: der Arbitrage-Vorschlag nennt das Verbrauchsprofil, mit dem er rechnet.** Die Attribute von
   `eedc_arbitrage_vorschlag_kwh` nannten die Verbrauchsannahme der Speicher-Simulation hinter „Speicher voll um“
   (`profil_typ: gewichtet_8_wochen`, `profil_wochen`, `profil_halbwertszeit_tage`, `profil_stufe`, `profil_tage`,

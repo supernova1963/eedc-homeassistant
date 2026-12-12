@@ -767,7 +767,8 @@ nimmt nur den Hinweis weg.
    eine Zeile je Richtung mit Azimut und Höhe, Azimut ab Nord (0°) im Uhrzeigersinn; die Horizont-Ausgabe von PVGIS liest
    eedc unverändert. Hast du die Datei nicht mehr: **«Löschen»** — dann rechnet PVGIS mit seinem eigenen Geländeprofil.
 3. Danach die PVGIS-Prognose neu abrufen: im Abschnitt «Neue Prognose abrufen» **«Von PVGIS abrufen»**, die Vorschau
-   ansehen und **«Speichern & Aktivieren»**. Ohne neuen Abruf rechnet die aktive Prognose weiter mit dem alten Profil.
+   ansehen und **«Speichern & Aktivieren»**. Nach dem neuen Hochladen rechnet die aktive Prognose sonst weiter mit dem
+   alten Profil; nach «Löschen» holt eedc in der folgenden Nacht von selbst eine neue.
 4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 **Was ohne Handlung gilt**

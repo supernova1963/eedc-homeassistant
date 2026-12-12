@@ -5144,10 +5144,10 @@ verschieben» (§4.1h) aus demselben Lauf; das Kühlfenster trägt keine Ersparn
 
 ### 4.1j Sonnenbahn und Korrekturprofil (Stufe und Faktor je Stunde)
 
-Sichtbar in *Auswertungen → Prognose*, Block «Prognosegüte», Karte «Sonnenbahn und Korrekturprofil» (Kennung `card:heatmap`);
-Route `GET /api/korrekturprofil/{anlage_id}/sonnenbahn` (`api/routes/korrekturprofil.py::sonnenbahn_endpoint`, Antwort aus
-`services/korrekturprofil_sonnenbahn.py::sonnenbahn_der_anlage`). **Keine neue Größe:** die Karte zeigt, womit die eedc-Prognose
-rechnet; sie rechnet nichts nach.
+Sichtbar in *Auswertungen → Prognose*, eigener Block «Sonnenbahn und Korrekturprofil» nach «Prognosegüte» (Park-Kennung
+`card:heatmap`); Route `GET /api/korrekturprofil/{anlage_id}/sonnenbahn` (`api/routes/korrekturprofil.py::sonnenbahn_endpoint`,
+Antwort aus `services/korrekturprofil_sonnenbahn.py::sonnenbahn_der_anlage`). **Keine neue Größe:** der Block zeigt, womit die
+eedc-Prognose rechnet; er rechnet nichts nach.
 
 **Stufe und Faktor je Stunde — ein Feld des Kanons, kein zweiter Nachschlag.** Die Kaskade läuft für alle 24 Slots eines Tages in
 `korrekturprofil_lookup.korrektur_je_stunde_fuer_tag` (Ergebnis je Slot `StundenKorrektur`: Wetterklasse und Treffer mit Stufe, Feld,

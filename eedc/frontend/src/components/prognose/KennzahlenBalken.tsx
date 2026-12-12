@@ -56,7 +56,9 @@ function groessterBetrag(zeilen: BalkenZeile[], feld: KennzahlFeld): number {
 }
 
 const SPUR = `relative h-3 flex-1 min-w-[2rem] overflow-hidden rounded-sm ${KENNZAHLEN_BALKEN_FARBEN.spur}`
-const WERT = 'w-20 shrink-0 text-right text-xs tabular-nums text-gray-700 dark:text-gray-200'
+/** Ab `lg` (Zeilen nebeneinander) bricht der Wert nie um: «100 % (90 T.)» braucht mehr als `w-20` (Bild 12.12.2026:
+ *  «100 % (30» / «T.)»); die Kästen unter `lg` behalten `w-20`. */
+const WERT = 'w-20 lg:w-24 lg:whitespace-nowrap shrink-0 text-right text-xs tabular-nums text-gray-700 dark:text-gray-200'
 
 function Balken({ zeile, feld, groesster }: { zeile: BalkenZeile; feld: KennzahlFeld; groesster: number }) {
   const wert = zeile.werte[feld]
@@ -98,7 +100,7 @@ function FeldTitel({ titel, tipp }: { titel: string; tipp: string }) {
 
 function SchieflageRichtung() {
   return (
-    <div className="flex pr-[5.5rem] text-[10px] text-gray-500 dark:text-gray-400">
+    <div className="flex pr-[5.5rem] lg:pr-[6.5rem] text-[10px] text-gray-500 dark:text-gray-400">
       <span className="flex-1">{SCHIEFLAGE_LINKS}</span>
       <span className="flex-1 text-right">{SCHIEFLAGE_RECHTS}</span>
     </div>

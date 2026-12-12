@@ -204,15 +204,17 @@ Diese Kachel kombiniert die PVGIS-Langfristprognose mit den Wetter-Provider-Eins
 
   Ist ein Profil hinterlegt, zeigt die Karte die Zahl der Punkte und die kleinste und größte Höhe; **Löschen** kehrt zum Geländeprofil von PVGIS zurück. Ersetzt du ein Profil durch eine andere Datei, rufe die PVGIS-Prognose danach neu ab („Neue Prognose abrufen") — der nächtliche Neuabruf (Kasten unten) sieht nur, ob ein Profil hinzugekommen oder entfernt ist. Das Profil bildet **feste** Hindernisse ab — eine jahreszeitlich wechselnde Verschattung (Laubbäume) ändert sich damit nicht mit.
 
-  > **Bis Version 4.3.x** las eedc eine hochgeladene Datei nur teilweise: Richtungen unter 0° fielen weg, die übrigen Höhen wurden gleichmäßig ab Nord verteilt — aus der Horizont-Ausgabe von PVGIS blieb so etwa die Hälfte, um bis zu 180° verdreht. Solche Profile meldet der Daten-Checker („Das hochgeladene Horizontprofil ist vielleicht in falschen Richtungen gespeichert"); lade die Datei neu hoch oder lösche das Profil und rufe danach die PVGIS-Prognose neu ab. Ein mit „Geländeprofil von PVGIS abrufen" geholtes Profil sendet eedc seit 4.4.0 so, wie PVGIS es liefert; vorher lag es um bis zu 7,5° verdreht. Die Wirkung auf die Prognose ist klein — wer sie mitnehmen will, ruft die Prognose einmal neu ab.
+  > **Bis Version 4.3.x** las eedc eine hochgeladene Datei nur teilweise: Richtungen unter 0° fielen weg, die übrigen Höhen wurden gleichmäßig ab Nord verteilt — aus der Horizont-Ausgabe von PVGIS blieb so etwa die Hälfte, um bis zu 180° verdreht. Solche Profile meldet der Daten-Checker („Das hochgeladene Horizontprofil ist vielleicht in falschen Richtungen gespeichert"); lade die Datei neu hoch oder lösche das Profil und rufe danach die PVGIS-Prognose neu ab. Ein mit „Geländeprofil von PVGIS abrufen" geholtes Profil sendet eedc seit 4.4.0 ohne den doppelten Nordpunkt, in den richtigen Richtungen; vorher lag es um bis zu 7,3° verdreht. Die Wirkung auf die Prognose ist klein — wer sie mitnehmen will, ruft die Prognose einmal neu ab.
 - **Wetter-Provider** (für Autofill/historische Werte): Auto (Bright Sky DE, sonst Open-Meteo), Bright Sky (DWD), Open-Meteo, Open-Meteo Solar (GTI-basiert für geneigte Module).
 - **Prognose-Historie:** Jeder Abruf wird gespeichert und bleibt erhalten. **Genau einer ist „Aktiv"** und liefert die SOLL-Werte in *allen* Sichten und Berichten; über „Aktivieren" schaltest du bewusst auf einen anderen — auch auf einen **älteren**, etwa weil er mit einem genaueren Horizontprofil geholt wurde. Mehr dazu: [Prognosen §2.6](HANDBUCH_PROGNOSEN.md#26-die-aktive-pvgis-prognose--eine-und-du-bestimmst-welche).
 
 > **Die Prognose zieht selbst nach, wenn sie nicht mehr zur Anlage passt.**
-> Ändert sich die Nennleistung, die Ausrichtung, die Neigung, der Standort oder
-> das Horizontprofil, holt eedc nachts eine neue Prognose — mit **deinen**
-> eingestellten Systemverlusten, nicht mit dem Standardwert. Die bisherige
-> Prognose bleibt in der Historie und ist jederzeit wieder aktivierbar.
+> Ändert sich die Nennleistung, die Ausrichtung, die Neigung oder der Standort,
+> oder kommt ein Horizontprofil hinzu bzw. wird es gelöscht, holt eedc nachts eine
+> neue Prognose — mit **deinen** eingestellten Systemverlusten, nicht mit dem
+> Standardwert. Die bisherige Prognose bleibt in der Historie und ist jederzeit
+> wieder aktivierbar. Ersetzt du ein Profil durch eine andere Datei, rufe die
+> Prognose selbst neu ab.
 >
 > Das **Alter** einer Prognose ist dagegen kein Grund für einen Neuabruf, und
 > die Kachel warnt auch nicht mehr davor: PVGIS rechnet mit einem

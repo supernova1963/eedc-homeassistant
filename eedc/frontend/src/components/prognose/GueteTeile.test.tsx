@@ -94,6 +94,8 @@ describe('O-5 · Prognosegüte im Mindestfall', () => {
     expect(text('eedc', 'schieflage')).toBe('-1,6 kWh')
     expect(text('openmeteo', 'schieflage')).toBe('+0,8 kWh')
     expect(text('eedc', 'treffer')).toBe('70 % (21 T.)')
+    // Ab lg bricht der Wert nicht um («100 % (30» / «T.)», Bild 12.12.2026).
+    expect((breit.querySelector('[data-zeile="eedc"] [data-feld="treffer"]') as HTMLElement).className).toContain('lg:whitespace-nowrap')
     expect(text('monatsmittel', 'fehler_je_ertrag')).toBe('—')
     // Länge: Betrag relativ zum größten der Spalte (Monatsmittel 6,2 kWh = ganze Spur).
     const balken = (q: string, f: string) => {

@@ -242,17 +242,18 @@ export function letzteStundeZeile(von: string | null, bis: string | null, kw: nu
   return stunde ? `Stunde ${stunde}` : ''
 }
 
-/** «27,2 ct/kWh günstiger als jetzt» — nur, wenn das Feld einen Vorteil trägt; sonst die Kosten des Fensters. */
+/** «27,2 ct/kWh günstiger als jetzt» — nur, wenn das Feld einen Vorteil trägt; sonst die Kosten des Fensters. Die Zahl
+ *  ohne Vorteil ist das Mittel des günstigsten Fensters, nicht der Preis von jetzt — der Satz sagt es. */
 export function fensterVorteil(deltaCent: number | null | undefined, kostenCent: number | null | undefined): string {
   if (deltaCent != null && deltaCent < 0) return `${zahl(Math.abs(deltaCent), 1)} ct/kWh günstiger als jetzt`
-  if (deltaCent != null && kostenCent != null) return `nicht günstiger als jetzt (${zahl(kostenCent, 1)} ct/kWh)`
+  if (deltaCent != null && kostenCent != null) return `nicht günstiger als jetzt — das günstigste Fenster kostet im Mittel ${zahl(kostenCent, 1)} ct/kWh`
   return kostenCent != null ? `im Mittel ${zahl(kostenCent, 1)} ct/kWh` : ''
 }
 
 /** Der Satz in der Zeile «Kosten je kWh», wenn kein Fenster günstiger ist als jetzt — statt eines leeren Streifens. */
 export function keinGuenstigeresFensterSatz(stunden: number, kostenCent: number): string {
   const dauer = stunden === 1 ? 'keine Stunde' : `kein Fenster von ${stunden} Stunden`
-  return `Bis zum Ende der Vorschau ist ${dauer} günstiger als jetzt (${zahl(kostenCent, 1)} ct/kWh).`
+  return `Bis zum Ende der Vorschau ist ${dauer} günstiger als jetzt; das günstigste kostet im Mittel ${zahl(kostenCent, 1)} ct/kWh.`
 }
 
 export const ERWARTET_RUNDUNG_SATZ =

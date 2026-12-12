@@ -286,11 +286,11 @@ export function KorrekturprofilHeatmapCard({ anlageId, ansicht = 'chart' }: Prop
 
       {nurSkalar && (
         <div className="text-xs text-gray-500 mb-3 p-2 rounded bg-blue-50 dark:bg-blue-900/20">
-          Skalar-Faktor (×{fmtZahl(skalar?.faktor_skalar, 3)}) ist aktiv und
-          wirkt im Live-Pfad. Sonnenstand- und Wetter-Bins brauchen
-          Day-Ahead-Stundenprofile (`pv_prognose_stundenprofil`), die seit
-          v3.26.0 täglich gesammelt werden — die Heatmap-Tabelle füllt sich
-          ab Tag 10 organisch und wird über mehrere Wochen statistisch robust.
+          Bisher wirkt nur der Skalar des Korrekturprofils
+          (×{fmtZahl(skalar?.faktor_skalar, 3)}). Die Felder je Sonnenstand und
+          Wetter entstehen aus den gespeicherten Stundenprofilen der Prognose und
+          füllen sich über die nächsten Wochen; ein Feld wirkt ab 10 Stunden
+          (Sonnenstand × Wetter) bzw. 15 Stunden (Sonnenstand).
         </div>
       )}
 
@@ -367,7 +367,7 @@ export function KorrekturprofilHeatmapCard({ anlageId, ansicht = 'chart' }: Prop
                             title={
                               f == null ? ''
                                 : cell?.feld && bahn ? feldTitel(cell.feld, bahn.grenzen)
-                                  : `Az ${az}-${az + STEP}°, El ${el}-${el + STEP}°: ×${fmtZahl(f, 2)} (n=${n})`
+                                  : `Richtung ${az}–${az + STEP}°, Höhe ${el}–${el + STEP}°: ×${fmtZahl(f, 2)} · ${n} ${n === 1 ? 'Stunde' : 'Stunden'}`
                             }
                           >
                             {f != null ? fmtZahl(f, 2) : ''}
