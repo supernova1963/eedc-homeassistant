@@ -35,7 +35,7 @@ describe('FokusVollbild — Chart ⇄ Tabelle (Paket CT)', () => {
     expect(screen.getByText('Tabellen-Inhalt')).toBeInTheDocument()
     expect(screen.queryByText('Chart-Inhalt')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Chart' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Diagramm' }))
     expect(screen.getByText('Chart-Inhalt')).toBeInTheDocument()
     expect(screen.queryByText('Tabellen-Inhalt')).not.toBeInTheDocument()
   })
@@ -163,7 +163,7 @@ describe('FokusVollbild — Deep-Link-Ansicht (FD-1/FD-3)', () => {
     expect(screen.getByText('Tabellen-Inhalt')).toBeInTheDocument()
     expect(screen.queryByText('Chart-Inhalt')).not.toBeInTheDocument()
     // Der Umschalter bleibt bedienbar — `ansichtStart` ist ein Startwert, kein Zwang.
-    fireEvent.click(screen.getByRole('button', { name: 'Chart' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Diagramm' }))
     expect(screen.getByText('Chart-Inhalt')).toBeInTheDocument()
   })
 

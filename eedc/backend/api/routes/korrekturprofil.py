@@ -413,3 +413,160 @@ async def profile_endpoint(
             )
         )
     return ProfilResponse(anlage_id=anlage_id, profile=eintraege)
+
+
+# ── Sonnenbahn und Korrekturprofil («App: Prognose-Seiten» C5, Go Gernot 12.12.2026) ──────────────────────────────
+
+
+class SonnenbahnTick(BaseModel):
+    az: float
+    name: str
+    kurz: str
+
+
+class SonnenbahnAchse(BaseModel):
+    """Bereich der Richtungs-Achse (Grad, gewickelt um ``mitte``: 180 = Süd, 360 = Nord) und der Höhe (Grad)."""
+    mitte: int
+    von: float
+    bis: float
+    hoehe_bis: int
+    ticks: list[SonnenbahnTick]
+
+
+class SonnenbahnStunde(BaseModel):
+    stunde: int
+    az: float
+    hoehe: float
+
+
+class SonnenbahnBahn(BaseModel):
+    """``art``: heute · sommer (21. Juni) · tagundnacht (20. März) · winter (21. Dezember). ``punkte`` = [Azimut, Höhe];
+    Höhe ``null`` = die Linie bricht. ``stunden`` nur bei «heute» (volle Stunden, Uhr des Prozesses)."""
+    art: str
+    datum: str
+    punkte: list[list[Optional[float]]]
+    hoechst_hoehe: Optional[float] = None
+    stunden: list[SonnenbahnStunde] = []
+
+
+class SonnenbahnSonne(BaseModel):
+    zeit: str
+    az: float
+    richtung: str
+    hoehe: float
+    ueber_horizont: bool
+
+
+class SonnenbahnHorizont(BaseModel):
+    """Das gespeicherte Horizontprofil, gelegt wie PVGIS die Liste liest (``anzahl`` Werte gleichmäßig ab Nord)."""
+    anzahl: int
+    min: float
+    max: float
+    schrittweite: float
+    punkte: list[list[float]]
+
+
+class SonnenbahnFeld(BaseModel):
+    """Ein Feld des Korrekturprofils (Azimut × Höhe, gewickelt; ``az_bin`` = Untergrenze ab Nord). ``wirkt`` = die
+    Stunden des Felds erreichen ``schwelle``, ab der der Lookup es nimmt."""
+    az: float
+    az_bis: float
+    az_bin: int
+    az_bin_bis: int
+    hoehe: int
+    hoehe_bis: int
+    faktor: Optional[float] = None
+    stunden: int
+    schwelle: int
+    wirkt: bool
+
+
+class SonnenbahnZaehlung(BaseModel):
+    gesamt: int
+    wirken: int
+
+
+class SonnenbahnSaison(BaseModel):
+    monat: int
+    stunden: int
+    wirkt: bool
+
+
+class SonnenbahnHeuteStunde(BaseModel):
+    """Stufe und Faktor, mit denen der Prognose-Kanon den Slot ``stunde`` (Energie von ``von`` bis ``bis`` Uhr) gerechnet
+    hat (``KanonTag.korrektur_je_slot``); ``faktor_kaskade`` = Faktor der Kaskade (gleich ``faktor``, außer die
+    Korrektur ist ausgesetzt). Ort = Sonnenstand in der Slot-Mitte, wie der Lookup ihn nimmt."""
+    stunde: int
+    von: int
+    bis: int
+    az: float
+    hoehe: float
+    faktor: float
+    faktor_kaskade: float
+    stufe: str
+    klasse: Optional[str] = None
+    anzahl: Optional[int] = None
+    an_grenze: Optional[str] = None
+
+
+class SonnenbahnStufe(BaseModel):
+    stufe: str
+    stunden: int
+
+
+class SonnenbahnPvFlaeche(BaseModel):
+    kwp: float
+    neigung: float
+    typ: str
+
+
+class SonnenbahnPv(BaseModel):
+    az: float
+    richtung: str
+    flaechen: list[SonnenbahnPvFlaeche]
+
+
+class SonnenbahnResponse(BaseModel):
+    """Antwort von ``GET /api/korrekturprofil/{anlage_id}/sonnenbahn`` — gerechnet in
+    ``services/korrekturprofil_sonnenbahn.py``; der Client skaliert nur. Ohne Koordinaten nur ``hat_koordinaten``."""
+    anlage_id: int
+    hat_koordinaten: bool
+    datum: Optional[str] = None
+    achse: Optional[SonnenbahnAchse] = None
+    bahnen: list[SonnenbahnBahn] = []
+    winter_nahe_heute: bool = False
+    sonne_jetzt: Optional[SonnenbahnSonne] = None
+    horizont: Optional[SonnenbahnHorizont] = None
+    felder: dict[str, list[SonnenbahnFeld]] = {}
+    felder_zaehlung: dict[str, SonnenbahnZaehlung] = {}
+    felder_tage: Optional[int] = None
+    saison: list[SonnenbahnSaison] = []
+    heute_stunden: list[SonnenbahnHeuteStunde] = []
+    stufen_zaehlung: list[SonnenbahnStufe] = []
+    prognose_heute: bool = False
+    korrektur_ausgesetzt: bool = False
+    pv: list[SonnenbahnPv] = []
+    ausrichtung_fehlt: bool = False
+    grenzen: dict[str, float] = {}
+    schwellen: dict[str, int] = {}
+
+
+@router.get(
+    "/{anlage_id}/sonnenbahn",
+    response_model=SonnenbahnResponse,
+)
+async def sonnenbahn_endpoint(
+    anlage_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> SonnenbahnResponse:
+    """Sonnenbahn, Horizontprofil, Felder des Korrekturprofils und je Stunde von heute Stufe und Faktor des Kanons.
+
+    Lesend; Bau in ``services/korrekturprofil_sonnenbahn.py`` (BERECHNUNGEN §4.1j).
+    """
+    from backend.services.korrekturprofil_sonnenbahn import sonnenbahn_der_anlage
+
+    result = await db.execute(select(Anlage).where(Anlage.id == anlage_id))
+    anlage = result.scalar_one_or_none()
+    if not anlage:
+        raise not_found("Anlage")
+    return SonnenbahnResponse(anlage_id=anlage_id, **await sonnenbahn_der_anlage(db, anlage))

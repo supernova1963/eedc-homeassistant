@@ -121,3 +121,80 @@ export const aggregateKorrekturprofil = async (
     `/korrekturprofil/${anlageId}/aggregate?lookback_tage=${lookbackTage}`,
   )
 }
+
+// =============================================================================
+// Sonnenbahn und Korrekturprofil (C5, Konzept plans/konzept-sonnenbahn-2026-12-12.md)
+// Rechnet das Backend (services/korrekturprofil_sonnenbahn.py); Azimute kommen gewickelt
+// um die Achsen-Mitte (180 = Süd, 360 = Nord), der Client skaliert nur.
+// =============================================================================
+
+/** Stufe, mit der der Prognose-Kanon eine Stunde gerechnet hat (`rueckfall` = Lernfaktor der Prognose,
+ *  `ohne` = ohne Korrektur, ×1,00). */
+export type SonnenbahnStufe = ProfilTyp | 'rueckfall' | 'ohne'
+export type SonnenbahnSicht = Wetterklasse | 'alle'
+
+export interface SonnenbahnFeld {
+  az: number
+  az_bis: number
+  az_bin: number
+  az_bin_bis: number
+  hoehe: number
+  hoehe_bis: number
+  faktor: number | null
+  stunden: number
+  schwelle: number
+  wirkt: boolean
+}
+
+export interface SonnenbahnHeuteStunde {
+  stunde: number
+  von: number
+  bis: number
+  az: number
+  hoehe: number
+  faktor: number
+  faktor_kaskade: number
+  stufe: SonnenbahnStufe
+  klasse: Wetterklasse | null
+  anzahl: number | null
+  an_grenze: 'oben' | 'unten' | null
+}
+
+export interface SonnenbahnBahn {
+  art: 'heute' | 'sommer' | 'tagundnacht' | 'winter'
+  datum: string
+  /** [Azimut, Höhe]; Höhe `null` = die Linie bricht. */
+  punkte: [number, number | null][]
+  hoechst_hoehe: number | null
+  stunden: { stunde: number; az: number; hoehe: number }[]
+}
+
+export interface SonnenbahnAntwort {
+  anlage_id: number
+  hat_koordinaten: boolean
+  datum: string | null
+  achse: {
+    mitte: number; von: number; bis: number; hoehe_bis: number
+    ticks: { az: number; name: string; kurz: string }[]
+  } | null
+  bahnen: SonnenbahnBahn[]
+  winter_nahe_heute: boolean
+  sonne_jetzt: { zeit: string; az: number; richtung: string; hoehe: number; ueber_horizont: boolean } | null
+  horizont: { anzahl: number; min: number; max: number; schrittweite: number; punkte: [number, number][] } | null
+  felder: Partial<Record<SonnenbahnSicht, SonnenbahnFeld[]>>
+  felder_zaehlung: Partial<Record<SonnenbahnSicht, { gesamt: number; wirken: number }>>
+  felder_tage: number | null
+  saison: { monat: number; stunden: number; wirkt: boolean }[]
+  heute_stunden: SonnenbahnHeuteStunde[]
+  stufen_zaehlung: { stufe: SonnenbahnStufe; stunden: number }[]
+  prognose_heute: boolean
+  korrektur_ausgesetzt: boolean
+  pv: { az: number; richtung: string; flaechen: { kwp: number; neigung: number; typ: string }[] }[]
+  ausrichtung_fehlt: boolean
+  grenzen: { faktor_min?: number; faktor_max?: number }
+  schwellen: { sonnenstand_wetter?: number; sonnenstand?: number; stunde_monat?: number; lernfaktor_tage?: number }
+}
+
+export const getSonnenbahn = async (anlageId: number): Promise<SonnenbahnAntwort> => {
+  return api.get<SonnenbahnAntwort>(`/korrekturprofil/${anlageId}/sonnenbahn`)
+}

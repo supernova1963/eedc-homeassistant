@@ -239,7 +239,34 @@ async def lookup_korrekturfaktor(
     return None
 
 
-async def korrekturfaktoren_fuer_tag(
+@dataclass(frozen=True)
+class StundenKorrektur:
+    """Das Ergebnis der Kaskade für EINEN Slot eines Prognose-Tages («App: Prognose-Seiten», Sonnenbahn).
+
+    ``stunde`` = Backward-Slot (Energie ``[stunde-1, stunde)``), ``klasse`` = die Wetterklasse, mit der nachgeschlagen
+    wurde (``None`` ohne Wetter), ``ergebnis`` = Treffer der Kaskade oder ``None`` (Miss ⇒ der Aufrufer fällt zurück).
+    """
+
+    stunde: int
+    klasse: Optional[Wetterklasse]
+    ergebnis: Optional[KorrekturfaktorResult]
+
+
+class Tagesfaktoren(list):
+    """Die 24 Faktoren von ``korrekturfaktoren_fuer_tag`` — eine Liste wie bisher (``None`` = Miss) — und daneben
+    ``je_stunde``: dieselben Nachschläge mit Stufe, Feld, Stunden und Wetterklasse.
+
+    Warum eine Liste mit Anhang und kein zweiter Rückgabewert: der Prognose-Kanon ruft ``korrekturfaktoren_fuer_tag``
+    unter genau diesem Namen, und Tests (``test_eedc_prognose_kaskade.py``, ``test_prognose_korrektur_nutzen.py``) wie
+    der Golden Master «prognose-kanon» ersetzen ihn dort durch Attrappen, die eine einfache Liste liefern. So bleibt
+    das Patch-Ziel, die Faktoren bleiben dieselben Objekte, und wer Stufe und Faktor je Stunde braucht, liest
+    ``je_stunde`` derselben Nachschläge — keine zweite Kaskade (Konzept Sonnenbahn §4, Entscheid Gernot E2).
+    """
+
+    je_stunde: list[StundenKorrektur]
+
+
+async def korrektur_je_stunde_fuer_tag(
     db: AsyncSession,
     *,
     anlage_id: int,
@@ -249,26 +276,19 @@ async def korrekturfaktoren_fuer_tag(
     stunden_bewoelkung: Optional[list] = None,
     stunden_niederschlag: Optional[list] = None,
     stunden_wetter_code: Optional[list] = None,
-) -> list[Optional[float]]:
-    """Kaskaden-Korrekturfaktor für alle 24 Stunden eines Prognose-Tages.
+) -> list[StundenKorrektur]:
+    """Die Kaskade für alle 24 Slots eines Prognose-Tages — mit Ergebnis (Stufe, Faktor, Feld, Stunden) je Slot.
 
-    Wetterklasse pro Stunde via ``klassifiziere_stunde`` aus den stündlichen
-    OpenMeteo-Werten; fehlende Arrays/Werte (alte Cache-Einträge ohne
-    stündlichen ``weather_code``, Versions-Skew) → Klasse ggf. ``None``, die
-    Kaskade greift dann ab Stufe ``stunde``.
-
-    ``None``-Einträge = Kaskaden-Miss für diese Stunde; der Caller fällt dort
-    auf den Legacy-Skalar (``_get_lernfaktor``) zurück.
-
-    Performance: das Profil liegt nach dem ersten Lookup im Anlage-Cache
-    (TTL 1h) — 24 Aufrufe pro Tag bzw. 96 pro Export-Publish sind reine
-    In-Memory-Nachschläge plus Sonnenstand-Berechnung, keine DB-Queries.
+    Die eine Implementierung hinter ``korrekturfaktoren_fuer_tag`` (der Zwilling liefert nur die Faktoren).
+    Wetterklasse pro Stunde via ``klassifiziere_stunde`` aus den stündlichen OpenMeteo-Werten; fehlende Arrays/Werte
+    (alte Cache-Einträge ohne stündlichen ``weather_code``, Versions-Skew) → Klasse ggf. ``None``, die Kaskade greift
+    dann ab Stufe ``stunde``.
     """
 
     def _wert(arr: Optional[list], h: int):
         return arr[h] if arr is not None and h < len(arr) else None
 
-    faktoren: list[Optional[float]] = []
+    je_stunde: list[StundenKorrektur] = []
     for h in range(24):
         klasse = klassifiziere_stunde(
             _wert(stunden_bewoelkung, h),
@@ -284,5 +304,43 @@ async def korrekturfaktoren_fuer_tag(
             stunde=h,
             klasse=klasse,
         )
-        faktoren.append(kp.faktor if kp is not None else None)
+        je_stunde.append(StundenKorrektur(stunde=h, klasse=klasse, ergebnis=kp))
+    return je_stunde
+
+
+async def korrekturfaktoren_fuer_tag(
+    db: AsyncSession,
+    *,
+    anlage_id: int,
+    lat: float,
+    lon: float,
+    datum: date,
+    stunden_bewoelkung: Optional[list] = None,
+    stunden_niederschlag: Optional[list] = None,
+    stunden_wetter_code: Optional[list] = None,
+) -> list[Optional[float]]:
+    """Kaskaden-Korrekturfaktor für alle 24 Stunden eines Prognose-Tages.
+
+    Ruft ``korrektur_je_stunde_fuer_tag`` (eine Implementierung) und gibt die Faktoren als ``Tagesfaktoren`` zurück —
+    eine Liste wie bisher, mit den Ergebnissen je Stunde als ``je_stunde``.
+
+    ``None``-Einträge = Kaskaden-Miss für diese Stunde; der Caller fällt dort
+    auf den Legacy-Skalar (``_get_lernfaktor``) zurück.
+
+    Performance: das Profil liegt nach dem ersten Lookup im Anlage-Cache
+    (TTL 1h) — 24 Aufrufe pro Tag bzw. 96 pro Export-Publish sind reine
+    In-Memory-Nachschläge plus Sonnenstand-Berechnung, keine DB-Queries.
+    """
+    je_stunde = await korrektur_je_stunde_fuer_tag(
+        db,
+        anlage_id=anlage_id,
+        lat=lat,
+        lon=lon,
+        datum=datum,
+        stunden_bewoelkung=stunden_bewoelkung,
+        stunden_niederschlag=stunden_niederschlag,
+        stunden_wetter_code=stunden_wetter_code,
+    )
+    faktoren = Tagesfaktoren(e.ergebnis.faktor if e.ergebnis is not None else None for e in je_stunde)
+    faktoren.je_stunde = je_stunde
     return faktoren

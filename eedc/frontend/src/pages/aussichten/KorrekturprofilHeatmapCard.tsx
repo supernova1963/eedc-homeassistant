@@ -1,13 +1,15 @@
 /**
- * Korrekturprofil-Heatmap — Diagnose-Card für den Prognosen-Tab.
+ * Sonnenbahn und Korrekturprofil — Block in *Auswertungen → Prognose*, Abschnitt Prognosegüte (Parkbar-Kennung
+ * `card:heatmap`; bis 4.3.x «Korrekturprofil-Heatmap»). «App: Prognose-Seiten», fünfte Stufe «Abnahme», Go Gernot
+ * 12.12.2026 (Konzept `plans/konzept-sonnenbahn-2026-12-12.md`, E1).
  *
- * Zeigt das mehrdimensionale Korrekturprofil pro Anlage als Heatmap
- * (Azimut × Elevation, eine Kachel pro Sonnenstand-Bin). Pro Wetterklasse
- * (klar / diffus / wechselhaft) wählbar; zusätzlich „Alle" als Fallback-
- * Sicht über die `sonnenstand`-Stufe und „Saison" (Monat × Stunde) über
- * die `stunde`-Stufe (Variante A — saisonale Verschattung).
- *
- * Empty-State, wenn noch nie aggregiert: Button stößt eine Aggregation an.
+ * Zwei Ansichten über den Umschalter «Diagramm | Tabelle» im Kopf des Blocks «Prognosegüte» und im Fokus (`ansicht`):
+ * - **Diagramm** (`KorrekturprofilSonnenbahn`): die Sonnenbahn mit Horizont, den Feldern des Korrekturprofils und dem
+ *   Faktor, mit dem eedc jede Stunde von heute rechnet — aus `GET …/sonnenbahn`.
+ * - **Tabelle**: das Raster je Wetterklasse (Azimut × Elevation, eine Kachel je Feld) bzw. «Saison» (Monat × Stunde)
+ *   aus `GET …/profile`; blass, was gesammelt ist, aber noch nicht wirkt (`wirkt` der Sonnenbahn-Antwort bzw.
+ *   `saison[].wirkt`), im Tooltip die Stunden je Feld.
+ * Reiter mit Anzahl der Felder, Vorwahl «Alle». Empty-State ohne Profil: «Neu aggregieren» stößt eine Aggregation an.
  *
  * Strikt eedc-intern (kein Quellen-Vergleich, siehe Tom-HA-Versprechen).
  */
@@ -15,27 +17,30 @@ import { useEffect, useMemo, useState } from 'react'
 import { Sigma, RefreshCw } from 'lucide-react'
 import { Button, Card } from '../../components/ui'
 import { ScrollSchatten } from '../../components/ui/ScrollSchatten'
-import { fmtZahl } from '../../lib'
+import { fmtZahl, korrekturFaktorFarbe, SONNENBAHN_FARBEN } from '../../lib'
+import { useTheme } from '../../context/ThemeContext'
+import type { BlockAnsicht } from '../../components/blocks/types'
 import {
   aggregateKorrekturprofil,
   getProfile,
+  getSonnenbahn,
   ProfilEintrag,
-  Wetterklasse,
+  SonnenbahnAntwort,
+  SonnenbahnFeld,
 } from '../../api/korrekturprofil'
+import { KorrekturprofilSonnenbahn } from './KorrekturprofilSonnenbahn'
+import {
+  LADE_TEXT, OHNE_KOORDINATEN, SONNENBAHN_EINLEITUNG, SONNENBAHN_REITER, SONNENBAHN_TITEL, TABELLE_EINLEITUNG,
+  feldTitel, reiterText, sonnenbahnSaetze, standText, type SonnenbahnReiter,
+} from './sonnenbahnTexte'
 
 interface Props {
   anlageId: number
+  /** Wahl des Umschalters «Diagramm | Tabelle» des Blocks (Standard: Diagramm). */
+  ansicht?: BlockAnsicht
 }
 
-type Sicht = Wetterklasse | 'alle' | 'saison'
-
-const KLASSEN: { key: Sicht; label: string }[] = [
-  { key: 'klar', label: 'Klar' },
-  { key: 'diffus', label: 'Diffus' },
-  { key: 'wechselhaft', label: 'Wechselhaft' },
-  { key: 'alle', label: 'Alle (Fallback)' },
-  { key: 'saison', label: 'Saison (Monat × Std.)' },
-]
+type Sicht = SonnenbahnReiter
 
 // Sichtbare Bin-Range — Tageslicht-relevant
 const AZIMUT_MIN = 60
@@ -53,24 +58,6 @@ const MONAT_KURZ = [
   'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez',
 ]
 
-function faktorFarbe(f: number | null): string {
-  if (f == null) return 'transparent'
-  // 0.5 (rot) → 1.0 (neutral grau) → 1.3 (grün)
-  // Lineare Interpolation per Side
-  if (f < 1.0) {
-    const t = Math.max(0, Math.min(1, (f - 0.5) / 0.5)) // 0 bei 0.5, 1 bei 1.0
-    const r = 220
-    const g = Math.round(80 + 140 * t)
-    const b = Math.round(80 + 80 * t)
-    return `rgb(${r}, ${g}, ${b})`
-  }
-  const t = Math.max(0, Math.min(1, (f - 1.0) / 0.3))
-  const r = Math.round(220 - 100 * t)
-  const g = Math.round(220 - 30 * t)
-  const b = Math.round(160 - 60 * t)
-  return `rgb(${r}, ${g}, ${b})`
-}
-
 function formatDatum(iso: string | null | undefined): string {
   if (!iso) return '—'
   try {
@@ -83,13 +70,17 @@ function formatDatum(iso: string | null | undefined): string {
   }
 }
 
-export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
+export function KorrekturprofilHeatmapCard({ anlageId, ansicht = 'chart' }: Props) {
   const [profile, setProfile] = useState<ProfilEintrag[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [aggregating, setAggregating] = useState(false)
   const [aggregateMsg, setAggregateMsg] = useState<string | null>(null)
   const [aggregateError, setAggregateError] = useState<string | null>(null)
-  const [sicht, setSicht] = useState<Sicht>('klar')
+  const [sicht, setSicht] = useState<Sicht>('alle')
+  const [bahn, setBahn] = useState<SonnenbahnAntwort | null>(null)
+  const [bahnFehler, setBahnFehler] = useState(false)
+  const { isDark } = useTheme()
+  const diagramm = ansicht !== 'tabelle'
 
   // D11-9(b): `silent` = ohne Voll-Spinner neu laden → nach „Neu aggregieren" bleibt
   // die Heatmap stehen und die Daten werden in-place getauscht (kein „Zucken"); das
@@ -97,8 +88,9 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
   const reload = async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      const res = await getProfile(anlageId)
+      const [res, sb] = await Promise.all([getProfile(anlageId), getSonnenbahn(anlageId).catch(() => null)])
       setProfile(res.profile)
+      if (sb) setBahn(sb)
     } finally {
       if (!silent) setLoading(false)
     }
@@ -113,6 +105,18 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
       if (!cancelled) setProfile([])
     }).finally(() => {
       if (!cancelled) setLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [anlageId])
+
+  useEffect(() => {
+    let cancelled = false
+    setBahn(null)
+    setBahnFehler(false)
+    getSonnenbahn(anlageId).then(res => {
+      if (!cancelled) setBahn(res)
+    }).catch(() => {
+      if (!cancelled) setBahnFehler(true)
     })
     return () => { cancelled = true }
   }, [anlageId])
@@ -169,12 +173,21 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
     return matrix
   }, [stundeP])
 
-  // Heatmap-Daten für aktive Sonnenstand-Sicht aufbauen
+  // Heatmap-Daten für aktive Sonnenstand-Sicht aufbauen — die Felder der Sonnenbahn-Antwort tragen `wirkt` und die
+  // Stunden; ohne sie (Antwort fehlt) wie bisher aus dem Profil.
   const heat = useMemo(() => {
-    type Cell = { faktor: number | null; n: number }
+    type Cell = { faktor: number | null; n: number; feld?: SonnenbahnFeld }
     const matrix: Record<number, Record<number, Cell>> = {}
     if (sicht === 'saison') {
       return matrix // eigene Render-Branch über saisonHeat
+    }
+    const ausBahn = bahn?.felder?.[sicht]
+    if (ausBahn) {
+      for (const f of ausBahn) {
+        matrix[f.hoehe] ??= {}
+        matrix[f.hoehe][f.az_bin] = { faktor: f.faktor, n: f.stunden, feld: f }
+      }
+      return matrix
     }
     if (sicht === 'alle') {
       const f = (son?.faktoren as Record<string, number>) ?? {}
@@ -200,12 +213,21 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
       }
     }
     return matrix
-  }, [sicht, sw, son])
+  }, [sicht, sw, son, bahn])
+  const saisonWirkt = useMemo(() => new Map((bahn?.saison ?? []).map((m) => [m.monat, m])), [bahn])
+  const zellFarbe = (f: number | null) => korrekturFaktorFarbe(f, isDark, bahn?.grenzen?.faktor_min, bahn?.grenzen?.faktor_max)
+  const zellText = (isDark ? SONNENBAHN_FARBEN.dark : SONNENBAHN_FARBEN.light).pilleText
 
   const azimute: number[] = []
-  for (let a = AZIMUT_MIN; a <= AZIMUT_MAX; a += STEP) azimute.push(a)
+  // Spalten wenigstens 60–290°, weiter, wenn Felder außerhalb liegen (sonst fehlten sie in der Tabelle, stünden aber im
+  // Diagramm und in der Zählung des Reiters).
+  const azBins = Object.values(heat).flatMap((zeile) => Object.keys(zeile).map(Number))
+  const azVon = Math.min(AZIMUT_MIN, ...azBins)
+  const azBis = Math.max(AZIMUT_MAX, ...azBins)
+  const elBis = Math.max(ELEVATION_MAX, ...Object.keys(heat).map(Number))
+  for (let a = azVon; a <= azBis; a += STEP) azimute.push(a)
   const elevationen: number[] = []
-  for (let e = ELEVATION_MAX; e >= ELEVATION_MIN; e -= STEP) elevationen.push(e)
+  for (let e = elBis; e >= ELEVATION_MIN; e -= STEP) elevationen.push(e)
   const saisonStunden: number[] = []
   for (let h = SAISON_STUNDE_MIN; h <= SAISON_STUNDE_MAX; h += 1) saisonStunden.push(h)
   const monate = Array.from({ length: 12 }, (_, i) => i + 1)
@@ -222,10 +244,10 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
 
   return (
     <Card>
-      <div className="flex items-start justify-between mb-2">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
         <h3 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2">
           <Sigma className="h-4 w-4 text-orange-500" />
-          Korrekturprofil — Sonnenstand × Wetter
+          {SONNENBAHN_TITEL}
         </h3>
         {/* D12-13: kein nativer `title` mehr — der lange Hinweis ragte am rechten
             Seitenrand aus dem Viewport. Dieselbe Erklärung („Datenbasis: Day-Ahead-
@@ -237,19 +259,22 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
       </div>
 
       <div className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-        Pro Sonnenstand-Bin (10° Azimut × 10° Elevation) und Wetterklasse der
-        Korrekturfaktor IST/Prognose; die Saison-Sicht zeigt das Profil
-        Monat × Stunde (saisonale Verschattung, z. B. belaubte Bäume).
-        Live-Lookup nutzt die Fallback-Kaskade sonnenstand × wetter →
-        Saison-Stunde → sonnenstand → Skalar. Datenbasis:
-        Day-Ahead-Snapshots + stündliche Wetter-Historie.
+        {diagramm ? SONNENBAHN_EINLEITUNG : TABELLE_EINLEITUNG}
       </div>
 
       {loading && (
         <div className="text-xs text-gray-400 dark:text-gray-500">Lädt Profile…</div>
       )}
 
-      {isEmpty && !loading && (
+      {/* Das Diagramm steht auch ohne Korrekturprofil (Bahn, Horizont, Sonne); nur die Tabelle braucht Felder. */}
+      {diagramm && !loading && bahn && !bahn.hat_koordinaten && (
+        <p className="text-xs text-gray-500 dark:text-gray-400" data-testid="sonnenbahn-ohne-koordinaten">{OHNE_KOORDINATEN}</p>
+      )}
+      {diagramm && !loading && !bahn && (
+        <div className="text-xs text-gray-400 dark:text-gray-500">{bahnFehler ? 'Sonnenbahn nicht abrufbar.' : LADE_TEXT}</div>
+      )}
+
+      {isEmpty && !loading && !diagramm && (
         <div className="text-xs text-gray-500">
           Noch kein Korrekturprofil aggregiert. Sobald die Beobachtungs-Phase
           genug Tage gesammelt hat, läuft der Scheduler nightly. Du kannst
@@ -268,7 +293,7 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
         </div>
       )}
 
-      {!loading && !isEmpty && (
+      {!loading && (!isEmpty || (diagramm && !!bahn?.hat_koordinaten)) && (
         <>
           {/* Klassen-Tabs — D11-13: auf schmalen Screens (iPhone SE) ragten die 5 Labels
               aus dem Fenster → horizontal scrollbar statt Überlauf. */}
@@ -277,7 +302,7 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
               Karten-Fläche als Maske. */}
           <ScrollSchatten achse="horizontal" fadeFrom="from-white dark:from-gray-800"
             className="flex gap-1 mb-3 border-b border-gray-200 dark:border-gray-700">
-            {KLASSEN.map(k => (
+            {SONNENBAHN_REITER.map(k => (
               <button
                 key={k.key}
                 type="button"
@@ -288,13 +313,15 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
                     : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
                 }`}
               >
-                {k.label}
+                {reiterText(k.key, k.label, bahn)}
               </button>
             ))}
           </ScrollSchatten>
 
+          {diagramm && bahn?.hat_koordinaten && <KorrekturprofilSonnenbahn antwort={bahn} reiter={sicht} />}
+
           {/* Heatmap */}
-          {sicht !== 'saison' ? (
+          {diagramm ? null : sicht !== 'saison' ? (
             <ScrollSchatten achse="horizontal" fadeFrom="from-white dark:from-gray-800">
               <table className="text-[10px] border-collapse">
                 <thead>
@@ -322,22 +349,24 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
                         const cell = heat[el]?.[az]
                         const f = cell?.faktor ?? null
                         const n = cell?.n ?? 0
-                        const bg = faktorFarbe(f)
+                        const blass = cell?.feld != null && !cell.feld.wirkt
                         return (
                           <td
                             key={az}
                             className="text-center align-middle font-mono text-[9px]"
+                            data-wirkt={cell?.feld ? (blass ? 'nein' : 'ja') : undefined}
                             style={{
-                              backgroundColor: bg,
-                              color: f != null ? 'rgba(0,0,0,0.78)' : 'transparent',
+                              backgroundColor: zellFarbe(f),
+                              color: f != null ? zellText : 'transparent',
+                              opacity: blass ? 0.45 : 1,
                               minWidth: 22,
                               height: 18,
                               border: '1px solid rgba(255,255,255,0.4)',
                             }}
                             title={
-                              f != null
-                                ? `Az ${az}-${az + STEP}°, El ${el}-${el + STEP}°: ×${fmtZahl(f, 2)} (n=${n})`
-                                : ''
+                              f == null ? ''
+                                : cell?.feld && bahn ? feldTitel(cell.feld, bahn.grenzen)
+                                  : `Az ${az}-${az + STEP}°, El ${el}-${el + STEP}°: ×${fmtZahl(f, 2)} (n=${n})`
                             }
                           >
                             {f != null ? fmtZahl(f, 2) : ''}
@@ -376,21 +405,24 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
                         const cell = saisonHeat[m]?.[h]
                         const f = cell?.faktor ?? null
                         const n = cell?.n ?? 0
-                        const bg = faktorFarbe(f)
+                        const monat = saisonWirkt.get(m)
+                        const blass = monat != null && !monat.wirkt
                         return (
                           <td
                             key={h}
                             className="text-center align-middle font-mono text-[9px]"
                             style={{
-                              backgroundColor: bg,
-                              color: f != null ? 'rgba(0,0,0,0.78)' : 'transparent',
+                              backgroundColor: zellFarbe(f),
+                              color: f != null ? zellText : 'transparent',
+                              opacity: blass ? 0.45 : 1,
                               minWidth: 22,
                               height: 18,
                               border: '1px solid rgba(255,255,255,0.4)',
                             }}
                             title={
                               f != null
-                                ? `${MONAT_KURZ[m]}, Slot ${h} (${h - 1}–${h} Uhr): ×${fmtZahl(f, 2)} (n=${n})`
+                                ? `${MONAT_KURZ[m]}, ${h - 1}–${h} Uhr: ×${fmtZahl(f, 2)} · ${n} Stunden`
+                                  + (monat ? ` · im Monat ${monat.stunden} Stunden, ${monat.wirkt ? 'wirkt' : `wirkt ab ${bahn?.schwellen?.stunde_monat ?? 50}, noch nicht`}` : '')
                                 : ''
                             }
                           >
@@ -405,18 +437,26 @@ export function KorrekturprofilHeatmapCard({ anlageId }: Props) {
             </ScrollSchatten>
           )}
 
-          {/* Legende */}
-          <div className="flex items-center gap-2 mt-2 text-[10px] text-gray-500">
-            <span>0.5</span>
-            <div
-              className="h-2 flex-1 rounded"
-              style={{
-                background:
-                  'linear-gradient(to right, rgb(220,80,80) 0%, rgb(220,220,160) 50%, rgb(120,190,100) 100%)',
-              }}
-            />
-            <span>1.3</span>
-          </div>
+          {/* Legende (Tabelle) */}
+          {!diagramm && (
+            <div className="flex items-center gap-2 mt-2 text-[10px] text-gray-500">
+              <span>{fmtZahl(bahn?.grenzen?.faktor_min ?? 0.5, 1)}</span>
+              <div
+                className="h-2 flex-1 rounded"
+                style={{
+                  background: `linear-gradient(to right, ${zellFarbe(bahn?.grenzen?.faktor_min ?? 0.5)} 0%, ${zellFarbe(1)} 50%, ${zellFarbe(bahn?.grenzen?.faktor_max ?? 1.3)} 100%)`,
+                }}
+              />
+              <span>{fmtZahl(bahn?.grenzen?.faktor_max ?? 1.3, 1)}</span>
+            </div>
+          )}
+
+          {bahn?.hat_koordinaten && (
+            <div className="mt-3 space-y-1 text-xs text-gray-600 dark:text-gray-400" data-testid="sonnenbahn-saetze">
+              <p>{sonnenbahnSaetze(bahn, sicht, diagramm).join(' ')}</p>
+              <p className="text-[11px] text-gray-400 dark:text-gray-500">{standText(bahn)}</p>
+            </div>
+          )}
 
           {/* Stats */}
           <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] text-gray-600 dark:text-gray-400">

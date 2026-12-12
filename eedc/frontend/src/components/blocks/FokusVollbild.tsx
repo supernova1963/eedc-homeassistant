@@ -153,7 +153,7 @@ export function FokusVollbild({
               ariaLabel="Darstellung"
               size="sm"
               optionen={[
-                { key: 'chart', label: 'Chart' },
+                { key: 'chart', label: 'Diagramm' },
                 { key: 'tabelle', label: 'Tabelle' },
               ]}
               value={ansicht}

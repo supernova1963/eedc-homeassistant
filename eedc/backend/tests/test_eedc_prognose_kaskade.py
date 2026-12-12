@@ -16,7 +16,7 @@ Deckt ab:
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -199,3 +199,92 @@ async def test_ohne_profile_und_ohne_skalar_faktor_eins(db, _patch_quellen, monk
     anlage = await _seed_pv_anlage(db)
     prog = await berechne_eedc_prognose(db, anlage, days=4)
     assert prog.tage[1].tageswert_kwh == pytest.approx(18.0, abs=0.05)
+
+
+# ── Sonnenbahn (C5, Entscheid Gernot E2): Stufe und Faktor je Slot im Kanon = die Rechnung = die Route ────────────
+
+SONNENBAHN_TAG = date(2026, 12, 12)
+
+
+def _fake_tag_klar(heute: date, val: float = 20.0):
+    """Ein Prognose-Tag mit Stunden 8–17 und klarem Wetter (Bewölkung 10 %, kein Niederschlag, Code 0)."""
+    return SimpleNamespace(
+        datum=heute.isoformat(), pv_ertrag_kwh=val,
+        stunden_kw=[val / 10 if 8 <= h < 18 else 0.0 for h in range(24)],
+        stunden_bewoelkung=[10] * 24, stunden_niederschlag=[0.0] * 24, stunden_wetter_code=[0] * 24,
+    )
+
+
+async def test_sonnenbahn_stufe_und_faktor_je_slot_wie_gerechnet(db, _patch_quellen, monkeypatch):
+    """Das Kanon-Feld `korrektur_je_slot` trägt je Slot die Stufe von `lookup_korrekturfaktor` und genau den Faktor,
+    mit dem `profil` gerechnet wurde (Treffer, sonst Lernfaktor-Rückfall); die Route `…/sonnenbahn` zeigt dieselben.
+    Ausgesetzt ⇒ Faktor 1,0, die Kaskade bleibt daneben. Eine Welt (db-Fixture), alle Prüfungen in diesem Test."""
+    import backend.services.prognose_kanon as pk
+    import backend.services.solar_forecast_service as sfs
+    from backend.api.routes.korrekturprofil import sonnenbahn_endpoint
+    from backend.core.berechnungen.prognose_korrektur_nutzen import KorrekturNutzen
+    from backend.models.korrekturprofil import Korrekturprofil
+    from backend.services import korrekturprofil_sonnenbahn as ks
+    from backend.services import prognose_korrektur_nutzen as pkn
+    from backend.services.korrekturprofil_lookup import lookup_korrekturfaktor
+    from backend.services.wetter.solar_position import bin_key, solar_position_lokal
+    from zoneinfo import ZoneInfo
+
+    async def fake_gsp(**kwargs):
+        return SimpleNamespace(tageswerte=[_fake_tag_klar(SONNENBAHN_TAG + timedelta(days=i)) for i in range(4)])
+
+    monkeypatch.setattr(sfs, "get_solar_prognose", fake_gsp)
+    anlage = await _seed_pv_anlage(db)
+    lat, lon = anlage.latitude, anlage.longitude
+    sp12 = solar_position_lokal(lat, lon, SONNENBAHN_TAG, 12)
+    sp14 = solar_position_lokal(lat, lon, SONNENBAHN_TAG, 14)
+    bk12, bk14 = bin_key(sp12.azimut, sp12.elevation), bin_key(sp14.azimut, sp14.elevation)
+    def profil(typ, faktoren, datenpunkte, **kw):
+        return Korrekturprofil(anlage_id=anlage.id, investition_id=None, quelle="openmeteo", profil_typ=typ,
+                               bin_definition={"azimut_aufloesung": 10, "elevation_aufloesung": 10},
+                               faktoren=faktoren, datenpunkte_pro_bin=datenpunkte, tage_eingegangen=40, **kw)
+    db.add(profil("sonnenstand_wetter", {f"{bk12}_klar": 1.12, "0_0_klar": 0.7}, {f"{bk12}_klar": 12, "0_0_klar": 3}))
+    db.add(profil("stunde", {"12": {"9": 0.81, "10": 0.86, "11": 0.93}}, {"12_9": 20, "12_10": 20, "12_11": 20}))
+    db.add(profil("sonnenstand", {bk14: 1.3}, {bk14: 20}))
+    await db.flush()
+
+    k = await pk.kanon_tagesprognose(db, anlage, days=4, skip_jitter=True, heute=SONNENBAHN_TAG)
+    tag = k.tage[0]
+    slots = tag.korrektur_je_slot
+    assert [s.stunde for s in slots] == list(range(24))
+    stufen = {}
+    for h, s in enumerate(slots):
+        lk = await lookup_korrekturfaktor(db, anlage_id=anlage.id, lat=lat, lon=lon, datum=SONNENBAHN_TAG, stunde=h,
+                                          klasse="klar")
+        if lk is not None:
+            assert (s.stufe, s.faktor, s.bin_key, s.datenpunkte) == (lk.stufe, lk.faktor, lk.bin_key, lk.datenpunkte)
+        else:
+            assert (s.stufe, s.faktor) == ("rueckfall", 0.9), "Miss ⇒ der Lernfaktor des Rückfalls"
+        assert s.faktor == s.faktor_kaskade and s.klasse == "klar"
+        assert tag.profil.stunden_kwh[h] == round(tag.om_stundenprofil_kwh[h] * s.faktor, 3), "Faktor = gerechnet"
+        stufen[h] = s.stufe
+    assert (stufen[9], stufen[12], stufen[14], stufen[16]) == ("stunde", "sonnenstand_wetter", "sonnenstand", "rueckfall")
+
+    monkeypatch.setattr(ks, "jetzt_lokal", lambda: datetime(2026, 12, 12, 10, 0, tzinfo=ZoneInfo("Europe/Berlin")))
+    monkeypatch.setattr(ks, "prozess_zeitzone", lambda: ZoneInfo("Europe/Berlin"))
+    r = await sonnenbahn_endpoint(anlage_id=anlage.id, db=db)
+    assert r.hat_koordinaten and r.prognose_heute and r.datum == "2026-12-12"
+    assert {x.stunde: (x.stufe, x.faktor) for x in r.heute_stunden} == {
+        s.stunde: (s.stufe, s.faktor) for s in slots if s.stunde in {x.stunde for x in r.heute_stunden}}
+    assert [x.stunde for x in r.heute_stunden] == list(range(9, 17)), "Slots mit Sonne über dem Horizont (Slot-Mitte)"
+    heute = next(b for b in r.bahnen if b.art == "heute")
+    assert [s.stunde for s in heute.stunden] == list(range(9, 17))
+    assert r.felder_zaehlung["klar"].model_dump() == {"gesamt": 2, "wirken": 1}
+    assert r.felder_zaehlung["alle"].model_dump() == {"gesamt": 1, "wirken": 1}
+    assert next(x for x in r.heute_stunden if x.stunde == 14).an_grenze == "oben"
+    assert r.horizont is None and r.korrektur_ausgesetzt is False
+
+    async def nutzen_aus(_db, _anlage_id, _heute):
+        return KorrekturNutzen(mae_kaskade_prozent=24.0, mae_roh_prozent=21.0, tage=30, ausgesetzt=True)
+
+    monkeypatch.setattr(pkn, "korrektur_nutzen", nutzen_aus)
+    k2 = await pk.kanon_tagesprognose(db, anlage, days=4, skip_jitter=True, heute=SONNENBAHN_TAG)
+    for a, b in zip(k2.tage[0].korrektur_je_slot, slots):
+        assert (a.stufe, a.faktor, a.faktor_kaskade) == (b.stufe, 1.0, b.faktor_kaskade), "ausgesetzt ⇒ 1,0"
+    r2 = await sonnenbahn_endpoint(anlage_id=anlage.id, db=db)
+    assert r2.korrektur_ausgesetzt and all(x.faktor == 1.0 for x in r2.heute_stunden)

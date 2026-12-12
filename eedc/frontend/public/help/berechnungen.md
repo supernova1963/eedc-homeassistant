@@ -36,6 +36,7 @@ hierher. Fund- und Issue-Nummern im Text (N-…, F-…, #…) nennen die Herkunf
    - [4.1g Spanne und Lage-Satz (Felder der Live-Antwort)](#41g-spanne-und-lage-satz-felder-der-live-antwort)
    - [4.1h Überschuss vor dem Auto, «nichts zu verschieben», Rechengrundlage der Energieprofil-Tagesprognose](#41h-überschuss-vor-dem-auto-nichts-zu-verschieben-rechengrundlage-der-energieprofil-tagesprognose)
    - [4.1i Lese-Routen der Prognose-Seiten](#41i-lese-routen-der-prognose-seiten)
+   - [4.1j Sonnenbahn und Korrekturprofil (Stufe und Faktor je Stunde)](#41j-sonnenbahn-und-korrekturprofil-stufe-und-faktor-je-stunde)
    - [4.2 Langfrist-Prognose (12 Monate)](#42-langfrist-prognose-12-monate)
    - [4.3 Trend-Analyse & Degradation](#43-trend-analyse--degradation)
    - [4.4 Finanz-Prognose & Amortisation](#44-finanz-prognose--amortisation)
@@ -5135,6 +5136,58 @@ auffällig) und je Gerät die Fenster mit Kosten und Ersparnis aus ihren Attribu
 Werts: A = 7-Tage-Profil der Live-Kachel, B = 8-Wochen-Profil der Speicher-Simulation, leer = gemessen.
 `an_home_assistant` = MQTT-Export an und der Sensor nicht abgewählt. Dazu der Überschuss vor dem Auto und «nichts zu
 verschieben» (§4.1h) aus demselben Lauf; das Kühlfenster trägt keine Ersparnis in Cent und zählt dort nicht.
+
+### 4.1j Sonnenbahn und Korrekturprofil (Stufe und Faktor je Stunde)
+
+Sichtbar in *Auswertungen → Prognose*, Block «Prognosegüte», Karte «Sonnenbahn und Korrekturprofil» (Kennung `card:heatmap`);
+Route `GET /api/korrekturprofil/{anlage_id}/sonnenbahn` (`api/routes/korrekturprofil.py::sonnenbahn_endpoint`, Antwort aus
+`services/korrekturprofil_sonnenbahn.py::sonnenbahn_der_anlage`). **Keine neue Größe:** die Karte zeigt, womit die eedc-Prognose
+rechnet; sie rechnet nichts nach.
+
+**Stufe und Faktor je Stunde — ein Feld des Kanons, kein zweiter Nachschlag.** Die Kaskade läuft für alle 24 Slots eines Tages in
+`korrekturprofil_lookup.korrektur_je_stunde_fuer_tag` (Ergebnis je Slot `StundenKorrektur`: Wetterklasse und Treffer mit Stufe, Feld,
+Stunden bzw. Tagen). `korrekturfaktoren_fuer_tag` ruft sie und liefert wie bisher die 24 Faktoren — als `Tagesfaktoren` (eine Liste mit
+dem Anhang `je_stunde`), damit das Patch-Ziel der Tests und des Golden Master «prognose-kanon» bleibt. Der Kanon
+(`prognose_kanon._korrigierter_tag`) bildet daraus das Feld `KanonTag.korrektur_je_slot` (`SlotKorrektur` je Slot):
+
+```
+faktor_kaskade(Slot) = slot_faktor(Treffer.faktor, Rückfall)        core/berechnungen/prognose_korrektur.slot_faktor —
+                                                                   dieselbe Auswahl, mit der korrigiere_tagesprofil rechnet
+Rückfall             = Lernfaktor gekappt, sonst Lernfaktor          (services/lernfaktor.py; ohne beide: 1,0)
+faktor(Slot)         = 1,0, wenn die Korrektur ausgesetzt ist (§4.1c «Korrektur nur, wenn sie hilft»), sonst faktor_kaskade
+stufe(Slot)          = Stufe des Treffers: sonnenstand_wetter (≥ 10 Stunden im Feld) · stunde (Monat × Stunde, ≥ 50 Stunden
+                       im Monat) · sonnenstand (≥ 15) · skalar (≥ 7 Tage); ohne Treffer «rueckfall» bzw. «ohne»
+```
+
+Die Reihenfolge der Kaskade und ihre Schwellen stehen in `korrekturprofil_lookup` (`MIN_DATENPUNKTE_SONNENSTAND_WETTER`,
+`MIN_STUNDEN_STUNDE_SAISONBIN`, `MIN_DATENPUNKTE_SONNENSTAND`, `MIN_TAGE_SKALAR`); die Route liest sie von dort. Bitgleich: Tageswert,
+Stundenprofil und Kaskaden-Reihe des Kanons sind unverändert (Golden Master «prognose-kanon», «live-wetter», «ha-export-anlage»,
+«prognosen-vergleich» vor und nach dem Bau gleich). Kalt ruft die Route den Kanon wie jeder Kanon-Leser (Wetter-Abruf über den
+Zwischenspeicher), warm keinen.
+
+**Sonnenstand — welche Rechnung wo.** Alle Lagen kommen aus `services/wetter/solar_position.py`:
+
+```
+Felder des Profils, Nachschlag je Slot  solar_position_lokal(lat, lon, Datum, Stunde) — Slot-Mitte (Energie [h−1, h), Zeitpunkt
+                                        h − 0:30 in der Zone aus dem Längengrad, infer_timezone(lon)), wie Aggregator und Lookup
+Faktor-Marken der Stunden von heute     dieselbe Slot-Mitte (heute_stunden) — die Marke steht dort, wo der Lookup nachschlug
+Bahn heute und Vergleichsbahnen         solar_position(lat, lon, UTC-Zeitpunkt) alle 10 Minuten, dazu der Punkt, an dem die
+                                        Bahn 0° kreuzt; Vergleich 21.6. · 20.3. · 21.12. des laufenden Jahres
+Stundenpunkte der Bahn, Sonne jetzt     volle Stunden in der Zeitzone des Prozesses (wie Home Assistant, prozess_zeitzone)
+```
+
+In der MEZ-Zone ist die Uhr von Bahn und Marken dieselbe. Die Achse ist die Himmelsrichtung (Azimut, Nord 0°, Ost 90°), gewickelt
+um Süd (Nordhalbkugel) bzw. Nord (Südhalbkugel) — eine Einheitenumrechnung. **Horizontprofil** (`anlagen.horizont_daten`, PVGIS
+oder eigene Datei): n Höhen, gelesen wie PVGIS die Liste liest — gleichmäßig über 360°, beginnend bei Nord, im Uhrzeigersinn
+(`korrekturprofil_sonnenbahn.horizont_richtungen`: Richtung_i = i × 360 / n); dieselbe Liste geht unverändert an PVGIS
+(`userhorizon`). **PV-Flächen** aus `pv_orientation.erzeuger_abrufe` je aktivem Erzeuger von heute (Ost-West als zwei Hälften, wie der Kanon sie abruft);
+ohne gepflegte Ausrichtung keine Marke, gerechnet wird mit Süd.
+
+**Felder:** je Feld (10° Richtung × 10° Höhe, Wetterklasse) Faktor und Stunden aus `korrekturprofile`; «wirkt» = Stunden ≥ Schwelle
+der Stufe. Die Saison-Tafel (Monat × Stunde) steht nur in der Tabelle; im Diagramm steht diese Stufe als Faktor über den Stunden von
+heute. **Grenzen:** keine Verschattungs-Rechnung, keine Ertragsaussage; die Faktoren sind auf 0,5 … 1,3 begrenzt (`an_grenze`);
+Südhalbkugel und hohe Breiten stürzen nicht ab, bekommen aber keinen eigenen Aufbau. Tests: `tests/test_korrekturprofil_sonnenbahn.py`,
+`tests/test_eedc_prognose_kaskade.py::test_sonnenbahn_stufe_und_faktor_je_slot_wie_gerechnet`.
 
 ### 4.2 Langfrist-Prognose (12 Monate)
 

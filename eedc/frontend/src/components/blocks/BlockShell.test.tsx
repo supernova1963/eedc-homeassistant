@@ -79,7 +79,7 @@ describe('BlockShell', () => {
     fireEvent.click(screen.getAllByLabelText('Fokus / Vollbild')[1])
     expect(screen.getByRole('button', { name: 'Tabelle', pressed: true })).toBeInTheDocument()
     expect(screen.getByText('Ansicht tabelle')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Chart' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Diagramm' }))
     expect(screen.getByText('Ansicht chart')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Zurück'))
     expect(screen.getByRole('button', { name: 'Diagramm', pressed: true })).toBeInTheDocument()
@@ -342,7 +342,7 @@ describe('BlockShell — Fokus-Deep-Link (FD-1/FD-5)', () => {
     ]
     render(<BlockShell bloecke={mitUmschalter} persistKey={KEY} />)
     expect(screen.getByText('Ansicht tabelle')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Chart' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Diagramm' }))
     expect(screen.getByText('Ansicht chart')).toBeInTheDocument()
     expect(localStorage.getItem('eedc-bloecke:' + KEY)).toBeNull()
   })

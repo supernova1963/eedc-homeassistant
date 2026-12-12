@@ -153,6 +153,7 @@ GET /api/investitionen/speicher-potential/{anlage_id}
 GET /api/investitionen/speicher-sizing/{anlage_id}
 GET /api/investitionen/{investition_id}
 GET /api/korrekturprofil/{anlage_id}/profile
+GET /api/korrekturprofil/{anlage_id}/sonnenbahn
 GET /api/korrekturprofil/{anlage_id}/stratifizierung
 GET /api/live/mqtt/gateway/mappings
 GET /api/live/mqtt/gateway/presets

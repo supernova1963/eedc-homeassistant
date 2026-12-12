@@ -31,6 +31,20 @@ class KorrigiertesTagesprofil:
     tageswert_kwh: float  # == round(Σ stundenprofil_export_kwh, 1) — Invariante
 
 
+def slot_faktor(faktor: Optional[float], fallback_faktor: Optional[float]) -> float:
+    """Der Faktor, mit dem ``korrigiere_tagesprofil`` einen Slot rechnet: der Kaskaden-Treffer, sonst
+    ``fallback_faktor`` (Legacy-Skalar), sonst 1,0.
+
+    Eine Stelle für die Auswahl — der Prognose-Kanon liest sie auch für das Feld «Korrektur je Slot»
+    (``KanonTag.korrektur_je_slot``, Sonnenbahn), damit das Diagramm denselben Faktor zeigt, mit dem gerechnet wurde.
+    """
+    if faktor is None:
+        faktor = fallback_faktor
+    if faktor is None:
+        faktor = 1.0
+    return faktor
+
+
 def korrigiere_tagesprofil(
     stunden_kwh: Sequence[Optional[float]],
     faktoren: Sequence[Optional[float]],
@@ -55,11 +69,7 @@ def korrigiere_tagesprofil(
         roh = stunden_kwh[h] if h < len(stunden_kwh) else None
         if roh is None:
             roh = 0.0
-        faktor = faktoren[h] if h < len(faktoren) else None
-        if faktor is None:
-            faktor = fallback_faktor
-        if faktor is None:
-            faktor = 1.0
+        faktor = slot_faktor(faktoren[h] if h < len(faktoren) else None, fallback_faktor)
         slots.append(round(roh * faktor, 3))
 
     export = tuple(round(v, 2) for v in slots)

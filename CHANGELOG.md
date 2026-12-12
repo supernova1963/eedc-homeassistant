@@ -33,6 +33,15 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Quelle (die Schieflage nach links „zu wenig erwartet“, nach rechts „zu viel erwartet“), die Stände als eine Linie je
   Quelle mit dem gemessenen Ertrag und dem Treffer-Bereich als Band. Der Schalter „Diagramm | Tabelle“ im Kopf des
   Blocks wechselt zur Tabelle; eedc merkt sich die Wahl je Block.
+- **Auswertungen → Prognose: „Sonnenbahn und Korrekturprofil“.** Die bisherige „Korrekturprofil-Heatmap“ zeigt jetzt, wo
+  die Sonne über der Anlage steht: waagrecht die Himmelsrichtung, senkrecht die Höhe über dem Horizont, die Bahn von heute
+  mit den vollen Stunden und zum Vergleich die Bahnen vom 21. Juni, 20. März und 21. Dezember. Über jeder Stunde von heute
+  steht der Faktor, mit dem die eedc-Prognose diese Stunde rechnet, im Tooltip mit der Stufe, aus der er kommt
+  (Sonnenstand × Wetter, Monat × Stunde, Sonnenstand, Skalar oder Lernfaktor); dahinter die Felder des Korrekturprofils
+  je Wetterklasse – voll, wenn sie wirken, schraffiert, solange noch Stunden fehlen. Dazu das geladene Horizontprofil, die
+  Sonne jetzt und die PV-Flächen als Dreiecke unter der Achse. Der Schalter „Diagramm | Tabelle“ des Blocks
+  „Prognosegüte“ wechselt zum Raster der Felder und zur Tafel „Monat × Stunde“. Das Diagramm sagt nicht, warum ein Faktor
+  unter 1 liegt – Schatten, Schnee oder das Wettermodell sehen gleich aus.
 - **NoxCast als Prognosequelle.** Im Anlagen-Formular steht „NoxCast (pur, aus Home Assistant)“ als vierte Wahl im Feld
   „PV-Prognose-Quelle für diese Anlage“ – in der Liste, wenn Home Assistant verbunden ist und eedc die NoxCast-Sensoren
   erkennt; ist NoxCast vorhanden, aber nicht verwendbar, steht die Option gesperrt mit dem Grund. NoxCast steht dann in *Cockpit → Live*, auf *Cockpit → Aussicht* und in der
@@ -224,7 +233,7 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Erzeugungszähler (etwa ein BHKW), lernte das Korrekturprofil der eedc-Prognose seine Erzeugung als PV mit; die gelernten
   Faktoren lagen zu hoch und mit ihnen jede eedc-Prognose der Anlage — in der App, im Stundenprofil und in den HA-Sensoren (an
   einer Testanlage: 11,2 statt 9,9 kWh mit einem BHKW von 0,2 kW, 14,4 statt 9,9 kWh mit 1,5 kW). Betroffen waren auch die
-  Korrekturprofil-Stratifizierung und die Korrekturprofil-Heatmap in *Auswertungen → Prognose*. Jetzt lernt eedc nur aus der
+  Korrekturprofil-Stratifizierung und die Karte „Sonnenbahn und Korrekturprofil“ in *Auswertungen → Prognose*. Jetzt lernt eedc nur aus der
   Erzeugung der PV-Module und Balkonkraftwerke; eine Lücke eines PV-Zählers erkennt eedc auch, wenn das BHKW in der Zeit weiter
   lieferte. An Tagen, die eedc aus seinen eigenen Stundenwerten gebildet hat und an denen das BHKW lief, lernt eedc nur den
   Tagesfaktor (aus der Tagessumme der PV-Zähler). Dieselbe Lücken-Erkennung gilt für die Stundenkurve „Ist“ von heute in

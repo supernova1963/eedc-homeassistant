@@ -13,6 +13,9 @@ Abgedeckt (siehe Übergabe-Prompt UEBERGABE-t2-saisonale-prognose-korrektur):
    unverändertes Verhalten.
 3. E2E-Invariante: Day-Ahead-Stundenprofil mit stunde-Profil ≠ ohne,
    Tagessumme = Σ der korrigierten Stunden.
+
+Schwesterdateien: test_korrekturprofil_sonnenbahn.py (Karte «Sonnenbahn und Korrekturprofil», zeigt die Stufen),
+test_eedc_prognose_kaskade.py (Kaskade im Prognose-Kanon).
 """
 
 from __future__ import annotations

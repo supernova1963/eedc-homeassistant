@@ -223,7 +223,7 @@ Die **Tagesleiste** legt dieselben Werte auf eine Achse von 0 bis 24 Uhr, mit ei
 Die [Prognose-Auswertung](HANDBUCH_BEDIENUNG.md#43-prognose-genauigkeit-gegen-ist) ist das Herzstück der Bewertung. Von oben nach unten:
 
 - **Jahres-SOLL/IST gegen PVGIS**, **SOLL/IST pro PV-String**, **Mehrjahres-Performance** und **Sonnenangebot** — die Langfrist-Sicht gegen die PVGIS-Erwartung; das Sonnenangebot zeigt Globalstrahlung (Balken, kWh/m²) und Sonnenstunden (Linie, h) je Monat — siehe unten.
-- **Prognosegüte** — wie weit die Prognosen neben dem gemessenen Ertrag lagen, mit Zeitraum (14, 30 oder 90 Tage) und Stand (Vortag, Morgen, Mittag, Abend); darunter **Nutzen der Korrektur**, **Lernfaktor O1+O2**, **Wetter-Stratifizierung** und **Korrekturprofil-Heatmap** (Sonnenstand × Wetterklasse als Farbkacheln — rein diagnostisch). Siehe [§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben).
+- **Prognosegüte** — wie weit die Prognosen neben dem gemessenen Ertrag lagen, mit Zeitraum (14, 30 oder 90 Tage) und Stand (Vortag, Morgen, Mittag, Abend); darunter **Nutzen der Korrektur**, **Lernfaktor O1+O2**, **Wetter-Stratifizierung** und **Sonnenbahn und Korrekturprofil** (wo die Sonne über der Anlage steht, die Felder des Korrekturprofils und der Faktor, mit dem eedc jede Stunde von heute rechnet; [§5.3](#sonnenbahn-und-korrekturprofil--das-diagramm)). Siehe [§6](#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben).
 - **Quellen-Vergleich** — dieselben Kennzahlen für jede gezählte Quelle; der Block steht nur, wenn Solcast, SFML oder NoxCast Werte haben oder als Prognosequelle gewählt sind.
 - **Fehlerkalender** — je Tag eine Kachel: zu hoch, zu niedrig oder Treffer.
 - **Nach Wetterlage und Monat** — die Kennzahlen der Prognosegüte je Wetterlage und je Monat.
@@ -345,10 +345,31 @@ Der einfache Skalar gewichtet alle Tage gleich. eedc nutzt **live** eine verbess
 Ein einzelner Faktor korrigiert nur die *Tagessumme*, nicht den *Tagesgang*. Wenn OpenMeteo z. B. systematisch vormittags zu hoch und nachmittags zu niedrig liegt, hilft ein Skalar nicht. Dafür baut eedc ein **mehrdimensionales Korrekturprofil**:
 
 - Für jede Stunde wird der **Sonnenstand** (Azimut/Höhe in 10°-Bins) und die **Wetterklasse** (`klar` < 30 % Bewölkung, `diffus` > 70 %, sonst `wechselhaft`) bestimmt.
-- Pro Kombination lernt eedc einen eigenen Korrekturfaktor (`Σ IST / Σ Prognose`, begrenzt auf [0,5 ; 1,3]).
-- Im Live-Pfad gilt eine **Fallback-Kaskade**: erst das feine Sonnenstand-×-Wetter-Profil, dann ein gröberes Sonnenstand-Profil, dann der Skalar-Lernfaktor — je nachdem, wie viele Datenpunkte schon vorliegen.
+- Pro Kombination lernt eedc einen eigenen Korrekturfaktor (`Σ IST / Σ Prognose`, begrenzt auf [0,5 ; 1,3]). Ein solches Feld (10° Richtung × 10° Höhe) **wirkt** erst, wenn genug Stunden darin liegen.
+- Daneben lernt eedc je **Monat × Stunde** einen Faktor (saisonale Muster, die an keinem Sonnenstand hängen, etwa ein Baum, der im Sommer belaubt ist).
+- Für jede Stunde schlägt eedc in dieser **Reihenfolge** nach und nimmt die erste Stufe, die wirkt:
+  1. **Sonnenstand × Wetter** — das Feld der Stunde in ihrer Wetterklasse, ab 10 Stunden im Feld;
+  2. **Monat × Stunde** — ab 50 Stunden im Monat;
+  3. **Sonnenstand** — das Feld ohne Wetterklasse, ab 15 Stunden im Feld;
+  4. **Skalar des Korrekturprofils** — ein Wert für alle Stunden, ab 7 Tagen;
+  5. sonst der **Lernfaktor** ([§5.1](#51-der-lernfaktor-skalar)/[§5.2](#52-o1--o2--die-heute-aktive-kalibrierung)), und ohne ihn **ohne Korrektur** (×1,00).
 
-Die **Korrekturprofil-Heatmap** in der Prognose-Auswertung visualisiert genau das (rot = Prognose war zu hoch, grün = zu niedrig, grau = passt).
+  Hat die Korrektur zuletzt nicht geholfen, setzt eedc sie aus und rechnet mit ×1,00 ([„Korrektur nur, wenn sie hilft"](#korrektur-nur-wenn-sie-hilft)).
+
+#### Sonnenbahn und Korrekturprofil — das Diagramm
+
+In *Auswertungen → Prognose*, Block „Prognosegüte", zeigt die Karte **„Sonnenbahn und Korrekturprofil"**, wo die Sonne über deiner Anlage steht und womit eedc heute rechnet. Der Schalter **„Diagramm | Tabelle"** im Kopf des Blocks (und im Vollbild) wechselt zwischen dem Diagramm und der Tabelle.
+
+- **Waagrecht** die Himmelsrichtung (Nordost … Süd … Nordwest; am Telefon kurz NO … NW), **senkrecht** die Höhe über dem Horizont in Grad.
+- **Die Bahn von heute** (orange) mit einem Punkt zu jeder vollen Stunde, in der Uhrzeit von Home Assistant. Zum Vergleich gestrichelt die Bahnen vom **21. Juni**, **20. März** (die vom 23. September läuft fast gleich) und **21. Dezember**; im Dezember liegt die Dezember-Bahn fast unter der von heute — der Satz unter dem Diagramm sagt es dann.
+- **Über jeder Stunde von heute der Faktor**, mit dem eedc diese Stunde rechnet (am Telefon ein farbiger Punkt). Er kommt aus derselben Rechnung wie die eedc-Prognose. Der Tooltip nennt die Stunde (Slot, z. B. „10–11 Uhr"), die Stufe aus der Liste oben, die Stunden bzw. Tage dahinter und „Obergrenze erreicht" bei ×1,30; ist die Korrektur ausgesetzt, steht dort „×1,00" und welchen Faktor die Kaskade ergäbe.
+- **Dahinter die Felder** des Korrekturprofils der gewählten Wetterklasse (Reiter „Alle", „Klar", „Diffus", „Wechselhaft"; die Zahl im Reiter ist die Zahl der Felder). **Voll** gezeichnet: das Feld wirkt. **Schraffiert mit gestricheltem Rand**: gesammelt, aber noch zu wenige Stunden — der Tooltip nennt die Stunden und ab wann es wirkt. Die Farbe: rot unter 1 (die Anlage lieferte in diesen Stunden weniger als die rohe Prognose), grau um 1, grün über 1 (mehr).
+- **Saison (Monat × Stunde)** hat keinen Ort am Himmel: im Diagramm steht diese Stufe nur als Faktor über den Stunden von heute, die ganze Tafel steht unter „Tabelle".
+- **Das Horizontprofil** als graue Fläche, wenn du eines geladen hast (*Einstellungen → Stammdaten → Solarprognose*, Abschnitt „Horizontprofil"); ohne Profil sagt es der Satz unter dem Diagramm.
+- **Die Sonne jetzt** als Kreis, solange sie über dem Horizont steht; sonst sagt es der Satz.
+- **Deine PV-Flächen** als Dreiecke unter der Achse mit kWp und Neigung (am Telefon nur kWp), Ost-West-Flächen als zwei Hälften, so wie eedc sie rechnet. Ohne gepflegte Ausrichtung gibt es kein Dreieck; eedc rechnet die Fläche dann mit Süd, und der Satz sagt es.
+
+Ein Klick auf einen Eintrag der Legende blendet ihn aus und wieder ein. Die **Tabelle** zeigt die Felder als Raster (Richtung × Höhe) bzw. „Saison" als Monat × Stunde; blass steht, was gesammelt ist, aber noch nicht wirkt. „Neu aggregieren" lernt das Profil sofort neu (sonst nachts um 02:30 Uhr). Was das Diagramm nicht behauptet, steht in [§9](#9-grenzen--was-eedc-nicht-vorhersagt-oder-nicht-misst).
 
 #### Wogegen eedc vergleicht (seit 22.09.2026)
 
@@ -366,7 +387,7 @@ Gelernt wird aus der Erzeugung deiner PV-Module und Balkonkraftwerke. Hast du ei
 - An Tagen, deren Stunden eedc aus den Zählern liest, nimmt eedc je Stunde die Erzeugung der PV-Zähler. Eine Lücke eines PV-Zählers (die Energie mehrerer Stunden steht in einer) erkennt eedc auch dann, wenn der sonstige Erzeuger in dieser Zeit weiter geliefert hat; solche Stunden gehen nicht ins Lernen ein.
 - An Tagen, die eedc aus seinen eigenen Stundenwerten gebildet hat, kennt eedc die PV einer Stunde nicht getrennt. Lief an so einem Tag ein sonstiger Erzeuger, lernt eedc aus dem Tag nur den Tagesfaktor, mit der Tagessumme der PV-Zähler; in die Stunden-, Sonnenstand- und Wetter-Faktoren geht der Tag nicht ein. eedc schätzt die PV der einzelnen Stunden nicht.
 
-**Mit dem Update auf diese Version** löscht eedc einmal das gelernte Korrekturprofil jeder Anlage, die ein Gerät „Sonstiges" der Kategorie Erzeuger mit zugeordnetem Erzeugungszähler hat — die alten Faktoren hatten den Erzeuger als PV mitgelernt und lagen zu hoch. In der Nacht danach (02:30 Uhr) lernt eedc das Profil aus den gespeicherten Daten neu. Bis dahin rechnet die eedc-Prognose dieser Anlage nur mit dem Lernfaktor ([§5.1](#51-der-lernfaktor-skalar)). Wer nicht bis zur Nacht warten will, stößt den Lauf in *Auswertungen → Prognose* in der Karte „Korrekturprofil — Sonnenstand × Wetter" mit „Neu aggregieren" selbst an. Messwerte, Tages- und Stundenwerte bleiben unberührt.
+**Mit dem Update auf diese Version** löscht eedc einmal das gelernte Korrekturprofil jeder Anlage, die ein Gerät „Sonstiges" der Kategorie Erzeuger mit zugeordnetem Erzeugungszähler hat — die alten Faktoren hatten den Erzeuger als PV mitgelernt und lagen zu hoch. In der Nacht danach (02:30 Uhr) lernt eedc das Profil aus den gespeicherten Daten neu. Bis dahin rechnet die eedc-Prognose dieser Anlage nur mit dem Lernfaktor ([§5.1](#51-der-lernfaktor-skalar)). Wer nicht bis zur Nacht warten will, stößt den Lauf in *Auswertungen → Prognose* in der Karte „Sonnenbahn und Korrekturprofil" mit „Neu aggregieren" selbst an. Messwerte, Tages- und Stundenwerte bleiben unberührt.
 
 **Was eedc nicht vorhersagt: die Erzeugung eines sonstigen Erzeugers.** Hast du ein Gerät „Sonstiges“ der Kategorie Erzeuger (etwa ein BHKW oder ein Windrad), sagt eedc dessen Erzeugung nicht voraus – die Prognose kennt nur deine PV-Module und Balkonkraftwerke. Die HA-Sensoren „Überschuss-Prognose heute“, die Fenster der Geräte („Warmwasser-Fenster ab“, „Günstige Heizstunden heute“, „Kühlfenster ab“, „Bestes Fenster ab“ eines Geräts „Sonstiges“), „Bestes Fenster ab“ der Anlage, „Arbitrage-Vorschlag“ und die Speicher-Vorschau („Speicher voll um“, „Speicher leer um“, „Speicher reicht bis Mitternacht“) rechnen deshalb ohne ihn: An Tagen, an denen der Erzeuger läuft, liegt der erwartete Überschuss um den Teil seines Stroms zu niedrig, den du nicht selbst verbrauchst, und der erwartete Bedarf aus Netz oder Speicher um den Teil zu hoch, den du selbst verbrauchst. Die gemessenen Sensoren wie „Überschuss heute“ enthalten seinen Strom. Das ist eine Grenze von eedc, kein Fehler deiner Daten.
 
@@ -400,7 +421,7 @@ Das Korrekturprofil lernt über Wochen; es weiß am Morgen nicht, dass **heute**
 
 Die Prognosegüte steht in *Auswertungen → Prognose* im Block **„Prognosegüte"** und in den Blöcken darunter. Oben wählst du den **Zeitraum** (14, 30 oder 90 Tage, jeweils bis gestern) und den **Stand** (Vortag, Morgen, Mittag, Abend, siehe [§6.4](#64-der-stand--welcher-prognosewert-zählt)). Zeitraum und Stand gelten für die Blöcke „Prognosegüte", „Quellen-Vergleich", „Fehlerkalender" und „Nach Wetterlage und Monat" gemeinsam.
 
-**Diagramm oder Tabelle:** Die Blöcke „Prognosegüte", „Quellen-Vergleich" und „Stände eines Tages" zeigen zuerst ein Diagramm; der Schalter **„Diagramm | Tabelle"** im Kopf des Blocks wechselt zur Tabelle mit denselben Zahlen (im Vollbild heißt er „Chart | Tabelle"). eedc merkt sich die Wahl je Block, wie das Auf- und Zuklappen; „Zurücksetzen" stellt wieder das Diagramm ein. Die Sätze über und unter den Tabellen stehen in beiden Ansichten.
+**Diagramm oder Tabelle:** Die Blöcke „Prognosegüte", „Quellen-Vergleich" und „Stände eines Tages" zeigen zuerst ein Diagramm; der Schalter **„Diagramm | Tabelle"** im Kopf des Blocks und im Vollbild wechselt zur Tabelle mit denselben Zahlen. Im Block „Prognosegüte" schaltet er auch die Karte „Sonnenbahn und Korrekturprofil" ([§5.3](#sonnenbahn-und-korrekturprofil--das-diagramm)). eedc merkt sich die Wahl je Block, wie das Auf- und Zuklappen; „Zurücksetzen" stellt wieder das Diagramm ein. Die Sätze über und unter den Tabellen stehen in beiden Ansichten.
 
 ### 6.1 Die vier Kennzahlen
 
@@ -525,7 +546,7 @@ Kurz: **Stammdaten (kWp, Koordinaten, Ausrichtung) + zugeordnete PV-Zähler** si
 | **eedc in der Prognosegüte deutlich schlechter als Solcast** | im Stand „Abend" enthält Solcast (über die Home-Assistant-Integration) die Satelliten-Nachführung des Tages — eedc nicht | auf den Stand **Vortag** umschalten: dort vergleichen beide gleich lange Vorlaufzeiten. Der Stand **Mittag** zeigt, wo eedc mit dem gemessenen Vormittag steht. |
 | **Kopfzeile „Korrektur ausgesetzt"** | die gelernte Korrektur war in den letzten 30 Tagen schlechter als die rohe Wetterprognose | nichts zu tun — eedc zeigt so lange die rohe Prognose und schaltet die Korrektur von selbst wieder ein, sobald sie wieder hilft ([§5.3](#53-das-korrekturprofil-sonnenstand--wetter)). |
 | **Prognose systematisch zu hoch/niedrig** | falsche Ausrichtung/Neigung, oder Lernfaktor noch im Aufbau | Ausrichtung/Neigung je String korrekt pflegen; die Schieflage in der Prognosegüte beobachten — das Korrekturprofil zieht nach. |
-| **Vormittags daneben, Tagessumme stimmt** | OpenMeteo-Tagesgang-Versatz; ein Skalar korrigiert nur die Summe | das Sonnenstand-×-Wetter-Korrekturprofil greift hier — sichtbar in der Korrekturprofil-Heatmap und im Stundenvergleich. |
+| **Vormittags daneben, Tagessumme stimmt** | OpenMeteo-Tagesgang-Versatz; ein Skalar korrigiert nur die Summe | das Sonnenstand-×-Wetter-Korrekturprofil greift hier — sichtbar in „Sonnenbahn und Korrekturprofil" und im Stundenvergleich. |
 | **Performance Ratio > 1** | nur bei alten Versionen (GHI statt GTI) | auf aktuelle Version updaten; danach betroffene Tage neu aggregieren. |
 | **Prognose-/IST-Linien um eine Stunde versetzt** | Slot-Versatz zwischen Quellen (Backward-Konvention) | in aktuellen Versionen einheitlich; nach Update auf v3.20.0 ggf. einmal den Verlauf neu berechnen. Die IST-Kurve in Cockpit → Live „Wetter heute" ist seit v4.0.6 behoben; an Tagen aus den gespeicherten Stundenwerten aus Home Assistant lag die gemessene Kurve im Stundenvergleich bis zu dieser Version eine Stunde vor der Prognose, und die Abweichungs-Ampel meldete am Vormittag zu viel (N-784) — jetzt liegt jede Stunde auf ihrem Prognose-Wert. |
 | **„Rest heute" kleiner (oder größer) als die Summe der restlichen Stunden im Stundenprofil** | die Nachführung: der Rest folgt dem gemessenen Vormittag, das Stundenprofil von „PV-Prognose heute" bleibt die Prognose | kein Fehler — das Attribut `nachfuehr_faktor` sagt, um wie viel; `rest_modell_kwh` ist der Rest ohne Nachführung ([§5.3](#rest-heute--nachgeführt-aus-dem-gemessenen-vormittag)). „Speicher voll um" folgt demselben Faktor, die Tagesprognose mit Batteriesimulation in *Cockpit → Aussicht* rechnet mit dem Stundenprofil. |
@@ -569,6 +590,14 @@ Was hier steht, ist kein Fehler deiner Daten, sondern eine Grenze von eedc. eedc
 - **NoxCast und „heute":** *Cockpit → Live* zeigt NoxCasts „Prognose heute" (am frühen Morgen festgeschrieben), die Mitschrift und damit die Prognosegüte und die Zeile „am Morgen" NoxCasts „Erwartung heute" (mit dem schon Gemessenen). Beide Zahlen können voneinander abweichen.
 - **Quellen aus Home Assistant bei mehreren Anlagen:** SFML, NoxCast und Solcast über die Home-Assistant-Integration zählen an einer Anlage nur, wenn sie die einzige Anlage ist, für die eedc Stände mitschreibt (eine Demo-Anlage zählt nicht mit), oder wenn die Quelle dort als „PV-Prognose-Quelle" gewählt ist. Bei mehreren Anlagen zählt an jeder Anlage also höchstens eine Quelle aus Home Assistant — die dort gewählte. Mit nur einer Anlage ändert sich nichts ([§2.5](#25-sfml-und-noxcast--prognosen-aus-home-assistant)).
 
+**Was das Diagramm „Sonnenbahn und Korrekturprofil" nicht behauptet** ([§5.3](#sonnenbahn-und-korrekturprofil--das-diagramm))
+
+- **Keine Verschattungs-Rechnung.** Ein Faktor unter 1 heißt nur: in diesen Stunden lieferte die Anlage weniger, als die rohe Open-Meteo-Prognose erwartet hatte. Der Grund kann Schatten sein, ebenso Schnee, Dunst, das Wettermodell oder eine falsch gepflegte Ausrichtung. Das Diagramm zeigt die Lage am Himmel, nicht die Ursache.
+- **Keine Ertragsaussage.** Bahn, Horizont und PV-Dreiecke sagen nicht, wie viel die Anlage erzeugt; dafür stehen die Prognosen und der Tagesverlauf.
+- **Das Horizontprofil ist Gelände.** PVGIS rechnet es aus einem Geländemodell; Häuser und Bäume fehlen darin, außer du lädst eine eigene Datei. eedc legt die Werte so an die Himmelsrichtungen, wie PVGIS die Liste liest (gleichmäßig verteilt, beginnend bei Nord).
+- **×1,30 heißt „mindestens 1,30".** Die Faktoren sind auf 0,5 bis 1,3 begrenzt; an der Grenze sagt es der Tooltip.
+- **Für Mitteleuropa gebaut.** Auf der Südhalbkugel steht Nord in der Mitte, in hohen Breiten oder zwischen den Wendekreisen kann eine Bahn am Rand brechen; eine eigene Darstellung dafür gibt es nicht.
+
 **Was eedc als Ertrag zählt**
 
 - **Prognosegüte und Spanne halten die Prognose gegen den Ertrag, den Home Assistant führt.** Liefert ein PV-Zähler keine Stundenwerte, sind das an den Tagen der Lücke 0 kWh, und die Kennzahlen und die Spanne tragen diese Tage, bis sie aus dem Zeitraum bzw. aus den 90 Tagen fallen. eedc überbrückt, schätzt oder berichtigt die Lücke nicht. Den Ausfall nennt der [Daten-Checker](HANDBUCH_DATEN_CHECKER.md#pv_zaehler_ohne_stundenwerte) als Hinweis „PV-Zähler … liefert seit … keine Stundenwerte" mit dem Knopf „Zur Zuordnung"; behoben wird er an der Quelle (Statistik des Sensors in Home Assistant bzw. MQTT-Publisher).
@@ -577,4 +606,4 @@ Was hier steht, ist kein Fehler deiner Daten, sondern eine Grenze von eedc. eedc
 
 ---
 
-*Letzte Aktualisierung: 2026-12-11 (v4.4.0: fünf Quellen mit NoxCast, SFML zählt wie jede Quelle, Horizont „Heute" der Aussicht, Prognosegüte ersetzt das Genauigkeits-Tracking, neuer Abschnitt „Grenzen"); 2026-12-10 (sonstiger Erzeuger: eedc sagt seine Erzeugung nicht voraus); 2026-12-09 (Rest heute nachgeführt: „bisher erzeugt" ohne sonstige Erzeuger; Mittagsstände mit BHKW zwischen v4.3.7 und v4.4.0; Korrekturprofil lernt nur aus der PV, einmaliges Leeren an Anlagen mit Erzeuger „Sonstiges")*
+*Letzte Aktualisierung: 2026-12-12 (v4.4.0: „Sonnenbahn und Korrekturprofil" — Diagramm und Kaskade mit der Stufe „Monat × Stunde" in §5.3, Grenzen in §9); 2026-12-11 (v4.4.0: fünf Quellen mit NoxCast, SFML zählt wie jede Quelle, Horizont „Heute" der Aussicht, Prognosegüte ersetzt das Genauigkeits-Tracking, neuer Abschnitt „Grenzen"); 2026-12-10 (sonstiger Erzeuger: eedc sagt seine Erzeugung nicht voraus); 2026-12-09 (Rest heute nachgeführt: „bisher erzeugt" ohne sonstige Erzeuger; Mittagsstände mit BHKW zwischen v4.3.7 und v4.4.0; Korrekturprofil lernt nur aus der PV, einmaliges Leeren an Anlagen mit Erzeuger „Sonstiges")*

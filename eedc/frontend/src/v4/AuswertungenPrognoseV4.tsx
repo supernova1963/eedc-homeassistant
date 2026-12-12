@@ -212,7 +212,7 @@ function BlockSonnenangebot({ zeilen, melde }: { zeilen: AggregierteMonatsdaten[
 
 // ④ Prognosegüte (O-5) ─────────────────────────────────────────────────────────
 //    Kennzahlen im Mindestfall, die Tage des Zeitraums, der Nutzen der Korrektur — aus der Route «guete» (Sicht-Ebene);
-//    darunter unverändert Lernfaktor O1+O2, Wetter-Stratifizierung und Heatmap aus dem Prognosen-Vergleich.
+//    darunter Lernfaktor O1+O2, Wetter-Stratifizierung und «Sonnenbahn und Korrekturprofil» (Umschalter des Blocks wirkt mit).
 function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, ansicht, melde }: {
   anlageId: number; guete: PrognoseGueteVM; mitQuellenVergleich: boolean; ansicht: BlockAnsicht; melde: MeldeFn
 }) {
@@ -258,7 +258,7 @@ function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, ansicht, melde
         <>
           {hatLernfaktorO12(vm) && <Parkbar id="card:lernfaktor-o12" titel="Lernfaktor O1+O2"><PvgLernfaktorO12 vm={vm} /></Parkbar>}
           {hatStratifizierung(vm) && <Parkbar id="card:stratifizierung" titel="Wetter-Stratifizierung"><PvgStratifizierung vm={vm} /></Parkbar>}
-          <Parkbar id="card:heatmap" titel="Korrekturprofil-Heatmap"><PvgHeatmap vm={vm} /></Parkbar>
+          <Parkbar id="card:heatmap" titel="Sonnenbahn und Korrekturprofil"><PvgHeatmap vm={vm} ansicht={ansicht} /></Parkbar>
         </>
       )}
     </div>

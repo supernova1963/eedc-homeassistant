@@ -611,6 +611,46 @@ export const CHART_FLAECHE = {
   dark: '#1f2937',   // gray-800
 }
 
+/** Sonnenbahn und Korrekturprofil (*Auswertungen → Prognose*, C5; Konzept Sonnenbahn §1 Nr. 4, Mockup 12.12.2026) —
+ *  Bahn heute in eedc-Orange (= {@link PROGNOSE_QUELLEN_COLORS} `eedc` hell), Vergleichsbahnen grau gestrichelt,
+ *  Horizontprofil als graue Fläche, «Sonne jetzt» in Solar-Amber, PV-Flächen schiefergrau. Die Faktor-Farbe hat **zwei
+ *  Pole und einen grauen Mittelpunkt** (unter 1 rot = weniger als die rohe Prognose, um 1 grau, über 1 grün = mehr) und
+ *  gilt für Diagramm und Tabelle ({@link korrekturFaktorFarbe}). Die Pillen-Schrift ist dunkel auf jeder Faktor-Farbe. */
+export const SONNENBAHN_FARBEN = {
+  light: {
+    heute: '#f97316', vergleich: '#9ca3af', horizont: '#cbd5e1', horizontRand: '#94a3b8', sonne: '#f59e0b',
+    pv: '#475569', pilleText: '#111827', pilleRand: '#ffffff', punkt: '#ffffff',
+    faktorTief: '#dc2626', faktorMitte: '#d1d5db', faktorHoch: '#16a34a',
+  },
+  dark: {
+    heute: '#fb923c', vergleich: '#6b7280', horizont: '#334155', horizontRand: '#64748b', sonne: '#fbbf24',
+    pv: '#cbd5e1', pilleText: '#111827', pilleRand: '#1f2937', punkt: '#1f2937',
+    faktorTief: '#f87171', faktorMitte: '#6b7280', faktorHoch: '#4ade80',
+  },
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+function mischen(von: string, nach: string, anteil: number): string {
+  const t = Math.max(0, Math.min(1, anteil))
+  const a = hexRgb(von)
+  const b = hexRgb(nach)
+  return `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(', ')})`
+}
+
+/** Farbe eines Korrekturfaktors zwischen den Grenzen des Aggregators (`grenzen` der Antwort, Rückfall 0,5…1,3):
+ *  vom roten Pol über Grau bei 1 zum grünen Pol. `null` ⇒ durchsichtig. Darstellung, keine Rechnung. */
+export function korrekturFaktorFarbe(faktor: number | null, dunkel: boolean, min = 0.5, max = 1.3): string {
+  if (faktor == null) return 'transparent'
+  const f = dunkel ? SONNENBAHN_FARBEN.dark : SONNENBAHN_FARBEN.light
+  return faktor < 1
+    ? mischen(f.faktorTief, f.faktorMitte, (faktor - min) / (1 - min))
+    : mischen(f.faktorMitte, f.faktorHoch, (faktor - 1) / (max - 1))
+}
+
 /** Saum der Flusslinien im Energiefluss auf dem hellen „Haus"-Bild (Bau B,
  *  #341/#348; Muster SAUM_HELL) — ein dunkler Rand, der eine Flusslinie gegen
  *  den hellen Himmel abhebt (PV-Linie nackt 1,39:1, mit Saum 9,5–10:1, gemessen
