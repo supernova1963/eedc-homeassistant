@@ -344,14 +344,76 @@ const ANSICHTEN = [
     name: 'aussichten_langfristig',
     route: '#/cockpit/aussicht',
     // Der Dateiname ist Vertrag (features.mdx) und meint die LANGFRIST-Sicht —
-    // die Seite startet auf „Kurzfristig", also einmal umschalten. Nebeneffekt:
-    // die Kurzfrist-Sicht zeigt auf einer Galerie-Box den Hinweis „fuer die
-    // Verbrauchsprognose fehlt noch die Historie" (sie braucht 3 Tage
-    // Energieprofil, die eine frische Demo-Box nicht hat).
+    // die Seite startet seit 4.4.0 auf „Heute" (davor „Kurzfristig"), also
+    // einmal auf „Langfristig" umschalten. Den Horizont „Heute" zeigt das
+    // eigene Bild `aussichten_heute`.
     klick: 'button:has-text("Langfristig")',
     hoehe: 'auto',
     pflicht: ['Langfristig'],
     titel: 'Cockpit → Aussicht, Langfrist-Prognose',
+  },
+  // ── Prognose-Seiten (Galerie zu 4.4.0, Entscheid Gernot 12.12.2026 «einplanen mit gestellten Ständen») ─────────
+  // ⛔ Diese vier Ansichten brauchen GESTELLTE Stände in der Kopie: Stunden- und Tageswerte der letzten Wochen, die
+  // gespeicherten Day-Ahead-Profile, die Mitschrift der Prognose-Stände, ein Horizontprofil und den Aggregations-Lauf
+  // des Korrekturprofils, dazu eine Solcast-Spur für den Quellen-Vergleich (eine Demo-DB trägt nichts davon; ohne sie
+  // zeigen die Blöcke ihren Leerstand). Das Stell-Skript
+  // liegt außerhalb des Repos (Bericht RELEASE-440-TEXTE-GALERIE-2026-12-12.md); die übrigen Ansichten laufen VORHER
+  // auf der ungestellten Kopie. `aufklappen: false` — die Sicht zeigt ihre Voreinstellung bzw. die vorbelegten Blöcke.
+  {
+    name: 'aussichten_heute',
+    route: '#/cockpit/aussicht',
+    aufklappen: false,
+    hoehe: 'auto',
+    pflicht: ['Heute', 'Tagesverlauf', 'Nächste Tage', 'Heute steuern', 'Überschuss erwartet heute', 'Kosten je kWh'],
+    titel: 'Cockpit → Aussicht, Horizont „Heute" mit „Heute steuern"',
+  },
+  {
+    // Nur der Block «Prognosegüte» (Diagramm, Voreinstellung). An der Demo-Anlage ist Solcast als dritte Quelle gestellt.
+    name: 'auswertungen_prognose',
+    route: '#/auswertungen/prognose',
+    aufklappen: false,
+    speicher: {
+      'eedc-bloecke:v4-auswertungen-prognose': JSON.stringify({
+        zu: ['pvgis', 'pvstrings', 'mehrjahr', 'sonnenangebot', 'sonnenbahn', 'quellen-vergleich', 'fehlerkalender',
+          'guete-lagen', 'staende', 'profil'],
+      }),
+    },
+    hoehe: 'auto',
+    zielBlock: 'Prognosegüte',
+    pflicht: ['Prognosegüte', 'Diagramm', 'Tagesfehler'],
+    titel: 'Auswertungen → Prognose: Prognosegüte',
+  },
+  {
+    // Quellen-Vergleich (erscheint nur mit einer Quelle neben eedc und Open-Meteo, hier die gestellte Solcast-Spur) und
+    // Stände eines Tages offen, je als Diagramm; in «Stände eines Tages» den gestellten Vortag wählen.
+    name: 'prognose_quellen_staende',
+    route: '#/auswertungen/prognose',
+    aufklappen: false,
+    speicher: {
+      'eedc-bloecke:v4-auswertungen-prognose': JSON.stringify({
+        zu: ['pvgis', 'pvstrings', 'mehrjahr', 'sonnenangebot', 'genauigkeit', 'sonnenbahn', 'fehlerkalender',
+          'guete-lagen', 'profil'],
+      }),
+    },
+    klick: ['button[aria-haspopup="dialog"][aria-label="Tag"]', `[role="dialog"] button:text-is("${process.env.STAENDE_TAG || '11'}")`],
+    hoehe: 'auto',
+    pflicht: ['Quellen-Vergleich', 'Stände eines Tages', 'Solcast', 'Diagramm'],
+    titel: 'Auswertungen → Prognose: Quellen-Vergleich und Stände eines Tages',
+  },
+  {
+    name: 'prognose_sonnenbahn',
+    route: '#/auswertungen/prognose',
+    aufklappen: false,
+    speicher: {
+      'eedc-bloecke:v4-auswertungen-prognose': JSON.stringify({
+        zu: ['pvgis', 'pvstrings', 'mehrjahr', 'sonnenangebot', 'genauigkeit', 'quellen-vergleich', 'fehlerkalender',
+          'guete-lagen', 'staende', 'profil'],
+      }),
+    },
+    hoehe: 'auto',
+    zielBlock: 'Sonnenbahn und Korrekturprofil',
+    pflicht: ['Sonnenbahn und Korrekturprofil', 'Neu aggregieren'],
+    titel: 'Auswertungen → Prognose: Sonnenbahn und Korrekturprofil',
   },
   {
     name: 'community_uebersicht',

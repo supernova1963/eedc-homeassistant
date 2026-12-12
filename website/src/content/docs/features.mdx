@@ -6,18 +6,24 @@ description: Alle Features von eedc im Überblick
 import { Card, CardGrid } from '@astrojs/starlight/components';
 import cockpitLight from '../../assets/screenshots/cockpit_main.webp';
 import cockpitDark from '../../assets/screenshots/cockpit_main-dark.webp';
+import aussichtHeuteLight from '../../assets/screenshots/aussichten_heute.webp';
+import aussichtHeuteDark from '../../assets/screenshots/aussichten_heute-dark.webp';
 import aussichtLight from '../../assets/screenshots/aussichten_langfristig.webp';
 import aussichtDark from '../../assets/screenshots/aussichten_langfristig-dark.webp';
 import komponentenLight from '../../assets/screenshots/komponenten_speicher.webp';
 import komponentenDark from '../../assets/screenshots/komponenten_speicher-dark.webp';
 import fokusLight from '../../assets/screenshots/block_fokus.webp';
 import fokusDark from '../../assets/screenshots/block_fokus-dark.webp';
+import prognoseLight from '../../assets/screenshots/prognose_quellen_staende.webp';
+import prognoseDark from '../../assets/screenshots/prognose_quellen_staende-dark.webp';
+import communitySiteLight from '../../assets/screenshots/community_site.webp';
+import communitySiteDark from '../../assets/screenshots/community_site-dark.webp';
 import communityLight from '../../assets/screenshots/community_uebersicht.webp';
 import communityDark from '../../assets/screenshots/community_uebersicht-dark.webp';
 
 > **Neue Oberfläche seit v4.0.0:** eedc sortiert alle Funktionen nach drei einfachen Fragen — **Wann?** (Cockpit) · **Was?** (Komponenten) · **Wie ausgewertet?** (Auswertungen). Alle Daten bleiben erhalten, alte Lesezeichen werden umgeleitet.
 
-> 📷 **Lieber erst schauen?** Die [Galerie](/eedc-homeassistant/galerie/) zeigt zwölf Ansichten in hell und dunkel — aus einer Demo-Anlage, ohne echte Anwenderdaten.
+> 📷 **Lieber erst schauen?** Die [Galerie](/eedc-homeassistant/galerie/) zeigt fünfunddreißig Ansichten in hell und dunkel — aus einer Demo-Anlage, ohne echte Anwenderdaten.
 
 ## Cockpit – Die Zeit-Achse
 
@@ -37,11 +43,19 @@ Ein Aufbau, fünf Zeitfenster – dieselbe Anordnung (Kennzahlen oben, Verlauf/E
 ### Cockpit → Aussicht: Prognosen
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset={aussichtHeuteDark.src} />
+  <img src={aussichtHeuteLight.src} alt="eedc Aussicht – der Tag heute mit „Heute steuern“" />
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset={aussichtDark.src} />
-  <img src={aussichtLight.src} alt="eedc Aussicht – Prognosen" />
+  <img src={aussichtLight.src} alt="eedc Aussicht – langfristige Prognose" />
 </picture>
 
 <CardGrid>
+  <Card title="Heute" icon="rocket">
+    Der laufende Tag: erwartet, bis jetzt erzeugt, was noch kommt, der Tagesverlauf je Stunde – und „Heute steuern“ mit Überschuss, günstigster Zeit, Speicher und den Fenstern deiner Geräte auf einer Tagesleiste.
+  </Card>
   <Card title="Kurzfristig" icon="sun">
     14-Tage-Wetterprognose mit erwarteter PV-Erzeugung basierend auf GTI (Global Tilted Irradiance) für deine spezifische Modulneigung und -ausrichtung.
   </Card>
@@ -84,9 +98,14 @@ Anlagenweite Auswertungen statt Geräte-Details (die liegen jetzt unter *Kompone
 
 - **Finanzen:** Das Finanz-T-Konto mit wählbarem Zeitraum – Erträge, Einsparungen, Aufwendungen und Saldo je Komponente, inklusive „Ergebnis nach Stromrechnung".
 - **ROI:** Rentabilität pro Komponente und Realisierungsquote (Prognose vs. Realität).
-- **Prognose vs. IST:** Genauigkeits-Vergleich der Prognosequellen (Open-Meteo / eedc kalibriert / Solcast) gegen den tatsächlichen Ertrag, mit MAE und Bias.
+- **Prognose:** Prognosegüte und Quellen-Vergleich in kWh – Tagesfehler, Schieflage und Treffer je Quelle gegen den gemessenen Ertrag –, die Stände eines Tages und die Sonnenbahn mit Horizont und Korrekturprofil.
 - **CO₂:** Vermiedene Emissionen über die ganze Anlage (PV-Eigenverbrauch, Wärmepumpe, E-Mobilität).
 - **Tabelle:** Tages-Energieprofil mit Spalten-Selektor, exportierbar.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset={prognoseDark.src} />
+  <img src={prognoseLight.src} alt="eedc Auswertungen → Prognose: Quellen-Vergleich als Balken je Quelle und Stände eines Tages als Linien je Quelle" />
+</picture>
 
 ---
 
@@ -118,6 +137,13 @@ Neu in v4: Du bestimmst, was wo steht – eedc merkt sich deine Anordnung pro Si
 - **Regionale Auswertung:** Interaktive Choropleth-Karte nach Bundesländern
 - **Achievements:** Gamification mit 7 Auszeichnungen (Autarkiemeister, Solarprofi, ...)
 - **Komponenten:** Kennzahlen für Speicher, Wärmepumpe, E-Auto, Wallbox und Balkonkraftwerk, mit Community-Vergleich für Wärmepumpe, E-Auto, Wallbox und Balkonkraftwerk
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset={communitySiteDark.src} />
+  <img src={communitySiteLight.src} alt="Die Community-Seite mit Ertrag je kWp, Kennzahlen der Community, Jahresgang und Jahresertrag nach Region" />
+</picture>
+
+Die Community-Seite [energy.raunet.eu](https://energy.raunet.eu) zeigt, was die teilnehmenden Anlagen zusammen erzeugen, speichern und verbrauchen – anonym, als Summen und Verteilungen.
 
 ---
 

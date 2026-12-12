@@ -1,6 +1,6 @@
 ---
 title: Galerie
-description: Wie eedc mit gepflegten Daten aussieht – dreißig Ansichten in hell und dunkel
+description: Wie eedc mit gepflegten Daten aussieht – fünfunddreißig Ansichten in hell und dunkel
 ---
 
 import cockpitMainLight from '../../assets/screenshots/cockpit_main.webp';
@@ -39,8 +39,18 @@ import dqEautoLight from '../../assets/screenshots/datenquellen_eauto.webp';
 import dqEautoDark from '../../assets/screenshots/datenquellen_eauto-dark.webp';
 import roiLight from '../../assets/screenshots/auswertungen_roi.webp';
 import roiDark from '../../assets/screenshots/auswertungen_roi-dark.webp';
+import aussichtHeuteLight from '../../assets/screenshots/aussichten_heute.webp';
+import aussichtHeuteDark from '../../assets/screenshots/aussichten_heute-dark.webp';
 import aussichtLight from '../../assets/screenshots/aussichten_langfristig.webp';
 import aussichtDark from '../../assets/screenshots/aussichten_langfristig-dark.webp';
+import prognoseLight from '../../assets/screenshots/auswertungen_prognose.webp';
+import prognoseDark from '../../assets/screenshots/auswertungen_prognose-dark.webp';
+import quellenStaendeLight from '../../assets/screenshots/prognose_quellen_staende.webp';
+import quellenStaendeDark from '../../assets/screenshots/prognose_quellen_staende-dark.webp';
+import sonnenbahnLight from '../../assets/screenshots/prognose_sonnenbahn.webp';
+import sonnenbahnDark from '../../assets/screenshots/prognose_sonnenbahn-dark.webp';
+import communitySiteLight from '../../assets/screenshots/community_site.webp';
+import communitySiteDark from '../../assets/screenshots/community_site-dark.webp';
 import communityLight from '../../assets/screenshots/community_uebersicht.webp';
 import communityDark from '../../assets/screenshots/community_uebersicht-dark.webp';
 import fokusLight from '../../assets/screenshots/block_fokus.webp';
@@ -169,15 +179,27 @@ Kategorien und das typische Tagesprofil. Links blätterst du durch alle erfasste
 Dieselbe Anordnung eine Zeitstufe höher – Jahresertrag, Autarkie, Jahresergebnis und der
 Vergleich der Monate untereinander.
 
-### Aussicht
+### Aussicht – der Tag heute
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset={aussichtHeuteDark.src} />
+  <img src={aussichtHeuteLight.src} alt="eedc Cockpit → Aussicht, Horizont „Heute“: Erwartet heute, Tagesverlauf, Nächste Tage und „Heute steuern“ mit Kacheln und Tagesleiste" />
+</picture>
+
+Die Aussicht öffnet mit dem laufenden Tag: was der Tag erwarten lässt, was bis jetzt erzeugt ist
+und was noch kommt, der Tagesverlauf je Stunde und die nächsten Tage mit dem Wetter des Tages.
+Darunter „Heute steuern“ – vier Kacheln zu Überschuss und günstigster Zeit und eine Tagesleiste von
+0 bis 24 Uhr mit Überschuss, Kosten je kWh, Speicher und den Fenstern der Geräte.
+
+### Aussicht – langfristig
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset={aussichtDark.src} />
-  <img src={aussichtLight.src} alt="eedc Cockpit → Aussicht mit 14-Tage-Prognose" />
+  <img src={aussichtLight.src} alt="eedc Cockpit → Aussicht, Horizont „Langfristig“ mit der Prognose der nächsten Monate" />
 </picture>
 
-Der Blick nach vorn: erwartete Erzeugung für heute, morgen und die nächsten 14 Tage, gerechnet
-aus Wetterprognose und der gelernten Korrektur der eigenen Anlage.
+Der Blick weiter nach vorn: die erwartete Erzeugung der nächsten Monate aus der PVGIS-Prognose,
+angepasst an die bisherigen Erträge der eigenen Anlage.
 
 ---
 
@@ -339,9 +361,58 @@ Werte eedc kennt. Darunter die Themen des Autos.
 Der Amortisationsverlauf über die ganze Anlage, Einsparungen nach Typ und eine Zeile je
 Investition – mit Kosten, Einsparung pro Jahr, Rendite und Fortschritt.
 
+### Prognose – wie gut die Prognosen treffen
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset={prognoseDark.src} />
+  <img src={prognoseLight.src} alt="eedc Auswertungen → Prognose, Block „Prognosegüte“: Tagesfehler, Schieflage, Fehler ÷ Ertrag und Treffer als Balken, darunter die Tage und der Nutzen der Korrektur" />
+</picture>
+
+Die Prognosegüte zeigt in kWh, wie weit die eedc-Prognose neben dem gemessenen Ertrag lag – zum
+Vergleich der Wetterdienst ohne Korrektur, „wie gestern“ und das Monatsmittel: Tagesfehler,
+Schieflage, Fehler ÷ Ertrag und Treffer, über 14, 30 oder 90 Tage. Darunter stehen die einzelnen
+Tage und was die gelernte Korrektur im Monat gebracht hat. „Diagramm | Tabelle“ im Kopf des Blocks
+wechselt zur Tabelle.
+
+### Prognose – Quellen-Vergleich und Stände eines Tages
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset={quellenStaendeDark.src} />
+  <img src={quellenStaendeLight.src} alt="eedc Auswertungen → Prognose: Quellen-Vergleich als Balken je Quelle, Stände eines Tages als Linien je Quelle mit gemessenem Ertrag und Treffer-Bereich" />
+</picture>
+
+Der Quellen-Vergleich stellt die Prognosequellen mit denselben Kennzahlen nebeneinander – er
+erscheint, sobald neben eedc und Open-Meteo eine weitere Quelle gezählt wird, hier Solcast. „Stände
+eines Tages“ zeigt, was jede Quelle vom Vortag bis zum Tag selbst für diesen Tag erwartet hat, mit
+dem gemessenen Ertrag und dem Bereich, in dem ein Stand als Treffer zählt.
+
+### Prognose – Sonnenbahn und Korrekturprofil
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset={sonnenbahnDark.src} />
+  <img src={sonnenbahnLight.src} alt="eedc Auswertungen → Prognose, Block „Sonnenbahn und Korrekturprofil“: Bahn der Sonne mit Stunden-Faktoren, Horizontprofil und Feldern des Korrekturprofils" />
+</picture>
+
+Wo die Sonne über der Anlage steht und womit die eedc-Prognose heute rechnet: die Bahn von heute
+mit dem Faktor über jeder Stunde, zum Vergleich die Bahnen im Sommer, im Frühjahr und im Winter,
+dahinter das Horizontprofil und die gelernten Felder des Korrekturprofils.
+
 ---
 
 ## Community
+
+### Die Community-Seite
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset={communitySiteDark.src} />
+  <img src={communitySiteLight.src} alt="Die Community-Seite: Ertrag je kWp, Kennzahlen der Community, Jahresgang und Jahresertrag nach Region" />
+</picture>
+
+Die Community-Seite [energy.raunet.eu](https://energy.raunet.eu) zeigt, was die teilnehmenden
+Anlagen zusammen erzeugen, speichern und verbrauchen – anonym, als Summen und Verteilungen, mit der
+Zahl der Anlagen hinter jedem Wert.
+
+### Der Vergleich in eedc
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset={communityDark.src} />
