@@ -101,10 +101,7 @@ export function fensterBetraege(f: SteuerFenster): string[] {
 
 // ─── An Home Assistant ───────────────────────────────────────────────────────────
 
-export const GEHT_AN_HA = 'geht an Home Assistant'
-export const GEHT_NICHT_AN_HA = 'geht nicht an Home Assistant'
-
-/** O-4 Punkt 11 (Entwurf wörtlich). */
+/** O-4 Punkt 11 (Entwurf wörtlich); steht seit 12.12.2026 im Tooltip am «i» des Werts, nicht mehr als Zeile darunter. */
 export const GEHT_NICHT_AN_HA_ERKLAERUNG =
   'Geht nicht an Home Assistant — du kannst den Sensor unter Einstellungen → Integration → MQTT-Export anwählen.'
 
@@ -115,7 +112,12 @@ export const EXPORT_AUS_SATZ =
   'Der MQTT-Export ist aus — kein Wert dieses Blocks geht an Home Assistant. Einschalten kannst du ihn unter Einstellungen'
   + ' → Integration → MQTT-Export. Die Werte rechnet eedc trotzdem.'
 
-export const KEIN_SENSOR = 'kein Sensor — nur auf dieser Seite'
+export const KEIN_SENSOR = 'Kein Sensor — nur auf dieser Seite.'
+
+/** Der eine Sprung zu den Einstellungen, am Fuß des Blocks (statt an jedem Wert); Ziel `MQTT_EXPORT_HREF`. */
+export const EXPORT_FUSS_VOR = 'Welche Werte als Sensor an Home Assistant gehen, stellst du unter '
+export const EXPORT_FUSS_ZIEL = 'Einstellungen → Integration → MQTT-Export'
+export const EXPORT_FUSS_NACH = ' ein.'
 
 // ─── Karten und Sätze (K3-11) ────────────────────────────────────────────────────
 
@@ -155,6 +157,21 @@ export const GEMEINSAMES_HEIZFENSTER_SATZ =
 /** «Modell A» bzw. «gemessen» am Wert (N-392); die Beschreibung des Modells kommt aus dem Feld `modelle` der Antwort. */
 export function modellKurz(m: SteuerWert['modell']): string {
   return m ? `Modell ${m}` : 'gemessen'
+}
+
+/**
+ * Der Inhalt des Tooltips am «i» eines Werts (Gernot 12.12.2026: die Statuszeile unter dem Wert ist Auskunft über eedc,
+ * sie gehört hinter ein «i»): Herkunft («gemessen» bzw. das Modell mit seiner Beschreibung aus `modelle`), der Sensor
+ * mit Name und Schlüssel bzw. «kein Sensor», und ob der Wert an Home Assistant geht. Ein Wert ohne Sensor
+ * (`w` = null, «Überschuss vor dem Auto») trägt keinen Satz zu Home Assistant — er kann nicht dorthin gehen.
+ */
+export function herkunftZeilen(w: SteuerWert | null, modell: SteuerWert['modell'], modelle: Record<string, string>): string[] {
+  const beschreibung = modell ? modelle[modell] : null
+  const out = [`Herkunft: ${modellKurz(modell)}${beschreibung ? ` — ${beschreibung}` : ''}`]
+  if (!w) return [...out, KEIN_SENSOR]
+  out.push(`Sensor «${w.sensor.name}» (${w.sensor.key})`)
+  out.push(w.an_home_assistant ? GEHT_AN_HA_ERKLAERUNG : GEHT_NICHT_AN_HA_ERKLAERUNG)
+  return out
 }
 
 // ─── Überschuss-Prognose heute (Nacharbeit der Sitzung 5, eingewertet von der Master-Sitzung) ─────────────────────

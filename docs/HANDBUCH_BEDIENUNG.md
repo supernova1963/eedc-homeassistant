@@ -794,7 +794,7 @@ Die **Aussicht** bündelt alle vorwärtsgerichteten Analysen auf einer Seite. Ü
 - **Heute** — die Kacheln „Erwartet heute", „Bis jetzt", „Rest heute" und „Morgen", darunter der Stand „am Morgen", der Lage-Satz („Heller als vorhergesagt", „Wie vorhergesagt", „Trüber als vorhergesagt") und, wo es sie gibt, die Spanne.
 - **Tagesverlauf** — Ist, Erwartung und Prognose am Morgen je Stunde; weitere Quellen blendest du mit einem Klick auf ihren Namen in der Legende ein.
 - **Nächste Tage** — je Tag der Wert der Prognosequelle dieser Anlage; eine Spanne gibt es nur für morgen.
-- **Heute steuern** — Speicher, Überschuss und Fenster: die Werte der Export-Sensoren, je Wert mit „geht an Home Assistant" bzw. „geht nicht an Home Assistant", dazu die Karten „Speicher lädt aus Überschuss" und „Gerät ins günstigste Fenster".
+- **Heute steuern** — Speicher, Überschuss und Fenster: die Werte der Export-Sensoren; das „i" am Wert nennt Herkunft, Sensor und ob er an Home Assistant geht. Dazu die Karten „Speicher lädt aus Überschuss" und „Gerät ins günstigste Fenster".
 
 Was die Zahlen bedeuten und wo ihre Grenzen liegen, steht im [Handbuch Prognosen §3](HANDBUCH_PROGNOSEN.md#horizont-heute--der-laufende-tag) und [§9](HANDBUCH_PROGNOSEN.md#9-grenzen--was-eedc-nicht-vorhersagt-oder-nicht-misst).
 

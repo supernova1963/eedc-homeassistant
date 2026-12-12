@@ -17,8 +17,8 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Prognosequelle der Anlage: der Block „Heute“ mit „Erwartet heute“, „Bis jetzt“, „Rest heute“ und „Morgen“, dem Stand der
   Prognose am Morgen und – sobald es genug Messung gibt – einem Satz, ob der Tag heller, wie vorhergesagt oder trüber
   läuft; „Tagesverlauf“ mit Ist, Erwartung und Prognose am Morgen je Stunde; „Nächste Tage“; und „Heute steuern“ mit den
-  Werten der Export-Sensoren für Speicher, Überschuss und die Fenster je Gerät, je mit dem Vermerk, ob der Wert an Home
-  Assistant geht. Für die eedc-Prognose zeigt eedc für heute und morgen eine Spanne aus den letzten 90 Tagen der Anlage
+  Werten der Export-Sensoren für Speicher, Überschuss und die Fenster je Gerät; ein „i“ am Wert nennt Herkunft, Sensor
+  und ob der Wert an Home Assistant geht. Für die eedc-Prognose zeigt eedc für heute und morgen eine Spanne aus den letzten 90 Tagen der Anlage
   (ab 60 Tagen); sie beschreibt die vergangenen Tage und ist keine Zusage – am Tag selbst trifft sie seltener. Solcast und
   NoxCast bringen ihre eigene Spanne mit.
 - **Auswertungen → Prognose: „Prognosegüte“ in kWh.** Der neue Block zeigt je Quelle Tagesfehler, Schieflage, Fehler ÷
@@ -29,8 +29,8 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   diesem Update jede Stunde mit, was jede Quelle für heute, morgen und übermorgen erwartet (an Anlagen mit Koordinaten und
   einem PV-Modul oder Balkonkraftwerk mit kWp); Solar Forecast ML und NoxCast werden nur an diesen Ständen gemessen.
 - **NoxCast als Prognosequelle.** Im Anlagen-Formular steht „NoxCast (pur, aus Home Assistant)“ als vierte Wahl im Feld
-  „PV-Prognose-Quelle für diese Anlage“ – wählbar, wenn Home Assistant verbunden ist und eedc die NoxCast-Sensoren
-  erkennt; sonst nennt die Option den Grund. NoxCast steht dann in *Cockpit → Live*, auf *Cockpit → Aussicht* und in der
+  „PV-Prognose-Quelle für diese Anlage“ – in der Liste, wenn Home Assistant verbunden ist und eedc die NoxCast-Sensoren
+  erkennt; ist NoxCast vorhanden, aber nicht verwendbar, steht die Option gesperrt mit dem Grund. NoxCast steht dann in *Cockpit → Live*, auf *Cockpit → Aussicht* und in der
   Prognosegüte.
 - **Daten-Checker: neuer Hinweis „Die gewählte Prognosequelle liefert keine Werte“.** Ist an einer Anlage Solar Forecast ML,
   NoxCast oder Solcast über Home Assistant als „PV-Prognose-Quelle für diese Anlage“ gewählt und liefert diese Quelle für heute keinen
@@ -51,6 +51,11 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
 
 ### Changed
 
+- **Anlagen-Formular: Solar Forecast ML und NoxCast stehen nur in der Liste, wenn eedc die Integration erkennt.** Im Feld
+  „PV-Prognose-Quelle für diese Anlage“ stand SFML bisher zur Wahl, sobald Home Assistant verbunden war – auch ohne die
+  Integration. Jetzt erscheinen beide erst, wenn eedc ihre Sensoren in Home Assistant erkennt; ein Satz unter dem Feld
+  sagt, welche fehlt und warum (nicht verbunden, Erkennung läuft noch, nicht abrufbar, nicht erkannt). Nach dem Einrichten
+  in Home Assistant kann das bis zu 20 Minuten dauern. Eine gespeicherte Wahl bleibt in der Liste stehen.
 - **Auswertungen → Prognose: Solar Forecast ML zählt wie jede Quelle.** SFML stand bisher sichtbar, aber nicht bewertet
   neben den übrigen Quellen. Jetzt steht es in der Prognosegüte mit denselben Kennzahlen, und ist SFML die Prognosequelle
   der Anlage, bekommt es im „Stundenvergleich heute“ und im „7-Tage-Vergleich“ wie die übrigen Quellen die Spalte Δ.
@@ -61,6 +66,8 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Zahl mit Vormittag/Nachmittag und darunter ein Wort zur Lage des Tages („Heller als vorhergesagt“, „Wie vorhergesagt“,
   „Trüber als vorhergesagt“). Prognose, Verbleibendes, Spanne und der ganze Satz zur Lage stehen im Tooltip am ⓘ – mit
   der Maus beim Darüberfahren, am Telefon beim Antippen.
+- **Cockpit → Live, Energiefluss: „Gesamtleistung“ steht mittig über den PV-Kacheln.** Bisher saß das Schild links oben
+  im Rahmen, bei zwei Kacheln links und rechts außen also über der ersten (Wunsch von **ottokar** im simon42-Forum, #524).
 - **Daten-Checker: „Gespeicherter Monatswert passt nicht mehr zur Quelle“ bleibt auch nach „gespeicherten behalten“
   stehen.** Hattest du im Monatsabschluss bei einem solchen Monat „gespeicherten behalten“ gewählt, nannte der
   Daten-Checker den Monat danach nicht mehr – auch dann nicht, wenn sich die Quelle später noch einmal änderte. Jetzt bleibt
@@ -81,13 +88,6 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
 
 ### Fixed
 
-- **Auswertungen → Prognose: Solcast stand im Block „Tages-/Stundenprofil“ an Anlagen, zu denen die Prognose nicht
-  gehört.** Mit mehreren Anlagen und der Solcast-Integration in Home Assistant zeigte der Block an jeder Anlage ohne
-  eigenen Solcast-Zugang die Solcast-Prognose aus Home Assistant – eine Spalte „Solcast“ für heute, morgen und
-  übermorgen, eine Linie in „Tagesverlauf — Stundenprofil“, Solcast im „Stundenvergleich heute“ und im
-  „7-Tage-Vergleich“, wo der Wert auch in das Mittel ⌀ einging. Die Integration sagt aber den Ertrag des Dachs voraus, für
-  das sie eingerichtet ist. Jetzt steht Solcast aus Home Assistant dort nur an der Anlage, deren Prognosequelle Solcast
-  ist, oder an der einzigen Anlage – nach derselben Regel wie die Prognosegüte; an den übrigen Anlagen nennt der Block
 - **HA-Export: „Überschuss heute“ und „Verbrauch (Monat)“ eines Geräts zählten in der Statistik von Home Assistant
   rückwärts.** Beide Sensoren beginnen jeden Tag bzw. jeden Monat wieder bei 0. eedc meldete sie Home Assistant aber als
   Zähler, der nie neu beginnt – Home Assistant wertete den Rückfall auf 0 deshalb als Abnahme. In der Statistik-Karte
@@ -97,6 +97,13 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Umstellung geschieht beim nächsten Versand von selbst, ohne Meldung in Home Assistant. Was Home Assistant bis dahin
   aufgezeichnet hat, bleibt, wie es ist. Der Wert der Sensoren selbst und alle Zahlen in eedc waren richtig. Über die
   REST-Vorlage eingebundene Sensoren bekommen die Angabe mit einer neu erzeugten Vorlage.
+- **Auswertungen → Prognose: Solcast stand im Block „Tages-/Stundenprofil“ an Anlagen, zu denen die Prognose nicht
+  gehört.** Mit mehreren Anlagen und der Solcast-Integration in Home Assistant zeigte der Block an jeder Anlage ohne
+  eigenen Solcast-Zugang die Solcast-Prognose aus Home Assistant – eine Spalte „Solcast“ für heute, morgen und
+  übermorgen, eine Linie in „Tagesverlauf — Stundenprofil“, Solcast im „Stundenvergleich heute“ und im
+  „7-Tage-Vergleich“, wo der Wert auch in das Mittel ⌀ einging. Die Integration sagt aber den Ertrag des Dachs voraus, für
+  das sie eingerichtet ist. Jetzt steht Solcast aus Home Assistant dort nur an der Anlage, deren Prognosequelle Solcast
+  ist, oder an der einzigen Anlage – nach derselben Regel wie die Prognosegüte; an den übrigen Anlagen nennt der Block
   den Grund im selben Satz wie die Prognosegüte. Solcast mit eigenem API-Schlüssel an einer Anlage bleibt dort sichtbar.
   Dieselbe Regel gilt für Solar Forecast ML und NoxCast: an einer Installation mit mehreren Anlagen zeigt jede Anlage
   höchstens eine Quelle aus Home Assistant – die, die dort als Prognosequelle gewählt ist. Mit einer Anlage (auch neben

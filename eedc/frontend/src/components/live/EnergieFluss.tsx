@@ -450,12 +450,11 @@ export default function EnergieFluss({
     // Breite geschätzt wie `zeichenBudget` (0,62 em je Zeichen, die breiteste
     // gängige Schrift) plus 7 Einheiten Innenrand je Seite (Muster).
     const breite = text.length * 0.62 * font + 14
-    // Muster: links im Rahmen (10 Einheiten eingerückt). Ist der Rahmen dafür
-    // zu schmal (eine einzige Kachel, z. B. „PV gesamt"), sitzt der Chip
-    // mittig darüber — nie außerhalb der Zeichenfläche.
-    const x = breite <= gesamtRahmen.breite - 20
-      ? gesamtRahmen.x + 10
-      : Math.min(Math.max(2, gesamtRahmen.x + gesamtRahmen.breite / 2 - breite / 2), W - breite - 2)
+    // Mittig auf der Oberkante des Rahmens (Wunsch aus dem Forum, simon42 #524, 12.12.2026; bis dahin links im
+    // Rahmen, 10 Einheiten eingerückt — bei zwei Kacheln links und rechts außen klebte der Chip über der ersten).
+    // Ist der Rahmen schmaler als der Chip (eine einzige Kachel, z. B. „PV gesamt"), ragt er beidseits gleich
+    // weit hinaus — nie außerhalb der Zeichenfläche.
+    const x = Math.min(Math.max(2, gesamtRahmen.x + gesamtRahmen.breite / 2 - breite / 2), W - breite - 2)
     return { text, tip, font, breite, x }
   })() : null
 

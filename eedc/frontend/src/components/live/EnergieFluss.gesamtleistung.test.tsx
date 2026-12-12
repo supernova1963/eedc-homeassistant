@@ -98,6 +98,22 @@ describe('EnergieFluss §A6 — „Gesamtleistung" im Rahmen über der PV-Reihe'
     const { container } = zeichne([pv(1, 'Ost', 'Ost', 1.2), pv(2, 'Süd', 'Süd', 3.1), pv(3, 'West', 'West', 1.5), WP, NETZ, HAUS], 5.8)
     expect(rahmen(container)).not.toBeNull()
     expect(chip(container)?.textContent).toContain('Gesamtleistung 5.800 W')
+    // Der Chip sitzt mittig auf der Oberkante des Rahmens (Wunsch simon42 #524, 12.12.2026; vorher links eingerückt).
+    const mitte = (c: HTMLElement) => {
+      const rect = chip(c)!.querySelector('rect')!
+      const r = rahmen(c)!
+      return { chip: zahl(rect, 'x') + zahl(rect, 'width') / 2, rahmen: zahl(r, 'x') + zahl(r, 'width') / 2,
+        links: zahl(rect, 'x'), rechts: zahl(rect, 'x') + zahl(rect, 'width'), rx: zahl(r, 'x'), rr: zahl(r, 'x') + zahl(r, 'width') }
+    }
+    const drei = mitte(container)
+    expect(drei.chip).toBeCloseTo(drei.rahmen, 9)
+    // Der Fall aus dem Forum: zwei Kacheln links und rechts außen, Soll im Chip — mittig, ganz im Rahmen.
+    const zwei = zeichne([pv(1, 'PV-Module Dach', null, 1.87), pv(2, 'Anker TDach', null, 0.42), WP, NETZ, HAUS], 2.29, 1.9)
+    const m = mitte(zwei.container)
+    expect(chip(zwei.container)?.querySelector('text')?.textContent).toBe('Gesamtleistung 2.290 W · Soll ~1,9 kW')
+    expect(m.chip).toBeCloseTo(m.rahmen, 9)
+    expect(m.links).toBeGreaterThan(m.rx + 10)
+    expect(m.rechts).toBeLessThan(m.rr - 10)
   })
 
   it('der Chip trägt den bisherigen Tooltip (data-title + <title>, useTouchTitleTooltip-Bauform)', () => {

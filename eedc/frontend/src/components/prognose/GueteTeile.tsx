@@ -83,6 +83,39 @@ function Kopfzeile({ antwort, g }: { antwort: GueteAntwort; g: GueteTabelle }) {
   )
 }
 
+/**
+ * Spaltenplan der sechs Kennzahlen-Tabellen (Prognosegüte, Quellen-Vergleich und je Tabelle «Nach Wetterlage» und «Nach
+ * Monat») in Prozent, Summe 100: die vier Zahlenspalten stehen in allen sechs Tabellen in einer Flucht, und in den Tabellen
+ * nach Wetterlage und Monat auch «Gruppe» und «Zeile» (Gernot 12.12.2026 im Lab: «Die Spalte Zeile springt über die 4
+ * Tabellen horizontal»). Vorher bestimmte der längste Zeilenname jeder Tabelle ihre Spaltenbreiten.
+ * Prozente statt fester Breiten wie im Spaltenplan der Vergleichstabellen (`PrognoseVergleichTabellen.tsx`,
+ * `prognoseSpaltenplan`): es bleibt nichts zu verteilen. Die Tabelle behält das automatische Layout — wird der Block zu
+ * schmal (unter 1024 px Fensterbreite), schiebt der Inhalt die Spalten auseinander und die Tabelle rollt wie bisher, statt
+ * Kopf und Zahl abzuschneiden. Namen brechen innerhalb ihrer Spalte um.
+ */
+const ZAHL_SPALTE_PROZENT = 13
+const GRUPPE_SPALTE_PROZENT = 20
+export const KENNZAHLEN_SPALTEN = {
+  /** Namensspalte und vier Zahlenspalten (Prognosegüte, Quellen-Vergleich). */
+  name: [100 - 4 * ZAHL_SPALTE_PROZENT, ZAHL_SPALTE_PROZENT, ZAHL_SPALTE_PROZENT, ZAHL_SPALTE_PROZENT, ZAHL_SPALTE_PROZENT],
+  /** Gruppe, Zeile und vier Zahlenspalten (Nach Wetterlage, Nach Monat) — Gruppe + Zeile = die Namensspalte oben. */
+  gruppe: [GRUPPE_SPALTE_PROZENT, 100 - 4 * ZAHL_SPALTE_PROZENT - GRUPPE_SPALTE_PROZENT,
+    ZAHL_SPALTE_PROZENT, ZAHL_SPALTE_PROZENT, ZAHL_SPALTE_PROZENT, ZAHL_SPALTE_PROZENT],
+} as const
+
+/** Der Spaltenplan als `<colgroup>` — eine Stelle für alle sechs Tabellen. */
+export function KennzahlenColgroup({ plan }: { plan: keyof typeof KENNZAHLEN_SPALTEN }) {
+  return (
+    <colgroup>
+      {/* Breite als Prozent-Style (keine Klassen-Skala ergibt genau 100 %), wie `PrognoseColgroup`. */}
+      {KENNZAHLEN_SPALTEN[plan].map((prozent, i) => <col key={i} style={{ width: `${prozent}%` }} />)}
+    </colgroup>
+  )
+}
+
+/** Zelle eines Namens: wie `ZELLE`, aber mit Umbruch — ein langer Name bricht in seiner Spalte um, statt sie zu verbreitern. */
+const ZELLE_NAME = ZELLE.replace('whitespace-nowrap', 'whitespace-normal')
+
 interface ZeilenAnsicht { zeile: GueteZeile; name: ReactNode; klasse: string; tipp?: string; zusatz?: ReactNode }
 
 /** Die Kennzahlen-Tabelle (eine Bauform für beide Blöcke) — Tabelle ab `sm`, Karten darunter. */
@@ -106,6 +139,7 @@ function KennzahlenTabelle({ zeilen, kopf }: { zeilen: ZeilenAnsicht[]; kopf: st
       </MobilKarten>
       <TabelleAbSm>
         <Table>
+          <KennzahlenColgroup plan="name" />
           <TableHead>
             <tr className="border-b border-gray-200 dark:border-gray-700">
               <th className={`${KOPF} text-left`}>{kopf}</th>
@@ -118,7 +152,7 @@ function KennzahlenTabelle({ zeilen, kopf }: { zeilen: ZeilenAnsicht[]; kopf: st
           <TableBody>
             {zeilen.map((z) => (
               <tr key={z.zeile.quelle} className="border-b border-gray-100 dark:border-gray-800">
-                <td className={`${ZELLE} ${z.klasse}`}>
+                <td className={`${ZELLE_NAME} ${z.klasse}`}>
                   {z.tipp ? <SimpleTooltip text={z.tipp}><span>{z.name}</span></SimpleTooltip> : z.name}
                   {z.zusatz && <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">{z.zusatz}</span>}
                 </td>
@@ -322,4 +356,4 @@ export function KorrekturNutzen({ antwort }: { antwort: GueteAntwort }) {
 
 /** Die Formatierer der Kennzahlen für die Bausteine der Stufe C4, Sitzung 5 (Güte nach Wetterlage und Monat) — dieselbe
  *  Form wie in den Tabellen oben, eine Stelle. */
-export const GUETE_FORMAT = { kwh, mitVorzeichen, prozent, treffer, quellenKlasse, KOPF, LEER } as const
+export const GUETE_FORMAT = { kwh, mitVorzeichen, prozent, treffer, quellenKlasse, KOPF, LEER, ZELLE_NAME } as const

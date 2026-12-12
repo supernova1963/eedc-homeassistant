@@ -9,6 +9,7 @@ import { render, screen, within } from '@testing-library/react'
 import type { GueteZeile } from '../../api/prognoseGuete'
 import type { LagenAntwort } from '../../api/prognoseKalender'
 import { GueteLagen } from './GueteLagen'
+import { KENNZAHLEN_SPALTEN } from './GueteTeile'
 
 // Feste Uhr (Wächter N7): die Fixtures tragen Datums-Literale; der Baustein liest die Uhr nicht.
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-10T12:00:00')) })
@@ -38,6 +39,8 @@ const antwort = (over: Partial<LagenAntwort> = {}): LagenAntwort => ({
 })
 
 const tabellenZeilen = (c: HTMLElement) => Array.from(c.querySelectorAll('tbody tr')).map((r) => r.textContent)
+/** Die Breiten der `<col>` einer Tabelle, wie sie im DOM stehen. */
+const spaltenBreiten = (c: HTMLElement) => Array.from(c.querySelectorAll('table col')).map((col) => (col as HTMLElement).style.width)
 
 describe('O-8 · Güte nach Wetterlage und Monat', () => {
   it('Wetterlage: jede Kennzahl und die Tage je Gruppe aus den Feldern, in der Reihenfolge der Antwort', () => {
@@ -88,6 +91,23 @@ describe('O-8 · Güte nach Wetterlage und Monat', () => {
     // Ohne Feld (ältere Antwort) ein Satz, keine Tabelle.
     const ohne = render(<GueteLagen antwort={antwort({ quellen_vergleich: null })} art="monate" tabelle="quellen_vergleich" />)
     expect(ohne.container.querySelector('table')).toBeNull()
+  })
+
+  it('Flucht (Gernot 12.12.2026, Lab): alle vier Tabellen tragen denselben Spaltenplan — Gruppe + Zeile = Namensspalte der Prognosegüte; Namen brechen um', () => {
+    const plan = KENNZAHLEN_SPALTEN.gruppe.map((p) => `${p}%`)
+    expect(plan).toEqual(['20%', '28%', '13%', '13%', '13%', '13%'])
+    for (const [art, tabelle] of [['lagen', 'prognoseguete'], ['monate', 'prognoseguete'], ['lagen', 'quellen_vergleich'], ['monate', 'quellen_vergleich']] as const) {
+      const { container, unmount } = render(<GueteLagen antwort={antwort()} art={art} tabelle={tabelle} />)
+      expect(spaltenBreiten(container)).toEqual(plan)
+      // Gruppe und Zeile dürfen umbrechen (ein langer Zeilenname verbreitert die Spalte nicht), die Zahlen nicht.
+      const zellen = Array.from(container.querySelectorAll('tbody tr:first-child td'))
+      expect(zellen.map((td) => td.className.includes('whitespace-normal'))).toEqual([true, true, false, false, false, false])
+      unmount()
+    }
+    // Die Zahlenspalten fluchten auch mit Prognosegüte und Quellen-Vergleich: dieselben vier Breiten, Summe 100.
+    expect(KENNZAHLEN_SPALTEN.name.slice(1)).toEqual(KENNZAHLEN_SPALTEN.gruppe.slice(2))
+    expect(KENNZAHLEN_SPALTEN.name[0]).toBe(KENNZAHLEN_SPALTEN.gruppe[0] + KENNZAHLEN_SPALTEN.gruppe[1])
+    for (const p of Object.values(KENNZAHLEN_SPALTEN)) expect(p.reduce((a: number, b: number) => a + b, 0)).toBe(100)
   })
 
   it('leere Antwort: ein Satz, keine Tabelle', () => {

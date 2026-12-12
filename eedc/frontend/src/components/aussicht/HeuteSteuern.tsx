@@ -1,10 +1,11 @@
 /**
  * HeuteSteuern — Block «Heute steuern» im Horizont «Heute» (Cockpit → Aussicht; «App: Prognose-Seiten», Stufe C4, O-4).
  *
- * Die Steuer-Werte, die eedc ohnehin rechnet — Speicher, Überschuss, Fenster je Gerät (O-4 Punkt 2) —, je Wert mit
- * dem Namen des Export-Sensors und der Angabe, ob er an Home Assistant geht (Sprung zu *Einstellungen → Integration →
- * MQTT-Export*). Darüber höchstens drei Karten aus genau diesen Werten («Speicher lädt aus Überschuss», «Gerät ins
- * günstigste Fenster») oder der Satz «Heute gibt es nichts zu verschieben» bzw. der Satz zur fehlenden Grundlage — die
+ * Die Steuer-Werte, die eedc ohnehin rechnet — Speicher, Überschuss, Fenster je Gerät (O-4 Punkt 2). Sichtbar ist je
+ * Wert Name, Bezug und Zahl; Herkunft (gemessen / Modell), Export-Sensor und ob er an Home Assistant geht stehen im
+ * Tooltip an einem kleinen «i» (Gernot 12.12.2026: das ist Auskunft über eedc, keine Zeile unter jedem Wert). Der Sprung
+ * zu *Einstellungen → Integration → MQTT-Export* steht einmal am Fuß. Darüber höchstens drei Karten aus genau diesen
+ * Werten («Speicher lädt aus Überschuss», «Gerät ins günstigste Fenster») oder der Satz «Heute gibt es nichts zu verschieben» bzw. der Satz zur fehlenden Grundlage — die
  * Entscheidung trifft das Backend (Feld `nichts_zu_verschieben`, K3-11).
  *
  * **Jede Zahl ist ein Feld der Route** `GET /aussichten/heute/{id}/steuern`; kein Betrag, den nicht ein Sensor trägt
@@ -20,11 +21,11 @@ import FormelTooltip, { SimpleTooltip } from '../ui/FormelTooltip'
 import { fmtZahl } from '../../lib'
 import type { SteuerFenster, SteuerGeraet, SteuernAntwort, SteuerWert } from '../../api/aussichten'
 import {
-  EXPORT_AUS_SATZ, GEHT_AN_HA, GEHT_AN_HA_ERKLAERUNG, GEHT_NICHT_AN_HA, GEHT_NICHT_AN_HA_ERKLAERUNG,
-  GEMEINSAMES_HEIZFENSTER_SATZ, KARTE_FENSTER, KARTE_SPEICHER, KEIN_SENSOR, MQTT_EXPORT_HREF, NUR_SONNE_SATZ,
+  EXPORT_AUS_SATZ, EXPORT_FUSS_NACH, EXPORT_FUSS_VOR, EXPORT_FUSS_ZIEL,
+  GEMEINSAMES_HEIZFENSTER_SATZ, KARTE_FENSTER, KARTE_SPEICHER, MQTT_EXPORT_HREF, NUR_SONNE_SATZ,
   OHNE_GRUNDLAGE_SATZ, VOR_DEM_AUTO_ERKLAERUNG, VOR_DEM_AUTO_NAME, ZWEI_ANNAHMEN_SATZ, fensterBetraege, fensterZeit,
   UEBERSCHUSS_PROGNOSE_BEZUG, UEBERSCHUSS_PROGNOSE_ERKLAERUNG, UEBERSCHUSS_PROGNOSE_KEY,
-  modellKurz, nichtsZuVerschiebenSatz, sensorWert, uhrAusIso, wertBezug,
+  herkunftZeilen, nichtsZuVerschiebenSatz, sensorWert, uhrAusIso, wertBezug,
 } from './heuteSteuernTexte'
 
 const MAX_KARTEN = 3
@@ -84,42 +85,42 @@ function Entscheidung({ antwort }: { antwort: SteuernAntwort }) {
   )
 }
 
-/** «geht / geht nicht an Home Assistant» — ein Sprung zu Einstellungen → Integration → MQTT-Export. */
-function AnHa({ an }: { an: boolean }) {
+/**
+ * Das kleine «i» an einem Wert: Herkunft, Sensor und «an Home Assistant» im Tooltip (`herkunftZeilen`). Form wie die
+ * übrigen «i» der Aussicht (`AussichtHeuteKopf`: `Info` in `SimpleTooltip`), dazu ein Name für Screenreader
+ * (`role="img"`, `aria-label`). Kein roher `<button>` (Wächter `check:roh-controls`); Antippen öffnet und schließt.
+ */
+function HerkunftTipp({ name, zeilen }: { name: string; zeilen: string[] }) {
   return (
-    <SimpleTooltip text={an ? GEHT_AN_HA_ERKLAERUNG : GEHT_NICHT_AN_HA_ERKLAERUNG}>
-      <a
-        href={MQTT_EXPORT_HREF}
-        className={an ? 'text-green-700 dark:text-green-400 hover:underline' : 'text-amber-700 dark:text-amber-400 hover:underline'}
-      >
-        {an ? GEHT_AN_HA : GEHT_NICHT_AN_HA}
-      </a>
+    <SimpleTooltip ausfuehrlich text={<span className="block space-y-1">{zeilen.map((z) => <span key={z} className="block">{z}</span>)}</span>}>
+      <span role="img" aria-label={`Herkunft von «${name}»`} data-testid="steuern-herkunft" className="inline-flex align-middle ml-1">
+        <Info className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500 cursor-help" />
+      </span>
     </SimpleTooltip>
   )
 }
 
-function Modell({ modell, modelle }: { modell: SteuerWert['modell']; modelle: Record<string, string> }) {
-  const text = modell ? modelle[modell] : null
-  return text ? <SimpleTooltip text={text}><span className="cursor-help">{modellKurz(modell)}</span></SimpleTooltip> : <span>{modellKurz(modell)}</span>
-}
-
 /**
- * Eine Zeile: Name (mit der Stunde, auf die sich der Wert bezieht), Wert, darunter Modell, Sensor und «an Home Assistant».
+ * Eine Zeile: Name mit dem «i» der Herkunft, dahinter die Stunde, auf die sich der Wert bezieht; rechts der Wert.
  * Ein Sensorwert trägt seinen Formel-Tooltip aus derselben Antwort (`formel` und `berechnung` des Sensors, A6); ein Wert
  * ohne Sensor seinen Erklärsatz.
  */
-function WertZeile({ name, bezug, bezugTipp, wert, sensor, erklaerung, fuss, zusatz }: {
+function WertZeile({ name, bezug, bezugTipp, wert, sensor, erklaerung, herkunft, zusatz }: {
   name: string; bezug?: string | null; bezugTipp?: string; wert: string; sensor?: SteuerWert['sensor']; erklaerung?: string
-  fuss: ReactNode; zusatz?: string[]
+  herkunft: string[]; zusatz?: string[]
 }) {
   const inhalt = sensor
     ? <FormelTooltip formel={sensor.formel} berechnung={sensor.berechnung ?? undefined}>{wert}</FormelTooltip>
     : erklaerung ? <SimpleTooltip text={erklaerung}><span className="cursor-help">{wert}</span></SimpleTooltip> : wert
+  // Das «i» steht direkt hinter dem Namen, vor dem Bezug, und bleibt mit dem letzten Wort des Namens in einer Zeile —
+  // am Telefon bricht es nie allein um (Nachbesserung 12.12.2026).
+  const trenn = name.lastIndexOf(' ') + 1
   return (
     <div className="py-1.5 border-b border-gray-100 dark:border-gray-700 last:border-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <span className="text-sm text-gray-700 dark:text-gray-200">
-          {name}
+        <span className="text-sm text-gray-700 dark:text-gray-200" data-testid="steuern-name">
+          {name.slice(0, trenn)}
+          <span className="whitespace-nowrap">{name.slice(trenn)}<HerkunftTipp name={name} zeilen={herkunft} /></span>
           {bezug && (
             <span className="text-xs text-gray-500 dark:text-gray-400"> · {bezugTipp
               ? <SimpleTooltip text={bezugTipp}><span className="cursor-help" data-testid="steuern-bezug-tipp">{bezug}</span></SimpleTooltip>
@@ -132,16 +133,7 @@ function WertZeile({ name, bezug, bezugTipp, wert, sensor, erklaerung, fuss, zus
         </span>
       </div>
       {zusatz && zusatz.length > 0 && <p className="text-xs text-gray-600 dark:text-gray-300">{zusatz.join(' · ')}</p>}
-      <p className="text-xs text-gray-500 dark:text-gray-400">{fuss}</p>
     </div>
-  )
-}
-
-function SensorFuss({ w, modelle }: { w: SteuerWert; modelle: Record<string, string> }) {
-  return (
-    <>
-      <Modell modell={w.modell} modelle={modelle} /> · Sensor <span className="font-mono">{w.sensor.key}</span> · <AnHa an={w.an_home_assistant} />
-    </>
   )
 }
 
@@ -173,7 +165,7 @@ function Werte({ werte, antwort }: { werte: SteuerWert[]; antwort: SteuernAntwor
           {...(w.sensor.key === UEBERSCHUSS_PROGNOSE_KEY
             ? { bezug: UEBERSCHUSS_PROGNOSE_BEZUG, bezugTipp: UEBERSCHUSS_PROGNOSE_ERKLAERUNG }
             : { bezug: wertBezug(w) })}
-          sensor={w.sensor} fuss={<SensorFuss w={w} modelle={antwort.modelle} />}
+          sensor={w.sensor} herkunft={herkunftZeilen(w, w.modell, antwort.modelle)}
         />
       ))}
     </div>
@@ -190,7 +182,7 @@ function FensterListe({ antwort }: { antwort: SteuernAntwort }) {
             <WertZeile
               key={f.wert.sensor.key} name={f.wert.sensor.name} wert={fensterZeit(f, antwort.stand)}
               sensor={f.wert.sensor} zusatz={fensterBetraege(f)}
-              fuss={<SensorFuss w={f.wert} modelle={antwort.modelle} />}
+              herkunft={herkunftZeilen(f.wert, f.wert.modell, antwort.modelle)}
             />
           ))}
         </div>
@@ -225,7 +217,7 @@ export function HeuteSteuern({ antwort }: { antwort: SteuernAntwort }) {
             <WertZeile
               name={VOR_DEM_AUTO_NAME} wert={`${fmtZahl(antwort.ueberschuss_vor_dem_auto_kwh, 1)} kWh`}
               erklaerung={VOR_DEM_AUTO_ERKLAERUNG}
-              fuss={<><Modell modell="A" modelle={antwort.modelle} /> · {KEIN_SENSOR}</>}
+              herkunft={herkunftZeilen(null, 'A', antwort.modelle)}
             />
           )}
         </Gruppe>
@@ -240,10 +232,21 @@ export function HeuteSteuern({ antwort }: { antwort: SteuernAntwort }) {
         {(hatUeberschuss || hatFenster) && <Grenze>{NUR_SONNE_SATZ}</Grenze>}
         {heizfenster && <Grenze>{GEMEINSAMES_HEIZFENSTER_SATZ}</Grenze>}
       </div>
-      <p className="text-[11px] text-gray-500 dark:text-gray-400">
-        {uhr ? `Stand ${uhr} Uhr · ` : ''}
-        {Object.entries(antwort.modelle).map(([k, v]) => `Modell ${k}: ${v}`).join(' · ')}
-      </p>
+      {/* Fuß: der Stand und — nur bei eingeschaltetem Export, sonst steht oben schon der Satz dazu — der eine Sprung zu
+          den Einstellungen. Die Modell-Erklärung steht im Tooltip am «i» des Werts. */}
+      {(uhr || antwort.export_aktiviert) && (
+        <p className="text-[11px] text-gray-500 dark:text-gray-400" data-testid="steuern-fuss">
+          {uhr && `Stand ${uhr} Uhr`}
+          {uhr && antwort.export_aktiviert && ' · '}
+          {antwort.export_aktiviert && (
+            <>
+              {EXPORT_FUSS_VOR}
+              <a href={MQTT_EXPORT_HREF} className="underline hover:text-gray-700 dark:hover:text-gray-200">{EXPORT_FUSS_ZIEL}</a>
+              {EXPORT_FUSS_NACH}
+            </>
+          )}
+        </p>
+      )}
     </div>
   )
 }

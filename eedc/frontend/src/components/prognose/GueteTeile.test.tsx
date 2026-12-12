@@ -61,6 +61,8 @@ describe('O-5 · Prognosegüte im Mindestfall', () => {
   it('zeigt jede Zahl als Feld der Antwort — vier Zeilen, die Grundmenge «gemeinsame Tage»', () => {
     const { container } = render(<GueteMindestfall antwort={antwort()} />)
     const text = container.textContent ?? ''
+    // Spaltenplan wie die Tabellen nach Wetterlage und Monat (Flucht, Gernot 12.12.2026): Name 48 %, je Zahl 13 %.
+    expect(Array.from(container.querySelectorAll('table col')).map((c) => (c as HTMLElement).style.width)).toEqual(['48%', '13%', '13%', '13%', '13%'])
     for (const name of ['eedc', 'Wetterdienst ohne Korrektur (Open-Meteo)', 'wie gestern', 'Monatsmittel (PVGIS)']) {
       expect(text).toContain(name)
     }
@@ -136,6 +138,8 @@ describe('O-6 · Quellen-Vergleich', () => {
     const a = antwort({ quelle_der_anlage: 'sfml', mitschrift_seit: { sfml: '2026-10-09' } })
     a.quellen_vergleich.zeilen.push(zeile('sfml', 'quelle', 1.7))
     const { container } = render(<GueteQuellenVergleich antwort={a} />)
+    // Derselbe Spaltenplan wie die Prognosegüte — die Zahlenspalten beider Tabellen fluchten.
+    expect(Array.from(container.querySelectorAll('table col')).map((c) => (c as HTMLElement).style.width)).toEqual(['48%', '13%', '13%', '13%', '13%'])
     const zeilen = Array.from(container.querySelectorAll('tbody tr')).map((z) => z.textContent ?? '')
     expect(zeilen).toHaveLength(3) // eedc, Open-Meteo, SFML — keine Vergleichsgrößen
     expect(zeilen[2]).toContain('SFML')

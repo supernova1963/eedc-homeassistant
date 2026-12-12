@@ -14,7 +14,7 @@ import { ZELLE } from '../ui/tabelleMasse'
 import { SimpleTooltip } from '../ui/FormelTooltip'
 import type { GueteZeile } from '../../api/prognoseGuete'
 import type { GueteGruppe, LagenAntwort } from '../../api/prognoseKalender'
-import { GUETE_FORMAT } from './GueteTeile'
+import { GUETE_FORMAT, KennzahlenColgroup } from './GueteTeile'
 import {
   SPALTE_TAGESFEHLER, SPALTE_SCHIEFLAGE, SPALTE_FEHLER_JE_ERTRAG, SPALTE_TREFFER,
   TIPP_TAGESFEHLER, TIPP_SCHIEFLAGE, TIPP_FEHLER_JE_ERTRAG, TIPP_TREFFER, LEER_SATZ, mindestfallName, monatText, quelleName,
@@ -23,7 +23,7 @@ import {
   LAGE_REGEL_SATZ, LAGE_TIPP, SPALTE_MONAT_GRUPPE, SPALTE_WETTERLAGE, SPALTE_ZEILE, gruppeKopf, lageName,
 } from './kalenderLagenTexte'
 
-const { kwh, mitVorzeichen, prozent, treffer, quellenKlasse, KOPF } = GUETE_FORMAT
+const { kwh, mitVorzeichen, prozent, treffer, quellenKlasse, KOPF, ZELLE_NAME } = GUETE_FORMAT
 
 const zeilenKlasse = (z: GueteZeile) => (z.art === 'quelle' ? quellenKlasse(z.quelle) : 'text-gray-700 dark:text-gray-300')
 
@@ -75,7 +75,10 @@ export function GueteLagen({ antwort, art, tabelle = 'prognoseguete' }: {
               ))}
             </MobilKarten>
             <TabelleAbSm>
+              {/* Ein Spaltenplan für alle vier Tabellen des Blocks und die zwei darüber (`KENNZAHLEN_SPALTEN`): die Spalten
+                  stehen in einer Flucht, ein langer Zeilenname bricht in seiner Spalte um. */}
               <Table>
+                <KennzahlenColgroup plan="gruppe" />
                 <TableHead>
                   <tr className="border-b border-gray-200 dark:border-gray-700">
                     <th className={`${KOPF} text-left`}>{spalteGruppe}</th>
@@ -92,8 +95,8 @@ export function GueteLagen({ antwort, art, tabelle = 'prognoseguete' }: {
                       key={`${g.gruppe}:${z.quelle}`}
                       className={`border-b border-gray-100 dark:border-gray-800 ${i === 0 ? 'border-t-2 border-t-gray-200 dark:border-t-gray-700' : ''}`}
                     >
-                      <td className={`${ZELLE} text-gray-700 dark:text-gray-300`}>{i === 0 ? <GruppenKopf art={art} g={g} /> : null}</td>
-                      <td className={`${ZELLE} ${zeilenKlasse(z)}`}>{zeileName(z.quelle)}</td>
+                      <td className={`${ZELLE_NAME} text-gray-700 dark:text-gray-300`}>{i === 0 ? <GruppenKopf art={art} g={g} /> : null}</td>
+                      <td className={`${ZELLE_NAME} ${zeilenKlasse(z)}`}>{zeileName(z.quelle)}</td>
                       <td className={`${ZELLE} text-right tabular-nums`}>{kwh(z.tagesfehler_kwh)}</td>
                       <td className={`${ZELLE} text-right tabular-nums`}>{mitVorzeichen(z.schieflage_kwh)}</td>
                       <td className={`${ZELLE} text-right tabular-nums`}>{prozent(z.fehler_je_ertrag_prozent)}</td>
