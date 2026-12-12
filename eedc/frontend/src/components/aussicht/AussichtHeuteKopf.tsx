@@ -13,7 +13,7 @@
  *
  * Reine Darstellung, kein Daten-Laden; die Sicht rahmt ihn in eine `<Parkbar>` (eine Anzeige: der Kopf).
  */
-import { Sun, CloudSun, Activity, Hourglass, Info } from 'lucide-react'
+import { Target, CalendarDays, Activity, Hourglass, Info } from 'lucide-react'
 import { KpiStrip, type KpiStripItem } from '../blocks'
 import { SimpleTooltip } from '../ui/FormelTooltip'
 import { LEER_TOKEN, fmtZahl } from '../../lib'
@@ -21,8 +21,9 @@ import type { HeuteAntwort } from '../../api/aussichten'
 import {
   ERWARTET_HEUTE_ERKLAERUNG, BIS_JETZT_ERKLAERUNG, restHeuteErklaerung, MORGEN_ERKLAERUNG, LAGE_ERKLAERUNG,
   OHNE_PV_STUNDEN_SATZ, amMorgenSatz, amMorgenErklaerung, sollKurz, spanneKurz, spanneErklaerung, spanneFuss, lageText, lageBezug,
-  quelleName, rueckfallErklaerung, LUECKE_ERKLAERUNG, uhrAusIso, restAbJetzt, zeitgrenzenSatz,
+  quelleName, rueckfallErklaerung, LUECKE_ERKLAERUNG, uhrAusIso, restAbJetzt, zeitgrenzenSatz, wetterSymbolErklaerung,
 } from './aussichtHeuteTexte'
+import { tagesWetterBild } from './AussichtNaechsteTage'
 
 const wert = (v: number | null | undefined) => (v != null ? fmtZahl(v, 1) : LEER_TOKEN)
 const saetze = (...teile: (string | null | false | undefined)[]) => teile.filter(Boolean).join(' ')
@@ -42,7 +43,7 @@ export function AussichtHeuteKopf({ antwort }: { antwort: HeuteAntwort }) {
 
   const kpis: KpiStripItem[] = [
     {
-      title: 'Erwartet heute', value: wert(k.erwartet_heute_kwh), unit: 'kWh', color: 'yellow', icon: Sun,
+      title: 'Erwartet heute', value: wert(k.erwartet_heute_kwh), unit: 'kWh', color: 'yellow', icon: Target,
       subtitle: sh ? `Spanne ${spanneKurz(sh)}` : undefined,
       hinweis: saetze(ERWARTET_HEUTE_ERKLAERUNG, LUECKE_ERKLAERUNG, sh && spanneErklaerung(sh, k.spanne_bezug, 'heute')),
     },
@@ -58,12 +59,13 @@ export function AussichtHeuteKopf({ antwort }: { antwort: HeuteAntwort }) {
     },
     {
       title: morgenRueckfall ? 'Morgen (eedc)' : 'Morgen', value: wert(k.morgen_kwh), unit: 'kWh', color: 'gray',
-      icon: CloudSun,
+      icon: CalendarDays, symbol: tagesWetterBild(k.morgen_wetter_symbol),
       subtitle: sm ? `Spanne ${spanneKurz(sm)}` : undefined,
       hinweis: saetze(
         MORGEN_ERKLAERUNG,
         morgenRueckfall && rueckfallErklaerung(k.quelle),
         sm && spanneErklaerung(sm, k.spanne_bezug, 'morgen'),
+        k.morgen_wetter_symbol && wetterSymbolErklaerung(k.morgen_quelle),
       ),
     },
   ]

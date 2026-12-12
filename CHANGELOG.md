@@ -16,9 +16,10 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
 - **Cockpit → Aussicht: neuer Horizont „Heute“.** Die Aussicht öffnet jetzt mit dem laufenden Tag, gerechnet mit der
   Prognosequelle der Anlage: der Block „Heute“ mit „Erwartet heute“, „Bis jetzt“, „Rest heute“ und „Morgen“, dem Stand der
   Prognose am Morgen und – sobald es genug Messung gibt – einem Satz, ob der Tag heller, wie vorhergesagt oder trüber
-  läuft; „Tagesverlauf“ mit Ist, Erwartung und Prognose am Morgen je Stunde; „Nächste Tage“; und „Heute steuern“ mit den
-  Werten der Export-Sensoren für Speicher, Überschuss und die Fenster je Gerät; ein „i“ am Wert nennt Herkunft, Sensor
-  und ob der Wert an Home Assistant geht. Für die eedc-Prognose zeigt eedc für heute und morgen eine Spanne aus den letzten 90 Tagen der Anlage
+  läuft; „Tagesverlauf“ mit Ist, Erwartung und Prognose am Morgen je Stunde; „Nächste Tage“ mit dem Wetter-Symbol
+  des Tages (Open-Meteo, auch an der Kachel „Morgen“); und „Heute steuern“ mit den Werten der Export-Sensoren: vier
+  Kacheln zu Überschuss und günstigster Zeit und eine Tagesleiste von 0 bis 24 Uhr mit Überschuss, Kosten je kWh, Speicher
+  und den Fenstern je Gerät; ein „i“ hinter dem Namen nennt Herkunft, Sensor und ob der Wert an Home Assistant geht. Für die eedc-Prognose zeigt eedc für heute und morgen eine Spanne aus den letzten 90 Tagen der Anlage
   (ab 60 Tagen); sie beschreibt die vergangenen Tage und ist keine Zusage – am Tag selbst trifft sie seltener. Solcast und
   NoxCast bringen ihre eigene Spanne mit.
 - **Auswertungen → Prognose: „Prognosegüte“ in kWh.** Der neue Block zeigt je Quelle Tagesfehler, Schieflage, Fehler ÷
@@ -28,6 +29,10 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   Tage, an denen jede ihrer Zeilen einen Wert hat, und nennt deren Zahl. Grundlage ist die Mitschrift: eedc schreibt ab
   diesem Update jede Stunde mit, was jede Quelle für heute, morgen und übermorgen erwartet (an Anlagen mit Koordinaten und
   einem PV-Modul oder Balkonkraftwerk mit kWp); Solar Forecast ML und NoxCast werden nur an diesen Ständen gemessen.
+  „Prognosegüte“, „Quellen-Vergleich“ und „Stände eines Tages“ zeigen zuerst ein Diagramm: die Kennzahlen als Balken je
+  Quelle (die Schieflage nach links „zu wenig erwartet“, nach rechts „zu viel erwartet“), die Stände als eine Linie je
+  Quelle mit dem gemessenen Ertrag und dem Treffer-Bereich als Band. Der Schalter „Diagramm | Tabelle“ im Kopf des
+  Blocks wechselt zur Tabelle; eedc merkt sich die Wahl je Block.
 - **NoxCast als Prognosequelle.** Im Anlagen-Formular steht „NoxCast (pur, aus Home Assistant)“ als vierte Wahl im Feld
   „PV-Prognose-Quelle für diese Anlage“ – in der Liste, wenn Home Assistant verbunden ist und eedc die NoxCast-Sensoren
   erkennt; ist NoxCast vorhanden, aber nicht verwendbar, steht die Option gesperrt mit dem Grund. NoxCast steht dann in *Cockpit → Live*, auf *Cockpit → Aussicht* und in der

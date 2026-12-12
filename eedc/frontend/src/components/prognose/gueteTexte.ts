@@ -45,6 +45,10 @@ export const TIPP_FEHLER_JE_ERTRAG =
 export const TIPP_TREFFER =
   'Treffer: Anteil der Tage, an denen die Prognose höchstens 25 % des gemessenen Ertrags (mindestens 1 kWh) danebenlag.'
 
+/** Balkenfeld «Schieflage» (C5): die zwei Richtungen von der Null aus — minus links, plus rechts. */
+export const SCHIEFLAGE_LINKS = 'zu wenig erwartet'
+export const SCHIEFLAGE_RECHTS = 'zu viel erwartet'
+
 export const MARKE_NICHT_BELASTBAR = 'noch nicht belastbar'
 export function nichtBelastbarSatz(abTagen: number): string {
   return `Unter ${abTagen} gemeinsamen Tagen sind die Zahlen noch nicht belastbar.`

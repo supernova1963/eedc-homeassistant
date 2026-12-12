@@ -102,6 +102,10 @@ export interface StaendeAntwort {
   ist_grund: string | null
   /** `false` an einem Tag ohne Tagesvergleich — das Ist steht, zählt aber in keiner Güte. */
   tagesvergleich: boolean
+  /** Treffer-Bereich um das Ist (Regel der Kennzahl «Treffer», vom Backend gerechnet): eine Prognose zwischen den zwei
+   *  Grenzen zählte als Treffer. `null` ohne Ist und an einem Tag ohne Tagesvergleich; die untere Grenze kann unter 0 liegen. */
+  treffer_unten_kwh: number | null
+  treffer_oben_kwh: number | null
   quellen_nicht_gezaehlt: QuelleNichtGezaehlt[]
 }
 

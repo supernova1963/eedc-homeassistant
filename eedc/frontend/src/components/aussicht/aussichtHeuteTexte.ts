@@ -196,3 +196,15 @@ export function nichtGezaehltSatz(grund: string, quellen: readonly string[]): st
 
 export const NAECHSTE_TAGE_ERKLAERUNG =
   'Je Tag der Wert der Prognosequelle dieser Anlage. Eine Spanne gibt es nur für morgen.'
+
+/**
+ * Woher das Wetter-Symbol einer Tages-Kachel kommt (Zusatz «Nächste Tage», Go Gernot 12.12.2026): die Tages-Vorhersage von
+ * Open-Meteo (Route, Kanon) — auch wenn die kWh-Zahl von einer anderen Quelle stammt.
+ */
+export function wetterSymbolErklaerung(kwhQuelle: string | null | undefined): string {
+  if (!kwhQuelle || kwhQuelle === 'eedc') {
+    return 'Das Wetter-Symbol ist die Tages-Vorhersage von Open-Meteo; aus ihr rechnet auch die eedc-Prognose.'
+  }
+  return `Das Wetter-Symbol ist die Tages-Vorhersage von Open-Meteo; die kWh-Zahl kommt von ${quelleName(kwhQuelle)} `
+    + 'und kann auf einer anderen Wetter-Vorhersage beruhen.'
+}

@@ -5,12 +5,28 @@
  * übermorgen). Liefert die gewählte Quelle einen Tag nicht, steht die eedc-Prognose mit der Marke «eedc» (wie die
  * Live-Kachel «Solar-Aussicht»). **Jede Zahl ist ein Feld der Route** (`naechste_tage[]`, `kopf.spanne_morgen`); ein Tag
  * ohne Wert zeigt «—». Reine Darstellung; die Sicht rahmt ihn in eine `<Parkbar>`.
+ *
+ * Das Bild der Kachel ist das Wetter-Symbol des Tages (`wetter_symbol`, Open-Meteo über den Kanon, Zusatz vom 12.12.2026)
+ * in der Zeichnung von `WetterIcon`. Fehlt es, steht ein neutrales Kalender-Bild — kein Wetter, das niemand vorhergesagt hat.
  */
-import { CloudSun } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
 import { KpiStrip, type KpiStripItem } from '../blocks'
 import { LEER_TOKEN, WT_KURZ, fmtZahl } from '../../lib'
 import type { HeuteAntwort } from '../../api/aussichten'
-import { NAECHSTE_TAGE_ERKLAERUNG, quelleName, rueckfallErklaerung, spanneErklaerung, spanneKurz } from './aussichtHeuteTexte'
+import { WetterIcon } from './AussichtTeile'
+import {
+  NAECHSTE_TAGE_ERKLAERUNG, quelleName, rueckfallErklaerung, spanneErklaerung, spanneKurz, wetterSymbolErklaerung,
+} from './aussichtHeuteTexte'
+
+/** Das Wetter-Symbol in der Icon-Box einer Kachel (Größe wie das Icon der Kachel); ohne Symbol nichts. */
+export function tagesWetterBild(symbol: string | null | undefined) {
+  if (!symbol) return undefined
+  return (
+    <span data-testid="tages-wetter" data-symbol={symbol} className="block">
+      <WetterIcon symbol={symbol} className="h-5 w-5 sm:h-6 sm:w-6" />
+    </span>
+  )
+}
 
 /** «Fr., 12.12.» — Mittag als Uhrzeit, damit der Tag in keiner Zeitzone kippt. */
 const tagLabel = (iso: string) => {
@@ -27,12 +43,13 @@ export function AussichtNaechsteTage({ antwort }: { antwort: HeuteAntwort }) {
     return {
       title: `${i === 0 ? 'Morgen · ' : ''}${tagLabel(t.datum)}${t.rueckfall ? ' (eedc)' : ''}`,
       value: t.kwh != null ? fmtZahl(t.kwh, 1) : LEER_TOKEN,
-      unit: 'kWh', color: 'gray', icon: CloudSun,
+      unit: 'kWh', color: 'gray', icon: CalendarDays, symbol: tagesWetterBild(t.wetter_symbol),
       subtitle: spanne ? `Spanne ${spanneKurz(spanne)}` : `Quelle: ${quelleName(t.quelle)}`,
       hinweis: [
         NAECHSTE_TAGE_ERKLAERUNG,
         t.rueckfall && rueckfallErklaerung(seitenQuelle),
         spanne && spanneErklaerung(spanne, k?.spanne_bezug, 'morgen'),
+        t.wetter_symbol && wetterSymbolErklaerung(t.quelle),
       ].filter(Boolean).join(' '),
     }
   })

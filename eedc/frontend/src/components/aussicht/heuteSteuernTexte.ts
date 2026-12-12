@@ -119,10 +119,9 @@ export const EXPORT_FUSS_VOR = 'Welche Werte als Sensor an Home Assistant gehen,
 export const EXPORT_FUSS_ZIEL = 'Einstellungen → Integration → MQTT-Export'
 export const EXPORT_FUSS_NACH = ' ein.'
 
-// ─── Karten und Sätze (K3-11) ────────────────────────────────────────────────────
-
-export const KARTE_SPEICHER = 'Speicher lädt aus Überschuss'
-export const KARTE_FENSTER = 'Gerät ins günstigste Fenster'
+// ─── Sätze (K3-11) ───────────────────────────────────────────────────────────────
+// Die Karten «Speicher lädt aus Überschuss» und «Gerät ins günstigste Fenster» sind mit der Tagesleiste entfallen
+// (Vorschlag A, Gernot 12.12.2026): ihre Werte stehen in den Zeilen der Leiste.
 
 /** K3-11 Punkt 11 (Entwurf), mit der Schwelle aus der Antwort. */
 export function nichtsZuVerschiebenSatz(schwelleKwh: number): string {
@@ -140,6 +139,8 @@ export const OHNE_GRUNDLAGE_SATZ =
 /** K3-6 Punkt 11 (Entwurf wörtlich). */
 export const VOR_DEM_AUTO_ERKLAERUNG = 'Überschuss vor dem Auto: der erwartete Überschuss, wenn das Auto heute nicht lädt.'
 export const VOR_DEM_AUTO_NAME = 'Überschuss vor dem Auto'
+/** Kurzform in der Unterzeile der Kachel «Überschuss erwartet heute». */
+export const VOR_DEM_AUTO_KURZ = 'vor dem Auto'
 
 // ─── Grenz-Sätze an der Stelle (O-4 Punkt 5 und 11) ──────────────────────────────
 
@@ -185,3 +186,101 @@ export const UEBERSCHUSS_PROGNOSE_BEZUG = 'für den ganzen Tag, aus der Prognose
 export const UEBERSCHUSS_PROGNOSE_ERKLAERUNG =
   'Die Zahl ist die Prognose für den ganzen Tag. Was heute schon gemessen ist, ist nicht eingerechnet — an einem Tag,'
   + ' der sonniger läuft als vorhergesagt, kann der gemessene Überschuss schon darüber liegen.'
+
+// ─── Kacheln und Tagesleiste (Vorschlag A «Tagesleiste», Gernot 12.12.2026) ─────────────────────────────────────────
+
+/** «10» für «10:00», «10:30» bleibt — die Stunde einer Uhrzeit, kurz. */
+export function stundeKurz(uhr: string): string {
+  return uhr.endsWith(':00') ? uhr.slice(0, 2) : uhr
+}
+
+/**
+ * Ein Zeitraum aus zwei Zeitpunkten der Antwort, kurz: «10–12» (Uhr dahinter steht beim Aufrufer). Endet er um
+ * Mitternacht des Folgetags, steht «24». Liegt er nicht am Tag von `standIso`, ist er nicht kurz zu fassen: `null` —
+ * der Aufrufer zeigt dann `fensterZeit` mit dem Tag.
+ */
+export function zeitraumKurz(ab: string, bis: string, standIso: string): string | null {
+  const tag = standIso.slice(0, 10)
+  const vonUhr = uhrAusIso(ab)
+  const bisUhr = uhrAusIso(bis)
+  if (!vonUhr || !bisUhr || ab.slice(0, 10) !== tag) return null
+  if (bis.slice(0, 10) === tag) return `${stundeKurz(vonUhr)}–${stundeKurz(bisUhr)}`
+  return bisUhr === '00:00' ? `${stundeKurz(vonUhr)}–24` : null
+}
+
+/** Ein Zeitraum mit «Uhr» — kurz am Tag des Laufs, sonst mit dem Tag («So., 06.12., 09:00–11:00 Uhr»). */
+export function zeitraumText(ab: string, bis: string, standIso: string): string {
+  const kurz = zeitraumKurz(ab, bis, standIso)
+  if (kurz) return `${kurz} Uhr`
+  const von = zeitpunkt(ab, standIso).replace(/ Uhr$/, '')
+  const bisUhr = uhrAusIso(bis)
+  return bis.slice(0, 10) === ab.slice(0, 10) && bisUhr ? `${von}–${bisUhr} Uhr` : `${von}–${zeitpunkt(bis, standIso)}`
+}
+
+/** Eine Zahl wie im Export, deutsch: bis zu zwei Stellen («0,81», «30», «5,7»). */
+export function zahl(v: number, stellen = 2): string {
+  return v.toLocaleString('de-DE', { maximumFractionDigits: stellen })
+}
+
+export const KACHEL_BIS_JETZT = 'Überschuss bis jetzt'
+export const KACHEL_ERWARTET = 'Überschuss erwartet heute'
+export const KACHEL_LETZTE_STUNDE = 'Letzte Stunde'
+export const KEIN_UEBERSCHUSS = 'kein Überschuss'
+
+/** Titel der Kachel zum günstigsten Fenster nach der Dauer, die der Sensor meint (2 Stunden, sonst die erste Dauer). */
+export function kachelGuenstigsteTitel(stunden: number): string {
+  return stunden === 1 ? 'Günstigste Stunde' : `Günstigste ${stunden} Stunden`
+}
+
+/** Die Unterzeile «Letzte Stunde»: die Stunde der Antwort, bei «kein Überschuss» der Wert dazu. */
+export function letzteStundeZeile(von: string | null, bis: string | null, kw: number | null, verfuegbar: boolean | null): string {
+  const stunde = von && bis ? `${stundeKurz(von)}–${stundeKurz(bis)} Uhr` : null
+  if (verfuegbar === false && kw != null) {
+    const wert = `${zahl(kw)} kW${kw < 0 ? ', mehr verbraucht als erzeugt' : ''}`
+    return stunde ? `${stunde}: ${wert}` : wert
+  }
+  return stunde ? `Stunde ${stunde}` : ''
+}
+
+/** «27,2 ct/kWh günstiger als jetzt» — nur, wenn das Feld einen Vorteil trägt; sonst die Kosten des Fensters. */
+export function fensterVorteil(deltaCent: number | null | undefined, kostenCent: number | null | undefined): string {
+  if (deltaCent != null && deltaCent < 0) return `${zahl(Math.abs(deltaCent), 1)} ct/kWh günstiger als jetzt`
+  if (deltaCent != null && kostenCent != null) return `nicht günstiger als jetzt (${zahl(kostenCent, 1)} ct/kWh)`
+  return kostenCent != null ? `im Mittel ${zahl(kostenCent, 1)} ct/kWh` : ''
+}
+
+/** Der Satz in der Zeile «Kosten je kWh», wenn kein Fenster günstiger ist als jetzt — statt eines leeren Streifens. */
+export function keinGuenstigeresFensterSatz(stunden: number, kostenCent: number): string {
+  const dauer = stunden === 1 ? 'keine Stunde' : `kein Fenster von ${stunden} Stunden`
+  return `Bis zum Ende der Vorschau ist ${dauer} günstiger als jetzt (${zahl(kostenCent, 1)} ct/kWh).`
+}
+
+export const ERWARTET_RUNDUNG_SATZ =
+  'Die Zahl steht gerundet auf ganze kWh, wie der Sensor sie an Home Assistant gibt; die Stundenwerte in der Tagesleiste'
+  + ' tragen zwei Nachkommastellen.'
+
+export const LEISTE_TITEL = {
+  ueberschuss: 'Überschuss erwartet',
+  kosten: 'Kosten je kWh',
+  speicher: 'Speicher',
+  heizen: 'Heizen',
+  warmwasser: 'Warmwasser',
+  kuehlen: 'Kühlen',
+} as const
+
+export const KOSTEN_UNTER = 'je grüner, desto günstiger'
+export const KEIN_UEBERSCHUSS_ERWARTET = 'Heute wird keine Stunde mit Überschuss erwartet.'
+export const SONSTIGES_UNTER = 'sonstiger Verbraucher'
+
+/** Die Kurz-Namen der Speicher-Werte in der Zeile «Speicher». */
+export const SPEICHER_KURZ: Record<string, string> = {
+  eedc_speicher_soc_prozent: 'Ladestand',
+  eedc_speicher_voll: 'jetzt voll',
+  eedc_speicher_voll_um_ts: 'voll um',
+  eedc_speicher_voll_um: 'voll um',
+  eedc_speicher_leer_um_ts: 'leer um',
+  eedc_speicher_reicht_bis_mitternacht: 'reicht bis Mitternacht',
+}
+
+/** Name der Leiste für Bildschirmleser. */
+export const LEISTE_NAME = 'Tagesleiste von 0 bis 24 Uhr'

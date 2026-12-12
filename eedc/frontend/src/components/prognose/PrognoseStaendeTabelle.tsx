@@ -6,14 +6,21 @@
  * gemessene Ist als Ziel. **Jede Zahl ist ein Feld der Route** «staende»; der Client rechnet nichts (keine Abweichung je
  * Zelle). Das Ist ohne PV-Messwert bzw. an einem laufenden Tag steht als «—» mit Grund, nie als 0,0; ein Tag ohne
  * Tagesvergleich zeigt sein Ist mit dem Satz, dass er in keiner Güte zählt. Regel F-21: eine nicht gezählte Quelle hat
- * keine Spalte, sie steht mit einem Satz je Grund darunter. Das Diagramm «Entwicklung der Stände» gibt es nicht (O-8
- * Punkt 6). Reine Darstellung, kein Daten-Laden; die Sicht rahmt ihn in eine `<Parkbar>`.
+ * keine Spalte, sie steht mit einem Satz je Grund darunter. Reine Darstellung, kein Daten-Laden; die Sicht rahmt ihn in
+ * eine `<Parkbar>`.
+ *
+ * Seit der fünften Stufe «Abnahme» (Go Gernot 12.12.2026) trägt der Block zwei Ansichten, umgeschaltet im Kopf des Blocks
+ * und im Fokus («Weg 2», `Block.umschalter`): `ansicht="chart"` zeigt die Stände als Liniendiagramm
+ * (`PrognoseStaendeDiagramm`, Standard), `ansicht="tabelle"` diese Tabelle (am Telefon Karten), unverändert. Einleitung,
+ * Ist-Zeile, der Satz ohne Tagesvergleich, die nicht gezählten Quellen und der Leer-Zustand stehen in beiden Ansichten
+ * gleich; ohne Stände gibt es kein leeres Achsenkreuz.
  */
 import { Card, Table, TableHead, TableBody, MobilKarte, MobilKarten, TabelleAbSm } from '../ui'
 import { ZELLE } from '../ui/tabelleMasse'
 import { fmtZahl } from '../../lib'
 import type { StaendeAntwort } from '../../api/prognoseKalender'
 import { GUETE_FORMAT } from './GueteTeile'
+import { PrognoseStaendeDiagramm } from './PrognoseStaendeDiagramm'
 import { quelleName } from './gueteTexte'
 import {
   IST_GRUND_TEXT, OHNE_TAGESVERGLEICH_SATZ, SPALTE_STAND, STAENDE_EINLEITUNG, STAENDE_LEER, ZEILE_IST,
@@ -49,7 +56,11 @@ function NichtGezaehlt({ antwort }: { antwort: StaendeAntwort }) {
   )
 }
 
-export function PrognoseStaendeTabelle({ antwort }: { antwort: StaendeAntwort }) {
+export function PrognoseStaendeTabelle({ antwort, ansicht = 'tabelle' }: {
+  antwort: StaendeAntwort
+  /** Ansicht des Blocks (Umschalter «Diagramm | Tabelle»); ohne Angabe die Tabelle. */
+  ansicht?: 'chart' | 'tabelle'
+}) {
   const quellen = antwort.quellen
   const zeilen = antwort.zeilen
   return (
@@ -58,6 +69,8 @@ export function PrognoseStaendeTabelle({ antwort }: { antwort: StaendeAntwort })
         <p className="text-sm text-gray-600 dark:text-gray-300">{STAENDE_EINLEITUNG}</p>
         {zeilen.length === 0 ? (
           <p className="text-sm text-gray-500 dark:text-gray-400">{STAENDE_LEER}</p>
+        ) : ansicht === 'chart' ? (
+          <PrognoseStaendeDiagramm antwort={antwort} />
         ) : (
           <>
             <MobilKarten>

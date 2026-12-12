@@ -59,6 +59,42 @@ describe('BlockShell', () => {
     expect(screen.getByText('Inhalt A')).toBeInTheDocument()
   })
 
+  it('«Weg 2» (Gernot 12.12.2026): Umschalter «Diagramm | Tabelle» im Kopf, derselbe Zustand im Fokus, gemerkt wie das Klappen', () => {
+    const mitUmschalter = (): Block[] => [
+      { id: 'a', title: 'Block A', defaultOpen: true, render: () => <p>Inhalt A</p> },
+      { id: 'u', title: 'Block U', defaultOpen: true, umschalter: true, render: (_f, ansicht) => <p>{`Ansicht ${ansicht}`}</p> },
+    ]
+    const { unmount } = render(<BlockShell bloecke={mitUmschalter()} persistKey={KEY} />)
+    // Standard: Diagramm; Gegenprobe: ein Block ohne `umschalter` trägt keinen Umschalter.
+    const kopf = screen.getByRole('group', { name: 'Darstellung Block U' })
+    expect(screen.queryByRole('group', { name: 'Darstellung Block A' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Diagramm', pressed: true })).toBeInTheDocument()
+    expect(screen.getByText('Ansicht chart')).toBeInTheDocument()
+    expect(localStorage.getItem('eedc-bloecke:' + KEY)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Tabelle' }))
+    expect(screen.getByText('Ansicht tabelle')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('eedc-bloecke:' + KEY)!).tabelle).toEqual(['u'])
+    expect(kopf).toBeInTheDocument()
+    // Im Fokus derselbe Zustand, der Inhalt zeichnet die Tabelle selbst (kein `renderTabelle`); Wechsel dort gilt im Block.
+    fireEvent.click(screen.getAllByLabelText('Fokus / Vollbild')[1])
+    expect(screen.getByRole('button', { name: 'Tabelle', pressed: true })).toBeInTheDocument()
+    expect(screen.getByText('Ansicht tabelle')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Chart' }))
+    expect(screen.getByText('Ansicht chart')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Zurück'))
+    expect(screen.getByRole('button', { name: 'Diagramm', pressed: true })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tabelle' }))
+    unmount()
+    // Gemerkt über einen Neuaufbau der Sicht; «zurücksetzen» stellt das Diagramm wieder her.
+    render(<BlockShell bloecke={mitUmschalter()} persistKey={KEY} />)
+    expect(screen.getByText('Ansicht tabelle')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('zurücksetzen'))
+    expect(screen.getByText('Ansicht chart')).toBeInTheDocument()
+    // Zugeklappt: kein Umschalter im Kopf (er schaltete nichts um).
+    fireEvent.click(screen.getAllByLabelText('einklappen')[1])
+    expect(screen.queryByRole('group', { name: 'Darstellung Block U' })).toBeNull()
+  })
+
   it('verschiebt einen Block per ↑↓ (nur wenn sortierbar)', () => {
     render(<BlockShell bloecke={bloecke()} persistKey={KEY} sortierbar />)
     const titelVorher = screen.getAllByText(/^Block [ABC]$/).map((e) => e.textContent)
@@ -297,6 +333,18 @@ describe('BlockShell — Fokus-Deep-Link (FD-1/FD-5)', () => {
     render(<BlockShell bloecke={mitTabelle} persistKey={KEY} />)
     expect(screen.getByText('Tabelle B')).toBeInTheDocument()
     expect(screen.queryByText('Chart B')).not.toBeInTheDocument()
+  })
+
+  it('«Weg 2» im Deep-Link: `&ansicht=tabelle` startet den Block mit Umschalter in der Tabelle, ohne die Wahl zu merken', () => {
+    window.location.hash = '#/x?fokus=u&ansicht=tabelle'
+    const mitUmschalter: Block[] = [
+      { id: 'u', title: 'Block U', defaultOpen: true, umschalter: true, render: (_f, ansicht) => <p>{`Ansicht ${ansicht}`}</p> },
+    ]
+    render(<BlockShell bloecke={mitUmschalter} persistKey={KEY} />)
+    expect(screen.getByText('Ansicht tabelle')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Chart' }))
+    expect(screen.getByText('Ansicht chart')).toBeInTheDocument()
+    expect(localStorage.getItem('eedc-bloecke:' + KEY)).toBeNull()
   })
 
   it('ohne ansicht-Param startet der Deep-Link beim Chart', () => {

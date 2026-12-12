@@ -20,6 +20,9 @@
  *
  * Zugang: NUR über den Chart-⇄-Tabelle-Umschalter im Fokus-/Vollbild-Overlay
  * ({@link FokusVollbild}); kein Kartenkopf-Icon (Gernot-Entscheid 2026-07-18).
+ * Ausnahme «Weg 2» (Gernot 12.12.2026): ein Block mit `umschalter` (`blocks/types.ts`)
+ * ergänzt eine gepflegte Tabelle um ein Diagramm — dort steht der Umschalter auch im
+ * Blockkopf, und im Fokus steht die gepflegte Tabelle, nicht diese Komponente.
  */
 import { useMemo } from 'react'
 import { fmtZahl } from '../../lib'

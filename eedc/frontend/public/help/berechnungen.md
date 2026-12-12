@@ -5072,8 +5072,8 @@ Grund in `quellen_nicht_gezaehlt`, nie als Zeile, Kachel, Stand oder Linie.
 | `GET /prognosen/{id}/guete/kalender` (`quelle`; ohne Angabe die gewünschte Quelle, wenn sie zählt, sonst eedc) | je Kalendertag Abweichung und Stufe der Quelle | Tage mit Abweichung = gemeinsame Tage der Prognosegüte desselben Stands und Fensters, an denen auch die Quelle einen Wert hat (`quelle_in_prognoseguete`) |
 | `GET /prognosen/{id}/guete/lagen` (`tage` Standard 90) | die Tabelle «Prognosegüte» je Wetterlage und je Monat, dazu der Quellen-Vergleich je Wetterlage und je Monat | Σ der Lagen = Σ der Monate = `guete.tage` bzw. `quellen_vergleich.tage` |
 | `GET /prognosen/{id}/staende` (`tag`, Standard heute) | die Mitschrift der gezählten Quellen für den Tag (Stände des Vortags und des Tages, §4.1d) und das Ist | — |
-| `GET /heute/{id}` (`aussicht_heute.py`) | Kopf und Tagesverlauf aus der Live-Sicht und dem Kanon desselben Aufrufs, Stand «Morgen» der Quelle | — |
-| `GET /heute/{id}/steuern` | die Export-Sensoren eines Sensor-Laufs der Anlage | — |
+| `GET /heute/{id}` (`aussicht_heute.py`) | Kopf und Tagesverlauf aus der Live-Sicht und dem Kanon desselben Aufrufs, Stand «Morgen» der Quelle; je nächstem Tag `wetter_symbol` (und `kopf.morgen_wetter_symbol`) aus `KanonTag.wetter_symbol` — das Tages-Symbol des Open-Meteo-Abrufs der ersten liefernden Orientierungsgruppe (`wetter_symbol_aus_tag`), kein eigener Abruf; «unknown» ⇒ `null` | — |
+| `GET /heute/{id}/steuern` | die Export-Sensoren eines Sensor-Laufs der Anlage; dazu `tagesachse` (Platz 1–24 mit `ab`/`bis` über `zeittarif.uhrzeit_des_slots`, Backward: Platz s deckt [s−1, s)) — welche Stunde von heute ein Platz der Stundenreihen in den Attributen trägt | — |
 
 **Kalender** (`kalender_tag` im Layer `core/berechnungen/prognose_genauigkeit.py`): je Tag der gemeinsamen Tage
 
@@ -5101,7 +5101,19 @@ PV-Messwert zeigt beim Ertrag «—», gemessene 0 kWh stehen als 0,0. Die komme
 
 **«staende»:** je gezählter Quelle die Stände mit Zieltag = `tag` (Stand-Tag Vortag oder Tag), Stunde und kWh; dazu
 `ist_kwh` (gemessenes Ist, §4.1f) mit `ist_grund` `kein_ist` oder `heute_laeuft` (für den heutigen Tag gibt es kein
-Tages-Ist) und `tagesvergleich` (der Tag steht nicht in `tage_ohne_tagesvergleich`).
+Tages-Ist) und `tagesvergleich` (der Tag steht nicht in `tage_ohne_tagesvergleich`). Dazu der **Treffer-Bereich** um
+das Ist (Stufe C5, 12.12.2026), aus derselben Regel wie «Treffer» (§4.1f) — Layer
+`core/berechnungen/prognose_genauigkeit.py::treffer_bereich_kwh`, die auch `ist_treffer` und `kalender_tag` über
+`treffer_toleranz_kwh` lesen:
+
+```
+Toleranz           = max(0,25 × I; 1,0 kWh)          (treffer_toleranz_kwh)
+treffer_unten_kwh  = I − Toleranz                    (ungerundet wie ist_kwh; bei I < 1 kWh unter 0)
+treffer_oben_kwh   = I + Toleranz
+beide null, wenn ist_kwh null ist oder der Tag keinen Tagesvergleich hat (die Güte zählt ihn nicht)
+```
+
+Das Diagramm «Stände eines Tages» zeichnet den Bereich als Band um die Ist-Linie; es rechnet ihn nicht selbst.
 
 **«heute»:** der Kopf trägt die Zahlen der Live-Sicht (`GET /api/live/{id}/wetter`) desselben Aufrufs — Prognose heute,
 Erwartet heute, Rest heute, Nachführ-Faktor, Spanne (§4.1g), Lage-Satz — und den Stand «Morgen» der Quelle der Seite

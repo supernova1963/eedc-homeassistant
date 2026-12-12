@@ -38,6 +38,8 @@ export interface KPICardProps {
   unit?: string
   subtitle?: string
   icon?: React.ElementType
+  /** md/lg: ein eigenes Bild statt des Icons in der Icon-Box (z. B. das Wetter-Symbol) — es trägt seine Farbe selbst. */
+  symbol?: React.ReactNode
   /** Datentyp-Farbe. In sm tönt sie den Wert; ohne Angabe bleibt der Wert neutral. In md/lg färbt sie die Icon-Box (Default blau). */
   color?: KomponentenColor
   size?: 'sm' | 'md' | 'lg'
@@ -51,6 +53,12 @@ export interface KPICardProps {
   /** Voraussetzungs-Hinweis bei fehlendem Wert („—"): erklärt im Tooltip, welche
    *  Zuordnung/welcher Sensor fehlt (Gernot 2026-06-24). Nur wirksam ohne `formel`. */
   hinweis?: string
+  /** Etwas direkt hinter dem Titel, z. B. ein «i» mit der Herkunft des Werts («Heute steuern», 12.12.2026). Nur md/lg;
+   *  ohne Angabe bleibt die Kachel unverändert. Mit Zusatz bricht der Titel um, statt gekürzt zu werden (das «i» bleibt
+   *  am letzten Wort). */
+  titelZusatz?: React.ReactNode
+  /** Die Unterzeile darf umbrechen statt zu kürzen (eine Unterzeile mit mehreren Angaben). Nur md/lg. */
+  subtitleUmbruch?: boolean
 }
 
 export function KPICard({
@@ -59,6 +67,7 @@ export function KPICard({
   unit,
   subtitle,
   icon: Icon,
+  symbol,
   color,
   size = 'md',
   trend,
@@ -68,6 +77,8 @@ export function KPICard({
   ergebnis,
   sicht,
   hinweis,
+  titelZusatz,
+  subtitleUmbruch = false,
 }: KPICardProps) {
   const formattedValue = typeof value === 'number' ? value.toLocaleString('de-DE') : value
 
@@ -141,7 +152,15 @@ export function KPICard({
   const inner = (
     <div className="flex items-start justify-between">
       <div className="flex-1 min-w-0">
-        <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 truncate">{title}</p>
+        {titelZusatz ? (
+          // `div` statt `p`: der Zusatz darf einen Tooltip (`div`) tragen.
+          <div className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 break-words">
+            {title.slice(0, title.lastIndexOf(' ') + 1)}
+            <span className="whitespace-nowrap">{title.slice(title.lastIndexOf(' ') + 1)}{titelZusatz}</span>
+          </div>
+        ) : (
+          <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 truncate">{title}</p>
+        )}
         <div className="mt-1">
           {formel ? (
             <FormelTooltip formel={formel} berechnung={zeigeBerechnung} ergebnis={zeigeErgebnis} sicht={sicht}>
@@ -156,11 +175,11 @@ export function KPICard({
           )}
         </div>
         {/* D11-1: Zeile immer rendern (Platzhalter wenn leer) → einheitliche Kartenhöhe. */}
-        <p className="text-xs text-gray-400 dark:text-gray-500 mt-1 truncate">{subtitle || ' '}</p>
+        <p className={`text-xs text-gray-400 dark:text-gray-500 mt-1 ${subtitleUmbruch ? 'break-words' : 'truncate'}`}>{subtitle || ' '}</p>
       </div>
-      {Icon && (
+      {(symbol || Icon) && (
         <div className={`${dims.box} rounded-xl ${colors.bg} ml-2 sm:ml-3 flex-shrink-0`}>
-          <Icon className={`${dims.icon} ${colors.text}`} />
+          {symbol ?? (Icon && <Icon className={`${dims.icon} ${colors.text}`} />)}
         </div>
       )}
     </div>

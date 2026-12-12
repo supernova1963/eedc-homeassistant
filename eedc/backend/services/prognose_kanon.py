@@ -121,6 +121,11 @@ class KanonTag:
     #: auch wenn der Wächter die Korrektur aussetzt und `profil` dann die Rohreihe trägt. Persistiert als
     #: `pv_prognose_kaskade_stundenprofil`, damit der Wächter weiter gegen die Kaskade messen kann. `None` ohne Stundenprofil.
     kaskade_stundenprofil_kwh: Optional[list] = None
+    #: «App: Prognose-Seiten» C5 («Nächste Tage»): das Wetter-Symbol des Tages, wie es der Abruf der ersten liefernden
+    #: Orientierungsgruppe trägt (`SolarPrognoseTag.wetter_symbol`, gebildet von `wetter_symbol_aus_tag`) — Wetter hängt
+    #: am Standort, nicht an der Ausrichtung. Kein eigener Abruf, keine eigene Regel; `None`, wenn keine Gruppe den Tag
+    #: lieferte oder der Abruf kein Symbol trägt.
+    wetter_symbol: Optional[str] = None
 
     @property
     def roh_kwh(self) -> Optional[float]:
@@ -494,6 +499,8 @@ class _Einsammlung:
     wetter_bew: Optional[list]
     wetter_nieder: Optional[list]
     wetter_code: Optional[list]
+    #: Das Tages-Symbol der ersten liefernden Gruppe (`KanonTag.wetter_symbol`).
+    wetter_symbol: Optional[str] = None
 
 
 @dataclass
@@ -597,7 +604,7 @@ async def _kanon_tag(db, anlage, kx: _KanonKontext, offset: int) -> Optional[Kan
         return None
 
     if not om_vollstaendig:
-        return _unvollstaendiger_tag(datum_iso, ein.groups_present, kx.gruppen)
+        return _unvollstaendiger_tag(datum_iso, ein.groups_present, kx.gruppen, ein.wetter_symbol)
 
     return await _korrigierter_tag(db, anlage, kx, datum, datum_iso, ein, s, kappen, om_vollstaendig)
 
@@ -605,7 +612,7 @@ async def _kanon_tag(db, anlage, kx: _KanonKontext, offset: int) -> Optional[Kan
 def _einsammeln(gruppen, by_datum: list[dict], gewichte, offset: int, datum_iso: str) -> _Einsammlung:
     """Je Gruppe den Prognosetag einsammeln — Stunden, Tageswert, kWp-Gewicht, Wetter."""
     groups_present = 0
-    wetter_bew = wetter_nieder = wetter_code = None
+    wetter_bew = wetter_nieder = wetter_code = wetter_symbol = None
 
     # Erst einsammeln, dann kappen: die AC-Grenze eines Wechselrichters gilt
     # für **alle** seine Strings gemeinsam, und die können in verschiedenen
@@ -637,11 +644,13 @@ def _einsammeln(gruppen, by_datum: list[dict], gewichte, offset: int, datum_iso:
             wetter_bew = getattr(tag, "stunden_bewoelkung", None)
             wetter_nieder = getattr(tag, "stunden_niederschlag", None)
             wetter_code = getattr(tag, "stunden_wetter_code", None)
+        if wetter_symbol is None:
+            wetter_symbol = getattr(tag, "wetter_symbol", None)
 
     return _Einsammlung(
         roh_stunden=roh_stunden, roh_tageswert=roh_tageswert, roh_gewicht=roh_gewicht,
         vorhanden=vorhanden, groups_present=groups_present,
-        wetter_bew=wetter_bew, wetter_nieder=wetter_nieder, wetter_code=wetter_code,
+        wetter_bew=wetter_bew, wetter_nieder=wetter_nieder, wetter_code=wetter_code, wetter_symbol=wetter_symbol,
     )
 
 
@@ -741,7 +750,7 @@ def _ungekappte_gruppe(s: _TagesSlots, stunden_kw: list, tages_kwh: float, gew: 
             s.roh_slots[h] += gewichtet
 
 
-def _unvollstaendiger_tag(datum_iso: str, groups_present: int, gruppen) -> KanonTag:
+def _unvollstaendiger_tag(datum_iso: str, groups_present: int, gruppen, wetter_symbol: Optional[str] = None) -> KanonTag:
     """Teil-Fan-out (#306): der Tag trägt das Flag, aber keine Zahl."""
     # Ein Teil-Fan-out liefert KEINEN Tageswert — er lieferte bis hier
     # einen um die fehlenden Gruppen untergewichteten, und der ist keine
@@ -781,6 +790,7 @@ def _unvollstaendiger_tag(datum_iso: str, groups_present: int, gruppen) -> Kanon
         profil=None,
         om_stundenprofil_kwh=None,
         om_vollstaendig=False,
+        wetter_symbol=wetter_symbol,
     )
 
 
@@ -851,6 +861,7 @@ async def _korrigierter_tag(
         ),
         grenzen_kw=(s.grenzen_kw or None) if kappen else None,
         kaskade_stundenprofil_kwh=list(kaskade.stundenprofil_export_kwh) if kaskade is not None else None,
+        wetter_symbol=ein.wetter_symbol,
     )
 
 

@@ -680,6 +680,8 @@ async def test_multistring_unvollstaendig_markiert(db, _patch, monkeypatch):
     anlage = await _seed(db, module=[(6.0, 0), (4.0, 90)])
     kanon = await kanon_tagesprognose(db, anlage, days=4)
     assert kanon.tage[0].om_vollstaendig is False
+    # C5 «Nächste Tage»: das Wetter-Symbol hängt am Standort — die liefernde Gruppe trägt es auch am Teil-Fan-out.
+    assert [t.wetter_symbol for t in kanon.tage] == ["sunny"] * 4
 
 
 # ── Teil-Fan-out: kein Tageswert statt eines kollabierten ────────────────────

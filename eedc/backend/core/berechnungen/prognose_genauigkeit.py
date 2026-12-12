@@ -119,9 +119,23 @@ class GueteKennzahlen:
     treffer_prozent: int
 
 
+def treffer_toleranz_kwh(ist_kwh: float) -> float:
+    """K3-3 «Treffer»: wie weit eine Prognose neben dem Ist liegen darf — ``max(0,25 × I; 1,0 kWh)``. Die eine Stelle der
+    Grenze; :func:`ist_treffer` und :func:`treffer_bereich_kwh` lesen sie."""
+    return max(TREFFER_ANTEIL * ist_kwh, TREFFER_UNTERGRENZE_KWH)
+
+
 def ist_treffer(prognose_kwh: float, ist_kwh: float) -> bool:
     """K3-3 «Treffer»: ``|P − I| ≤ max(0,25 × I; 1,0 kWh)``."""
-    return abs(prognose_kwh - ist_kwh) <= max(TREFFER_ANTEIL * ist_kwh, TREFFER_UNTERGRENZE_KWH)
+    return abs(prognose_kwh - ist_kwh) <= treffer_toleranz_kwh(ist_kwh)
+
+
+def treffer_bereich_kwh(ist_kwh: float) -> tuple[float, float]:
+    """O-8 «Stände eines Tages» (Treffer-Band im Diagramm, C5): ``(I − Toleranz, I + Toleranz)`` — die Prognosen, die nach
+    :func:`ist_treffer` als Treffer zählen, liegen genau in diesem Bereich (Grenzen eingeschlossen). Die untere Grenze kann
+    unter 0 liegen (Ist unter 1 kWh); der Aufrufer gibt sie so aus, wie die Regel sie bestimmt."""
+    toleranz = treffer_toleranz_kwh(ist_kwh)
+    return ist_kwh - toleranz, ist_kwh + toleranz
 
 
 def guete_kennzahlen(paare: Sequence[tuple[float, float]]) -> Optional[GueteKennzahlen]:

@@ -8,6 +8,11 @@
  * Quelle; jede Tabelle mit eigenen Tagen), die Tage des Zeitraums mit dem gezählten Ist, der Nutzen der Korrektur je Monat, die
  * Quelle der Anlage, Regel F-21. Keine Reihenfolge nach Rang, keine Empfehlung, keine Sterne (O-6 Punkt 1).
  *
+ * Ansichten (fünfte Stufe «Abnahme», Go Gernot 12.12.2026): «Prognosegüte» und «Quellen-Vergleich» zeigen ihre Kennzahlen
+ * als Balkenfelder (`KennzahlenBalken`, Standard) oder als diese Tabelle — umgeschaltet im Kopf des Blocks und im Fokus
+ * («Weg 2», `Block.umschalter`). Die Sätze über und unter der Tabelle stehen in beiden Ansichten; die Tabelle samt
+ * Spaltenplan bleibt unverändert.
+ *
  * Grundmengen (Stufen-Blatt C4): «gemeinsame Tage» heißen nur die Tage der Kennzahlen; die Tage des Zeitraums, die Tage
  * des Nutzens je Monat und die Tage des Korrektur-Wächters tragen je ihre eigene Beschriftung. Kein Baustein blendet einen
  * Tag aus oder markiert ihn als Ausreißer: ein Tag ohne PV-Messwert steht mit «—» und Grund, ein Tag mit 0 kWh mit 0.
@@ -16,10 +21,11 @@ import type { ReactNode } from 'react'
 import { Card, SegmentControl, Table, TableHead, TableBody, MobilKarte, MobilKarten, TabelleAbSm } from '../ui'
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
 import { SimpleTooltip } from '../ui/FormelTooltip'
-import { PROGNOSE_QUELLEN_TEXT, fmtZahl, formatDatum, formatZeitraumKurz } from '../../lib'
+import { KENNZAHLEN_BALKEN_FARBEN, PROGNOSE_QUELLEN_BG, PROGNOSE_QUELLEN_TEXT, fmtZahl, formatDatum, formatZeitraumKurz } from '../../lib'
 import type { GueteAntwort, GueteStand, GueteTabelle, GueteZeile, GueteZeitraum } from '../../api/prognoseGuete'
 import type { PrognoseGueteVM } from './usePrognoseGuete'
 import { fremdeZeilen } from './usePrognoseGuete'
+import { KennzahlenBalken, type BalkenZeile } from './KennzahlenBalken'
 import {
   ZEITRAUM_OPTIONEN, STAND_OPTIONEN, STAND_ERKLAERUNG,
   SPALTE_TAGESFEHLER, SPALTE_SCHIEFLAGE, SPALTE_FEHLER_JE_ERTRAG, SPALTE_TREFFER,
@@ -118,6 +124,32 @@ const ZELLE_NAME = ZELLE.replace('whitespace-nowrap', 'whitespace-normal')
 
 interface ZeilenAnsicht { zeile: GueteZeile; name: ReactNode; klasse: string; tipp?: string; zusatz?: ReactNode }
 
+/** Ansicht der Kennzahlen eines Blocks (Umschalter «Diagramm | Tabelle»). */
+export type KennzahlenAnsicht = 'chart' | 'tabelle'
+
+/** Eine Zeile als Balken: dieselben Felder und Texte wie in der Tabelle; Vergleichszeilen grau. */
+function alsBalken(z: ZeilenAnsicht): BalkenZeile {
+  const q = z.zeile
+  const balken = q.art === 'quelle'
+    ? (PROGNOSE_QUELLEN_BG as Record<string, string>)[q.quelle] ?? KENNZAHLEN_BALKEN_FARBEN.vergleich
+    : KENNZAHLEN_BALKEN_FARBEN.vergleich
+  return {
+    schluessel: q.quelle, name: z.tipp ? <SimpleTooltip text={z.tipp}><span>{z.name}</span></SimpleTooltip> : z.name,
+    zusatz: z.zusatz, klasse: z.klasse, balken,
+    werte: { tagesfehler: q.tagesfehler_kwh, schieflage: q.schieflage_kwh, fehler_je_ertrag: q.fehler_je_ertrag_prozent,
+      treffer: q.treffer_prozent },
+    texte: { tagesfehler: kwh(q.tagesfehler_kwh), schieflage: mitVorzeichen(q.schieflage_kwh),
+      fehler_je_ertrag: prozent(q.fehler_je_ertrag_prozent), treffer: treffer(q) },
+  }
+}
+
+/** Die Kennzahlen eines Blocks in der gewählten Ansicht. */
+function Kennzahlen({ zeilen, kopf, ansicht }: { zeilen: ZeilenAnsicht[]; kopf: string; ansicht: KennzahlenAnsicht }) {
+  return ansicht === 'chart'
+    ? <KennzahlenBalken zeilen={zeilen.map(alsBalken)} kopf={kopf} />
+    : <KennzahlenTabelle zeilen={zeilen} kopf={kopf} />
+}
+
 /** Die Kennzahlen-Tabelle (eine Bauform für beide Blöcke) — Tabelle ab `sm`, Karten darunter. */
 function KennzahlenTabelle({ zeilen, kopf }: { zeilen: ZeilenAnsicht[]; kopf: string }) {
   return (
@@ -171,7 +203,7 @@ function KennzahlenTabelle({ zeilen, kopf }: { zeilen: ZeilenAnsicht[]; kopf: st
 
 /** O-5 · Prognosegüte im Mindestfall: eedc gegen «wie gestern», den Wetterdienst ohne Korrektur und das Monatsmittel —
  *  für jede Anlage, auch ohne fremde Quelle. */
-export function GueteMindestfall({ antwort }: { antwort: GueteAntwort }) {
+export function GueteMindestfall({ antwort, ansicht = 'tabelle' }: { antwort: GueteAntwort; ansicht?: KennzahlenAnsicht }) {
   const g = antwort.guete
   const zeilen = MINDESTFALL_ZEILEN
     .map((q) => g.zeilen.find((z) => z.quelle === q))
@@ -189,7 +221,7 @@ export function GueteMindestfall({ antwort }: { antwort: GueteAntwort }) {
         ) : (
           <>
             <Kopfzeile antwort={antwort} g={g} />
-            <KennzahlenTabelle zeilen={zeilen} kopf="Zeile" />
+            <Kennzahlen zeilen={zeilen} kopf="Zeile" ansicht={ansicht} />
           </>
         )}
         {g.monatsmittel_fehlt && <p className="text-xs text-gray-500 dark:text-gray-400">{MONATSMITTEL_FEHLT_SATZ}</p>}
@@ -201,7 +233,7 @@ export function GueteMindestfall({ antwort }: { antwort: GueteAntwort }) {
 /** O-6 · Quellen-Vergleich: jede gezählte Quelle mit denselben Kennzahlen über die gemeinsamen Tage dieser Tabelle (eigene
  *  Tage, nicht die der Prognosegüte); die Quelle der Anlage markiert; an SFML im Stand «Vortag» der Satz aus K2-5; für SFML
  *  und NoxCast «seit …». */
-export function GueteQuellenVergleich({ antwort }: { antwort: GueteAntwort }) {
+export function GueteQuellenVergleich({ antwort, ansicht = 'tabelle' }: { antwort: GueteAntwort; ansicht?: KennzahlenAnsicht }) {
   const g = antwort.quellen_vergleich
   const zeilen = g.zeilen.filter((z) => z.art === 'quelle').map((z) => {
     const seit = antwort.mitschrift_seit[z.quelle]
@@ -222,7 +254,7 @@ export function GueteQuellenVergleich({ antwort }: { antwort: GueteAntwort }) {
         {hatFremdeZeile(antwort) ? (
           <>
             <Kopfzeile antwort={antwort} g={g} />
-            <KennzahlenTabelle zeilen={zeilen} kopf="Quelle" />
+            <Kennzahlen zeilen={zeilen} kopf="Quelle" ansicht={ansicht} />
           </>
         ) : (
           <p className="text-sm text-gray-500 dark:text-gray-400">{QUELLEN_VERGLEICH_LEER}</p>

@@ -418,6 +418,8 @@ export interface HeuteKopf {
   nachfuehr_faktor: number | null
   morgen_kwh: number | null
   morgen_quelle: string | null
+  /** Wetter-Symbol von morgen (= `naechste_tage[0].wetter_symbol`); `null` ohne Symbol. */
+  morgen_wetter_symbol?: string | null
   morgen_stand_kwh: number | null
   morgen_stand_stunde: number | null
   spanne_heute: SpanneTag | null
@@ -450,6 +452,8 @@ export interface HeuteNaechsterTag {
   kwh: number | null
   quelle: string | null
   rueckfall: boolean
+  /** Wetter-Symbol des Tages vom Wetterdienst (Open-Meteo, über den Kanon); `null`, wenn keines bekannt ist. */
+  wetter_symbol?: string | null
 }
 
 export interface HeuteAntwort {
@@ -472,7 +476,9 @@ export interface HeuteAntwort {
 // Jeder Wert ist ein Export-Sensor desselben Sensor-Laufs wie REST und MQTT (gerundet wie dort); der Client rechnet nichts.
 
 /** Ein Export-Sensor mit seinen Attributen (`attribute`: wie MQTT sie publiziert). */
-export interface SteuerSensor extends SensorExportItem {
+export interface SteuerSensor extends Omit<SensorExportItem, 'value'> {
+  /** Wie die Route ihn trägt — die Schalt-Sensoren («Überschuss verfügbar», «Speicher voll» …) als `true`/`false`. */
+  value: number | string | boolean | null
   attribute: Record<string, unknown>
 }
 
@@ -516,6 +522,16 @@ export interface SteuernAntwort {
   fenster: SteuerGeraet[]
   /** Modell → Beschreibung (N-392): A = Überschuss und Fenster, B = Speicher-Simulation. */
   modelle: Record<string, string>
+  /** Tagesleiste (12.12.2026): welche Stunde von heute ein Platz der Stundenreihen in den Attributen trägt (Plätze
+   *  1 … 24, Backward-Slot) — die Sicht legt die Plätze nicht selbst auf Uhrzeiten. */
+  tagesachse?: AchsenStunde[]
+}
+
+/** Ein Platz der Stundenreihen und seine Stunde von heute (`ab`/`bis` ISO, wie die Fenster-Attribute). */
+export interface AchsenStunde {
+  platz: number
+  ab: string
+  bis: string
 }
 
 export const aussichtenApi = {

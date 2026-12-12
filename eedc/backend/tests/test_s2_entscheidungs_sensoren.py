@@ -858,6 +858,17 @@ async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_r
     assert (route["eedc_ueberschuss_heute_kwh"].sensor.value, route["eedc_ueberschuss_jetzt_kw"].sensor.value) == (0, 2.5)
     assert route["eedc_prognose_auffaellig"].sensor.value is False and p6[0] not in route
     assert route["eedc_ueberschuss_prognose_heute_kwh"].modell == "A" and route["eedc_ueberschuss_jetzt_kw"].modell is None
+    # Tagesleiste (12.12.2026): `tagesachse` legt Platz s der Stundenreihen auf die Stunde [s−1, s) von heute; der erste
+    # Platz mit Überschuss in `stundenprofil_kwh` ist der Beginn des ersten Blocks in `fenster`. Gegenprobe: «Platz s =
+    # s Uhr» läge eine Stunde später.
+    achse = {a.platz: a for a in steuern.tagesachse}
+    assert sorted(achse) == list(range(1, 25))
+    assert achse[1].ab.startswith(f"{heute.isoformat()}T00:00")
+    assert achse[24].bis.startswith(f"{(heute + timedelta(days=1)).isoformat()}T00:00")
+    p2 = route["eedc_ueberschuss_prognose_heute_kwh"].sensor.attribute
+    erster = next(i for i, v in enumerate(p2["stundenprofil_kwh"]) if v > 0)
+    assert p2["fenster"][0]["ab"] == achse[erster].ab
+    assert not achse[erster].ab.startswith(f"{heute.isoformat()}T{erster:02d}:00"), "Gegenprobe: Platz = Stunde"
     eigene_stunden = [z for z in (await db.execute(select(TagesEnergieProfil).where(
         TagesEnergieProfil.anlage_id == anlage.id, TagesEnergieProfil.datum == heute))).scalars()]
     assert eigene_stunden == [], "Gegenprobe: aus den Stunden von heute gäbe es um 00:00:05 keine «letzte Stunde»"

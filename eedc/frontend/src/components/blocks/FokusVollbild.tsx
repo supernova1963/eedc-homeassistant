@@ -29,7 +29,8 @@ import type { LucideIcon } from 'lucide-react'
 import { SegmentControl } from '../ui'
 
 export function FokusVollbild({
-  titel, icon: Icon, farbe, onClose, kopf, tabelle, aktionen, deepLink = false, dialog = false, ansichtStart = 'chart', children,
+  titel, icon: Icon, farbe, onClose, kopf, tabelle, umschalter, aktionen, deepLink = false, dialog = false, ansichtStart = 'chart',
+  children,
 }: {
   titel: string
   icon?: LucideIcon
@@ -40,8 +41,17 @@ export function FokusVollbild({
   kopf?: ReactNode
   /** Paket CT: Tabellen-Ablesung des Chart-Inhalts (i. d. R. `ChartDatenTabelle`).
    *  Gesetzt → Chart-⇄-Tabelle-Umschalter in der Kopfzeile; der Zugang zur
-   *  Chart-Tabelle lebt NUR hier (kein Kartenkopf-Icon, Gernot 2026-07-18). */
+   *  Chart-Tabelle lebt NUR hier (kein Kartenkopf-Icon, Gernot 2026-07-18).
+   *
+   *  **Ausnahme (Gernot 12.12.2026, «Weg 2»):** ein Block, dessen Tabelle eine eigene, gepflegte Sicht ist
+   *  (`Block.umschalter`, heute «Prognosegüte», «Quellen-Vergleich», «Stände eines Tages»), trägt seinen Umschalter
+   *  auch sichtbar im Kopf des Blocks. Dann kommt hier nicht `tabelle`, sondern {@link umschalter}: derselbe Zustand wie
+   *  im Block, und der Inhalt (`children`) zeichnet beide Ansichten selbst — die Tabellen-Ansicht ist die gepflegte
+   *  Tabelle, nicht `ChartDatenTabelle`. Die Regel vom 18.7. gilt weiter für die Zahlen-Ablesung eines Diagramms. */
   tabelle?: ReactNode
+  /** Ausnahme «Weg 2» (siehe {@link tabelle}): der Umschalter des Blocks, von außen geführt (Wahl gemerkt in der
+   *  `BlockShell`). Gesetzt → der Umschalter steht in der Kopfzeile, `children` wird in beiden Ansichten gezeigt. */
+  umschalter?: { ansicht: 'chart' | 'tabelle'; setAnsicht: (a: 'chart' | 'tabelle') => void }
   /** Zusatz-Aktionen links vom „Zurück" (heute: der Einbetten-Knopf). Im
    *  Deep-Link-Modus NICHT gerendert — dort gibt es keinen Anwender, der eine
    *  Adresse kopieren will, sondern eine Karte in einem fremden Dashboard.
@@ -72,7 +82,10 @@ export function FokusVollbild({
 }) {
   // Flüchtig wie der Fokus selbst: jedes Öffnen startet beim Chart — außer der
   // Deep-Link nennt die Tabelle (`ansichtStart`), dann beginnt es dort.
-  const [ansicht, setAnsicht] = useState<'chart' | 'tabelle'>(ansichtStart)
+  const [eigeneAnsicht, setEigeneAnsicht] = useState<'chart' | 'tabelle'>(ansichtStart)
+  // «Weg 2»: der Umschalter eines Blocks mit gepflegter Tabelle wird von außen geführt (derselbe Zustand wie im Block).
+  const ansicht = umschalter?.ansicht ?? eigeneAnsicht
+  const setAnsicht = umschalter?.setAnsicht ?? setEigeneAnsicht
   const titelId = useId()
   const schliessenRef = useRef<HTMLButtonElement>(null)
   // Dialog: der Fokus steht beim Öffnen auf „Schließen" (Muster „Liste mit
@@ -135,7 +148,7 @@ export function FokusVollbild({
           )}
         </h2>
         <div className="flex items-center gap-2">
-          {tabelle != null && (
+          {(tabelle != null || umschalter != null) && (
             <SegmentControl
               ariaLabel="Darstellung"
               size="sm"

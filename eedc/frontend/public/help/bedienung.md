@@ -793,8 +793,8 @@ Die **Aussicht** bündelt alle vorwärtsgerichteten Analysen auf einer Seite. Ü
 
 - **Heute** — die Kacheln „Erwartet heute", „Bis jetzt", „Rest heute" und „Morgen", darunter der Stand „am Morgen", der Lage-Satz („Heller als vorhergesagt", „Wie vorhergesagt", „Trüber als vorhergesagt") und, wo es sie gibt, die Spanne.
 - **Tagesverlauf** — Ist, Erwartung und Prognose am Morgen je Stunde; weitere Quellen blendest du mit einem Klick auf ihren Namen in der Legende ein.
-- **Nächste Tage** — je Tag der Wert der Prognosequelle dieser Anlage; eine Spanne gibt es nur für morgen.
-- **Heute steuern** — Speicher, Überschuss und Fenster: die Werte der Export-Sensoren; das „i" am Wert nennt Herkunft, Sensor und ob er an Home Assistant geht. Dazu die Karten „Speicher lädt aus Überschuss" und „Gerät ins günstigste Fenster".
+- **Nächste Tage** — je Tag der Wert der Prognosequelle dieser Anlage; eine Spanne gibt es nur für morgen. Das Symbol der Kachel ist das Wetter des Tages aus der Vorhersage von Open-Meteo, auch wenn die kWh-Zahl von einer anderen Quelle stammt; ohne Wetter steht ein Kalender-Bild.
+- **Heute steuern** — Überschuss, Speicher und günstige Zeiten: die Werte der Export-Sensoren in vier Kacheln („Überschuss bis jetzt", „Überschuss erwartet heute", „Letzte Stunde", „Günstigste 2 Stunden") und eine Tagesleiste von 0 bis 24 Uhr mit Überschuss, Kosten je kWh, Speicher und den Fenstern je Gerät; das „i" hinter einem Namen (eines je Kachel und je Zeile) nennt Herkunft, Sensor, ob der Wert an Home Assistant geht, und wie er gerechnet ist.
 
 Was die Zahlen bedeuten und wo ihre Grenzen liegen, steht im [Handbuch Prognosen §3](HANDBUCH_PROGNOSEN.md#horizont-heute--der-laufende-tag) und [§9](HANDBUCH_PROGNOSEN.md#9-grenzen--was-eedc-nicht-vorhersagt-oder-nicht-misst).
 
@@ -1481,7 +1481,9 @@ Unter den Blöcken der Langfrist-Sicht (Jahres-SOLL/IST gegen PVGIS, SOLL/IST pr
 - **Quellen-Vergleich:** dieselben Kennzahlen für jede gezählte Quelle, in fester Reihenfolge, nicht nach Rang — über die eigenen gemeinsamen Tage dieser Tabelle. Nur, wenn Solcast, SFML oder NoxCast Werte haben oder gewählt sind.
 - **Fehlerkalender:** je Tag eine Kachel — zu hoch, zu niedrig oder Treffer.
 - **Nach Wetterlage und Monat:** die Kennzahlen je Wetterlage (klar, diffus, wechselhaft, ohne Wetterdaten) und je Monat.
-- **Stände eines Tages:** was jede Quelle zu jeder Stunde für den ganzen Tag erwartet hat, und was gemessen wurde.
+- **Stände eines Tages:** was jede Quelle zu jeder Stunde für den ganzen Tag erwartet hat, und was gemessen wurde — im Diagramm eine Linie je Quelle, der gemessene Ertrag waagerecht mit dem Treffer-Bereich als Band.
+
+Prognosegüte, Quellen-Vergleich und Stände eines Tages zeigen zuerst ein **Diagramm** (bei den Kennzahlen je Kennzahl ein Feld mit Balken; die Schieflage nach links „zu wenig erwartet", nach rechts „zu viel erwartet"). Der Schalter **„Diagramm | Tabelle"** im Kopf des Blocks — und im Vollbild „Chart | Tabelle" — wechselt zur Tabelle; eedc merkt sich die Wahl je Block.
 - **Tages-/Stundenprofil:** **KPI-Matrix (Quellen × Zeiträume)** Heute / Morgen / Übermorgen mit VM/NM-Split am astronomischen Solar Noon (proportional), **Status-Hinweise**, **Tagesverlauf — Stundenprofil** (IST grün, eedc orange, Solcast blau, OpenMeteo gelb), **Stundenvergleich heute** und **7-Tage-Vergleich** tabellarisch, mit Wettersymbolen und farbkodierten Δ-Spalten (grün < 15 %, gelb 15–30 %, rot > 30 %). Die zurückliegenden Tage des 7-Tage-Vergleichs zeigen den Stand „Vortag"; ein Tag ohne PV-Messwert zeigt beim Ertrag „—".
 
 Bei mehreren Anlagen zählen SFML, NoxCast und Solcast über Home Assistant nur an der Anlage, an der sie als Prognosequelle gewählt sind; darunter steht dann ein Satz. Details im [Handbuch Prognosen §6](HANDBUCH_PROGNOSEN.md#6-prognosegüte--wie-gut-die-prognosen-getroffen-haben) und [§2.5](HANDBUCH_PROGNOSEN.md#25-sfml-und-noxcast--prognosen-aus-home-assistant).

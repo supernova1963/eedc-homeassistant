@@ -424,6 +424,25 @@ export const PROGNOSE_QUELLEN_TEXT = {
   noxcast: 'text-teal-500',
 }
 
+/** Tailwind-bg-Klassen-Zwillinge zu {@link PROGNOSE_QUELLEN_COLORS} — für HTML-Balken je Quelle (Balkenfelder der
+ *  Kennzahlen in Auswertungen → Prognose, C5); dieselbe Farbe wie Linie und Text der Quelle. */
+export const PROGNOSE_QUELLEN_BG = {
+  ist: 'bg-green-500',
+  openmeteo: 'bg-yellow-500',
+  eedc: 'bg-orange-500',
+  solcast: 'bg-blue-500',
+  sfml: 'bg-violet-500',
+  noxcast: 'bg-teal-500',
+}
+
+/** Balkenfelder der Kennzahlen (Prognosegüte, Quellen-Vergleich; C5): Vergleichszeilen («wie gestern», Monatsmittel) grau,
+ *  die Spur hinter dem Balken, die Null-Linie der Schieflage. */
+export const KENNZAHLEN_BALKEN_FARBEN = {
+  vergleich: 'bg-gray-400 dark:bg-gray-500',
+  spur: 'bg-gray-100 dark:bg-gray-700/50',
+  null: 'bg-gray-400 dark:bg-gray-500',
+} as const
+
 // ─── Mehrserien-Paletten ─────────────────────────────────────────────────────
 
 /** Jahres-/Serienvergleich (Balken pro Jahr) — Reihenfolge fix, max. 5 Serien. */
@@ -763,4 +782,22 @@ export const FEHLERKALENDER_STUFE = {
   zu_hoch: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200',
   zu_niedrig: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200',
   ohne: 'bg-gray-50 text-gray-500 dark:bg-gray-800/60 dark:text-gray-400',
+} as const
+
+/** Tagesleiste im Block «Heute steuern» (Cockpit → Aussicht → «Heute», Gernot 12.12.2026) — die Rollen der Zeilen als
+ *  Tailwind-Klassen: Überschuss = PV-Rolle, Heizen/Warmwasser/Kühlen = die WP-Rollen, Speicher und sonstiger
+ *  Verbraucher = ihre Komponenten-Identität, Kosten grün (je kräftiger, desto günstiger; die Stufe setzt die Deckkraft). */
+export const TAGESLEISTE_FARBEN = {
+  ueberschuss: DATENROLLE.pv.bg,
+  kosten: 'bg-green-600 dark:bg-green-500',
+  kostenRahmen: 'border-green-700 dark:border-green-300',
+  speicher: KOMPONENTEN_FARBEN.speicher.bg,
+  heizen: ROLLEN_BG.heizung,
+  heizstrom: 'bg-red-200 dark:bg-red-900',
+  warmwasser: ROLLEN_BG.warmwasser,
+  kuehlen: ROLLEN_BG.kuehlung,
+  sonstiges: KOMPONENTEN_FARBEN.sonstiges.bg,
+  stand: 'bg-gray-900 dark:bg-gray-100',
+  standText: 'text-white dark:text-gray-900',
+  raster: 'bg-gray-200 dark:bg-gray-700',
 } as const

@@ -146,7 +146,7 @@ describe('CockpitAussichtV4 — Vorwärts-Teleskop', () => {
     expect(aussichtenApi.getFinanzPrognose).not.toHaveBeenCalled()
     // «Heute steuern» (O-4): eigener Abruf, einmal beim Öffnen des Horizonts.
     expect(screen.getByText('Heute steuern')).toBeInTheDocument()
-    expect(await screen.findByText('Speicher lädt aus Überschuss')).toBeInTheDocument()
+    expect(await screen.findByTestId('tagesleiste')).toBeInTheDocument()
     expect(aussichtenApi.getHeuteSteuern).toHaveBeenCalledTimes(1)
     // Wechsel auf Kurzfristig: dort bleibt alles beim Alten, kein Abruf von «steuern».
     vi.mocked(aussichtenApi.getHeuteSteuern).mockClear()

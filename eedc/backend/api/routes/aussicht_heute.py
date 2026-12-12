@@ -10,12 +10,16 @@ GET /api/aussichten/heute/{anlage_id}/steuern  Speicher, Überschuss, Fenster je
   ein Aufruf der Live-Sicht), die Messgrenze, den Nachführ-Faktor und die nächsten Tage aus dem Prognose-Kanon, das Ist je
   Slot über ``pv_ist_heute`` (dieselbe Stelle wie die Nachführung), den Stand «Morgen» und die Profile der weiteren Quellen
   aus der Mitschrift (``prognose_staende``). Die Erwartung je Slot nach der Messgrenze ist ``slots_nachgefuehrt`` (Layer).
-  Regel F-21: eine Quelle, die an der Anlage nicht gezählt wird, bekommt keine Linie.
+  Regel F-21: eine Quelle, die an der Anlage nicht gezählt wird, bekommt keine Linie. Das Wetter-Symbol je nächstem Tag
+  kommt aus demselben Kanon (``KanonTag.wetter_symbol``, gebildet von ``wetter_symbol_aus_tag``) — kein eigener Abruf;
+  es ist das Wetter des Wetterdienstes, auch wenn die kWh-Zahl des Tages von einer anderen Quelle stammt.
 * «steuern» ruft ``calculate_anlage_sensors`` und die Geräte-Rechner in der Reihenfolge und mit dem Vorlauf des
   REST-Exports (``ha_export.sensoren.geraete_sensoren_der_anlage``) und liest jeden Wert aus deren Ergebnis — als
   ``SensorExportItem`` (dieselbe Rundung wie REST und MQTT). Die Überschuss-Reihe wird hier nicht gebildet; «Überschuss vor
   dem Auto» kommt aus demselben Prognose-Lauf (``ha_export_prognose``, Layer ``heute_steuern``), «nichts zu verschieben» aus
-  dem Layer (K3-11).
+  dem Layer (K3-11). Dazu ``tagesachse``: welche Stunde von heute ein Platz der Stundenreihen in den Attributen trägt
+  (Backward-Slot, ``zeittarif.uhrzeit_des_slots`` — die eine Slot→Uhr-Funktion), damit die Tagesleiste der Sicht die
+  Plätze nicht selbst auf Uhrzeiten legt (Vorschlag A «Tagesleiste», 12.12.2026; keine Rechen- oder Auswahlregel).
 
 Zwei Verbrauchsmodelle tragen die Zahlen von «steuern» (N-392): Modell A (7-Tage-Profil der Live-Kachel) den Überschuss
 und die Fenster, Modell B (8-Wochen-Profil) die Speicher-Simulation; die Antwort nennt je Wert das Modell (``None`` =
@@ -71,6 +75,8 @@ class HeuteKopf(BaseModel):
     nachfuehr_faktor: Optional[float] = None
     morgen_kwh: Optional[float] = None
     morgen_quelle: Optional[str] = None
+    #: Das Wetter-Symbol von morgen (= ``naechste_tage[0].wetter_symbol``); ``None`` ohne Symbol.
+    morgen_wetter_symbol: Optional[str] = None
     #: Der Stand «Morgen» der Quelle der Seite (K2-2): Tageswert und Stunde des Stands.
     morgen_stand_kwh: Optional[float] = None
     morgen_stand_stunde: Optional[int] = None
@@ -111,6 +117,9 @@ class NaechsterTag(BaseModel):
     #: Wessen Zahl: die Quelle der Seite oder ``eedc``, wo sie nicht so weit reicht (``rueckfall``).
     quelle: Optional[str] = None
     rueckfall: bool = False
+    #: Das Wetter-Symbol des Tages vom Wetterdienst (Kanon, ``wetter_symbol_aus_tag``); ``None``, wenn der Kanon den Tag
+    #: nicht trägt oder kein Symbol kennt («unknown») — die Sicht zeigt dann keines, statt Wetter vorzutäuschen.
+    wetter_symbol: Optional[str] = None
 
 
 class QuelleOhneLinie(BaseModel):
@@ -155,14 +164,18 @@ def _naechste_tage(live: dict, kanon: Any, quelle: Optional[str]) -> list[Naechs
     die eedc-Zahl des Kanons mit ``rueckfall``; bei eedc der Kanon."""
     quelle_tage = live.get("prognose_quelle_tage") or []
     kanon_tage = list(getattr(kanon, "tage", None) or [])
+    symbol = {str(t.datum): t.wetter_symbol for t in kanon_tage
+              if t is not None and getattr(t, "wetter_symbol", None) not in (None, "unknown")}
     out = []
     for i in (1, 2, 3):
         eedc = kanon_tage[i] if i < len(kanon_tage) else None
         fremd = quelle_tage[i] if (quelle != "eedc" and i < len(quelle_tage)) else None
         if fremd is not None and fremd.get("kwh") is not None:
-            out.append(NaechsterTag(datum=fremd["datum"], kwh=fremd["kwh"], quelle=quelle))
+            out.append(NaechsterTag(datum=fremd["datum"], kwh=fremd["kwh"], quelle=quelle,
+                                    wetter_symbol=symbol.get(str(fremd["datum"]))))
         elif eedc is not None:
-            out.append(NaechsterTag(datum=str(eedc.datum), kwh=eedc.eedc_kwh, quelle="eedc", rueckfall=quelle != "eedc"))
+            out.append(NaechsterTag(datum=str(eedc.datum), kwh=eedc.eedc_kwh, quelle="eedc", rueckfall=quelle != "eedc",
+                                    wetter_symbol=symbol.get(str(eedc.datum))))
     return out
 
 
@@ -247,6 +260,7 @@ async def get_heute(anlage_id: int, db: AsyncSession = Depends(get_db)):
         messgrenze_slot=grenze, rest_heute_kwh=live.get("pv_prognose_rest_kwh"),
         nachfuehr_faktor=live.get("pv_prognose_nachfuehr_faktor"),
         morgen_kwh=naechste[0].kwh if naechste else None, morgen_quelle=naechste[0].quelle if naechste else None,
+        morgen_wetter_symbol=naechste[0].wetter_symbol if naechste else None,
         morgen_stand_kwh=stand.kwh if stand is not None else None,
         morgen_stand_stunde=stand.stunde if stand is not None else None,
         spanne_heute=live.get("spanne_heute"), spanne_morgen=live.get("spanne_morgen"),
@@ -312,6 +326,27 @@ class GeraetFenster(BaseModel):
     fenster: List[FensterWert] = []
 
 
+class AchsenStunde(BaseModel):
+    """Ein Platz der Stundenreihen in den Attributen (``stundenprofil_kwh``, ``kosten_profil_cent_kwh``,
+    ``heizstrom_stundenprofil_kwh`` …) und die Stunde von heute, die er trägt: Beginn ``ab`` und Ende ``bis`` (ISO, wie
+    die Fenster-Attribute ``ab``/``bis``). Backward: Platz ``s`` deckt ``[s−1, s)``; Platz 0 (gestern 23 Uhr) gehört nicht
+    zu heute und fehlt."""
+    platz: int
+    ab: str
+    bis: str
+
+
+def _tagesachse(tag: date) -> list[AchsenStunde]:
+    """Die Plätze 1 … 24 der Achse von ``tag`` mit ihrer Stunde — über ``uhrzeit_des_slots`` wie ``FensterKontext.slot_iso``."""
+    from backend.core.berechnungen.zeittarif import uhrzeit_des_slots
+    from backend.services.ha_export_fenster import SLOTS_JE_TAG
+
+    def iso(platz: int) -> str:
+        return uhrzeit_des_slots(tag, platz).astimezone().isoformat()
+
+    return [AchsenStunde(platz=s, ab=iso(s), bis=iso(s + 1)) for s in range(1, SLOTS_JE_TAG + 1)]
+
+
 class SteuernAntwort(BaseModel):
     """K3-9 «steuern»."""
     anlage_id: int
@@ -332,6 +367,8 @@ class SteuernAntwort(BaseModel):
     nichts_zu_verschieben_schwelle_kwh: float
     fenster: List[GeraetFenster] = []
     modelle: dict = {}
+    #: Die Stunde je Platz der Stundenreihen (Plätze 1 … 24 von heute) — für die Tagesleiste (12.12.2026).
+    tagesachse: List[AchsenStunde] = []
 
 
 def _werte(sensor_values, gruppe, an_ha) -> list[SteuerWert]:
@@ -398,7 +435,7 @@ async def steuern_antwort(db: AsyncSession, anlage, *, jetzt: Optional[datetime]
         ueberschuss_vor_dem_auto_kwh=vor_dem_auto, erwarteter_ueberschuss_aus=aus,
         nichts_zu_verschieben=nichts_zu_verschieben(ersparnisse, erwartet),
         nichts_zu_verschieben_schwelle_kwh=NICHTS_ZU_VERSCHIEBEN_SCHWELLE_KWH,
-        fenster=geraete, modelle=MODELLE,
+        fenster=geraete, modelle=MODELLE, tagesachse=_tagesachse(uhr.date()),
     )
 
 

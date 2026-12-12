@@ -152,6 +152,19 @@ export function standText(standTag: string, stunde: number, tag: string): string
   return standTag === tag ? `${stunde} Uhr` : `${formatDatum(standTag)}, ${stunde} Uhr`
 }
 
+// ─── Diagramm «Stände eines Tages» (C5, Go Gernot 12.12.2026) ─────────────────────────────────────────────────
+
+/** Legende des Treffer-Bands um den gemessenen Ertrag. */
+export const TREFFER_BEREICH_NAME = 'Treffer-Bereich um den Ertrag'
+/** Unter dem Diagramm, wenn das Band steht — dieselbe Regel wie die Kennzahl «Treffer». */
+export const TREFFER_BEREICH_SATZ = 'Treffer-Bereich: ein Stand darin zählte als Treffer — höchstens 25 % des gemessenen'
+  + ' Ertrags daneben, mindestens 1 kWh (dieselbe Regel wie «Treffer» in der Prognosegüte).'
+/** Beschriftung der Trennung zwischen den Ständen vom Vortag und denen vom Tag selbst. */
+export const TAGESWECHSEL_TEXT = 'Vortag | Tag selbst'
+/** Unter dem Diagramm: wie man eine Quelle mit anderer Größenordnung beiseite nimmt. */
+export const STAENDE_LEGENDE_SATZ = 'Ein Klick auf einen Namen in der Legende blendet die Linie aus; die Achse folgt den'
+  + ' übrigen Linien.'
+
 /** Warum beim Ertrag «—» steht (Feld `ist_grund`). */
 export const IST_GRUND_TEXT: Record<string, string> = {
   kein_ist: 'kein PV-Messwert',

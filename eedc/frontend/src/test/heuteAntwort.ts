@@ -43,6 +43,7 @@ export function heuteAntwort(over: Partial<HeuteAntwort> = {}, kopf: Partial<Non
       nachfuehr_faktor: 0.94,
       morgen_kwh: 14.2,
       morgen_quelle: 'eedc',
+      morgen_wetter_symbol: 'partly_cloudy',
       morgen_stand_kwh: 17.9,
       morgen_stand_stunde: 7,
       spanne_heute: {
@@ -62,9 +63,10 @@ export function heuteAntwort(over: Partial<HeuteAntwort> = {}, kopf: Partial<Non
       { quelle: 'solcast', stand_stunde: 12, kwh: 16.3, stundenprofil: Array.from({ length: 24 }, (_, h) => (h >= 9 && h <= 16 ? 1.9 : 0)) },
     ],
     naechste_tage: [
-      { datum: '2026-12-12', kwh: 14.2, quelle: 'eedc', rueckfall: false },
-      { datum: '2026-12-13', kwh: 6.4, quelle: 'eedc', rueckfall: false },
-      { datum: '2026-12-14', kwh: 11.8, quelle: 'eedc', rueckfall: false },
+      { datum: '2026-12-12', kwh: 14.2, quelle: 'eedc', rueckfall: false, wetter_symbol: 'partly_cloudy' },
+      { datum: '2026-12-13', kwh: 6.4, quelle: 'eedc', rueckfall: false, wetter_symbol: 'rainy' },
+      // Ohne Symbol (Route: der Kanon trägt den Tag nicht oder kennt kein Wetter) — kein vorgetäuschtes Wetter.
+      { datum: '2026-12-14', kwh: 11.8, quelle: 'eedc', rueckfall: false, wetter_symbol: null },
     ],
     quellen_nicht_gezaehlt: [],
     grundmenge: {},

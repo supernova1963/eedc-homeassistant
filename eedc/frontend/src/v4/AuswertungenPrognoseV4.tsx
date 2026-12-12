@@ -20,6 +20,11 @@
  * Zeitraum und Stand der Prognosegüte — sie zählen über dieselben gemeinsamen Tage; jeder dieser drei Blöcke zeigt die
  * Wahl und sagt, dass sie gemeinsam gilt. Die Stände haben ihre eigene Wahl: den Tag.
  *
+ * Umschalter «Diagramm | Tabelle» (fünfte Stufe «Abnahme», Go Gernot 12.12.2026, «Weg 2»): Prognosegüte, Quellen-Vergleich
+ * und Stände eines Tages tragen ihn sichtbar im Kopf des Blocks und im Fokus (`Block.umschalter`, gemerkt in der
+ * `BlockShell`); er schaltet die Kennzahlen bzw. die Stände zwischen Diagramm (Standard) und der gepflegten Tabelle. Die
+ * übrigen Teile des Blocks «Prognosegüte» (Tage des Zeitraums, Nutzen der Korrektur, Lernfaktor …) schaltet er nicht.
+ *
  * R5: EINE Jahr-Steuerung speist ①②③ — seit R18-3 (Option B) sitzt sie in der
  * Dispatcher-Steuerleiste (`AuswertungenV4`), `basis` kommt als Prop. R18-3a:
  * bei „Alle Jahre" zeigt ① sichtbar gekennzeichnet das neueste Jahr
@@ -40,7 +45,7 @@ import { Target, Sun, TrendingUp, GitCompareArrows, Scale, Clock, CalendarDays, 
 import {
   Alert, ChartDatenTabelle, DatumPicker, FehlerZustand, KpiStripSkeleton, ChartSkeleton, TabellenSkeleton,
 } from '../components/ui'
-import { BlockShell, BlockStackSkeleton, KpiStrip, type Block } from '../components/blocks'
+import { BlockShell, BlockStackSkeleton, KpiStrip, type Block, type BlockAnsicht } from '../components/blocks'
 import { ParkProvider, ParkFuss, Parkbar, usePark } from '../components/park'
 import {
   usePrognoseVsIst, pvgisKpiItems,
@@ -208,8 +213,8 @@ function BlockSonnenangebot({ zeilen, melde }: { zeilen: AggregierteMonatsdaten[
 // ④ Prognosegüte (O-5) ─────────────────────────────────────────────────────────
 //    Kennzahlen im Mindestfall, die Tage des Zeitraums, der Nutzen der Korrektur — aus der Route «guete» (Sicht-Ebene);
 //    darunter unverändert Lernfaktor O1+O2, Wetter-Stratifizierung und Heatmap aus dem Prognosen-Vergleich.
-function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, melde }: {
-  anlageId: number; guete: PrognoseGueteVM; mitQuellenVergleich: boolean; melde: MeldeFn
+function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, ansicht, melde }: {
+  anlageId: number; guete: PrognoseGueteVM; mitQuellenVergleich: boolean; ansicht: BlockAnsicht; melde: MeldeFn
 }) {
   const vm = usePrognoseVergleich(anlageId)
   const a = guete.antwort
@@ -237,7 +242,7 @@ function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, melde }: {
       {guete.error && <Alert type="error">{guete.error}</Alert>}
       {a && (
         <>
-          <Parkbar id="tabelle:guete-mindestfall" titel="Prognosegüte"><GueteMindestfall antwort={a} /></Parkbar>
+          <Parkbar id="tabelle:guete-mindestfall" titel="Prognosegüte"><GueteMindestfall antwort={a} ansicht={ansicht} /></Parkbar>
           {satzHier && (
             <Parkbar id="hinweis:quellen-nicht-gezaehlt" titel="Nicht gezählte Quellen"><GueteNichtGezaehlt antwort={a} ort={null} /></Parkbar>
           )}
@@ -261,7 +266,7 @@ function BlockGenauigkeit({ anlageId, guete, mitQuellenVergleich, melde }: {
 }
 
 // ④b Quellen-Vergleich (O-6) — nur mit fremder Quelle; eigene gemeinsame Tage (Feld `quellen_vergleich`) ─────────
-function BlockQuellenVergleich({ guete, melde }: { guete: PrognoseGueteVM; melde: MeldeFn }) {
+function BlockQuellenVergleich({ guete, ansicht, melde }: { guete: PrognoseGueteVM; ansicht: BlockAnsicht; melde: MeldeFn }) {
   const a = guete.antwort
   const mitSatz = !!a && a.quellen_nicht_gezaehlt.length > 0
   const ids = useMemo(
@@ -272,7 +277,7 @@ function BlockQuellenVergleich({ guete, melde }: { guete: PrognoseGueteVM; melde
   if (!a) return null
   return (
     <div className="space-y-4">
-      <Parkbar id="tabelle:quellen-vergleich" titel="Quellen-Vergleich"><GueteQuellenVergleich antwort={a} /></Parkbar>
+      <Parkbar id="tabelle:quellen-vergleich" titel="Quellen-Vergleich"><GueteQuellenVergleich antwort={a} ansicht={ansicht} /></Parkbar>
       {mitSatz && (
         <Parkbar id="hinweis:quellen-nicht-gezaehlt" titel="Nicht gezählte Quellen"><GueteNichtGezaehlt antwort={a} /></Parkbar>
       )}
@@ -352,7 +357,7 @@ function BlockLagen({ anlageId, guete, melde }: { anlageId: number; guete: Progn
 }
 
 // ④e Stände eines Tages (O-8) — Abruf erst beim Aufklappen; eigene Wahl: der Tag (ohne Wahl heute) ─────────────
-function BlockStaende({ anlageId, melde }: { anlageId: number; melde: MeldeFn }) {
+function BlockStaende({ anlageId, ansicht, melde }: { anlageId: number; ansicht: BlockAnsicht; melde: MeldeFn }) {
   const s = useStaende(anlageId)
   const a = s.antwort
   const ids = useMemo(() => (a ? ['tabelle:staende'] : []), [a])
@@ -363,7 +368,7 @@ function BlockStaende({ anlageId, melde }: { anlageId: number; melde: MeldeFn })
       <DatumPicker modus="tag" ariaLabel="Tag" value={s.tag ?? a?.tag ?? heute} max={heute} onChange={(t) => s.setTag(t)} />
       {s.loading && !a && <TabellenSkeleton label="Lade Stände…" />}
       {s.error && <Alert type="error">{s.error}</Alert>}
-      {a && <Parkbar id="tabelle:staende" titel="Stände eines Tages"><PrognoseStaendeTabelle antwort={a} /></Parkbar>}
+      {a && <Parkbar id="tabelle:staende" titel="Stände eines Tages"><PrognoseStaendeTabelle antwort={a} ansicht={ansicht} /></Parkbar>}
     </div>
   )
 }
@@ -511,19 +516,21 @@ function PrognoseInner({ basis }: { basis: AuswertungBasis }) {
     ...(sichtbar('genauigkeit') ? [{
       id: 'genauigkeit', title: 'Prognosegüte', icon: GitCompareArrows, farbe: 'text-orange-500', defaultOpen: false,
       summary: 'Wie gut lag die Prognose? Tagesfehler, Schieflage und Treffer über die gemeinsamen Tage · Nutzen der Korrektur',
-      render: () => (
+      umschalter: true,
+      render: (_fokus: boolean, ansicht: BlockAnsicht = 'chart') => (
         <div className="space-y-4">
           {basis.jahr !== 'alle' && (
             <ZeitraumHinweis text="Der Jahr-Filter wirkt hier nicht — der Zeitraum der Prognosegüte (14/30/90 Tage) bezieht sich immer auf die jüngste Zeit." />
           )}
-          <BlockGenauigkeit anlageId={anlageId} guete={guete} mitQuellenVergleich={mitQuellenVergleich} melde={melde} />
+          <BlockGenauigkeit anlageId={anlageId} guete={guete} mitQuellenVergleich={mitQuellenVergleich} ansicht={ansicht} melde={melde} />
         </div>
       ),
     }] : []),
     ...(mitQuellenVergleich && sichtbar('quellen-vergleich') ? [{
       id: 'quellen-vergleich', title: 'Quellen-Vergleich', icon: Scale, farbe: 'text-blue-500', defaultOpen: false,
       summary: 'Jede gezählte Quelle mit denselben Kennzahlen über ihre gemeinsamen Tage — nicht nach Rang',
-      render: () => <BlockQuellenVergleich guete={guete} melde={melde} />,
+      umschalter: true,
+      render: (_fokus: boolean, ansicht: BlockAnsicht = 'chart') => <BlockQuellenVergleich guete={guete} ansicht={ansicht} melde={melde} />,
     }] : []),
     ...(sichtbar('fehlerkalender') ? [{
       id: 'fehlerkalender', title: 'Fehlerkalender', icon: CalendarDays, farbe: 'text-orange-500', defaultOpen: false,
@@ -552,12 +559,13 @@ function PrognoseInner({ basis }: { basis: AuswertungBasis }) {
     ...(sichtbar('staende') ? [{
       id: 'staende', title: 'Stände eines Tages', icon: ListOrdered, farbe: 'text-blue-400', defaultOpen: false,
       summary: 'Was jede Quelle zu jeder Stunde für den ganzen Tag erwartet hat — und was gemessen wurde',
-      render: () => (
+      umschalter: true,
+      render: (_fokus: boolean, ansicht: BlockAnsicht = 'chart') => (
         <div className="space-y-4">
           {basis.jahr !== 'alle' && (
             <ZeitraumHinweis text="Der Jahr-Filter wirkt hier nicht — die Stände gelten für den Tag, den du hier wählst." />
           )}
-          <BlockStaende anlageId={anlageId} melde={melde} />
+          <BlockStaende anlageId={anlageId} ansicht={ansicht} melde={melde} />
         </div>
       ),
     }] : []),

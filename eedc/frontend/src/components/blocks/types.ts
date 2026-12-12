@@ -49,9 +49,21 @@ export interface Block {
   badge?: ReactNode
   /** Default-Zustand; false = startet eingeklappt (z. B. datenreich/mobil). */
   defaultOpen?: boolean
-  /** `fokus` = Vollbild-Render (Charts groß). Param mit _ wenn ungenutzt. */
-  render: (fokus: boolean) => ReactNode
+  /** `fokus` = Vollbild-Render (Charts groß). Param mit _ wenn ungenutzt. `ansicht` = die Wahl des Umschalters
+   *  «Diagramm | Tabelle» (nur bei {@link Block.umschalter}; die `BlockShell` reicht sie immer herein, ohne Umschalter
+   *  `'chart'`). */
+  render: (fokus: boolean, ansicht?: BlockAnsicht) => ReactNode
   /** Paket CT: Tabellen-Ablesung des Block-Charts (i. d. R. `ChartDatenTabelle`).
    *  Gesetzt → das Fokus-Overlay zeigt den Chart-⇄-Tabelle-Umschalter. */
   renderTabelle?: () => ReactNode
+  /**
+   * Ausnahme von der Regel vom 18.7.2026 (Gernot 12.12.2026, «Weg 2»): ein Block, dessen Tabelle eine **eigene, gepflegte
+   * Sicht** ist (nicht die Zahlen-Ablesung eines Diagramms), trägt den Umschalter «Diagramm | Tabelle» sichtbar im Kopf
+   * des Blocks und im Fokus/Vollbild — derselbe Zustand an beiden Stellen, gemerkt wie das Auf-/Zuklappen. Der Block
+   * zeichnet beide Ansichten selbst (`render(fokus, ansicht)`); `renderTabelle` bleibt dafür leer. Standard: Diagramm.
+   */
+  umschalter?: boolean
 }
+
+/** Die Ansicht eines Blocks mit Umschalter (Schlüssel wie im Fokus-Overlay und in der Adresse `&ansicht=tabelle`). */
+export type BlockAnsicht = 'chart' | 'tabelle'

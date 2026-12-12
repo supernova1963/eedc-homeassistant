@@ -7,7 +7,7 @@
  * „Alle Jahre" sichtbar, dass er das neueste Jahr zeigt.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
 import type { AuswertungBasis } from './useAuswertungBasis'
 
 vi.mock('../hooks', () => ({
@@ -62,7 +62,9 @@ vi.mock('../components/prognose/usePrognoseGuete', () => ({
   hatQuellenVergleich: (a: { quelle_der_anlage: string }) => a.quelle_der_anlage !== 'eedc',
 }))
 vi.mock('../components/prognose/GueteTeile', () => ({
-  GueteWahl: () => null, GueteMindestfall: () => <p>Mindestfall</p>, GueteQuellenVergleich: () => <p>Vergleichstabelle</p>,
+  GueteWahl: () => null,
+  GueteMindestfall: ({ ansicht }: { ansicht?: string }) => <p data-ansicht={ansicht}>Mindestfall</p>,
+  GueteQuellenVergleich: ({ ansicht }: { ansicht?: string }) => <p data-ansicht={ansicht}>Vergleichstabelle</p>,
   GueteNichtGezaehlt: () => <p>Satz F-21</p>, GueteTageTabelle: () => null, KorrekturNutzen: () => null,
 }))
 
@@ -84,7 +86,9 @@ vi.mock('../components/prognose/GueteLagen', () => ({
   GueteLagen: ({ art, tabelle }: { art: string; tabelle?: string }) =>
     <p>{`Gruppen ${art}${tabelle === 'quellen_vergleich' ? ' Quellen' : ''}`}</p>,
 }))
-vi.mock('../components/prognose/PrognoseStaendeTabelle', () => ({ PrognoseStaendeTabelle: () => <p>Stände-Tabelle</p> }))
+vi.mock('../components/prognose/PrognoseStaendeTabelle', () => ({
+  PrognoseStaendeTabelle: ({ ansicht }: { ansicht?: string }) => <p data-ansicht={ansicht}>Stände-Tabelle</p>,
+}))
 
 import AuswertungenPrognoseV4 from './AuswertungenPrognoseV4'
 import { wahlGemeinsamSatz, quellenLagenGrundmengeSatz } from '../components/prognose/kalenderLagenTexte'
@@ -195,6 +199,27 @@ describe('AuswertungenPrognoseV4 (Sub 4)', () => {
     expect(screen.getAllByText(wahlGemeinsamSatz(false))).toHaveLength(3)
     // Ohne fremde Quelle keine zweite Gruppierung, auch wenn die Antwort das Feld trägt.
     expect(screen.queryByText('Gruppen lagen Quellen')).toBeNull()
+  })
+
+  it('C5 «Weg 2»: Umschalter «Diagramm | Tabelle» an Prognosegüte, Quellen-Vergleich und Stände — Standard Diagramm, gemerkt', () => {
+    guete.quelle = 'solcast'
+    const { unmount } = render(<AuswertungenPrognoseV4 basis={basis()} />)
+    for (const titel of ['Prognosegüte', 'Quellen-Vergleich', 'Stände eines Tages', 'Fehlerkalender']) fireEvent.click(screen.getByText(titel))
+    for (const titel of ['Prognosegüte', 'Quellen-Vergleich', 'Stände eines Tages']) {
+      expect(screen.getByRole('group', { name: `Darstellung ${titel}` })).toBeInTheDocument()
+    }
+    // Gegenprobe: der Fehlerkalender (ein Diagramm ohne gepflegte Tabelle) trägt keinen.
+    expect(screen.queryByRole('group', { name: 'Darstellung Fehlerkalender' })).toBeNull()
+    expect(['Mindestfall', 'Vergleichstabelle', 'Stände-Tabelle'].map((t) => screen.getByText(t).dataset.ansicht))
+      .toEqual(['chart', 'chart', 'chart'])
+    const staende = screen.getByRole('group', { name: 'Darstellung Stände eines Tages' })
+    fireEvent.click(within(staende).getByRole('button', { name: 'Tabelle' }))
+    expect(['Mindestfall', 'Vergleichstabelle', 'Stände-Tabelle'].map((t) => screen.getByText(t).dataset.ansicht))
+      .toEqual(['chart', 'chart', 'tabelle'])
+    expect(JSON.parse(localStorage.getItem('eedc-bloecke:v4-auswertungen-prognose')!).tabelle).toEqual(['staende'])
+    unmount()
+    render(<AuswertungenPrognoseV4 basis={basis()} />)
+    expect(screen.getByText('Stände-Tabelle').dataset.ansicht).toBe('tabelle')
   })
 
   it('O-8: mit fremder Quelle die zweite Gruppierung — die Quellen über die Tage des Quellen-Vergleichs, Satz aus dem Feld', () => {

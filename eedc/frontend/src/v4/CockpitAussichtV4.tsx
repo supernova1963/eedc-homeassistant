@@ -333,7 +333,7 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
         }]),
         ...(park.istGeparkt('el:aussicht-heute-steuern') ? [] : [{
           id: 'heute-steuern', title: 'Heute steuern', ...BLOCK_IDENTITAET.werte,
-          summary: 'Speicher, Überschuss und Fenster — die Werte der Export-Sensoren',
+          summary: 'Überschuss, Speicher und günstige Zeiten',
           defaultOpen: true,
           render: () => (steuern
             ? <Parkbar id="el:aussicht-heute-steuern" titel="Heute steuern"><HeuteSteuern antwort={steuern} /></Parkbar>

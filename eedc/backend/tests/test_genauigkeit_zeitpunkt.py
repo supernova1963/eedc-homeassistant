@@ -589,6 +589,16 @@ def test_guete_kennzahlen_raender_und_nutzen_ohne_datenbank(monkeypatch):
     monkeypatch.setattr(pg, "TREFFER_UNTERGRENZE_KWH", 0.0)
     assert pg.kalender_tag(1.8, 1.0) == (0.8, "zu_hoch"), "Gegenprobe: ohne Untergrenze kein Treffer"
     monkeypatch.undo()
+    # C5 (12.12.2026): der Treffer-Bereich der Stände ist dieselbe Regel — Ränder gehören dazu; unter 4 kWh trägt die
+    # Untergrenze (Ist 1 ⇒ 0 … 2). Gegenprobe ohne Untergrenze: der Bereich schrumpft auf ± 25 %.
+    assert pg.treffer_bereich_kwh(10.0) == (7.5, 12.5) and pg.treffer_bereich_kwh(1.0) == (0.0, 2.0)
+    assert pg.treffer_bereich_kwh(0.0) == (-1.0, 1.0), "Ist 0: die untere Grenze darf unter 0 liegen (Zahl, keine Achse)"
+    for p, i in paare:
+        unten, oben = pg.treffer_bereich_kwh(i)
+        assert pg.ist_treffer(p, i) == (unten <= p <= oben), (p, i)
+    monkeypatch.setattr(pg, "TREFFER_UNTERGRENZE_KWH", 0.0)
+    assert pg.treffer_bereich_kwh(1.0) == (0.75, 1.25), "Gegenprobe: ohne Untergrenze nur ± 25 %"
+    monkeypatch.undo()
     # O-8: die Wetterlage eines Tages = die Klasse der meisten Stunden mit Strahlung; Gleichstand ⇒ wechselhaft.
     from backend.services.wetter.utils import klassifiziere_tag
     klar, diffus, nacht = (300.0, 10.0, 0.0, 1), (200.0, 90.0, 0.0, 3), (0.0, 90.0, 0.0, 3)
@@ -633,7 +643,7 @@ async def _route_stand(db, anlage_id, stand):
     return await get_prognosen_genauigkeit(anlage_id=anlage_id, tage=30, zeitpunkt="day_ahead", stand=stand, db=db)
 
 
-async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr):
+async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr, monkeypatch):
     """K3-3, K3-2, K3-4 an der Route: drei Tage im Oktober, Ist 10 · 20 · 30 kWh, dazu das Ist des Tags vor dem Fenster
     (9.10., 12 kWh) für «wie gestern» des ersten Tags. Stand «Vortag» aus den Tageszeilen, SFML aus der Mitschrift (K3-2,
     keine Ausnahme mehr), «Morgen»/«Mittag»/«Abend» aus der Mitschrift; Monatsmittel aus der aktiven PVGIS-Prognose
@@ -712,8 +722,21 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr):
         ("2026-10-10", 13, {"sfml": 19.0}), ("2026-10-10", 23, {"sfml": 10.5})]
     assert (st.quellen, st.ist_kwh, st.ist_grund, st.tagesvergleich, st.quellen_nicht_gezaehlt) == (
         ["eedc", "sfml"], 10.0, None, True, [])
+    # C5 (12.12.2026): der Treffer-Bereich um den Ertrag aus derselben Regel wie «Treffer» — Ist 10 ⇒ 7,5 … 12,5 kWh.
+    assert (st.treffer_unten_kwh, st.treffer_oben_kwh) == (7.5, 12.5)
     jetzt = await get_staende(anlage_id=a.id, tag=None, db=db)
     assert (jetzt.tag, jetzt.ist_kwh, jetzt.ist_grund, jetzt.zeilen) == (HEUTE.isoformat(), None, "heute_laeuft", [])
+    assert (jetzt.treffer_unten_kwh, jetzt.treffer_oben_kwh) == (None, None), "ohne Ertrag kein Bereich"
+    # Gegenprobe: derselbe Tag ohne Tagesvergleich — der Ertrag steht, ein Bereich nicht (die Güte zählt den Tag nicht).
+    import backend.services.energie_profil.vergleichstage as vt
+
+    async def _ohne_t1(*_a, **_k):
+        return {t1}
+    with monkeypatch.context() as mp:  # eigener Rahmen: die Fixture «uhr» patcht über dasselbe monkeypatch
+        mp.setattr(vt, "tage_ohne_tagesvergleich", _ohne_t1)
+        st_ohne = await get_staende(anlage_id=a.id, tag=t1, db=db)
+    assert (st_ohne.ist_kwh, st_ohne.tagesvergleich, st_ohne.treffer_unten_kwh, st_ohne.treffer_oben_kwh) == (
+        10.0, False, None, None)
     # «guete» ist dieselbe Tabelle wie das Feld der alten Route; jede Tageszahl nennt ihre Grundmenge.
     g = await get_guete(anlage_id=a.id, tage=30, stand="vortag", db=db)
     assert (g.guete, g.quellen_vergleich, g.korrektur_nutzen_je_monat) == (r.guete, r.quellen_vergleich,

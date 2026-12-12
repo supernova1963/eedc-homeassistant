@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { AussichtNaechsteTage } from './AussichtNaechsteTage'
+import { wetterSymbolErklaerung } from './aussichtHeuteTexte'
 import { heuteAntwort } from '../../test/heuteAntwort'
 
 // Feste Uhr (Wächter «feste Uhr in Proben»): die Fälle tragen Kalendertage; nur `Date` wird gestellt.
@@ -24,6 +25,25 @@ describe('AussichtNaechsteTage', () => {
     expect(screen.getAllByText(/^Spanne /)).toHaveLength(1)
     expect(screen.getByText('Spanne 8,8–17,3 kWh')).toBeInTheDocument()
     expect(screen.getAllByText('Quelle: eedc')).toHaveLength(2)
+  })
+
+  it('Wetter-Symbol je Tag aus wetter_symbol; ohne Symbol ein neutrales Bild, nie die Sonne des Default-Zweigs', () => {
+    const { container } = render(<AussichtNaechsteTage antwort={heuteAntwort()} />)
+    expect(screen.getAllByTestId('tages-wetter').map(e => e.getAttribute('data-symbol'))).toEqual(['partly_cloudy', 'rainy'])
+    // Der dritte Tag (ohne Symbol) trägt kein Wetter-Bild — Gegenprobe gegen den Default-Zweig von WetterIcon (Sonne).
+    const kacheln = Array.from(container.querySelectorAll('.rounded-xl.flex-shrink-0'))
+    expect(kacheln.map(e => e.querySelector('[data-testid="tages-wetter"]')?.getAttribute('data-symbol') ?? null))
+      .toEqual(['partly_cloudy', 'rainy', null])
+    expect(container.querySelectorAll('svg.lucide-sun')).toHaveLength(0)
+    expect(container.querySelectorAll('svg.lucide-calendar-days')).toHaveLength(1)
+    expect(screen.getAllByTestId('tages-wetter')[1].querySelector('svg')?.getAttribute('class')).toContain('lucide-cloud-rain')
+  })
+
+  it('Erklärung des Symbols: Open-Meteo, und eine fremde kWh-Zahl kann auf anderem Wetter beruhen', () => {
+    expect(wetterSymbolErklaerung('eedc')).toBe(
+      'Das Wetter-Symbol ist die Tages-Vorhersage von Open-Meteo; aus ihr rechnet auch die eedc-Prognose.')
+    expect(wetterSymbolErklaerung('noxcast')).toBe('Das Wetter-Symbol ist die Tages-Vorhersage von Open-Meteo; '
+      + 'die kWh-Zahl kommt von NoxCast und kann auf einer anderen Wetter-Vorhersage beruhen.')
   })
 
   it('Rückfall auf eedc: Marke am Tag, keine fremde Spanne an der eedc-Zahl', () => {

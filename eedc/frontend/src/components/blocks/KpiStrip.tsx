@@ -4,7 +4,7 @@
  * Promoviert aus `components/preview/IASkeleton.tsx`. Trägt jetzt ECHTE
  * KPICard-Props (kein Dummy-Typ): jede Kachel ist genau eine `KPICard`.
  */
-import { Fragment } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { KPICard } from '../ui'
 import { Parkbar } from '../park'
@@ -37,6 +37,12 @@ export interface KpiStripItem {
    *  (z. B. Geräte-Präfix „Heizstab · Verbrauch" bei mehreren Sonstiges-Geräten,
    *  damit die Parkplatz-Chips eindeutig bleiben). Default = `title`. */
   parkTitel?: string
+  /** Durchgereicht an KPICard: etwas direkt hinter dem Titel (z. B. ein «i» mit der Herkunft). */
+  titelZusatz?: ReactNode
+  /** Durchgereicht an KPICard: die Unterzeile bricht um statt zu kürzen. */
+  subtitleUmbruch?: boolean
+  /** Ein eigenes Bild statt des Icons (z. B. das Wetter-Symbol), trägt seine Farbe selbst. */
+  symbol?: ReactNode
 }
 
 export function KpiStrip({ kpis }: { kpis: KpiStripItem[] }) {
@@ -62,6 +68,9 @@ export function KpiStrip({ kpis }: { kpis: KpiStripItem[] }) {
             ergebnis={k.ergebnis}
             sicht={k.sicht}
             hinweis={k.hinweis}
+            titelZusatz={k.titelZusatz}
+            subtitleUmbruch={k.subtitleUmbruch}
+            symbol={k.symbol}
           />
         )
         // parkId gesetzt → parkbar umhüllen (inert ohne ParkProvider). Ohne parkId

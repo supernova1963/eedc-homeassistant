@@ -1,7 +1,8 @@
 /**
- * HeuteSteuern (Stufe C4, O-4): jede Zahl ist ein Feld der Antwort, je Wert Sensor und «geht / geht nicht an Home
- * Assistant» im Tooltip am «i» (seit 12.12.2026 keine Statuszeile mehr), kein Betrag ohne Sensor (das Kühlfenster trägt keinen), «nichts zu verschieben» und die fehlende Grundlage
- * aus dem Feld der Antwort, die drei Grenz-Sätze an der Stelle, nach Mitternacht die Stunde aus der Antwort.
+ * HeuteSteuern (Stufe C4, O-4; seit 12.12.2026 als «Tagesleiste», Vorschlag A): vier Kacheln und die Tagesleiste — jede Zahl
+ * ist ein Feld der Antwort; je Kachel und Zeile ein «i» mit Herkunft, Sensor und «an Home Assistant»; Geräte mit demselben
+ * gemeinsamen Heizfenster in einer Zeile, der Betrag einmal; kein Betrag ohne Sensor (Kühlfenster); «nichts zu verschieben»
+ * und die fehlende Grundlage aus dem Feld der Antwort; die drei Grenz-Sätze; nach Mitternacht die Stunde aus der Antwort.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
@@ -11,170 +12,181 @@ import {
   MQTT_EXPORT_HREF, NUR_SONNE_SATZ, OHNE_GRUNDLAGE_SATZ, ZWEI_ANNAHMEN_SATZ, UEBERSCHUSS_PROGNOSE_ERKLAERUNG,
 } from './heuteSteuernTexte'
 import { steuernAntwort } from '../../test/steuernAntwort'
+import { steuernDemo } from '../../test/steuernDemo'
 
-/** Die Zeile eines Werts: das Element, das Name, «i» und Wert trägt (gefunden über den Namen des «i»). */
-function zeile(name: string): HTMLElement {
-  const el = screen.getAllByRole('img', { name: `Herkunft von «${name}»` }).map((n) => n.closest('.py-1\\.5')).find(Boolean)
-  if (!el) throw new Error(`keine Zeile «${name}»`)
-  return el as HTMLElement
+const herkunft = (name: string) => screen.getByRole('img', { name: `Herkunft von «${name}»` })
+/** Die Kachel mit diesem Titel (Karte um das «i»). */
+const kachel = (name: string) => herkunft(name).closest('.rounded-xl') as HTMLElement
+/** Die Zeile der Tagesleiste mit dieser Kennung. */
+const zeile = (id: string) => document.querySelector(`[data-zeile="${id}"]`) as HTMLElement
+/** Öffnet den Tooltip am «i» und gibt seinen Text zurück. */
+function tooltip(name: string): string {
+  fireEvent.click(herkunft(name))
+  const t = document.querySelector('div.fixed.z-\\[10000\\]')?.textContent ?? ''
+  fireEvent.click(document.body)
+  return t
 }
 
-describe('HeuteSteuern', () => {
-  // Feste Uhr (Wächter N7): die Fälle tragen Zeitpunkte vom 05.12.2026; die Uhr steht auf dem Stand der Probe-Antwort.
-  beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 11, 5, 13, 20), shouldAdvanceTime: true }) })
+describe('HeuteSteuern — Demo-Lage (Lab rc73, Anlage 4, 12.12.2026 07:26)', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 11, 12, 7, 26), shouldAdvanceTime: true }) })
   afterEach(() => { vi.useRealTimers() })
 
-  it('Werte = Felder: Sensor-Wert, Stunde aus dem Attribut, Sensor-Name und «an Home Assistant» je Wert', () => {
-    render(<HeuteSteuern antwort={steuernAntwort()} />)
-    // Speicher.
-    expect(within(zeile('Ladestand')).getByText('41,5 %')).toBeInTheDocument()
-    expect(within(zeile('Speicher reicht bis Mitternacht')).getByText('aus')).toBeInTheDocument()
-    // Überschuss: gemessen mit der Stunde aus der Antwort.
-    const heute = zeile('Überschuss heute')
-    expect(heute).toHaveTextContent('· bis 13:00 Uhr')
-    expect(within(heute).getByText('9 kWh')).toBeInTheDocument()
-    const letzte = zeile('Überschuss letzte Stunde')
-    expect(letzte).toHaveTextContent('Stunde 12:00–13:00 Uhr')
-    expect(within(letzte).getByText('3,18 kW')).toBeInTheDocument()
-    // Ein Zeitpunkt an einem anderen Tag als dem des Laufs trägt den Tag.
-    expect(within(zeile('Bestes Fenster ab')).getByText('So., 06.12., 09:00 Uhr')).toBeInTheDocument()
-    const auto = zeile('Überschuss vor dem Auto')
-    expect(within(auto).getByText('10,4 kWh')).toBeInTheDocument()
-    // Die Gruppe «Prognose-Abweichung» der Antwort steht nicht im Block (O-4 nennt sie nicht; der Kopf trägt den Lage-Satz).
-    expect(screen.queryByText('Prognose-Abweichung heute')).not.toBeInTheDocument()
-    expect(screen.queryByText('18,3 %')).not.toBeInTheDocument()
-    // Gegenprobe: keine Zahl, die der Client bildete (6 + 10,4 = 16,4; 9 − 5,575 = 3,4) und kein Euro-Betrag.
-    expect(screen.queryByText(/16,4|3,4 kWh/)).not.toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/€/)
-    // Stand aus der Antwort; die Modell-Erklärung steht nicht mehr im Fuß, sondern im Tooltip am «i».
-    const fuss = screen.getByTestId('steuern-fuss')
-    expect(fuss).toHaveTextContent(/^Stand 13:20 Uhr · /)
-    expect(fuss).not.toHaveTextContent('Modell')
+  it('vier Kacheln aus den Feldern: bis jetzt, erwartet (ganzer Tag · Fenster · vor dem Auto), letzte Stunde, günstigste 2 Stunden', () => {
+    render(<HeuteSteuern antwort={steuernDemo()} />)
+    expect(kachel('Überschuss bis jetzt')).toHaveTextContent(/^Überschuss bis jetzt0kWhbis 07:00 Uhr/)
+    expect(kachel('Überschuss erwartet heute')).toHaveTextContent(
+      'Überschuss erwartet heute2kWhfür den ganzen Tag, aus der Prognose · 10–12 Uhr · vor dem Auto 2,8 kWh')
+    // Kein Live-Wert: die letzte volle Stunde, «kein Überschuss» aus «Überschuss verfügbar» = aus.
+    expect(kachel('Letzte Stunde')).toHaveTextContent('Letzte StundekeinÜberschuss06–07 Uhr: -2,53 kW, mehr verbraucht als erzeugt')
+    expect(screen.queryByText(/^Jetzt/)).not.toBeInTheDocument()
+    expect(kachel('Günstigste 2 Stunden')).toHaveTextContent('Günstigste 2 Stunden10–12Uhr27,2 ct/kWh günstiger als jetzt')
+    // Gegenprobe: die Summe des Blocks (2,35 kWh) steht nicht neben der Zahl des Sensors (2 kWh, gerundet).
+    expect(document.body.textContent).not.toMatch(/2,35/)
+    // Die anderen Dauern im «i» der Kachel.
+    expect(tooltip('Günstigste 2 Stunden')).toContain('Günstigste Stunde: 11–12 Uhr, im Mittel 0 ct/kWh')
   })
 
-  it('keine Statuszeile unter den Werten: Herkunft, Sensor und «an Home Assistant» im Tooltip am «i»; ein Sprung am Fuß', () => {
-    // Gernot 12.12.2026: «gemessen · Sensor … · geht (nicht) an Home Assistant» ist Auskunft über eedc — hinter ein «i».
-    render(<HeuteSteuern antwort={steuernAntwort()} />)
-    for (const name of ['Überschuss heute', 'Überschuss letzte Stunde', 'Überschuss-Prognose heute', 'Überschuss vor dem Auto']) {
-      const z = zeile(name)
-      expect(z).not.toHaveTextContent(/Home Assistant|Sensor|eedc_|Modell|gemessen ·/)
-      expect(z.querySelectorAll('p')).toHaveLength(0) // keine Zeile unter dem Wert
+  it('Tagesleiste: Überschuss je Stunde auf den Plätzen der Achse (Platz 11 = 10–11 Uhr), Kosten mit Rahmen, ein Heizfenster', () => {
+    render(<HeuteSteuern antwort={steuernDemo()} />)
+    const ue = zeile('ueberschuss')
+    expect(within(ue).getAllByTestId('leiste-saeule')).toHaveLength(2)
+    expect(within(ue).getByTestId('leiste-stunden-text')).toHaveTextContent(
+      '10–11 Uhr: 0,81 kWh Überschuss erwartet11–12 Uhr: 1,54 kWh Überschuss erwartet')
+    // Lage: 10 Uhr = 41,67 % der Achse. Gegenprobe: «Platz = Stunde» läge bei 11 Uhr (45,83 %).
+    const erste = within(ue).getAllByTestId('leiste-saeule')[0]
+    expect(parseFloat(erste.style.left)).toBeCloseTo(41.667, 2)
+    expect(within(ue).getByText('10–12 Uhr')).toBeInTheDocument()
+    const kosten = zeile('kosten')
+    expect(within(kosten).getAllByTestId('leiste-streifen')).toHaveLength(24)
+    expect(within(kosten).getByTestId('leiste-text')).toHaveTextContent('günstigste 2 Stunden 10–12 Uhr, im Mittel 2,85 ct/kWh')
+    expect(within(kosten).getByTestId('leiste-stunden-text')).toHaveTextContent('10–11 Uhr: Kosten 5,7 ct/kWh · Preis 30 ct/kWh')
+    const rahmen = within(kosten).getByTestId('leiste-rahmen')
+    expect(parseFloat(rahmen.style.left)).toBeCloseTo(41.667, 2)
+    expect(parseFloat(rahmen.style.width)).toBeCloseTo(8.333, 2)
+    // Zwei Wärmepumpen, ein gemeinsames Heizfenster: eine Zeile, die Ersparnis einmal (Gegenprobe: nie 128 ct).
+    const heiz = document.querySelectorAll('[data-zeile^="heizen"]')
+    expect(heiz).toHaveLength(1)
+    expect(heiz[0]).toHaveTextContent('Daikin Altherma 3 H HT, Bosch Climate 5000 Multisplit')
+    expect(within(heiz[0] as HTMLElement).getByTestId('leiste-text')).toHaveTextContent(
+      'günstig 07–17 Uhr · 10 von 16 Stunden der Heizzeit · Ersparnis 64 ct gegenüber dem Heizprofil')
+    expect(within(heiz[0] as HTMLElement).getAllByTestId('leiste-balken')).toHaveLength(1)
+    expect(document.body.textContent?.match(/Ersparnis 64 ct/g)).toHaveLength(1)
+    expect(document.body.textContent).not.toMatch(/128/)
+    // Stand 07:26 als Linie in jeder Zeile mit Spur, die Uhr einmal über der Achse.
+    expect(screen.getByTestId('leiste-stand-uhr')).toHaveTextContent('07:26')
+    expect(screen.getAllByTestId('leiste-stand')).toHaveLength(3)
+    // Keine Karten und keine Liste «Fenster je Gerät» mehr; der Speicher fehlt (die Antwort trägt ihn nicht).
+    expect(screen.queryByText('Gerät ins günstigste Fenster')).not.toBeInTheDocument()
+    expect(screen.queryByText('Fenster je Gerät')).not.toBeInTheDocument()
+    expect(zeile('speicher')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Tagesleiste von 0 bis 24 Uhr' })).toBeInTheDocument()
+  })
+
+  it('ein «i» je Kachel und je Zeile; Herkunft, Modell, Sensor, «an Home Assistant», Formel im Tooltip; ein Sprung am Fuß', () => {
+    render(<HeuteSteuern antwort={steuernDemo()} />)
+    // 4 Kacheln + 3 Zeilen (Überschuss, Kosten, Heizen): je genau ein «i».
+    expect(screen.getAllByTestId('steuern-herkunft')).toHaveLength(7)
+    // N1: in den vier Kacheln steht je Kachel nur das eine «i» — kein zweiter Tooltip an der Zahl (Formel/Hinweis).
+    const kacheln = screen.getByTestId('steuern-kacheln')
+    expect(within(kacheln).getAllByTestId('steuern-herkunft')).toHaveLength(4)
+    const huellen = [...kacheln.querySelectorAll('span.cursor-help')]
+    expect(huellen.filter((h) => !h.querySelector('[data-testid="steuern-herkunft"]'))).toHaveLength(0)
+    // N2: «Überschuss erwartet heute» ohne Wetter-Bild.
+    expect(kacheln.querySelectorAll('svg.lucide-sun')).toHaveLength(0)
+    expect(kacheln.querySelectorAll('svg.lucide-target')).toHaveLength(1)
+    for (const z of document.querySelectorAll('[data-testid="leiste-zeile"]')) {
+      expect(within(z as HTMLElement).getAllByTestId('steuern-herkunft')).toHaveLength(1)
     }
-    // Ein «i» je Wert, mit Namen: 3 Speicher + 4 Überschuss + «vor dem Auto» + 4 Fenster.
-    const knoepfe = screen.getAllByTestId('steuern-herkunft')
-    expect(knoepfe).toHaveLength(12)
-    expect(screen.getByRole('img', { name: 'Herkunft von «Überschuss heute»' })).toBe(within(zeile('Überschuss heute')).getByTestId('steuern-herkunft'))
-    // Das «i» steht direkt hinter dem Namen, vor dem Bezug, und hängt am letzten Wort des Namens (bricht nie allein um).
-    const letzte = within(zeile('Überschuss letzte Stunde'))
-    expect(letzte.getByTestId('steuern-name')).toHaveTextContent(/^Überschuss letzte Stunde · Stunde 12:00–13:00 Uhr$/)
-    const zusammen = letzte.getByTestId('steuern-herkunft').closest('.whitespace-nowrap') as HTMLElement
-    expect(zusammen.textContent).toBe('Stunde')
-    expect(zusammen.nextElementSibling).toHaveTextContent(/^· Stunde 12:00–13:00 Uhr$/)
-    // Gemessen, mit Sensor, geht an Home Assistant.
-    fireEvent.click(within(zeile('Überschuss heute')).getByTestId('steuern-herkunft'))
-    expect(screen.getByText('Herkunft: gemessen')).toBeInTheDocument()
-    expect(screen.getByText('Sensor «Überschuss heute» (eedc_ueberschuss_heute_kwh)')).toBeInTheDocument()
-    expect(screen.getByText(GEHT_AN_HA_ERKLAERUNG)).toBeInTheDocument()
-    fireEvent.click(document.body)
-    expect(screen.queryByText(GEHT_AN_HA_ERKLAERUNG)).not.toBeInTheDocument()
-    // Modell A mit der Beschreibung aus der Antwort; geht nicht an Home Assistant.
-    fireEvent.click(within(zeile('Überschuss-Prognose heute')).getByTestId('steuern-herkunft'))
-    expect(screen.getByText('Herkunft: Modell A — 7-Tage-Profil der Live-Kachel (Überschuss, Fenster)')).toBeInTheDocument()
-    expect(screen.getByText('Sensor «Überschuss-Prognose heute» (eedc_ueberschuss_prognose_heute_kwh)')).toBeInTheDocument()
-    expect(screen.getByText(GEHT_NICHT_AN_HA_ERKLAERUNG)).toBeInTheDocument()
-    fireEvent.click(document.body)
-    // Ohne Sensor: kein Satz zu Home Assistant.
-    fireEvent.click(within(zeile('Überschuss vor dem Auto')).getByTestId('steuern-herkunft'))
-    expect(screen.getByText(KEIN_SENSOR)).toBeInTheDocument()
-    expect(screen.getByText(/^Herkunft: Modell A — /)).toBeInTheDocument()
-    expect(screen.queryByText(GEHT_NICHT_AN_HA_ERKLAERUNG)).not.toBeInTheDocument()
-    expect(screen.queryByText(GEHT_AN_HA_ERKLAERUNG)).not.toBeInTheDocument()
-    fireEvent.click(document.body)
-    // Genau ein Sprung zu Einstellungen → Integration → MQTT-Export, am Fuß.
+    const bis = tooltip('Überschuss bis jetzt')
+    expect(bis).toContain('Herkunft: gemessen')
+    expect(bis).toContain('Sensor «Überschuss heute» (eedc_ueberschuss_heute_kwh)')
+    expect(bis).toContain(GEHT_AN_HA_ERKLAERUNG)
+    const erwartet = tooltip('Überschuss erwartet heute')
+    expect(erwartet).toContain(UEBERSCHUSS_PROGNOSE_ERKLAERUNG)
+    expect(erwartet).toContain('Herkunft: Modell A — 7-Tage-Profil der Live-Kachel (Überschuss, Fenster)')
+    expect(erwartet).toContain(GEHT_NICHT_AN_HA_ERKLAERUNG)
+    expect(erwartet).toContain(`Überschuss vor dem Auto: 2,8 kWh${'Überschuss vor dem Auto: der erwartete'}`)
+    expect(erwartet).toContain(KEIN_SENSOR)
+    // Beide Sensoren der Kachel «Letzte Stunde» mit ihrer Formel.
+    const letzte = tooltip('Letzte Stunde')
+    expect(letzte).toContain('Überschuss letzte Stunde: -2,53 kW')
+    expect(letzte).toContain('Überschuss verfügbar: aus')
+    expect(letzte).toContain('Formel: AN, wenn der Überschuss der letzten vollen Stunde über 0 liegt')
+    const heizen = tooltip('Heizen')
+    expect(heizen).toContain('Daikin Altherma 3 H HT · Günstige Heizstunden heute: 10 h')
+    expect(heizen).toContain('Bosch Climate 5000 Multisplit · Günstige Heizstunden heute: 10 h')
+    expect(heizen).toContain('Berechnung: 10 von 16 Stunden der erwarteten Heizzeit')
     const spruenge = screen.getAllByRole('link')
     expect(spruenge).toHaveLength(1)
     expect(spruenge[0]).toHaveAttribute('href', MQTT_EXPORT_HREF)
-    expect(spruenge[0]).toHaveTextContent('Einstellungen → Integration → MQTT-Export')
     expect(screen.getByTestId('steuern-fuss')).toHaveTextContent(
-      'Welche Werte als Sensor an Home Assistant gehen, stellst du unter Einstellungen → Integration → MQTT-Export ein.')
+      /^Stand 07:26 Uhr · Welche Werte als Sensor an Home Assistant gehen, stellst du unter Einstellungen → Integration → MQTT-Export ein\.$/)
   })
+})
 
-  it('Karten aus genau diesen Werten, höchstens drei, in der Reihenfolge der Antwort; Beträge nur, wo ein Sensor sie trägt', () => {
+describe('HeuteSteuern — Probe-Antwort (05.12.2026 13:20): Speicher, Geräte-Fenster, Fenster morgen', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 11, 5, 13, 20), shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('Speicher: «voll um» und «leer um» als Marken, alle Werte als Text an der Zeile', () => {
     render(<HeuteSteuern antwort={steuernAntwort()} />)
-    const karten = screen.getByTestId('steuern-karten')
-    const k = within(karten)
-    expect(karten.children).toHaveLength(3)
-    expect(k.getByText('Speicher lädt aus Überschuss')).toBeInTheDocument()
-    expect(k.getByText('voll um 15:00 Uhr')).toBeInTheDocument()
-    expect(k.getAllByText('Gerät ins günstigste Fenster')).toHaveLength(2)
-    expect(k.getByText('Wärmepumpe Keller · Warmwasser-Fenster ab')).toBeInTheDocument()
-    expect(k.getByText('14:00–16:00 Uhr')).toBeInTheDocument()
-    expect(k.getByText('Kosten 41 ct · Ersparnis 12 ct gegenüber jetzt')).toBeInTheDocument()
-    expect(k.getByText('günstige Stunden: 14:00, 15:00, 22:00 Uhr')).toBeInTheDocument()
-    expect(k.getByText('Ersparnis 7 ct gegenüber dem Heizprofil')).toBeInTheDocument()
-    // Kühlfenster und Trockner haben keine Karte mehr (drei sind voll), stehen aber in der Liste.
-    expect(k.queryByText(/Kühlfenster/)).not.toBeInTheDocument()
-    expect(screen.getByText('Trockner')).toBeInTheDocument()
-    expect(screen.queryByTestId('steuern-nichts-zu-verschieben')).not.toBeInTheDocument()
+    const sp = zeile('speicher')
+    expect(within(sp).getAllByTestId('leiste-marke')).toHaveLength(2)
+    expect(within(sp).getByTestId('leiste-stunden-text')).toHaveTextContent('voll um 15:00 Uhrleer um 22:00 Uhr')
+    expect(within(sp).getByTestId('leiste-text')).toHaveTextContent(
+      'Ladestand 41,5 % · voll um 15:00 Uhr · leer um 22:00 Uhr · reicht bis Mitternacht: nein')
+    const t = tooltip('Speicher')
+    expect(t).toContain('Speicher voll um (Zeitstempel): 15:00 Uhr')
+    expect(t).toContain('Herkunft: Modell B — 8-Wochen-Profil der Speicher-Simulation')
   })
 
-  it('Kühlfenster ohne Betrag — auch keine 0; ein Sensor mit Ersparnis 0 zeigt seine 0 (Gegenprobe)', () => {
+  it('Heizstunden nicht zusammenhängend: zwei Stücke; Warmwasser mit Beträgen, Kühlfenster ohne, Ersparnis 0 zeigt ihre 0', () => {
     render(<HeuteSteuern antwort={steuernAntwort()} />)
-    const kuehl = zeile('Kühlfenster ab')
-    expect(kuehl).toHaveTextContent('13:00–15:00 Uhr')
-    expect(kuehl).not.toHaveTextContent(/ct|€|Kosten|Ersparnis|0,00/)
-    expect(zeile('Fenster ab')).toHaveTextContent('Ersparnis 0 ct gegenüber jetzt')
-    // Ein Fenster an einem anderen Tag nennt den Tag einmal; über Mitternacht beide Tage.
-    const morgen = steuernAntwort({ nichts_zu_verschieben: true })
-    morgen.fenster[1].fenster[0].wert.sensor.attribute = { ab: '2026-12-06T09:00:00+01:00', bis: '2026-12-06T11:00:00+01:00' }
-    morgen.fenster[0].fenster[0].wert.sensor.attribute = { ab: '2026-12-05T23:00:00+01:00', bis: '2026-12-06T01:00:00+01:00' }
-    const m = render(<HeuteSteuern antwort={morgen} />)
-    expect(m.getByText('So., 06.12., 09:00–11:00 Uhr')).toBeInTheDocument()
-    expect(m.getByText('23:00–So., 06.12., 01:00 Uhr')).toBeInTheDocument()
-    // Auch eine Kühlfenster-Antwort MIT Kosten-Feld zeigt keinen Betrag (das Fenster trägt kein Ersparnis-Attribut).
-    const a = steuernAntwort()
-    a.fenster[0].fenster[2].kosten_cent = 5
-    a.nichts_zu_verschieben = true
-    const { container } = render(<HeuteSteuern antwort={a} />)
-    const zweite = within(container).getAllByRole('img', { name: 'Herkunft von «Kühlfenster ab»' })[0].closest('.py-1\\.5') as HTMLElement
-    expect(zweite).not.toHaveTextContent(/ct|Kosten/)
+    const heiz = document.querySelector('[data-zeile^="heizen"]') as HTMLElement
+    expect(within(heiz).getAllByTestId('leiste-balken')).toHaveLength(2)
+    expect(within(heiz).getByTestId('leiste-text')).toHaveTextContent(
+      'günstig 14–16 Uhr, 22–23 Uhr · 3 von 9 Stunden der Heizzeit · Ersparnis 7 ct gegenüber dem Heizprofil')
+    expect(within(heiz).getAllByTestId('leiste-saeule').length).toBeGreaterThan(0)
+    expect(zeile('7:wp_warmwasser_fenster_ab')).toHaveTextContent('WarmwasserWärmepumpe Keller')
+    expect(within(zeile('7:wp_warmwasser_fenster_ab')).getByTestId('leiste-text')).toHaveTextContent(
+      '14–16 Uhr · Kosten 41 ct · Ersparnis 12 ct gegenüber jetzt')
+    const kuehl = within(zeile('7:wp_kuehlfenster_ab')).getByTestId('leiste-text')
+    expect(kuehl).toHaveTextContent(/^13–15 Uhr$/)
+    expect(within(zeile('9:sonstiges_fenster_ab')).getByTestId('leiste-text')).toHaveTextContent(
+      '19–21 Uhr · Ersparnis 0 ct gegenüber jetzt')
+    expect(zeile('9:sonstiges_fenster_ab')).toHaveTextContent('Trocknersonstiger Verbraucher')
   })
 
-  it('«Heute gibt es nichts zu verschieben» aus dem Feld — statt der Karten, mit der Schwelle aus der Antwort', () => {
+  it('das günstigste Fenster liegt morgen: Kachel mit dem Tag, kein Rahmen auf der Achse von heute', () => {
+    render(<HeuteSteuern antwort={steuernAntwort()} />)
+    expect(kachel('Günstigste 2 Stunden')).toHaveTextContent('09–11Uhr · So., 06.12.16,3 ct/kWh günstiger als jetzt')
+    expect(within(zeile('kosten')).queryByTestId('leiste-rahmen')).not.toBeInTheDocument()
+    expect(within(zeile('kosten')).getByTestId('leiste-text')).toHaveTextContent(
+      'günstigste 2 Stunden So., 06.12., 09:00–11:00 Uhr, im Mittel 11,5 ct/kWh')
+    // «Letzte Stunde» ohne «Überschuss verfügbar»: der Wert mit seiner Stunde.
+    expect(kachel('Letzte Stunde')).toHaveTextContent('Letzte Stunde3,18kWStunde 12–13 Uhr')
+  })
+
+  it('«Heute gibt es nichts zu verschieben» aus dem Feld, mit der Schwelle; die Werte stehen weiter', () => {
     render(<HeuteSteuern antwort={steuernAntwort({ nichts_zu_verschieben: true, nichts_zu_verschieben_schwelle_kwh: 3 })} />)
     expect(screen.getByTestId('steuern-nichts-zu-verschieben')).toHaveTextContent(
       'Heute gibt es nichts zu verschieben: es wird kaum Überschuss erwartet (unter 3,0 kWh), und kein Zeitfenster bringt eine Ersparnis.')
-    expect(screen.queryByTestId('steuern-karten')).not.toBeInTheDocument()
     expect(screen.queryByText(OHNE_GRUNDLAGE_SATZ)).not.toBeInTheDocument()
-    // Die Werte stehen weiter.
-    expect(screen.getByText('41,5 %')).toBeInTheDocument()
+    expect(screen.getByTestId('tagesleiste')).toBeInTheDocument()
+    expect(kachel('Überschuss bis jetzt')).toHaveTextContent('9kWh')
   })
 
-  it('ohne Verbrauchsprofil: der Satz zur fehlenden Grundlage, nicht «nichts zu verschieben», keine Karten', () => {
-    render(<HeuteSteuern antwort={steuernAntwort({
-      nichts_zu_verschieben: null, erwarteter_ueberschuss_aus: null, ueberschuss_vor_dem_auto_kwh: null,
-      ueberschuss: [], fenster: [],
-    })} />)
-    expect(screen.getByTestId('steuern-ohne-grundlage')).toHaveTextContent(OHNE_GRUNDLAGE_SATZ)
-    expect(screen.queryByTestId('steuern-nichts-zu-verschieben')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('steuern-karten')).not.toBeInTheDocument()
-    expect(screen.queryByText('Überschuss vor dem Auto')).not.toBeInTheDocument()
-  })
-
-  it('MQTT-Export aus: kein Wert geht an Home Assistant, ein Satz sagt warum', () => {
+  it('MQTT-Export aus: ein Satz sagt warum, im «i» «geht nicht an Home Assistant», der Fuß wiederholt den Sprung nicht', () => {
     const a = steuernAntwort({ export_aktiviert: false })
     for (const g of [a.speicher, a.ueberschuss]) for (const w of g) w.an_home_assistant = false
-    for (const g of a.fenster) for (const f of g.fenster) f.wert.an_home_assistant = false
     render(<HeuteSteuern antwort={a} />)
     expect(screen.getByTestId('steuern-export-aus')).toHaveTextContent(EXPORT_AUS_SATZ)
-    // Der Fuß wiederholt den Sprung nicht: ein Link, der des Satzes oben.
     expect(screen.getByTestId('steuern-fuss')).toHaveTextContent(/^Stand 13:20 Uhr$/)
     expect(screen.getAllByRole('link')).toHaveLength(1)
-    fireEvent.click(within(zeile('Überschuss heute')).getByTestId('steuern-herkunft'))
-    expect(screen.getByText(GEHT_NICHT_AN_HA_ERKLAERUNG)).toBeInTheDocument()
+    expect(tooltip('Überschuss bis jetzt')).toContain(GEHT_NICHT_AN_HA_ERKLAERUNG)
   })
 
-  it('die drei Grenz-Sätze an der Stelle; das Heizfenster-Satz nur mit Heizfenster', () => {
+  it('die drei Grenz-Sätze an der Stelle; der Heizfenster-Satz nur mit Heizfenster', () => {
     render(<HeuteSteuern antwort={steuernAntwort()} />)
     const g = screen.getByTestId('steuern-grenzen')
     expect(g).toHaveTextContent(ZWEI_ANNAHMEN_SATZ)
@@ -186,35 +198,50 @@ describe('HeuteSteuern', () => {
     expect(within(container).getByTestId('steuern-grenzen')).not.toHaveTextContent(GEMEINSAMES_HEIZFENSTER_SATZ)
   })
 
-  it('Überschuss-Prognose: die Zeile sagt «für den ganzen Tag, aus der Prognose» — neben dem gemessenen Überschuss', () => {
-    // Nacharbeit (Sitzung 5): «Überschuss-Prognose heute 6 kWh» stand neben «Überschuss heute 9 kWh bis 13:00 Uhr» und las
-    // sich wie ein Rest. Der Sensor zählt Σ max(0; PV-Prognose − Verbrauchsprognose) über alle 24 Stunden des Modells.
-    render(<HeuteSteuern antwort={steuernAntwort()} />)
-    const prognose = zeile('Überschuss-Prognose heute')
-    expect(prognose).toHaveTextContent('Überschuss-Prognose heute · für den ganzen Tag, aus der Prognose')
-    expect(within(prognose).getByText('6 kWh')).toBeInTheDocument()
-    fireEvent.mouseEnter(within(prognose).getByTestId('steuern-bezug-tipp'))
-    expect(screen.getByText(UEBERSCHUSS_PROGNOSE_ERKLAERUNG)).toBeInTheDocument()
-    expect(UEBERSCHUSS_PROGNOSE_ERKLAERUNG).toContain('Was heute schon gemessen ist, ist nicht eingerechnet')
-    // Gegenprobe: der gemessene Überschuss behält seine Stunde und bekommt den Zusatz nicht.
-    const gemessen = zeile('Überschuss heute')
-    expect(gemessen).toHaveTextContent('· bis 13:00 Uhr')
-    expect(gemessen).not.toHaveTextContent('für den ganzen Tag')
-  })
-
-  it('nach Mitternacht: die Sicht zeigt, was die Antwort trägt — 0 bis 00:00 Uhr und die letzte Stunde des Vortags', () => {
+  it('nach Mitternacht: 0 bis 00:00 Uhr und die letzte Stunde des Vortags aus der Antwort; «voll um» vom Vortag mit Tag', () => {
     const a = steuernAntwort({ stand: '2026-12-06T00:20:00', fenster: [], nichts_zu_verschieben: true })
     a.ueberschuss = [
       { ...a.ueberschuss[0], sensor: { ...a.ueberschuss[0].sensor, value: 0, attribute: { stand: '00:00' } } },
       { ...a.ueberschuss[1], sensor: { ...a.ueberschuss[1].sensor, value: 1.07, attribute: { stunde_von: '23:00', stunde_bis: '00:00' } } },
     ]
     render(<HeuteSteuern antwort={a} />)
-    const heute = zeile('Überschuss heute')
-    expect(heute).toHaveTextContent('· bis 00:00 Uhr')
-    expect(within(heute).getByText('0 kWh')).toBeInTheDocument()
-    expect(zeile('Überschuss letzte Stunde')).toHaveTextContent('Stunde 23:00–00:00 Uhr1,07 kW')
-    expect(screen.getByText(/^Stand 00:20 Uhr/)).toBeInTheDocument()
-    // Der Speicher-Zeitpunkt vom Vortag trägt seinen Tag.
-    expect(zeile('Speicher voll um (Zeitstempel)')).toHaveTextContent('Sa., 05.12., 15:00 Uhr')
+    expect(kachel('Überschuss bis jetzt')).toHaveTextContent('0kWhbis 00:00 Uhr')
+    expect(kachel('Letzte Stunde')).toHaveTextContent('1,07kWStunde 23–00 Uhr')
+    expect(screen.getByTestId('steuern-fuss')).toHaveTextContent(/^Stand 00:20 Uhr/)
+    // Der Zeitpunkt vom Vortag trägt seinen Tag und steht nicht als Marke auf der Achse von heute.
+    expect(within(zeile('speicher')).getByTestId('leiste-text')).toHaveTextContent('voll um Sa., 05.12., 15:00 Uhr')
+    expect(within(zeile('speicher')).queryAllByTestId('leiste-marke')).toHaveLength(0)
+  })
+})
+
+describe('HeuteSteuern — ohne Grundlage (Lab rc73, Anlage 1 und 5: kein Verbrauchsprofil, einheitlicher Preis)', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 11, 12, 7, 26), shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('der Satz zur fehlenden Grundlage; nur die Kachel zum Fenster, ohne Vorteil; statt Kostenstreifen ein Satz, keine Achse', () => {
+    const a = steuernDemo()
+    const fenster = a.ueberschuss.find((w) => w.sensor.key === 'eedc_bestes_fenster_ab')!
+    fenster.sensor.value = '2026-12-12T07:00:00+01:00'
+    for (const [k, h] of [['dauer_1h', 1], ['dauer_2h', 2], ['dauer_3h', 3], ['dauer_4h', 4]] as const) {
+      fenster.sensor.attribute[k] = {
+        ab: '2026-12-12T07:00:00+01:00', bis: `2026-12-12T${String(7 + h).padStart(2, '0')}:00:00+01:00`, stunden: h,
+        kosten_cent_kwh: 31.5, delta_cent_kwh_vs_jetzt: 0,
+      }
+    }
+    fenster.sensor.attribute.kosten_profil_cent_kwh = Array.from({ length: 25 }, () => 31.5)
+    Object.assign(a, {
+      ueberschuss: [fenster], speicher: [], fenster: [], ueberschuss_vor_dem_auto_kwh: null, erwarteter_ueberschuss_aus: null,
+      nichts_zu_verschieben: null,
+    })
+    render(<HeuteSteuern antwort={a} />)
+    expect(screen.getByTestId('steuern-ohne-grundlage')).toHaveTextContent(OHNE_GRUNDLAGE_SATZ)
+    expect(screen.queryByTestId('steuern-nichts-zu-verschieben')).not.toBeInTheDocument()
+    expect(screen.getAllByTestId('steuern-herkunft')).toHaveLength(2)
+    expect(kachel('Günstigste 2 Stunden')).toHaveTextContent('07–09Uhrnicht günstiger als jetzt (31,5 ct/kWh)')
+    expect(within(zeile('kosten')).getByTestId('leiste-satz')).toHaveTextContent(
+      'Bis zum Ende der Vorschau ist kein Fenster von 2 Stunden günstiger als jetzt (31,5 ct/kWh).')
+    expect(screen.queryAllByTestId('leiste-streifen')).toHaveLength(0)
+    expect(screen.queryByTestId('leiste-stand-uhr')).not.toBeInTheDocument()
+    expect(screen.queryByText('Überschuss vor dem Auto')).not.toBeInTheDocument()
   })
 })

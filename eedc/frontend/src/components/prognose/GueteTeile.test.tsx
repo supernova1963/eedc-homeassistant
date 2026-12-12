@@ -78,6 +78,53 @@ describe('O-5 · Prognosegüte im Mindestfall', () => {
     expect(zeilen.map((z) => z.textContent)).toEqual([expect.stringContaining('eedc'), expect.stringContaining('Open-Meteo')])
   })
 
+  it('Ansicht «Diagramm» (C5): Balkenfelder je Spalte mit denselben Texten; Schieflage von der Null, Vergleichszeilen grau', () => {
+    const a = antwort({}, { tage: 12, belastbar: false, zeilen: [
+      zeile('eedc', 'quelle', 2.3, { schieflage_kwh: -1.6 }), zeile('openmeteo', 'quelle', 3.1, { schieflage_kwh: 0.8 }),
+      zeile('wie_gestern', 'vergleich', 5.7, { schieflage_kwh: 0 }), zeile('monatsmittel', 'vergleich', 6.2, {
+        schieflage_kwh: 3.2, fehler_je_ertrag_prozent: null, treffer_prozent: null, treffer_tage: 0 }),
+    ] })
+    const { container } = render(<GueteMindestfall antwort={a} ansicht="chart" />)
+    expect(container.querySelector('table')).toBeNull()
+    const breit = container.querySelector('[data-testid="kennzahlen-balken"] > div') as HTMLElement
+    // Ab lg: eine Zeile je Quelle, je Feld der Text wie in der Tabelle.
+    expect(breit.querySelectorAll('[data-zeile]')).toHaveLength(4)
+    const text = (q: string, f: string) => breit.querySelector(`[data-zeile="${q}"] [data-feld="${f}"]`)?.textContent
+    expect(text('eedc', 'tagesfehler')).toBe('2,3 kWh')
+    expect(text('eedc', 'schieflage')).toBe('-1,6 kWh')
+    expect(text('openmeteo', 'schieflage')).toBe('+0,8 kWh')
+    expect(text('eedc', 'treffer')).toBe('70 % (21 T.)')
+    expect(text('monatsmittel', 'fehler_je_ertrag')).toBe('—')
+    // Länge: Betrag relativ zum größten der Spalte (Monatsmittel 6,2 kWh = ganze Spur).
+    const balken = (q: string, f: string) => {
+      const wert = breit.querySelector(`[data-zeile="${q}"] [data-feld="${f}"]`) as HTMLElement
+      return wert.parentElement!.firstElementChild as HTMLElement
+    }
+    expect((balken('monatsmittel', 'tagesfehler').firstElementChild as HTMLElement).style.width).toBe('100%')
+    expect(parseFloat((balken('eedc', 'tagesfehler').firstElementChild as HTMLElement).style.width)).toBeCloseTo(2.3 / 6.2 * 100, 3)
+    // Treffer ist ein Anteil der Tage: volle Spur = 100 %, nicht der beste Wert (70 % füllt 70 %).
+    expect((balken('eedc', 'treffer').firstElementChild as HTMLElement).style.width).toBe('70%')
+    // Schieflage: minus liegt in der linken Hälfte («zu wenig erwartet»), plus in der rechten; 0 ohne Balken.
+    const haelften = (q: string) => Array.from(balken(q, 'schieflage').children) as HTMLElement[]
+    expect([haelften('eedc')[0].childElementCount, haelften('eedc')[2].childElementCount]).toEqual([1, 0])
+    expect([haelften('openmeteo')[0].childElementCount, haelften('openmeteo')[2].childElementCount]).toEqual([0, 1])
+    expect([haelften('wie_gestern')[0].childElementCount, haelften('wie_gestern')[2].childElementCount]).toEqual([0, 0])
+    expect(container.textContent).toContain('zu wenig erwartet')
+    expect(container.textContent).toContain('zu viel erwartet')
+    // Farbe: Quellen in ihrer Farbe, Vergleichszeilen grau; ohne Wert kein Balken.
+    expect((balken('eedc', 'tagesfehler').firstElementChild as HTMLElement).className).toContain('bg-orange-500')
+    expect((balken('wie_gestern', 'tagesfehler').firstElementChild as HTMLElement).className).toContain('bg-gray-400')
+    expect(balken('monatsmittel', 'fehler_je_ertrag').childElementCount).toBe(0)
+    // Die Sätze über der Tabelle stehen auch über dem Diagramm; unter lg dieselben Werte je Feld (Kästen).
+    expect(container.textContent).toContain('Gezählt über 12 gemeinsame Tage')
+    expect(container.textContent).toContain('noch nicht belastbar')
+    expect(container.querySelectorAll('[data-feld-kasten]')).toHaveLength(4)
+    // Gegenprobe: ohne Ansicht steht die Tabelle, kein Balkenfeld.
+    const tabelle = render(<GueteMindestfall antwort={a} />).container
+    expect(tabelle.querySelector('table')).not.toBeNull()
+    expect(tabelle.querySelector('[data-testid="kennzahlen-balken"]')).toBeNull()
+  })
+
   it('setzt unter 20 gemeinsamen Tagen die Marke «noch nicht belastbar» — Gegenprobe ab 20 ohne Marke', () => {
     const unter = render(<GueteMindestfall antwort={antwort({}, { tage: 12, belastbar: false })} />)
     expect(unter.container.textContent).toContain('noch nicht belastbar')

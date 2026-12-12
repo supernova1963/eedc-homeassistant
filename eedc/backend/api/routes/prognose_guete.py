@@ -343,6 +343,12 @@ class StaendeAntwort(BaseModel):
     #: ``False`` an einem Tag ohne Tagesvergleich (Mitternachtsbündel, verworfene PV) — das Ist steht, zählt aber in keiner
     #: Güte.
     tagesvergleich: bool = True
+    #: C5 (Diagramm «Stände eines Tages»): der Treffer-Bereich um das Ist — eine Prognose zwischen den zwei Grenzen
+    #: (eingeschlossen) zählte als Treffer (``prognose_genauigkeit.treffer_bereich_kwh``, dieselbe Regel wie die Kennzahl
+    #: «Treffer»). ``None`` ohne Ist und an einem Tag ohne Tagesvergleich (dort zählt kein Stand in einer Güte). Die untere
+    #: Grenze kann unter 0 liegen (Ist unter 1 kWh).
+    treffer_unten_kwh: Optional[float] = None
+    treffer_oben_kwh: Optional[float] = None
     quellen_nicht_gezaehlt: List[QuelleNichtGezaehlt] = []
 
 
@@ -530,6 +536,7 @@ async def get_staende(
 ):
     """O-8: je Stunde und gezählter Quelle der Stand «ganzer Tag» für ``tag`` (Vortag und Tag selbst), das Ist als Ziel.
     Regel F-21: eine nicht gezählte Quelle hat keinen Stand in der Tabelle, sie steht mit Grund daneben."""
+    from backend.core.berechnungen.prognose_genauigkeit import treffer_bereich_kwh
     from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
     from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
     from backend.services.prognose_genauigkeit_service import GRUND_KEIN_IST, quellen_der_anlage
@@ -552,10 +559,13 @@ async def get_staende(
         ist_kwh = (await pv_ist_gemessen_je_tag(db, anlage_id, [tz])).get(t) if tz is not None else None
         ist_grund = GRUND_KEIN_IST if ist_kwh is None else None
     ohne = await tage_ohne_tagesvergleich(db, anlage_id, "pv", von=t, bis=t) if t < heute else set()
+    tagesvergleich = t not in ohne
+    unten, oben = treffer_bereich_kwh(ist_kwh) if ist_kwh is not None and tagesvergleich else (None, None)
     return StaendeAntwort(
         anlage_id=anlage_id, tag=t.isoformat(),
         quellen=sorted({q for w in zeilen.values() for q in w}),
         zeilen=[StandZeile(stand_tag=st.isoformat(), stunde=h, werte=w) for (st, h), w in zeilen.items()],
-        ist_kwh=ist_kwh, ist_grund=ist_grund, tagesvergleich=t not in ohne,
+        ist_kwh=ist_kwh, ist_grund=ist_grund, tagesvergleich=tagesvergleich,
+        treffer_unten_kwh=unten, treffer_oben_kwh=oben,
         quellen_nicht_gezaehlt=_nicht_gezaehlt(quellen),
     )

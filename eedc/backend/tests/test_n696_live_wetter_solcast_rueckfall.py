@@ -246,7 +246,9 @@ async def test_k3_9_heute_liest_die_zahlen_der_live_sicht(db, naehte, monkeypatc
     monkeypatch.setattr(aussicht_heute, "date", _Tag)
 
     kanon = _kanon()
-    morgen = [dict(datum=(fest + timedelta(days=i)).isoformat(), eedc_kwh=10.0 + i) for i in (1, 2, 3)]
+    # C5 «Nächste Tage»: das Wetter-Symbol je Tag aus dem Kanon; «unknown» wird kein Symbol (kein vorgetäuschtes Wetter).
+    morgen = [dict(datum=(fest + timedelta(days=i)).isoformat(), eedc_kwh=10.0 + i, wetter_symbol=w)
+              for i, w in ((1, "sunny"), (2, "rainy"), (3, "unknown"))]
     kanon.tage += [pk.KanonTag(om_kwh=None, vm_kwh=None, nm_kwh=None, profil=None, om_stundenprofil_kwh=None,
                                om_vollstaendig=True, **t) for t in morgen]
 
@@ -273,6 +275,8 @@ async def test_k3_9_heute_liest_die_zahlen_der_live_sicht(db, naehte, monkeypatc
     assert all(s["ist_kwh"] is None for s in h["tagesverlauf"]), "ohne Messgrenze kein Ist"
     assert [(t["kwh"], t["quelle"]) for t in h["naechste_tage"]] == [(11.0, "eedc"), (12.0, "eedc"), (13.0, "eedc")]
     assert (k["morgen_kwh"], k["spanne_bezug"], h["ohne_pv_stunden"]) == (11.0, "der letzten 90 Tage", False)
+    assert [t["wetter_symbol"] for t in h["naechste_tage"]] == ["sunny", "rainy", None]
+    assert k["morgen_wetter_symbol"] == "sunny"
     # Stufe C4 (O-2): die Uhr der Antwort für die Linie «Jetzt» — Minuten, keine Sekunden.
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", h["stand"]), h["stand"]
 
@@ -298,6 +302,7 @@ async def test_k3_9_heute_liest_die_zahlen_der_live_sicht(db, naehte, monkeypatc
     assert [s["prognose_kwh"] for s in h["tagesverlauf"]] == [prognose_live.get(s) for s in range(24)]
     assert [(t["quelle"], t["rueckfall"]) for t in h["naechste_tage"]] == [("eedc", True)] * 3, \
         "Solcast nennt im Live-Pfad keine Folgetage: eedc mit Rückfall"
+    assert [t["wetter_symbol"] for t in h["naechste_tage"]] == ["sunny", "rainy", None], "das Wetter folgt nicht der Quelle"
 
 
 def _app(db) -> FastAPI:

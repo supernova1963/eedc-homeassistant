@@ -139,6 +139,23 @@ describe('AussichtHeuteKopf', () => {
     expect(screen.queryByText(/Trüber/)).not.toBeInTheDocument()
   })
 
+  it('Kachel «Morgen» zeigt das Wetter-Symbol aus morgen_wetter_symbol, ohne Symbol ein neutrales Bild', () => {
+    const { container } = render(<AussichtHeuteKopf antwort={heuteAntwort()} />)
+    expect(screen.getByTestId('tages-wetter').getAttribute('data-symbol')).toBe('partly_cloudy')
+    expect(container.querySelectorAll('svg.lucide-calendar-days')).toHaveLength(0)
+    cleanup()
+    const ohne = render(<AussichtHeuteKopf antwort={heuteAntwort({}, { morgen_wetter_symbol: null })} />)
+    expect(screen.queryByTestId('tages-wetter')).not.toBeInTheDocument()
+    expect(ohne.container.querySelectorAll('svg.lucide-calendar-days')).toHaveLength(1)
+    expect(ohne.container.querySelectorAll('svg.lucide-cloud-sun')).toHaveLength(0)
+  })
+
+  it('«Erwartet heute» trägt kein Wetter-Bild (N2): Zielscheibe statt Sonne', () => {
+    const { container } = render(<AussichtHeuteKopf antwort={heuteAntwort({}, { morgen_wetter_symbol: null })} />)
+    expect(container.querySelectorAll('svg.lucide-sun')).toHaveLength(0)
+    expect(container.querySelectorAll('svg.lucide-target')).toHaveLength(1)
+  })
+
   it('Morgen aus eedc, wo die Quelle der Seite nicht so weit reicht: Marke «eedc», keine fremde Spanne daran', () => {
     render(<AussichtHeuteKopf antwort={heuteAntwort({}, {
       quelle: 'solcast', morgen_quelle: 'eedc', spanne_bezug: 'von der Quelle',
