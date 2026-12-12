@@ -118,6 +118,15 @@ class SensorDefinition:
     #: **Bestands**installationen (eine Neuinstallation bekommt weiterhin alles,
     #: 28.08.-Entscheid).
     seit_paket: int = 0
+    #: Beginnt der Zähler periodisch wieder bei 0? ``"tag"`` (um Mitternacht), ``"monat"`` (am Monatsersten);
+    #: ``None`` = er läuft über die ganze Lebensdauer. (N-870, 12.12.2026)
+    #:
+    #: ⛔ **Ein Zähler mit Zyklus trägt nie ``state_class="total"``** — eedc gibt kein ``last_reset`` mit, und ohne
+    #: Rücksetz-Angabe zählt Home Assistant den Rückfall auf 0 als Abnahme (gemessen im Lab, HA 2026.12.1: «Überschuss
+    #: heute» 3 → 0 um Mitternacht = Summe −3, die Statistik-Karte zeigte für den Tag 0 statt 3 kWh). Richtig ist
+    #: ``total_increasing`` — so setzt es HAs eigener Verbrauchszähler-Helfer (``utility_meter``) für einen Zähler,
+    #: der nur steigt. Die Regel prüft ``test_s2_entscheidungs_sensoren.py``.
+    zyklus: Optional[Literal["tag", "monat"]] = None
     # ⛔ **Hier stand bis zum 28.08.2026 `enabled_by_default: bool = True`** — ein
     # Feld, das nichts steuerte: es wurde ausschliesslich in einer API-Antwort
     # durchgereicht und erreichte den Discovery-Payload nie. Mit dem Entscheid zu
@@ -1085,13 +1094,21 @@ STEUERUNG_SENSOREN = [
         category=SensorCategory.STEUERUNG,
         formel="Σ max(0; Erzeugung − Verbrauch) je Stunde, heute bis jetzt — die Zahl von Cockpit → Tag; Defizit als Attribut",
         device_class="energy",
-        # ⚠ `total` und nicht `measurement`: das IST ein Zaehler, er faengt nur
-        # jede Nacht bei 0 an. HA kennt genau dafuer `total` (ein Rueckfall auf
-        # 0 ist erlaubt). Die Prognose-Sensoren daneben tragen bewusst KEIN
-        # device_class — sie sind kein Zaehler, sondern eine Vorhersage, und
-        # ihre Summe ueber Tage ergaebe Unsinn. Der Unterschied ist nicht die
-        # Einheit, sondern ob die Zahl etwas Gemessenes fortschreibt.
-        state_class="total",
+        # ⚠ Ein Zaehler und kein `measurement`: er faengt jede Nacht bei 0 an
+        # und steigt dann nur (Σ nicht-negativer Stundenbeitraege). Dafuer
+        # sieht HA `total_increasing` vor: ein Abfall unter 90 % des Vorwerts
+        # ist ein neuer Zyklus, die Summe laeuft weiter (`sensor/recorder.py`
+        # `reset_detected`). ⛔ Bis 4.3.7 stand hier `total` mit dem Satz «ein
+        # Rueckfall auf 0 ist erlaubt» — falsch: ohne `last_reset` zaehlt HA den
+        # Rueckfall als Abnahme, die Tagesaenderung in der Statistik war 0 bzw.
+        # negativ (N-870, gemessen im Lab). ⚠ Grenze, wie HA sie setzt: rechnet
+        # eedc eine schon gezaehlte Stunde nachtraeglich um 10 % oder mehr nach
+        # unten, zaehlt HA das als neuen Zyklus (Ueberzaehlung um den neuen
+        # Wert); ein kleinerer Rueckgang wird abgezogen. Die Prognose-Sensoren
+        # daneben tragen bewusst KEIN device_class — sie sind kein Zaehler,
+        # sondern eine Vorhersage, und ihre Summe ueber Tage ergaebe Unsinn.
+        state_class="total_increasing",
+        zyklus="tag",
     ),
     SensorDefinition(
         key="eedc_ueberschuss_jetzt_kw",
@@ -1387,7 +1404,10 @@ SONSTIGES_SENSOREN = [
         category=SensorCategory.SONSTIGES,
         formel="Stromverbrauch dieses Geräts im laufenden Monat; PV-Anteil und Netzbezug als Attribut",
         device_class="energy",
-        state_class="total",
+        # N-870: beginnt jeden Monat neu und steigt sonst nur — `total_increasing` (Regel und Grenze an
+        # `eedc_ueberschuss_heute_kwh`). Bis 4.3.7 `total`: der Rueckfall zaehlte in HA als Abnahme.
+        state_class="total_increasing",
+        zyklus="monat",
     ),
     SensorDefinition(
         key="sonstiges_fenster_ab",

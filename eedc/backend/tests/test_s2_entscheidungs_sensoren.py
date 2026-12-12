@@ -722,6 +722,37 @@ async def test_kein_sensor_traegt_eine_erfundene_null(db, monkeypatch):
         assert sv.value is not None, f"{sv.definition.key} steht mit None in der Liste"
 
 
+# ── N-870 · Zähler mit Zyklus tragen `total_increasing` (12.12.2026) ─────────
+
+def test_n870_zaehler_mit_zyklus_tragen_nie_total_ohne_ruecksetz_angabe():
+    """Ein Sensor, der periodisch bei 0 beginnt, trägt nie ``total`` ohne Rücksetz-Angabe (eedc gibt kein ``last_reset``
+    mit): Home Assistant zählte den Rückfall auf 0 sonst als Abnahme (Lab, HA 2026.12.1: «Überschuss heute» 3 → 0 =
+    Summe −3, Tagesänderung 0 statt 3 kWh). Geprüft an der Definition und am Discovery-Payload, den HA liest; die
+    REST-YAML schreibt ``sensor.state_class`` unverändert (``ha_export/sensoren.py``).
+
+    Die Menge der Zähler mit Zyklus ist geschlossen (Erhebung N-870 über alle 23 Zähler des Katalogs); ein neuer
+    Schlüssel, der seine Periode im Namen trägt (``heute``, ``tag``, ``woche``, ``monat``, ``jahr``), muss das Merkmal
+    ``zyklus`` tragen — sonst fiele er durch diese Prüfung."""
+    from backend.services.ha_sensors_export import get_all_sensor_definitions
+    from backend.services.mqtt_client import MQTTClient, MQTTConfig
+
+    defs = get_all_sensor_definitions()
+    mit_zyklus = {d.key: d for d in defs if d.zyklus is not None}
+    assert {k: d.zyklus for k, d in mit_zyklus.items()} == {
+        "eedc_ueberschuss_heute_kwh": "tag", "sonstiges_verbrauch_monat_kwh": "monat"}
+    periode_im_namen = {"heute", "tag", "woche", "monat", "jahr"}
+    ohne_merkmal = [d.key for d in defs if d.state_class in ("total", "total_increasing")
+                    and periode_im_namen & set(d.key.split("_")) and d.zyklus is None]
+    assert not ohne_merkmal, f"Zähler mit Periode im Namen ohne Merkmal zyklus: {ohne_merkmal}"
+
+    client = MQTTClient(MQTTConfig(host="localhost"))
+    for key, d in mit_zyklus.items():
+        assert d.state_class == "total_increasing", key
+        payload = client._build_discovery_payload(d, 1, "Testanlage")
+        assert payload["state_class"] == "total_increasing", key
+        assert "last_reset_value_template" not in payload, key
+
+
 # ── N-864 · Tageswechsel (R-T1/R-T2, Gernot 11.12.2026) ─────────────────────
 
 async def test_n864_tageswechsel_null_ab_mitternacht_letzte_stunde_des_vortags_rest_gleich_mqtt(db, monkeypatch, stehende_uhr):  # noqa: F811

@@ -809,7 +809,7 @@ INVESTITION_FELDER: dict = {
                     "Erlös DIESES Erzeugers in € — für einen eigenen Einspeisetarif, "
                     "den eedc nicht kennen kann (es gibt einen Satz je Anlage). Am besten "
                     "als kumulativer Helfer-Sensor aus Home Assistant (state_class "
-                    "total_increasing, device_class monetary), dann wird der Wert im "
+                    "total, device_class monetary), dann wird der Wert im "
                     "Monatsabschluss vorgeschlagen. Wichtig: In den Anlagen-Einspeisezähler "
                     "gehört nur die Menge, die zum Anlagentarif abgerechnet wird — dieser "
                     "Betrag kommt zusätzlich dazu."

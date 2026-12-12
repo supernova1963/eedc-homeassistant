@@ -88,6 +88,15 @@ Danke an NoxCast für die Anregung zu den neuen Prognose-Seiten.
   „7-Tage-Vergleich“, wo der Wert auch in das Mittel ⌀ einging. Die Integration sagt aber den Ertrag des Dachs voraus, für
   das sie eingerichtet ist. Jetzt steht Solcast aus Home Assistant dort nur an der Anlage, deren Prognosequelle Solcast
   ist, oder an der einzigen Anlage – nach derselben Regel wie die Prognosegüte; an den übrigen Anlagen nennt der Block
+- **HA-Export: „Überschuss heute“ und „Verbrauch (Monat)“ eines Geräts zählten in der Statistik von Home Assistant
+  rückwärts.** Beide Sensoren beginnen jeden Tag bzw. jeden Monat wieder bei 0. eedc meldete sie Home Assistant aber als
+  Zähler, der nie neu beginnt – Home Assistant wertete den Rückfall auf 0 deshalb als Abnahme. In der Statistik-Karte
+  oder einem Statistik-Diagramm stand für einen Tag mit 3 kWh Überschuss 0 kWh, am Tag danach −3 kWh. Jetzt melden beide
+  Sensoren sich als Zähler, der periodisch bei 0 beginnt („total_increasing“), wie der Verbrauchszähler-Helfer von Home
+  Assistant; der Rückfall auf 0 beginnt einen neuen Zyklus, die Statistik zählt den Tag bzw. Monat richtig. Die
+  Umstellung geschieht beim nächsten Versand von selbst, ohne Meldung in Home Assistant. Was Home Assistant bis dahin
+  aufgezeichnet hat, bleibt, wie es ist. Der Wert der Sensoren selbst und alle Zahlen in eedc waren richtig. Über die
+  REST-Vorlage eingebundene Sensoren bekommen die Angabe mit einer neu erzeugten Vorlage.
   den Grund im selben Satz wie die Prognosegüte. Solcast mit eigenem API-Schlüssel an einer Anlage bleibt dort sichtbar.
   Dieselbe Regel gilt für Solar Forecast ML und NoxCast: an einer Installation mit mehreren Anlagen zeigt jede Anlage
   höchstens eine Quelle aus Home Assistant – die, die dort als Prognosequelle gewählt ist. Mit einer Anlage (auch neben
