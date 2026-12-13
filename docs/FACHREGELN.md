@@ -146,10 +146,14 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   Wallbox, Fahrzeug-Zähler von evcc) — nie einen Sensor der Fahrzeug-Seite. Dafür behält das Feld seine Zuordnung, und
   die Rechnung aus BERECHNUNGEN «Heimladung und Fahrverbrauch» Regel 2 (Wert je Auto zuerst, die Wallbox trägt den
   Rest) bleibt. Name und Hinweis des Feldes sagen das heute noch nicht.
-- **Status:** Vorschlag der Sitzung — gemeinsamer Entscheid steht aus
-- **Quelle:** Lesart des Masters nach Gernots Sätzen vom 13.12.2026 — «Sollen wir nicht einfach evcc als Spezialisten als
-  Basis nehmen?» und «OK ichbindaschaos hat chips und einzel- und Gesamtwerte.» (`~/.claude/plans/STAND.md` «Laufend»,
-  Einträge 13.12. 12:41 und 12:51); Issue #453 (Wallbox mit Karten je Fahrzeug, Karte 2 ist ein Gäste-Auto)
+- **Status:** gemeinsam entschieden (13.12.2026)
+- **Stand:** entschieden, noch nicht gebaut
+- **Entscheid:** Gernot 13.12.2026, auf die Frage des Masters, ob «Heim: gesamt» am E-Auto seinen Sensor als Zahl je Auto
+  von der Ladeseite behält: «ich denke schon, oder?» — vom Master bestätigt (`~/.claude/plans/STAND.md` «Laufend», Eintrag
+  13.12. 15:09). Davor Gernot am selben Tag: «Sollen wir nicht einfach evcc als Spezialisten als Basis nehmen?» und «OK
+  ichbindaschaos hat chips und einzel- und Gesamtwerte.» (Einträge 12:41 und 12:51)
+- **Quelle:** `~/.claude/plans/STAND.md` «Laufend», Einträge 13.12. 12:41, 12:51 und 15:09; Issue #453 (Wallbox mit Karten je
+  Fahrzeug, Karte 2 ist ein Gäste-Auto)
 - **Gelesen an:** BERECHNUNGEN «Heimladung und Fahrverbrauch — zwei verschiedene Mengen (ab N-555)», Regel 2 und Regel 9;
   `eedc/backend/services/emob_heimladung_phasen.py::_rest_der_wallbox` (Rest = max(0, Wallbox − Werte der Autos));
   `eedc/backend/core/field_definitions/registry.py` (Hinweis an `ladung_kwh` des E-Autos)
