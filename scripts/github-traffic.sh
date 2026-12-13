@@ -79,10 +79,11 @@ for slug, eintrag in sorted(daten.items()):
 fi
 
 # ---------------------------------------------------------------------------
-# Community-Server: Installationen je Tag und Variante aus dem Proxy-Log
-# (seit dem User-Agent `eedc-homeassistant/<v>` bzw. `eedc/<v>`, 17.09.2026).
-# Liest per ssh nur, schreibt community-zugriffe.csv. Der Proxy rotiert alle
-# ~4 Tage — der taegliche Lauf reicht. Details: scripts/community-zugriffe.py
+# Community-Server: Zugriffe je Tag und Variante aus dem Zaehler des Servers
+# (Tabelle zugriffe_tag, seit 13.12.2026; bis 19.11.2026 aus dem Proxy-Log,
+# dazwischen keine Zahlen). Liest per ssh und psql im Datenbank-Container nur
+# abgeschlossene Tage, schreibt community-zugriffe.csv; ein Tag, der dort schon
+# steht, wird nicht erneut geschrieben. Details: scripts/community-zugriffe.py
 # ---------------------------------------------------------------------------
 python3 "$(dirname "$0")/community-zugriffe.py" \
-  || echo "[${heute}] community-zugriffe: FEHLER (ssh, docker oder Auswertung)" >&2
+  || echo "[${heute}] community-zugriffe: FEHLER (ssh, docker, psql oder CSV)" >&2
