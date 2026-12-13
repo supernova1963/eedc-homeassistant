@@ -217,6 +217,19 @@
     "params": {
      "erfassen": "2026-01",
      "geraet": 1,
+     "feld": "km_gefahren"
+    },
+    "anker": "km_gefahren"
+   },
+   "pfad": "/einstellungen/daten?erfassen=2026-01&geraet=1&feld=km_gefahren"
+  },
+  {
+   "ziel": {
+    "bereich": "daten",
+    "block": "monatsdaten",
+    "params": {
+     "erfassen": "2026-01",
+     "geraet": 1,
      "feld": "ladung_kwh"
     },
     "anker": "ladung_kwh"

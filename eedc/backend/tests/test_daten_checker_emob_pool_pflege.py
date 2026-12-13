@@ -243,3 +243,68 @@ async def test_dienstwagen_wird_ignoriert(db):
 
     ergebnisse = await _run_check(db, anlage)
     assert ergebnisse == []
+
+
+async def test_n873_eauto_km_oder_ladung_fehlt(db, monkeypatch):
+    """N-873 (Issue #453, R5): ein privates E-Auto mit Ladung ohne km (Gäste-Auto, auch nur Extern) bzw. mit km ohne jede
+    Energiemenge ⇒ INFO je Auto, Sprung in den jüngsten Monat ans fehlende Feld. Der Dienstwagen bleibt draußen, der
+    laufende Monat zählt nicht. Dieselbe Lage trägt die Anlagen-Zahl kWh/100 km (35,7 statt 37,5) und den Nachweis,
+    dass der Lauf die Monats-Fakten einmal lädt. Gegenprobe: mit einem späteren «heute» zählt der Monat mit."""
+    from backend.services import monats_fakten as mf_modul
+    from backend.services.monats_fakten import eauto_effizienz_des_fakts, lade_monats_fakten
+
+    anlage = await _seed_anlage(db)
+    wb = await _add_inv(db, anlage.id, "wallbox")
+    id4 = await factories.investition(db, anlage.id, "e-auto", bezeichnung="VW ID.4")
+    gast = await factories.investition(db, anlage.id, "e-auto", bezeichnung="Gäste-E-Auto")
+    zweit = await factories.investition(db, anlage.id, "e-auto", bezeichnung="Zweitwagen")
+    dienst = await factories.investition(db, anlage.id, "e-auto", bezeichnung="Dienstwagen",
+                                         parameter={"ist_dienstlich": True})
+    zeilen = {
+        (2025, 9): {wb: {"ladung_kwh": 126.0}, id4: {"ladung_pv_kwh": 60.0, "ladung_netz_kwh": 60.0, "km_gefahren": 336.0},
+                    gast: {"ladung_pv_kwh": 3.0, "ladung_netz_kwh": 3.0}, dienst: {"ladung_pv_kwh": 10.0}},
+        (2025, 10): {wb: {"ladung_kwh": 120.0}, id4: {"ladung_pv_kwh": 60.0, "ladung_netz_kwh": 60.0, "km_gefahren": 336.0},
+                     gast: {"ladung_extern_kwh": 30.0}, zweit: {"km_gefahren": 164.0}},
+        (2025, 11): {wb: {"ladung_kwh": 6.0}, gast: {"ladung_pv_kwh": 3.0, "ladung_netz_kwh": 3.0}},
+    }
+    for (j, m), je_inv in zeilen.items():
+        await factories.monatsdaten(db, anlage.id, j, m)
+        for inv, daten in je_inv.items():
+            await factories.imd(db, inv.id, j, m, daten)
+    await db.commit()
+
+    fakten = {(f.jahr, f.monat): f for f in await lade_monats_fakten(db, anlage.id)}
+    for jm in ((2025, 9), (2025, 10)):  # Melder: 37,5 über die Anlagen-Summen, richtig 35,7 (nur das ID.4 hat beides)
+        eff = eauto_effizienz_des_fakts(fakten[jm].emob)
+        assert (round(eff.wert, 1), eff.quelle, eff.km) == (35.7, "ladung", 336.0), jm
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+    geladen = (await db.execute(
+        select(Anlage).options(selectinload(Anlage.investitionen).selectinload(Investition.monatsdaten))
+        .where(Anlage.id == anlage.id))).scalar_one()
+    aufrufe = []
+    echt = mf_modul.lade_monats_fakten
+
+    async def zaehlend(*a, **k):
+        aufrufe.append(1)
+        return await echt(*a, **k)
+
+    monkeypatch.setattr(mf_modul, "lade_monats_fakten", zaehlend)
+    checker = DatenChecker(db)
+    erg = await checker._check_eauto_km_oder_ladung_fehlt(geladen, heute=date(2025, 11, 15))
+    await checker._get_pv_erzeugung_map(geladen)
+    assert len(aufrufe) == 1
+    assert {e.schwere for e in erg} == {CheckSeverity.INFO.value}
+    assert {e.code for e in erg} == {"eauto_km_oder_ladung_fehlt"}
+    je_auto = {e.ziel.params["geraet"]: e for e in erg}
+    assert set(je_auto) == {gast.id, zweit.id}
+    assert je_auto[gast.id].ziel.params == {"erfassen": "2025-10", "geraet": gast.id, "feld": "km_gefahren"}
+    assert "In 2 Monaten (09/2025, 10/2025)" in je_auto[gast.id].details
+    assert je_auto[gast.id].meldung == "E-Auto „Gäste-E-Auto“ hat geladen, aber keine Kilometer"
+    assert je_auto[zweit.id].ziel.params == {"erfassen": "2025-10", "geraet": zweit.id, "feld": "ladung_kwh"}
+    assert je_auto[zweit.id].meldung == "E-Auto „Zweitwagen“ ist gefahren, aber ohne Ladung"
+    # Gegenprobe: ab Dezember ist der November abgeschlossen und zählt mit.
+    spaeter = await checker._check_eauto_km_oder_ladung_fehlt(geladen, heute=date(2025, 12, 1))
+    gast_spaeter = next(e for e in spaeter if e.ziel.params["geraet"] == gast.id)
+    assert "In 3 Monaten (09/2025, 10/2025, 11/2025)" in gast_spaeter.details

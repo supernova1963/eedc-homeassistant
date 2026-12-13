@@ -159,6 +159,8 @@ from backend.core.berechnungen.emob import (
     QUELLE_LADUNG,
     EffizienzWert,
     eauto_effizienz_100km,
+    eauto_effizienz_anlage,
+    eauto_effizienz_monat,
     eauto_effizienz_zeitraum,
 )
 from backend.core.berechnungen.imd_monatsaggregat import (
@@ -513,6 +515,8 @@ __all__ = [
     "QUELLE_KEINE",
     "EffizienzWert",
     "eauto_effizienz_100km",
+    "eauto_effizienz_anlage",
+    "eauto_effizienz_monat",
     "eauto_effizienz_zeitraum",
     "PV_KOMPONENTEN_PREFIXE",
     "WAERMEPUMPE_KOMPONENTEN_PREFIXE",

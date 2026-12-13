@@ -192,6 +192,28 @@ describe('Vorschau «Was wird geteilt» (N-833)', () => {
     expect(screen.queryByText(/Teilen ist ausgeschaltet/)).toBeNull()
   })
 
+  it('«Jetzt übertragen» scheitert: der Grund aus der Antwort steht sichtbar da; der nächste Versuch räumt ihn ab', async () => {
+    aktuelleAnlage = { ...ANLAGE_NICHT_GETEILT, community_auto_share: true }
+    vi.mocked(communityApi.getPreview).mockResolvedValue({
+      vorschau: PAYLOAD, anzahl_monate: 2, community_url: 'x', bereits_geteilt: false, nicht_teilbar_grund: null,
+    })
+    shareMock.mockClear()
+    shareMock.mockRejectedValueOnce(new Error('Community-Server antwortet nicht. Bitte später erneut versuchen.'))
+    try {
+      render(<CommunityShareBlockInhalt />)
+      fireEvent.click(await screen.findByText('Jetzt übertragen'))
+      expect(await screen.findByText('Übertragung fehlgeschlagen')).toBeInTheDocument()
+      expect(screen.getByText('Community-Server antwortet nicht. Bitte später erneut versuchen.')).toBeInTheDocument()
+      // Gegenprobe: gelingt der nächste Versuch, verschwindet die Meldung.
+      fireEvent.click(screen.getByText('Jetzt übertragen'))
+      await waitFor(() => expect(screen.queryByText('Übertragung fehlgeschlagen')).toBeNull())
+      expect(shareMock).toHaveBeenCalledTimes(2)
+    } finally {
+      aktuelleAnlage = { ...ANLAGE_NICHT_GETEILT }
+      vi.mocked(communityApi.getPreview).mockResolvedValue(null as never) // Standard der Datei (vi.mock oben)
+    }
+  })
+
   it('Gegenprobe echte Anlage: Status wie bisher, kein Demo-Satz', async () => {
     vi.mocked(communityApi.getPreview).mockResolvedValueOnce({
       vorschau: PAYLOAD, anzahl_monate: 2, community_url: 'x', bereits_geteilt: false, nicht_teilbar_grund: null,
@@ -203,7 +225,7 @@ describe('Vorschau «Was wird geteilt» (N-833)', () => {
     const absatz = screen.getByText(/Die Auswertungen sind öffentlich: auf energy\.raunet\.eu und als offene Daten/)
     expect(absatz.textContent).toMatch(/einzige ihres Bundeslands oder ihrer\s+Größenklasse, ist die dort gezeigte Zahl ihr Wert — ohne Namen, Adresse und Kennung\./)
     expect(absatz.textContent).toMatch(/bereits heruntergeladene\s+Dateien bleiben\.$/)
-    expect(absatz.textContent).not.toMatch(/Anonyme Kennzahlen/) // eigener Absatz, nicht an den Einleitungssatz gehängt
+    expect(absatz.textContent).not.toMatch(/Kennzahlen deiner Anlage/) // eigener Absatz, nicht an den Einleitungssatz gehängt
   })
 })
 

@@ -15,10 +15,12 @@ from backend.core.berechnungen.kennzahlen import spezifischer_ertrag_kwh_kwp
 from backend.core.berechnungen.pv_verteilung import wandlungsverluste_prozent
 from backend.core.berechnungen.speicher_wirkungsgrad import speicher_wirkungsgrad
 from backend.core.berechnungen.waermepumpe_kennzahl import abgrenzungs_grund, arbeitszahl
-from backend.core.berechnungen import berechne_finanz_aggregat, eauto_effizienz_100km
+from backend.core.berechnungen import berechne_finanz_aggregat
 from backend.core.berechnungen.ergebnis import ErgebnisEingang, berechne_ergebnis, ust_anteil_euro
 from backend.services.finanz_zeilen import baue_finanz_zeile
-from backend.services.monats_fakten import finanz_zeile_eingabe, komponenten_anteile_des_fakts, stromrechnung_euro
+from backend.services.monats_fakten import (
+    eauto_effizienz_des_fakts, finanz_zeile_eingabe, komponenten_anteile_des_fakts, stromrechnung_euro,
+)
 
 
 @dataclass
@@ -351,15 +353,17 @@ async def wp_funktionen_des_monats(kx: _TabellenKontext, f, typen) -> tuple:
 
 def _zeile_emob_zusatz(f, typen) -> dict[str, Any]:
     """Felder der Zeile, Teil 5a: E-Mobilität über die Heimladung hinaus (Fahrverbrauch, kWh/100 km, V2H, extern,
-    Ladevorgänge). kWh/100 km über den Layer ``eauto_effizienz_100km`` mit denselben Eingängen wie Cockpit → Komponenten
-    und Übersicht (gemessener Fahrverbrauch vor Heim + Extern, N-557)."""
+    Ladevorgänge). kWh/100 km je Auto über ``eauto_effizienz_des_fakts`` wie Cockpit → Komponenten und Übersicht
+    (gemessener Fahrverbrauch vor Heim + Extern, nur Autos mit Basis — N-557, N-873); dazu die km dieser Autos
+    (``eauto_verbrauch_basis_km``), über die der Fuß der Tabelle gewichtet."""
     emob = f.emob
     hat_auto = "e-auto" in typen
     hat_emob = hat_auto or "wallbox" in typen
-    eff = eauto_effizienz_100km(emob.fahrverbrauch_kwh, emob.ladung_kwh + emob.extern_kwh, emob.km)
+    eff = eauto_effizienz_des_fakts(emob)
     return dict(
         eauto_fahrverbrauch_kwh=_mit_wert(emob.fahrverbrauch_kwh) if hat_auto else None,
         eauto_verbrauch_kwh_100km=round(eff.wert, 2) if hat_auto and eff.wert is not None else None,
+        eauto_verbrauch_basis_km=round(eff.km, 2) if hat_auto and eff.wert is not None else None,
         eauto_v2h_entladung_kwh=_mit_wert(emob.v2h_entladung_kwh) if hat_auto else None,
         emob_ladung_extern_kwh=_mit_wert(emob.extern_kwh) if hat_emob else None,
         emob_ladung_extern_euro=_mit_wert(emob.extern_euro, 2) if hat_emob else None,

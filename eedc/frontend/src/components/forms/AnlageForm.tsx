@@ -628,7 +628,7 @@ export default function AnlageForm({ anlage, onSubmit, onCancel }: AnlageFormPro
               Automatisch teilen nach Monatsabschluss
             </span>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              Anonymisierte Monatsdaten werden nach jedem Abschluss automatisch an den Community-Benchmark gesendet.
+              Monatsdaten ohne Namen und Adresse werden nach jedem Abschluss automatisch an den Community-Benchmark gesendet.
             </p>
           </div>
         </div>

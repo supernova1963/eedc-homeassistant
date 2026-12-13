@@ -850,9 +850,12 @@ def _falte_emob_bkw_sonstiges(ctx: _FaltKontext) -> dict[str, Any]:
     sonstigen Geräte je Kategorie|Bezeichnung summiert, 0 ⇒ kein Wert (gerundet wird am Rand, `runde_rand`)."""
     monate, f = ctx.monate, ctx.f
 
+    # N-873 (R3): der Nenner eines Monats mit Basis sind die km der Autos mit Basis (`emob_verbrauch_basis_km`), nicht
+    # alle km; ein Monat ohne Basis trägt seine km für die Frage «gemessen» (wie bisher).
     emob = eauto_effizienz_zeitraum(
         EffizienzWert(None, m.get("emob_verbrauch_quelle") or "keine", m.get("emob_verbrauch_basis_kwh"),
-                      m.get("emob_km") or 0.0)
+                      (m.get("emob_verbrauch_basis_km") if m.get("emob_verbrauch_basis_km") is not None
+                       and m.get("emob_verbrauch_basis_kwh") is not None else m.get("emob_km")) or 0.0)
         for m in monate
     )
 
@@ -879,6 +882,7 @@ def _falte_emob_bkw_sonstiges(ctx: _FaltKontext) -> dict[str, Any]:
         "emob_verbrauch_100km": emob.wert,
         "emob_verbrauch_quelle": emob.quelle,
         "emob_verbrauch_basis_kwh": summe(f("emob_verbrauch_basis_kwh")),
+        "emob_verbrauch_basis_km": summe(f("emob_verbrauch_basis_km")),
         "emob_ladung_gesamt_kwh": summe(f("emob_ladung_gesamt_kwh")),
         "emob_ladung_pv_kwh": summe(f("emob_ladung_pv_kwh")),
         "emob_ladung_netz_kwh": summe(f("emob_ladung_netz_kwh")),

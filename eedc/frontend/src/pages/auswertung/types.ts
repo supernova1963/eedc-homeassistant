@@ -135,8 +135,10 @@ export interface MonatsZeitreihe {
   /** Ø Außentemperatur des Monats (Backend `durchschnittstemperatur_c`). */
   temperatur_avg_c?: number | null
   eauto_fahrverbrauch?: number | null
-  /** kWh/100 km aus dem Layer (`eauto_effizienz_100km`); Fuß mengengewichtet mit den km. */
+  /** kWh/100 km aus dem Layer (`eauto_effizienz_monat`, je Auto); Fuß mengengewichtet mit `eauto_km_basis`. */
   eauto_kwh_100km?: number | null
+  /** N-873: die km hinter `eauto_kwh_100km` — nur die der Autos mit Basis; Gewicht des Fußes, keine Spalte. */
+  eauto_km_basis?: number | null
   /** V2H-Rückspeisung — gleicher Schlüssel wie die Tagesspalte. */
   v2h_entladung?: number | null
   emob_extern_kwh?: number | null
@@ -305,6 +307,7 @@ export function createMonatsZeitreihe(
       temperatur_avg_c: md.durchschnittstemperatur_c ?? null,
       eauto_fahrverbrauch: md.eauto_fahrverbrauch_kwh ?? null,
       eauto_kwh_100km: md.eauto_verbrauch_kwh_100km ?? null,
+      eauto_km_basis: md.eauto_verbrauch_basis_km ?? null,
       v2h_entladung: md.eauto_v2h_entladung_kwh ?? null,
       emob_extern_kwh: md.emob_ladung_extern_kwh ?? null,
       emob_extern_euro: md.emob_ladung_extern_euro ?? null,

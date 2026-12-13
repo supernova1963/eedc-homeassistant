@@ -787,7 +787,7 @@ async def _berechne_monat(
         wallbox_zuordnung=await wallbox_zuordnung_des_monats(
             db, anlage_id, investitionen, resolved, jahr, monat, ist_aktueller_monat=ist_aktueller_monat),
     )
-    emob_entscheid = _out.get("emob_entscheid")
+    emob_entscheid, emob_km_je_auto = _out.get("emob_entscheid"), _out.get("emob_km_je_auto")
     # HA-Bauform E4d: die gemessene WP-0 der Monatszeile als letzte Quelle (Docstring dort).
     _wp_gemessene_null_aus_fakt(resolved, monats_fakt)
     # ── extrahiere_werte (Vorlage 2: Abschnitt in aggregation.py, Schnittstelle 2 ein / 10 aus) ──
@@ -989,7 +989,7 @@ async def _berechne_monat(
         investitionen_financials, wp_ersparnis, wp_ersparnis_berechnung_text,
     )
     # ── emob_aggregat_und_kennzahlen (Vorlage 2: Abschnitt in finanzen.py, Schnittstelle 12 ein / 4 aus) ──
-    _out = emob_aggregat_und_kennzahlen(anlage=anlage, emob_ladung_extern=emob_ladung_extern, einspeise_erloes=einspeise_erloes, emob_ersparnis=emob_ersparnis, ev_ersparnis=ev_ersparnis, get_val=get_val, investitionen=investitionen, investitionen_financials=investitionen_financials, jahr=jahr, monat=monat, netzbezug_kosten=netzbezug_kosten, pv=pv, wp_ersparnis=wp_ersparnis)
+    _out = emob_aggregat_und_kennzahlen(anlage=anlage, emob_ladung_extern=emob_ladung_extern, einspeise_erloes=einspeise_erloes, emob_ersparnis=emob_ersparnis, ev_ersparnis=ev_ersparnis, get_val=get_val, investitionen=investitionen, investitionen_financials=investitionen_financials, jahr=jahr, monat=monat, netzbezug_kosten=netzbezug_kosten, pv=pv, wp_ersparnis=wp_ersparnis, monats_fakt=monats_fakt, emob_entscheid=emob_entscheid, emob_km_je_auto=emob_km_je_auto)
     emob_eff = _out["emob_eff"]
     emob_ladung_gesamt = _out["emob_ladung_gesamt"]
     emob_ersparnis_berechnung = _out.get("emob_ersparnis_berechnung")
@@ -1138,9 +1138,8 @@ async def _berechne_monat(
         emob_ladung_extern_kwh=emob_ladung_extern,
         emob_v2h_kwh=emob_v2h,
         emob_ladung_gesamt_kwh=emob_ladung_gesamt,
-        emob_verbrauch_basis_kwh=(
-            round(emob_eff.basis_kwh, 2) if emob_eff.basis_kwh is not None else None
-        ),
+        emob_verbrauch_basis_kwh=round(emob_eff.basis_kwh, 2) if emob_eff.basis_kwh is not None else None,
+        emob_verbrauch_basis_km=round(emob_eff.km, 2) if emob_eff.basis_kwh is not None else None,  # N-873
         hat_emobilitaet=hat_emobilitaet,
         # Komponenten — BKW
         bkw_erzeugung_kwh=get_val("bkw_erzeugung_kwh"),

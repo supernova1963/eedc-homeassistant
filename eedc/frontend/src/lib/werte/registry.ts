@@ -139,9 +139,10 @@ export const WERTE_METRIKEN: WerteMetrik[] = [
   // ⚠ km am Tag: am Tag der Rückkehr nach einer Zählerlücke trägt der Wert den Sprung (Lückenregel).
   { key: 'eauto_km',           label: 'E-Auto',            unit: 'km',      gruppe: 'eauto',       decimals: 0, aggregation: 'sum', defaultVisible: false, granular: MONAT_TAG, higherIsBetter: undefined },
   { key: 'eauto_fahrverbrauch', label: 'Fahrverbrauch',    unit: 'kWh',     gruppe: 'eauto',       decimals: 1, aggregation: 'sum', defaultVisible: false, granular: MONAT_TAG, higherIsBetter: false },
-  // Layer-Quote (gemessener Fahrverbrauch vor Heim + Extern); der Fuß ist Σ Menge ÷ Σ km wie im Layer
-  // (`eauto_effizienz_zeitraum`) — mengengewichtet mit den km, Monate ohne Quote zählen nicht.
-  { key: 'eauto_kwh_100km',    label: 'Verbrauch',         unit: 'kWh/100 km', gruppe: 'eauto',    decimals: 1, aggregation: 'gewichtet', gewicht: 'eauto_km', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: false },
+  // Layer-Quote (je Auto gemessener Fahrverbrauch vor Heim + Extern); der Fuß ist Σ Menge ÷ Σ km wie im Layer
+  // (`eauto_effizienz_zeitraum`) — mengengewichtet mit den km der Autos mit Basis (N-873, `eauto_km_basis`; mit
+  // zwei Autos sind das nicht alle km), Monate ohne Quote zählen nicht.
+  { key: 'eauto_kwh_100km',    label: 'Verbrauch',         unit: 'kWh/100 km', gruppe: 'eauto',    decimals: 1, aggregation: 'gewichtet', gewicht: 'eauto_km_basis', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: false },
   { key: 'eauto_ladung',       label: 'E-Auto Ladung',     unit: 'kWh',     gruppe: 'eauto',       decimals: 0, aggregation: 'sum', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: undefined },
   { key: 'emob_extern_kwh',    label: 'Ladung extern',     unit: 'kWh',     gruppe: 'eauto',       decimals: 0, aggregation: 'sum', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: undefined },
   { key: 'emob_extern_euro',   label: 'Ladung extern',     unit: '€',       gruppe: 'eauto',       decimals: 2, aggregation: 'sum', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: false },

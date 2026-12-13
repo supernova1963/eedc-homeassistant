@@ -1390,13 +1390,31 @@ die Summe der Stunden ergibt den Tag.
 3. sonst:                     —   (nie 0,0 erfinden)
 ```
 
-Die Ladungs-Näherung **überschätzt** den echten Fahrverbrauch (AC-Ladung an der Wallbox enthält Ladeverluste ~10–15 %, blendet SoC-Drift + nicht erfasste Fremdladung aus) — in der UI als „≈ aus Ladung (inkl. Ladeverluste)" gelabelt. Vorteil: funktioniert auch ohne Verbrauchssensor (den die wenigsten Fahrzeuge liefern). Alle Read-Sites zeigen denselben Wert. Symmetrie abgesichert durch `test_emob_readsite_symmetrie.py` und `test_n555_fahrverbrauch_bleibt_fahrverbrauch.py`.
+Die Ladungs-Näherung **überschätzt** den echten Fahrverbrauch (AC-Ladung an der Wallbox enthält Ladeverluste ~10–15 %, blendet SoC-Drift + nicht erfasste Fremdladung aus). Die Oberfläche beschriftet die Herkunft nicht; die Antworten tragen sie als `emob_verbrauch_quelle` («gemessen»/«ladung»), «Monat teilen» nennt die Zahl nur bei «gemessen». Vorteil: funktioniert auch ohne Verbrauchssensor (den die wenigsten Fahrzeuge liefern). Alle Read-Sites zeigen denselben Wert. Symmetrie abgesichert durch `test_emob_readsite_symmetrie.py` und `test_n555_fahrverbrauch_bleibt_fahrverbrauch.py`.
+
+**Anlage mit mehreren E-Autos — N-873 (Issue #453):** Die Regel oben gilt **je Auto und Monat** (Fahrverbrauch des
+Autos vor Heim + Extern des Autos, geteilt durch seine km). Die Anlage (*Cockpit → Monat/Jahr*, Block «E-Mobilität»,
+Kachel «Verbrauch»; *Auswertungen → Tabelle*, Spalte «Verbrauch»; PDF-Monatsbericht; «Monat teilen») summiert Menge und
+km **nur der Autos mit Basis** — km über 0 und eine Energiemenge (`eauto_effizienz_anlage` über `eauto_effizienz_monat`;
+aus den Monats-Fakten `services/monats_fakten/ableitungen.py::eauto_effizienz_des_fakts`). Ein Gäste-Auto, das lädt,
+aber keine km hat, zählt weder im Zähler noch im Nenner; ebenso ein Auto mit km ohne jede Energiemenge. „gemessen" steht
+nur, wenn jedes Auto mit Basis gemessen ist, sonst „Näherung über die Ladung". Dienstwagen zählen nicht (sie stehen in
+den Monats-Fakten nicht unter den privaten Autos). **Extern je Auto:** Trägt die Auto-Seite das Extern-Paar (Topf-Regel
+`waehle_extern_paar`, unten), gehört das Extern jeder Auto-Zeile zu ihrem Auto (`EmobFakten.extern_je_fahrzeug`);
+trägt die Wallbox-Zeile (Altbestand) es, gehört es zu keinem Auto (`extern_ohne_auto_kwh`) und geht in den Zähler,
+solange mindestens ein Auto mit Basis über die Ladung rechnet — nichts wird verteilt. Bis 13.12.2026 rechnete die Anlage
+über die Summen aller Autos: die Ladung eines Autos ohne km stand im Zähler ohne seinen Nenner (gemeldet 37,5 statt 35,7),
+der gemessene Fahrverbrauch eines Autos wurde durch die km beider geteilt (26,6 «gemessen» statt 28,2). Die Sichten je
+Auto (E-Auto-Hub, HA-Sensor `e_auto_verbrauch_kwh_100km`) rechneten immer je Auto. Ein Auto ohne km bzw. ohne Energie
+meldet der Daten-Checker (`eauto_km_oder_ladung_fehlt`, Hinweis ohne Sperre). Die Community-Sendung bleibt unverändert.
 
 **Zeitraum (Jahr, Übersicht, Hub, Auswertungen) — N-557:** Jeder Monat entscheidet für sich (Regel oben), der
 Zeitraum ist die **Summe der Monatswerte geteilt durch die Summe der Kilometer**
 (`eauto_effizienz_zeitraum`; *Cockpit → Jahr* ruft sie über die Jahresroute). Monate ohne jede
 Energiemenge zählen weder im Zähler noch im Nenner. „gemessen" steht nur, wenn **jeder** Monat mit Kilometern gemessen
-ist, sonst „Näherung über die Ladung".
+ist, sonst „Näherung über die Ladung". **N-873:** Die km eines Monats sind dabei die km der Autos mit Basis
+(`emob_verbrauch_basis_km` der Monatsantwort, in der Tabelle `eauto_verbrauch_basis_km`; `emob_km` bleibt die Summe
+aller privaten Autos). Der Fuß der Spalte «Verbrauch» in *Auswertungen → Tabelle* gewichtet mit diesen km.
 
 **„Ladung gesamt" — N-557:** Heimladung **plus Extern**, soweit Extern bekannt ist (mit Sensor im laufenden Monat
 sofort, bei Pflege von Hand ab dem Monatsabschluss); darunter „davon extern … kWh". Eine **eigene** Anzeige-Größe

@@ -201,7 +201,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **46 Kategorien** mit **202 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **46 Kategorien** mit **203 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -257,6 +257,7 @@ eedc prüft **46 Kategorien** mit **202 Befunden** (gezählt an `CheckKategorie`
 | [eedc und Home Assistant rechnen mit verschiedenen Zeitzonen](#zeitzone_abweichung) `zeitzone_abweichung` | §4.12 | Sprung | Zum Neustart |
 | [Autos haben mehr zu Hause geladen, als die Wallbox gemessen hat](#emob_autos_mehr_als_wallbox) `emob_autos_mehr_als_wallbox` | §4.3.9 | Sprung | Monat öffnen |
 | [Heimladung am Dienstwagen fehlt](#emob_dienstwagen_heimladung_fehlt) `emob_dienstwagen_heimladung_fehlt` | §4.3.9 | Sprung | Monat öffnen |
+| [E-Auto mit Ladung ohne Kilometer (oder Kilometer ohne Ladung)](#eauto_km_oder_ladung_fehlt) `eauto_km_oder_ladung_fehlt` | §4.3.9 | Sprung | Monat öffnen |
 | [PV-Ladung größer als Gesamtladung](#emob_pv_ladung_groesser_gesamt) `emob_pv_ladung_groesser_gesamt` | §4.5 | Sprung | Monat öffnen |
 | [Elektrischer Anteil eines Plug-in-Hybrids unbestimmt](#phev_anteil_unbestimmt) `phev_anteil_unbestimmt` | §4.20 | Sprung | Gerät bearbeiten |
 | [Gleicher Sensor an Wallbox und E-Auto](#emob_gleicher_sensor_wallbox_eauto) `emob_gleicher_sensor_wallbox_eauto` | §4.3.9 | Sprung | Zuordnung prüfen |
@@ -2163,6 +2164,29 @@ dienstlich.
 **Was ohne Handlung gilt**
 Der Rest der Wallbox geht an die privaten Autos ohne eigene Messung; lädt der Dienstwagen zu Hause, ist deren Ladung zu
 hoch.
+
+##### E-Auto mit Ladung ohne Kilometer (oder Kilometer ohne Ladung) <a name="eauto_km_oder_ladung_fehlt"></a>
+
+**Was eedc sieht**
+Ein privates E-Auto hat in einem abgeschlossenen Monat geladen (zu Hause oder unterwegs) oder einen Fahrverbrauch, aber
+keine gefahrenen Kilometer — oder es hat Kilometer, aber weder Ladung noch Fahrverbrauch. Den Verbrauch je 100 km der
+Anlage (Cockpit, Block «E-Mobilität», Kachel «Verbrauch») rechnet eedc nur über die Autos, die in diesem Monat beides
+haben; dieses Auto zählt dort nicht mit. Die Details nennen die Zahl der Monate und höchstens die drei jüngsten.
+
+**Lösungsweg**
+1. Am Befund **«Monat öffnen»** klicken — der Monatsabschluss des jüngsten betroffenen Monats öffnet sich beim Auto am
+   fehlenden Feld («Gefahrene km» bzw. «Heim: gesamt»).
+2. Fehlen die Kilometer: in [Datenquellen](eedc:/einstellungen/datenquellen) (*Einstellungen → Datenquellen*) beim
+   Auto den Kilometerstand-Sensor auf «Gefahrene km» zuordnen, oder die gefahrenen Kilometer im Monatsabschluss eintragen. Fehlt die Ladung: die Heimladung des Autos eintragen oder ihren
+   Sensor zuordnen. Dasselbe für die übrigen genannten Monate.
+3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
+
+Ein Gäste-Auto, das nur zu Hause lädt und dessen Kilometer niemand erfasst, kann so bleiben: Seine Ladung zählt weiter
+zur Heimladung, nur nicht im Verbrauch je 100 km.
+
+**Was ohne Handlung gilt**
+Der Verbrauch je 100 km der Anlage gilt für die Autos mit Kilometern und Ladung bzw. Fahrverbrauch; Heimladung, Kosten,
+PV-Anteil und die Werte je Auto im E-Auto-Hub bleiben unverändert.
 
 ##### Gleicher Sensor an Wallbox und E-Auto <a name="emob_gleicher_sensor_wallbox_eauto"></a>
 

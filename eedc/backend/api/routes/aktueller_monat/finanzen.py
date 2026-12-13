@@ -21,7 +21,7 @@ from backend.core.berechnungen.anlagen_kwp import anlagen_kwp
 from backend.core.berechnungen import (
     betriebskosten_je_investition,
     bewerte_eigenverbrauch,
-    eauto_effizienz_100km,
+    eauto_effizienz_monat,
     einspeise_erloes_euro,
     spezifischer_ertrag_kwh_kwp,
 )
@@ -591,7 +591,7 @@ def wp_aggregat_aus_zeilen(investitionen_financials, wp_ersparnis, wp_ersparnis_
     return summe, text
 
 
-def emob_aggregat_und_kennzahlen(*, anlage, einspeise_erloes, emob_ladung_extern=None, emob_ersparnis, ev_ersparnis, get_val, investitionen, investitionen_financials, jahr, monat, netzbezug_kosten, pv, wp_ersparnis):
+def emob_aggregat_und_kennzahlen(*, anlage, einspeise_erloes, emob_ladung_extern=None, emob_ersparnis, ev_ersparnis, get_val, investitionen, investitionen_financials, jahr, monat, netzbezug_kosten, pv, wp_ersparnis, monats_fakt=None, emob_entscheid=None, emob_km_je_auto=None):
     """G20-2: eMob-Ersparnis-Aggregat = Summe der Fahrzeug-Zeilen, E-Auto-Effizienz, spezifischer Ertrag.
 
     Aus `get_aktueller_monat` Zeilen 1931-1990 (Stand vor dem Umzug) byte-identisch herausgeloest — Vorlage 2.
@@ -630,15 +630,10 @@ def emob_aggregat_und_kennzahlen(*, anlage, einspeise_erloes, emob_ladung_extern
         if _heim is not None or emob_ladung_extern is not None else None
     )
 
-    # Ø Verbrauch (kWh/100 km) via zentralem Helper aus den FINALEN (ggf. connector-
-    # überschriebenen) Werten — gemessener Fahrverbrauch hat Vorrang vor Ladung.
-    # N-557: die Näherung ist Heim + Extern, wie der Vertrag des Helfers es verlangt
-    # (`core/berechnungen/emob.py`); bis 25.09.2026 bekam er hier nur die Heimladung.
-    emob_eff = eauto_effizienz_100km(
-        get_val("emob_verbrauch_kwh") or 0,
-        emob_ladung_gesamt or 0,
-        get_val("emob_km") or 0,
-    )
+    # Ø Verbrauch (kWh/100 km): je Auto gemessener Fahrverbrauch vor Heim + Extern (N-557), die Anlage summiert Basis
+    # und km der Autos mit Basis (N-873, `eauto_effizienz_monat`). Bis 13.12.2026 stand hier ein Aufruf über die
+    # Anlagen-Summen — mit zwei Autos teilte er den Fahrverbrauch des einen durch die km beider (Issue #453).
+    emob_eff = eauto_effizienz_monat(**_emob_eingaenge_je_auto(monats_fakt, emob_entscheid, emob_km_je_auto))
 
     # Spez. Ertrag über den Nenner-SoT (F-58). Hier stand bis 2026-08-24 der
     # gepflegte `anlage.leistung_kwp` mit der Begründung „gleiche Basis wie der
@@ -667,6 +662,38 @@ def emob_aggregat_und_kennzahlen(*, anlage, einspeise_erloes, emob_ladung_extern
     _loc = locals()  # nur gebundene Namen zurueckgeben — ein bedingt gesetzter Name bleibt sonst UnboundLocal
     return {k: _loc[k] for k in ("emob_eff", "emob_ersparnis", "emob_ersparnis_berechnung", "emob_ladung_gesamt", "spez_ertrag", "spez_ertrag_nenner_kwp",) if k in _loc}
 
+
+
+def _r2(werte) -> dict:
+    """Je Auto auf zwei Stellen gerundet — wie ``get_val`` die Anlagen-Summen rundete (ein Auto bleibt bitgleich)."""
+    return {i: round(float(w), 2) for i, w in werte.items()}
+
+
+def _emob_eingaenge_je_auto(monats_fakt, emob_entscheid, emob_km_je_auto) -> dict:
+    """N-873: die Eingänge von ``eauto_effizienz_monat`` je privatem Auto, aus derselben Herkunft wie die
+    Anlagen-Felder der Route. Fahrverbrauch nur aus dem Monats-Fakt (wie ``emob_verbrauch_kwh``); km aus der
+    Summe der Sensoren je Auto, wenn ``emob_heimladung_pool`` daraus ``emob_km`` gebildet hat, sonst aus dem Fakt;
+    Heimladung aus dem Entscheid der Route, sonst aus dem Fakt; Extern wie ``komponenten._emob_mengen`` aus dem
+    Entscheid, wenn sein Topf Extern über 0 trägt, sonst aus dem Fakt. Nichts wird verteilt."""
+    mf = monats_fakt.emob if monats_fakt is not None else None
+    heim = (
+        {i: a.ladung_kwh for i, a in emob_entscheid.je_auto.items()} if emob_entscheid is not None
+        else {i: a.ladung_kwh for i, a in mf.je_auto.items()} if mf is not None else {}
+    )
+    if emob_entscheid is not None and emob_entscheid.pool.extern_kwh > 0:
+        extern, ohne_auto = emob_entscheid.extern_je_auto, emob_entscheid.extern_ohne_auto_kwh
+    elif mf is not None and mf.extern_kwh > 0:
+        extern, ohne_auto = mf.extern_je_fahrzeug, mf.extern_ohne_auto_kwh
+    else:
+        extern, ohne_auto = {}, 0.0
+    km = emob_km_je_auto if emob_km_je_auto is not None else (mf.km_je_fahrzeug if mf is not None else {})
+    return {
+        "fahrverbrauch_je_auto": _r2(mf.fahrverbrauch_je_fahrzeug if mf is not None else {}),
+        "heimladung_je_auto": _r2(heim),
+        "extern_je_auto": _r2(extern),
+        "km_je_auto": _r2(km),
+        "extern_ohne_auto_kwh": round(float(ohne_auto), 2),
+    }
 
 
 @dataclass(frozen=True)

@@ -29,7 +29,7 @@ eedc ist um **drei Analyse-Achsen** herum aufgebaut. Statt vieler nebeneinander 
 | **Komponenten** | **Was?** | Detailsicht je Gerätetyp: PV-Anlage, Speicher, Wärmepumpe, Wallbox, E-Auto, Balkonkraftwerk, Sonstiges |
 | **Auswertungen** | **Wie?** | Auswertende Sichten quer über die Zeit: Finanzen, ROI, Prognose-Genauigkeit, CO₂, Tabelle |
 
-Daneben stehen in der oberen Leiste die **Community** (anonymer Vergleich mit anderen Anlagen) sowie die beiden Meta-Einträge **Hilfe** und **Einstellungen**.
+Daneben stehen in der oberen Leiste die **Community** (Vergleich mit anderen Anlagen, ohne Namen und Adresse) sowie die beiden Meta-Einträge **Hilfe** und **Einstellungen**.
 
 ### 1.1 Die drei Achsen im Detail
 
@@ -39,7 +39,7 @@ Daneben stehen in der oberen Leiste die **Community** (anonymer Vergleich mit an
 
 ### 1.2 Community, Hilfe und Einstellungen
 
-- **Community** ist ein eigener Hauptbereich mit dem anonymen Benchmark-Vergleich (siehe [§5](#5-community)).
+- **Community** ist ein eigener Hauptbereich mit dem Benchmark-Vergleich (ohne Namen und Adresse) (siehe [§5](#5-community)).
 - **Hilfe** öffnet dieses Handbuch direkt in der App — kein Tab-Wechsel, funktioniert auch in der HA-Companion-App (siehe [§7](#7-hilfe-in-der-app)).
 - **Einstellungen** führt zu einem **Kachel-Raster** mit allen Konfigurations-Bereichen (Stammdaten, Komponenten erfassen, Infothek, Daten, Integration, Datenquellen, System). Alles Einrichten und Datenpflegen liegt dort — beschrieben in [Teil III: Einstellungen](HANDBUCH_EINSTELLUNGEN.md).
 
@@ -474,7 +474,7 @@ Die **Monat**-Sicht ist das Referenz-Muster der Zeit-Achse: ein ausgewählter Mo
 - **Energiebilanz** — PV-Erzeugung, Direktverbrauch, Einspeisung, Netzbezug
 - **Wandlungsverluste** — misst deine Anlage ihre Strings mit eigenen Zählern **und** hat sie einen Anlagenzähler hinter dem Wechselrichter, steht in der Vergleichstabelle unter „PV-Erzeugung" eine Unterzeile, z. B. **„Wandlungsverluste 36,0 kWh (5,7 %)"** — die Prozentzahl bezieht sich auf die Summe der String-Zähler. Der Hinweis an der Zeile: „Differenz zwischen der Summe der String-Zähler (vor dem Wechselrichter) und dem Anlagenzähler (dahinter). Ersparnis, USt und CO₂ rechnen mit dem Eigenverbrauch ohne diese Verluste; Bilanz, Autarkie und Eigenverbrauchsquote tragen sie weiter." Kann eedc die Differenz nicht sicher als Wechselrichterverlust werten — ein DC-gekoppelter Speicher am Wechselrichter, mehr als 10 % Differenz, ein Balkonkraftwerk außerhalb des Anlagenzählers —, nennt der Hinweis den Grund („Angezeigt, nicht bewertet: …"), und die Ersparnis rechnet ohne Abzug; der Daten-Checker (Kategorie „PV – Messpunkt") sagt, was zu tun ist. Ohne Anlagenzähler oder wenn die Strings nicht mehr zählen als der Anlagenzähler, erscheint keine Zeile. Die Zahl kommt aus den Zählerständen (mit Home Assistant aus dessen Langzeitstatistik); ein Monat, den eedc nur aus den Tageswerten kennt, zeigt keine.
 - **Finanzen** — Komponenten-Finanz-Tabelle (Saldo je Komponente) mit Sprung in die volle Finanzrechnung (siehe unten)
-- **Komponenten-Sektionen** — Status je vorhandener Komponente mit kWh-Werten
+- **Komponenten-Sektionen** — Status je vorhandener Komponente mit kWh-Werten. Die Kachel **«Verbrauch»** im Block «E-Mobilität» (kWh/100 km) rechnet je Auto und zählt nur die Autos, die im Monat Kilometer und Ladung oder Fahrverbrauch haben; ein Auto ohne Kilometer meldet der Daten-Checker («… hat geladen, aber keine Kilometer»)
 - **Datenquellen-Kennzeichnung** — pro Feld ist die Herkunft der Werte sichtbar (HA-Statistik, MQTT, Connector, gespeichert)
 - **SOLL/IST** — gegen die Solarprognose
 - **Monatsprognose (PVGIS)** — wie weit der laufende Monat gegen die Prognose für den **ganzen** Monat ist
@@ -1609,9 +1609,11 @@ Der interaktive Überblick über alle Monatswerte in einer sortierbaren Tabelle 
 > | **Speicher** | Ladung, Entladung, Effizienz, **Netzladung** | Ladung, Entladung, Effizienz, **Vollzyklen (Entladung)** |
 > | Weitere | **Ø Außentemperatur**, **Dienstliche Ladekosten** (Finanzen), Abgabe an Dritte | **Temperatur min**, **Börsenpreis min**, **Abgabe an Dritte** |
 >
-> - **Verbrauch (kWh/100 km)** ist dieselbe Kennzahl wie im E-Auto-Hub: gemessener Fahrverbrauch, sonst die Ladung
->   (zu Hause + extern) je Kilometer. Die Summenzeile ist **Σ Menge ÷ Σ km** — kein Durchschnitt der Monatswerte;
->   ein Monat mit Kilometern, aber ohne Energiemenge, zählt dabei nicht mit.
+> - **Verbrauch (kWh/100 km)** rechnet wie der E-Auto-Hub je Auto: gemessener Fahrverbrauch, sonst die Ladung
+>   (zu Hause + extern) je Kilometer. Mit mehreren Autos zählen nur die, die im Monat Kilometer **und** Ladung oder
+>   Fahrverbrauch haben — ein Gäste-Auto, das lädt, aber keine Kilometer hat, zählt nicht mit. Die Summenzeile ist
+>   **Σ Menge ÷ Σ km** dieser Autos — kein Durchschnitt der Monatswerte; ein Monat mit Kilometern, aber ohne
+>   Energiemenge, zählt dabei nicht mit.
 > - **Fahrverbrauch, V2H, Ladung extern, Ladevorgänge und Kälte** stehen im Monat **nur mit Wert** wie in
 >   *Cockpit → Monat*: ein Monat mit 0 zeigt „—". Der Betriebsart-Strom (Kühlen, Lüften, Entfeuchten, nicht
 >   aufgeteilt) steht nur, wenn deine Wärmepumpe ihn aufteilt (Betriebsart-Zähler oder Betriebsmodus-Signal), die
@@ -1655,14 +1657,14 @@ Der interaktive Überblick über alle Monatswerte in einer sortierbaren Tabelle 
 
 ## 5. Community
 
-Der Community-Vergleich ermöglicht **anonyme Benchmarks** mit anderen PV-Anlagen-Besitzern. Er ist ein eigener Hauptbereich mit Sub-Reitern.
+Der Community-Vergleich ermöglicht **Benchmarks** mit anderen PV-Anlagen-Besitzern, ohne Namen und Adresse. Er ist ein eigener Hauptbereich mit Sub-Reitern.
 
 ### 5.1 Daten teilen (Voraussetzung)
 
-Bevor der Vergleich Werte zeigt, teilst du deine Anlagendaten anonym. Den Schalter dafür findest du unter **Einstellungen → Stammdaten → Community-Share**:
+Bevor der Vergleich Werte zeigt, teilst du deine Anlagendaten ohne Namen und Adresse. Den Schalter dafür findest du unter **Einstellungen → Stammdaten → Community-Share**:
 
 - **Vorschau:** zeigt, welche Daten geteilt werden
-- **Anonymisierung:** nur Bundesland, keine Adresse/PLZ
+- **Ohne Namen und Adresse:** nur Bundesland, keine Adresse/PLZ
 - **Jederzeit löschbar:** „Geteilte Daten löschen“ im selben Block entfernt die Daten dieser Anlage vom Community-Server und schaltet das automatische Teilen aus
 
 Solange nichts geteilt ist, führt der Community-Bereich dich mit „Jetzt teilen" direkt zu diesem Schalter. Der Teilen-Status ist zusätzlich in der Status-Fußzeile sichtbar.

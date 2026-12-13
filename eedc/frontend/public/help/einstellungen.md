@@ -79,7 +79,7 @@ Bei fester Modellwahl versucht eedc zuerst das gewählte Modell und fällt bei f
 >
 > **Nicht mehr verfügbar (Stand Juli 2026):** Für **ECMWF Seamless**, **MeteoSwiss Seamless** und **ECMWF IFS (9 km)** liefert Open-Meteo keine Strahlungsdaten mehr. eedc erkennt das und rechnet für diese Anlagen mit `auto` weiter — die Prognose bleibt vollständig, die Modellwahl greift aber nicht. Empfehlung: **ICON Seamless** (Deutschland) bzw. **MeteoSwiss ICON-CH2** (Alpenraum).
 
-**PV-Prognose-Quelle für diese Anlage:** Hier wählst du, mit welcher Prognose eedc arbeitet — vier Optionen: **eedc-optimiert (Standard)** (Open-Meteo mit anlagenspezifischem Lernfaktor; funktioniert auch ohne Home Assistant), **Solcast (pur, ohne Korrektur)**, **SFML (pur, aus Home Assistant)** (Solar Forecast ML) und **NoxCast (pur, aus Home Assistant)**. SFML und NoxCast lesen ihre Werte aus Home Assistant und setzen deshalb eine **verbundene** Instanz voraus — als Add-on oder über einen langlebigen Zugriffstoken; Solcast geht über die Integration in Home Assistant oder über einen eigenen API-Token. SFML und NoxCast stehen nur in der Liste, wenn eedc ihre Integration in Home Assistant erkennt; fehlt eine, sagt ein Satz unter dem Feld, warum (nicht verbunden, Erkennung läuft noch, nicht abrufbar, nicht erkannt). Nach dem Einrichten in Home Assistant kann die Erkennung bis zu 20 Minuten dauern — öffne das Formular danach neu. Ist NoxCast vorhanden, aber nicht verwendbar, steht die Option gesperrt mit dem Grund. Eine gespeicherte Wahl bleibt in der Liste stehen. Was eedc erkannt hat, steht direkt unter der Quellenwahl. Ist die gewählte Quelle nicht erreichbar, rechnet eedc mit seiner eigenen Prognose weiter und sagt es; der Daten-Checker nennt es als Hinweis. Jede Quelle zählt in der Prognosegüte gleich; bei mehreren Anlagen zählt eine Quelle aus Home Assistant nur an der Anlage, an der sie hier gewählt ist ([Prognosen §2.5](HANDBUCH_PROGNOSEN.md#25-sfml-und-noxcast--prognosen-aus-home-assistant)).
+**PV-Prognose-Quelle für diese Anlage:** Hier wählst du, mit welcher Prognose eedc arbeitet — vier Optionen: **eedc-optimiert (Standard)** (Open-Meteo mit anlagenspezifischem Lernfaktor; funktioniert auch ohne Home Assistant), **Solcast (pur, ohne Korrektur)**, **SFML (pur, aus Home Assistant)** (Solar Forecast ML) und **NoxCast (pur, aus Home Assistant)**. SFML und NoxCast lesen ihre Werte aus Home Assistant und setzen deshalb eine **verbundene** Instanz voraus — als Add-on oder über einen langlebigen Zugriffstoken; Solcast kommt über die Solcast-Integration in Home Assistant – den Schlüssel trägst du dort ein, nicht in eedc; ohne verbundenes Home Assistant gibt es Solcast in eedc nicht. SFML und NoxCast stehen nur in der Liste, wenn eedc ihre Integration in Home Assistant erkennt; fehlt eine, sagt ein Satz unter dem Feld, warum (nicht verbunden, Erkennung läuft noch, nicht abrufbar, nicht erkannt). Nach dem Einrichten in Home Assistant kann die Erkennung bis zu 20 Minuten dauern — öffne das Formular danach neu. Ist NoxCast vorhanden, aber nicht verwendbar, steht die Option gesperrt mit dem Grund. Eine gespeicherte Wahl bleibt in der Liste stehen. Was eedc erkannt hat, steht direkt unter der Quellenwahl. Ist die gewählte Quelle nicht erreichbar, rechnet eedc mit seiner eigenen Prognose weiter und sagt es; der Daten-Checker nennt es als Hinweis. Jede Quelle zählt in der Prognosegüte gleich; bei mehreren Anlagen zählt eine Quelle aus Home Assistant nur an der Anlage, an der sie hier gewählt ist ([Prognosen §2.5](HANDBUCH_PROGNOSEN.md#25-sfml-und-noxcast--prognosen-aus-home-assistant)).
 
 **Steuerliche Behandlung:**
 
@@ -225,9 +225,9 @@ Diese Kachel kombiniert die PVGIS-Langfristprognose mit den Wetter-Provider-Eins
 
 ### 2.4 Community-Share
 
-Der Schalter zum anonymen Teilen deiner Anlagendaten für den [Community-Vergleich](HANDBUCH_BEDIENUNG.md#5-community). Der „Teilen"-Umschalter sitzt im Block-Kopf, der Inhalt zeigt eine **Vorschau** der geteilten Daten (abgeblendet, wenn aus):
+Der Schalter zum Teilen deiner Anlagendaten (ohne Namen und Adresse) für den [Community-Vergleich](HANDBUCH_BEDIENUNG.md#5-community). Der „Teilen"-Umschalter sitzt im Block-Kopf, der Inhalt zeigt eine **Vorschau** der geteilten Daten (abgeblendet, wenn aus):
 
-- **Anonymisierung:** nur Bundesland, keine Adresse/PLZ.
+- **Ohne Namen und Adresse:** nur Bundesland, keine Adresse/PLZ.
 - **Öffentlich** (Text am Schalter seit 4.4.0): Die Auswertungen sind öffentlich: auf energy.raunet.eu und als offene Daten zum Herunterladen (Lizenz CC BY 4.0). Ist deine Anlage in einem Monat die einzige ihres Bundeslands oder ihrer Größenklasse, ist die dort gezeigte Zahl ihr Wert – ohne Namen, Adresse und Kennung. Löschst du deine Daten, verschwinden sie von der Seite und aus neuen Dateien; bereits heruntergeladene Dateien bleiben.
 - **Jederzeit löschbar:** „Geteilte Daten löschen“ entfernt die Daten dieser Anlage vom Community-Server und schaltet das automatische Teilen aus; die Daten in eedc bleiben. Ein in eedc gelöschter Monat verschwindet beim nächsten Teilen auch auf dem Server.
 - **Eine Anlage, ein Eintrag** (seit 4.3.5): eedc vergibt beim ersten Teilen eine zufällige Kennung und schickt sie bei jeder Übertragung mit; ändern sich Leistung, Region oder Installationsjahr, führt der Server denselben Eintrag weiter. Ohne Installationsdatum geht kein Installationsjahr mit. Die Vorschau nennt auch eedc-Version und Herkunft (Add-on oder Standalone). Die **Demo-Anlage** wird nie geteilt – der Block sagt es an Stelle des Übertragungsstatus.
@@ -290,7 +290,7 @@ Ein Speicher wird aufgestockt, ein Gerät gegen ein größeres getauscht — die
 
 **Was dabei herauskommt:** Der Komponenten-Hub zeigt beide Geräte getrennt, jedes mit eigenem Zeitraum und eigener Kapazität, und jeder Abschnitt rechnet gegen **seine** Kapazität. Die Summe der Lade- und Entlademengen bleibt unverändert — es geht keine Energie verloren und keine wird doppelt gezählt.
 
-> **Die Anlage zählt dabei nur ein Gerät.** Kapazitäts-Angaben — im Cockpit, im Jahresbericht und im anonymen Community-Vergleich — nennen den Speicher, den du **heute** hast, nicht die Summe deiner Gerätegeschichte.
+> **Die Anlage zählt dabei nur ein Gerät.** Kapazitäts-Angaben — im Cockpit, im Jahresbericht und im Community-Vergleich — nennen den Speicher, den du **heute** hast, nicht die Summe deiner Gerätegeschichte.
 
 > ⚠ **Eine Einschränkung, die dazugehört:** Für ein stillgelegtes Gerät lässt sich **nichts mehr importieren**. Der Weg gilt deshalb für Bestände, deren Monatswerte gepflegt oder wie in Schritt 4 umgehängt werden — nicht für den laufenden automatischen Sensor-Import über den Wechselmonat hinweg. Trag die Monatsdaten des alten Geräts also **vor** dem Stilllegen fertig ein.
 
@@ -546,8 +546,8 @@ dreihundert.
 
 > **Es gibt bewusst kein „anonymisiert".** Ein PV-Monatsbericht ist über Ertragsprofil,
 > Standort und Tarif praktisch eindeutig; die Zusage wäre nicht zu halten. Über die
-> Themenschalter entscheidest du, was drinsteht — und siehst das Ergebnis. Wer wirklich
-> anonym vergleichen will, nutzt den **Community-Vergleich**: der arbeitet mit einer
+> Themenschalter entscheidest du, was drinsteht — und siehst das Ergebnis. Wer ohne Namen
+> und Adresse vergleichen will, nutzt den **Community-Vergleich**: der arbeitet mit einer
 > Kennung statt mit deinem Namen.
 
 > **Der Park-Zustand gehört zu diesem Browser.** Wer am Tablet Anzeigen parkt und am PC den

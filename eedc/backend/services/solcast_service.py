@@ -176,9 +176,8 @@ def get_solcast_status(anlage) -> tuple[str, str]:
                 return ("ok", "Solcast HA-Integration automatisch erkannt.")
             return ("ok", "Solcast HA-Integration wird beim nächsten Abruf geprüft.")
         return ("nicht_konfiguriert",
-                "Solcast nicht eingerichtet. Für eine satellitenbasierte PV-Prognose "
-                "kannst du einen kostenlosen Solcast-Account anlegen (solcast.com, 10 Abrufe/Tag) "
-                "und den API-Key in den Anlagen-Einstellungen eintragen.")
+                "Solcast nicht eingerichtet. Solcast kommt über die Solcast-Integration in Home Assistant; "
+                "ohne verbundenes Home Assistant steht es in eedc nicht zur Verfügung.")
 
     modus = cfg.get("modus", "")
 
@@ -186,12 +185,11 @@ def get_solcast_status(anlage) -> tuple[str, str]:
         api_key = cfg.get("api_key", "")
         resource_ids = cfg.get("resource_ids", [])
         if not api_key:
-            return ("auth_fehler", "Solcast API-Key fehlt im Sensor-Mapping. "
-                    "Trage deinen Key unter solcast_config.api_key ein.")
+            return ("auth_fehler", "Für diese Anlage ist der Solcast-Abruf mit eigenem Schlüssel eingestellt, "
+                    "es ist aber kein Schlüssel hinterlegt.")
         if not resource_ids:
-            return ("auth_fehler", "Keine Solcast Resource-IDs konfiguriert. "
-                    "Trage mindestens eine Resource-ID (Rooftop Site) ein. "
-                    "Diese findest du unter solcast.com → My Sites.")
+            return ("auth_fehler", "Für diese Anlage ist der Solcast-Abruf mit eigenem Schlüssel eingestellt, "
+                    "es ist aber keine Resource-ID (Rooftop Site) hinterlegt.")
 
         # Prüfe Error-Cache (429 = Tageslimit)
         cache_key = _api_cache_key(resource_ids)
@@ -213,8 +211,7 @@ def get_solcast_status(anlage) -> tuple[str, str]:
         if not app_settings.supervisor_token:
             return ("ha_nicht_erreichbar",
                     "HA-Supervisor nicht erreichbar (Standalone-Modus). "
-                    "Die HA-Integration funktioniert nur im HA-Add-on. "
-                    "Für Standalone nutze den API-Modus mit einem eigenen Solcast-Key.")
+                    "Die HA-Integration funktioniert nur im HA-Add-on.")
         # Prüfe ob der Cache Daten hat (= letzter Abruf erfolgreich)
         cached = _cache_get("solcast_ha:auto")
         if cached is None:

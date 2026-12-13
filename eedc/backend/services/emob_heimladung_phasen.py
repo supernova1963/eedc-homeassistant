@@ -32,6 +32,7 @@ from backend.services.eauto_wirtschaftlichkeit import (
     dienstliche_ladung_der_zeile,
     eauto_zeile_ohne_altwert,
     eigene_messung_des_autos,
+    extern_von_der_autoseite,
     summiere_emob_quelle,
     waehle_extern_paar,
 )
@@ -395,8 +396,9 @@ def _topf_des_monats(
     rest_pv: float,
     rest_netz: float,
     name: str,
-) -> EmobLadungPool:
-    """Der Topf: die private Heimladung (Regel 3, G1) mit dem Extern-Paar und der Quelle."""
+) -> tuple[EmobLadungPool, dict[int, float], float]:
+    """Der Topf: die private Heimladung (Regel 3, G1) mit dem Extern-Paar und der Quelle — dazu (N-873) das Extern je
+    Auto und das Extern ohne Auto (``EmobHeimladungEntscheid.extern_je_auto``/``extern_ohne_auto_kwh``)."""
     # ── der Topf: die private Heimladung = Σ der privaten Autos (Regel 3, G1) ───
     # In JEDEM Fall, auch wenn die Wallbox über 0 geladen hat: eigene Messungen,
     # zugeordneter Rest und Schätzungen. Gast (nicht zugeordneter Rest) und gemessene
@@ -417,15 +419,23 @@ def _topf_des_monats(
 
     # Extern bleibt orthogonal (unverändert): das Paar kommt aus der Quelle mit den
     # höheren externen Kosten — die eine Regel, `waehle_extern_paar`.
-    ea = summiere_emob_quelle(
-        eauto_zeile_ohne_altwert(
-            z, wallbox_in_betrieb=e.wallbox_in_betrieb, heim_gesamt=i in e.heim_gesamt,
-        )
+    zeilen = {
+        i: eauto_zeile_ohne_altwert(z, wallbox_in_betrieb=e.wallbox_in_betrieb, heim_gesamt=i in e.heim_gesamt)
         for i, z in e.eauto_je_inv.items()
-    )
+    }
+    ea = summiere_emob_quelle(zeilen.values())
     extern_kwh, extern_euro = waehle_extern_paar(
         wb.extern_kwh, wb.extern_euro, ea.extern_kwh, ea.extern_euro,
     )
+    # N-873: welche Seite das Paar trägt — das Extern der Auto-Seite gehört je Auto zu seiner Zeile (dieselben Zeilen,
+    # dieselbe Summe wie ``ea``), das der Wallbox-Zeile (Altbestand) zu keinem Auto. Nichts wird verteilt.
+    if extern_von_der_autoseite(wb.extern_kwh, wb.extern_euro, ea.extern_kwh, ea.extern_euro):
+        extern_je_auto = {
+            i: float(z.get("ladung_extern_kwh") or 0) for i, z in zeilen.items() if (z.get("ladung_extern_kwh") or 0) > 0
+        }
+        extern_ohne_auto_kwh = 0.0
+    else:
+        extern_je_auto, extern_ohne_auto_kwh = {}, float(wb.extern_kwh)
 
     return EmobLadungPool(
         ladung_kwh=pool_pv + pool_netz,
@@ -435,7 +445,7 @@ def _topf_des_monats(
         extern_euro=extern_euro,
         ladevorgaenge=max(wb.ladevorgaenge, ea.ladevorgaenge),
         quelle=name,
-    )
+    ), extern_je_auto, extern_ohne_auto_kwh
 
 
 def _bloecke_der_messungen(

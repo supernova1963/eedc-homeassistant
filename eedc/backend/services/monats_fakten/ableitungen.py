@@ -11,14 +11,16 @@ from dataclasses import dataclass
 from typing import Iterable, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.berechnungen import (
+    EffizienzWert,
     VerbrauchsKennzahlen,
+    eauto_effizienz_monat,
     berechne_verbrauchs_kennzahlen,
     bewertbare_wandlungsverluste_kwh,
 )
 from backend.core.berechnungen.bkw_finanz import BkwEigenverbrauchsAnteil, bkw_eigenverbrauch_anteil
 from backend.core.berechnungen.pv_verteilung import eigenverbrauch_ohne_verluste_kwh
 from backend.services.finanz_zeilen import FinanzZeileEingabe
-from backend.services.monats_fakten.fakten import MonatsFakt, MonatsSchluessel
+from backend.services.monats_fakten.fakten import EmobFakten, MonatsFakt, MonatsSchluessel
 from backend.services.monats_fakten.laden import lade_monats_fakten
 from backend.services.monats_fakten.tarif import komponenten_anteile_des_fakts
 
@@ -161,6 +163,23 @@ def finanz_zeile_eingabe(fakt: MonatsFakt) -> FinanzZeileEingabe:
         wp_pv_kwh=_anteile.wp_pv_kwh if _anteile is not None else None,
         wp_tarif_cent=_anteile.wp_cent if _anteile is not None else None,
     )
+
+def eauto_effizienz_des_fakts(emob: EmobFakten) -> EffizienzWert:
+    """kWh/100 km der Anlage in einem Monat aus den Mengen **je Auto** des Fakts (N-873, Layer ``eauto_effizienz_monat``).
+
+    Je privatem Auto Fahrverbrauch, Heimladung (``je_auto``: gemessen, zugeordneter Rest, Schätzung) und Extern
+    (``extern_je_fahrzeug``) gegen seine km; dazu das Extern ohne Auto (Wallbox-Zeile, Altbestand). Der eine Eingang für
+    Cockpit → Komponenten, Übersicht und Auswertungen → Tabelle; *Cockpit → Monat* fragt denselben Layer mit den Werten
+    seiner Quellen (``aktueller_monat/finanzen.py``).
+    """
+    return eauto_effizienz_monat(
+        fahrverbrauch_je_auto=emob.fahrverbrauch_je_fahrzeug,
+        heimladung_je_auto={i: a.ladung_kwh for i, a in emob.je_auto.items()},
+        extern_je_auto=emob.extern_je_fahrzeug,
+        km_je_auto=emob.km_je_fahrzeug,
+        extern_ohne_auto_kwh=emob.extern_ohne_auto_kwh,
+    )
+
 
 def kennzahlen_aus_fakten(fakten: Iterable[MonatsFakt]) -> VerbrauchsKennzahlen:
     """Verbrauchs-Kennzahlen über MEHRERE Monate — Mengen summieren, dann rechnen.

@@ -397,6 +397,8 @@ export interface AktuellerMonatResponse {
   /** N-557: die Menge hinter `emob_verbrauch_100km` — damit ein Zeitraum
    *  Σ Monatswerte ÷ Σ km bilden kann (Backend `eauto_effizienz_zeitraum`, Jahresroute). */
   emob_verbrauch_basis_kwh?: number | null
+  /** N-873: die km zu `emob_verbrauch_basis_kwh` — nur die der Autos mit Basis; `emob_km` bleibt alle Autos. */
+  emob_verbrauch_basis_km?: number | null
   /** Päckchen BB2: «PV-Anteil (Heim)» = PV-Ladung ÷ Heimladung × 100, ungerundet (Backend, Layer `pv_anteil_ladung`). */
   emob_pv_anteil_prozent?: number | null
   hat_emobilitaet: boolean

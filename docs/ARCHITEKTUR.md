@@ -51,7 +51,7 @@
    Option, keine Voraussetzung. Kernfunktionen dürfen nicht an HA hängen; HA-only-Funktionen sind
    sichtbar als solche gekennzeichnet und werden ausgeblendet, wenn kein HA da ist.
 2. **Lokale Datenspeicherung:** SQLite unter `/data/eedc.db`, alle Daten bleiben beim Nutzer. Der
-   Community-Server bekommt nur anonymisierte, ausdrücklich geteilte Aggregate.
+   Community-Server bekommt nur ausdrücklich geteilte Aggregate, ohne Namen und Adresse.
 3. **Vier Zeitebenen, eine Wahrheit je Größe:** Live (5-Minuten-Snapshots) · Tag (Stundenprofile) ·
    **Monat** (Zählerwerte, die abrechnungsrelevante Ebene) · Jahr. Die Monatsebene ist der Kern,
    aber längst nicht mehr die einzige — Tages- und Stundenebene entstehen aus eigenen Snapshots
@@ -103,7 +103,7 @@ Externe Quellen (alle optional):
 └──────────────────────────────────────────┘ └────────────────────────┘
                                              ┌────────────────────────┐
                                              │ eedc-community (opt-in)│
-                                             │  anonyme Aggregate     │
+                                             │  ohne Name und Adresse │
                                              └────────────────────────┘
 ```
 
@@ -174,7 +174,7 @@ die Zeilen-Beschaffung, nicht die Aggregation.
 | --- | --- | --- |
 | **eedc-homeassistant** | **Source of Truth** — Backend, Frontend, Docs, HA-Add-on-Konfiguration, Website | hier wird gearbeitet |
 | **eedc** | Standalone-Distribution für Nutzer ohne HA | **Spiegel**, ausschließlich per `scripts/release.sh` |
-| **eedc-community** | anonymer Community-Benchmark-Server (FastAPI + PostgreSQL) | unabhängig; bei Datenmodell-Änderungen **synchron** anpassen |
+| **eedc-community** | Community-Benchmark-Server, Daten ohne Namen und Adresse (FastAPI + PostgreSQL) | unabhängig; bei Datenmodell-Änderungen **synchron** anpassen |
 
 Die Anwendung liegt vollständig unter `eedc/` — dasselbe Verzeichnis, das ins Standalone-Repo
 gespiegelt wird. HA-spezifisch sind nur `config.yaml`, `Dockerfile`, `run.sh` und die Icons.
@@ -1724,7 +1724,7 @@ Datei herausgeben (`bereitstellen`, `sicherung/bereitstellen`) steht bei gesetzt
 |---|---|
 | `live_dashboard.py` (356 Z.) | `GET /api/live/{id}`, `GET /api/live/{id}/tagesverlauf` |
 | `live_mqtt_inbound.py` | `GET/POST/DELETE /api/live/mqtt/*` |
-| `live_wetter.py` | `GET /api/live/{id}/wetter` + Helfer (Lernfaktor und Registry der Prognose-Quellen seit 11.12.2026 in `services/lernfaktor.py`, hier re-exportiert) |
+| `live_wetter.py` | `GET /api/live/{id}/wetter` + Helfer (Lernfaktor und Registry der Prognose-Quellen seit v4.4.0 in `services/lernfaktor.py`, hier re-exportiert) |
 
 ### MQTT Inbound Service (NEU v3.0.0)
 
@@ -2085,13 +2085,18 @@ EEDC Add-on                              Community Server
 │   Block.tsx          │ ── DELETE ────→ │ /api/submit/{h}  │
 │ v4/CommunityV4.tsx   │ ── Proxy ─────→ │ /api/benchmark/  │
 │   (+ 6 Unter-Sichten)│                 │   anlage/{hash}  │
-│ "Im Browser öffnen"  │ ── Link ──────→ │ /?anlage=HASH    │
+│ Symbol „Community-   │ ── Link ──────→ │ / (Startseite)   │
+│  Server im Browser   │                 │                  │
+│  öffnen"             │                 │                  │
 └──────────────────────┘                 └──────────────────┘
 ```
 
+Der Link in der Steuerleiste von *Community* führt auf die Startseite `https://energy.raunet.eu` («Lage der
+Community»), nicht auf die eigene Anlage; das Feld `community_url` der Vorschau-Antwort liest das Frontend nicht.
+
 **Relevante Dateien:**
 
-- `backend/services/community_service.py` – Datenaufbereitung + Anonymisierung; die Monatswerte
+- `backend/services/community_service.py` – Datenaufbereitung ohne Namen und Adresse (nur Bundesland); die Monatswerte
   kommen aus den **Monats-Fakten** (ADR-002/P10), nicht aus eigener Faltung
 - `backend/services/plz_to_state.py` – PLZ→Bundesland (8.308 Einträge, O(1))
 - `backend/api/routes/community.py` – Routen + Benchmark-**Proxy**; der Client spricht den

@@ -25,7 +25,7 @@ Hintergrund `verbrauch_kwh`-Überladung: docs/KONZEPT-WALLBOX-EAUTO.md §A.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Optional
+from typing import Iterable, Mapping, Optional
 
 # Quellen-Marker für die UI (ehrliches Label je nach Berechnungsbasis).
 QUELLE_GEMESSEN = "gemessen"
@@ -114,4 +114,68 @@ def eauto_effizienz_zeitraum(monate: Iterable[EffizienzWert]) -> EffizienzWert:
         QUELLE_GEMESSEN if alle_gemessen else QUELLE_LADUNG,
         basis,
         km,
+    )
+
+
+def eauto_effizienz_anlage(
+    autos: Iterable[EffizienzWert], extern_ohne_auto_kwh: float = 0.0,
+) -> EffizienzWert:
+    """Ø Verbrauch der **Anlage** in einem Monat aus den Werten **je Auto** (N-873, Entscheid Gernot 13.12.2026).
+
+    Dieselbe Regel wie ``eauto_effizienz_zeitraum`` eine Ebene tiefer (N-557 über Monate, hier über Autos): jedes
+    Auto entscheidet für sich (``eauto_effizienz_100km`` mit SEINEM Fahrverbrauch, SEINER Heim- + Extern-Ladung und
+    SEINEN km — so rechnen Hub und HA-Sensor je Auto). Die Anlage summiert **Basis-Menge und km nur der Autos mit
+    Basis** (km > 0 und eine Energiemenge); ein Auto ohne Basis fällt aus Zähler **und** Nenner.
+
+    ⛔ **Warum nicht ``eauto_effizienz_100km(Σ Fahrverbrauch, Σ Ladung, Σ km)``** (so bis 13.12.2026, Issue #453): die
+    Ladung eines Autos ohne km stand im Zähler ohne seinen Nenner (37,5 statt 35,7), und ein gemessener Fahrverbrauch
+    eines Autos wurde durch die km aller Autos geteilt (26,6 «gemessen» statt 28,2).
+
+    **„gemessen"** nur, wenn jedes Auto mit Basis gemessen ist, sonst „ladung". ``extern_ohne_auto_kwh`` — die externe
+    Ladung an der Wallbox-Zeile (Altbestand, gehört zu keinem Auto) — zählt in den Zähler, solange mindestens ein
+    Auto mit Basis über die Ladung rechnet; rechnen alle über gemessenen Fahrverbrauch, bleibt sie draußen
+    (Fahrverbrauch vor Ladung). Ohne Auto mit Basis: ``None`` mit den km aller Autos (der Zeitraum braucht sie für
+    „gemessen nur, wenn jeder Monat mit km gemessen ist").
+    """
+    autos = list(autos)
+    beitraege = [a for a in autos if a.basis_kwh is not None and a.km > 0]
+    km = sum(a.km for a in beitraege)
+    if km <= 0:
+        return EffizienzWert(None, QUELLE_KEINE, None, float(sum(a.km for a in autos)))
+    basis = sum(a.basis_kwh for a in beitraege)
+    alle_gemessen = all(a.quelle == QUELLE_GEMESSEN for a in beitraege)
+    if not alle_gemessen and extern_ohne_auto_kwh and extern_ohne_auto_kwh > 0:
+        basis += extern_ohne_auto_kwh
+    return EffizienzWert(
+        basis / km * 100.0,
+        QUELLE_GEMESSEN if alle_gemessen else QUELLE_LADUNG,
+        basis,
+        km,
+    )
+
+
+def eauto_effizienz_monat(
+    *,
+    fahrverbrauch_je_auto: Mapping[int, float],
+    heimladung_je_auto: Mapping[int, float],
+    extern_je_auto: Mapping[int, float],
+    km_je_auto: Mapping[int, float],
+    extern_ohne_auto_kwh: float = 0.0,
+) -> EffizienzWert:
+    """Ø Verbrauch der Anlage in einem Monat aus den Mengen je Auto (``inv_id →``) — N-873.
+
+    Je Auto ``eauto_effizienz_100km(Fahrverbrauch, Heim + Extern, km)``, darüber ``eauto_effizienz_anlage``. Die Autos
+    sind die Vereinigung der Schlüssel (aufsteigend nach ``inv_id``, damit die Summe in fester Reihenfolge entsteht).
+    """
+    ids = sorted(set(fahrverbrauch_je_auto) | set(heimladung_je_auto) | set(extern_je_auto) | set(km_je_auto))
+    return eauto_effizienz_anlage(
+        (
+            eauto_effizienz_100km(
+                fahrverbrauch_je_auto.get(i) or 0.0,
+                (heimladung_je_auto.get(i) or 0.0) + (extern_je_auto.get(i) or 0.0),
+                km_je_auto.get(i) or 0.0,
+            )
+            for i in ids
+        ),
+        extern_ohne_auto_kwh,
     )

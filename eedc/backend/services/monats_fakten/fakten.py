@@ -346,6 +346,13 @@ class EmobFakten:
     #: anlagenweite Summe ``fahrverbrauch_kwh`` darüber bleibt unverändert —
     #: additiv statt umgedeutet (Muster ``BkwFakten.erzeugung_je_investition``).
     fahrverbrauch_je_fahrzeug: dict[int, float] = field(default_factory=dict)
+    #: N-873 (13.12.2026): auswärts geladene kWh je privatem Auto (``Investition.id``) — gefüllt nur, wenn ``extern_kwh``
+    #: von der Auto-Seite kommt (``EmobHeimladungEntscheid.extern_je_auto``, dann ``Σ = extern_kwh``). Eingang der
+    #: kWh/100 km je Auto (``ableitungen.eauto_effizienz_des_fakts``); nichts verteilt.
+    extern_je_fahrzeug: dict[int, float] = field(default_factory=dict)
+    #: N-873: der Teil von ``extern_kwh``, der zu keinem Auto gehört — das Extern der Wallbox-Zeile (Altbestand), wenn ihr
+    #: Paar gewinnt; sonst 0. Zählt in die kWh/100 km der Anlage nur neben einem Auto, das über die Ladung rechnet.
+    extern_ohne_auto_kwh: float = 0.0
     #: PV-Teil der dienstlichen Ladung in kWh (N-555 Regel 3, ``_dienstliche_ladung_des_monats``): die Zeilen der
     #: dienstlichen Wallboxen und, ohne dienstliche Wallbox in Betrieb, die eigene Messung jedes Dienstwagens — ein
     #: Dienstwagen ohne Messung trägt hier 0.

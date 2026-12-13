@@ -161,7 +161,7 @@ export default function CommunityV4() {
           <EmptyState
             icon={Users}
             title="Teile erst deine Daten"
-            description="Um den Community-Vergleich nutzen zu können, musst du zuerst deine anonymisierten Anlagendaten mit der Community teilen."
+            description="Um den Community-Vergleich nutzen zu können, musst du zuerst deine Anlagendaten (ohne Namen und Adresse) mit der Community teilen."
             action={
               /* B15: ui/Button-SoT (size="lg" = px-6 py-3 wie vorher, Töne 600/700 statt 500/600). */
               <Button variant="primary" size="lg" className="gap-2" onClick={() => navigate('/einstellungen/stammdaten')}>

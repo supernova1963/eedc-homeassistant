@@ -589,13 +589,18 @@ async def kraftstoffpreis_backfill(
     }
 
 
-def _abgleich_meldung(erg) -> str:
-    """Ein Satz für die Ergebniszeile der Werkbank — nur aus dem, was der Lauf zurückgibt."""
+def _abgleich_meldung(erg, invs: Optional[dict] = None) -> str:
+    """Ein Satz für die Ergebniszeile der Werkbank — nur aus dem, was der Lauf zurückgibt. Ein Kanal steht mit dem Namen
+    der Oberfläche da (``feld_name``: «Einspeisung», «<Gerät> – Ladung gesamt»; ``invs`` = Investitionen der Anlage nach
+    ``str(id)``); bis 13.12.2026 stand dort der interne Schlüssel (``basis:einspeisung``, ``inv:2:ladung_kwh``)."""
     from datetime import datetime as _dt
 
+    from backend.services.daten_checker.datenquelle.geloescht import feld_name
+
+    invs = invs or {}
     if erg.korrigiert:
         teile = "; ".join(
-            f"{k['key']} ab {_dt.fromtimestamp(int(k['ab_ts'])).strftime('%d.%m.%Y %H:%M')} "
+            f"{feld_name(invs, k['key'])} ab {_dt.fromtimestamp(int(k['ab_ts'])).strftime('%d.%m.%Y %H:%M')} "
             f"({k['zeilen']} Stundenzeile(n))"
             for k in erg.korrigiert
         )
@@ -616,8 +621,8 @@ def _abgleich_meldung(erg) -> str:
     satz += satz_nicht_verglichen(erg)       # Prüfrunde K13: dieselbe Fassung wie die Nachtlauf-Zeile
     if erg.nachgeholt:                        # N-865: Home Assistant führt inzwischen Zeilen vor dem bisherigen Beginn
         satz += " Frühere Werte aus Home Assistant nachgeholt: " + "; ".join(
-            f"{k['key']} ab {_dt.fromtimestamp(int(k['ab_ts'])).strftime('%d.%m.%Y %H:%M')} ({k['zeilen']} Stundenzeile(n))"
-            for k in erg.nachgeholt) + "."
+            f"{feld_name(invs, k['key'])} ab {_dt.fromtimestamp(int(k['ab_ts'])).strftime('%d.%m.%Y %H:%M')} "
+            f"({k['zeilen']} Stundenzeile(n))" for k in erg.nachgeholt) + "."
     if erg.gekuerzt:
         satz += (f" {len(erg.gekuerzt)} Abschnitt(e): Home Assistant führt den Anfang nicht mehr, die älteren "
                  "gespeicherten Stundenwerte bleiben stehen.")
@@ -667,8 +672,16 @@ async def _kanal_abgleich_lauf(db: AsyncSession, anlage_id: int) -> tuple[dict, 
         "kanaele": erg.kanaele, "abschnitte": erg.abschnitte, "gleich": erg.gleich,
         "korrigiert": erg.korrigiert, "gekuerzt": erg.gekuerzt, "nachgeholt": erg.nachgeholt,
         "uebersprungen": erg.uebersprungen, "fehler": erg.fehler,
-        "meldung": _abgleich_meldung(erg),
+        "meldung": _abgleich_meldung(erg, await _investitionen_nach_id(db, anlage_id)),
     }, erg
+
+
+async def _investitionen_nach_id(db: AsyncSession, anlage_id: int) -> dict:
+    """Die Investitionen der Anlage nach ``str(id)`` — für die Namen der Kanäle in ``_abgleich_meldung``."""
+    from backend.models.investition import Investition
+
+    rows = (await db.execute(select(Investition).where(Investition.anlage_id == anlage_id))).scalars().all()
+    return {str(i.id): i for i in rows}
 
 
 @router.post("/{anlage_id}/kanal-abgleich")

@@ -67,6 +67,14 @@ monatsgroesse:
   "EmobFakten.extern_kwh":
     abschnitt: "BERECHNUNGEN.md#heimladung-und-fahrverbrauch--zwei-verschiedene-mengen-ab-n-555"
     test: "backend/tests/test_n555_fahrverbrauch_bleibt_fahrverbrauch.py"
+  "EmobFakten.extern_je_fahrzeug":
+    abschnitt: "BERECHNUNGEN.md#heimladung-und-fahrverbrauch--zwei-verschiedene-mengen-ab-n-555"
+    test: "backend/tests/test_daten_checker_emob_pool_pflege.py"
+    hinweis: "Je Fahrzeug, nur wenn die Autos ihre Extern-Ladung selbst tragen (N-873); sonst leer und die Menge steht in `EmobFakten.extern_ohne_auto_kwh`."
+  "EmobFakten.extern_ohne_auto_kwh":
+    abschnitt: "BERECHNUNGEN.md#heimladung-und-fahrverbrauch--zwei-verschiedene-mengen-ab-n-555"
+    test: "backend/tests/test_n557_emob_effizienz_symmetrie.py"
+    hinweis: "Extern-Ladung an der Wallbox-Zeile ohne Zuordnung zu einem Auto (N-873); zählt in die kWh/100 km der Anlage, solange ein Auto über die Ladung rechnet."
   "EmobFakten.fahrverbrauch_je_fahrzeug":
     abschnitt: "BERECHNUNGEN.md#heimladung-und-fahrverbrauch--zwei-verschiedene-mengen-ab-n-555"
     hinweis: "Je Fahrzeug; die Summe ist `EmobFakten.fahrverbrauch_kwh`."

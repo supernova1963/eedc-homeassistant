@@ -479,7 +479,7 @@ wie Home Assistant ihn liefert — jede Domain, keine Einheit vorgeschrieben, ke
 
 ## 8. Solcast PV Forecast (optional, ab v3.16.5)
 
-Solcast als dritte Prognose-Quelle wird über die Datenquellen/Anlagenstammdaten angebunden — zwei alternative Pfade. Wie eedc die Solcast-Werte im Vergleich nutzt, steht im [Handbuch Prognosen §2.3](HANDBUCH_PROGNOSEN.md#23-solcast--optional-dritte-meinung).
+Solcast als dritte Prognose-Quelle kommt über die Integration in Home Assistant (Variante A); den zweiten Pfad (Variante B, eigener API-Schlüssel) kennt eedc, man kann ihn aber nicht einrichten. Wie eedc die Solcast-Werte im Vergleich nutzt, steht im [Handbuch Prognosen §2.3](HANDBUCH_PROGNOSEN.md#23-solcast--optional-dritte-meinung).
 
 ### Variante A: HA-Integration (BJReplay)
 
@@ -500,7 +500,7 @@ Filter (v3.16.11): nur Sensoren mit `unit_of_measurement=kWh` und ohne „verble
 
 ### Variante B: Solcast-API (Free/Paid Key)
 
-Direkter API-Aufruf für Standalone-Nutzer ohne HA-Integration. Konfiguration in den Anlagenstammdaten ([Einstellungen → Stammdaten → Solarprognose](HANDBUCH_EINSTELLUNGEN.md#23-solarprognose)).
+Direkter API-Aufruf mit eigenem Schlüssel (`sensor_mapping.solcast_config`: `api_key`, `resource_ids`). **Eine Eingabe dafür gibt es nicht** — weder in den Stammdaten noch in den Datenquellen, und keine Route schreibt den Schlüssel; eedc ruft so nur für eine Anlage ab, die ihn schon trägt (etwa aus einem älteren Datenbestand). Ohne Home Assistant gibt es Solcast deshalb derzeit nicht.
 
 - **Zwischenspeicher:** eedc hält den Abruf im Arbeitsspeicher (im freien Zugang 2 Stunden). Der Solcast-Eintrag überlebt **keinen** Neustart — er landet nicht im Zwischenspeicher der Datenbank; nach einem Neustart ruft eedc neu ab. Im freien Zugang (10 Abrufe je Tag) sind das je Dachfläche 11 Abrufe am Tag, mit dauernd offener Live-Sicht 12. (Bis v4.3.7 stand hier, beide Zwischenspeicher überlebten Neustarts — gemessen trifft das für Solcast nicht zu.)
 - **Der Wert für heute:** Solcast liefert über die API die Vorhersage ab dem Abruf. Nach Sonnenaufgang ist der Solcast-Wert für heute deshalb nur der **Rest des Tages ab dem Abruf** (benannte Grenze; Herleitung und Folgen für die Prognose-Güte in [Handbuch Prognosen §2.3](HANDBUCH_PROGNOSEN.md#23-solcast--optional-dritte-meinung) und [BERECHNUNGEN](BERECHNUNGEN.md)). Über die HA-Integration (Variante A) gilt beides nicht.

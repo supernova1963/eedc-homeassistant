@@ -226,15 +226,22 @@ describe('Tabellen-Spalten 28.10.2026 (E-Mobilität, Wärme/Klima, Speicher, Wet
     expect(fmtWert(getTagWert(r, 'wallbox_ladung'), METRIK_BY_KEY['wallbox_ladung'].decimals)).toBe('—')
     expect(fmtWert(getTagWert(r, 'ladevorgaenge'), METRIK_BY_KEY['ladevorgaenge'].decimals)).toBe('0')
   })
-  it('Fuß kWh/100 km = Σ (Quote × km) ÷ Σ km der Monate mit Quote — wie der Layer (Σ Menge ÷ Σ km)', () => {
+  it('Fuß kWh/100 km = Σ (Quote × km mit Basis) ÷ Σ km mit Basis — wie der Layer (Σ Menge ÷ Σ km der Basis, N-873)', () => {
     // Juni: 180 kWh auf 1000 km (18,0), Juli: 340 kWh auf 2000 km (17,0), August: 500 km ohne Energiemenge (keine Quote).
+    // September, zwei Autos: 357 kWh auf 1000 km des einen (35,7); das zweite fuhr 1500 km ohne Energiemenge — die
+    // zählen in `eauto_km`, nicht ins Gewicht (`eauto_km_basis`). Gegenprobe: mit `eauto_km` als Gewicht käme 25,7 statt 21,9 heraus.
     const rows = [
-      monatsZeile(mz(6, 2026, { eauto_km: 1000, eauto_kwh_100km: 18 })),
-      monatsZeile(mz(7, 2026, { eauto_km: 2000, eauto_kwh_100km: 17 })),
-      monatsZeile(mz(8, 2026, { eauto_km: 500, eauto_kwh_100km: null })),
+      monatsZeile(mz(6, 2026, { eauto_km: 1000, eauto_km_basis: 1000, eauto_kwh_100km: 18 })),
+      monatsZeile(mz(7, 2026, { eauto_km: 2000, eauto_km_basis: 2000, eauto_kwh_100km: 17 })),
+      monatsZeile(mz(8, 2026, { eauto_km: 500, eauto_km_basis: null, eauto_kwh_100km: null })),
+      monatsZeile(mz(9, 2026, { eauto_km: 2500, eauto_km_basis: 1000, eauto_kwh_100km: 35.7 })),
     ]
-    const fuss = aggregiere(rows, [METRIK_BY_KEY['eauto_kwh_100km']])['eauto_kwh_100km']
-    expect(fuss).toBeCloseTo((180 + 340) / 3000 * 100, 9)
+    const metrik = METRIK_BY_KEY['eauto_kwh_100km']
+    const fuss = aggregiere(rows, [metrik])['eauto_kwh_100km']
+    expect(fuss).toBeCloseTo((180 + 340 + 357) / 4000 * 100, 9)
+    const mitAllenKm = aggregiere(rows, [{ ...metrik, gewicht: 'eauto_km' }])['eauto_kwh_100km']
+    expect(mitAllenKm).toBeCloseTo((180 + 340 + 35.7 * 2500 / 100) / 5500 * 100, 9)
+    expect(mitAllenKm).not.toBeCloseTo(fuss as number, 1)
   })
 })
 

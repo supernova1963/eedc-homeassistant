@@ -509,6 +509,9 @@ class AktuellerMonatResponse(BaseModel):
     #: bzw. Heim + Extern), damit ein Zeitraum Σ Monatswerte ÷ Σ km bilden kann,
     #: statt die Ladung neu zu teilen (Cockpit → Jahr). `None` ohne Basis.
     emob_verbrauch_basis_kwh: Optional[float] = None
+    #: N-873: die km zu ``emob_verbrauch_basis_kwh`` — nur die der Autos mit Basis (km > 0 und eine Energiemenge);
+    #: ``emob_km`` bleibt die Summe aller privaten Autos. Ein Zeitraum teilt Σ Basis durch Σ dieser km.
+    emob_verbrauch_basis_km: Optional[float] = None
     hat_emobilitaet: bool = False
 
     # Päckchen BB2 (9.11.2026, Z-Client-Halt H2): «PV-Anteil (Heim)» des Blocks E-Mobilität aus den zwei Feldern DIESER

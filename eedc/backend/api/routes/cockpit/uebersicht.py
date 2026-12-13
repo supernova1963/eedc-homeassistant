@@ -24,7 +24,6 @@ from backend.core.berechnungen import (
     berechne_finanz_aggregat,
     berechne_spez_ertrag_annualisiert,
     berechne_verbrauchs_kennzahlen,
-    eauto_effizienz_100km,
     eauto_effizienz_zeitraum,
     erzeugung_hinter_zaehler_kwh,
     monatsgewichte_aus_pvgis,
@@ -56,6 +55,7 @@ from backend.services.waerme_klima_block import (
     was_noch_moeglich,
 )
 from backend.services.monats_fakten import (
+    eauto_effizienz_des_fakts,
     komponenten_anteile_des_fakts,
     stromrechnung_euro,
     bewertbare_wandlungsverluste_aus_fakten,
@@ -325,12 +325,8 @@ async def get_cockpit_uebersicht(
     # Ø Verbrauch (kWh/100 km), N-557: Σ Monatswerte ÷ Σ km — jeder Monat nach der
     # Layer-Regel (gemessener Fahrverbrauch vor Heim + Extern). Bis 25.09.2026
     # stand hier `eauto_effizienz_100km(Σ Fahrverbrauch, Σ Heim, Σ km)`.
-    emob_eff = eauto_effizienz_zeitraum(
-        eauto_effizienz_100km(
-            f.emob.fahrverbrauch_kwh, f.emob.ladung_kwh + f.emob.extern_kwh, f.emob.km,
-        )
-        for f in fakten
-    )
+    # N-873 (13.12.2026): der Monat je Auto, nur Autos mit Basis (`eauto_effizienz_des_fakts`).
+    emob_eff = eauto_effizienz_zeitraum(eauto_effizienz_des_fakts(f.emob) for f in fakten)
     emob_extern_euro_total = sum(f.emob.extern_euro for f in fakten)
 
     eauto_km_by_inv, eauto_km_pro_monat_by_inv, eauto_fahrverbrauch_by_inv = _km_je_fahrzeug(fakten)

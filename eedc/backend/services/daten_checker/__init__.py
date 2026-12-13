@@ -223,6 +223,8 @@ class DatenChecker(
         ergebnisse.extend(self._check_emob_pool_pflege(
             anlage, bloecke=await self._emob_bloecke_fuer_pflege(anlage),
         ))
+        # N-873 (Issue #453): ein privates E-Auto mit Ladung ohne km (oder km ohne Energie) — zählt nicht in kWh/100 km.
+        ergebnisse.extend(await self._check_eauto_km_oder_ladung_fehlt(anlage))
         ergebnisse.extend(self._check_emob_pv_ueber_gesamt(anlage))
         ergebnisse.extend(self._check_phev_anteil_unbestimmt(anlage))
         ergebnisse.extend(self._check_emob_sensor_doppelmapping(anlage))

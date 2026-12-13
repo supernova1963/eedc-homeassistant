@@ -192,8 +192,10 @@ export interface AggregierteMonatsdaten {
   // `_zeile_wp_zusatz`). Mengen ohne Gemessen-Marke «nur mit Wert» wie Cockpit → Monat; `null` = «—».
   // Optional: ältere Server liefern die Felder nicht.
   eauto_fahrverbrauch_kwh?: number | null
-  /** Layer `eauto_effizienz_100km` (gemessener Fahrverbrauch vor Heim + Extern). */
+  /** Layer `eauto_effizienz_monat` (je Auto gemessener Fahrverbrauch vor Heim + Extern; N-873). */
   eauto_verbrauch_kwh_100km?: number | null
+  /** N-873: die km der Autos mit Basis hinter `eauto_verbrauch_kwh_100km` — Gewicht des Tabellen-Fußes. */
+  eauto_verbrauch_basis_km?: number | null
   eauto_v2h_entladung_kwh?: number | null
   emob_ladung_extern_kwh?: number | null
   emob_ladung_extern_euro?: number | null

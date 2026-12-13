@@ -176,9 +176,13 @@ def test_wp_zaehler_tagessumme_nur_aktive_und_positive():
 # ═══ 3 · Monats-Tabelle ════════════════════════════════════════════════════════
 
 def _fakt(**emob):
+    """Ein Auto (Id 1) trägt die Mengen — N-873: kWh/100 km rechnet je Auto (`eauto_effizienz_des_fakts`)."""
     basis = dict(fahrverbrauch_kwh=0.0, ladung_kwh=0.0, extern_kwh=0.0, extern_euro=0.0, km=0.0,
                  v2h_entladung_kwh=0.0, ladevorgaenge=0.0)
-    return SimpleNamespace(emob=SimpleNamespace(**{**basis, **emob}))
+    e = {**basis, **emob}
+    je_auto = dict(je_auto={1: SimpleNamespace(ladung_kwh=e["ladung_kwh"])}, fahrverbrauch_je_fahrzeug={1: e["fahrverbrauch_kwh"]},
+                   extern_je_fahrzeug={1: e["extern_kwh"]}, km_je_fahrzeug={1: e["km"]}, extern_ohne_auto_kwh=0.0)
+    return SimpleNamespace(emob=SimpleNamespace(**e, **je_auto))
 
 
 def test_monat_emob_nur_mit_wert_und_verbrauch_aus_dem_layer():
@@ -186,8 +190,9 @@ def test_monat_emob_nur_mit_wert_und_verbrauch_aus_dem_layer():
 
     z = _zeile_emob_zusatz(_fakt(fahrverbrauch_kwh=180.0, ladung_kwh=250.0, extern_kwh=20.0, extern_euro=11.4,
                                  km=1000.0, v2h_entladung_kwh=12.0, ladevorgaenge=9.0), {"e-auto", "wallbox"})
-    assert z == dict(eauto_fahrverbrauch_kwh=180.0, eauto_verbrauch_kwh_100km=18.0, eauto_v2h_entladung_kwh=12.0,
-                     emob_ladung_extern_kwh=20.0, emob_ladung_extern_euro=11.4, emob_ladevorgaenge=9.0)
+    assert z == dict(eauto_fahrverbrauch_kwh=180.0, eauto_verbrauch_kwh_100km=18.0, eauto_verbrauch_basis_km=1000.0,
+                     eauto_v2h_entladung_kwh=12.0, emob_ladung_extern_kwh=20.0, emob_ladung_extern_euro=11.4,
+                     emob_ladevorgaenge=9.0)
     # Ohne gemessenen Fahrverbrauch die Näherung aus Heim + Extern (N-557), Mengen 0 ⇒ «—» wie Cockpit → Monat.
     z = _zeile_emob_zusatz(_fakt(ladung_kwh=250.0, extern_kwh=20.0, km=1500.0), {"e-auto"})
     assert z["eauto_verbrauch_kwh_100km"] == pytest.approx(18.0)

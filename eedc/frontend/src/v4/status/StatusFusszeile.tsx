@@ -207,7 +207,7 @@ export function StatusFusszeile() {
             schwere={communityGeteilt ? 'ok' : 'error'}
             label={communityGeteilt ? 'Community: Anlage wird geteilt' : 'Community: Anlage wird nicht geteilt'}
             detail={communityGeteilt
-              ? 'Anonymisierte Monatswerte fließen in den Community-Benchmark ein.'
+              ? 'Monatswerte ohne Namen und Adresse fließen in den Community-Benchmark ein.'
               : 'Diese Anlage teilt keine Daten mit der Community. Teilen lässt sich im Community-Block der Stammdaten aktivieren.'}
             onOeffnen={() => navigate('/einstellungen/stammdaten')}
             ausrichtung="links"

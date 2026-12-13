@@ -25,6 +25,7 @@ import { communityApi, type PreviewResponse, type MonatswertPreview, type Commun
 import { REGION_NAMEN, WP_ART_LABELS, MONAT_NAMEN } from '../lib/constants'
 import { WP_KUEHLUNG_OPTIONEN } from '../lib/investitionParameter'
 import { fmtZahl } from '../lib'
+import Alert from '../components/ui/Alert'
 import Button from '../components/ui/Button'
 import Switch from '../components/ui/Switch'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
@@ -69,7 +70,7 @@ export function CommunityTeilenSchalter() {
       {/* D14-4 (detLAN #113): Label großgeschrieben. */}
       <span className="hidden text-xs text-gray-500 dark:text-gray-400 sm:inline">Teilen</span>
       {/* B15/S3: ui/Switch-SoT statt handgebauter Kopie. */}
-      <Switch checked={an} onChange={umschalten} ariaLabel="Anonyme Community-Daten teilen" disabled={saving} />
+      <Switch checked={an} onChange={umschalten} ariaLabel="Community-Daten ohne Namen und Adresse teilen" disabled={saving} />
     </div>
   )
 }
@@ -239,6 +240,7 @@ export function CommunityShareBlockInhalt() {
   const [laden, setLaden] = useState(false)
   const [uebertrage, setUebertrage] = useState(false)
   const [teilenHinweise, setTeilenHinweise] = useState<string[]>([])
+  const [teilenFehler, setTeilenFehler] = useState<string | null>(null)
   // #387 Schritt 3: Steht diese Anlage noch aus? Nur Anlagen OHNE Auto-Share
   // stehen hier — die anderen senden beim nächsten Start von selbst nach.
   const [nachsendenOffen, setNachsendenOffen] = useState(false)
@@ -294,13 +296,16 @@ export function CommunityShareBlockInhalt() {
   const jetztUebertragen = async () => {
     if (selectedAnlageId == null) return
     setUebertrage(true)
+    setTeilenFehler(null)
     try {
       const antwort = await communityApi.share(selectedAnlageId)
       setTeilenHinweise(antwort.hinweise ?? [])
       setNachsendenOffen(false) // der Server hat die Anlage soeben vermerkt
       await refresh() // setzt community_hash → Vorschau lädt via Dep neu
-    } catch {
-      // bleibt „ausstehend" — nächster Monatsabschluss überträgt automatisch
+    } catch (e) {
+      // Bleibt „ausstehend"; bis 13.12.2026 schluckte dieser Zweig den Fehler, der Knopf tat scheinbar nichts. Die
+      // Meldung ist der Grund aus der Antwort (`detail` der Proxy-Route `community.py`, über `ApiError.message`).
+      setTeilenFehler(e instanceof Error && e.message ? e.message : 'Der Community-Server hat nicht geantwortet.')
     } finally {
       setUebertrage(false)
     }
@@ -320,7 +325,7 @@ export function CommunityShareBlockInhalt() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-gray-600 dark:text-gray-300">
-        Anonyme Kennzahlen deiner Anlage im Community-Benchmark — keine Adresse, kein Name.
+        Kennzahlen deiner Anlage im Community-Benchmark, ohne Namen und Adresse.
         Geteilt werden ausschließlich <strong>monatlich aggregierte Werte</strong> (keine
         Live- oder Tagesdaten): beim Einschalten einmalig alle vorhandenen Monatswerte,
         danach automatisch mit jedem Monatsabschluss.
@@ -456,6 +461,12 @@ export function CommunityShareBlockInhalt() {
                   ? `${fmtZahl(preview.anzahl_monate, 0)} ${plural(preview.anzahl_monate, 'Monatswert', 'Monatswerte')} ${teiltAuto ? 'werden' : 'würden'} geteilt.`
                   : 'Noch keine Monatswerte zum Teilen vorhanden.'}
               </p>
+            )}
+
+            {teilenFehler && (
+              <Alert type="error" title="Übertragung fehlgeschlagen" onClose={() => setTeilenFehler(null)}>
+                {teilenFehler}
+              </Alert>
             )}
 
             {/* N-523: Der Server nimmt den Datensatz an und nennt, was er dabei

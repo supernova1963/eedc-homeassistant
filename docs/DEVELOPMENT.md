@@ -514,7 +514,7 @@ eedc-homeassistant/                  ← Source of Truth (alle Änderungen hier)
     │   │   │   ├── finanz_eingaenge.py · finanz_rueckblick.py · finanz_prognose.py · finanz_zerlegung.py   # seine zehn Phasen
     │   │   │   └── schemas.py · basis.py   # Antwortmodelle · Konstanten, Anlagen-Lader
     │   │   ├── prognosen.py             # Prognose-Vergleich; hängt prognose_guete.py an seinen Router, re-exportiert
-    │   │   ├── prognose_guete.py        # Güte-Routen `/prognosen/{id}/guete`, `…/guete/kalender`, `…/guete/lagen`, `…/staende`, `…/genauigkeit` (aus prognosen.py, 11.12.2026, T3; BERECHNUNGEN §4.1f/§4.1i)
+    │   │   ├── prognose_guete.py        # Güte-Routen `/prognosen/{id}/guete`, `…/guete/kalender`, `…/guete/lagen`, `…/staende`, `…/genauigkeit` (aus prognosen.py, v4.4.0, T3; BERECHNUNGEN §4.1f/§4.1i)
     │   │   ├── aussicht_heute.py        # Lese-Routen der Prognose-Seiten «heute», «heute/steuern» (BERECHNUNGEN §4.1i)
     │   │   ├── cockpit.py + cockpit/    # Übersicht · Komponenten · Nachhaltigkeit · Jahr
     │   │   ├── monatsdaten.py           # Monatsdaten-CRUD + Aggregation
@@ -635,7 +635,7 @@ eedc-homeassistant/                  ← Source of Truth (alle Änderungen hier)
     │   │   ├── community_service.py  # Payload für den Community-Server
     │   │   ├── prognose_service.py · solar_forecast_service.py · brightsky_service.py
     │   │   ├── prognose_staende.py · prognose_spanne_lage.py   # Mitschrift der Stände (§4.1d) · Spanne und Lage-Satz (§4.1g)
-    │   │   ├── lernfaktor.py         # Lernfaktor (MOS-Kaskade) + Registry der Prognose-Quellen (aus live_wetter.py, 11.12.2026; dort re-exportiert)
+    │   │   ├── lernfaktor.py         # Lernfaktor (MOS-Kaskade) + Registry der Prognose-Quellen (aus live_wetter.py, v4.4.0; dort re-exportiert)
     │   │   ├── kraftstoff_preis_service.py  # EU Oil Bulletin
     │   │   ├── scheduler.py          # APScheduler (Snapshot-, Prognose-, Korrektur-Jobs)
     │   │   ├── scheduler_tagesjobs.py  # Tages- und Abruf-Jobs des Schedulers (aus scheduler.py, 10.12.2026)
@@ -1076,7 +1076,7 @@ Nach dem Start des Backends verfügbar unter:
 | `/api/monat-teilen` | `monat_teilen` | Monat teilen: Monatstext (`/{id}/text`) und Monatskarte als PNG (`/{id}/bild`) für einen vergangenen Monat, Konsument der Dialog im Kopf von Cockpit → Monat |
 | `/api/investitionen` | `investitionen/` | Komponenten, ROI, Stilllegung, Kennwerte |
 | `/api/cockpit` | `cockpit`, `cockpit/` | Übersicht, KPIs, Komponenten, Nachhaltigkeit, Jahr |
-| `/api/aussichten` | `aussichten`, **`prognosen`**, **`aussicht_heute`** | Prognose-Aussichten, Prognose-Vergleich/Prognosegüte **und** die Lese-Routen «heute» und «heute/steuern» der Prognose-Seiten — drei Module, ein Prefix (die Güte-Routen samt `/genauigkeit` stehen seit 11.12.2026 in `prognose_guete`, an `prognosen.router` gehängt) |
+| `/api/aussichten` | `aussichten`, **`prognosen`**, **`aussicht_heute`** | Prognose-Aussichten, Prognose-Vergleich/Prognosegüte **und** die Lese-Routen «heute» und «heute/steuern» der Prognose-Seiten — drei Module, ein Prefix (die Güte-Routen samt `/genauigkeit` stehen seit v4.4.0 in `prognose_guete`, an `prognosen.router` gehängt) |
 | `/api/solar-prognose` | `solar_prognose` | Open-Meteo Solar GTI |
 | `/api/pvgis` | `pvgis` | PVGIS-Daten + Horizontprofil |
 | `/api/wetter` | `wetter` | Multi-Provider (Open-Meteo, Bright Sky, PVGIS TMY) |

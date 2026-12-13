@@ -119,6 +119,7 @@ from backend.services.monats_fakten.bau import (  # noqa: F401 — Re-Export
 )
 from backend.services.monats_fakten.ableitungen import (  # noqa: F401 — Re-Export
     ist_pv_ladeanteil_prozent,
+    eauto_effizienz_des_fakts,
     finanz_zeile_eingabe,
     kennzahlen_aus_fakten,
     netzladung_der_fakten,
@@ -179,6 +180,7 @@ __all__ = [
     "ist_pv_ladeanteil_prozent",
     "finanz_zeile_eingabe",
     "kennzahlen_aus_fakten",
+    "eauto_effizienz_des_fakts",
     "netzladung_der_fakten",
     "bewertbare_wandlungsverluste_aus_fakten",
     "pv_erzeugungs_monate",

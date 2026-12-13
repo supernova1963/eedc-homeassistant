@@ -62,7 +62,7 @@ async def test_abgleich_uebernimmt_eine_ha_korrektur_und_protokolliert(ha, datei
     assert antwort["fehler"] == 0
     assert [(k["key"], k["ab_ts"]) for k in antwort["korrigiert"]] == [("basis:einspeisung", t)]
     assert antwort["abschnitte"] >= 1 and antwort["kanaele"] >= 1
-    assert "basis:einspeisung" in antwort["meldung"]
+    assert "Einspeisung ab" in antwort["meldung"] and "basis:" not in antwort["meldung"]  # Name der Oberfläche (13.12.2026)
     assert "neu gespiegelt" in antwort["meldung"]
 
     async with sitzungen() as s:
@@ -181,10 +181,19 @@ def test_n865_nachholen_steht_in_den_meldungen_und_zaehlt_kanaele():
         "Statistik aus Home Assistant neu übernommen, 1 Kanal ab 26.10. 19:00 korrigiert; Tag 26.10.2026 neu aufgebaut.")
 
     erg = KonsistenzErgebnis(1, kanaele=3, abschnitte=3, gleich=3, nachgeholt=nach)
+    # 13.12.2026: der Kanal steht mit dem Namen der Oberfläche da, nicht mit dem internen Schlüssel.
     assert _abgleich_meldung(erg) == (
         "3 von 3 Abschnitt(en) in 3 Kanal/Kanälen stimmen mit der HA-Statistik überein. Frühere Werte aus Home Assistant "
-        "nachgeholt: basis:einspeisung ab 26.09.2026 20:00 (720 Stundenzeile(n)); basis:netzbezug ab 26.09.2026 20:00 "
+        "nachgeholt: Einspeisung ab 26.09.2026 20:00 (720 Stundenzeile(n)); Netzbezug ab 26.09.2026 20:00 "
         "(720 Stundenzeile(n)).")
+    # Ein Gerätekanal mit dem Gerätenamen und dem Label am Typ (Wallbox: «Ladung gesamt»); Gegenprobe: kein interner
+    # Schlüssel im Satz.
+    from types import SimpleNamespace
+    wb = SimpleNamespace(bezeichnung="go-e", typ="wallbox", parameter={})
+    korr_inv = [{"key": "inv:2:ladung_kwh", "ab_ts": ts(2026, 10, 26, 19), "zeilen": 3}]
+    satz = _abgleich_meldung(KonsistenzErgebnis(1, kanaele=1, abschnitte=1, gleich=0, korrigiert=korr_inv), {"2": wb})
+    assert "go-e – Ladung gesamt ab 26.10.2026 19:00 (3 Stundenzeile(n))" in satz
+    assert "inv:" not in satz and "basis:" not in _abgleich_meldung(erg)
     assert _protokoll_aktion(erg) == "Gespeicherte Stundenwerte an Home Assistant angeglichen"
     assert _protokoll_details(erg) == "für 2 Kanal/Kanäle frühere Werte aus Home Assistant nachgeholt"
     erg.korrigiert = korr

@@ -354,6 +354,34 @@ class EmobChecks:
             ))
         return ergebnisse
 
+    async def _check_eauto_km_oder_ladung_fehlt(self, anlage: Anlage, heute: "date | None" = None) -> list[CheckErgebnis]:
+        """N-873 (Issue #453, R5): ein privates E-Auto hat in einem abgeschlossenen Monat Ladung (Heim oder Extern) oder
+        Fahrverbrauch, aber keine km — oder km ohne jede Energiemenge. Ein solches Auto zählt in «Verbrauch»
+        (kWh/100 km) der Anlage nicht mit (`core/berechnungen/emob.py::eauto_effizienz_anlage`); der Hinweis sagt es,
+        er sperrt nichts. Je Auto eine Zeile, Ziel der jüngste Monat. Liest die Monats-Fakten des Laufs (dieselben wie
+        die Rechnung; Dienstwagen stehen dort nicht). Der laufende Monat zählt nicht — dort fehlen km oft nur bis
+        zum Monatsabschluss."""
+        heute = heute or date.today()
+        name = {i.id: i.bezeichnung for i in anlage.investitionen}
+        ohne_km: dict[int, list[tuple[int, int]]] = {}
+        ohne_energie: dict[int, list[tuple[int, int]]] = {}
+        for f in await self._monats_fakten(anlage):
+            if (f.jahr, f.monat) >= (heute.year, heute.month):
+                continue
+            e = f.emob
+            mit_energie = {i for i, v in e.fahrverbrauch_je_fahrzeug.items() if v > 0}
+            mit_energie |= {i for i, a in e.je_auto.items() if a.ladung_kwh > 0}
+            mit_energie |= {i for i, v in e.extern_je_fahrzeug.items() if v > 0}
+            mit_km = {i for i, v in e.km_je_fahrzeug.items() if v > 0}
+            for i in mit_energie - mit_km:
+                ohne_km.setdefault(i, []).append((f.jahr, f.monat))
+            for i in mit_km - mit_energie:
+                ohne_energie.setdefault(i, []).append((f.jahr, f.monat))
+        return [
+            _meldung_eauto_km_oder_ladung(name.get(i, i), i, ohne_km.get(i, []), ohne_energie.get(i, []))
+            for i in sorted(set(ohne_km) | set(ohne_energie))
+        ]
+
     #: #331: unterhalb dieser Monatszahl ohne Fahrverbrauch ist eine Lücke
     #: kein Muster — ein einzelner nachzupflegender Monat wird nicht gemeldet.
     PHEV_MINDEST_MONATE_OHNE_VERBRAUCH = 2
@@ -798,6 +826,38 @@ class EmobChecks:
             ),
             action=Aktion("kraftstoffpreis_backfill", {"scope": "monats"}),
         )]
+
+
+def _meldung_eauto_km_oder_ladung(name, inv_id: int, ohne_km: list, ohne_energie: list) -> CheckErgebnis:
+    """N-873 (R5): die Zeile je Auto — welche Monate, was fehlt; Sprung in den jüngsten Monat ans fehlende Feld."""
+    def liste(monate):
+        return ", ".join(f"{m:02d}/{j}" for j, m in sorted(monate)[-3:])
+
+    teile = []
+    if ohne_km:
+        teile.append(f"In {len(ohne_km)} Monaten ({liste(ohne_km)}) hat es geladen oder einen Fahrverbrauch, aber keine "
+                     "gefahrenen Kilometer.")
+    if ohne_energie:
+        teile.append(f"In {len(ohne_energie)} Monaten ({liste(ohne_energie)}) ist es gefahren, aber weder Ladung noch "
+                     "Fahrverbrauch sind erfasst.")
+    juengster = max(ohne_km + ohne_energie)
+    if ohne_km and ohne_energie:
+        meldung = f"E-Auto „{name}“: Kilometer oder Ladung fehlen in einzelnen Monaten"
+    elif ohne_km:
+        meldung = f"E-Auto „{name}“ hat geladen, aber keine Kilometer"
+    else:
+        meldung = f"E-Auto „{name}“ ist gefahren, aber ohne Ladung"
+    return CheckErgebnis(
+        kategorie=CheckKategorie.EMOB_POOL_PFLEGE.value, schwere=CheckSeverity.INFO.value,
+        code="eauto_km_oder_ladung_fehlt", ziel=ziel_monat(
+            juengster[0], juengster[1], geraet=inv_id, feld="km_gefahren" if juengster in ohne_km else "ladung_kwh"),
+        meldung=meldung,
+        details=(
+            " ".join(teile) + " In diesen Monaten zählt das Auto beim Verbrauch je 100 km der Anlage nicht mit; "
+            "eedc rechnet ihn über die Autos, die beides haben. Fehlen die Kilometer, ordne den Kilometerstand-Sensor "
+            "zu oder trage die Kilometer im Monatsabschluss ein. Ein Gäste-Auto ohne Kilometer kann so bleiben."
+        ),
+    )
 
 
 def _meldung_emob_zustand(name: str, inv_id: int, feld: str, roh: str, herkunft: str) -> CheckErgebnis:

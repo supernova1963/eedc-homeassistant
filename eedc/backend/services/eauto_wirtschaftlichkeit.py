@@ -1162,12 +1162,26 @@ def waehle_extern_paar(
     Extern-Feld. Folge: Extern 0 und 0 € externe Kosten, obwohl am Auto erfasst, und eine
     Ersparnis vs. Verbrenner, die um genau diese Kosten zu hoch war.
     """
+    if extern_von_der_autoseite(wallbox_kwh, wallbox_euro, eauto_kwh, eauto_euro):
+        return eauto_kwh, eauto_euro
+    return wallbox_kwh, wallbox_euro
+
+
+def extern_von_der_autoseite(
+    wallbox_kwh: float, wallbox_euro: float, eauto_kwh: float, eauto_euro: float,
+) -> bool:
+    """Kommt das Extern-Paar von der **Auto-Seite**? Die Entscheidung von ``waehle_extern_paar`` als eigener Name.
+
+    N-873 (13.12.2026): der Topf braucht neben dem Paar auch die Seite — nur das Extern der Auto-Seite gehört zu einem
+    Auto (``EmobHeimladungEntscheid.extern_je_auto``); das der Wallbox-Zeile (Altbestand) zu keinem
+    (``extern_ohne_auto_kwh``).
+    """
     if wallbox_euro != eauto_euro:
-        return (wallbox_kwh, wallbox_euro) if wallbox_euro > eauto_euro else (eauto_kwh, eauto_euro)
+        return eauto_euro > wallbox_euro
     # ⭐ N-728 (12.10.2026, Entscheid Master): bei Kosten-Gleichstand gewinnt die größere Menge — extern am Auto ohne
     # Euro (0 € gegen 0 € der Wallbox-Seite) zählte sonst in keiner Sicht (gemessen: Kopf 0 statt 80 kWh). Erst bei
     # gleicher Menge die Wallbox (wie bisher).
-    return (eauto_kwh, eauto_euro) if eauto_kwh > wallbox_kwh else (wallbox_kwh, wallbox_euro)
+    return eauto_kwh > wallbox_kwh
 
 
 def _traegt_heimladung(pool: "EmobLadungPool") -> bool:
@@ -1376,6 +1390,13 @@ class EmobHeimladungEntscheid:
     #: Teil 2t (Punkt 4): je Auto die Blöcke im Monat eines Wechsels — nur ihre Ladevorgänge (``BlockMonat.nur_vorgaenge``);
     #: die Menge kommt aus den Tagen. Leser: das E-Auto-Dashboard (``ladevorgaenge_bloecke``).
     vorgaenge_je_auto: dict = field(default_factory=dict)
+    #: N-873 (13.12.2026): die externe Ladung JEDES privaten Autos (``inv_id → kWh``) — nur wenn das Extern-Paar des Topfs
+    #: von der Auto-Seite kommt (``extern_von_der_autoseite``), dann ist ``Σ = pool.extern_kwh``; sonst leer. Leser: die
+    #: kWh/100 km der Anlage je Auto (``core/berechnungen/emob.py::eauto_effizienz_monat``).
+    extern_je_auto: dict = field(default_factory=dict)
+    #: N-873: das Extern des Topfs, das zu keinem Auto gehört — die Wallbox-Zeile (Altbestand), wenn ihr Paar gewinnt
+    #: (dann ``= pool.extern_kwh``), sonst 0.
+    extern_ohne_auto_kwh: float = 0.0
 
     @property
     def quelle(self) -> str:
@@ -1631,8 +1652,9 @@ def entscheide_emob_heimladung(
     _speicher_je_auto(e, autos.je_auto)
     name = _quelle_des_monats(e, wb, wallbox_hat_wert, gemessen, autos.schaetzung, quellen_privat)
 
+    pool, extern_je_auto, extern_ohne_auto_kwh = _topf_des_monats(e, wb, autos, rest_pv, rest_netz, name)
     return EmobHeimladungEntscheid(
-        pool=_topf_des_monats(e, wb, autos, rest_pv, rest_netz, name),
+        pool=pool,
         schaetzung_je_auto=autos.schaetzung,
         dienstlich_je_inv=dienstlich_je_inv,
         wallbox_in_betrieb=e.wallbox_in_betrieb,
@@ -1648,6 +1670,8 @@ def entscheide_emob_heimladung(
         wallbox_summe=wb,
         bloecke_je_auto=_bloecke_der_messungen(e, gemessen, dw_gemessen),
         vorgaenge_je_auto=dict(e.vorgaenge),
+        extern_je_auto=extern_je_auto,
+        extern_ohne_auto_kwh=extern_ohne_auto_kwh,
     )
 
 

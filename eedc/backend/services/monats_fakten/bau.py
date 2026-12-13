@@ -430,6 +430,8 @@ def _emob_fakten(ctx: _FaktKontext, entscheid) -> EmobFakten:
         v2h_entladung_kwh=roh.eauto_v2h,
         km_je_fahrzeug=dict(roh.eauto_km_je_fahrzeug),
         fahrverbrauch_je_fahrzeug=dict(roh.eauto_fahrverbrauch_je_fahrzeug),
+        extern_je_fahrzeug=dict(entscheid.extern_je_auto),
+        extern_ohne_auto_kwh=entscheid.extern_ohne_auto_kwh,
         dienstlich_ladung_pv_kwh=entscheid.dienstlich_pv_kwh,
         dienstlich_ladung_netz_kwh=entscheid.dienstlich_netz_kwh,
         dienstlich_geschaetzt=any(

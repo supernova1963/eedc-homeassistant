@@ -194,6 +194,27 @@ def test_emob_gemessen_nur_wenn_jeder_monat_gemessen():
     assert alle["emob_verbrauch_100km"] == pytest.approx(18.0, abs=1e-6)
 
 
+def test_n873_jahr_teilt_durch_die_km_der_basis():
+    """N-873 (R3, Variante c des Melders #453): September zwei Autos mit Basis (126 kWh auf 376 km), Oktober nur das
+    ID.4 mit Basis (120 kWh auf 336 km) — das Gäste-Auto lud 6 kWh ohne km, `emob_km` bleibt 336. Das Jahr ist
+    Σ Basis ÷ Σ km der Basis = 246 ÷ 712 = 34,55. Gegenprobe: ohne `emob_verbrauch_basis_km` (Antwort von vor N-873)
+    nimmt die Faltung `emob_km` wie bisher."""
+    sep = _m(9, emob_km=376, emob_verbrauch_quelle="ladung", emob_verbrauch_basis_kwh=126.0,
+             emob_verbrauch_basis_km=376.0, hat_emobilitaet=True)
+    okt = _m(10, emob_km=336, emob_verbrauch_quelle="ladung", emob_verbrauch_basis_kwh=120.0,
+             emob_verbrauch_basis_km=336.0, hat_emobilitaet=True)
+    j = falte_zeitraum([sep, okt], 2025)
+    assert round(j["emob_verbrauch_100km"], 2) == 34.55
+    assert j["emob_verbrauch_basis_km"] == 712.0
+    zwei_autos = dict(okt, emob_km=500.0)  # das zweite Auto fuhr 164 km ohne jede Energiemenge
+    j2 = falte_zeitraum([sep, zwei_autos], 2025)
+    assert round(j2["emob_verbrauch_100km"], 2) == 34.55
+    assert j2["emob_km"] == 876.0
+    alt = falte_zeitraum([{k: v for k, v in m.items() if k != "emob_verbrauch_basis_km"} for m in (sep, zwei_autos)],
+                         2025)
+    assert round(alt["emob_verbrauch_100km"], 2) == round(246 / 876 * 100, 2)
+
+
 def test_emob_ladung_gesamt_heim_plus_extern():
     j = falte_zeitraum(_EM_JAHR, 2025)
     assert j["emob_ladung_gesamt_kwh"] == 3600

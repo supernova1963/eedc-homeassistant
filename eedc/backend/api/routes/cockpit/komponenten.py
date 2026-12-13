@@ -12,7 +12,6 @@ from pydantic import BaseModel
 from backend.api.deps import get_db
 from backend.models.investition import Investition
 from backend.core.berechnungen import (
-    eauto_effizienz_100km,
     eauto_effizienz_zeitraum,
     einspeise_erloes_euro,
     speicher_wirkungsgrad,
@@ -21,7 +20,9 @@ from backend.core.berechnungen.waermepumpe_kennzahl import (
     abgrenzungs_grund, arbeitszahl,
 )
 from backend.api.routes.cockpit._shared import MONATSNAMEN
-from backend.services.monats_fakten import MonatsFakt, komponenten_anteile_des_fakts, lade_monats_fakten, stromrechnung_euro
+from backend.services.monats_fakten import (
+    MonatsFakt, eauto_effizienz_des_fakts, komponenten_anteile_des_fakts, lade_monats_fakten, stromrechnung_euro,
+)
 from backend.services.wp_wirtschaftlichkeit import wp_ersparnis_monat
 
 router = APIRouter()
@@ -264,9 +265,8 @@ async def get_komponenten_zeitreihe(
         # Ø Verbrauch pro Monat via zentralem Helper (gemessen > Ladungs-Näherung).
         # N-557: die Näherung ist Heim + Extern (Vertrag des Helfers); bis
         # 25.09.2026 bekam er hier nur die Heimladung.
-        eff_m = eauto_effizienz_100km(
-            emob.fahrverbrauch_kwh, emob.ladung_kwh + emob.extern_kwh, emob.km
-        )
+        # N-873 (13.12.2026): je Auto, nur Autos mit Basis (`eauto_effizienz_des_fakts`).
+        eff_m = eauto_effizienz_des_fakts(emob)
         effizienz_monate.append(eff_m)
 
         # N-736: Netzkosten und Einspeise-Erlös nur mit erfassten Netzfeldern (`meta.netz_erfasst`), sonst wie ohne Zeile.

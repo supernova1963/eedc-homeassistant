@@ -33,7 +33,7 @@ eedc ist um **drei Analyse-Achsen** und den **Community-Bereich** herum aufgebau
 | **Cockpit** | **Wann?** | Dieselben Kennzahlen auf fünf Zeit-Ebenen: Live, Tag, Monat, Jahr/Gesamt, Aussicht |
 | **Komponenten** | **Was?** | Detailsicht je Gerätetyp: PV-Anlage, Speicher, Wärmepumpe, Wallbox, E-Auto, Balkonkraftwerk, Sonstiges |
 | **Auswertungen** | **Wie?** | Auswertende Sichten quer über die Zeit: Finanzen, ROI, Prognose-Genauigkeit, CO₂, Tabelle |
-| **Community** | **Im Vergleich?** | Anonymer Benchmark mit anderen Anlagen |
+| **Community** | **Im Vergleich?** | Benchmark mit anderen Anlagen, ohne Namen und Adresse |
 
 Daneben stehen die Meta-Einträge **Hilfe** (diese Seite) und **Einstellungen** (Kachel-Raster mit allen Konfigurations-Bereichen). Der vollständige Bedienungs-Leitfaden inklusive Block-Modell (klappen, fokussieren, umsortieren, parken) und Status-Fußzeile steht in [Teil II: Bedienung](HANDBUCH_BEDIENUNG.md).
 

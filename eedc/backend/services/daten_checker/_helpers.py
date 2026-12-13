@@ -101,6 +101,16 @@ class _CheckHelpers:
 
         return monat_map
 
+    async def _monats_fakten(self, anlage: Anlage) -> list:
+        """Die Monats-Fakten der Anlage, je Checker-Lauf einmal geladen (N-873: PV-Map und E-Auto-Befund lesen dieselben;
+        ein zweiter ``lade_monats_fakten`` kostete ≈ 0,13 s je Anlage, gemessen 08.10.2026)."""
+        from backend.services.monats_fakten import lade_monats_fakten
+
+        speicher = self.__dict__.setdefault("_monats_fakten_je_anlage", {})
+        if anlage.id not in speicher:
+            speicher[anlage.id] = await lade_monats_fakten(self.db, anlage.id)
+        return speicher[anlage.id]
+
     async def _get_pv_erzeugung_map(self, anlage: Anlage) -> dict[tuple[int, int], float]:
         """Anlagen-PV je Monat aus den Monats-Fakten (seit N-640, 08.10.2026; vorher über ``pv_monatswerte``).
 
@@ -163,10 +173,8 @@ class _CheckHelpers:
         # im asynchron ladenden Hub-Block „Daten-Qualität". Hebel: Beobachtungsliste 08.10.2026.
         # „Auflösbar" = `pv_vollstaendig` UND eine PV-Quelle hat einen Wert — ein Monat ohne jeden PV-Wert (keine Module,
         # kein BKW-Wert, kein Anteil) ist keine gemessene 0 und bleibt draußen wie bisher (N42).
-        from backend.services.monats_fakten import lade_monats_fakten
-
         out: dict[tuple[int, int], float] = {}
-        for f in await lade_monats_fakten(self.db, anlage.id):
+        for f in await self._monats_fakten(anlage):
             e = f.erzeugung
             if not e.pv_vollstaendig:
                 continue

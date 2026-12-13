@@ -33,7 +33,9 @@ gespeicherte Leistung, Sprung zum Feld «Leistung gesamt»). **Seit «App: Progn
 «PV-Prognose-Quelle für diese Anlage»; Sprung 126). **Seit «App: Prognose-Seiten» C4 201** (`pv_zaehler_ohne_stundenwerte` «Zur Zuordnung»: ein PV-Zähler hat an
 ganzen Tagen mit Sonne keine Stundenwerte geliefert, Sprung an sein Feld in den Datenquellen; Sprung 127). **Seit N-872 202**
 (`horizontprofil_alte_datei` «Horizontprofil öffnen»: ein Horizontprofil aus einer Datei, die eedc vor 4.4.0 ohne ihre Richtungen
-eingelesen hat, Sprung in die Solarprognose; Sprung 128).
+eingelesen hat, Sprung in die Solarprognose; Sprung 128). **Seit N-873 203** (`eauto_km_oder_ladung_fehlt` «Monat öffnen»: ein privates
+E-Auto hat in einem Monat Ladung ohne Kilometer oder Kilometer ohne Ladung und zählt dort nicht im Verbrauch je 100 km der
+Anlage, Sprung in den Monat ans fehlende Feld; Sprung 129).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -119,6 +121,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'zeitzone_abweichung': Handgriff(SPRUNG, 'Zum Neustart', '412-zeitzone--abweichung-zu-home-assistant'),  # Nr 39
     'emob_autos_mehr_als_wallbox': Handgriff(SPRUNG, 'Monat öffnen', '439-heimladung-je-auto'),  # Nr 40
     'emob_dienstwagen_heimladung_fehlt': Handgriff(SPRUNG, 'Monat öffnen', '439-heimladung-je-auto'),  # Nr 41
+    'eauto_km_oder_ladung_fehlt': Handgriff(SPRUNG, 'Monat öffnen', '439-heimladung-je-auto'),  # N-873, 13.12.2026: Auto zählt nicht in kWh/100 km
     'emob_pv_ladung_groesser_gesamt': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # Nr 42
     'phev_anteil_unbestimmt': Handgriff(SPRUNG, 'Gerät bearbeiten', '420-phev-anteil'),  # Nr 44
     'emob_gleicher_sensor_wallbox_eauto': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # Nr 45

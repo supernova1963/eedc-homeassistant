@@ -504,6 +504,9 @@ class AggregierteMonatsdatenResponse(BaseModel):
     eauto_fahrverbrauch_kwh: Optional[float] = None
     #: Layer ``eauto_effizienz_100km`` (gemessener Fahrverbrauch vor Heim + Extern), ``None`` ohne Basis.
     eauto_verbrauch_kwh_100km: Optional[float] = None
+    #: N-873: die km der Autos, die in ``eauto_verbrauch_kwh_100km`` eingehen (km > 0 und eine Energiemenge) — Gewicht des
+    #: Tabellen-Fußes; ``None`` ohne Basis. ``emob_km`` bzw. die Spalte «Gefahren» bleibt die Summe aller Autos.
+    eauto_verbrauch_basis_km: Optional[float] = None
     eauto_v2h_entladung_kwh: Optional[float] = None
     emob_ladung_extern_kwh: Optional[float] = None
     emob_ladung_extern_euro: Optional[float] = None

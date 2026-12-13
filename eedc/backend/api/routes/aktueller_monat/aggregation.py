@@ -627,12 +627,13 @@ def emob_heimladung_pool(
         bloecke=bloecke,
         pv_quote=_quote,
     )
-    _pool_in_resolved(
+    km_geschrieben = _pool_in_resolved(
         entscheid=entscheid, resolved=resolved, direct_fields=direct_fields,
         gespeichert_quelle=gespeichert_quelle, gespeicherte_zeilen=gespeicherte_zeilen,
         emob_quelle=geraete.emob_quelle, eauto_km=geraete.eauto_km,
     )
-    return {"emob_entscheid": entscheid}
+    # N-873: die km je Auto, deren Summe hier `emob_km` wurde — für kWh/100 km je Auto (`finanzen.py`).
+    return {"emob_entscheid": entscheid, "emob_km_je_auto": geraete.km_je_auto if km_geschrieben else None}
 
 
 @dataclass(frozen=True)
@@ -646,6 +647,7 @@ class _GeraeteDesMonats:
     dienstliche_wallbox_je_inv: dict[int, dict]
     wallbox_ids: set[int]
     eauto_km: float
+    km_je_auto: dict[int, float]
     emob_quelle: Optional[tuple]
     wallbox_in_betrieb: bool
 
@@ -663,6 +665,7 @@ def _geraete_des_monats(
     dienstliche_wallbox_je_inv: dict[int, dict] = {}
     wallbox_ids: set[int] = set()
     eauto_km = 0.0
+    km_je_auto: dict[int, float] = {}
     emob_quelle: Optional[tuple] = None
     wallbox_in_betrieb = False
     for inv in investitionen:
@@ -707,6 +710,7 @@ def _geraete_des_monats(
             km_entry = werte.get("km_gefahren")
             if km_entry:
                 eauto_km += km_entry[0]
+                km_je_auto[inv.id] = km_entry[0]
                 emob_quelle = km_entry[1]
         else:
             wallbox_in_betrieb = True
@@ -719,7 +723,7 @@ def _geraete_des_monats(
     return _GeraeteDesMonats(
         eauto_je_inv=eauto_je_inv, wallbox_daten=wallbox_daten, dienstwagen_je_inv=dienstwagen_je_inv,
         dienstliche_wallbox_je_inv=dienstliche_wallbox_je_inv, wallbox_ids=wallbox_ids, eauto_km=eauto_km,
-        emob_quelle=emob_quelle, wallbox_in_betrieb=wallbox_in_betrieb,
+        km_je_auto=km_je_auto, emob_quelle=emob_quelle, wallbox_in_betrieb=wallbox_in_betrieb,
     )
 
 
@@ -774,7 +778,7 @@ def _pool_in_resolved(
     *, entscheid, resolved, direct_fields, gespeichert_quelle, gespeicherte_zeilen, emob_quelle, eauto_km,
 ):
     """RF-34: das Ergebnis der einen Funktion in ``resolved`` (in place) — Heimladung, PV-Anteil einer gespeicherten
-    Schätzung, die gemessene 0, km und die externe Ladung (Euro und kWh)."""
+    Schätzung, die gemessene 0, km und die externe Ladung (Euro und kWh). Gibt zurück, ob ``emob_km`` hier entstand."""
     from backend.services.eauto_wirtschaftlichkeit import QUELLE_NULL, QUELLE_SCHAETZUNG
 
     pool = entscheid.pool
@@ -799,7 +803,8 @@ def _pool_in_resolved(
         info = emob_quelle or (_gespeichert_info(resolved) if gespeicherte_zeilen else None)
         if info is not None:
             resolved["emob_ladung_kwh"] = (0.0, info)
-    if "emob_km" not in direct_fields and eauto_km > 0 and emob_quelle is not None:
+    km_geschrieben = "emob_km" not in direct_fields and eauto_km > 0 and emob_quelle is not None
+    if km_geschrieben:
         resolved["emob_km"] = (eauto_km, emob_quelle)
     # #260: externe Lade-Kosten — der SoT nimmt die Quelle mit den hoeheren Kosten.
     if "emob_ladung_extern_euro" not in direct_fields:
@@ -810,6 +815,7 @@ def _pool_in_resolved(
     if "emob_ladung_extern_kwh" not in direct_fields:
         if pool.extern_kwh > 0 and emob_quelle is not None:
             resolved["emob_ladung_extern_kwh"] = (pool.extern_kwh, emob_quelle)
+    return km_geschrieben
 
 
 def _gespeichert_info(resolved):
