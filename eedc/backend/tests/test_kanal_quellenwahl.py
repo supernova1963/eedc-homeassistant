@@ -197,9 +197,9 @@ async def test_fenster_treffen_den_bestand_monat_und_stunde(fid):
                 for key, spalte in (("basis:einspeisung", "einspeisung_kw"), ("basis:netzbezug", "netzbezug_kw")):
                     werte = je[key].werte
                     assert je[key].voll and len(werte) == 24, (tag, key, len(werte))
-                    for h, w in enumerate(werte):
-                        z = zeilen[bestandszeile_fuer_stundenbeginn(tag, h)]
-                        assert w.change == pytest.approx(getattr(z, spalte) or 0.0, abs=0.0005), (tag, key, h)
+                    for stunde, w in enumerate(werte):
+                        z = zeilen[bestandszeile_fuer_stundenbeginn(tag, stunde)]
+                        assert w.change == pytest.approx(getattr(z, spalte) or 0.0, abs=0.0005), (tag, key, stunde)
                         verglichen += 1
             assert verglichen == 2 * 24 * len(mx.TAGE_JUNI)
         finally:

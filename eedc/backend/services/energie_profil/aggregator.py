@@ -1346,13 +1346,13 @@ async def rette_und_loesche(
     )
     if existing_tz_row:
         alte_provenance = existing_tz_row.source_provenance or {}
-        for field in (*_PROGNOSE_FELDER_RETTEN, *_EXTERN_BEFUELLT_FELDER_RETTEN):
-            val = getattr(existing_tz_row, field, None)
+        for feld in (*_PROGNOSE_FELDER_RETTEN, *_EXTERN_BEFUELLT_FELDER_RETTEN):
+            val = getattr(existing_tz_row, feld, None)
             if val is not None:
-                preserved_felder[field] = val
-                quelle = (alte_provenance.get(field) or {}).get("source")
+                preserved_felder[feld] = val
+                quelle = (alte_provenance.get(feld) or {}).get("source")
                 if quelle in SOURCE_LABELS:
-                    preserved_quellen[field] = quelle
+                    preserved_quellen[feld] = quelle
 
     await db.execute(
         delete(TagesEnergieProfil).where(
