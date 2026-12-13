@@ -69,7 +69,10 @@ logs/
 # Testing
 .coverage
 htmlcov/
-.claude/
+# Claude Code: nur die Projekt-Einstellungen (Hook «Fachregeln», scripts/fachregeln-hook.py) sind versioniert;
+# settings.local.json, projects/, worktrees/ bleiben ignoriert.
+.claude/*
+!.claude/settings.json
 
 # SQLite Backup-Begleitdateien (WAL + Shared-Memory) — entstehen während
 # des HA-Backup-WAL-Checkpoint-Hooks (#266) parallel zur .bak-Datei und

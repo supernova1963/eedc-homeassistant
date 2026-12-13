@@ -124,6 +124,10 @@ Produktiv-Box `10.100.1.13:8099` **nur lesen**; `eedc/data/eedc.db` nie anfassen
   (Sicht, Bestandsweg, Kanal, Monats-Fakten, Daten-Checker, Export), mit Code-Ort und heutiger Regel, über alle Anlagen-Varianten —
   und was eedc nicht löst, mit dem Ort der Abgrenzung in der Doku. Eine Lücke in dieser Liste ist ein Halt vor dem Bau. Dasselbe gilt
   für die Antwort auf eine Halt-Frage, die eine Auswahl- oder Rechenregel ändert.
+- **Fachregeln je Bereich:** `docs/FACHREGELN.md` trägt die Fachregeln je Bereich der Bereichs-Karte mit Status (gemeinsam
+  entschieden · Vorschlag der Sitzung) und Quelle je Satz; der Hook `scripts/fachregeln-hook.py` (`.claude/settings.json`) gibt
+  sie beim ersten Zugriff auf eine Datei des Bereichs in jede Sitzung und Unter-Sitzung. Eine Fachregel wird gemeinsam mit
+  Gernot entschieden und dort im selben Vorhaben eingetragen; Wächter `backend/tests/test_fachregeln_waechter.py`.
 - **Übersicht zuerst, dann Code-Ort:** eine Größe zuerst in `docs/UEBERSICHT-GROESSEN.md` nachschlagen (Bedeutung, Herkunft,
   Code-Ort, Regel-Anker, Test). Die drei erzeugten Referenzen (`UEBERSICHT-GROESSEN.md`, `SENSOR-REFERENZ.md`, `MQTT_INBOUND.md`) nie
   von Hand ändern; nach Änderungen an ihren Quellen (u. a. Feld-Registry, `feld_auswertungen.py`, Kanal-Katalog, `monats_fakten/fakten*.py`,

@@ -1282,6 +1282,21 @@ Ein `*` ist ein Glob; jedes Muster trifft mindestens eine Datei. Verzeichnisse e
 | Größen-Übersicht, Sensor-Referenz und MQTT-Inbound (erzeugte Referenzen, Bauplan «Übersicht der Größen» U1–U6, 7./8.11.2026) | In-App-Hilfe `?doc=groessen`, `?doc=sensor-referenz` und `?doc=mqtt-inbound`, Website `uebersicht-groessen`, `sensor-referenz` und `mqtt-inbound` | — | Erzeuger `T/groessen_uebersicht.py` (liest `core/field_definitions/registry.py`, `S/kanal/katalog.py`, `core/feld_auswertungen.py` (Sichten), `S/monats_fakten/fakten.py` + `fakten_wp.py` + Bau-Funktionen per AST, `F/lib/werte/registry.ts` per Regex, `F/pages/auswertung/types.ts::createMonatsZeitreihe`, `R/monatsdaten_aggregiert.py`, `S/energie_profil/tage_werte*.py`, `S/ha_sensors_export.py`), Hand-Datei `T/groessen_hand.yaml`, Baseline `T/groessen_offen_baseline.txt`, Bausteine `D/sensor-referenz/NN-*.md` und `D/mqtt-inbound/NN-*.md`, für MQTT-Inbound zusätzlich `S/mqtt_topic_registry.py`, `S/snapshot/keys.py`, `S/mqtt_energy_history_service.py`, `S/mqtt_presets.py`, `core/zustands_kanon.py`, `core/betriebsmodus.py`; Aufruf `scripts/groessen-uebersicht.sh` | `T/test_groessen_uebersicht.py` (Wächter (a)–(e) inkl. Anker-Probe aller Verweise auf BERECHNUNGEN, SENSOR-REFERENZ und MQTT_INBOUND, Totalität der Marker, Sollbild gegen `build_expected_topics`) | — | `D/UEBERSICHT-GROESSEN.md`, `D/SENSOR-REFERENZ.md`, `D/MQTT_INBOUND.md` (alle erzeugt, nie von Hand); Regeln in `D/BERECHNUNGEN.md` (Spalte «Regel») |
 | Ladezeiten (Reihe, Ablage, Füll-Lauf) | jede Sicht; «Stand HH:MM» im Kopf von Cockpit → Tag/Monat/Jahr (`F/v4/StandUhrzeit.tsx`), `F/api/abrufRuhe.ts`, `F/api/datenCheckLauf.ts`, `F/api/vorhalten.ts` | Middleware in `main.py` (keine eigene Route; Mess-Steuerung `/api/_vorhalten/*` nur mit `EEDC_VORHALTEN_MESSUNG=1`) | `eedc/backend/core/schwere_abrufe.py`, `eedc/backend/core/vorhalten.py`, `S/vorhalten_fuellen.py` | `T/test_schwere_abrufe.py`, `T/test_vorhalten.py`, `F/api/abrufRuhe.test.ts`, `F/api/datenCheckLauf.test.ts`, `F/api/vorhalten.test.tsx` | – (Ladezeit-Tabelle `~/claude/eedc-werkzeug/ladezeiten/tabelle.sh`) | `D/HANDBUCH_BEDIENUNG.md` §1.4 |
 
+### Fachregeln je Bereich (`docs/FACHREGELN.md`, Hook, seit 13.12.2026)
+
+[FACHREGELN.md](FACHREGELN.md) trägt je Bereich dieser Karte die Fachregeln — die Sätze, nach denen eedc dort rechnet und
+beschriftet —, je Satz mit Status («gemeinsam entschieden (Datum)» mit Gernots Entscheid und Fundstelle, sonst «Vorschlag
+der Sitzung — gemeinsamer Entscheid steht aus») und Quelle; dazu je Bereich seine Pfadmuster und verbotene Wendungen. Die
+Datei ist kein abgenommener Katalog und nicht vollständig; Zeilen ohne Abschnitt stehen dort unter «Noch nicht erhoben».
+**Der Hook** `scripts/fachregeln-hook.py` (eingetragen in `.claude/settings.json`, nur Python-Standardbibliothek) gibt den
+Abschnitt eines Bereichs in die Sitzung, sobald sie eine Datei des Bereichs liest, ändert oder durchsucht (Read, Edit,
+Write, Grep, Glob, Bash-Befehl und Trefferzeilen der Ausgabe) — einmal je Sitzung und Unter-Sitzung, nach einer
+Zusammenfassung des Gesprächs erneut; Merker unter `~/.cache/eedc/fachregeln-hook/`. **Eine Regel eintragen:** Satz im
+Abschnitt des Bereichs mit allen Zeilen (Aufbau steht im Kopf der Datei); «gemeinsam entschieden» nur mit datiertem
+Entscheid Gernots. Wächter `eedc/backend/tests/test_fachregeln_waechter.py` (jede Karten-Zeile genau einmal zugeordnet,
+Status und Quelle je Satz, Pfadmuster treffen, Hook-Proben, verbotene Wendungen gegen
+`fachregeln_wendungen_baseline.txt`). Wer eine Zeile dieser Karte anlegt oder umbenennt, zieht `FACHREGELN.md` nach.
+
 ### Nicht zugeordnet
 
 Routen-/Service-Module, die in keiner Zeile namentlich oder per Glob stehen (Abgleich: jede Datei/jedes Verzeichnis unter `eedc/backend/api/routes` und `eedc/backend/services` gegen den Text der Tabelle; `S/emob_*.py` ist über den Glob in der E-Auto-Zeile erfasst):

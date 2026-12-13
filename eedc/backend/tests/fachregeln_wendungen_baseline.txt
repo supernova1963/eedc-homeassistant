@@ -1,0 +1,26 @@
+# Verbotene Wendungen der Fachregeln (docs/FACHREGELN.md) im Bestand — darf nur schrumpfen.
+# Neu schreiben: cd eedc && backend/venv/bin/python -m backend.tests.test_fachregeln_waechter --baseline
+# Format: pfad<TAB>wendung<TAB>anzahl
+docs/BERECHNUNGEN.md	Auto mit eigener Messung	2
+docs/BERECHNUNGEN.md	eigene Messung des Autos	1
+docs/BERECHNUNGEN.md	eigenen Messung des Autos	3
+docs/GLOSSAR.md	Messung am Auto	1
+docs/HANDBUCH_EINSTELLUNGEN.md	Auto mit eigener Messung	1
+docs/HANDBUCH_EINSTELLUNGEN.md	Zähler am Auto	1
+docs/KONZEPT-WALLBOX-EAUTO.md	Autos mit eigener Messung	1
+docs/SENSOR-REFERENZ.md	Auto mit eigener Messung	1
+docs/SENSOR-REFERENZ.md	Messung am Auto	2
+docs/SENSOR-REFERENZ.md	Zähler am Auto	1
+docs/UEBERSICHT-GROESSEN.md	Zähler am Auto	1
+docs/UEBERSICHT-GROESSEN.md	gemessene Autos	1
+docs/sensor-referenz/00-kopf-legende.md	Messung am Auto	1
+docs/sensor-referenz/05-eauto.md	Auto mit eigener Messung	1
+docs/sensor-referenz/06-wallbox.md	Messung am Auto	1
+eedc/backend/core/field_definitions/registry.py	Auto mit eigener Messung	1
+eedc/backend/core/field_definitions/registry.py	Zähler am Auto	1
+eedc/backend/services/daten_checker/emob.py	Auto mit eigener Messung	1
+eedc/backend/services/daten_checker/stammdaten_investitionen.py	Messung am Auto	1
+eedc/backend/services/eauto_wirtschaftlichkeit.py	Auto mit eigener Messung	1
+eedc/backend/services/eauto_wirtschaftlichkeit.py	eigene Messung des Autos	1
+eedc/backend/services/monats_fakten/fakten.py	gemessene Autos	1
+eedc/backend/services/snapshot/feld_bis_grenze.py	eigene Messung des Autos	1

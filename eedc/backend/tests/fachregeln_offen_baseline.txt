@@ -1,0 +1,34 @@
+# «Noch nicht erhoben» aus docs/FACHREGELN.md — darf nur schrumpfen (Wächter test_fachregeln_waechter.py).
+# Ein Name je Zeile (Kurzname der Karten-Zeile). Bekommt eine Zeile ihren Bereichs-Abschnitt, wird sie hier gestrichen.
+Cockpit → Live
+Cockpit → Tag
+Cockpit → Monat
+Monat teilen
+Cockpit → Jahr/Gesamt
+Cockpit → Aussicht / Aussichten-Finanzen
+Prognosen
+Energieprofil
+HA-Bauform
+Daten-Checker
+CSV-/Datei-/Portal-Import
+Cloud-Import / Geräte-Connector
+HA-Export / Sensoren
+HA-Verbindung / Statistik-Import
+Datenquellen
+Live / MQTT
+Monatsabschluss / Monatsdaten
+Investitionen / Komponenten-Stammdaten
+Komponenten-Hubs gesamt
+Balkonkraftwerk-Hub
+Themen
+Auswertungen
+Jahresbericht / PDF / Monatsbericht
+Community
+Wetter
+Strompreise / Tarife
+Einstellungen
+Vollbackup
+Rechenkern-Wächter
+Proben-Wächter Frontend
+Größen-Übersicht, Sensor-Referenz und MQTT-Inbound
+Ladezeiten
