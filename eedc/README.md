@@ -134,7 +134,7 @@ Anlagenweite Auswertungen (Geräte-Details liegen unter *Komponenten*):
 
 ### Community-Vergleich (optional)
 
-- **Anonymer Benchmark** mit anderen PV-Anlagen auf [energy.raunet.eu](https://energy.raunet.eu)
+- **Benchmark ohne Namen und Adresse** mit anderen PV-Anlagen auf [energy.raunet.eu](https://energy.raunet.eu)
 - **Analyse-Sichten**: Übersicht, PV-Ertrag, Komponenten, Regional, Statistiken
 - **Achievements** und Rang-Badges
 - Jederzeit löschbar – ein Klick entfernt alle geteilten Daten
@@ -249,7 +249,7 @@ Jedes Gerät mit fester Gliederung Status → Verlauf → Vergleich → Wirtscha
 |---|---|
 | **[eedc-homeassistant](https://github.com/supernova1963/eedc-homeassistant)** (dieses) | Source of Truth: HA-Add-on + Website + Dokumentation |
 | **[eedc](https://github.com/supernova1963/eedc)** | Standalone-Distribution (wird per Release-Script synchronisiert) |
-| **[eedc-community](https://github.com/supernova1963/eedc-community)** | Anonymer Community-Benchmark-Server |
+| **[eedc-community](https://github.com/supernova1963/eedc-community)** | Community-Benchmark-Server (Daten ohne Namen und Adresse) |
 
 ---
 

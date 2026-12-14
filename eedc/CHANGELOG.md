@@ -7,6 +7,30 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [4.4.1] - 2026-12-14
+
+Korrektur für Anlagen mit mehreren E-Autos: Der Verbrauch je 100 km der Anlage zählt jetzt nur die Autos, die im Monat Kilometer und Ladung oder Fahrverbrauch haben – ein Gäste-Auto ohne Kilometer verfälscht die Zahl nicht mehr. Dazu ein neuer Hinweis im Daten-Checker und klarere Texte beim Community-Share.
+
+### Fixed
+
+- **E-Mobilität: Verbrauch je 100 km der Anlage mit mehreren E-Autos (#453).** Die Kachel „Verbrauch“ (kWh/100 km) in
+  *Cockpit → Monat* und *Cockpit → Jahr*, die Spalte „Verbrauch“ in *Auswertungen → Tabelle*, der PDF-Monatsbericht und
+  „Monat teilen“ rechneten über die Summen aller Autos. Lud ein Gäste-Auto ohne Kilometer, stand seine Ladung im Zähler,
+  aber kein Kilometer im Nenner (gemeldet 37,5 statt 35,7 kWh/100 km); maß ein Auto den Fahrverbrauch und das andere
+  nicht, teilte eedc den gemessenen Verbrauch des einen durch die Kilometer beider (26,6 „gemessen“ statt 28,2). Jetzt
+  rechnet eedc je Auto wie der E-Auto-Hub und zählt für die Anlage nur die Autos, die im Monat Kilometer und Ladung oder
+  Fahrverbrauch haben; das Jahr teilt durch die Kilometer dieser Autos. Mit einem Auto ändert sich nichts – nur ein Monat ohne Heimladung,
+  dessen externe Ladung an der Wallbox steht, zeigt jetzt „—“ wie im E-Auto-Hub. Neu meldet der
+  Daten-Checker ein E-Auto, das geladen hat, aber keine Kilometer hat (oder Kilometer ohne Ladung) – als Hinweis mit
+  „Monat öffnen“; für ein Gäste-Auto ohne Kilometer ist nichts zu tun.
+
+### Changed
+
+- **Community-Share: Wortlaut und Fehlermeldung.** eedc schreibt jetzt „ohne Namen und Adresse“ statt „anonym“ – am Schalter
+  unter *Einstellungen → Stammdaten → Community-Share*, im Anlagen-Formular, auf der Community-Seite und in der Status-Zeile.
+  Schlägt „Jetzt übertragen“ fehl, zeigt der Block die Meldung „Übertragung fehlgeschlagen“ mit dem Grund – bisher tat der
+  Knopf dann scheinbar nichts.
+
 ## [4.4.0] - 2026-12-13
 
 Neu sind die Prognose-Seiten: *Cockpit → Aussicht* öffnet mit dem Tag „Heute“ – was der Tag erwarten lässt, was bis jetzt erzeugt ist, die nächsten Tage mit dem Wetter-Symbol des Tages und „Heute steuern“ mit vier Kacheln zu Überschuss und günstigster Zeit und einer Tagesleiste von 0 bis 24 Uhr. In *Auswertungen → Prognose* zeigen „Prognosegüte“ und „Quellen-Vergleich“ als Diagramm in kWh, wie gut jede Quelle getroffen hat, „Stände eines Tages“ zeigt, was jede Quelle im Lauf der Zeit für einen Tag erwartet hat, und der neue Block „Sonnenbahn und Korrekturprofil“ zeigt, wo die Sonne steht und womit die eedc-Prognose heute rechnet; das Genauigkeits-Tracking entfällt. NoxCast steht neu als Prognosequelle zur Wahl; NoxCast und Solar Forecast ML stehen nur in der Liste, wenn eedc ihre Integration erkennt, und Solar Forecast ML wird gemessen wie jede Quelle. Berichtigt ist das Horizontprofil: eine hochgeladene Datei lag in falschen Himmelsrichtungen – der Daten-Checker nennt ein solches Profil; lade die Datei neu hoch und rufe danach die PVGIS-Prognose neu ab. Das abgerufene Geländeprofil von PVGIS ging leicht verdreht an PVGIS; wer die kleine Abweichung mitnehmen will, ruft die PVGIS-Prognose einmal neu ab. Dazu zählt ein BHKW oder ein anderer sonstiger Erzeuger nicht mehr als PV in Prognose, SOLL-Erreichung und Korrekturprofil, die Geräte-Fenster des HA-Exports teilen sich den erwarteten Überschuss, „Überschuss heute“ und „Verbrauch (Monat)“ zählen in der Statistik von Home Assistant nicht mehr rückwärts, und ältere Statistik, die in Home Assistant nachgetragen wurde, holt eedc von selbst nach – einen schon gespeicherten Monat nennt der Daten-Checker, dort übernimmst du ihn neu.
