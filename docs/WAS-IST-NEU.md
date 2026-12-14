@@ -1,6 +1,6 @@
 # Was ist neu
 
-> **Stand:** Dezember 2026 (v4.4.0)
+> **Stand:** Dezember 2026 (v4.4.1)
 > **Diese Seite** zeigt pro Version, was sich für dich als Anwender geändert hat — kürzer als der technische [CHANGELOG](https://github.com/supernova1963/eedc-homeassistant/blob/main/CHANGELOG.md), ausführlicher als die Schnellübersicht-Tabelle in der [Übersicht](BENUTZERHANDBUCH.md#was-ist-neu-seit-v316).
 >
 > **Kein Banner, kein Pop-up:** eedc zeigt diese Liste nicht ungefragt an. HA-App-Nutzer sehen den Changelog ohnehin schon im Add-on-Store, GitHub-Releases haben einen eigenen. Wer wissen will, was neu ist, schaut hier rein — Pull statt Push.
@@ -9,7 +9,7 @@
 
 ---
 
-## Unveröffentlicht
+## v4.4.1 — 14. Dezember 2026
 
 **E-Mobilität: der Verbrauch je 100 km stimmt jetzt auch mit mehreren E-Autos.** Lädt bei dir ein Gäste-Auto, dessen Kilometer niemand erfasst, zählte seine Ladung bisher im Verbrauch je 100 km der Anlage mit, ohne seine Kilometer – die Zahl lag zu hoch (gemeldet 37,5 statt 35,7 kWh/100 km). Misst nur eines von zwei Autos den Fahrverbrauch, stand eine zu niedrige Zahl mit „gemessen“ da. Jetzt rechnet eedc je Auto wie im E-Auto-Hub und zählt für die Anlage nur die Autos, die im Monat Kilometer und Ladung oder Fahrverbrauch haben – in *Cockpit → Monat* und *Cockpit → Jahr* (Kachel „Verbrauch“), in *Auswertungen → Tabelle* (Spalte „Verbrauch“ samt Summenzeile), im PDF-Monatsbericht und in „Monat teilen“. Mit einem Auto ändert sich nichts – nur ein Monat ohne Heimladung, dessen externe Ladung an der Wallbox steht, zeigt jetzt „—“ wie im E-Auto-Hub. Der Daten-Checker nennt ein Auto, das geladen hat, aber keine Kilometer hat (oder umgekehrt), mit „Monat öffnen“; ein Gäste-Auto ohne Kilometer kann so bleiben. Danke für die Meldung in #453. → [Daten-Checker: E-Auto mit Ladung ohne Kilometer](HANDBUCH_DATEN_CHECKER.md#eauto_km_oder_ladung_fehlt)
 

@@ -7,7 +7,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unreleased]
+## [4.4.1] - 2026-12-14
+
+Korrektur für Anlagen mit mehreren E-Autos: Der Verbrauch je 100 km der Anlage zählt jetzt nur die Autos, die im Monat Kilometer und Ladung oder Fahrverbrauch haben – ein Gäste-Auto ohne Kilometer verfälscht die Zahl nicht mehr. Dazu ein neuer Hinweis im Daten-Checker und klarere Texte beim Community-Share.
 
 ### Fixed
 
@@ -21,6 +23,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   dessen externe Ladung an der Wallbox steht, zeigt jetzt „—“ wie im E-Auto-Hub. Neu meldet der
   Daten-Checker ein E-Auto, das geladen hat, aber keine Kilometer hat (oder Kilometer ohne Ladung) – als Hinweis mit
   „Monat öffnen“; für ein Gäste-Auto ohne Kilometer ist nichts zu tun.
+
+### Changed
+
+- **Community-Share: Wortlaut und Fehlermeldung.** eedc schreibt jetzt „ohne Namen und Adresse“ statt „anonym“ – am Schalter
+  unter *Einstellungen → Stammdaten → Community-Share*, im Anlagen-Formular, auf der Community-Seite und in der Status-Zeile.
+  Schlägt „Jetzt übertragen“ fehl, zeigt der Block die Meldung „Übertragung fehlgeschlagen“ mit dem Grund – bisher tat der
+  Knopf dann scheinbar nichts.
 
 ## [4.4.0] - 2026-12-13
 
