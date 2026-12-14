@@ -82,7 +82,6 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - `eedc/backend/tests/test_pv_anteil_ladung*.py`
 - `eedc/backend/tests/test_p433_2b_k*.py`
 - `docs/KONZEPT-WALLBOX-EAUTO.md`
-- `docs/drafts/KONZEPT-HEIMLADUNG-FAHRVERBRAUCH.md`
 - `docs/daten-checker/emob_*.md`
 - `docs/daten-checker/eauto_*.md`
 - `docs/daten-checker/wallbox_*.md`
