@@ -41,7 +41,7 @@ Anfragen am Tag), nicht Besucher. Installationen zählen ``anlagen_hashes`` und 
 den Kopf ohne ``anlagen_gesendet``, hebt der erste Schreiblauf ihn an: vorher eine Sicherungskopie neben der Datei
 (``<name>.vor-anlagen-gesendet-<Datum>.bak``), dann bekommen alle alten Zeilen ein leeres neues Feld.
 
-Aufruf:  python3 scripts/community-zugriffe.py [--host gernot@192.168.1.3] [--csv PFAD] [--nur-anzeigen]
+Aufruf:  python3 scripts/community-zugriffe.py [--host gernot@192.168.40.3] [--csv PFAD] [--nur-anzeigen]
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ from pathlib import Path
 CSV_PFAD = Path.home() / "claude" / "github-traffic" / "community-zugriffe.csv"
 SPALTEN = ["date", "ua", "anfragen", "adressen", "anlagen_hashes", "submits_ok", "submits_fehler", "anlagen_gesendet"]
 SPALTEN_ALT = SPALTEN[:-1]  # Kopf bis zum Proxy-Log (bis 19.11.2026)
-HOST_DEFAULT = "gernot@192.168.1.3"
+HOST_DEFAULT = "gernot@192.168.40.3"
 DB_CONTAINER = "eedc-community-db"
 
 # Ein lesender SELECT; nur abgeschlossene Tage (fünf Minuten Puffer für den 30-s-Schreiblauf des Servers).

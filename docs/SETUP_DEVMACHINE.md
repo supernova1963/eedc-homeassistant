@@ -147,7 +147,7 @@ code --install-extension christian-kohler.path-intellisense
 | `usernamehw.errorlens` | Fehler direkt im Code |
 | `qwtel.sqlite-viewer` | SQLite-Datenbank anzeigen |
 | `redhat.vscode-yaml` | YAML-Unterstützung |
-| `ms-vscode-remote.remote-ssh` | SSH-Fernzugriff (z.B. Server 192.168.1.3) |
+| `ms-vscode-remote.remote-ssh` | SSH-Fernzugriff (z.B. Server 192.168.40.3) |
 | `ms-azuretools.vscode-docker` | Docker-Integration |
 | `christian-kohler.path-intellisense` | Pfad-Autocomplete |
 
