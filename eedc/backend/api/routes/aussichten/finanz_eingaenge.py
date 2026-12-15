@@ -21,7 +21,6 @@ from backend.services.strompreis_aggregator import lade_preis_aggregate_je_monat
 from backend.services.monats_fakten import lade_monats_fakten
 from backend.core.field_definitions import get_wp_strom_kwh
 from backend.services.eauto_wirtschaftlichkeit import (
-    eigener_verbrauch_l_100km,
     emob_heimladung_im_monat,
     monate_des_autos,
 )
@@ -31,7 +30,8 @@ from backend.core.investition_parameter import (
     PARAM_E_AUTO_DEFAULTS,
     PARAM_WAERMEPUMPE,
     PARAM_WAERMEPUMPE_DEFAULTS,
-    ist_dienstlich,
+    ist_privates_eauto,
+    km_des_monats,
 )
 from backend.core.berechnungen.erzeuger_traeger import erzeuger_traeger
 from backend.core.investition_kennwerte import get_erzeuger_kwp
@@ -74,8 +74,8 @@ async def lade_finanz_eingaenge(*, anlage, anlage_id, db, stichtag=None):
     # Nach Typ gruppieren (alle — auch historische)
     pv_module = [i for i in alle_investitionen if i.typ == "pv-module"]
     speicher = [i for i in alle_investitionen if i.typ == "speicher"]
-    e_autos = [i for i in alle_investitionen
-               if i.typ == "e-auto" and not ist_dienstlich(i)]
+    # E-15: ohne Dienstwagen und ohne Gastfahrzeug (der E-Mob-Kontext kennt beide und zieht ihre Zahl vom Rest ab).
+    e_autos = [i for i in alle_investitionen if ist_privates_eauto(i)]
     waermepumpen = [i for i in alle_investitionen if i.typ == "waermepumpe"]
     balkonkraftwerke = [i for i in alle_investitionen if i.typ == "balkonkraftwerk"]
     sonstiges_investitionen = [i for i in alle_investitionen if i.typ == "sonstiges"]
@@ -212,14 +212,16 @@ async def lade_finanz_eingaenge(*, anlage, anlage_id, db, stichtag=None):
         inv_id = ea.id
         # N-555 Stufe 2: auch die Monate ohne Zeile mit Rest der Wallbox (Regel 2 Schritt 3).
         for jahr, monat, daten in monate_des_autos(emob_pool_ctx, ea.id, historische_inv_daten):
-            if ea.ist_aktiv_im_monat(jahr, monat):
+            # E-16/E-19 Satz 3/6: ein Monat ohne erfasste km (Plug-in-Hybrid) geht nicht in die Bewertung ein —
+            # diese PV-Ladung trägt nur die Ersparnis und ihre Prognose.
+            km = km_des_monats(ea, daten, jahr, monat)
+            if ea.ist_aktiv_im_monat(jahr, monat) and km is not None:
                 # N-199/F-17/N-555: die Heimladung DIESES Autos im Monat nach dem
                 # Entscheid der einen Funktion — Wallbox-Anteil nach km, eigene
                 # Heim-Felder (über den SoT-Leser, `Total − PV` bei evcc), die
                 # Schätzung aus dem Fahrverbrauch oder 0.
                 pv_ladung, _ = emob_heimladung_im_monat(
-                    emob_pool_ctx, inv_id,
-                    daten.get("km_gefahren", 0) or 0, jahr, monat, daten,
+                    emob_pool_ctx, inv_id, km, jahr, monat, daten,
                 )
                 gesamt_eauto_pv += pv_ladung
                 eauto_pv_pro_inv[ea.id] = eauto_pv_pro_inv.get(ea.id, 0.0) + pv_ladung
@@ -461,24 +463,12 @@ def investitionen_und_parameter(
                 PARAM_E_AUTO["VERGLEICH_VERBRAUCH_L_100KM"],
                 PARAM_E_AUTO_DEFAULTS["vergleich_verbrauch_l_100km"],
             ) or PARAM_E_AUTO_DEFAULTS["vergleich_verbrauch_l_100km"],
-            # #331: der REAL getankte Verbrauch eines Plug-in-Hybrids — `None`
-            # bei einem BEV, dann bleibt hier jede Zahl wie vorher. Diese Route
-            # rechnet die E-Auto-Ersparnis als VIERTE Read-Site selbst (Cockpit,
-            # E-Auto-Dashboard und HA-Export gehen über
-            # `eauto_wirtschaftlichkeit`); ohne diesen Wert zeigte
-            # Auswertungen → Finanzen für einen Hybrid mehr Ersparnis als jede
-            # andere Sicht. [[feedback_aggregations_drift]]
-            "eigener_l_100km": eigener_verbrauch_l_100km(params),
-            "fahranteil_prozent": params.get(
-                PARAM_E_AUTO["ELEKTRISCHER_FAHRANTEIL_PROZENT"]
-            ),
             "verbrauch_kwh_100km": params.get(
                 PARAM_E_AUTO["VERBRAUCH_KWH_100KM"],
                 PARAM_E_AUTO_DEFAULTS["verbrauch_kwh_100km"],
             ) or PARAM_E_AUTO_DEFAULTS["verbrauch_kwh_100km"],
             "km": 0.0,
             "netz_kwh": 0.0,
-            "fahrverbrauch_kwh": 0.0,
             "pv_kwh": eauto_pv_pro_inv.get(ea.id, 0.0),
             "bisherige_ersparnis": 0.0,
             # Invariante: immer gesetzt — der Jahres-Block unten (Zeile ~1589)

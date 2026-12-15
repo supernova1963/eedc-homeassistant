@@ -184,7 +184,7 @@ class TestEmobilitaetKommtAn:
 
 
 class TestPlugInHybrid:
-    """#331: real getankte Liter mindern die vermiedene Emission."""
+    """#331 bis 15.12.2026: real getankte Liter minderten die vermiedene Emission; seit E-16 nicht mehr."""
 
     def test_bev_ohne_eigenen_verbrauch_bewegt_nichts(self):
         bev = co2_bilanz_aus_fakt(
@@ -207,7 +207,9 @@ class TestPlugInHybrid:
         )
         assert bev.co2_emob_kg == pytest.approx(ohne_fahrverbrauch.co2_emob_kg)
 
-    def test_phev_mit_gepflegtem_eigenverbrauch_mindert_die_ersparnis(self):
+    def test_phev_gepflegter_eigenverbrauch_bewegt_seit_e16_nichts(self):
+        """E-16 (Stufe 2a, 15.12.2026): eedc schätzt beim Plug-in-Hybrid keinen Fahranteil und kein fossiles CO₂ mehr —
+        der gepflegte Eigenverbrauch (bis dahin #331: 30 l × 2,37 kg weniger) bewegt die Bilanz nicht."""
         gemeinsam = dict(
             kennzahlen=kennzahlen(0.0),
             emob=EmobFakten(
@@ -232,12 +234,7 @@ class TestPlugInHybrid:
                 }
             },
         )
-        assert phev.co2_emob_kg < bev.co2_emob_kg
-        # 100 kWh bei 20 kWh/100 km ⇒ 500 elektrische km ⇒ 500 km Verbrenner
-        # ⇒ 500/100 × 6 l = 30 l × 2,37 kg
-        assert bev.co2_emob_kg - phev.co2_emob_kg == pytest.approx(
-            30.0 * CO2_FAKTOR_BENZIN_KG_LITER
-        )
+        assert phev.co2_emob_kg == pytest.approx(bev.co2_emob_kg)
 
 
 class TestGesamtsumme:

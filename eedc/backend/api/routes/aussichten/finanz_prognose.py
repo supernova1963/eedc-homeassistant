@@ -462,21 +462,9 @@ def jahres_alternativkosten(
             netz_kwh=eauto_netz_kwh_jahr, netz_preis_cent=netzbezug_preis,
             pv_kwh=jahres_eauto_pv, pv_preis_cent=netzbezug_preis,
         )
-        # #331: die fortgeschriebene Tankrechnung der Plug-in-Hybride. Der
-        # Verbrenner-Anteil je Fahrzeug steht aus der Historie oben fest und
-        # wird mit derselben Quote hochgerechnet wie die Kilometer.
-        fossile_kosten_jahr = 0.0
-        for _agg in eauto_aggregate.values():
-            if _agg["eigener_l_100km"] is None or _agg["km"] <= 0:
-                continue
-            _km_v_jahr = _agg.get("km_verbrenner", 0.0) / anzahl_monate_hist * 12
-            _agg["fossile_kosten_jahr"] = (
-                _km_v_jahr / 100 * _agg["eigener_l_100km"] * prognose_benzinpreis
-            )
-            fossile_kosten_jahr += _agg["fossile_kosten_jahr"]
-        # Netto-Ersparnis
+        # Netto-Ersparnis — die Tankrechnung eines Plug-in-Hybrids (#331) rechnet eedc seit E-16 nicht mehr.
         jahres_eauto_km_ersparnis = (
-            benzin_kosten_jahr - eauto_stromkosten_jahr - fossile_kosten_jahr
+            benzin_kosten_jahr - eauto_stromkosten_jahr
         )
         # Per-E-Auto-Aufschlüsselung (für Komponenten-Anzeige).
         # Benzin-Kostenteil: pro E-Auto mit dessen `vergleich_l_100km` exakt.
@@ -493,11 +481,8 @@ def jahres_alternativkosten(
             km_jahr_ea = agg["km"] / anzahl_monate_hist * 12
             benzin_kosten_jahr_ea = km_jahr_ea / 100 * agg["vergleich_l_100km"] * prognose_benzinpreis
             stromkosten_ea = eauto_stromkosten_jahr * (agg["km"] / gesamt_km)
-            # #331: derselbe Posten wie im Aggregat oben — sonst wäre die Summe
-            # der Pro-Fahrzeug-Zeilen nicht mehr das Aggregat.
             agg["jahres_ersparnis"] = (
                 benzin_kosten_jahr_ea - stromkosten_ea
-                - agg.get("fossile_kosten_jahr", 0.0)
             )
 
     # BKW Jahres-Ersparnis (aus historischem Durchschnitt hochgerechnet).

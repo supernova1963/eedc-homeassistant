@@ -73,7 +73,7 @@ def _wp_zaehler(tz_pro_tag: Mapping[date, Any], invs: list) -> dict[date, dict]:
 async def _emob(db: AsyncSession, anlage, invs: list, von: date, bis: date) -> dict[date, dict]:
     """Wallbox-Ladung, E-Auto km/Fahrverbrauch und Ladevorgänge je Tag über die privaten, am Tag aktiven Geräte."""
     from backend.core import zustands_kanon as zk
-    from backend.core.investition_parameter import ist_dienstlich
+    from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
     from backend.services.energie_profil.kanal_stunden import (
         GRUPPE_EMOB, fahrt_der_tage, komponenten_der_tage, zustand_wechsel_der_tage,
     )
@@ -82,7 +82,8 @@ async def _emob(db: AsyncSession, anlage, invs: list, von: date, bis: date) -> d
     if not privat:
         return {}
     wallboxen = [i for i, inv in privat.items() if inv.typ == "wallbox"]
-    autos = [i for i, inv in privat.items() if inv.typ == "e-auto"]
+    # E-15: ein Gastfahrzeug trägt keine Kilometer und keinen Fahrverbrauch des Haushalts.
+    autos = [i for i, inv in privat.items() if inv.typ == "e-auto" and not ist_gast_eauto(inv)]
     komp = await komponenten_der_tage(db, anlage.id, von, bis, gruppen=(GRUPPE_EMOB,)) if wallboxen else {}
     fahrt = await fahrt_der_tage(db, anlage, privat, von, bis) if autos else {}
     wechsel_feld = zk.LADEZUSTAND

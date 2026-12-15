@@ -1,5 +1,11 @@
 """Ein Verbrenner-Anteil, fuenf Sichten — #331 gegen die Drift-Klasse.
 
+⚑ **Seit E-16 (Stufe 2a «E-Mobilität abschließen», 15.12.2026)** schätzt eedc beim Plug-in-Hybrid keinen Fahranteil und
+keine Kraftstoff-Kosten mehr: der gepflegte `eigener_verbrauch_l_100km` zieht in **keiner** der fünf Sichten etwas ab
+(erwarteter Abzug 0,00 €), und der Hub trägt die Felder `fossile_kosten_euro`, `km_elektrisch`, `km_verbrenner`,
+`phev_anteil_quelle` nicht mehr. Die Symmetrie über die fünf Sichten bleibt der Gegenstand dieser Datei. Der Text unten
+beschreibt die Fassung #331.
+
 Die E-Auto-Ersparnis wird an **fuenf** Stellen gebildet, und nur zwei davon
 rechnen sie nicht selbst, sondern ueber `services/eauto_wirtschaftlichkeit.py`:
 
@@ -47,9 +53,9 @@ from backend.api.routes.investitionen.dashboards import get_eauto_dashboard
 from backend.models import Anlage, Investition, Monatsdaten, Strompreis
 from backend.models.investition import InvestitionMonatsdaten
 
-# 1000 km, 90 kWh Fahrverbrauch bei 18 kWh/100 km ⇒ 500 km elektrisch,
-# 500 km Verbrenner. 500 / 100 × 6 L × 1,80 € = 54,00 €.
-ERWARTETER_ABZUG_EURO = 54.0
+# Bis 15.12.2026 (#331): 1000 km, 90 kWh Fahrverbrauch bei 18 kWh/100 km ⇒ 500 km elektrisch, 500 km Verbrenner,
+# 500 / 100 × 6 L × 1,80 € = 54,00 €. Seit E-16 zieht der gepflegte Eigenverbrauch nichts mehr ab.
+ERWARTETER_ABZUG_EURO = 0.0
 
 #: ⚠ **Die Bezugsgrößen sind NICHT alle gleich, und das wird hier benannt statt
 #: weggemittelt.** Vier Sichten nennen den historischen Zeitraum (ein Monat in
@@ -180,16 +186,11 @@ async def test_alle_fuenf_sichten_ziehen_denselben_kraftstoff_ab(db):
 
 @pytest.mark.asyncio
 async def test_ohne_das_feld_nennt_keine_sicht_einen_abzug(db):
-    """Die BEV-Invarianz auch auf Endpoint-Ebene, nicht nur in der Formel."""
-    anlage_id = await _anlage_mit_fahrzeug(db, eigener_verbrauch=None)
-    hub = await get_eauto_dashboard(anlage_id=anlage_id, db=db)
-    z = hub[0].zusammenfassung
-    assert z["fossile_kosten_euro"] == 0.0
-    assert z["km_verbrenner"] == 0.0
-    # ⚠ Und der Anteil wird gar nicht erst gebildet: ohne Verbrenner gibt es
-    # nichts aufzuteilen. Die erste Fassung dieses Tests hat hier 500 km
-    # „Verbrenner-Anteil" für ein BEV gefunden — der Fahrverbrauch deckte nur
-    # die halbe Strecke, und die Aufteilung lief trotzdem. Sichtbar war die
-    # Zahl nicht (die Anzeige hängt an den Kosten), in der Response stand sie.
-    assert z["phev_anteil_quelle"] == "unbestimmt"
-    assert z["km_elektrisch"] == pytest.approx(1000.0)
+    """E-16: die Felder des Verbrenner-Anteils gibt es in der Antwort nicht mehr — mit und ohne gepflegten
+    Eigenverbrauch; die gefahrenen km bleiben die eingetragenen."""
+    for eigener in (None, 6.0):
+        anlage_id = await _anlage_mit_fahrzeug(db, eigener_verbrauch=eigener)
+        hub = await get_eauto_dashboard(anlage_id=anlage_id, db=db)
+        z = hub[0].zusammenfassung
+        assert not {"fossile_kosten_euro", "km_verbrenner", "km_elektrisch", "phev_anteil_quelle"} & set(z), eigener
+        assert (z["gesamt_km"], z["fahrzeugart"]) == (pytest.approx(1000.0), "elektroauto")

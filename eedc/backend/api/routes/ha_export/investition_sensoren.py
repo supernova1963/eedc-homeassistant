@@ -60,6 +60,9 @@ from backend.services.ha_sensors_export import (
 from backend.core.investition_parameter import (
     abgrenzung_stoerung,
     ist_dienstlich,
+    ist_gast_eauto,
+    ist_privates_eauto,
+    km_des_monats,
 )
 from backend.api.routes.ha_export.emob import (
     _EmobPoolCtx,
@@ -82,10 +85,16 @@ def _emob_pv_netz_des_monats(
       Messung, sonst Fahrverbrauch als Netz; neben einer dienstlichen Wallbox in Betrieb 0.
       Bis 26.09.2026 bekam er hier, wenn die private Wallbox im Monat lud, einen
       „km-Anteil" am privaten Topf (sein km durch die km der PRIVATEN Autos).
+    * **Gastfahrzeug** (E-15/E-19 Satz 2): seine Zahl je Auto aus dem Entscheid (``gast_je_auto``), nach dem
+      PV-Anteil der Wallbox geteilt; ohne Zahl 0.
     * **Wallbox:** ihre eigenen Felder — sie **ist** die Summe (Regel 0).
     """
-    if investition.typ == "e-auto" and not ist_dienstlich(investition):
+    if ist_privates_eauto(investition):
         return _emob_heimladung_im_monat(emob_ctx, investition.id, km, jahr, monat, d)
+    if ist_gast_eauto(investition):
+        entscheid = emob_ctx.entscheide.get((jahr, monat)) if emob_ctx is not None else None
+        a = entscheid.gast_je_auto.get(investition.id) if entscheid is not None else None
+        return (a.pv_kwh, a.netz_kwh) if a is not None else (0.0, 0.0)
     if investition.typ == "e-auto":
         entscheid = emob_ctx.entscheide.get((jahr, monat)) if emob_ctx is not None else None
         if entscheid is not None:
@@ -275,7 +284,7 @@ def _emob_monate(
     # Monate hier und in der Ersparnis unten, sonst ginge die Summe der Fahrzeug-
     # Sensoren am Anlagen-Topf vorbei.
     emob_monate = [(md.jahr, md.monat, _emob_daten(md)) for md in monatsdaten]
-    if investition.typ == "e-auto" and not ist_dienstlich(investition):
+    if ist_privates_eauto(investition):
         _mit_zeile = {(j, m) for j, m, _ in emob_monate}
         emob_monate += [
             (j, m, {}) for j, m, _ in monate_des_autos(emob_ctx, investition.id, {})
@@ -298,12 +307,17 @@ def _emob_summen(
     # Σ Monatswerte ÷ Σ km — dieselbe Regel wie Cockpit, Hub und Auswertungen.
     effizienz_monate = []
     for _j, _m, d in emob_monate:
-        km_m = d.get("km_gefahren", 0) or 0
+        # E-15/E-16/E-19: die km über die eine Regel — None heißt «nicht erfasst» (Hybrid ohne Wert, Gastfahrzeug):
+        # keine km, kein Verbrauch je 100 km; die Ladung bleibt.
+        km_erfasst = km_des_monats(investition, d, _j, _m)
+        km_m = km_erfasst or 0.0
         gesamt_km += km_m
         gesamt_verbrauch += d.get("verbrauch_kwh", 0) or 0
         pv, netz = _emob_pv_netz_des_monats(investition, emob_ctx, km_m, _j, _m, d)
         gesamt_pv_ladung += pv
         gesamt_netz_ladung += netz
+        if km_erfasst is None:
+            continue
         effizienz_monate.append(eauto_effizienz_100km(
             d.get("verbrauch_kwh", 0) or 0,
             pv + netz + (d.get("ladung_extern_kwh", 0) or 0),
@@ -380,8 +394,12 @@ async def _emob_sensorwert(
         if s.gesamt_ladung > 0:
             value = pv_anteil_prozent(s.gesamt_pv_ladung, s.gesamt_ladung)  # Layer, Päckchen Z1b
             berechnung = f"{fmt_zahl(s.gesamt_pv_ladung, 0)} / {fmt_zahl(s.gesamt_ladung, 0)} × 100"
-    elif key == "e_auto_ersparnis_vs_benzin_euro":
-        if s.gesamt_km > 0:
+    elif key == "e_auto_ersparnis_vs_benzin_euro" and s.gesamt_km > 0:
+        if ist_dienstlich(investition):
+            # E-7 (F-7): wie der E-Auto-Hub — dienstlich gefahrene km sind keine Ersparnis des Haushalts.
+            # Der Sensor entsteht weiter nur mit km (eine dienstliche Wallbox bekommt keinen).
+            value, berechnung = 0.0, "Dienstwagen: die Ersparnis gehört nicht dem Haushalt"
+        else:
             value, berechnung = await _emob_ersparnis(
                 db, investition, emob_ctx, s.emob_monate, params, netzbezug_preis,
             )
@@ -399,7 +417,6 @@ class _EmobErsparnisEingaenge:
     pv_total_sensor: float = 0.0
     pv_pro_monat_sensor: list = field(default_factory=list)
     extern_euro_sensor: float = 0.0
-    fahrverbrauch_sensor: float = 0.0
     monate_sensor: list = field(default_factory=list)
 
 
@@ -409,7 +426,11 @@ def _emob_ersparnis_eingaenge(
     """Je Monat km, PV-/Netz-Ladung, externe Ladekosten und Fahrverbrauch — die Rechnung macht der Layer."""
     e = _EmobErsparnisEingaenge()
     for _j, _m, d in emob_monate:
-        km = d.get("km_gefahren", 0) or 0
+        # E-16/E-19 Satz 3: ein Monat ohne erfasste km (Hybrid) geht nicht in die Ersparnis ein.
+        km_erfasst = km_des_monats(investition, d, _j, _m)
+        if km_erfasst is None:
+            continue
+        km = km_erfasst
         pv, netz = _emob_pv_netz_des_monats(
             investition, emob_ctx, km, _j, _m, d,
         )
@@ -420,9 +441,8 @@ def _emob_ersparnis_eingaenge(
             e.pv_pro_monat_sensor.append((_j, _m, pv))
         # N-555 (§11): externe Ladekosten nach der Topf-Regel.
         if investition.typ == "e-auto" and not ist_dienstlich(investition):
-            _, extern_euro = _emob_extern_im_monat(
-                emob_ctx, km, _j, _m, d,
-            )
+            # E-19 Satz 1: der Anteil am Extern der Wallbox nach den km der Verteilung (hier = die erfassten km).
+            _, extern_euro = _emob_extern_im_monat(emob_ctx, km, _j, _m, d)
         else:
             extern_euro = float(d.get("ladung_extern_euro", 0) or 0)
         e.extern_euro_sensor += extern_euro
@@ -430,7 +450,6 @@ def _emob_ersparnis_eingaenge(
             e.netz_pro_monat_sensor.append((_j, _m, netz))
         if km > 0:
             e.km_pro_monat_sensor.append((_j, _m, km))
-            e.fahrverbrauch_sensor += d.get("verbrauch_kwh", 0) or 0
     return e
 
 
@@ -490,7 +509,6 @@ async def _emob_ersparnis(
         monats_benzinpreis_lookup={
             k: m.kraftstoffpreis_euro for k, m in anlage_md_dict.items()
         },
-        fahrverbrauch_kwh_gesamt=e.fahrverbrauch_sensor or None,
         monats_strompreis_lookup=preis_lookup_sensor,
         netz_pro_monat=e.netz_pro_monat_sensor or None,
     )
@@ -498,10 +516,10 @@ async def _emob_ersparnis(
 
 
 def _emob_ersparnis_text(erg, extern_euro_sensor: float) -> str:
-    """Der Rechenweg der E-Auto-Ersparnis — Benzin, Heimstrom, PV-Ladung, extern, Kraftstoff getrennt."""
+    """Der Rechenweg der E-Auto-Ersparnis — Benzin, Heimstrom, PV-Ladung, extern getrennt (den Kraftstoff-Posten
+    eines Plug-in-Hybrids gibt es seit E-16 nicht mehr)."""
     benzin_kosten = erg.benzin_kosten_euro
     strom_kosten = erg.strom_kosten_euro
-    fossile_kosten = erg.fossile_kosten_euro
 
     # N-555 (§11): `strom_kosten` enthält jetzt die externen
     # Ladekosten — der Rechenweg nennt sie getrennt, sonst stünden
@@ -517,7 +535,6 @@ def _emob_ersparnis_text(erg, extern_euro_sensor: float) -> str:
             if erg.pv_ladung_kosten_euro else ""
         )
         + (f" - {fmt_zahl(extern_euro_sensor, 2)} (extern geladen)" if extern_euro_sensor else "")
-        + (f" - {fmt_zahl(fossile_kosten, 2)} (Kraftstoff)" if fossile_kosten else "")
     )
 
 

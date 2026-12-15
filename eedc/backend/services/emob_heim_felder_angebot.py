@@ -44,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.field_definitions import (
     EAUTO_PV_NETZ_FELDER, HEIMLADE_FELDER, pv_netz_ohne_eingabe, traegt_heimlade_wert,
 )
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import ist_dienstlich, ist_privates_eauto
 from backend.models.investition import InvestitionMonatsdaten
 
 #: Die Felder, die am E-Auto ausgeblendet werden — dieselbe Menge wie Regel 1 (``HEIMLADE_FELDER``).
@@ -63,7 +63,8 @@ async def lade_eautos_ohne_heim_felder(
 
     investitionen = list(investitionen)
     stichtag = heute or date.today()
-    autos = [i for i in investitionen if i.typ == "e-auto" and not ist_dienstlich(i)]
+    # E-15/E-17: ein Gastfahrzeug behält «Heim: gesamt» — das Feld ist dort der einzige Wert (``ist_privates_eauto``).
+    autos = [i for i in investitionen if ist_privates_eauto(i)]
     wallboxen = [i for i in investitionen
                  if i.typ == "wallbox" and not ist_dienstlich(i) and i.ist_aktiv_an(stichtag)]
     if not autos or not wallboxen:

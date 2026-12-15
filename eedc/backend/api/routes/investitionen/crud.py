@@ -31,7 +31,9 @@ from backend.models.investition import (
 )
 from backend.utils.investition_filter import aktiv_jetzt, sort_investitionen_nach_typ
 from backend.models.anlage import Anlage
-from backend.core.investition_parameter import lade_innengeraete
+from backend.core.investition_parameter import (
+    GAST_KOSTENFELDER, fahrzeugart_fehler, gast_kosten_fehler, ist_plug_in_hybrid, lade_innengeraete, mit_km_bestaetigt,
+)
 from backend.api.routes.investitionen.schemas import (  # noqa: F401 — Re-Export (dashboards.py, aussichten/finanz_zerlegung.py, finanzbericht.py, Tests)
     InvestitionBase,
     InvestitionCreate,
@@ -217,6 +219,10 @@ async def create_investition(data: InvestitionCreate, db: AsyncSession = Depends
 
     # Parent-Child Validierung (v0.9)
     await _validate_parent_child(db, data.anlage_id, data.typ, data.parent_investition_id)
+    if (fehler := fahrzeugart_fehler(data.typ, data.parameter)) is not None:  # E-8/E-15
+        raise HTTPException(status_code=400, detail=fehler)
+    if (fehler := gast_kosten_fehler(data.typ, data.parameter, data.model_dump())) is not None:  # E-15
+        raise HTTPException(status_code=400, detail=fehler)
 
     inv = Investition(**data.model_dump())
     db.add(inv)
@@ -368,6 +374,12 @@ async def update_investition(
         raise not_found("Investition")
 
     update_data = data.model_dump(exclude_unset=True)
+    if "parameter" in update_data and (fehler := fahrzeugart_fehler(inv.typ, update_data["parameter"])) is not None:
+        raise HTTPException(status_code=400, detail=fehler)  # E-8/E-15
+    # E-15: ein Gastfahrzeug trägt keine Kosten — es zählt der Stand NACH dem Update (Parameter und Kostenfelder).
+    _nachher = {f: update_data[f] if f in update_data else getattr(inv, f) for f, _ in GAST_KOSTENFELDER}
+    if (fehler := gast_kosten_fehler(inv.typ, update_data.get("parameter", inv.parameter), _nachher)) is not None:
+        raise HTTPException(status_code=400, detail=fehler)
 
     # Parent-Child Validierung wenn parent_investition_id geändert wird
     if 'parent_investition_id' in update_data:
@@ -416,6 +428,25 @@ async def update_investition(
     if update_data:
         await _umgelegte_tage(db, inv.anlage_id)
     return inv
+
+@router.post("/{investition_id}/km-bestaetigen", response_model=InvestitionResponse)
+async def km_bestaetigen(investition_id: int, db: AsyncSession = Depends(get_db, scope="function")):
+    """E-19 Satz 4: die Kilometer eines Plug-in-Hybrids zählen ab dem laufenden Monat (``km_bestaetigt_ab``).
+    400 für jedes andere Gerät. Die Oberfläche dazu kommt in Stufe 2b."""
+    from backend.services.emob_heimlade_quellen import laufender_monat
+
+    inv = (await db.execute(select(Investition).where(Investition.id == investition_id))).scalar_one_or_none()
+    if not inv:
+        raise not_found("Investition")
+    if inv.typ != "e-auto" or not ist_plug_in_hybrid(inv):
+        raise HTTPException(status_code=400, detail="Nur bei einem Plug-in-Hybrid.")
+    inv.parameter = mit_km_bestaetigt(inv.parameter, *laufender_monat())
+    flag_modified(inv, "parameter")
+    await db.flush()
+    await db.refresh(inv)
+    await _umgelegte_tage(db, inv.anlage_id)
+    return inv
+
 
 async def _raeume_innengeraete_zuordnungen(
     db: AsyncSession, inv: Investition, neu_parameter,

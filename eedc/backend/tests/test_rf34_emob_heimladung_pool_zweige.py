@@ -36,7 +36,8 @@ def _inv(inv_id: int, typ: str, *, dienstlich: bool = False) -> Investition:
 def _schaetzung(*, abgeleitet: bool) -> SimpleNamespace:
     emob = SimpleNamespace(
         quelle=QUELLE_SCHAETZUNG, ladedaten_je_inv={7: {"verbrauch_kwh": 200.0}}, dienstlich_ladedaten_je_inv={},
-        heim_gesamt_ids=frozenset(), ladung_kwh=200.0, ladung_pv_kwh=50.0, ladung_anteil_abgeleitet=abgeleitet,
+        heim_gesamt_ids=frozenset(), gast_ladedaten_je_inv={}, ladung_kwh=200.0, ladung_pv_kwh=50.0,
+        ladung_anteil_abgeleitet=abgeleitet,
     )
     return SimpleNamespace(emob=emob)
 

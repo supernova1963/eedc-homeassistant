@@ -791,8 +791,10 @@ def _monatswert(
             monatswert_data["eauto_ladung_pv_kwh"] = round(eauto.pv_kwh, 1)
         if eauto.extern_kwh > 0:
             monatswert_data["eauto_ladung_extern_kwh"] = round(eauto.extern_kwh, 1)
-        if emob.km > 0:
-            monatswert_data["eauto_km"] = round(emob.km, 1)
+        # E-19 Satz 2/3: ein Plug-in-Hybrid ohne erfasste km, der im Monat Heimladung trägt, ließe den Server
+        # «Verbrauch je 100 km» aus seiner Ladung und den km der anderen Autos bilden — der Monat sendet dann keine km.
+        if (km_sendung := _km_der_sendung(emob)) is not None:
+            monatswert_data["eauto_km"] = km_sendung
         if emob.v2h_entladung_kwh > 0:
             monatswert_data["eauto_v2h_kwh"] = round(emob.v2h_entladung_kwh, 1)
 
@@ -810,8 +812,9 @@ def _monatswert(
     #   haben kann (in Betrieb, keine dienstliche Wallbox) — nicht aufteilbar.
     # Die E-Auto-Seite oben bleibt unverändert (nur private Messwerte, keine Schätzung).
     wallbox = emob.wallbox_summe_gemessen
-    dienst_pv = emob.dienstlich_gemessen_pv_kwh
-    dienst_gesamt = dienst_pv + emob.dienstlich_gemessen_netz_kwh
+    # E-19 Satz 2: die Zahl der Gastfahrzeuge wird abgezogen wie die der gemessenen Dienstwagen.
+    dienst_pv = emob.dienstlich_gemessen_pv_kwh + emob.gast_pv_kwh
+    dienst_gesamt = dienst_pv + emob.dienstlich_gemessen_netz_kwh + emob.gast_netz_kwh
     wb_privat = wallbox.ladung_kwh - dienst_gesamt
     wb_privat_pv = min(max(0.0, wallbox.pv_kwh - dienst_pv), max(0.0, wb_privat))
     dienstwagen_unbekannt = bool(emob.dienstwagen_ungemessen) and emob.wallbox_in_betrieb
@@ -856,3 +859,13 @@ async def get_community_preview(db: AsyncSession, anlage_id: int) -> dict | None
         "anzahl_monate": len(data.get("monatswerte", [])),
         "community_url": COMMUNITY_SERVER_URL,
     }
+
+
+def _km_der_sendung(emob) -> float | None:
+    """``eauto_km`` der Sendung (gerundet) — ``None`` ohne km und, wenn im Monat ein privater Plug-in-Hybrid ohne erfasste
+    km Heimladung trägt (E-16, E-19 Satz 3)."""
+    hybrid_ohne_km_laedt = any(
+        (a := emob.je_auto.get(i)) is not None and a.ladung_kwh > 0
+        for i in emob.km_nicht_erfasst
+    )
+    return round(emob.km, 1) if emob.km > 0 and not hybrid_ohne_km_laedt else None

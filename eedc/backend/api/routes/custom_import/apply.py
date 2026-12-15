@@ -250,7 +250,9 @@ async def _lade_kontext(
     # haben keinen Investitions-Slot — landen auf der jeweils ersten nicht-
     # dienstlichen Investition (analog `data_import.py` Re-Import-Pfad).
     from backend.core.investition_parameter import ist_dienstlich as _ist_dienstlich
-    eautos_priv = [i for i in investitionen if i.typ == "e-auto" and not _ist_dienstlich(i)]
+    from backend.core.investition_parameter import ist_privates_eauto
+    # E-15: ein Gastfahrzeug trägt keine Kilometer — die Legacy-km landen nie dort.
+    eautos_priv = [i for i in investitionen if ist_privates_eauto(i)]
     wallboxen_priv = [i for i in investitionen if i.typ == "wallbox" and not _ist_dienstlich(i)]
 
     plan = plane_zuordnung(config, investitionen, _erkannte_geraete_spalten(headers, investitionen))

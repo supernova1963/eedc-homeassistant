@@ -22,7 +22,7 @@ from backend.core.berechnungen.waermepumpe_kennzahl import (
 )
 from backend.services.wp_wirtschaftlichkeit import wp_ersparnis_berechnung, wp_ersparnis_zeile
 from backend.api.routes.aktueller_monat.aggregation import _WP_STROM_K3_SUFFIX, _WP_WAERME_D1_SUFFIX
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
 from backend.api.routes.aktueller_monat.finanzen import monatstarif_der_route
 
 
@@ -518,6 +518,7 @@ async def flags_und_wp_counter(*, anlage_id, db, investitionen, jahr, monat):
     hat_emobilitaet = any(
         i.typ in ("e-auto", "wallbox")
         and not ist_dienstlich(i)
+        and not ist_gast_eauto(i)  # E-15: ein Gastfahrzeug allein ist keine E-Mobilität des Haushalts
         and i.ist_aktiv_im_monat(jahr, monat)
         for i in investitionen
     )

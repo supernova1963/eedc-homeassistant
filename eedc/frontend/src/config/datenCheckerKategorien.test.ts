@@ -8,9 +8,8 @@
  *
  * ⚠ **Genau das war F-21** (10.08.): `emob_doppelzaehlung_tage` — eine WARNING
  * mit „Zeitraum neu aggregieren", der Reparaturpfad zu N-186 — stand seit
- * ihrem Bau in keiner der beiden Listen und war damit unerreichbar;
- * `phev_anteil_unbestimmt` ebenso (nur über `investition_id` im
- * Komponenten-Hub sichtbar). Gefunden wurde beides erst, als Bauschritt 8 zwei
+ * ihrem Bau in keiner der beiden Listen und war damit unerreichbar.
+ * Gefunden wurde das erst, als Bauschritt 8 zwei
  * **neue** Kategorien einhängte — es wäre sonst wieder passiert.
  *
  * Deshalb prüft diese Probe nicht mehr die zwei neuen Kategorien einzeln,

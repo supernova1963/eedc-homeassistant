@@ -6,7 +6,7 @@ Werte-Extraktion (mit `get_val`) und die berechneten Bilanzwerte.
 # Parameter und Rueckgabe-Dict; der Endpunkt orchestriert. Kein Verhaltenswechsel — Gate ist
 # `plans/skript-golden-master-aktueller-monat.py` (alte gegen neue Antworten, bitgleich).
 from typing import Any, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from backend.core.berechnungen.waermepumpe_kennzahl import heizwaerme_kwh, waerme_gesamt_kwh
 from backend.core.berechnungen import (
     berechne_verbrauchs_kennzahlen,
@@ -25,7 +25,7 @@ from backend.core.field_definitions import (
     get_wp_strom_kwh,
     wp_strom_aufteilung,
 )
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto, km_der_verteilung
 from backend.core.berechnungen.pv_anteil_ladung import pv_anteil_prozent
 from backend.core.berechnungen.pv_verteilung import PvModul, bkw_kinder_luecken_kwh, gesamt_pv_kwh
 from backend.core.investition_kennwerte import get_erzeuger_kwp
@@ -581,11 +581,14 @@ def emob_heimladung_pool(
         dict(gespeichert.dienstlich_ladedaten_je_inv) if gespeichert is not None else {}
     )
     heim_gesamt: set[int] = set(gespeichert.heim_gesamt_ids) if gespeichert is not None else set()
+    # E-15/E-19 Satz 2: die Zeilen der Gastfahrzeuge — eigene Menge, nie Empfänger des Rests.
+    gespeicherte_gast = dict(gespeichert.gast_ladedaten_je_inv) if gespeichert is not None else {}
     geraete = _geraete_des_monats(
         investitionen=investitionen, jahr=jahr, monat=monat, resolved=resolved,
         ist_aktueller_monat=ist_aktueller_monat, ha_felder_mit_daten=ha_felder_mit_daten,
         gespeicherte_zeilen=gespeicherte_zeilen, gespeicherte_dienstlich=gespeicherte_dienstlich,
         heim_gesamt=heim_gesamt, wallbox_zuordnung=wallbox_zuordnung or {},
+        gespeicherte_gast=gespeicherte_gast,
     )
     eauto_je_inv = geraete.eauto_je_inv
     wallbox_daten = geraete.wallbox_daten
@@ -626,6 +629,8 @@ def emob_heimladung_pool(
         # N-555 Stufe 3 (Regel 9 Punkt 3): geltende Ladeblöcke sind die Messung je Auto.
         bloecke=bloecke,
         pv_quote=_quote,
+        gast_je_inv=geraete.gast_je_inv or None,
+        km_je_inv=geraete.km_verteilung_je_inv,
     )
     km_geschrieben = _pool_in_resolved(
         entscheid=entscheid, resolved=resolved, direct_fields=direct_fields,
@@ -650,11 +655,15 @@ class _GeraeteDesMonats:
     km_je_auto: dict[int, float]
     emob_quelle: Optional[tuple]
     wallbox_in_betrieb: bool
+    #: E-15/E-19 Satz 2: die Zeilen der Gastfahrzeuge (``inv_id →``) — für ``entscheide_emob_heimladung(gast_je_inv=…)``.
+    gast_je_inv: dict[int, dict] = field(default_factory=dict)
+    #: E-19 Satz 1: die km je privatem Auto für die Rest-Verteilung (``km_der_verteilung``, wie die Monats-Fakten).
+    km_verteilung_je_inv: dict[int, float] = field(default_factory=dict)
 
 
 def _geraete_des_monats(
     *, investitionen, jahr, monat, resolved, ist_aktueller_monat, ha_felder_mit_daten,
-    gespeicherte_zeilen, gespeicherte_dienstlich, heim_gesamt, wallbox_zuordnung=None,
+    gespeicherte_zeilen, gespeicherte_dienstlich, heim_gesamt, wallbox_zuordnung=None, gespeicherte_gast=None,
 ) -> _GeraeteDesMonats:
     """RF-34: die Geräte-Schleife von ``emob_heimladung_pool`` — je E-Auto/Wallbox, das im Monat aktiv ist, die Zeile aus
     gespeicherter Zeile und Quellen (``_zeile_des_geraets``), einsortiert nach privat/dienstlich. Ergänzt
@@ -668,6 +677,8 @@ def _geraete_des_monats(
     km_je_auto: dict[int, float] = {}
     emob_quelle: Optional[tuple] = None
     wallbox_in_betrieb = False
+    gast_je_inv: dict[int, dict] = {}
+    km_verteilung_je_inv: dict[int, float] = {}
     for inv in investitionen:
         # #239 detLAN-Folge: HA-Statistics-Werte aus vor-Anschaffungs-
         # Monaten nicht in den Monatsbericht-Pool aggregieren.
@@ -676,10 +687,12 @@ def _geraete_des_monats(
         if inv.typ not in ("e-auto", "wallbox"):
             continue
         dienstlich = ist_dienstlich(inv)
+        gast = ist_gast_eauto(inv)
         praefix = f"inv_{inv.id}_"
         werte = {k[len(praefix):]: v for k, v in resolved.items() if k.startswith(praefix)}
         gespeicherte_zeile = (
-            (gespeicherte_dienstlich if dienstlich else gespeicherte_zeilen).get(inv.id) or {}
+            (gespeicherte_dienstlich if dienstlich else (gespeicherte_gast or {}) if gast else gespeicherte_zeilen)
+            .get(inv.id) or {}
         )
         zeile = _zeile_des_geraets(
             inv, praefix=praefix, werte=werte, gespeicherte_zeile=gespeicherte_zeile,
@@ -696,8 +709,13 @@ def _geraete_des_monats(
             else:
                 dienstliche_wallbox_je_inv[inv.id] = zeile
             continue
+        if gast:
+            # E-15: nur die Zahl je Auto zählt — keine km, keine Herkunft der Heimladung der eigenen Autos.
+            gast_je_inv[inv.id] = zeile
+            continue
         if inv.typ == "e-auto":
             eauto_je_inv[inv.id] = zeile
+            km_verteilung_je_inv[inv.id] = km_der_verteilung(inv, zeile, jahr, monat)
             # N-555: auch „Heim: PV/Netz" und Extern tragen die Herkunft — bis
             # 25.09.2026 zählten hier nur `ladung_kwh`/`verbrauch_kwh`, und ein
             # Steckerlader mit PV-/Netz-Sensor bekam im laufenden Monat gar keine
@@ -708,7 +726,9 @@ def _geraete_des_monats(
                     emob_quelle = werte[suffix][1]
                     break
             km_entry = werte.get("km_gefahren")
-            if km_entry:
+            # E-16/E-19 Satz 3: beim Plug-in-Hybrid über die eine Regel — im laufenden Monat zählt eine zugeordnete
+            # Quelle (HA-Statistik mit Daten) als Wert; beim Elektroauto wie bisher.
+            if km_entry and _km_zaehlt(inv, zeile, jahr, monat, f"{praefix}km_gefahren" in ha_felder_mit_daten):
                 eauto_km += km_entry[0]
                 km_je_auto[inv.id] = km_entry[0]
                 emob_quelle = km_entry[1]
@@ -724,7 +744,15 @@ def _geraete_des_monats(
         eauto_je_inv=eauto_je_inv, wallbox_daten=wallbox_daten, dienstwagen_je_inv=dienstwagen_je_inv,
         dienstliche_wallbox_je_inv=dienstliche_wallbox_je_inv, wallbox_ids=wallbox_ids, eauto_km=eauto_km,
         km_je_auto=km_je_auto, emob_quelle=emob_quelle, wallbox_in_betrieb=wallbox_in_betrieb,
+        gast_je_inv=gast_je_inv, km_verteilung_je_inv=km_verteilung_je_inv,
     )
+
+
+def _km_zaehlt(inv, zeile: dict, jahr: int, monat: int, quelle_zugeordnet: bool) -> bool:
+    """Zählen die km dieses E-Autos im Monat (E-16/E-19, ``investition_parameter.km_des_monats``)?"""
+    from backend.core.investition_parameter import km_des_monats
+
+    return km_des_monats(inv, zeile, jahr, monat, quelle_zugeordnet=quelle_zugeordnet) is not None
 
 
 def _mit_auskunft(zeile, inv_id, jahr, monat, wallbox_zuordnung):

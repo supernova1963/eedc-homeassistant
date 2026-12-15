@@ -28,7 +28,7 @@ from typing import Iterable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.field_definitions import ist_heim_gesamt
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto, ist_privates_eauto
 from backend.services.eauto_wirtschaftlichkeit import EmobPoolCtx, build_emob_pool_ctx
 from backend.services.emob_heimlade_quellen import laufende_heimlade_quellen
 from backend.services.emob_ladeanteil import reichere_monatszeilen_an_mit_quoten
@@ -62,7 +62,9 @@ async def lade_emob_kontext(
             ``source_provenance`` entscheidet „Heim: gesamt" oder Altwert.
     """
     emob = {i.id: i for i in investitionen if i.typ in ("e-auto", "wallbox")}
-    privat_eautos = {i for i, inv in emob.items() if inv.typ == "e-auto" and not ist_dienstlich(inv)}
+    # E-15: ein Gastfahrzeug ist kein Auto des Haushalts — eigene Menge, nie Empfänger des Rests.
+    privat_eautos = {i for i, inv in emob.items() if ist_privates_eauto(inv)}
+    gastfahrzeuge = {i for i, inv in emob.items() if ist_gast_eauto(inv)}
     privat_wallboxen = {i for i, inv in emob.items() if inv.typ == "wallbox" and not ist_dienstlich(inv)}
     dienstwagen = {i for i, inv in emob.items() if inv.typ == "e-auto" and ist_dienstlich(inv)}
     dienstliche_wallboxen = {
@@ -115,7 +117,7 @@ async def lade_emob_kontext(
     # N-555 Stufe 3 (Konzept 7.2 Regel 9 Punkt 3, Anhang D): die geltenden Ladeblöcke je
     # Monat — dieselben Eingänge wie die Monats-Fakten (`monats_fakten/laden.py`).
     bloecke_je_monat: dict = {}
-    if privat_wallboxen and (privat_eautos or dienstwagen):
+    if privat_wallboxen and (privat_eautos or dienstwagen or gastfahrzeuge):
         from backend.services.energie_profil.monats_aus_tagen import emob_je_auto_monate
 
         bloecke_je_monat = await emob_je_auto_monate(
@@ -150,5 +152,8 @@ async def lade_emob_kontext(
         dienstwagen_in_betrieb=_dienstwagen_in_betrieb,
         bloecke_je_monat=bloecke_je_monat,
         speicher_quoten=speicher_quoten,
+        gastfahrzeug_ids=gastfahrzeuge,
+        # E-19 Satz 1: die km der Rest-Verteilung über die eine Regel (Plug-in-Hybrid ohne erfasste km zählt 0).
+        fahrzeug_je_inv={i: emob[i] for i in privat_eautos},
     )
     return EmobKontext(ctx=ctx, daten=daten, quoten=quoten)

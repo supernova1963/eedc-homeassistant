@@ -26,12 +26,14 @@ from backend.core.berechnungen.kapitalrechnung import (
     jahres_ersparnis_euro,
     kapitaleinsatz_euro,
 )
-from backend.services.eauto_wirtschaftlichkeit import (
-    berechne_eauto_ersparnis_periode,
-    eigener_verbrauch_l_100km,
-)
+from backend.services.eauto_wirtschaftlichkeit import berechne_eauto_ersparnis_periode
 from backend.models.investition import InvestitionMonatsdaten
-from backend.core.investition_parameter import PARAM_E_AUTO, PARAM_E_AUTO_DEFAULTS, ist_dienstlich
+from backend.core.investition_parameter import (
+    PARAM_E_AUTO,
+    PARAM_E_AUTO_DEFAULTS,
+    ist_privates_eauto,
+    km_des_monats,
+)
 from backend.core.calculations import berechne_co2_bilanz
 from backend.services.emob_kontext import lade_emob_kontext
 from backend.api.routes.ha_export.emob import (
@@ -52,10 +54,8 @@ async def historische_komponenten(*, _tarife, anlage, db, investitionen, monatsd
     # Ohne diese Komponenten wäre die Jahresersparnis nur PV-Netto-Ertrag,
     # was bei Anlagen mit WP/E-Auto zu absurd langer Amortisation führt.
     waermepumpen = [i for i in investitionen if i.typ == "waermepumpe"]
-    e_autos = [
-        i for i in investitionen
-        if i.typ == "e-auto" and not ist_dienstlich(i)
-    ]
+    # E-15: ohne Dienstwagen und ohne Gastfahrzeug (der Kontext unten kennt beide, er zieht ihre Zahl vom Rest ab).
+    e_autos = [i for i in investitionen if ist_privates_eauto(i)]
 
     # IMD vor anschaffungsdatum / nach stilllegungsdatum überspringen (#236):
     # Sonst fließen Werte in HA-Sensor-Aggregate ein, obwohl die Komponente
@@ -226,7 +226,6 @@ def alternativkosten_und_co2(
     # ⭐ N-672: die PV-Ladung je Fahrzeug (Summe und je Monat) — zum Preis der Eigenverbrauchs-Ersparnis des Monats.
     _ea_pv_total: dict[int, float] = {}
     _ea_pv_pro_monat: dict[int, list[tuple[int, int, float]]] = {}
-    _ea_fahrverbrauch: dict[int, float] = {}
     _ea_extern_euro: dict[int, float] = {}
     for ea in e_autos:
         params = ea.parameter or {}
@@ -238,40 +237,40 @@ def alternativkosten_und_co2(
         # N-555 Stufe 2: auch die Monate ohne Zeile, in denen das Auto Rest der Wallbox
         # bekommt (`monate_des_autos`, Konzept Regel 2 Schritt 3).
         for jahr, monat, daten in monate_des_autos(emob_ctx, ea.id, historische_inv_daten):
-            km = daten.get("km_gefahren", 0) or 0
+            # E-16/E-19 Satz 3: die km über die eine Regel — None heißt «nicht erfasst» (Hybrid): der Monat geht weder
+            # in die Ersparnis noch in die CO₂-Bilanz der E-Mobilität ein.
+            km_erfasst = km_des_monats(ea, daten, jahr, monat)
+            km = km_erfasst or 0.0
             # #262/Phase 2a/N-555: Netz DIESES Autos nach dem Entscheid des
             # Monats — Wallbox-Anteil nach km, eigene Heim-Felder, Schätzung, 0.
             pv, netz = _emob_heimladung_im_monat(emob_ctx, inv_id, km, jahr, monat, daten)
-            _ea_pv_total[ea.id] = _ea_pv_total.get(ea.id, 0.0) + pv
+            if km_erfasst is None:
+                continue
+            # CO₂ wie Geld (Gernot 15.12.2026): ein Monat ohne erfasste km zählt nicht in die CO₂-Bilanz der E-Mobilität.
             co2_emob_pv_kwh += pv
+            co2_emob_netz_kwh += netz
+            _ea_pv_total[ea.id] = _ea_pv_total.get(ea.id, 0.0) + pv
             if pv > 0:
                 _ea_pv_pro_monat.setdefault(ea.id, []).append((jahr, monat, pv))
-            # N-555 (§11): externe Ladekosten nach der Topf-Regel (`waehle_extern_paar`).
+            # N-555 (§11): externe Ladekosten nach der Topf-Regel (`waehle_extern_paar`) — der Anteil an den
+            # Wallbox-Zeilen nach den km der Verteilung wie der Rest (E-19 Satz 1, `km_der_verteilung`).
             _ea_extern_euro[ea.id] = _ea_extern_euro.get(ea.id, 0.0) + _emob_extern_im_monat(
                 emob_ctx, km, jahr, monat, daten,
             )[1]
             # DI-2: CO₂-Aggregate mitziehen (gleicher Netz-/km-/Benzin-Pfad).
             co2_emob_km += km
-            co2_emob_netz_kwh += netz
             co2_benzin_liter += km / 100 * ea_vergleich_l_100km
             _ea_netz_total[ea.id] = _ea_netz_total.get(ea.id, 0.0) + netz
             if netz > 0:
                 _ea_netz_pro_monat.setdefault(ea.id, []).append((jahr, monat, netz))
             if km > 0:
                 _ea_km_pro_monat.setdefault(ea.id, []).append((jahr, monat, km))
-                _ea_fahrverbrauch[ea.id] = _ea_fahrverbrauch.get(ea.id, 0.0) + (
-                    daten.get("verbrauch_kwh", 0) or 0
-                )
 
-    # #331: der fossile Anteil eines Plug-in-Hybrids — als Kosten UND als
-    # geminderte CO₂-Vermeidung. Ohne gepflegtes `eigener_verbrauch_l_100km`
-    # bleibt beides 0 und der Export trägt exakt dieselben Zahlen wie vorher.
-    # Die Kosten-Seite kommt jetzt aus dem SoT (`fossile_kosten_euro`), die
-    # CO₂-Seite bleibt hier — sie ist keine Geldgröße.
+    # E-16 (15.12.2026): den Kraftstoff eines Plug-in-Hybrids (#331) rechnet eedc nicht mehr — weder als Kosten noch
+    # als geminderte CO₂-Vermeidung.
     _benzinpreis_lookup_export = {
         k: md.kraftstoffpreis_euro for k, md in md_by_periode.items()
     }
-    co2_fossil_liter = 0.0
     emob_posten: list[ErsparnisPosten] = []
     for ea in e_autos:
         km_pro_monat = _ea_km_pro_monat.get(ea.id, [])
@@ -300,7 +299,6 @@ def alternativkosten_und_co2(
             wallbox_strompreis_cent=wallbox_netzbezug_preis_cent,
             eauto_parameter=ea.parameter,
             monats_benzinpreis_lookup=_benzinpreis_lookup_export,
-            fahrverbrauch_kwh_gesamt=_ea_fahrverbrauch.get(ea.id) or None,
             monats_strompreis_lookup=wallbox_preis_by_periode,
             netz_pro_monat=_ea_netz_pro_monat.get(ea.id) or None,
         )
@@ -316,9 +314,6 @@ def alternativkosten_und_co2(
                 {(j, m) for (j, m, _n) in _ea_netz_pro_monat.get(ea.id, [])}
             ),
         ))
-        eigener_l = eigener_verbrauch_l_100km(ea.parameter)
-        if eigener_l is not None and _erg.km_verbrenner > 0:
-            co2_fossil_liter += _erg.km_verbrenner / 100 * eigener_l
 
     # DI-2: WP-CO₂-Aggregate (gemessene Wärme/Strom) über den kanonischen
     # Zeilen-Helper `imd_typ_beitrag` — dieselbe Wärme-/Strom-Auflösung wie das
@@ -348,7 +343,6 @@ def alternativkosten_und_co2(
         # N-672: die PV-Ladung trägt den Strommix wie die Netzladung (eine kWh ist einmal CO₂).
         emob_pv_ladung_kwh=co2_emob_pv_kwh,
         benzin_verbrauch_liter=co2_benzin_liter,
-        fossil_getankt_liter=co2_fossil_liter,
     ).co2_gesamt_kg
     _loc = locals()  # nur gebundene Namen zurueckgeben — ein bedingt gesetzter Name bleibt sonst UnboundLocal
     return {k: _loc[k] for k in ("bisherige_eauto_ersparnis", "bisherige_wp_ersparnis", "co2_ersparnis", "emob_posten", "wp_posten",) if k in _loc}

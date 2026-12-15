@@ -474,10 +474,12 @@ FELD_AUSWERTUNGEN: dict[tuple[str, str], tuple[Auswertung, ...]] = {
     ),
 
     # ── E-Auto ───────────────────────────────────────────────────────────────
+    # E-15/E-16/E-19 (Stufe 2a): Hub und HA-Sensoren lesen die km über die eine Regel `km_des_monats`
+    # (core/investition_parameter.py — Hybrid ohne Wert und Gastfahrzeug ⇒ nicht erfasst).
     ("e-auto", "km_gefahren"): (
-        _a(KOMP_EAUTO, "services/eauto_wirtschaftlichkeit.py", "berechne_eauto_ersparnis"),
+        _a(KOMP_EAUTO, "api/routes/investitionen/dashboard_eauto.py", "_summen_der_monate", "km_des_monats"),   # RF-16: Phase des Orchestrators `get_eauto_dashboard`
         _a(COCKPIT_MONAT, "core/berechnungen/imd_monatsaggregat.py", "imd_typ_beitrag"),
-        _a(HA_SENSOREN, "api/routes/ha_export/investition_sensoren.py", "_emob_summen"),
+        _a(HA_SENSOREN, "api/routes/ha_export/investition_sensoren.py", "_emob_summen", "km_des_monats"),
     ),
     ("e-auto", "verbrauch_kwh"): (
         _a(KOMP_EAUTO, "api/routes/investitionen/dashboard_eauto.py", "_summen_der_monate"),   # RF-16: Phase des Orchestrators `get_eauto_dashboard`

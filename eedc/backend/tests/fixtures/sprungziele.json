@@ -652,18 +652,6 @@
     "block": null,
     "params": {
      "bearbeiten": 1,
-     "feld": "elektrischer_fahranteil_prozent"
-    },
-    "anker": "param_elektrischer_fahranteil_prozent"
-   },
-   "pfad": "/einstellungen/komponenten?bearbeiten=1&feld=elektrischer_fahranteil_prozent"
-  },
-  {
-   "ziel": {
-    "bereich": "komponenten",
-    "block": null,
-    "params": {
-     "bearbeiten": 1,
      "feld": "entlade_vermiedener_preis_cent"
     },
     "anker": "param_entlade_vermiedener_preis_cent"

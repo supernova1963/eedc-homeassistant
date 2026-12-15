@@ -181,6 +181,72 @@ def eauto_effizienz_des_fakts(emob: EmobFakten) -> EffizienzWert:
     )
 
 
+def extern_euro_der_ersparnis(emob: EmobFakten) -> float:
+    """Die externen Ladekosten des Monats, die in die E-Mob-Ersparnis eingehen (E-19 Satz 3).
+
+    ``extern_euro`` ohne das Extern der Plug-in-Hybride ohne erfasste km (``km_nicht_erfasst``): ein Auto ohne
+    Kilometer-Wert hat im Monat keine Ersparnis, also zieht sein Extern auch keine ab — so rechnen Cockpit → Monat,
+    Cockpit → Jahr und der E-Auto-Hub je Auto. Abgezogen wird nur, wenn das Extern-Paar von der Auto-Seite kommt
+    (``extern_je_fahrzeug``); das Extern der Wallbox-Zeilen gehört keinem Auto und geht nach den km der Verteilung an
+    die Autos mit km.
+    """
+    if not emob.km_nicht_erfasst or not emob.extern_je_fahrzeug:
+        return emob.extern_euro
+    ohne_km = sum(
+        float((emob.ladedaten_je_inv.get(i) or {}).get("ladung_extern_euro") or 0)
+        for i in emob.km_nicht_erfasst
+    )
+    return emob.extern_euro - ohne_km
+
+
+def emob_ladung_der_co2_bilanz(emob: EmobFakten) -> tuple[float, float]:
+    """``(PV-kWh, Netz-kWh)`` der privaten Heimladung, die in die CO₂-Bilanz der E-Mobilität eingeht (CO₂ wie Geld).
+
+    Die private Heimladung ohne die Ladung der Plug-in-Hybride ohne erfasste km (``km_nicht_erfasst``, E-19 Satz 3;
+    Gernot 15.12.2026: «CO₂ wie Geld») — ein Monat ohne Kilometer-Wert hat keine Ersparnis und keine CO₂-Bilanz. Eine
+    eingetragene 0 ist ein Wert: dann trägt die Ladung ihr Strom-CO₂ wie beim Elektroauto.
+    """
+    ohne_km = [emob.je_auto[i] for i in emob.km_nicht_erfasst if i in emob.je_auto]
+    if not ohne_km:
+        return emob.ladung_pv_kwh, emob.ladung_netz_kwh
+    return (
+        emob.ladung_pv_kwh - sum(a.pv_kwh for a in ohne_km),
+        emob.ladung_netz_kwh - sum(a.netz_kwh for a in ohne_km),
+    )
+
+
+#: Die Antwortfelder von `emob_nicht_zugeordnet_und_gast` (Cockpit → Monat/Jahr, Wallbox-Hub; Anzeige in Stufe 2b).
+EMOB_REST_GAST_FELDER: tuple[str, ...] = (
+    "emob_nicht_zugeordnet_kwh", "emob_nicht_zugeordnet_pv_kwh", "emob_nicht_zugeordnet_netz_kwh",
+    "emob_gast_kwh", "emob_gast_pv_kwh", "emob_gast_netz_kwh",
+)
+
+
+def emob_nicht_zugeordnet_und_gast(quelle) -> dict[str, Optional[float]]:
+    """E-17 und E-19 Satz 2: «Nicht zugeordnet» (Rest der Wallbox ohne Empfänger) und «Gastfahrzeuge» (die Zahl je
+    Gastfahrzeug) — kWh, PV-Teil, Netz-Teil als fertige Zahlen. Beides ist Verbrauch der Wallbox, nicht Heimladung der
+    eigenen Autos und nicht in der E-Mob-Ersparnis.
+
+    ``quelle`` ist ein ``EmobFakten`` oder ein ``EmobHeimladungEntscheid`` (beide tragen ``rest_*``,
+    ``rest_zugeordnet``, ``gast_je_auto`` und ``wallbox_in_betrieb``). Ohne Quelle oder ohne private Wallbox in Betrieb
+    sind alle Felder ``None`` (kein Rest, den es geben könnte).
+    """
+    if quelle is None or not quelle.wallbox_in_betrieb:
+        return dict.fromkeys(EMOB_REST_GAST_FELDER)
+    nz_pv = 0.0 if quelle.rest_zugeordnet else quelle.rest_pv_kwh
+    nz_netz = 0.0 if quelle.rest_zugeordnet else quelle.rest_netz_kwh
+    gast_pv = sum(a.pv_kwh for a in quelle.gast_je_auto.values())
+    gast_netz = sum(a.netz_kwh for a in quelle.gast_je_auto.values())
+    return {
+        "emob_nicht_zugeordnet_kwh": round(nz_pv + nz_netz, 2),
+        "emob_nicht_zugeordnet_pv_kwh": round(nz_pv, 2),
+        "emob_nicht_zugeordnet_netz_kwh": round(nz_netz, 2),
+        "emob_gast_kwh": round(gast_pv + gast_netz, 2),
+        "emob_gast_pv_kwh": round(gast_pv, 2),
+        "emob_gast_netz_kwh": round(gast_netz, 2),
+    }
+
+
 def kennzahlen_aus_fakten(fakten: Iterable[MonatsFakt]) -> VerbrauchsKennzahlen:
     """Verbrauchs-Kennzahlen über MEHRERE Monate — Mengen summieren, dann rechnen.
 

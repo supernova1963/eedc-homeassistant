@@ -56,6 +56,8 @@ from backend.services.waerme_klima_block import (
 )
 from backend.services.monats_fakten import (
     eauto_effizienz_des_fakts,
+    emob_ladung_der_co2_bilanz,
+    extern_euro_der_ersparnis,
     komponenten_anteile_des_fakts,
     stromrechnung_euro,
     bewertbare_wandlungsverluste_aus_fakten,
@@ -65,13 +67,10 @@ from backend.services.monats_fakten import (
     pv_unvollstaendig_hinweis,
     pv_erzeugungs_monate,
 )
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
 from backend.core.wirtschaftlichkeit_defaults import NETZBEZUG_DEFAULT_CENT
 from backend.services.wp_wirtschaftlichkeit import wp_ersparnis_monat
-from backend.services.eauto_wirtschaftlichkeit import (
-    berechne_eauto_ersparnis_periode,
-    fossil_getankte_liter,
-)
+from backend.services.eauto_wirtschaftlichkeit import berechne_eauto_ersparnis_periode
 
 router = APIRouter()
 
@@ -320,16 +319,17 @@ async def get_cockpit_uebersicht(
     # gemessenen Monate davor — und eine Wallbox mit 0 im September den Monat nicht.
     emob_ladung = sum(f.emob.ladung_kwh for f in fakten)
     emob_pv_ladung = sum(f.emob.ladung_pv_kwh for f in fakten)
-    emob_netz_ladung = sum(f.emob.ladung_netz_kwh for f in fakten)
     emob_km = sum(f.emob.km for f in fakten)
     # Ø Verbrauch (kWh/100 km), N-557: Σ Monatswerte ÷ Σ km — jeder Monat nach der
     # Layer-Regel (gemessener Fahrverbrauch vor Heim + Extern). Bis 25.09.2026
     # stand hier `eauto_effizienz_100km(Σ Fahrverbrauch, Σ Heim, Σ km)`.
     # N-873 (13.12.2026): der Monat je Auto, nur Autos mit Basis (`eauto_effizienz_des_fakts`).
     emob_eff = eauto_effizienz_zeitraum(eauto_effizienz_des_fakts(f.emob) for f in fakten)
-    emob_extern_euro_total = sum(f.emob.extern_euro for f in fakten)
+    # E-19 Satz 3: nur das Extern, das in die Ersparnis der Monate eingeht (ohne das Extern der Hybride ohne km) —
+    # dieselbe Zahl wie Cockpit → Jahr und die Summe der Monate.
+    emob_extern_euro_total = sum(extern_euro_der_ersparnis(f.emob) for f in fakten)
 
-    eauto_km_by_inv, eauto_km_pro_monat_by_inv, eauto_fahrverbrauch_by_inv = _km_je_fahrzeug(fakten)
+    eauto_km_by_inv, eauto_km_pro_monat_by_inv, _ = _km_je_fahrzeug(fakten)
 
     # Anschaffungsdatum-Grenze: Energiebilanz + Erträge nur über Monate, in denen
     # mindestens ein Erzeuger hinter dem Zähler aktiv war (PV-Module ∪
@@ -478,7 +478,6 @@ async def get_cockpit_uebersicht(
             wallbox_strompreis_cent=wallbox_preis_cent,
             eauto_parameter=getattr(inv_by_id.get(_inv_id), "parameter", None),
             monats_benzinpreis_lookup=benzinpreis_lookup,
-            fahrverbrauch_kwh_gesamt=eauto_fahrverbrauch_by_inv.get(_inv_id) or None,
             # F-18: der Tarif DES MONATS statt des heutigen, gewichtet mit der
             # Netzladung dieses Fahrzeugs je Monat.
             monats_strompreis_lookup=strompreis_lookup,
@@ -571,20 +570,11 @@ async def get_cockpit_uebersicht(
         # #263 K-2 (E-B): Kühlen ersetzt keine Heizung.
         wp_strom_kuehlen_kwh=sum(f.wp.modus_strom_kuehlen_kwh for f in fakten),
         emob_km=emob_km,
-        emob_netz_ladung_kwh=emob_netz_ladung,
+        # CO₂ wie Geld (Gernot 15.12.2026): ohne die Ladung der Hybride in Monaten ohne erfasste km.
+        emob_netz_ladung_kwh=sum(emob_ladung_der_co2_bilanz(f.emob)[1] for f in fakten),
         # N-672: die PV-Ladung trägt den Strommix wie die Netzladung (eine kWh ist einmal CO₂).
-        emob_pv_ladung_kwh=emob_pv_ladung,
+        emob_pv_ladung_kwh=sum(emob_ladung_der_co2_bilanz(f.emob)[0] for f in fakten),
         benzin_verbrauch_liter=benzin_verbrauch,
-        # #331: derselbe fossile Anteil, den die Ersparnis oben als eigene
-        # Kostenposition trägt — sonst hätten Geld und CO₂ zwei Wahrheiten.
-        fossil_getankt_liter=fossil_getankte_liter(
-            km_je_fahrzeug=eauto_km_by_inv,
-            fahrverbrauch_je_fahrzeug=eauto_fahrverbrauch_by_inv,
-            params_je_fahrzeug={
-                _id: getattr(inv_by_id.get(_id), "parameter", None)
-                for _id in eauto_km_by_inv
-            },
-        ),
     )
     co2_pv = _co2.co2_pv_kg
     co2_wp = _co2.co2_wp_kg
@@ -1120,6 +1110,7 @@ def _emob_anzeige(k: _Kontext, emob_ladung: float, emob_pv_ladung: float):
         if i.typ in ("e-auto", "wallbox")
         and i.ist_aktiv_an(today)
         and not ist_dienstlich(i)
+        and not ist_gast_eauto(i)  # E-15: ein Gastfahrzeug allein ist keine E-Mobilität des Haushalts
     ]
     hat_emobilitaet = len(emob_invs) > 0
     emob_pv_anteil = pv_anteil_prozent(emob_pv_ladung, emob_ladung)  # Layer, Päckchen Z1b
@@ -1138,6 +1129,10 @@ def _ladung_je_fahrzeug(fakten: list):
     _pv_monate: dict[tuple[int, int], object] = {}
     for f in fakten:
         for _inv_id, _auto in f.emob.je_auto.items():
+            # E-16/E-19 Satz 3: ein Plug-in-Hybrid ohne erfasste km hat im Monat keine Ersparnis — seine Ladung geht
+            # nicht in deren Eingänge (die Menge bleibt in `emob_ladung` oben).
+            if _inv_id in f.emob.km_nicht_erfasst:
+                continue
             if _auto.netz_kwh:
                 netz_je_inv[_inv_id] = netz_je_inv.get(_inv_id, 0.0) + _auto.netz_kwh
                 netz_pro_monat_je_inv.setdefault(_inv_id, []).append(

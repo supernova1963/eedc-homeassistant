@@ -735,24 +735,18 @@ N555_VERBRAUCH_LESESTELLEN: dict[str, str] = {
     "backend/services/emob_heimladung_phasen.py::_schaetzung_ohne_wallbox_wert": "die eine Funktion, Regel 1: Schätzung des privaten Autos",
     "backend/services/eauto_wirtschaftlichkeit.py::dienstliche_ladung_der_zeile":
         "die eine Funktion, Dienstwagen (Stufe 1 unverändert)",
-    # ── Fahrverbrauch als FAHRVERBRAUCH: kWh/100 km, PHEV-Anteil, CO₂ Strommix ──
+    # ── Fahrverbrauch als FAHRVERBRAUCH: kWh/100 km, CO₂ Strommix (der PHEV-Anteil ist mit E-16 entfallen, 15.12.2026) ──
     "backend/core/berechnungen/imd_monatsaggregat.py::imd_typ_beitrag": "Fahrverbrauch → EmobFakten.fahrverbrauch_kwh",
-    # RF-47: `_baue_investition_financial` ist ein Orchestrator; gelesen wird in der E-Mob-Phase.
-    "backend/api/routes/aktueller_monat/tkonto.py::_emob_zeile": "PHEV (fahrverbrauch_kwh)",
     # P-433-2b K4 (K4-2): «Fahrverbrauch heute» der E-Auto-Karte — Σ Zuwachs des Kanals `inv:<id>:verbrauch_kwh`
     # (`kanal_stunden.fahrt_je_tag`), als Fahrverbrauch ausgewiesen, nie als Ladung (die Ladung kommt aus `eauto_<id>`).
     "backend/api/routes/energie_profil/tag.py::_emob_heute_eauto": "Fahrverbrauch heute (Anzeige)",
     # Tabellen-Spalten (28.10.2026): dieselbe Größe je Tag eines Fensters (`kanal_stunden.fahrt_der_tage`), Spalte
     # «Fahrverbrauch» der Tages-Tabelle — als Fahrverbrauch ausgewiesen, nie als Ladung.
     "backend/services/energie_profil/tage_werte_zusatz.py::_emob": "Fahrverbrauch je Tag (Tabellen-Spalte)",
-    "backend/api/routes/aussichten/finanz_rueckblick.py::alternativkosten_rueckblick": "PHEV (fahrverbrauch_kwh)",
-    "backend/api/routes/ha_export/anlage_komponenten.py::alternativkosten_und_co2": "PHEV (fahrverbrauch_kwh)",
     # RF-8 (Serie „Funktion vor Datei"): `calculate_investition_sensors` ist ein Orchestrator; gelesen wird in zwei Phasen.
     "backend/api/routes/ha_export/investition_sensoren.py::_emob_summen": "kWh/100-km-Sensor",
-    "backend/api/routes/ha_export/investition_sensoren.py::_emob_ersparnis_eingaenge": "PHEV (fahrverbrauch_kwh)",
     # RF-16 (Serie „Funktion vor Datei"): `get_eauto_dashboard` ist ein Orchestrator; gelesen wird in der Monatsschleife.
-    "backend/api/routes/investitionen/dashboard_eauto.py::_summen_der_monate": "kWh/100 km, PHEV, CO₂ Strommix",
-    "backend/services/daten_checker/emob.py::_check_phev_anteil_unbestimmt": "PHEV-Checker",
+    "backend/api/routes/investitionen/dashboard_eauto.py::_summen_der_monate": "kWh/100 km, CO₂ Strommix",
     # ── Tag und Stunde: die eine Auswahl (Regel 6) ──
     "backend/services/snapshot/komponenten_beitraege.py::eauto_heimlade_felder_nach_quelle":
         "Tages-/Stunden-Schätzung nur ohne Heimlade-Quelle",

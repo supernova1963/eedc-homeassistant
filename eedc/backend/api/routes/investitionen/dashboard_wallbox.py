@@ -19,7 +19,8 @@ from backend.api.routes.strompreise import (
     resolve_strompreis_for_komponente,
 )
 from backend.utils.sonstige_positionen import berechne_sonstige_summen
-from backend.core.investition_parameter import PARAM_WALLBOX, PARAM_WALLBOX_DEFAULTS, ist_dienstlich
+from backend.core.investition_parameter import PARAM_WALLBOX, PARAM_WALLBOX_DEFAULTS, ist_dienstlich, ist_privates_eauto
+from backend.services.monats_fakten import emob_nicht_zugeordnet_und_gast
 from backend.services.eauto_wirtschaftlichkeit import summiere_emob_quelle
 from backend.services.emob_kontext import lade_emob_kontext
 from backend.core.calculations import berechne_roi
@@ -106,7 +107,8 @@ async def get_wallbox_dashboard(
 
     # F-7: nur privat geladene Fahrzeuge/Wallboxen bilden die Heimladung, aus
     # der unten kWh, PV-Anteil und `ersparnis_vs_extern` entstehen.
-    eauto_id_set = {e.id for e in eautos if not ist_dienstlich(e)}
+    # E-15: ein Gastfahrzeug ist kein Auto des Haushalts — seine Zeile öffnet keinen Periodenmonat.
+    eauto_id_set = {e.id for e in eautos if ist_privates_eauto(e)}
     wallbox_id_set = {w.id for w in wallboxen if not ist_dienstlich(w)}
     # F-16 + N-555: der Kontext der einen Funktion (`services/emob_kontext.py`) — die
     # Zeilen mit abgeleitetem PV-Anteil (je Zeile), der Entscheid je Monat mit
@@ -157,7 +159,7 @@ async def get_wallbox_dashboard(
     # ⭐ N-555 Stufe 2 (Konzept Regel 3, §6 „Wallbox-Sichten", NF-1, Master 26.09.): die
     # **Ersparnis gegenüber externem Laden** und damit die Amortisation rechnen mit dem
     # TOPF — der privaten Heimladung (Σ der privaten Autos), nicht mit der Messung der
-    # Wallbox darüber. Gast (nicht zugeordneter Rest) und Dienstwagen nützen dem Haushalt
+    # Wallbox darüber. Gastfahrzeuge, der nicht zugeordnete Rest und Dienstwagen nützen dem Haushalt
     # nichts; bis 26.09.2026 stand hier die ganze Wallbox bzw. der Topf alter Bedeutung
     # (je Monat Wallbox ODER E-Auto) — mit Gast und Dienstwagen.
     #
@@ -178,6 +180,8 @@ async def get_wallbox_dashboard(
         topf_ladung += _basis.ladung_kwh
         topf_netz += _basis.netz_kwh
     heim_kosten = topf_netz * wb_strompreis_cent / 100
+    # E-17/E-19 Satz 2: «Nicht zugeordnet» und «Gastfahrzeuge» der Anlage — Σ der Monate; je Karte ihr Anteil (N-568).
+    rest_und_gast = _rest_und_gast_der_anlage(emob_ctx.entscheide.values())
 
     # Was hätte externe Ladung gekostet?
     # Durchschnittspreis extern (wenn vorhanden) oder Annahme 50 ct/kWh
@@ -357,6 +361,9 @@ async def get_wallbox_dashboard(
             'gesamt_ladevorgaenge': int(wb_ladevorgaenge),
             'ladevorgaenge_pro_monat': round(wb_ladevorgaenge / anzahl_monate, 1) if anzahl_monate > 0 else 0,
             'anzahl_monate': anzahl_monate,
+            # E-17/E-19 Satz 2 (Stufe 2a, Anzeige in 2b): Verbrauch der Wallbox neben der Heimladung der eigenen
+            # Autos — nicht in Kosten und Ersparnis oben. Je Karte ihr Anteil nach ihrer Messung (Σ Karten = Anlage).
+            **{k: (round(v * wb_anteil, 2) if v is not None else None) for k, v in rest_und_gast.items()},
         }
 
         dashboards.append(WallboxDashboardResponse(
@@ -366,3 +373,13 @@ async def get_wallbox_dashboard(
         ))
 
     return dashboards
+
+
+def _rest_und_gast_der_anlage(entscheide) -> dict[str, Optional[float]]:
+    """E-17/E-19 Satz 2: Σ über die Monats-Entscheide von «Nicht zugeordnet» und «Gastfahrzeuge» (kWh, PV, Netz) —
+    ``None``, solange kein Monat eine private Wallbox in Betrieb hat."""
+    summe: dict[str, Optional[float]] = emob_nicht_zugeordnet_und_gast(None)
+    for e in entscheide:
+        for k, v in emob_nicht_zugeordnet_und_gast(e).items():
+            summe[k] = (summe.get(k) or 0.0) + v if v is not None else summe.get(k)
+    return summe

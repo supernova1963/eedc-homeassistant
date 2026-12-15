@@ -1085,6 +1085,28 @@ async def pruefe_feld_quelle(
     return out
 
 
+async def _km_schwelle_bei_neuer_zuordnung(db: AsyncSession, field_id: str, vorher: dict, nachher) -> None:
+    """E-19 Satz 4: ändert der Anwender bei einem bestehenden Plug-in-Hybrid («offen») die Zuordnung von
+    «Gefahrene km» (neue Quelle, andere Quelle oder «Keine»), zählen die km ab dem laufenden Monat
+    (``km_bestaetigt_ab``, wie die Route ``km-bestaetigen``). Elektroauto, Gast und Hybrid ohne Schwelle oder mit
+    Monat bleiben unberührt."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.core.investition_parameter import KM_BESTAETIGT_OFFEN, km_zaehlen_ab, mit_km_bestaetigt
+    from backend.services.emob_heimlade_quellen import laufender_monat
+
+    inv_id, _sep, feld = field_id.removeprefix("inv_energy_").partition("_")
+    if not field_id.startswith("inv_energy_") or feld != "km_gefahren" or not inv_id.isdigit():
+        return
+    if (vorher or {}) == (nachher or {}):
+        return
+    inv = await db.get(Investition, int(inv_id))
+    if inv is None or inv.typ != "e-auto" or km_zaehlen_ab(inv) != KM_BESTAETIGT_OFFEN:
+        return
+    inv.parameter = mit_km_bestaetigt(inv.parameter, *laufender_monat())
+    flag_modified(inv, "parameter")
+
+
 @router.post("/{anlage_id}/felder/{field_id}/quelle")
 async def set_feld_quelle(
     anlage_id: int, field_id: str, body: QuelleSetRequest, db: AsyncSession = Depends(get_db, scope="function")
@@ -1114,6 +1136,7 @@ async def set_feld_quelle(
     except (abfrage.GrundFehlt, KorrekturNichtStartbar) as e:
         raise HTTPException(status_code=422, detail=str(e))
     quellen = (anlage.sensor_mapping or {}).get(QUELLEN_KEY) or {}
+    await _km_schwelle_bei_neuer_zuordnung(db, field_id, vorher, quellen.get(field_id))
     # N-556: Zuordnen und Wegschalten stehen im Protokoll — in DIESER Sitzung (N-532).
     neu_text = _quelle_klartext(
         quellen.get(field_id),
@@ -1221,8 +1244,10 @@ async def uebernehme_energy_vorschlaege(
     labels = await _feld_labels(db, anlage) if (zuordnungen or uebersprungen) else {}
     for fid, entity in zuordnungen:
         alt_text = _quelle_klartext(quellen.get(fid))
+        alt_eintrag = quellen.get(fid)
         quellen[fid] = {"quelle": kind, "entity_id": entity}
         uebernehme_quelle_ins_mapping(mapping, fid, kind, entity)
+        await _km_schwelle_bei_neuer_zuordnung(db, fid, alt_eintrag, quellen[fid])  # E-19 Satz 4
         protokoll.append(
             f"{labels.get(fid, fid)}: {alt_text} → {_quelle_klartext(quellen[fid])}"
         )

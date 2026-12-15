@@ -21,7 +21,13 @@ from backend.api.routes.strompreise import (
     resolve_einspeiseverguetung_cent,
     resolve_strompreis_for_komponente,
 )
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import (
+    fahrzeugart,
+    ist_dienstlich,
+    ist_gast_eauto,
+    ist_plug_in_hybrid,
+    km_des_monats,
+)
 from backend.services.eauto_wirtschaftlichkeit import (
     ART_GEMESSEN,
     ART_REST,
@@ -29,7 +35,6 @@ from backend.services.eauto_wirtschaftlichkeit import (
     QUELLE_NULL,
     berechne_eauto_ersparnis_periode,
     dienstliche_ladung_der_zeile,
-    eigener_verbrauch_l_100km,
     emob_extern_im_monat,
     emob_heimladung_im_monat,
     monate_des_autos,
@@ -146,6 +151,13 @@ class _AutoSummen:
     dienst_je_monat: dict[tuple[int, int], tuple[float, float, bool]] = field(default_factory=dict)
     # N-728: das Extern-Paar ``(kWh, €)`` je Monat — Kopf und Zeilen lesen es von hier.
     extern_je_monat: dict[tuple[int, int], tuple[float, float]] = field(default_factory=dict)
+    # E-16/E-19 Satz 3/4: die Monate eines Plug-in-Hybrids, deren km nicht erfasst sind
+    # (`investition_parameter.km_des_monats` ⇒ None) — ihre Ladung bleibt in den Mengen, in die
+    # Ersparnis, die CO₂-Ersparnis und den Verbrauch je 100 km gehen sie nicht ein.
+    ohne_km: set[tuple[int, int]] = field(default_factory=set)
+    # Der Fahrverbrauch der Monate mit erfassten km — Grundlage der CO₂-Ersparnis (beim Elektroauto
+    # = `gesamt_verbrauch`).
+    verbrauch_bewertet: float = 0
 
 
 @router.get("/dashboard/e-auto/{anlage_id}", response_model=list[EAutoDashboardResponse])
@@ -297,6 +309,8 @@ async def _dashboard_eines_autos(db: AsyncSession, kx: _HubKontext, eauto) -> EA
     # F-7: dienstlich = die Mengen sind gemessen, die Ersparnis ist keine
     # private. Steuert unten die Pool-Attribution und die Euro-/CO₂-Zeilen.
     dienstlich = ist_dienstlich(eauto)
+    # E-15: ein Gastfahrzeug zeigt nur seine geladenen kWh — keine km, keine Ersparnis.
+    gast = ist_gast_eauto(eauto)
 
     # Issue #153 / #155 / #236: SoT-Filter inkl. stilllegungsdatum
     monatsdaten = [
@@ -304,10 +318,10 @@ async def _dashboard_eines_autos(db: AsyncSession, kx: _HubKontext, eauto) -> EA
         if eauto.ist_aktiv_im_monat(md.jahr, md.monat)
     ]
 
-    s = _summen_der_monate(kx, eauto, dienstlich, monatsdaten)
-    monate_ohne_zeile = _monate_ohne_zeile(kx, eauto, dienstlich, monatsdaten, s)
-    zusammenfassung = await _zusammenfassung(db, kx, eauto, dienstlich, monatsdaten, s)
-    monatsdaten_response = _tabellen_zeilen(kx, eauto, dienstlich, monatsdaten, s)
+    s = _summen_der_monate(kx, eauto, dienstlich, monatsdaten, gast)
+    monate_ohne_zeile = _monate_ohne_zeile(kx, eauto, dienstlich or gast, monatsdaten, s)
+    zusammenfassung = await _zusammenfassung(db, kx, eauto, dienstlich, monatsdaten, s, gast)
+    monatsdaten_response = _tabellen_zeilen(kx, eauto, dienstlich, monatsdaten, s, gast)
     _zeilen_aus_rest(kx, eauto, monate_ohne_zeile, monatsdaten_response)
 
     return EAutoDashboardResponse(
@@ -317,19 +331,30 @@ async def _dashboard_eines_autos(db: AsyncSession, kx: _HubKontext, eauto) -> EA
     )
 
 
-def _summen_der_monate(kx: _HubKontext, eauto, dienstlich: bool, monatsdaten: list) -> _AutoSummen:
+def _summen_der_monate(
+    kx: _HubKontext, eauto, dienstlich: bool, monatsdaten: list, gast: bool = False,
+) -> _AutoSummen:
     """Die Monatsschleife: km, Fahrverbrauch, Heimladung (PV/Netz), Extern-Paar, V2H und kWh/100 km je Monat."""
     s = _AutoSummen()
     for md in monatsdaten:
         # F-16: mit abgeleitetem PV-Anteil, wo keiner gepflegt ist.
         d = _emob_daten_von(kx.emob_daten_by_md, eauto, md)
-        km_this = d.get('km_gefahren', 0) or 0
+        _entscheid = kx.emob_ctx.entscheide.get((md.jahr, md.monat))
+        if gast:
+            _gast_monat(s, eauto, md, _entscheid)
+            continue
+        # E-16/E-19: die km des Monats über die eine Regel (`km_des_monats`) — None heißt «nicht erfasst».
+        km_erfasst = km_des_monats(eauto, d, md.jahr, md.monat)
+        km_this = km_erfasst or 0.0
+        if km_erfasst is None:
+            s.ohne_km.add((md.jahr, md.monat))
         s.gesamt_km += km_this
         if km_this > 0:
             s.km_pro_monat.append((md.jahr, md.monat, km_this))
             s.km_gewichte[(md.jahr, md.monat)] = km_this
         s.gesamt_verbrauch += d.get('verbrauch_kwh', 0)
-        _entscheid = kx.emob_ctx.entscheide.get((md.jahr, md.monat))
+        if km_erfasst is not None:
+            s.verbrauch_bewertet += d.get('verbrauch_kwh', 0) or 0
         pv, netz = _heimladung_des_monats(kx, eauto, dienstlich, s, md, d, km_this, _entscheid)
         s.gesamt_pv_ladung += pv
         s.gesamt_netz_ladung += netz
@@ -337,17 +362,30 @@ def _summen_der_monate(kx: _HubKontext, eauto, dienstlich: bool, monatsdaten: li
             s.netz_pro_monat[(md.jahr, md.monat)] = netz
         if pv and not dienstlich:
             s.pv_pro_monat[(md.jahr, md.monat)] = s.pv_pro_monat.get((md.jahr, md.monat), 0.0) + pv
+        # Der Extern-Anteil an den Wallbox-Zeilen folgt den km der Verteilung wie der Rest (E-19 Satz 1,
+        # `km_der_verteilung` = `km_this`; ein Dienstwagen behält sein Extern ohnehin).
         ext_kwh, ext_eur = _extern_des_monats(kx, dienstlich, km_this, md, d)
         s.extern_je_monat[(md.jahr, md.monat)] = (ext_kwh, ext_eur)
         s.gesamt_extern_ladung += ext_kwh
         s.gesamt_extern_kosten += ext_eur
         s.gesamt_v2h += d.get('v2h_entladung_kwh', 0)
-        s.effizienz_monate.append(eauto_effizienz_100km(
-            d.get('verbrauch_kwh', 0) or 0,
-            pv + netz + ext_kwh,
-            km_this,
-        ))
+        if km_erfasst is not None:
+            s.effizienz_monate.append(eauto_effizienz_100km(
+                d.get('verbrauch_kwh', 0) or 0,
+                pv + netz + ext_kwh,
+                km_this,
+            ))
     return s
+
+
+def _gast_monat(s: _AutoSummen, eauto, md, _entscheid) -> None:
+    """E-15/E-19 Satz 2: ein Gastfahrzeug trägt nur seine Zahl je Auto («Heim: gesamt», nach dem PV-Anteil der
+    Wallbox geteilt) — aus dem Entscheid des Monats (`gast_je_auto`); ohne Zahl 0. Keine km, kein Extern, kein V2H."""
+    a = _entscheid.gast_je_auto.get(eauto.id) if _entscheid is not None else None
+    pv, netz = (a.pv_kwh, a.netz_kwh) if a is not None else (0.0, 0.0)
+    s.gesamt_pv_ladung += pv
+    s.gesamt_netz_ladung += netz
+    s.ohne_km.add((md.jahr, md.monat))
 
 
 def _heimladung_des_monats(
@@ -405,6 +443,8 @@ def _monate_ohne_zeile(
             if (_j, _m) in _mit_zeile or not eauto.ist_aktiv_im_monat(_j, _m):
                 continue
             monate_ohne_zeile.append((_j, _m))
+            if km_des_monats(eauto, {}, _j, _m) is None:
+                s.ohne_km.add((_j, _m))  # E-19 Satz 3: ein Hybrid ohne Zeile hat keine erfassten km
             pv, netz = emob_heimladung_im_monat(kx.emob_ctx, eauto.id, 0.0, _j, _m, {})
             s.gesamt_speicher = _speicher_addieren(
                 s.gesamt_speicher, kx.emob_ctx.entscheide.get((_j, _m)), eauto.id,
@@ -418,18 +458,35 @@ def _monate_ohne_zeile(
     return monate_ohne_zeile
 
 
+def _bewertete_mengen(s: _AutoSummen) -> tuple[float, float, float, dict, dict]:
+    """E-16/E-19 Satz 3: ``(netz, pv, extern €, netz je Monat, pv je Monat)`` der Monate mit erfassten km — die
+    Eingänge der Ersparnis. Ohne Monat ohne km (jedes Elektroauto) genau die Summen der Karte."""
+    if not s.ohne_km:
+        return s.gesamt_netz_ladung, s.gesamt_pv_ladung, s.gesamt_extern_kosten, s.netz_pro_monat, s.pv_pro_monat
+    netz_pm = {k: v for k, v in s.netz_pro_monat.items() if k not in s.ohne_km}
+    pv_pm = {k: v for k, v in s.pv_pro_monat.items() if k not in s.ohne_km}
+    extern = sum(e for k, (_, e) in s.extern_je_monat.items() if k not in s.ohne_km)
+    return sum(netz_pm.values()), sum(pv_pm.values()), extern, netz_pm, pv_pm
+
+
 async def _zusammenfassung(
     db: AsyncSession, kx: _HubKontext, eauto, dienstlich: bool, monatsdaten: list, s: _AutoSummen,
+    gast: bool = False,
 ) -> dict[str, Any]:
     """Die Kopfzahlen der Karte: Preise der Periode (P8), Ersparnis, V2H, Wallbox, CO₂ — Mengen = Σ Monate."""
     # N-555 F-5 / N-728: Extern nach der Topf-Regel steht oben je Monat (`extern_je_monat`) — Σ = Kopf.
+    # E-15/E-16/E-19: bewertet wird ein privates Auto mit erfassten km in mindestens einem Monat; ein Gastfahrzeug
+    # und ein Plug-in-Hybrid ohne erfasste km zeigen Ladung, aber keine Ersparnis (None, nicht 0).
+    _monate = {(md.jahr, md.monat) for md in monatsdaten} | set(s.netz_pro_monat) | set(s.pv_pro_monat)
+    bewertet = not gast and not (s.ohne_km and _monate <= s.ohne_km)
+    netz_b, pv_b, extern_b, netz_pm_b, pv_pm_b = _bewertete_mengen(s)
 
     # ADR-002/P8: Tarif über die Monate der Periode mitteln — gewichtet mit der
     # Netzladung DIESES Autos je Monat (F-18). Seit N-555 Stufe 2 ist das seine
     # Menge aus dem Entscheid; vorher im Wallbox-Fall die Netzladung der ganzen
     # Wallbox je Monat (für ein Auto an der Wallbox dieselben Gewichte, für zwei
     # die falschen — der Preis des Monats, in dem das ANDERE Auto lud, zog mit).
-    preis_gewichte = s.netz_pro_monat
+    preis_gewichte = netz_pm_b
     # Ohne jede Netzladung (reines PV-Laden) bleibt km der einzige
     # Schlüssel, den es gibt — ein leeres Gewicht ergäbe den Fallback.
     if not preis_gewichte:
@@ -460,7 +517,7 @@ async def _zusammenfassung(
     # Anlage sie im selben Monat gutschreibt (Cockpit, Aussichten, HA-Export lesen denselben Builder). Der
     # PV-Anteil bleibt als Menge und Prozent in der Zusammenfassung — eine Information, kein eigener Geldposten.
     _ev_preise = await ev_preis_je_monat(
-        db, kx.anlage_id, [(j, m, kx.anlage_md.get((j, m))) for (j, m) in s.pv_pro_monat],
+        db, kx.anlage_id, [(j, m, kx.anlage_md.get((j, m))) for (j, m) in pv_pm_b],
         tarif_cache=kx.ev_tarif_cache,
     )
     _allgemein_preis = (
@@ -468,12 +525,12 @@ async def _zusammenfassung(
     )
     eauto_result = berechne_eauto_ersparnis_periode(
         km_pro_monat=s.km_pro_monat,
-        ladung_netz_kwh_gesamt=s.gesamt_netz_ladung,
-        ladung_pv_kwh_gesamt=0.0 if dienstlich else s.gesamt_pv_ladung,
+        ladung_netz_kwh_gesamt=netz_b,
+        ladung_pv_kwh_gesamt=0.0 if dienstlich else pv_b,
         pv_strompreis_cent=_allgemein_preis,
         monats_ev_preis_lookup=_ev_preise,
-        pv_pro_monat=[(j, m, g) for (j, m), g in s.pv_pro_monat.items()] or None,
-        ladung_extern_euro_gesamt=s.gesamt_extern_kosten,
+        pv_pro_monat=[(j, m, g) for (j, m), g in pv_pm_b.items()] or None,
+        ladung_extern_euro_gesamt=extern_b,
         wallbox_strompreis_cent=eauto_strompreis_cent,
         eauto_parameter=params,
         monats_benzinpreis_lookup=kx.benzinpreis_lookup,
@@ -482,9 +539,6 @@ async def _zusammenfassung(
         # die Anzeige und den V2H-Spread.
         monats_strompreis_lookup=_preise.bezug_lookup,
         netz_pro_monat=[(j, m, g) for (j, m), g in preis_gewichte.items()],
-        # #331: Σ `verbrauch_kwh` der Periode — der explizite elektrische
-        # Fahrverbrauch dieses Fahrzeugs, nicht seine Ladung.
-        fahrverbrauch_kwh_gesamt=s.gesamt_verbrauch or None,
     )
     benzin_kosten = eauto_result.benzin_kosten_euro
     heim_netz_kosten = s.gesamt_netz_ladung * eauto_strompreis_cent / 100
@@ -522,16 +576,10 @@ async def _zusammenfassung(
 
     # CO2 Ersparnis: Benzin vs. Strommix
     benzin_co2 = (s.gesamt_km / 100) * benzin_verbrauch_100km * CO2_FAKTOR_BENZIN_KG_LITER
-    strom_co2 = s.gesamt_verbrauch * CO2_FAKTOR_STROM_KG_KWH
-    # #331: die real getankten Liter des Verbrenner-Anteils mindern die
-    # vermiedene Emission — dieselbe Menge, die als Kosten in
-    # `eauto_result.fossile_kosten_euro` steht. Bei einem BEV ist sie 0.
-    fossil_co2 = (
-        eauto_result.km_verbrenner / 100
-        * (eigener_verbrauch_l_100km(params) or 0.0)
-        * CO2_FAKTOR_BENZIN_KG_LITER
-    )
-    co2_ersparnis = benzin_co2 - strom_co2 - fossil_co2
+    # E-16: nur der Fahrverbrauch der Monate mit erfassten km (beim Elektroauto der ganze); den Kraftstoff eines
+    # Plug-in-Hybrids rechnet eedc nicht mehr (#331-Abzug entfallen).
+    strom_co2 = s.verbrauch_bewertet * CO2_FAKTOR_STROM_KG_KWH
+    co2_ersparnis = benzin_co2 - strom_co2
 
     # Ø Verbrauch (kWh/100 km) via zentralem Helper: gemessener verbrauch_kwh
     # hat Vorrang, sonst Näherung aus der Ladung (sonst zeigte die Karte 0,0,
@@ -544,7 +592,6 @@ async def _zusammenfassung(
 
     # F-7: dienstlich gefahrene Kilometer sind keine private Ersparnis. Die
     # Mengen oben bleiben stehen (sie sind gemessen), die Bewertung fällt.
-    fossile_kosten = eauto_result.fossile_kosten_euro
     if dienstlich:
         benzin_kosten = 0.0
         strom_kosten_gesamt = 0.0
@@ -552,13 +599,13 @@ async def _zusammenfassung(
         v2h_ersparnis = 0.0
         wallbox_ersparnis = 0.0
         co2_ersparnis = 0.0
-        # #331: der Kraftstoff eines Dienstwagens ist Sache des
-        # Arbeitgebers und war nie in eedcs Bilanz — dieselbe Linie wie
-        # der Benzinvergleich eine Zeile höher.
-        fossile_kosten = 0.0
+    if gast:
+        # E-15: die Ladung eines Gastfahrzeugs gehört dem Gast — kein Heimladen-statt-Extern-Vorteil des Haushalts.
+        wallbox_ersparnis = None
+        v2h_ersparnis = 0.0
 
     return {
-        'gesamt_km': round(s.gesamt_km, 0),
+        'gesamt_km': round(s.gesamt_km, 0) if bewertet else None,
         'gesamt_verbrauch_kwh': round(s.gesamt_verbrauch, 1),
         'durchschnitt_verbrauch_kwh_100km': round(eff.wert, 1) if eff.wert is not None else None,
         'verbrauch_quelle': eff.quelle,
@@ -583,38 +630,36 @@ async def _zusammenfassung(
         'v2h_entladung_kwh': round(s.gesamt_v2h, 1),
         'v2h_ersparnis_euro': round(v2h_ersparnis, 2),
         # Kosten-Vergleich
-        'benzin_kosten_alternativ_euro': round(benzin_kosten, 2),
+        'benzin_kosten_alternativ_euro': round(benzin_kosten, 2) if bewertet else None,
         # #260 NongJoWo: tatsächlich verwendeter (km-gewichteter) Benzinpreis
         # für den Ersparnis-Tooltip — monatlich-dynamisch (EU Oil Bulletin)
         # mit Fallback auf Investitions-Parameter/Default.
-        'verwendeter_benzinpreis_euro': round(eauto_result.verwendeter_benzinpreis_euro, 2),
+        'verwendeter_benzinpreis_euro': round(eauto_result.verwendeter_benzinpreis_euro, 2) if bewertet else None,
         'strom_kosten_heim_euro': round(heim_netz_kosten, 2),
         'strom_kosten_extern_euro': round(s.gesamt_extern_kosten, 2),
         # ⭐ N-672: die PV-Ladung zum Preis der Eigenverbrauchs-Ersparnis — Teil von `strom_kosten_gesamt_euro`.
-        'strom_kosten_pv_euro': round(0.0 if dienstlich else eauto_result.pv_ladung_kosten_euro, 2),
-        'strom_kosten_gesamt_euro': round(strom_kosten_gesamt, 2),
-        'ersparnis_vs_benzin_euro': round(ersparnis_vs_benzin, 2),
-        # #331: die real angefallene Tankrechnung des Verbrenner-Anteils —
-        # als eigene Position, damit die Fläche sie BENENNEN kann statt sie
-        # in der Ersparnis verschwinden zu lassen. 0 bei einem BEV.
-        'fossile_kosten_euro': round(fossile_kosten, 2),
-        'km_elektrisch': round(eauto_result.km_elektrisch, 0),
-        'km_verbrenner': round(eauto_result.km_verbrenner, 0),
-        'phev_anteil_quelle': eauto_result.anteil_quelle,
+        'strom_kosten_pv_euro': round(0.0 if dienstlich else eauto_result.pv_ladung_kosten_euro, 2) if bewertet else None,
+        'strom_kosten_gesamt_euro': round(strom_kosten_gesamt, 2) if bewertet else None,
+        'ersparnis_vs_benzin_euro': round(ersparnis_vs_benzin, 2) if bewertet else None,
         # Wallbox-Ersparnis (durch Heimladen statt extern)
-        'wallbox_ersparnis_euro': round(wallbox_ersparnis, 2),
+        'wallbox_ersparnis_euro': round(wallbox_ersparnis, 2) if wallbox_ersparnis is not None else None,
         # Gesamt-Ersparnis
-        'gesamt_ersparnis_euro': round(ersparnis_vs_benzin + v2h_ersparnis, 2),
-        'co2_ersparnis_kg': round(co2_ersparnis, 1),
+        'gesamt_ersparnis_euro': round(ersparnis_vs_benzin + v2h_ersparnis, 2) if bewertet else None,
+        'co2_ersparnis_kg': round(co2_ersparnis, 1) if bewertet else None,
         'anzahl_monate': len(monatsdaten),
         # F-7: Grund für die Nullen oben — die Oberfläche soll „dienstlich,
         # keine private Ersparnis" sagen können statt still 0 € zu zeigen.
         'dienstlich': dienstlich,
+        # E-15/E-16 (Stufe 2a, Anzeige in 2b): die Fahrzeugart und die Zahl der Monate, deren km nicht erfasst sind
+        # (Plug-in-Hybrid ohne Wert oder vor der Bestätigung, Gastfahrzeug: jeder Monat) — der Grund einer fehlenden
+        # Ersparnis, statt einer stillen 0.
+        'fahrzeugart': fahrzeugart(eauto),
+        'monate_ohne_km': len(s.ohne_km),
     }
 
 
 def _tabellen_zeilen(
-    kx: _HubKontext, eauto, dienstlich: bool, monatsdaten: list, s: _AutoSummen,
+    kx: _HubKontext, eauto, dienstlich: bool, monatsdaten: list, s: _AutoSummen, gast: bool = False,
 ) -> list[InvestitionMonatsdatenResponse]:
     """Die Monatstabelle: je gespeicherter Zeile das Extern-Paar und die Heimladung, die der Kopf summiert."""
     # #262: Detailzeilen mit dem km-anteiligen Wallbox-Pool anreichern, wenn
@@ -633,7 +678,9 @@ def _tabellen_zeilen(
         if _ext is not None and (_ext[0] or _ext[1] or 'ladung_extern_kwh' in d or 'ladung_extern_euro' in d):
             d['ladung_extern_kwh'] = round(_ext[0], 2)
             d['ladung_extern_euro'] = round(_ext[1], 2)
-        if not dienstlich:
+        if gast:
+            _zeile_gast(kx, eauto, md, d)
+        elif not dienstlich:
             _zeile_privat(kx, eauto, md, d)
         else:
             _zeile_dienstwagen(s, md, d)
@@ -672,6 +719,17 @@ def _zeile_privat(kx: _HubKontext, eauto, md, d: dict) -> None:
         if _a.art == ART_SCHAETZUNG:
             d['ladung_geschaetzt'] = True
     _bloecke_kennzeichnen(d, _e, eauto.id)
+
+
+def _zeile_gast(kx: _HubKontext, eauto, md, d: dict) -> None:
+    """E-15/E-19 Satz 2: die Zeile eines Gastfahrzeugs trägt seine Zahl je Auto, geteilt nach dem PV-Anteil der
+    Wallbox (`gast_je_auto` des Entscheids) — dieselbe Menge wie die Kachel (schreibt in ``d``)."""
+    _e = kx.emob_ctx.entscheide.get((md.jahr, md.monat))
+    _a = _e.gast_je_auto.get(eauto.id) if _e is not None else None
+    if _a is not None:
+        d['ladung_pv_kwh'] = round(_a.pv_kwh, 2)
+        d['ladung_netz_kwh'] = round(_a.netz_kwh, 2)
+        d['ladung_kwh'] = round(_a.pv_kwh + _a.netz_kwh, 2)
 
 
 def _zeile_dienstwagen(s: _AutoSummen, md, d: dict) -> None:

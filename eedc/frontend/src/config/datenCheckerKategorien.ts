@@ -84,11 +84,10 @@ export const KATEGORIE_LABELS: Record<string, string> = {
   // N-662: der Anlagenzähler „PV gesamt" steht still, während Einspeisung bzw. Strings wachsen.
   pv_zaehler_steht: 'PV – Zähler steht',
   emob_pool_pflege: 'E-Mobilität – Pool-Pflege',
-  // F-21 (10.08.): beide fehlten hier UND in der Reihenfolge unten. Der
+  // F-21 (10.08.): fehlte hier UND in der Reihenfolge unten. Der
   // Doppelzählungs-Befund trägt einen Reparatur-Knopf („Zeitraum neu
   // aggregieren", der N-186-Pfad) und war damit unerreichbar.
   emob_doppelzaehlung_tage: 'E-Mobilität – doppelt gezählte Ladetage',
-  phev_anteil_unbestimmt: 'E-Auto – elektrischer Anteil unbestimmt',
   position_wiederkehrend: 'Sonstige Positionen – wiederkehrend erfasst',
   position_doppelerfassung: 'Sonstige Positionen – doppelt erfasst',
   // #377/D3: Gas-, Wasser- und Ölzähler. Trägt drei Aussagen — Quelle,
@@ -148,7 +147,6 @@ export const KATEGORIE_REIHENFOLGE: string[] = [
   'pv_zaehler_steht',
   'emob_pool_pflege',
   'emob_doppelzaehlung_tage',
-  'phev_anteil_unbestimmt',
   // Konzept-Wirtschaftlichkeit §8.1. ⚠ Diese Liste ist **kein Sortier-Wunsch,
   // sondern ein Filter**: die Daten-Checker-Seite rendert `map` über sie, eine
   // fehlende Kategorie erscheint dort also gar nicht.
@@ -195,7 +193,6 @@ export const KATEGORIE_ANKER: Record<string, string> = {
   pv_zaehler_steht: '48e-pv--zaehler-steht',
   emob_pool_pflege: '439-heimladung-je-auto',
   emob_doppelzaehlung_tage: '419-ladung-doppelt-gezaehlt',
-  phev_anteil_unbestimmt: '420-phev-anteil',
   sensor_mapping_einheit: '415-sensor-zuordnung--leistung--energie',
   sensor_ohne_langzeitstatistik: '415a-sensor-ohne-langzeitstatistik',
   wetterwert_fehlt: '425-wetterwerte-fehlende-monatswerte',

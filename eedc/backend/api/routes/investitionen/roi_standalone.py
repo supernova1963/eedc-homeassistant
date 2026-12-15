@@ -11,7 +11,7 @@ Module sowie Wallbox/Sonstiges ueber den Ertrag/Jahr (Konzept §8/1, §9.2).
 # Energieprofil-Routen.
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Optional
 from backend.core.field_definitions import ist_abgabe_kategorie
 from backend.core.investition_kennwerte import (
     get_bkw_kwp,
@@ -29,12 +29,11 @@ from backend.core.investition_parameter import (
     PARAM_E_AUTO_DEFAULTS,
     PARAM_WAERMEPUMPE,
     PARAM_WAERMEPUMPE_DEFAULTS,
+    ist_dienstlich,
+    ist_gastfahrzeug,
+    ist_plug_in_hybrid,
 )
-from backend.services.eauto_wirtschaftlichkeit import (
-    eigener_verbrauch_l_100km,
-    fahranteil_prozent,
-    resolve_eauto_benzinpreis,
-)
+from backend.services.eauto_wirtschaftlichkeit import resolve_eauto_benzinpreis
 from backend.core.calculations import (
     berechne_eauto_einsparung,
     berechne_waermepumpe_einsparung,
@@ -182,6 +181,12 @@ async def _bewertung_nach_typ(ctx: _StandaloneKontext, inv, params: dict) -> tup
     if inv.typ == InvestitionTyp.SPEICHER.value:
         jahres_einsparung, co2_einsparung, detail = _speicher_bewertung(ctx, inv)
 
+    elif inv.typ == InvestitionTyp.E_AUTO.value and _eauto_nicht_bewertbar(params):
+        # E-7/E-15/E-19 Satz 6: ein Dienstwagen und ein Gastfahrzeug haben keine Ersparnis des Haushalts; ein
+        # Plug-in-Hybrid ohne elektrische Jahresfahrleistung keine Prognose — `nicht_bewertet` statt einer Null
+        # (wie die Wärmepumpe ohne Bedarf).
+        detail = {'hinweis': _eauto_nicht_bewertbar(params), 'nicht_bewertet': True}
+
     elif inv.typ == InvestitionTyp.E_AUTO.value:
         jahres_einsparung, co2_einsparung, detail = await _eauto_bewertung(ctx, params)
 
@@ -323,9 +328,24 @@ def _speicher_bewertung(ctx: _StandaloneKontext, inv) -> tuple[float, float, dic
     return jahres_einsparung, co2_einsparung, detail
 
 
+def _eauto_nicht_bewertbar(params: dict) -> Optional[str]:
+    """Der Grund, aus dem ein E-Auto keine Prognose bekommt (E-7, E-15, E-19 Satz 6) — sonst ``None``.
+
+    E-8: der Dienstwagen zuerst. Seine Kosten bleiben in der Zeile und im Kapitaleinsatz wie bei jeder nicht bewerteten
+    Zeile (Gernot 15.12.2026: «ROI „nicht bewertet", Kosten bleiben»)."""
+    if ist_dienstlich(params):
+        return 'Dienstwagen: die Ersparnis gehört nicht dem Haushalt'
+    if ist_gastfahrzeug(params):
+        return 'Gastfahrzeug: die Ladung gehört dem Gast — keine Ersparnis des Haushalts'
+    if ist_plug_in_hybrid(params) and param_zahl(params, PARAM_E_AUTO["JAHRESFAHRLEISTUNG_KM"]) is None:
+        return 'Plug-in-Hybrid ohne elektrische Jahresfahrleistung — keine Prognose'
+    return None
+
+
 async def _eauto_bewertung(ctx: _StandaloneKontext, params: dict) -> tuple[float, float, dict]:
     """E-Auto-Prognose (RF-44): PV-Anteil gepflegt > IST > Default (N-188), Benzinpreis Slider > Parameter >
-    letzter Monatspreis > Default (`resolve_eauto_benzinpreis`), PHEV-Detail (#331)."""
+    letzter Monatspreis > Default (`resolve_eauto_benzinpreis`). Beim Plug-in-Hybrid ist die Jahresfahrleistung die
+    elektrische (E-19 Satz 6); einen Fahranteil schätzt eedc nicht (E-16)."""
     # Bugs #1, #2, #3, #4 v3.25.0: vorher las dieser Block aus toten Schema-Keys
     # ('km_jahr', 'pv_anteil_prozent', 'benzin_verbrauch_liter_100km', 'nutzt_v2h')
     # — Form/Wizard schreiben aber 'jahresfahrleistung_km', 'pv_ladeanteil_prozent',
@@ -380,17 +400,6 @@ async def _eauto_bewertung(ctx: _StandaloneKontext, params: dict) -> tuple[float
         nutzt_v2h=nutzt_v2h,
         v2h_entladung_kwh_jahr=v2h_entladung,
         v2h_preis_cent=v2h_preis,
-        # #331: PHEV. Beide ohne Default — fehlen sie, rechnet die
-        # Prognose exakt wie vorher (100 % elektrisch).
-        #
-        # Über die SoT-Helper, nicht über den Rohwert: `teile_fahrleistung`
-        # nimmt `Optional[float]` und ruft auf allem, was `is not None`
-        # ist, `float()` — ein geleertes Feld (`""`, seit dem
-        # Formular-Fix der Rückweg aus einer gesetzten Angabe) hätte
-        # diese Route mit einem 500er beendet. Die Helper machen aus
-        # „nicht gepflegt" in allen seinen Gestalten `None`.
-        eigener_verbrauch_l_100km=eigener_verbrauch_l_100km(params),
-        elektrischer_fahranteil_prozent=fahranteil_prozent(params),
     )
     jahres_einsparung = result.jahres_einsparung_euro
     co2_einsparung = result.co2_einsparung_kg
@@ -400,18 +409,11 @@ async def _eauto_bewertung(ctx: _StandaloneKontext, params: dict) -> tuple[float
         'v2h_einsparung_euro': result.v2h_einsparung_euro,
         'verwendeter_benzinpreis_euro': round(preis.preis_euro, 3),
         'benzinpreis_quelle': preis.quelle,
-        'hinweis': f'E-Auto: {km_jahr} km/Jahr',
+        'hinweis': (
+            f'Plug-in-Hybrid: {km_jahr} km/Jahr elektrisch' if ist_plug_in_hybrid(params)
+            else f'E-Auto: {km_jahr} km/Jahr'
+        ),
     }
-    # #331: nur bei einem Plug-in-Hybrid — bei einem BEV bleibt das
-    # Detail-Dict Zeichen für Zeichen das von vorher.
-    if result.fossile_kosten_euro:
-        detail['fossile_kosten_euro'] = result.fossile_kosten_euro
-        detail['km_elektrisch'] = result.km_elektrisch
-        detail['km_verbrenner'] = result.km_verbrenner
-        detail['hinweis'] = (
-            f'Plug-in-Hybrid: {km_jahr} km/Jahr, davon '
-            f'{result.km_elektrisch:.0f} km elektrisch'
-        )
     return jahres_einsparung, co2_einsparung, detail
 
 

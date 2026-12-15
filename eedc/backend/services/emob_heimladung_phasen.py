@@ -63,6 +63,12 @@ class _HeimladeEingang:
     speicher_quote: Optional[float]
     #: Teil 2t (Punkt 4): Blöcke im Monat eines Wechsels — nur ihre Ladevorgänge (``BlockMonat.nur_vorgaenge``), keine Messung.
     vorgaenge: dict = field(default_factory=dict)
+    #: E-15/E-19 Satz 2: die Gastfahrzeuge des Monats (``inv_id → verbrauch_daten``) — nie Empfänger des Rests; ihre Zahl
+    #: je Auto («Heim: gesamt», Ladeblöcke) wird vom Rest abgezogen wie beim Dienstwagen mit eigener Zahl.
+    gast_je_inv: dict = field(default_factory=dict)
+    #: E-19 Satz 1: die km je privatem Auto, nach denen der Rest verteilt wird (``km_der_verteilung``; «nicht erfasst»
+    #: = 0). Fehlt ein Auto darin, gilt der Wert seiner Zeile (Regel des Elektroautos).
+    km_je_inv: dict = field(default_factory=dict)
 
     def hat_quelle(self, inv_id: int) -> bool:
         return any(_inv_der_quelle(q) == inv_id for q in self.quellen)
@@ -73,7 +79,7 @@ def _eingaenge_des_monats(
     eauto_je_inv, wallbox_zeilen, wallbox_in_betrieb, dienstwagen_je_inv,
     dienstliche_wallbox_je_inv, dienstliche_wallbox_in_betrieb, heimlade_quellen,
     pv_quote, heim_gesamt, wallbox_ids, eauto_in_betrieb, dienstwagen_in_betrieb,
-    bloecke, speicher_quote,
+    bloecke, speicher_quote, gast_je_inv=None, km_je_inv=None,
 ) -> _HeimladeEingang:
     """Die Argumente von ``entscheide_emob_heimladung`` ausgepackt (Voreinstellungen ``None``)."""
     eauto_je_inv = dict(eauto_je_inv or {})
@@ -110,6 +116,8 @@ def _eingaenge_des_monats(
         wallbox_ids=wallbox_ids,
         speicher_quote=speicher_quote,
         vorgaenge=vorgaenge,
+        gast_je_inv=dict(gast_je_inv or {}),
+        km_je_inv=dict(km_je_inv or {}),
     )
 
 
@@ -235,13 +243,34 @@ def _dienstwagen_ohne_dienstliche_wallbox(
             dw_ungemessen.add(inv_id)
 
 
+def _gastfahrzeuge_des_monats(
+    e: _HeimladeEingang, wb_pv_anteil: Optional[float],
+) -> dict[int, tuple[float, float]]:
+    """E-19 Satz 2: die Zahl je Gastfahrzeug ``(pv, netz)`` — gelesen wie die eines Dienstwagens mit eigener Zahl
+    («Heim: gesamt», Ladeblöcke, alte «Heim: PV/Netz»), geteilt mit dem PV-Anteil der Wallbox. Ohne Zahl kein Eintrag: das
+    Gastfahrzeug ist wirkungslos (E-4c), seine Ladung steckt im Rest der Wallbox."""
+    gast: dict[int, tuple[float, float]] = {}
+    for inv_id, zeile in e.gast_je_inv.items():
+        m = eigene_messung_des_autos(
+            zeile, wallbox_in_betrieb=e.wallbox_in_betrieb,
+            heim_gesamt=inv_id in e.heim_gesamt, hat_quelle=e.hat_quelle(inv_id),
+            wallbox_pv_anteil=wb_pv_anteil if e.wallbox_in_betrieb else None,
+            pv_quote=None,  # wie beim Dienstwagen: die Zahl eines fremden Autos wird nicht aus Tageswerten abgeleitet
+            block=e.bloecke.get(inv_id),
+        )
+        if m is not None:
+            gast[inv_id] = (m[0], m[1])
+    return gast
+
+
 def _rest_der_wallbox(
     wb: EmobLadungPool,
     wallbox_hat_wert: bool,
     gemessen: dict[int, tuple[float, float]],
     dw_gemessen: dict[int, tuple[float, float]],
 ) -> tuple[float, float]:
-    """``(rest_pv, rest_netz)`` — Regel 2 Schritt 2."""
+    """``(rest_pv, rest_netz)`` — Regel 2 Schritt 2. ``dw_gemessen`` trägt die abzuziehenden Zahlen der Dienstwagen und,
+    danach, der Gastfahrzeuge (E-19 Satz 2)."""
     # ── Schritt 2: der Rest der Wallbox ───────────────────────────────────────
     rest_pv = rest_netz = 0.0
     if wallbox_hat_wert:
@@ -306,8 +335,9 @@ def _rest_an_die_autos(
         rest_zugeordnet = True
     elif empfaenger:
         rest_zugeordnet = True
+        # E-19 Satz 1: die km der Verteilung (``km_der_verteilung``) — ein Plug-in-Hybrid ohne erfasste km zählt 0.
         km = {
-            i: max(0.0, float((e.eauto_je_inv[i] or {}).get("km_gefahren") or 0))
+            i: max(0.0, float(e.km_je_inv[i] if i in e.km_je_inv else (e.eauto_je_inv[i] or {}).get("km_gefahren") or 0))
             for i in empfaenger
         }
         km_summe = sum(km.values())
@@ -401,7 +431,7 @@ def _topf_des_monats(
     Auto und das Extern ohne Auto (``EmobHeimladungEntscheid.extern_je_auto``/``extern_ohne_auto_kwh``)."""
     # ── der Topf: die private Heimladung = Σ der privaten Autos (Regel 3, G1) ───
     # In JEDEM Fall, auch wenn die Wallbox über 0 geladen hat: eigene Messungen,
-    # zugeordneter Rest und Schätzungen. Gast (nicht zugeordneter Rest) und gemessene
+    # zugeordneter Rest und Schätzungen. Gastfahrzeuge, der nicht zugeordnete Rest und gemessene
     # Dienstwagen stehen nicht darin — acht Leser (CO₂, Cockpit, PV-Anteil, HA-Anlagen-
     # sensoren, Jahresbericht, laufender Monat, Vorjahr, Community-E-Auto-Seite) fragen
     # „was hat dem Haushalt genützt?" und lesen genau diese Größe. ⛔ Nicht auf die
@@ -457,6 +487,8 @@ def _bloecke_der_messungen(
     return {
         i: b for i, b in e.bloecke.items()
         if (i in gemessen or i in dw_gemessen) and not _hat_heim_pv_netz(
-            e.eauto_je_inv.get(i) if i in e.eauto_je_inv else e.dienstwagen_je_inv.get(i)
+            e.eauto_je_inv.get(i) if i in e.eauto_je_inv
+            else e.dienstwagen_je_inv.get(i) if i in e.dienstwagen_je_inv
+            else e.gast_je_inv.get(i)
         )
     }

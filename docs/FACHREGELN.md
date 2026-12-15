@@ -73,7 +73,7 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - `eedc/backend/core/berechnungen/heimladung_kosten.py`
 - `eedc/backend/core/berechnungen/dienstliche_ladekosten.py`
 - `eedc/backend/core/berechnungen/pv_anteil_ladung.py`
-- `eedc/backend/core/berechnungen/phev_anteil.py`
+- `eedc/backend/core/investition_parameter.py`
 - `eedc/backend/core/field_definitions/heimladung.py`
 - `eedc/backend/tests/test_emob_*.py`
 - `eedc/backend/tests/test_eauto_*.py`
@@ -354,8 +354,10 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   zu» (Fahrzeugart, Eintrag 15.12. 10:41) und Freigabe mit dem geänderten Punkt 5 (Eintrag 15.12. 10:45)
 - **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 5; Issue #331 und Discussion #330
   (Anlass des Hybrid-Baus vom August 2026)
-- **Gelesen an:** `eedc/backend/core/berechnungen/phev_anteil.py::teile_fahrleistung` (heute drei Wege: gerechnet aus dem
-  Fahrverbrauch, geschätzt aus dem Prozentwert, sonst 100 % elektrisch);
+- **Gelesen an:** `core/berechnungen/phev_anteil.py::teile_fahrleistung` am Stand `b71340b99` (drei Wege: gerechnet aus
+  dem Fahrverbrauch, geschätzt aus dem Prozentwert, sonst 100 % elektrisch — die Datei ist mit der Stufe «Fahrzeugart in
+  der Rechnung» am 15.12.2026 entfernt, Gernots Go vom selben Tag); `eedc/backend/core/investition_parameter.py`
+  (`fahrzeugart`, `km_des_monats`);
   `eedc/frontend/src/components/forms/sections/InvestitionTypFelder/EAutoFelder.tsx` (Felder «Eigener Verbrauch (L/100 km)»
   und «Elektrischer Fahranteil (%)»)
 

@@ -72,7 +72,26 @@ PARAM_E_AUTO: Final[dict[str, str]] = {
     # Fahrzeugprofil) dieses Auto meldet — Text, optional, kein Default. Gelesen nur über `kennung_in_steuerung`;
     # nicht in der Karte (P8), nur in den Einstellungen.
     "KENNUNG_IN_STEUERUNG": "kennung_in_steuerung",
+    # Fahrzeugart (E-15, Gernot 14./15.12.2026): `elektroauto` (Vorgabe, auch ohne Schlüssel) · `plug_in_hybrid` ·
+    # `gastfahrzeug` — kein eigener Investitions-Typ. Gelesen nur über `fahrzeugart`; ohne Default in
+    # `PARAM_E_AUTO_DEFAULTS`, damit ein fehlender Schlüssel «Elektroauto» heißt und kein Bestands-Auto still umzieht.
+    "FAHRZEUGART": "fahrzeugart",
+    # E-19 Satz 4: ab welchem Monat die Kilometer eines bestehenden Plug-in-Hybrids zählen — `"JJJJ-MM"`; der Wert
+    # `"offen"` setzt nur die Start-Umstellung (`database._migrate_eauto_fahrzeugart_backfill`): die bisherigen km
+    # vom Gesamt-Kilometerstand zählen nicht, bis der Anwender die Zuordnung ändert, leert oder bestätigt. Fehlt der
+    # Schlüssel (neu angelegter Hybrid), zählen die km ab Anschaffung. Gelesen nur über `km_zaehlen_ab`.
+    "KM_BESTAETIGT_AB": "km_bestaetigt_ab",
 }
+
+#: Die Werte von `PARAM_E_AUTO["FAHRZEUGART"]` (E-15).
+FAHRZEUGART_ELEKTROAUTO: Final[str] = "elektroauto"
+FAHRZEUGART_PLUG_IN_HYBRID: Final[str] = "plug_in_hybrid"
+FAHRZEUGART_GASTFAHRZEUG: Final[str] = "gastfahrzeug"
+FAHRZEUGART_WERTE: Final[tuple[str, ...]] = (
+    FAHRZEUGART_ELEKTROAUTO, FAHRZEUGART_PLUG_IN_HYBRID, FAHRZEUGART_GASTFAHRZEUG,
+)
+#: Wert von `km_bestaetigt_ab` nach der Start-Umstellung eines bestehenden Hybrids (E-19 Satz 4).
+KM_BESTAETIGT_OFFEN: Final[str] = "offen"
 
 PARAM_E_AUTO_DEFAULTS: Final[dict[str, object]] = {
     "verbrauch_kwh_100km": 18,
@@ -419,6 +438,172 @@ def ist_dienstlich(inv_or_parameter) -> bool:
     if isinstance(val, str):
         return val.strip().lower() in ("true", "1", "yes", "ja")
     return bool(val)
+
+
+def _params_von(inv_or_parameter) -> dict:
+    """Das parameter-Dict eines Investition-Objekts, ein Dict selbst oder ``{}`` (Aufrufer-Toleranz wie `ist_dienstlich`)."""
+    if inv_or_parameter is None:
+        return {}
+    params = (
+        getattr(inv_or_parameter, "parameter", None)
+        if hasattr(inv_or_parameter, "parameter")
+        else inv_or_parameter
+    )
+    return params if isinstance(params, dict) else {}
+
+
+def fahrzeugart(inv_or_parameter) -> str:
+    """Die Fahrzeugart eines E-Autos (E-15): ``elektroauto`` · ``plug_in_hybrid`` · ``gastfahrzeug``.
+
+    Fehlt der Schlüssel, ist er leer oder unbekannt, gilt ``elektroauto`` — jede Zahl eines Bestands-Autos bleibt wie
+    vor der Fahrzeugart. Niemand liest den Parameter roh; ein Wert wie ``"Plug_In_Hybrid "`` wird normalisiert.
+    """
+    val = _params_von(inv_or_parameter).get(PARAM_E_AUTO["FAHRZEUGART"])
+    wert = val.strip().lower() if isinstance(val, str) else ""
+    return wert if wert in FAHRZEUGART_WERTE else FAHRZEUGART_ELEKTROAUTO
+
+
+def ist_gastfahrzeug(inv_or_parameter) -> bool:
+    """Ein Gastfahrzeug (E-15): nur geladene kWh — nie Empfänger des Rests, keine km, keine Ersparnis, kein ROI."""
+    return fahrzeugart(inv_or_parameter) == FAHRZEUGART_GASTFAHRZEUG
+
+
+def ist_plug_in_hybrid(inv_or_parameter) -> bool:
+    """Ein Plug-in-Hybrid (E-15/E-16): seine km sind «elektrisch gefahrene km»; eedc schätzt keinen Fahranteil."""
+    return fahrzeugart(inv_or_parameter) == FAHRZEUGART_PLUG_IN_HYBRID
+
+
+def ist_privates_eauto(inv) -> bool:
+    """Ein E-Auto des Haushalts: Typ ``e-auto``, kein Dienstwagen, kein Gastfahrzeug (Elektroauto oder Plug-in-Hybrid).
+
+    Die eine Auswahl der Autos, deren Heimladung, Kilometer und Ersparnis dem Haushalt gehören (E-7, E-15).
+    """
+    return getattr(inv, "typ", None) == "e-auto" and not ist_dienstlich(inv) and not ist_gastfahrzeug(inv)
+
+
+def ist_gast_eauto(inv) -> bool:
+    """Ein Gastfahrzeug am Typ ``e-auto`` (kein Dienstwagen — Gast und Dienstwagen zugleich weist die Schreib-Route ab;
+    trägt ein Bestand beides, gilt der Dienstwagen, E-8)."""
+    return getattr(inv, "typ", None) == "e-auto" and not ist_dienstlich(inv) and ist_gastfahrzeug(inv)
+
+
+def km_zaehlen_ab(inv_or_parameter) -> Optional[tuple[int, int]] | str:
+    """Ab welchem Monat die km eines Plug-in-Hybrids zählen (E-19 Satz 4).
+
+    ``None`` ⇒ ohne Schwelle (Elektroauto, neu angelegter Hybrid); ``"offen"`` ⇒ kein Monat zählt (bestehender Hybrid,
+    vom Anwender noch nicht bestätigt); ``(jahr, monat)`` ⇒ ab diesem Monat. Ein unlesbarer Wert gilt wie ``"offen"``:
+    eine Schwelle, die niemand lesen kann, darf die Gesamt-km nicht wieder zählen lassen.
+    """
+    if not ist_plug_in_hybrid(inv_or_parameter):
+        return None
+    params = _params_von(inv_or_parameter)
+    if PARAM_E_AUTO["KM_BESTAETIGT_AB"] not in params:
+        return None
+    val = params.get(PARAM_E_AUTO["KM_BESTAETIGT_AB"])
+    if isinstance(val, str) and len(val.strip()) == 7 and val.strip()[4] == "-":
+        try:
+            jahr, monat = int(val.strip()[:4]), int(val.strip()[5:])
+        except ValueError:
+            return KM_BESTAETIGT_OFFEN
+        if 1 <= monat <= 12:
+            return (jahr, monat)
+    return KM_BESTAETIGT_OFFEN
+
+
+def km_des_monats(
+    inv_or_parameter, zeile: Optional[dict], jahr: Optional[int], monat: Optional[int], *,
+    quelle_zugeordnet: bool = False,
+) -> Optional[float]:
+    """Die gefahrenen km eines E-Autos in einem Monat — ``None`` heißt «nicht erfasst» (E-15, E-16, E-19 Satz 3/4).
+
+    Die EINE Stelle, an der Fahrzeugart und «erfasst / nicht erfasst» entschieden werden; jeder Leser von
+    ``km_gefahren`` fragt hier.
+
+    * **Elektroauto:** ``km_gefahren`` der Zeile, ein fehlender Wert ist 0 — wie bisher (die Ersparnis ist dann
+      −Stromkosten).
+    * **Plug-in-Hybrid:** fehlt der Wert (kein Schlüssel, ``None``, leer), ist er nicht erfasst — es sei denn, im
+      laufenden Monat ist eine Quelle zugeordnet (``quelle_zugeordnet``); eine eingetragene 0 ist ein Wert. Vor der
+      Schwelle ``km_bestaetigt_ab`` (bestehender Hybrid) ist kein Monat erfasst.
+    * **Gastfahrzeug:** nie erfasst.
+
+    Ohne Monat (``jahr is None``, Einzelaufruf ohne Monatsbezug) prüft die Funktion nur «offen», keine Monatsschwelle.
+    """
+    art = fahrzeugart(inv_or_parameter)
+    roh = (zeile or {}).get("km_gefahren")
+    if art == FAHRZEUGART_ELEKTROAUTO:
+        return float(roh or 0)
+    if art == FAHRZEUGART_GASTFAHRZEUG:
+        return None
+    schwelle = km_zaehlen_ab(inv_or_parameter)
+    if schwelle == KM_BESTAETIGT_OFFEN or (
+        isinstance(schwelle, tuple) and jahr is not None and (jahr, monat or 1) < schwelle
+    ):
+        return None
+    if roh is None or (isinstance(roh, str) and not roh.strip()):
+        return 0.0 if quelle_zugeordnet else None
+    try:
+        return float(roh)
+    except (TypeError, ValueError):
+        return None
+
+
+def km_der_verteilung(inv_or_parameter, zeile: Optional[dict], jahr: Optional[int], monat: Optional[int]) -> float:
+    """Die km eines E-Autos, nach denen der Rest der Wallbox und ihr Extern-Anteil verteilt werden (E-19 Satz 1).
+
+    Dieselbe Regel wie :func:`km_des_monats` — «nicht erfasst» (Plug-in-Hybrid ohne Wert, vor der Schwelle
+    ``km_bestaetigt_ab``, Gastfahrzeug) zählt hier als 0: neben einem Auto mit km bekommt er nichts vom Rest, ohne
+    km bei allen Empfängern wird gleich geteilt. Beim Elektroauto der Wert der Zeile wie bisher.
+    """
+    return km_des_monats(inv_or_parameter, zeile, jahr, monat) or 0.0
+
+
+def fahrzeugart_fehler(typ: Optional[str], parameter) -> Optional[str]:
+    """Der Grund, warum die Schreib-Route diese Parameter eines E-Autos abweist — ``None``, wenn sie gelten (E-8, E-15).
+
+    Ein unbekannter Wert in ``fahrzeugart`` und ein Gastfahrzeug, das zugleich Dienstwagen ist, werden abgewiesen
+    (ein Dienstwagen ist ein Fahrzeug des Haushalts mit dienstlicher Ladung, ein Gast keines des Haushalts).
+    """
+    if typ != "e-auto" or not isinstance(parameter, dict):
+        return None
+    val = parameter.get(PARAM_E_AUTO["FAHRZEUGART"])
+    if val is not None and (not isinstance(val, str) or val.strip().lower() not in FAHRZEUGART_WERTE):
+        return f"Unbekannte Fahrzeugart {val!r}. Erlaubt: {', '.join(FAHRZEUGART_WERTE)}"
+    if ist_gastfahrzeug(parameter) and ist_dienstlich(parameter):
+        return "Ein Gastfahrzeug kann nicht zugleich Dienstwagen sein."
+    return None
+
+
+#: Die Kostenfelder einer Investition, die die Kapitalrechnung liest (Anschaffung, Alternative, Betrieb) — mit der
+#: Beschriftung im Formular. Ein Gastfahrzeug trägt keines davon (E-15, Gernot 15.12.2026: «Gast trägt keine Kosten»).
+GAST_KOSTENFELDER: tuple[tuple[str, str], ...] = (
+    ("anschaffungskosten_gesamt", "Anschaffungskosten (€)"),
+    ("anschaffungskosten_alternativ", "Alternative Kosten (€)"),
+    ("betriebskosten_jahr", "Betriebskosten/Jahr (€)"),
+)
+
+
+def gast_kosten_fehler(typ: Optional[str], parameter, kosten: dict) -> Optional[str]:
+    """Der Grund, warum die Schreib-Route ein Gastfahrzeug mit Kosten abweist — sonst ``None`` (E-15).
+
+    ``kosten`` sind die Kostenfelder im Stand NACH dem Schreiben (``GAST_KOSTENFELDER``); ein Wert über 0 zählt.
+    """
+    if typ != "e-auto" or not ist_gastfahrzeug(parameter) or ist_dienstlich(parameter):
+        return None
+    belegt = [name for feld, name in GAST_KOSTENFELDER if (kosten.get(feld) or 0) > 0]
+    if not belegt:
+        return None
+    return ("Ein Gastfahrzeug trägt keine Kosten — bitte diese Felder leeren: "
+            + ", ".join(f"«{n}»" for n in belegt) + ".")
+
+
+def mit_km_bestaetigt(parameter: Optional[dict], jahr: int, monat: int) -> dict:
+    """Die Parameter eines Plug-in-Hybrids mit bestätigten Kilometern ab ``(jahr, monat)`` (E-19 Satz 4).
+
+    Eine Kopie — nichts sonst ändert sich, nichts wird gelöscht. Ab diesem Monat zählen die km (``km_des_monats``).
+    """
+    neu = dict(parameter or {})
+    neu[PARAM_E_AUTO["KM_BESTAETIGT_AB"]] = f"{int(jahr):04d}-{int(monat):02d}"
+    return neu
 
 
 def ist_luft_luft_waermepumpe(inv_or_parameter) -> bool:

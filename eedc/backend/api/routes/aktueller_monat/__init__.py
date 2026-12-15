@@ -41,7 +41,7 @@ from backend.core.berechnungen import (
     teilzeitraum_felder,
 )
 from backend.core.monatswert_grund import monatswert_grund, monatswert_grund_text
-from backend.services.monats_fakten import MonatsFakt, lade_monats_fakten
+from backend.services.monats_fakten import MonatsFakt, emob_nicht_zugeordnet_und_gast, lade_monats_fakten
 from backend.core.berechnungen.ergebnis import soll_erfuellung
 from backend.core.berechnungen.pv_verteilung import eigenverbrauch_ohne_verluste_kwh, wandlungsverluste_prozent
 from backend.core.berechnungen.erzeuger_traeger import abgetretene_bkw_ids
@@ -1138,6 +1138,8 @@ async def _berechne_monat(
         emob_ladung_extern_kwh=emob_ladung_extern,
         emob_v2h_kwh=emob_v2h,
         emob_ladung_gesamt_kwh=emob_ladung_gesamt,
+        # E-17/E-19 Satz 2: «Nicht zugeordnet» und «Gastfahrzeuge» — aus dem Entscheid der Route, sonst aus dem Fakt.
+        **emob_nicht_zugeordnet_und_gast(emob_entscheid or (monats_fakt.emob if monats_fakt else None)),
         emob_verbrauch_basis_kwh=round(emob_eff.basis_kwh, 2) if emob_eff.basis_kwh is not None else None,
         emob_verbrauch_basis_km=round(emob_eff.km, 2) if emob_eff.basis_kwh is not None else None,  # N-873
         hat_emobilitaet=hat_emobilitaet,

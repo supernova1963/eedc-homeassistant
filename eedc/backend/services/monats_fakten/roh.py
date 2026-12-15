@@ -21,7 +21,9 @@ from backend.core.berechnungen.waerme_verteilung import falte_herkunft
 from backend.core.investition_parameter import (
     PARAM_WAERMEPUMPE,
     ist_dienstlich,
+    ist_gastfahrzeug,
     ist_luft_luft_waermepumpe,
+    ist_plug_in_hybrid,
 )
 from backend.models.investition import Investition, InvestitionMonatsdaten
 from backend.models.monatsdaten import Monatsdaten
@@ -246,6 +248,12 @@ class _RohMonat:
         self.heim_gesamt_ids: set[int] = set()
         self.eauto_km = 0.0
         self.eauto_km_je_fahrzeug: dict[int, float] = {}
+        #: E-15/E-19 Satz 2: die Zeilen der Gastfahrzeuge je ``Investition.id`` — nur ihre Ladung zählt (vom Rest der
+        #: Wallbox abgezogen, ``entscheide_emob_heimladung(gast_je_inv=…)``); km, Fahrverbrauch, V2H, Extern nicht.
+        self.gast_je_inv: dict[int, dict] = {}
+        #: E-16/E-19 Satz 3/4: die Zeilen der Plug-in-Hybride je ``Investition.id`` mit ihrer Investition — ihre km
+        #: entscheidet ``investition_parameter.km_des_monats`` erst in ``bau.py`` (dort ist der Monat bekannt).
+        self.hybrid_km_zeilen: dict[int, tuple] = {}
         self.eauto_fahrverbrauch_je_fahrzeug: dict[int, float] = {}
         self.eauto_fahrverbrauch = 0.0
         self.eauto_v2h = 0.0
@@ -613,17 +621,30 @@ class _RohMonat:
                 self.dienstliche_wallbox_ids.add(inv.id)
             elif ist_heim_gesamt(data, source_provenance):
                 self.heim_gesamt_ids.add(inv.id)
+        elif inv.typ == "e-auto" and ist_gastfahrzeug(inv):
+            # E-15: ein Gastfahrzeug ist kein Auto des Haushalts — nur seine Zahl je Auto zählt, und die nicht zur
+            # Heimladung (E-19 Satz 2). Seine km, sein Fahrverbrauch, V2H und Extern bewegen keine Zahl.
+            if ist_heim_gesamt(data, source_provenance):
+                self.heim_gesamt_ids.add(inv.id)
+            self.gast_je_inv[inv.id] = data
         elif inv.typ == "e-auto":
             if ist_heim_gesamt(data, source_provenance):
                 self.heim_gesamt_ids.add(inv.id)
             self.eauto_ladedaten.append(data)
             self.eauto_ladedaten_ids.append(inv.id)
-            self.eauto_km += b.eauto_km
+            if ist_plug_in_hybrid(inv):
+                # E-16: die km des Hybrids sind «elektrisch gefahren» und nur mit Wert oder nach der Schwelle erfasst —
+                # das entscheidet `bau._emob_km_der_hybride` mit dem Monat.
+                self.hybrid_km_zeilen[inv.id] = (inv, data)
+                km = 0.0
+            else:
+                km = b.eauto_km
+            self.eauto_km += km
             self.eauto_fahrverbrauch += b.eauto_verbrauch
             self.eauto_v2h += b.eauto_v2h
-            if b.eauto_km:
+            if km:
                 self.eauto_km_je_fahrzeug[inv.id] = (
-                    self.eauto_km_je_fahrzeug.get(inv.id, 0.0) + b.eauto_km
+                    self.eauto_km_je_fahrzeug.get(inv.id, 0.0) + km
                 )
             if b.eauto_verbrauch:
                 self.eauto_fahrverbrauch_je_fahrzeug[inv.id] = (

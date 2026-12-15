@@ -31,6 +31,7 @@ from backend.services.eauto_wirtschaftlichkeit import (
     monate_des_autos,
 )
 from datetime import date
+from backend.core.investition_parameter import km_des_monats
 
 
 async def finanz_zeilen_und_tarife(
@@ -270,7 +271,11 @@ async def alternativkosten_rueckblick(
         for jahr, monat, daten in monate_des_autos(emob_pool_ctx, ea.id, historische_inv_daten):
             if not ea.ist_aktiv_im_monat(jahr, monat):
                 continue
-            km = daten.get("km_gefahren", 0) or 0
+            # E-16/E-19 Satz 3: die km über die eine Regel — ein Monat ohne erfasste km (Plug-in-Hybrid) geht nicht
+            # in die Ersparnis ein; seine Ladung bleibt eine Menge der Monats-Fakten.
+            km = km_des_monats(ea, daten, jahr, monat)
+            if km is None:
+                continue
             # N-199/F-17/N-555: Netz-Anteil DIESES Autos nach dem Entscheid des
             # Monats (Wallbox-Anteil nach km · eigene Heim-Felder · Schätzung · 0).
             pv, netz = emob_heimladung_im_monat(
@@ -283,9 +288,9 @@ async def alternativkosten_rueckblick(
             if pv > 0:
                 agg.setdefault("pv_monate", []).append((jahr, monat, pv))
             # N-555 (§12): externe Ladekosten nach der Topf-Regel, wie Hub und HA-Sensor.
+            # E-19 Satz 1: der Anteil am Extern der Wallbox nach den km der Verteilung (hier = die erfassten km).
             _, _extern_euro = emob_extern_im_monat(emob_pool_ctx, km, jahr, monat, daten)
             agg["extern_euro"] = agg.get("extern_euro", 0.0) + _extern_euro
-            agg["fahrverbrauch_kwh"] += daten.get("verbrauch_kwh", 0) or 0
             if km > 0:
                 agg.setdefault("km_monate", []).append((jahr, monat, km))
             if netz > 0:
@@ -326,12 +331,10 @@ async def alternativkosten_rueckblick(
             wallbox_strompreis_cent=netzbezug_preis,
             eauto_parameter=inv_by_id_hist.get(ea.id).parameter if inv_by_id_hist.get(ea.id) else ea.parameter,
             monats_benzinpreis_lookup=_benzin_lookup_aus,
-            fahrverbrauch_kwh_gesamt=agg["fahrverbrauch_kwh"] or None,
             monats_strompreis_lookup=_strompreis_lookup_aus,
             netz_pro_monat=agg.get("netz_monate") or None,
         )
         agg["bisherige_ersparnis"] = _erg.ersparnis_euro
-        agg["km_verbrenner"] = _erg.km_verbrenner
     bisherige_eauto_ersparnis = sum(a["bisherige_ersparnis"] for a in eauto_aggregate.values())
     gesamt_km = sum(a["km"] for a in eauto_aggregate.values())
     gesamt_eauto_netz = sum(a["netz_kwh"] for a in eauto_aggregate.values())

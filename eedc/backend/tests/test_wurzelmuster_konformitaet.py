@@ -2630,10 +2630,9 @@ P10_PER_INVESTITION_PHASE: dict[str, str] = {
 
 #: **Checker-Pfade ohne Lader** — die Blindstelle aus dem Prüfbericht
 #: Daten-Checker 2026-08-22/B8, jetzt zählbar statt nur beschrieben. Diese
-#: sechzehn Funktionen bekommen ihre Zeilen weder aus einem `select` noch von
+#: fünfzehn Funktionen bekommen ihre Zeilen weder aus einem `select` noch von
 #: einer Phase, sondern über die eager geladene Relationship
-#: `Investition.monatsdaten` (bei `_check_phev_anteil_unbestimmt` als
-#: `getattr(inv, "monatsdaten", [])` — dieselbe Relationship). Sie **prüfen**
+#: `Investition.monatsdaten`. Sie **prüfen**
 #: Zeilen und leiten keine Auswertungsgröße ab; das ist auf Dauer legitim,
 #: genau wie in `P10_SCHREIBEN_IMPORT_CHECKER`.
 #:
@@ -2646,10 +2645,9 @@ P10_PER_INVESTITION_PHASE: dict[str, str] = {
 #: Eine gemischte Liste würde eine Funktion, die ihr `select` verliert und nur
 #: noch faltet, nicht mehr als verwaist melden.
 P10_FALT_SCHREIBEN_IMPORT_CHECKER: frozenset[str] = frozenset({
-    # E-Mobilität: Pool-Pflege, PV-über-Gesamt, PHEV-Anteil unbestimmt.
+    # E-Mobilität: Pool-Pflege, PV-über-Gesamt (der Prüfer «PHEV-Anteil unbestimmt» ist mit E-16 entfallen, Stufe 2a).
     "backend/services/daten_checker/emob.py::_check_emob_pool_pflege",
     "backend/services/daten_checker/emob.py::_check_emob_pv_ueber_gesamt",
-    "backend/services/daten_checker/emob.py::_check_phev_anteil_unbestimmt",
     # Energieprofil: PV-Erzeugung der Module gegen das Anlagen-Aggregat (P7).
     "backend/services/daten_checker/energieprofil.py::_check_pv_erzeugung",
     # Monatsdaten: Erfassungsort, Waisen-Gerätewerte, Plausibilität, Werte in
@@ -2674,7 +2672,7 @@ P10_FALT_SCHREIBEN_IMPORT_CHECKER: frozenset[str] = frozenset({
     # Wärmepumpe: unplausible Arbeitszahl — prüft dieselben Eingänge wie die
     # Anzeige (Konzept Wärme/Klima 11.5), bildet aber keine Sicht-Größe.
     "backend/services/daten_checker/waermepumpe.py::_check_wp_arbeitszahl_unplausibel",
-    # Neben den sechzehn Prüfungen ein Schreibpfad (N8, Freigabe Gernot 28.11.2026): zieht nach dem Speichern von
+    # Neben den fünfzehn Prüfungen ein Schreibpfad (N8, Freigabe Gernot 28.11.2026): zieht nach dem Speichern von
     # «Ladung»/«Ladung PV» einer Wallbox-Zeile deren Netz-Zahl als Rest nach — bekommt die eben geschriebene Zeile
     # von seinem Schreiber, liest nur sie und leitet keine Sicht-Größe ab.
     "backend/services/emob_netz_rest.py::ziehe_wallbox_netz_nach",

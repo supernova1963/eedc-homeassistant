@@ -244,7 +244,7 @@ class EmobChecks:
         Rechnung; so meldet ein Ladevorgang über den Monatswechsel nicht mehr.
         """
         from backend.core.field_definitions import ist_heim_gesamt
-        from backend.core.investition_parameter import ist_dienstlich
+        from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto, ist_privates_eauto
         from backend.services.eauto_wirtschaftlichkeit import (
             ART_GEMESSEN,
             entscheide_emob_heimladung,
@@ -279,7 +279,9 @@ class EmobChecks:
                             zeilen[inv.id], imd.source_provenance,
                         ):
                             heim_gesamt.add(inv.id)
-            eautos = [i for i in in_betrieb if i.typ == "e-auto" and not ist_dienstlich(i)]
+            # E-15: ein Gastfahrzeug ist kein Auto des Haushalts — seine Zahl wird vom Rest abgezogen (E-19 Satz 2).
+            eautos = [i for i in in_betrieb if ist_privates_eauto(i)]
+            gaeste = [i for i in in_betrieb if ist_gast_eauto(i)]
             dienstwagen = [i for i in in_betrieb if i.typ == "e-auto" and ist_dienstlich(i)]
             dwb = [i for i in in_betrieb if i.typ == "wallbox" and ist_dienstlich(i)]
             e = entscheide_emob_heimladung(
@@ -294,6 +296,7 @@ class EmobChecks:
                 eauto_in_betrieb=[i.id for i in eautos],
                 dienstwagen_in_betrieb=[i.id for i in dienstwagen],
                 bloecke=(bloecke or {}).get((jahr, monat)),
+                gast_je_inv={i.id: zeilen[i.id] for i in gaeste if i.id in zeilen} or None,
             )
             wallbox = e.wallbox_summe.ladung_kwh
             # (a) Autos zusammen mehr als die Wallbox
@@ -304,7 +307,7 @@ class EmobChecks:
                 ) + sum(
                     e.dienstlich_je_inv[i].pv_kwh + e.dienstlich_je_inv[i].netz_kwh
                     for i in e.dienstwagen_gemessen if i not in doppel
-                )
+                ) + sum(a.ladung_kwh for i, a in e.gast_je_auto.items() if i not in doppel)
                 toleranz = max(
                     self.EMOB_POOL_MIN_KWH_PRO_MONAT,
                     self.EMOB_POOL_UEBERSCHUSS_ANTEIL * wallbox,
@@ -373,7 +376,9 @@ class EmobChecks:
             mit_energie |= {i for i, a in e.je_auto.items() if a.ladung_kwh > 0}
             mit_energie |= {i for i, v in e.extern_je_fahrzeug.items() if v > 0}
             mit_km = {i for i, v in e.km_je_fahrzeug.items() if v > 0}
-            for i in mit_energie - mit_km:
+            # E-19 Satz 3: ein Plug-in-Hybrid ohne erfasste km ist kein fehlender Wert — er zeigt Ladung ohne Ersparnis
+            # und ohne Verbrauch (ein Gastfahrzeug steht ohnehin nicht in diesen Mengen).
+            for i in mit_energie - mit_km - e.km_nicht_erfasst:
                 ohne_km.setdefault(i, []).append((f.jahr, f.monat))
             for i in mit_km - mit_energie:
                 ohne_energie.setdefault(i, []).append((f.jahr, f.monat))
@@ -381,10 +386,6 @@ class EmobChecks:
             _meldung_eauto_km_oder_ladung(name.get(i, i), i, ohne_km.get(i, []), ohne_energie.get(i, []))
             for i in sorted(set(ohne_km) | set(ohne_energie))
         ]
-
-    #: #331: unterhalb dieser Monatszahl ohne Fahrverbrauch ist eine Lücke
-    #: kein Muster — ein einzelner nachzupflegender Monat wird nicht gemeldet.
-    PHEV_MINDEST_MONATE_OHNE_VERBRAUCH = 2
 
     # N-201: Ab welcher Abweichung ist `ladung_pv_kwh > ladung_kwh` ein
     # Widerspruch und nicht Rundung? Beide Werte werden in kWh mit einer
@@ -476,77 +477,6 @@ class EmobChecks:
                 ),
                 ziel=ziel_monat(jahr, monat, geraet=inv_id, feld="ladung_pv_kwh"),
                 investition_id=inv_id, werte={"weitere": weitere[inv_id]} if weitere[inv_id] else None,
-            ))
-
-        return ergebnisse
-
-    def _check_phev_anteil_unbestimmt(self, anlage: Anlage) -> list[CheckErgebnis]:
-        """PHEV gepflegt, aber der elektrische Anteil ist nicht bestimmbar.
-
-        Trägt ein Fahrzeug einen `eigener_verbrauch_l_100km`, hat es laut
-        Entscheidung 3 des Konzepts einen Verbrenner. Um seine Kilometer
-        aufzuteilen, braucht eedc **eine** von zwei Angaben: den monatlich
-        erfassten Fahrverbrauch (`verbrauch_kwh`, der gemessene Weg) oder einen
-        gepflegten `elektrischer_fahranteil_prozent` (der geschätzte).
-
-        Fehlen beide, rechnet eedc **100 % elektrisch** — das heutige Verhalten,
-        bewusst gewählt statt eines erfundenen Richtwerts. Ersparnis und
-        CO₂-Bilanz fallen dadurch zu gut aus, und genau das darf nicht still
-        passieren ([[feedback_daten_checker_kein_akzeptiert]]).
-        """
-        from backend.core.investition_parameter import ist_dienstlich
-        from backend.services.eauto_wirtschaftlichkeit import (
-            eigener_verbrauch_l_100km,
-            fahranteil_prozent,
-        )
-
-        kat = CheckKategorie.PHEV_ANTEIL_UNBESTIMMT.value
-        ergebnisse: list[CheckErgebnis] = []
-
-        for inv in anlage.investitionen:
-            if inv.typ != "e-auto" or ist_dienstlich(inv):
-                continue
-            if eigener_verbrauch_l_100km(inv.parameter) is None:
-                continue  # BEV — nichts aufzuteilen.
-            # Über den SoT-Helper, nicht über den Rohwert: „nicht gepflegt"
-            # heißt auch ein geleertes Feld (`""`) oder ein unbrauchbarer Wert.
-            # `is not None` auf dem Rohwert sah in beiden Fällen einen Wert und
-            # ließ den Check schweigen, während `teile_fahrleistung` mangels
-            # Zahl auf „100 % elektrisch" fiel — der Check verstummte genau in
-            # der Lage, für die er gebaut ist. `0` bleibt ein gepflegter Wert.
-            if fahranteil_prozent(inv.parameter) is not None:
-                continue  # geschätzter Weg ist gepflegt.
-
-            # Monate MIT gefahrenen km, aber OHNE erfassten Fahrverbrauch —
-            # nur die sind unbestimmt. Ein Monat ohne km teilt nichts auf.
-            monate_ohne = [
-                imd for imd in getattr(inv, "monatsdaten", []) or []
-                if ((imd.verbrauch_daten or {}).get("km_gefahren") or 0) > 0
-                and not ((imd.verbrauch_daten or {}).get("verbrauch_kwh") or 0)
-            ]
-            if len(monate_ohne) < self.PHEV_MINDEST_MONATE_OHNE_VERBRAUCH:
-                continue
-
-            ergebnisse.append(CheckErgebnis(
-                kategorie=kat,
-                schwere=CheckSeverity.WARNING.value, code="phev_anteil_unbestimmt", ziel=ziel_komponente(inv.id, parameter="elektrischer_fahranteil_prozent", typ="e-auto"),
-                meldung=(
-                    f"{inv.bezeichnung}: Verbrenner-Verbrauch gepflegt, aber "
-                    "der elektrische Fahranteil ist nicht bestimmbar"
-                ),
-                details=(
-                    f"In {len(monate_ohne)} Monaten sind Kilometer erfasst, "
-                    "aber kein elektrischer Fahrverbrauch (Monatsfeld "
-                    "Verbrauch in kWh). Ohne ihn und ohne gepflegten "
-                    "elektrischen Fahranteil in Prozent rechnet eedc diese "
-                    "Monate mit 100 % elektrisch gefahrenen Kilometern — "
-                    "Ersparnis und "
-                    "CO₂-Einsparung fallen dadurch zu gut aus. Abhilfe: "
-                    "entweder den monatlichen Fahrverbrauch erfassen (dann "
-                    "rechnet eedc den Anteil gemessen) oder in der "
-                    "Investition einen geschätzten Fahranteil eintragen."
-                ),
-                investition_id=inv.id,
             ))
 
         return ergebnisse

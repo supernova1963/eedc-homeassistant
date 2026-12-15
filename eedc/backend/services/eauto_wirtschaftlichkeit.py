@@ -13,13 +13,11 @@ Formel:
     strom_kosten   = ladung_netz_kwh × wallbox_strompreis_cent / 100
                    + ladung_pv_kwh × pv_strompreis_cent / 100          (N-672)
                    + ladung_extern_euro
-    fossile_kosten = (km_verbrenner / 100) × eigener_verbrauch_l_100km × benzinpreis_euro
-    ersparnis      = benzin_kosten - strom_kosten - fossile_kosten
+    ersparnis      = benzin_kosten - strom_kosten
 
-`fossile_kosten` ist der Plug-in-Hybrid-Anteil (#331) und ohne gepflegtes
-`eigener_verbrauch_l_100km` **exakt 0** — für ein BEV ändert sich keine Zahl.
-Die Aufteilung der Kilometer liegt in `core/berechnungen/phev_anteil.py`, damit
-die Prognose-Achse (`core/calculations.py`) dieselbe Funktion ruft.
+Plug-in-Hybrid (E-16, 15.12.2026): eedc schätzt keinen Fahranteil und keinen Kraftstoff-Posten mehr. Seine
+km sind «elektrisch gefahrene km» und rechnen wie die eines Elektroautos; sind sie in einem Monat nicht erfasst
+(`investition_parameter.km_des_monats` ⇒ ``None``), ruft der Aufrufer diese Rechnung für das Auto nicht.
 
 Verbrauch: aus `params.vergleich_verbrauch_l_100km`, Default 7,5 L/100km.
 Benzinpreis: monatlicher Override (Monatsdaten.kraftstoffpreis_euro) >
@@ -44,7 +42,6 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Optional
 
 from backend.core.berechnungen.heimladung_kosten import heimladung_stromkosten_euro
-from backend.core.berechnungen.phev_anteil import teile_fahrleistung
 from backend.core.field_definitions import (
     get_eauto_ladung_kwh,
     get_emob_pv_netz_kwh,
@@ -53,6 +50,7 @@ from backend.utils.investition_value import param_zahl
 from backend.core.investition_parameter import (
     PARAM_E_AUTO,
     PARAM_E_AUTO_DEFAULTS,
+    km_der_verteilung,
 )
 from backend.core.wirtschaftlichkeit_defaults import (
     BENZIN_PREIS_DEFAULT_EURO_L,
@@ -64,11 +62,8 @@ from backend.core.wirtschaftlichkeit_defaults import (
 class EAutoErsparnisErgebnis:
     """Ergebnis der E-Auto-Ersparnis-Berechnung vs. Verbrenner.
 
-    ``fossile_kosten_euro`` ist die **real angefallene** Tankrechnung eines
-    Plug-in-Hybrids (#331) — ein eigenes Feld, damit die Anzeige sie **benennen**
-    kann statt sie in der Ersparnis verschwinden zu lassen. Bei einem BEV (kein
-    ``eigener_verbrauch_l_100km`` gepflegt) ist sie 0, und alle anderen Felder
-    tragen dieselben Zahlen wie vor #331.
+    Die Felder des Plug-in-Hybrids (#331: Kraftstoff-Posten, km elektrisch/Verbrenner, Quelle des Anteils) sind mit
+    E-16 (15.12.2026) entfallen — eedc schätzt beim Hybrid nichts.
     """
     ersparnis_euro: float
     benzin_kosten_euro: float
@@ -76,13 +71,6 @@ class EAutoErsparnisErgebnis:
     # Diagnostik: welche Werte wurden tatsächlich verwendet?
     verwendeter_verbrauch_l_100km: float
     verwendeter_benzinpreis_euro: float
-    # #331 (PHEV) — additiv ans Ende, damit die positionalen Frühausstiege
-    # unten und alle Bestandsaufrufer unverändert gültig bleiben.
-    fossile_kosten_euro: float = 0.0
-    km_elektrisch: float = 0.0
-    km_verbrenner: float = 0.0
-    #: "gemessen" | "prozent" | "unbestimmt" — s. `berechnungen/phev_anteil.py`
-    anteil_quelle: str = "unbestimmt"
     #: F-18/ADR-002/P8: der tatsächlich angewendete Netzbezugspreis in ct/kWh —
     #: bei einer Periode mit Tarifwechsel der mengengewichtete Ø, sonst der
     #: übergebene Skalar. Diagnostik-Feld: es macht die Preisachse in Tests und
@@ -110,6 +98,9 @@ def _vergleich_verbrauch(eauto_parameter: Optional[dict]) -> float:
 def eigener_verbrauch_l_100km(eauto_parameter: Optional[dict]) -> Optional[float]:
     """Der REAL getankte Verbrauch — ``None``, wenn nicht gepflegt.
 
+    Seit E-16 (15.12.2026) rechnet keine Zahl mehr damit; einziger Leser ist die Start-Umstellung
+    ``database._migrate_eauto_fahrzeugart_backfill``: ein gepflegter Wert erkennt einen bestehenden Plug-in-Hybrid.
+
     ⚠ **Hier gibt es bewusst keinen Default** (Entscheidung 3 des Konzepts): das
     gesetzte Feld *ist* die Aussage „dieses Fahrzeug hat einen Verbrenner". Ein
     Fallback-Wert würde aus jedem Bestands-BEV einen Hybrid machen und Zahlen
@@ -126,43 +117,6 @@ def eigener_verbrauch_l_100km(eauto_parameter: Optional[dict]) -> Optional[float
     except (TypeError, ValueError):
         return None
     return wert if wert and wert > 0 else None
-
-
-def fahranteil_prozent(eauto_parameter: Optional[dict]) -> Optional[float]:
-    """Gepflegter elektrischer Fahranteil in % — ``None``, wenn nicht gepflegt.
-
-    ⚠ **Öffentlich seit rapahl (T89667 #253)**, und der Grund gehört zur
-    Funktion: „nicht gepflegt" hat mehrere Gestalten — der fehlende Schlüssel,
-    ein geleertes Feld (``""``, seit dem Formular-Fix der Rückweg aus einer
-    einmal getroffenen Auswahl) und ein unbrauchbarer Wert aus einem Import.
-    Diese Funktion macht aus allen dreien ``None``.
-
-    Wer stattdessen ``parameter.get(...) is not None`` schreibt, sieht bei den
-    letzten beiden einen *gepflegten* Wert, wo die Rechnung hier ``None``
-    bekommt — die beiden Seiten driften dann auseinander, ohne dass es auffällt.
-    Genau so schwieg der Daten-Checker in dem Fall, für den er gebaut wurde.
-    ``0`` bleibt ein gepflegter Wert und wird **nicht** zu ``None``.
-    """
-    if not eauto_parameter:
-        return None
-    wert = eauto_parameter.get(PARAM_E_AUTO["ELEKTRISCHER_FAHRANTEIL_PROZENT"])
-    try:
-        return float(wert) if wert is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
-def _verbrauch_kwh_100km(eauto_parameter: Optional[dict]) -> float:
-    """Fahrzeug-Kennwert kWh/100 km (Default 18) — Umrechner kWh → km."""
-    if not eauto_parameter:
-        return float(PARAM_E_AUTO_DEFAULTS["verbrauch_kwh_100km"])
-    return float(
-        eauto_parameter.get(
-            PARAM_E_AUTO["VERBRAUCH_KWH_100KM"],
-            PARAM_E_AUTO_DEFAULTS["verbrauch_kwh_100km"],
-        )
-        or PARAM_E_AUTO_DEFAULTS["verbrauch_kwh_100km"]
-    )
 
 
 def _benzinpreis_default(eauto_parameter: Optional[dict]) -> float:
@@ -231,43 +185,6 @@ def km_gewichtete_eauto_params(
     return float(vergleich), float(benzinpreis)
 
 
-def fossil_getankte_liter(
-    *,
-    km_je_fahrzeug: dict[int, float],
-    fahrverbrauch_je_fahrzeug: Optional[dict[int, float]] = None,
-    params_je_fahrzeug: Optional[dict[int, Optional[dict]]] = None,
-) -> float:
-    """Σ der **real getankten** Liter über die Plug-in-Hybride eines Zeitraums.
-
-    Gegenstück zur km-gewichteten Vergleichsrechnung (`km_gewichtete_eauto_params`)
-    und der einzige Weg, auf dem eine CO₂-Sicht an den fossilen Anteil kommt:
-    die Menge wird **je Fahrzeug** mit DESSEN Parametern gebildet, weil ein
-    Haushalt ein BEV und einen PHEV nebeneinander fahren kann (G20-2-Linie).
-
-    Fahrzeuge ohne gepflegtes `eigener_verbrauch_l_100km` tragen 0 bei — für
-    eine reine BEV-Anlage ist das Ergebnis exakt 0 und keine CO₂-Zahl bewegt
-    sich (#331, Entscheidung 3).
-    """
-    verbrauch = fahrverbrauch_je_fahrzeug or {}
-    params = params_je_fahrzeug or {}
-    liter = 0.0
-    for inv_id, km in km_je_fahrzeug.items():
-        if not km or km <= 0:
-            continue
-        p = params.get(inv_id)
-        eigener = eigener_verbrauch_l_100km(p)
-        if eigener is None:
-            continue
-        anteil = teile_fahrleistung(
-            km_gefahren=km,
-            fahrverbrauch_kwh=verbrauch.get(inv_id),
-            verbrauch_kwh_100km=_verbrauch_kwh_100km(p),
-            anteil_prozent=fahranteil_prozent(p),
-        )
-        liter += anteil.km_verbrenner / 100 * eigener
-    return liter
-
-
 def resolve_eauto_benzinpreis(
     *,
     query_override: Optional[float],
@@ -333,7 +250,6 @@ def berechne_eauto_ersparnis(
     wallbox_strompreis_cent: float,
     eauto_parameter: Optional[dict] = None,
     monats_benzinpreis_euro: Optional[float] = None,
-    fahrverbrauch_kwh: Optional[float] = None,
 ) -> EAutoErsparnisErgebnis:
     """Berechnet E-Auto-Ersparnis vs. Verbrenner.
 
@@ -353,11 +269,6 @@ def berechne_eauto_ersparnis(
             Wird genutzt für Vergleichsverbrauch und Default-Benzinpreis.
         monats_benzinpreis_euro: Optionaler monatlicher Benzinpreis-Override
             aus `Monatsdaten.kraftstoffpreis_euro`. Hat Vorrang vor Param-Default.
-        fahrverbrauch_kwh: **Explizit** gepflegter elektrischer Fahrverbrauch
-            desselben Zeitraums (#331). Nur für die PHEV-Aufteilung; niemals
-            über `get_eauto_ladung_kwh` beschaffen — der fällt auf dasselbe
-            doppelt belegte Feld zurück und läse eine Heimladung als
-            Fahrverbrauch.
 
     Returns:
         EAutoErsparnisErgebnis mit Ersparnis, Komponenten und Diagnostik.
@@ -393,8 +304,6 @@ def berechne_eauto_ersparnis(
     else:
         benzinpreis_euro = _benzinpreis_default(eauto_parameter)
 
-    # Die Vergleichsfrage bleibt über ALLE Kilometer gestellt (Entscheidung 5):
-    # sonst verglichen wir ein Auto mit einem halben Auto.
     benzin_kosten = (km_gefahren / 100) * verbrauch_l_100km * benzinpreis_euro
     # ⭐ N-672: Netz zum Wallbox-Preis, PV zum Preis der Eigenverbrauchs-Ersparnis.
     pv_kosten = heimladung_stromkosten_euro(
@@ -406,33 +315,7 @@ def berechne_eauto_ersparnis(
         pv_kwh=ladung_pv_kwh, pv_preis_cent=pv_strompreis_cent,
     ) + ladung_extern_euro
 
-    # #331: die real getankte Rechnung des Verbrenner-Anteils steht als eigene
-    # Kostenposition daneben. Ohne gepflegtes `eigener_verbrauch_l_100km` ist
-    # sie 0 und die Ersparnis exakt die von vorher.
-    #
-    # ⚠ **Ohne dieses Feld wird gar nicht erst aufgeteilt**, statt nur die
-    # Kosten auf 0 zu setzen: sonst meldete ein BEV mit lückenhaft gepflegtem
-    # Fahrverbrauch einen „Verbrenner-Anteil" von mehreren hundert Kilometern —
-    # eine Zahl ohne Bedeutung, die in der Response steht und irgendwann jemand
-    # anzeigt. Kein Verbrenner ⇒ nichts aufzuteilen.
-    eigener_l_100km = eigener_verbrauch_l_100km(eauto_parameter)
-    anteil = (
-        teile_fahrleistung(
-            km_gefahren=km_gefahren,
-            fahrverbrauch_kwh=fahrverbrauch_kwh,
-            verbrauch_kwh_100km=_verbrauch_kwh_100km(eauto_parameter),
-            anteil_prozent=fahranteil_prozent(eauto_parameter),
-        )
-        if eigener_l_100km is not None
-        else teile_fahrleistung(km_gefahren=km_gefahren)
-    )
-    fossile_kosten = (
-        (anteil.km_verbrenner / 100) * eigener_l_100km * benzinpreis_euro
-        if eigener_l_100km is not None
-        else 0.0
-    )
-
-    ersparnis = benzin_kosten - strom_kosten - fossile_kosten
+    ersparnis = benzin_kosten - strom_kosten
 
     return EAutoErsparnisErgebnis(
         ersparnis_euro=ersparnis,
@@ -440,10 +323,6 @@ def berechne_eauto_ersparnis(
         strom_kosten_euro=strom_kosten,
         verwendeter_verbrauch_l_100km=verbrauch_l_100km,
         verwendeter_benzinpreis_euro=benzinpreis_euro,
-        fossile_kosten_euro=fossile_kosten,
-        km_elektrisch=anteil.km_elektrisch,
-        km_verbrenner=anteil.km_verbrenner,
-        anteil_quelle=anteil.quelle,
         verwendeter_strompreis_cent=wallbox_strompreis_cent,
         pv_ladung_kosten_euro=pv_kosten,
         verwendeter_pv_strompreis_cent=pv_strompreis_cent,
@@ -528,7 +407,6 @@ def berechne_eauto_ersparnis_periode(
     wallbox_strompreis_cent: float,
     eauto_parameter: Optional[dict] = None,
     monats_benzinpreis_lookup: Optional[dict[tuple[int, int], Optional[float]]] = None,
-    fahrverbrauch_kwh_gesamt: Optional[float] = None,
     monats_strompreis_lookup: Optional[dict[tuple[int, int], Optional[float]]] = None,
     netz_pro_monat: Optional[Iterable[tuple[int, int, float]]] = None,
     monats_ev_preis_lookup: Optional[dict[tuple[int, int], Optional[float]]] = None,
@@ -580,14 +458,6 @@ def berechne_eauto_ersparnis_periode(
             **nicht**; dann übergibt der Aufrufer ``km_pro_monat`` (derselbe
             Schlüssel, nach dem attribuiert wird). Fehlt beides, greift
             ``km_pro_monat`` automatisch.
-        fahrverbrauch_kwh_gesamt: elektrischer Fahrverbrauch über die **ganze**
-            Periode (#331). ⚠ Der Verbrenner-Anteil wird daraus einmal für die
-            Periode bestimmt und dann monatsweise **proportional zu den km**
-            angewendet — dieselbe Linie, auf der schon `ladung_netz_kwh_gesamt`
-            und `ladung_extern_euro_gesamt` Gesamtwerte sind. Der Monatspreis
-            trifft damit den fossilen Anteil genauso wie den Vergleichswert;
-            was er nicht abbildet, ist ein Anteil, der sich **innerhalb** der
-            Periode verschiebt (etwa Winter fossil, Sommer elektrisch).
 
     Returns:
         EAutoErsparnisErgebnis. `verwendeter_benzinpreis_euro` ist der
@@ -621,7 +491,6 @@ def berechne_eauto_ersparnis_periode(
         pv_kwh=ladung_pv_kwh_gesamt, pv_preis_cent=pv_preis_cent,
     )
 
-    monate: list[tuple[float, float]] = []  # (km, preis)
     gesamt_km = 0.0
     gesamt_benzin = 0.0
     summe_gewichteter_preis = 0.0
@@ -635,7 +504,6 @@ def berechne_eauto_ersparnis_periode(
         gesamt_km += km
         gesamt_benzin += (km / 100) * verbrauch_l_100km * preis
         summe_gewichteter_preis += km * preis
-        monate.append((km, preis))
 
     if gesamt_km <= 0:
         # ⭐ N-555 Stufe 2 (Konzept Regel 2, E6): kein vermiedener Verbrenner, aber die
@@ -657,27 +525,7 @@ def berechne_eauto_ersparnis_periode(
         pv_kwh=ladung_pv_kwh_gesamt, pv_preis_cent=pv_preis_cent,
     ) + ladung_extern_euro_gesamt
 
-    # ⚠ Ohne gepflegten Verbrenner-Verbrauch gar nicht erst aufteilen — s. die
-    # Begründung in `berechne_eauto_ersparnis`.
-    eigener_l_100km = eigener_verbrauch_l_100km(eauto_parameter)
-    anteil = (
-        teile_fahrleistung(
-            km_gefahren=gesamt_km,
-            fahrverbrauch_kwh=fahrverbrauch_kwh_gesamt,
-            verbrauch_kwh_100km=_verbrauch_kwh_100km(eauto_parameter),
-            anteil_prozent=fahranteil_prozent(eauto_parameter),
-        )
-        if eigener_l_100km is not None
-        else teile_fahrleistung(km_gefahren=gesamt_km)
-    )
-    fossile_kosten = 0.0
-    if eigener_l_100km is not None and anteil.km_verbrenner > 0:
-        v_quote = anteil.km_verbrenner / gesamt_km
-        fossile_kosten = sum(
-            (km * v_quote / 100) * eigener_l_100km * preis for km, preis in monate
-        )
-
-    ersparnis = gesamt_benzin - strom_kosten - fossile_kosten
+    ersparnis = gesamt_benzin - strom_kosten
 
     return EAutoErsparnisErgebnis(
         ersparnis_euro=ersparnis,
@@ -685,10 +533,6 @@ def berechne_eauto_ersparnis_periode(
         strom_kosten_euro=strom_kosten,
         verwendeter_verbrauch_l_100km=verbrauch_l_100km,
         verwendeter_benzinpreis_euro=summe_gewichteter_preis / gesamt_km,
-        fossile_kosten_euro=fossile_kosten,
-        km_elektrisch=anteil.km_elektrisch,
-        km_verbrenner=anteil.km_verbrenner,
-        anteil_quelle=anteil.quelle,
         verwendeter_strompreis_cent=strompreis_cent,
         pv_ladung_kosten_euro=pv_kosten,
         verwendeter_pv_strompreis_cent=pv_preis_cent,
@@ -726,6 +570,7 @@ def compute_emob_pool_attribution(
     *,
     eauto_imd_data: Iterable[dict],
     wallbox_imd_data: Iterable[dict],
+    eauto_km: Optional[Iterable[float]] = None,
 ) -> EmobPoolAttribution:
     """Aggregiert das Wallbox-IMD-`verbrauch_daten` zum km-verteilbaren Pool und
     entscheidet **strukturell**, ob dieser Pool die E-Auto-Sichten speist.
@@ -738,7 +583,8 @@ def compute_emob_pool_attribution(
     wie `get_emob_heimladung_canonical`, damit alle Sichten dieselbe Zahl zeigen.
 
     Aufrufer übergibt bereits gefilterte Iterables (nach `ist_aktiv_im_monat`
-    und ggf. `ist_dienstlich`).
+    und ggf. `ist_dienstlich`). ``eauto_km`` (E-19 Satz 1): die km der Verteilung je E-Auto
+    (``investition_parameter.km_der_verteilung``) für den Nenner; ohne: ``km_gefahren`` der Zeilen.
     """
     wb_pool_pv = 0.0
     wb_pool_netz = 0.0
@@ -752,8 +598,8 @@ def compute_emob_pool_attribution(
         wb_pool_extern_euro += d.get("ladung_extern_euro", 0) or 0
 
     eauto_total_km = 0.0
-    for d in eauto_imd_data:
-        eauto_total_km += d.get("km_gefahren", 0) or 0
+    for km in (eauto_km if eauto_km is not None else (d.get("km_gefahren", 0) or 0 for d in eauto_imd_data)):
+        eauto_total_km += km
 
     # Strukturell: Wallbox vorhanden + hat Heimladung → Pool-Quelle (Entsch. 1).
     use_wb_pool = (wb_pool_pv + wb_pool_netz) > 0
@@ -896,6 +742,8 @@ def build_emob_pool_ctx(
     dienstwagen_in_betrieb: Optional[Callable[[int, int], Iterable[int]]] = None,
     bloecke_je_monat: Optional[Mapping[tuple[int, int], Mapping[int, Any]]] = None,
     speicher_quoten: Optional[Mapping[tuple[int, int], float]] = None,
+    gastfahrzeug_ids: Iterable[int] = (),
+    fahrzeug_je_inv: Optional[Mapping[int, Any]] = None,
 ) -> EmobPoolCtx:
     """Baut den Pool-Kontext aus bereits aktiv-gefilterten IMD.
 
@@ -923,8 +771,13 @@ def build_emob_pool_ctx(
     Zeile — sie sind Empfänger des Rests (Regel 2 Schritt 3).
     ``bloecke_je_monat`` (N-555 Stufe 3): ``(jahr, monat) → {inv_id: BlockMonat}`` der
     geltenden Ladeblöcke (``monats_aus_tagen.emob_je_auto_monate``, W-C geprüft).
+    ``gastfahrzeug_ids`` (E-15/E-19 Satz 2): die Gastfahrzeuge — ihre Zeilen gehen als ``gast_je_inv`` in den Entscheid.
+    ``fahrzeug_je_inv`` (E-19 Satz 1): ``inv_id →`` Investition (oder ihre Parameter) der privaten E-Autos — die km
+    der Rest-Verteilung und der Nenner des Extern-Anteils kommen aus ``km_der_verteilung`` (ein Plug-in-Hybrid ohne
+    erfasste km zählt 0). Ohne Eintrag gilt die Regel des Elektroautos (``km_gefahren`` der Zeile).
     """
     dienstwagen_ids = set(dienstwagen_ids or ())
+    gastfahrzeug_ids = set(gastfahrzeug_ids or ())
     dienstliche_wallbox_ids = set(dienstliche_wallbox_ids or ())
     heim_gesamt_keys = set(heim_gesamt_keys or ())
     wb_pool_by_month = build_wb_pool_by_month(
@@ -932,18 +785,22 @@ def build_emob_pool_ctx(
         for (inv_id, jahr, monat), daten in inv_daten.items()
         if inv_id in wallbox_ids
     )
-    eauto_km_by_month = build_eauto_km_by_month(
-        (jahr, monat, daten)
+    fahrzeug_je_inv = fahrzeug_je_inv or {}
+    km_je_key = {
+        (inv_id, jahr, monat): km_der_verteilung(fahrzeug_je_inv.get(inv_id, {}), daten, jahr, monat)
         for (inv_id, jahr, monat), daten in inv_daten.items()
         if inv_id in eauto_ids
+    }
+    eauto_km_by_month = build_eauto_km_by_month(
+        (jahr, monat, {"km_gefahren": km}) for (_i, jahr, monat), km in km_je_key.items()
     )
     use_wb_pool = any(
         (s.pv_kwh + s.netz_kwh) > 0 for s in wb_pool_by_month.values()
     )
-    # je Monat: (private E-Autos, private Wallbox-Zeilen, Dienstwagen, dienstliche Wallboxen)
-    je_monat: dict[tuple[int, int], tuple[dict, list, dict, dict]] = {}
+    # je Monat: (private E-Autos, private Wallbox-Zeilen, Dienstwagen, dienstliche Wallboxen, Gastfahrzeuge)
+    je_monat: dict[tuple[int, int], tuple[dict, list, dict, dict, dict]] = {}
     for (i, j, m), d in inv_daten.items():
-        topf = je_monat.setdefault((j, m), ({}, [], {}, {}))
+        topf = je_monat.setdefault((j, m), ({}, [], {}, {}, {}))
         if i in eauto_ids:
             topf[0][i] = d
         elif i in wallbox_ids:
@@ -952,8 +809,10 @@ def build_emob_pool_ctx(
             topf[2][i] = d
         elif i in dienstliche_wallbox_ids:
             topf[3][i] = d
+        elif i in gastfahrzeug_ids:
+            topf[4][i] = d
     entscheide = {}
-    for (jahr, monat), (ea_je_inv, wb_zeilen, dw_je_inv, dwb_je_inv) in je_monat.items():
+    for (jahr, monat), (ea_je_inv, wb_zeilen, dw_je_inv, dwb_je_inv, gast_je_inv) in je_monat.items():
         entscheide[(jahr, monat)] = entscheide_emob_heimladung(
             eauto_je_inv=ea_je_inv,
             wallbox_zeilen=wb_zeilen,
@@ -970,7 +829,7 @@ def build_emob_pool_ctx(
             pv_quote=(quoten or {}).get((jahr, monat)),
             heimlade_quellen=(quellen_je_monat or {}).get((jahr, monat), frozenset()),
             heim_gesamt={
-                i for i in (*ea_je_inv, *dw_je_inv) if (i, jahr, monat) in heim_gesamt_keys
+                i for i in (*ea_je_inv, *dw_je_inv, *gast_je_inv) if (i, jahr, monat) in heim_gesamt_keys
             },
             wallbox_ids=wallbox_ids,
             eauto_in_betrieb=(
@@ -982,6 +841,8 @@ def build_emob_pool_ctx(
             ),
             bloecke=(bloecke_je_monat or {}).get((jahr, monat)),
             speicher_quote=(speicher_quoten or {}).get((jahr, monat)),
+            gast_je_inv=gast_je_inv or None,
+            km_je_inv={i: km_je_key[(i, jahr, monat)] for i in ea_je_inv},
         )
     return EmobPoolCtx(
         use_wb_pool, wb_pool_by_month, eauto_km_by_month, dict(inv_daten),
@@ -1343,10 +1204,10 @@ class EmobHeimladungEntscheid:
     #: Der Topf: die **private Heimladung** (Garantie ``pv + netz == ladung_kwh``) — seit
     #: Stufe 2 in JEDEM Fall ``Σ je_auto``: eigene Messungen, zugeordneter Rest und
     #: Schätzungen der privaten Autos (Konzept Regel 3, „Was ‚die Heimladung‘ ist“, G1).
-    #: Gast (nicht zugeordneter Rest) und Dienstwagen stehen NICHT darin — sie haben für
-    #: den Haushalt keine Ersparnis. Die Messung der Wallbox (Regel 0) steht getrennt in
+    #: Gastfahrzeuge (``gast_je_auto``), der nicht zugeordnete Rest und Dienstwagen stehen NICHT
+    #: darin — sie haben für den Haushalt keine Ersparnis (E-15, E-17). Die Messung der Wallbox (Regel 0) steht getrennt in
     #: ``wallbox_summe``; trägt sie über 0, gilt ``wallbox_summe = Topf + Rest nicht
-    #: zugeordnet + Dienstwagen gemessen`` (solange die Autos sie nicht übersteigen, E2).
+    #: zugeordnet + Gastfahrzeuge + Dienstwagen gemessen`` (solange die Autos sie nicht übersteigen, E2).
     #: ``pool.quelle`` ∈ {wallbox, e-auto, null, schaetzung, leer} sagt, was den Monat
     #: **bestimmt** (``wallbox``: die Wallbox trägt einen Wert über 0), nicht, woraus der
     #: Topf besteht.
@@ -1366,7 +1227,8 @@ class EmobHeimladungEntscheid:
     #: Übersicht, Hub, Aussichten, HA-Export), lesen hier statt selbst zu verteilen.
     je_auto: dict[int, AutoHeimladung] = field(default_factory=dict)
     #: Schritt 2: der Rest der Wallbox (PV, Netz) — ``rest_zugeordnet`` sagt, ob er an
-    #: private Autos ohne Messung ging (sonst: Gast, Verluste — nur Verbrauch).
+    #: private Autos ohne Messung ging (sonst «nicht zugeordnet», E-17: Fahrzeuge ohne Eintrag, Verluste — nur
+    #: Verbrauch). Gastfahrzeuge mit Zahl sind schon abgezogen (``gast_je_auto``).
     rest_pv_kwh: float = 0.0
     rest_netz_kwh: float = 0.0
     rest_zugeordnet: bool = False
@@ -1397,6 +1259,17 @@ class EmobHeimladungEntscheid:
     #: N-873: das Extern des Topfs, das zu keinem Auto gehört — die Wallbox-Zeile (Altbestand), wenn ihr Paar gewinnt
     #: (dann ``= pool.extern_kwh``), sonst 0.
     extern_ohne_auto_kwh: float = 0.0
+    #: E-15/E-19 Satz 2: die Zahl je Gastfahrzeug (``inv_id → AutoHeimladung``), vom Rest abgezogen — Verbrauch der
+    #: Wallbox neben der Heimladung der eigenen Autos, nie im Topf, nie in der Ersparnis. Leer ohne Gastfahrzeug mit Zahl.
+    gast_je_auto: dict = field(default_factory=dict)
+
+    @property
+    def gast_pv_kwh(self) -> float:
+        return sum(a.pv_kwh for a in self.gast_je_auto.values())
+
+    @property
+    def gast_netz_kwh(self) -> float:
+        return sum(a.netz_kwh for a in self.gast_je_auto.values())
 
     @property
     def quelle(self) -> str:
@@ -1412,7 +1285,8 @@ class EmobHeimladungEntscheid:
 
     @property
     def rest_nicht_zugeordnet_kwh(self) -> float:
-        """Regel 2 Schritt 3: der Rest ohne Empfänger (Gast, Verluste) — nur Verbrauch."""
+        """Regel 2 Schritt 3 / E-17: der Rest ohne Empfänger («nicht zugeordnet»: Fahrzeuge ohne Eintrag, Verluste) —
+        nur Verbrauch. Gastfahrzeuge mit Zahl stehen getrennt (``gast_je_auto``)."""
         if self.rest_zugeordnet:
             return 0.0
         return self.rest_pv_kwh + self.rest_netz_kwh
@@ -1541,6 +1415,8 @@ def entscheide_emob_heimladung(
     dienstwagen_in_betrieb: Optional[Iterable[int]] = None,
     bloecke: Optional[Mapping[int, Any]] = None,
     speicher_quote: Optional[float] = None,
+    gast_je_inv: Optional[Mapping[int, dict]] = None,
+    km_je_inv: Optional[Mapping[int, float]] = None,
 ) -> EmobHeimladungEntscheid:
     """Regel 0 + 1 + 2 + 3 für EINEN Monat — die eine Stelle (Regel 6).
 
@@ -1553,7 +1429,7 @@ def entscheide_emob_heimladung(
        oder — laufend — eine Quelle, ist Rest = Σ Wallbox − Σ eigene Messungen, nie unter 0;
        sein PV-Teil = PV der Wallbox − PV der Autos, in ``[0, Rest]``. Autos + Rest = Wallbox.
     3. **Wer den Rest bekommt:** nach km die privaten Autos ohne eigene Messung, bei 0 km
-       zusammen gleich verteilt (E6); ohne Empfänger nicht zugeordnet (Gast, Verluste).
+       zusammen gleich verteilt (E6); ohne Empfänger «nicht zugeordnet» (E-17). Ein Gastfahrzeug ist nie Empfänger.
 
     Ist die Wallbox **leer** oder keine private Wallbox in Betrieb, gilt für jedes private
     Auto ohne Messung Regel 1: ein Heimlade-Feld mit Wert (auch 0) ⇒ 0, sonst der
@@ -1604,6 +1480,14 @@ def entscheide_emob_heimladung(
             der Tagesebene (``TagesMonatsSumme.abgeleiteter_speicher_anteil``, 0…1). Er füllt
             nur ``AutoHeimladung.speicher_kwh`` (Ausweis „davon aus dem Speicher", je Auto
             höchstens sein PV-Teil); PV, Netz, Topf, Rest und Dienstwagen bleiben unberührt.
+        gast_je_inv: E-15/E-19 Satz 2 — ``inv_id → verbrauch_daten`` der **Gastfahrzeuge** in Betrieb. Nie Empfänger
+            des Rests, nie im Topf; trägt eines eine Zahl je Auto («Heim: gesamt», Ladeblöcke), wird sie vom Rest
+            abgezogen wie beim Dienstwagen mit eigener Zahl und steht in ``gast_je_auto``. Ohne Zahl wirkungslos (E-4c).
+            Ein Gastfahrzeug zählt für W-1 nicht als Fahrzeug.
+        km_je_inv: E-19 Satz 1 — ``inv_id → km`` der privaten Autos, nach denen Schritt 3 den Rest verteilt
+            (``investition_parameter.km_der_verteilung``: ein Plug-in-Hybrid ohne erfasste km zählt 0). Ein Auto ohne
+            Eintrag teilt nach ``km_gefahren`` seiner Zeile (Regel des Elektroautos); Aufrufer mit Investitionsliste
+            übergeben die Abbildung.
 
     **Nur eine Wallbox (W-1, Master 26.09., Konzept Regel 2 Schritt 3):** Ist im Monat weder
     ein privates E-Auto noch ein Dienstwagen in Betrieb, gilt die Wallbox als das private
@@ -1619,6 +1503,7 @@ def entscheide_emob_heimladung(
         _dienstliche_ladung_des_monats,
         _eigene_messungen_privat,
         _eingaenge_des_monats,
+        _gastfahrzeuge_des_monats,
         _quelle_des_monats,
         _quellen_der_privaten_heimladung,
         _rest_der_wallbox,
@@ -1642,12 +1527,16 @@ def entscheide_emob_heimladung(
         dienstwagen_in_betrieb=dienstwagen_in_betrieb,
         bloecke=bloecke,
         speicher_quote=speicher_quote,
+        gast_je_inv=gast_je_inv,
+        km_je_inv=km_je_inv,
     )
     wallbox_quelle, quellen_privat = _quellen_der_privaten_heimladung(e)
     wb, wallbox_hat_wert, wb_pv_anteil = _wallbox_des_monats(e, wallbox_quelle)
     gemessen, abgeleitet = _eigene_messungen_privat(e, wb_pv_anteil)
     dienstlich_je_inv, dw_gemessen, dw_ungemessen = _dienstliche_ladung_des_monats(e, wb_pv_anteil)
-    rest_pv, rest_netz = _rest_der_wallbox(wb, wallbox_hat_wert, gemessen, dw_gemessen)
+    gast = _gastfahrzeuge_des_monats(e, wb_pv_anteil)
+    abzug = {**dw_gemessen, **gast} if gast else dw_gemessen
+    rest_pv, rest_netz = _rest_der_wallbox(wb, wallbox_hat_wert, gemessen, abzug)
     autos = _autos_ohne_messung(e, gemessen, wallbox_hat_wert, rest_pv, rest_netz)
     _speicher_je_auto(e, autos.je_auto)
     name = _quelle_des_monats(e, wb, wallbox_hat_wert, gemessen, autos.schaetzung, quellen_privat)
@@ -1668,10 +1557,11 @@ def entscheide_emob_heimladung(
         dienstwagen_ungemessen=frozenset(dw_ungemessen),
         dienstliche_wallbox_in_betrieb=e.dienstliche_wallbox_in_betrieb,
         wallbox_summe=wb,
-        bloecke_je_auto=_bloecke_der_messungen(e, gemessen, dw_gemessen),
+        bloecke_je_auto=_bloecke_der_messungen(e, gemessen, abzug),
         vorgaenge_je_auto=dict(e.vorgaenge),
         extern_je_auto=extern_je_auto,
         extern_ohne_auto_kwh=extern_ohne_auto_kwh,
+        gast_je_auto={i: AutoHeimladung(p, n, ART_GEMESSEN) for i, (p, n) in gast.items()},
     )
 
 

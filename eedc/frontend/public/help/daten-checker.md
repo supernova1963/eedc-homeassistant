@@ -44,7 +44,6 @@
    17. [Datenquellen-Drift zu Home Assistant](#417-datenquellen-drift)
    18. [PV-Doppelerfassung (Verdacht)](#418-pv-doppelerfassung)
    19. [Ladung doppelt gezählt (Wallbox + E-Auto)](#419-ladung-doppelt-gezaehlt)
-   20. [Plug-in-Hybrid – elektrischer Anteil unbestimmt](#420-phev-anteil)
    21. [Batterie-Vorzeichen in der Historie](#421-batterie-vorzeichen-historie)
    22. [Ladestand bei mehreren Speichern](#422-ladestand-mehrere-speicher)
    23. [Verbrauchszähler – Zählerstände](#423-verbrauchszaehler-zaehlerstaende)
@@ -201,7 +200,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **46 Kategorien** mit **204 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **45 Kategorien** mit **203 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -259,7 +258,6 @@ eedc prüft **46 Kategorien** mit **204 Befunden** (gezählt an `CheckKategorie`
 | [Heimladung am Dienstwagen fehlt](#emob_dienstwagen_heimladung_fehlt) `emob_dienstwagen_heimladung_fehlt` | §4.3.9 | Sprung | Monat öffnen |
 | [E-Auto mit Ladung ohne Kilometer (oder Kilometer ohne Ladung)](#eauto_km_oder_ladung_fehlt) `eauto_km_oder_ladung_fehlt` | §4.3.9 | Sprung | Monat öffnen |
 | [PV-Ladung größer als Gesamtladung](#emob_pv_ladung_groesser_gesamt) `emob_pv_ladung_groesser_gesamt` | §4.5 | Sprung | Monat öffnen |
-| [Elektrischer Anteil eines Plug-in-Hybrids unbestimmt](#phev_anteil_unbestimmt) `phev_anteil_unbestimmt` | §4.20 | Sprung | Gerät bearbeiten |
 | [Gleicher Sensor an Wallbox und E-Auto](#emob_gleicher_sensor_wallbox_eauto) `emob_gleicher_sensor_wallbox_eauto` | §4.3.9 | Sprung | Zuordnung prüfen |
 | [E-Auto: Zuordnung an «Heim: PV» oder «Heim: Netz»](#eauto_heim_pv_netz_zuordnung) `eauto_heim_pv_netz_zuordnung` | §4.3.9 | Sprung | Zuordnung prüfen |
 | [Keine doppelt gezählte Ladung](#emob_doppelzaehlung_ok) `emob_doppelzaehlung_ok` | §4.19 | bestanden | — |
@@ -448,7 +446,6 @@ Die meisten Kategorien greifen in jeder Installation identisch; **vierzehn** hä
 | 20 | PV-Doppelerfassung (§4.18) | greift | greift |
 | 21 | E-Mobilität – Pflegekonflikt (§4.3.9) | greift | greift |
 | 22 | Ladung doppelt gezählt (§4.19) | greift | greift |
-| 23 | Plug-in-Hybrid – Anteil unbestimmt (§4.20) | greift | greift |
 | 24 | Batterie-Vorzeichen in der Historie (§4.21) | greift | greift |
 | 25 | Ladestand bei mehreren Speichern (§4.22) | greift | greift |
 | 26 | Verbrauchszähler – Zählerstände (§4.23) | greift | greift |
@@ -5165,35 +5162,6 @@ die größten Fälle mit beiden Beträgen.
 **Was ohne Handlung gilt**
 Die Tage behalten die doppelte Ladung; Tagesansicht und Energieprofil zeigen dort zu viel Ladeenergie. eedc überschreibt
 gespeicherte Werte nie ungefragt — deshalb läuft die Berichtigung nicht von selbst.
-
-### 4.20 Plug-in-Hybrid – elektrischer Anteil unbestimmt <a name="420-phev-anteil"></a>
-
-**Was wird geprüft:** Ist bei einem Fahrzeug mit Verbrenner-Anteil bestimmbar, **welcher Teil der Kilometer elektrisch** gefahren wurde?
-
-**Warum das zählt:** Trägt ein Fahrzeug einen Verbrauch in l/100 km, hat es einen Verbrennungsmotor. Um die Kilometer aufzuteilen, braucht eedc eine von zwei Angaben: den monatlich erfassten Fahrverbrauch in kWh (gemessen) oder einen gepflegten elektrischen Fahranteil in % (geschätzt). **Fehlen beide, rechnet eedc 100 % elektrisch** — Ersparnis und CO₂-Bilanz fallen dadurch zu gut aus. Ein Richtwert wäre erfunden; deshalb sagt eedc es lieber.
-
----
-
-#### Elektrischer Anteil eines Plug-in-Hybrids unbestimmt <a name="phev_anteil_unbestimmt"></a>
-
-**Was eedc sieht**
-Das Fahrzeug trägt einen Verbrauch in l/100 km, hat also einen Verbrennungsmotor. Um die Kilometer in elektrisch und
-mit Kraftstoff gefahren aufzuteilen, braucht eedc eine von zwei Angaben: den monatlich erfassten Verbrauch in kWh
-(gemessen) oder einen gepflegten elektrischen Fahranteil in % (geschätzt). In mindestens zwei Monaten mit gefahrenen
-Kilometern fehlen beide; ein einzelner solcher Monat wird nicht gemeldet, ein Dienstwagen nicht geprüft.
-Einen Richtwert erfindet eedc nicht — deshalb steht der Befund hier.
-
-**Lösungsweg**
-1. Am Befund **«Gerät bearbeiten»** klicken — das Formular des Fahrzeugs öffnet sich am Feld
-   «Elektrischer Fahranteil (%)». Deinen geschätzten Anteil eintragen und speichern.
-2. Oder der gemessene Weg: im Monatsabschluss je Monat beim Fahrzeug den «Verbrauch» in kWh eintragen
-   ([Monatsdaten](eedc:/einstellungen/daten?block=monatsdaten)). Ist er erfasst, rechnet eedc den Anteil daraus —
-   gemessen schlägt geschätzt.
-3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
-
-**Was ohne Handlung gilt**
-eedc rechnet diese Monate mit 100 % elektrisch gefahrenen Kilometern. Ersparnis und CO₂-Einsparung des Fahrzeugs fallen
-dadurch zu gut aus.
 
 ### 4.21 Batterie-Vorzeichen in der Historie <a name="421-batterie-vorzeichen-historie"></a>
 

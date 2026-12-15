@@ -888,6 +888,11 @@ def _falte_emob_bkw_sonstiges(ctx: _FaltKontext) -> dict[str, Any]:
         "emob_ladung_netz_kwh": summe(f("emob_ladung_netz_kwh")),
         "emob_ladung_extern_kwh": summe(f("emob_ladung_extern_kwh")),
         "emob_v2h_kwh": summe(f("emob_v2h_kwh")),
+        # E-17/E-19 Satz 2: «Nicht zugeordnet» und «Gastfahrzeuge» — Σ der Monate.
+        **{k: summe(f(k)) for k in (
+            "emob_nicht_zugeordnet_kwh", "emob_nicht_zugeordnet_pv_kwh", "emob_nicht_zugeordnet_netz_kwh",
+            "emob_gast_kwh", "emob_gast_pv_kwh", "emob_gast_netz_kwh",
+        )},
         "hat_emobilitaet": any(m.get("hat_emobilitaet") for m in monate),
 
         "bkw_erzeugung_kwh": summe(f("bkw_erzeugung_kwh")),

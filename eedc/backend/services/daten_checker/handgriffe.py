@@ -124,7 +124,6 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'emob_dienstwagen_heimladung_fehlt': Handgriff(SPRUNG, 'Monat öffnen', '439-heimladung-je-auto'),  # Nr 41
     'eauto_km_oder_ladung_fehlt': Handgriff(SPRUNG, 'Monat öffnen', '439-heimladung-je-auto'),  # N-873, 13.12.2026: Auto zählt nicht in kWh/100 km
     'emob_pv_ladung_groesser_gesamt': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # Nr 42
-    'phev_anteil_unbestimmt': Handgriff(SPRUNG, 'Gerät bearbeiten', '420-phev-anteil'),  # Nr 44
     'emob_gleicher_sensor_wallbox_eauto': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # Nr 45
     'eauto_heim_pv_netz_zuordnung': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # E-14, 15.12.2026: Zuordnung an «Heim: PV/Netz» des privaten E-Autos lösen
     'emob_doppelzaehlung_ok': Handgriff(OK, None, '419-ladung-doppelt-gezaehlt'),  # Nr 46

@@ -18,7 +18,6 @@ from backend.core.berechnungen import (
     spezifischer_ertrag_kwh_kwp,
 )
 from backend.core.berechnungen.finanz_aggregat import bewerte_eigenverbrauch
-from backend.core.berechnungen.phev_anteil import teile_fahrleistung
 from backend.core.berechnungen.heimladung_kosten import heimladung_stromkosten_euro
 from backend.core.wirtschaftlichkeit_defaults import (
     BENZIN_VERBRAUCH_DEFAULT_L_100KM,
@@ -101,10 +100,6 @@ class EAutoEinsparung:
     benzin_kosten_alternativ_euro: float
     co2_einsparung_kg: float
     v2h_einsparung_euro: float
-    # #331 (PHEV) — additiv ans Ende, Bestandsaufrufer bleiben gültig.
-    fossile_kosten_euro: float = 0.0
-    km_elektrisch: float = 0.0
-    km_verbrenner: float = 0.0
 
 
 @dataclass
@@ -353,8 +348,6 @@ def berechne_eauto_einsparung(
     nutzt_v2h: bool = False,
     v2h_entladung_kwh_jahr: float = 0,
     v2h_preis_cent: float = 0,
-    eigener_verbrauch_l_100km: Optional[float] = None,
-    elektrischer_fahranteil_prozent: Optional[float] = None,
     *,
     pv_strompreis_cent: float,
 ) -> EAutoEinsparung:
@@ -385,28 +378,16 @@ def berechne_eauto_einsparung(
         nutzt_v2h: True wenn V2H aktiviert
         v2h_entladung_kwh_jahr: Jährliche V2H-Entladung ins Haus
         v2h_preis_cent: Vermiedener Strompreis durch V2H
-        eigener_verbrauch_l_100km: **Real getankter** Verbrauch eines
-            Plug-in-Hybrids (#331). `None` ⇒ BEV, jede Zahl bleibt wie vorher.
-        elektrischer_fahranteil_prozent: Geschätzter elektrischer Anteil.
-            Die Prognose hat keine Messung — hier ist der Prozentwert der
-            **einzige** Weg, nicht nur ein Fallback (Entscheidung 4).
+
+    Plug-in-Hybrid (E-16, E-19 Satz 6, 15.12.2026): ``km_jahr`` ist beim Hybrid die **elektrische** Jahresfahrleistung;
+    eedc schätzt keinen Fahranteil und keinen Kraftstoff-Posten. Ohne gepflegte Jahresfahrleistung ruft der Aufrufer
+    diese Rechnung für einen Hybrid nicht (keine Prognose, keine ROI-Zahl).
 
     Returns:
         EAutoEinsparung: Berechnete Werte
     """
-    # #331: Auf der Prognose-Achse wird der Strombedarf AUS der Fahrleistung
-    # abgeleitet — anders als im IST, wo die Ladung gemessen daneben liegt.
-    # Deshalb muss der elektrische Anteil hier auch den Bedarf begrenzen: sonst
-    # zahlte ein Plug-in-Hybrid in der ROI-Prognose Strom für alle Kilometer
-    # UND zusätzlich Benzin für die verbrennergefahrenen — dieselbe Strecke
-    # zweimal.
-    anteil = teile_fahrleistung(
-        km_gefahren=km_jahr,
-        anteil_prozent=elektrischer_fahranteil_prozent,
-    )
-
     # E-Auto Kosten
-    strom_bedarf_kwh = anteil.km_elektrisch * verbrauch_kwh_100km / 100
+    strom_bedarf_kwh = max(0.0, km_jahr) * verbrauch_kwh_100km / 100
     pv_anteil = pv_anteil_prozent / 100
     netz_anteil = 1 - pv_anteil
 
@@ -420,18 +401,9 @@ def berechne_eauto_einsparung(
         pv_preis_cent=pv_strompreis_cent,
     )
 
-    # Verbrenner-Kosten zum Vergleich — über ALLE Kilometer, sonst verglichen
-    # wir ein Auto mit einem halben Auto (Entscheidung 5).
+    # Verbrenner-Kosten zum Vergleich
     benzin_verbrauch = km_jahr * benzin_verbrauch_liter_100km / 100
     benzin_kosten = benzin_verbrauch * benzinpreis_euro_liter
-
-    # #331: die real anfallende Tankrechnung des Verbrenner-Anteils.
-    fossil_liter = (
-        anteil.km_verbrenner / 100 * eigener_verbrauch_l_100km
-        if eigener_verbrauch_l_100km
-        else 0.0
-    )
-    fossile_kosten = fossil_liter * benzinpreis_euro_liter
 
     # V2H Einsparung
     v2h_einsparung = v2h_entladung_kwh_jahr * v2h_preis_cent / 100 if nutzt_v2h else 0
@@ -442,19 +414,16 @@ def berechne_eauto_einsparung(
     # (`berechne_co2_bilanz`, Eigenverbrauch × Strommix) schreibt die PV-Ladung schon
     # gut; eine kWh ist einmal CO₂. Bis 11.10.2026 stand hier `× netz_anteil`.
     co2_eauto = strom_bedarf_kwh * CO2_FAKTOR_STROM_KG_KWH
-    co2_einsparung = co2_verbrenner - co2_eauto - fossil_liter * CO2_FAKTOR_BENZIN_KG_LITER
+    co2_einsparung = co2_verbrenner - co2_eauto
 
     return EAutoEinsparung(
         jahres_einsparung_euro=round(
-            benzin_kosten - strom_kosten - fossile_kosten + v2h_einsparung, 2
+            benzin_kosten - strom_kosten + v2h_einsparung, 2
         ),
         strom_kosten_euro=round(strom_kosten, 2),
         benzin_kosten_alternativ_euro=round(benzin_kosten, 2),
         co2_einsparung_kg=round(co2_einsparung, 1),
         v2h_einsparung_euro=round(v2h_einsparung, 2),
-        fossile_kosten_euro=round(fossile_kosten, 2),
-        km_elektrisch=round(anteil.km_elektrisch, 1),
-        km_verbrenner=round(anteil.km_verbrenner, 1),
     )
 
 
@@ -741,7 +710,6 @@ def berechne_co2_bilanz(
     emob_km: float = 0.0,
     emob_netz_ladung_kwh: float = 0.0,
     benzin_verbrauch_liter: float = 0.0,
-    fossil_getankt_liter: float = 0.0,
     wp_strom_kuehlen_kwh: float = 0.0,
     emob_pv_ladung_kwh: Optional[float] = None,
 ) -> Co2Bilanz:
@@ -758,10 +726,8 @@ def berechne_co2_bilanz(
     `get_emob_heimladung_canonical`, Dienstwagen-Ausschluss), sonst driftet die
     Eingabe (Lehre #326).
 
-    `fossil_getankt_liter` ist der **real verfahrene** Kraftstoff eines
-    Plug-in-Hybrids (#331): er mindert die vermiedene Emission, statt sie zu
-    schmälern, indem an der Vergleichsrechnung gedreht würde. Ohne gepflegtes
-    `eigener_verbrauch_l_100km` ist er 0 und die Bilanz exakt die von vorher.
+    Den Kraftstoff eines Plug-in-Hybrids (#331, ``fossil_getankt_liter``) rechnet eedc seit E-16 (15.12.2026) nicht
+    mehr: er war aus dem geschätzten Fahranteil abgeleitet.
 
     ``emob_pv_ladung_kwh`` (N-672): die PV-Ladung der Heimladung — sie trägt den
     Strommix wie die Netzladung, weil ``co2_pv`` sie als Eigenverbrauch schon
@@ -784,7 +750,7 @@ def berechne_co2_bilanz(
     co2_emob = co2_emob_ersparnis_kg(
         benzin_verbrauch_liter, emob_netz_ladung_kwh, emob_km,
         emob_pv_ladung_kwh=emob_pv_ladung_kwh,
-    ) - max(0.0, fossil_getankt_liter) * CO2_FAKTOR_BENZIN_KG_LITER
+    )
     co2_gesamt = co2_pv + max(0.0, co2_wp) + max(0.0, co2_emob)
     return Co2Bilanz(
         co2_pv_kg=co2_pv,

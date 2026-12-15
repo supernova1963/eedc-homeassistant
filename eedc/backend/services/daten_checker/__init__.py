@@ -228,7 +228,7 @@ class DatenChecker(
         # N-873 (Issue #453): ein privates E-Auto mit Ladung ohne km (oder km ohne Energie) — zählt nicht in kWh/100 km.
         ergebnisse.extend(await self._check_eauto_km_oder_ladung_fehlt(anlage))
         ergebnisse.extend(self._check_emob_pv_ueber_gesamt(anlage))
-        ergebnisse.extend(self._check_phev_anteil_unbestimmt(anlage))
+        # E-16 (15.12.2026): `phev_anteil_unbestimmt` entfällt — eedc schätzt beim Plug-in-Hybrid keinen Fahranteil.
         ergebnisse.extend(self._check_emob_sensor_doppelmapping(anlage))
         # E-14 (Gernot 15.12.2026): «Heim: PV/Netz» am privaten E-Auto trägt noch eine Zuordnung — lösen, Wallbox «Ladung PV».
         ergebnisse.extend(await self._check_eauto_heim_pv_netz_zuordnung(anlage))

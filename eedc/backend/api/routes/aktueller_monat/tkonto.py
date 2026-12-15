@@ -36,7 +36,7 @@ from backend.core.field_definitions import (
 )
 from backend.utils.sonstige_positionen import berechne_sonstige_summen
 from backend.core.zahlenformat import fmt_euro, fmt_zahl
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto, km_des_monats
 from backend.api.routes.aktueller_monat.schemas import ERLOES_LABEL_EINSPEISUNG, InvestitionFinancialDetail
 
 #: Der Rechenweg der E-Auto-Zeile (N-672). ⚠ Wortgleich mit dem Fallback in `components/finanzen/TKonto.tsx`.
@@ -61,6 +61,8 @@ def _baue_investition_financial(
     wp_fakt=None,
     monats_fakt=None,
     bkw_abgetreten: bool = False,
+    jahr: Optional[int] = None,
+    monat: Optional[int] = None,
 ) -> Optional[InvestitionFinancialDetail]:
     """Baut das T-Konto-Detail (InvestitionFinancialDetail) EINER Investition.
 
@@ -108,7 +110,7 @@ def _baue_investition_financial(
     ctx = _ZeilenKontext(
         inv=inv, data=data, netz_p=netz_p, einsp_p=einsp_p, wp_p=wp_p, wb_p=wb_p, monats_gaspreis=monats_gaspreis,
         monats_benzinpreis=monats_benzinpreis, emob_pool_attr=emob_pool_attr, emob_entscheid=emob_entscheid, ev_p=ev_p,
-        wp_fakt=wp_fakt, monats_fakt=monats_fakt, bkw_abgetreten=bkw_abgetreten,
+        wp_fakt=wp_fakt, monats_fakt=monats_fakt, bkw_abgetreten=bkw_abgetreten, jahr=jahr, monat=monat,
     )
 
     if inv.typ == "balkonkraftwerk":
@@ -117,7 +119,8 @@ def _baue_investition_financial(
         _speicher_zeile(ctx)
     elif inv.typ == "waermepumpe":
         _wp_zeile(ctx)
-    elif inv.typ in ("e-auto", "wallbox") and not ist_dienstlich(inv):
+    elif inv.typ in ("e-auto", "wallbox") and not ist_dienstlich(inv) and not ist_gast_eauto(inv):
+        # E-15: ein Gastfahrzeug bekommt keine Ersparnis-Zeile (die Ladung gehört dem Gast).
         _emob_zeile(ctx)
     elif inv.typ == "sonstiges":
         _sonstiges_zeile(ctx)
@@ -169,6 +172,9 @@ class _ZeilenKontext:
     wp_fakt: Any
     monats_fakt: Any
     bkw_abgetreten: bool
+    #: E-16/E-19: der Monat der Zeile — für die Kilometer-Regel (`km_des_monats`, Schwelle `km_bestaetigt_ab`).
+    jahr: Optional[int] = None
+    monat: Optional[int] = None
     inv_erloes: Optional[float] = None
     inv_erloes_formel: Optional[str] = None
     inv_erloes_berechnung: Optional[str] = None
@@ -345,7 +351,11 @@ def _emob_zeile(ctx: _ZeilenKontext) -> None:
     """E-Auto/Wallbox (privat): Ersparnis vs. Verbrenner bzw. PV-Ladung × EV-Preis (N-555, N-672)."""
     inv, data, emob_entscheid, emob_pool_attr = ctx.inv, ctx.data, ctx.emob_entscheid, ctx.emob_pool_attr
     ev_p, netz_p, wb_p, monats_benzinpreis = ctx.ev_p, ctx.netz_p, ctx.wb_p, ctx.monats_benzinpreis
-    km = data.get("km_gefahren") or 0
+    # E-16/E-19 Satz 3: die km über die eine Regel — None heißt «nicht erfasst» (Plug-in-Hybrid): keine Ersparnis.
+    km_erfasst = km_des_monats(inv, data, ctx.jahr, ctx.monat) if inv.typ == "e-auto" else data.get("km_gefahren") or 0
+    if km_erfasst is None:
+        return
+    km = km_erfasst
     ladung = get_eauto_ladung_kwh(data) or None
     # #262: SoT-Helper konsolidiert den vorherigen Inline-Fallback
     # (netz = ladung_netz ?? total − pv) — gleiche Semantik, gleiche
@@ -397,10 +407,6 @@ def _emob_zeile(ctx: _ZeilenKontext) -> None:
             wallbox_strompreis_cent=wb_p,
             eauto_parameter=inv.parameter,
             monats_benzinpreis_euro=monats_benzinpreis,
-            # #331: der EXPLIZITE Fahrverbrauch, nicht `ladung` von oben —
-            # `get_eauto_ladung_kwh` fällt auf dasselbe Feld zurück und
-            # läse eine Heimladung als Fahrleistung.
-            fahrverbrauch_kwh=data.get("verbrauch_kwh"),
         )
         ctx.inv_ersparnis = round(eauto_result.ersparnis_euro, 2)
         ctx.inv_label = "Ersparnis vs. Verbrenner"

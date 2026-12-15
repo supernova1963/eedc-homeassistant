@@ -38,7 +38,7 @@ from backend.core.wirtschaftlichkeit_defaults import (
     EINSPEISEVERGUETUNG_DEFAULT_CENT,
     NETZBEZUG_DEFAULT_CENT,
 )
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto, km_der_verteilung
 from backend.api.routes.aktueller_monat.schemas import InvestitionFinancialDetail
 from backend.api.routes.aktueller_monat.tkonto import _baue_investition_financial
 from backend.api.routes.aktueller_monat.vergleich import _zeittarif_preis
@@ -461,6 +461,8 @@ async def t_konto_je_investition(*, monats_fakt=None, _zt_cache, allgemein_tarif
             if i.aktiv
             and i.ist_aktiv_im_monat(jahr, monat)
             and not ist_dienstlich(i)
+            # E-15: ein Gastfahrzeug ist kein Auto des Haushalts — sein Extern bewegt die eigenen Autos nicht.
+            and not ist_gast_eauto(i)
             and i.id in imd_by_inv
             and i.typ in ("e-auto", "wallbox")
         ]
@@ -474,6 +476,8 @@ async def t_konto_je_investition(*, monats_fakt=None, _zt_cache, allgemein_tarif
         emob_pool_attr = compute_emob_pool_attribution(
             eauto_imd_data=eauto_imd_data,
             wallbox_imd_data=wb_imd_data,
+            # E-19 Satz 1: der Nenner des Extern-Anteils nach den km der Verteilung (Hybrid ohne erfasste km = 0).
+            eauto_km=[km_der_verteilung(i, imd_by_inv[i.id], jahr, monat) for i in _emob_invs if i.typ == "e-auto"],
         )
         # N-555: der Entscheid des Monats — dieselbe Funktion wie die Schicht.
         emob_entscheid = _kontext.ctx.entscheide.get((jahr, monat)) or entscheide_emob_heimladung(
@@ -526,6 +530,7 @@ async def t_konto_je_investition(*, monats_fakt=None, _zt_cache, allgemein_tarif
                 ),
                 monats_fakt=monats_fakt if inv.typ == "balkonkraftwerk" else None,
                 bkw_abgetreten=inv.id in _abgetreten,
+                jahr=jahr, monat=monat,
             )
             if detail is not None:
                 investitionen_financials.append(detail)

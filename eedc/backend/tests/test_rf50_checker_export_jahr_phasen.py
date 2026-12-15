@@ -505,7 +505,7 @@ def test_rf52_geraete_und_feld_quellen():
     assert j["komponenten_geraete"] == {"speicher": ["A", "B"]} and j["feld_quellen"] == {"x": "b", "y": "c"}
 
 
-#: Die Schlüssel der Jahres-Antwort in ihrer Reihenfolge (am HEAD `c28461eca` gemessen; N-845 Schnitt 2: + `wp_modus_herkunft`) — die Phasen setzen die Antwort
+#: Die Schlüssel der Jahres-Antwort in ihrer Reihenfolge (am HEAD `c28461eca` gemessen; N-845 Schnitt 2: + `wp_modus_herkunft`; Stufe 2a E-Mob 15.12.2026: + die sechs Felder «nicht zugeordnet»/«Gastfahrzeuge», E-17) — die Phasen setzen die Antwort
 #: aus Teilstücken zusammen, und die Reihenfolge ist Teil dessen, was der Golden Master `cockpit-monat` vergleicht.
 _SCHLUESSEL = """
 anlage_id anlage_name jahr monat monat_name aktualisiert_um quellen hinweise pv_erzeugung_kwh einspeisung_kwh netzbezug_kwh
@@ -528,7 +528,9 @@ wp_jaz_ohne_zusatzheizung_grund wp_jaz_ohne_zusatzheizung_hinweis wp_jaz_ohne_zu
 wp_jaz_ohne_zusatzheizung_nenner_kwh wp_geraete wp_moeglich wp_kaelte_kwh wp_strom_warmwasser_kwh wp_starts_summe_monat
 wp_starts_max_tag wp_betriebsstunden_summe_monat wp_betriebsstunden_max_tag hat_waermepumpe emob_ladung_kwh emob_km
 emob_verbrauch_100km emob_verbrauch_quelle emob_verbrauch_basis_kwh emob_verbrauch_basis_km emob_ladung_gesamt_kwh
-emob_ladung_pv_kwh emob_ladung_netz_kwh emob_ladung_extern_kwh emob_v2h_kwh hat_emobilitaet bkw_erzeugung_kwh bkw_eigenverbrauch_kwh
+emob_ladung_pv_kwh emob_ladung_netz_kwh emob_ladung_extern_kwh emob_v2h_kwh emob_nicht_zugeordnet_kwh
+emob_nicht_zugeordnet_pv_kwh emob_nicht_zugeordnet_netz_kwh emob_gast_kwh emob_gast_pv_kwh emob_gast_netz_kwh
+hat_emobilitaet bkw_erzeugung_kwh bkw_eigenverbrauch_kwh
 hat_balkonkraftwerk sonstiges_erzeugung_kwh sonstiges_eigenverbrauch_kwh sonstiges_einspeisung_kwh sonstiges_verbrauch_kwh
 abgabe_dritte_kwh sonstiges_bezug_pv_kwh sonstiges_bezug_netz_kwh sonstiges_geraete hat_sonstiges einspeise_erloes_euro
 einspeisung_neg_preis_kwh nicht_vergueteter_erloes_euro netzbezug_kosten_euro netzbezug_arbeitspreis_kosten_euro

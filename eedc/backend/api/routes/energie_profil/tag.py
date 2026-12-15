@@ -224,11 +224,12 @@ def _emob_geraete(investitionen_by_id: dict, datum: date, *, nur_privat: bool = 
     """Die am ``datum`` aktiven Wallboxen und E-Autos (Ids, numerisch sortiert) — geteilt von ``_mit_emob_heute`` (alle
     Geräte, Karten «Heute») und ``_emob_ladung_tag`` (``nur_privat``: ohne Dienstgeräte, ``ist_dienstlich`` — die
     Gerätemenge der Heimladung von *Cockpit → Monat* und ``tage-werte.wallbox_ladung``; Päckchen BB2, N-783)."""
-    from backend.core.investition_parameter import ist_dienstlich
+    from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
 
+    # E-15: ``nur_privat`` lässt auch ein Gastfahrzeug weg — seine Ladung ist nicht die Heimladung des Haushalts.
     return sorted((i for i, inv in investitionen_by_id.items()
                    if inv.typ in ("wallbox", "e-auto") and inv.ist_aktiv_an(datum)
-                   and not (nur_privat and ist_dienstlich(inv))), key=int)
+                   and not (nur_privat and (ist_dienstlich(inv) or ist_gast_eauto(inv)))), key=int)
 
 
 async def _emob_komp_und_deckung(db, anlage, investitionen_by_id: dict, datum: date) -> tuple[dict, bool]:

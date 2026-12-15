@@ -1038,3 +1038,303 @@ def test_f4_null_km_nennt_den_gepflegten_vergleichsverbrauch():
     )
     assert erg.verwendeter_verbrauch_l_100km == pytest.approx(5.5)
     assert erg.ersparnis_euro == pytest.approx(-3.0)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Stufe 2a «E-Mobilität abschließen» (15.12.2026) — Fahrzeugart (E-15, E-16, E-17, E-19)
+# ═════════════════════════════════════════════════════════════════════════════
+
+G = 4
+
+
+def test_2a_gast_vom_rest_abgezogen_nie_empfaenger_und_w1():
+    """E-19 Satz 2: «Heim: gesamt» eines Gastfahrzeugs wird vom Rest abgezogen (Wallbox-Anteil 50 % ⇒ 50/50) und steht
+    eigens; das private Auto bekommt den Rest. Gegenproben: ohne Zahl wirkungslos; nur ein Gast ⇒ W-1 (die Wallbox ist
+    das private Auto, der Gast zählt dafür nicht als Fahrzeug)."""
+    e = _e({B: B_OHNE}, gast_je_inv={G: {"ladung_kwh": 100.0}}, heim_gesamt={G})
+    assert e.je_auto[B].ladung_kwh == pytest.approx(300.0) and G not in e.je_auto
+    assert _pn(e.gast_je_auto[G]) == (pytest.approx(50.0), pytest.approx(50.0))
+    assert e.pool.ladung_kwh + e.gast_je_auto[G].ladung_kwh == pytest.approx(e.wallbox_summe.ladung_kwh)
+    ohne_zahl = _e({B: B_OHNE}, gast_je_inv={G: {"km_gefahren": 300.0}})
+    assert ohne_zahl.gast_je_auto == {} and ohne_zahl.je_auto[B].ladung_kwh == pytest.approx(400.0)
+    nur_gast = _e({}, gast_je_inv={G: {"ladung_kwh": 100.0}}, heim_gesamt={G})
+    assert nur_gast.pool.ladung_kwh == pytest.approx(300.0) and nur_gast.rest_zugeordnet is True
+    assert nur_gast.gast_je_auto[G].ladung_kwh == pytest.approx(100.0)
+
+
+def test_2a_fahrzeugart_km_des_monats_und_schreib_regel():
+    """Die eine Lese-Stelle (E-15/E-16/E-19 Satz 3/4) und die Regel der Schreib-Route."""
+    from backend.core.investition_parameter import (
+        fahrzeugart, fahrzeugart_fehler, km_des_monats, mit_km_bestaetigt,
+    )
+    E_, H_, G_ = {}, {"fahrzeugart": "plug_in_hybrid"}, {"fahrzeugart": "gastfahrzeug"}
+    assert (fahrzeugart(E_), fahrzeugart({"fahrzeugart": " Plug_In_Hybrid "}), fahrzeugart({"fahrzeugart": "x"})) == (
+        "elektroauto", "plug_in_hybrid", "elektroauto")
+    assert km_des_monats(E_, {}, 2026, 6) == 0.0, "Elektroauto: fehlender Wert ist 0 (wie am HEAD)"
+    assert km_des_monats(H_, {}, 2026, 6) is None, "Hybrid: fehlender Wert ist nicht erfasst"
+    assert km_des_monats(H_, {"km_gefahren": 0}, 2026, 6) == 0.0, "eingetragene 0 ist ein Wert"
+    assert km_des_monats(H_, {}, 2026, 6, quelle_zugeordnet=True) == 0.0, "laufend: zugeordnete Quelle zählt"
+    assert km_des_monats(G_, {"km_gefahren": 300}, 2026, 6) is None, "Gast: nie km"
+    offen = {**H_, "km_bestaetigt_ab": "offen"}
+    assert km_des_monats(offen, {"km_gefahren": 900}, 2026, 6) is None
+    ab_juni = mit_km_bestaetigt(offen, 2026, 6)
+    assert ab_juni["km_bestaetigt_ab"] == "2026-06" and offen["km_bestaetigt_ab"] == "offen", "Kopie"
+    assert (km_des_monats(ab_juni, {"km_gefahren": 900}, 2026, 5),
+            km_des_monats(ab_juni, {"km_gefahren": 900}, 2026, 6)) == (None, 900.0)
+    assert fahrzeugart_fehler("e-auto", {**G_, "ist_dienstlich": True}) is not None
+    assert fahrzeugart_fehler("e-auto", {"fahrzeugart": "lkw"}) is not None
+    assert fahrzeugart_fehler("e-auto", G_) is None and fahrzeugart_fehler("e-auto", {}) is None
+    assert fahrzeugart_fehler("wallbox", {"fahrzeugart": "lkw"}) is None
+
+    # E-19 Satz 1/4 (Nachbesserung N1): die km der Rest-Verteilung und des Extern-Anteils kommen aus derselben Regel —
+    # ein bestehender Hybrid «offen» mit rohen 1500 km bekommt neben A (1000 km) nichts; nach der Bestätigung teilen
+    # beide nach km. Gegenprobe im selben Test: ohne Fahrzeugart (Elektroauto) teilen die rohen km wie vorher.
+    from backend.services.eauto_wirtschaftlichkeit import build_emob_pool_ctx, emob_extern_im_monat
+
+    daten = {(1, 2026, 6): {"km_gefahren": 1000}, (2, 2026, 6): {"km_gefahren": 1500},
+             (30, 2026, 6): {"ladung_kwh": 200.0, "ladung_pv_kwh": 80.0, "ladung_extern_kwh": 10.0,
+                             "ladung_extern_euro": 5.0}}
+    for b_param, erwartet_a, erwartet_b, nenner in ((offen, 200.0, 0.0, 1000.0), (ab_juni, 80.0, 120.0, 2500.0),
+                                                     ({}, 80.0, 120.0, 2500.0)):
+        ctx = build_emob_pool_ctx(daten, {1, 2}, {30}, fahrzeug_je_inv={1: {}, 2: b_param})
+        je_auto = ctx.entscheide[(2026, 6)].je_auto
+        assert (je_auto[1].ladung_kwh, je_auto[2].ladung_kwh) == pytest.approx((erwartet_a, erwartet_b)), b_param
+        assert ctx.eauto_km_by_month[(2026, 6)] == nenner, "Nenner des Extern-Anteils nach derselben Regel"
+        assert emob_extern_im_monat(ctx, 1000.0, 2026, 6, {})[0] == pytest.approx(10.0 * 1000.0 / nenner)
+
+
+@pytest.mark.asyncio
+async def test_2a_umstellung_beim_start_und_routen(db, monkeypatch):
+    """E-19 Satz 4: die Start-Umstellung (idempotent, nur mit gepflegtem Eigenverbrauch und ohne Fahrzeugart) und die
+    Routen — 400 für Gast + Dienstwagen und unbekannte Werte, Bestätigung der km ab dem laufenden Monat."""
+    from fastapi import HTTPException
+
+    from backend.api.routes.investitionen import crud
+    from backend.api.routes.investitionen.schemas import InvestitionCreate, InvestitionUpdate
+    from backend.core.database import _migrate_eauto_fahrzeugart_backfill
+    from backend.services import emob_heimlade_quellen
+
+    a, (hyb, bev, gewaehlt) = await _anlage(db, ("e-auto", "Hybrid", False), ("e-auto", "BEV", False),
+                                            ("e-auto", "Gewählt", False))
+    hyb.parameter = {"eigener_verbrauch_l_100km": 5.5, "elektrischer_fahranteil_prozent": 40}
+    gewaehlt.parameter = {"eigener_verbrauch_l_100km": 5.5, "fahrzeugart": "elektroauto"}
+    bev.parameter = {"eigener_verbrauch_l_100km": 0}
+    await db.commit()
+    for _ in range(2):  # idempotent
+        await (await db.connection()).run_sync(_migrate_eauto_fahrzeugart_backfill)
+        await db.commit()
+    for inv in (hyb, bev, gewaehlt):
+        await db.refresh(inv)
+    assert hyb.parameter == {"eigener_verbrauch_l_100km": 5.5, "elektrischer_fahranteil_prozent": 40,
+                             "fahrzeugart": "plug_in_hybrid", "km_bestaetigt_ab": "offen"}, "nichts gelöscht"
+    assert bev.parameter == {"eigener_verbrauch_l_100km": 0}
+    assert gewaehlt.parameter == {"eigener_verbrauch_l_100km": 5.5, "fahrzeugart": "elektroauto"}
+
+    with pytest.raises(HTTPException) as ex:
+        await crud.create_investition(InvestitionCreate(
+            anlage_id=a.id, typ="e-auto", bezeichnung="Gast", anschaffungsdatum=date(2024, 1, 1),
+            parameter={"fahrzeugart": "gastfahrzeug", "ist_dienstlich": True}), db=db)
+    assert ex.value.status_code == 400
+    with pytest.raises(HTTPException) as ex:
+        await crud.update_investition(bev.id, InvestitionUpdate(parameter={"fahrzeugart": "lkw"}), db=db)
+    assert ex.value.status_code == 400
+    gast = await crud.create_investition(InvestitionCreate(
+        anlage_id=a.id, typ="e-auto", bezeichnung="Gast", anschaffungsdatum=date(2024, 1, 1),
+        parameter={"fahrzeugart": "gastfahrzeug"}), db=db)
+    assert gast.parameter == {"fahrzeugart": "gastfahrzeug"}
+    # B4 (Gernot 15.12.2026: «Gast trägt keine Kosten», E-15): abgewiesen wird ein Gast mit Kosten — beim Anlegen, beim
+    # Nachtragen und beim Umstellen auf Gast mit stehenden Kosten; es zählt der Stand NACH dem Schreiben.
+    for kosten in ({"anschaffungskosten_gesamt": 5000.0}, {"anschaffungskosten_alternativ": 1.0},
+                   {"betriebskosten_jahr": 120.0}):
+        with pytest.raises(HTTPException) as ex:
+            await crud.create_investition(InvestitionCreate(
+                anlage_id=a.id, typ="e-auto", bezeichnung="Gast", anschaffungsdatum=date(2024, 1, 1),
+                parameter={"fahrzeugart": "gastfahrzeug"}, **kosten), db=db)
+        assert ex.value.status_code == 400 and "Gastfahrzeug trägt keine Kosten" in ex.value.detail
+    with pytest.raises(HTTPException) as ex:
+        await crud.update_investition(gast.id, InvestitionUpdate(betriebskosten_jahr=120.0), db=db)
+    assert ex.value.status_code == 400 and "«Betriebskosten/Jahr (€)»" in ex.value.detail
+    gewaehlt.anschaffungskosten_gesamt = 30000.0
+    await db.commit()
+    with pytest.raises(HTTPException) as ex:
+        await crud.update_investition(gewaehlt.id, InvestitionUpdate(parameter={"fahrzeugart": "gastfahrzeug"}), db=db)
+    assert ex.value.status_code == 400 and "«Anschaffungskosten (€)»" in ex.value.detail
+    umgestellt = await crud.update_investition(gewaehlt.id, InvestitionUpdate(
+        parameter={"fahrzeugart": "gastfahrzeug"}, anschaffungskosten_gesamt=None), db=db)
+    assert (umgestellt.parameter["fahrzeugart"], umgestellt.anschaffungskosten_gesamt) == ("gastfahrzeug", None)
+    dw_kosten = await crud.create_investition(InvestitionCreate(  # Gegenprobe: ein Dienstwagen behält Kosten (E-7)
+        anlage_id=a.id, typ="e-auto", bezeichnung="DW", anschaffungsdatum=date(2024, 1, 1),
+        parameter={"ist_dienstlich": True}, anschaffungskosten_gesamt=40000.0), db=db)
+    assert dw_kosten.anschaffungskosten_gesamt == 40000.0
+
+    monkeypatch.setattr(emob_heimlade_quellen, "laufender_monat", lambda: (2026, 12))
+    with pytest.raises(HTTPException) as ex:
+        await crud.km_bestaetigen(bev.id, db=db)
+    assert ex.value.status_code == 400, "nur bei einem Plug-in-Hybrid"
+
+    # Nachbesserung N2 (E-19 Satz 4 «ändert oder bestätigt»): eine neue Zuordnung von «Gefahrene km» am Hybrid «offen»
+    # setzt die Schwelle auf den laufenden Monat; Elektroauto und Gast bleiben unberührt (Gegenprobe), ein Hybrid mit
+    # Monat auch (auch bei «Keine»).
+    from backend.api.routes.datenquellen import QuelleSetRequest, set_feld_quelle
+    from backend.services.datenquellen_resolver import QUELLE_HA_APP, QUELLE_KEINE
+
+    for inv in (bev, gast, hyb):
+        await set_feld_quelle(a.id, f"inv_energy_{inv.id}_km_gefahren",
+                              QuelleSetRequest(quelle=QUELLE_HA_APP, entity_id=f"sensor.km_{inv.id}"), db)
+        await db.refresh(inv)
+    assert bev.parameter == {"eigener_verbrauch_l_100km": 0}
+    assert gast.parameter == {"fahrzeugart": "gastfahrzeug"}
+    assert hyb.parameter["km_bestaetigt_ab"] == "2026-12"
+    monkeypatch.setattr(emob_heimlade_quellen, "laufender_monat", lambda: (2027, 1))
+    await set_feld_quelle(a.id, f"inv_energy_{hyb.id}_km_gefahren", QuelleSetRequest(quelle=QUELLE_KEINE), db)
+    await db.refresh(hyb)
+    assert hyb.parameter["km_bestaetigt_ab"] == "2026-12", "mit Monat: keine Wirkung"
+
+    neu = await crud.km_bestaetigen(hyb.id, db=db)
+    assert neu.parameter["km_bestaetigt_ab"] == "2027-01", "die Route bestätigt ab dem laufenden Monat"
+    assert neu.parameter["elektrischer_fahranteil_prozent"] == 40
+
+
+async def _welt_2a(db):
+    """Wallbox 400 (200 PV), Elektroauto A 1000 km, Plug-in-Hybrid H mit «Heim: gesamt» 50 und Extern 20 kWh/12 € ohne km,
+    Gastfahrzeug G mit «Heim: gesamt» 100, Dienstwagen DW mit 800 km und «Heim: gesamt» 0 (40 000 €, Alternative 30 000 €) — Monat 06/2026,
+    mit PV, Monatsdaten und Tarif für Cockpit, Hubs, Community, HA-Export, Aussichten und ROI."""
+    a, invs = await _anlage(db, ("pv-module", "Dach", False), ("wallbox", "WB", False), ("e-auto", "A", False),
+                            ("e-auto", "H", False), ("e-auto", "G", False), ("e-auto", "DW", True))
+    pv, wb, ea, h, g, dw = invs
+    pv.leistung_kwp = 10.0
+    pv.anschaffungskosten_gesamt = 12000.0
+    h.parameter = {"fahrzeugart": "plug_in_hybrid"}
+    g.parameter = {"fahrzeugart": "gastfahrzeug"}
+    # B3/B6: ein Dienstwagen mit Kosten und Jahresfahrleistung, «Heim: gesamt» 0 (E-6) — ROI «nicht bewertet», Kosten
+    # bleiben.
+    dw.parameter = {"ist_dienstlich": True, "jahresfahrleistung_km": 20000}
+    dw.anschaffungskosten_gesamt, dw.anschaffungskosten_alternativ = 40000.0, 30000.0
+    db.add(Monatsdaten(anlage_id=a.id, jahr=2026, monat=6, einspeisung_kwh=400.0, netzbezug_kwh=100.0))
+    db.add(Strompreis(anlage_id=a.id, verwendung="allgemein", gueltig_ab=date(2024, 1, 1),
+                      netzbezug_arbeitspreis_cent_kwh=30.0, einspeiseverguetung_cent_kwh=8.0))
+    zeilen = {pv: ({"pv_erzeugung_kwh": 1000.0}, None), wb: (WB_400, None), ea: ({"km_gefahren": 1000.0}, None),
+              h: ({"ladung_kwh": 50.0, "ladung_extern_kwh": 20.0, "ladung_extern_euro": 12.0}, PROV_FORM),
+              g: ({"ladung_kwh": 100.0}, PROV_FORM), dw: ({"km_gefahren": 800.0, "ladung_kwh": 0.0}, PROV_FORM)}
+    imd = {}
+    for inv, (daten, prov) in zeilen.items():
+        imd[inv.id] = InvestitionMonatsdaten(investition_id=inv.id, jahr=2026, monat=6, verbrauch_daten=daten,
+                                             source_provenance=prov)
+        db.add(imd[inv.id])
+    await db.commit()
+    return a, ea, h, g, dw, imd
+
+
+async def _sichten_2a(db, a):
+    from backend.api.routes.aktueller_monat import get_aktueller_monat
+    from backend.api.routes.investitionen.dashboard_eauto import get_eauto_dashboard
+    from backend.api.routes.investitionen.dashboard_wallbox import get_wallbox_dashboard
+    from backend.services.community_service import prepare_community_data
+
+    (fakt,) = [f for f in await lade_monats_fakten(db, a.id) if f.schluessel == (2026, 6)]
+    hub = {d.investition.bezeichnung: d.zusammenfassung for d in await get_eauto_dashboard(a.id, None, db)}
+    (wbhub,) = await get_wallbox_dashboard(anlage_id=a.id, strompreis_cent=None, db=db)
+    monat = await get_aktueller_monat(a.id, 2026, 6, db)
+    mw = (await prepare_community_data(db, a.id))["monatswerte"][0]
+    return fakt.emob, hub, wbhub.zusammenfassung, monat, mw
+
+
+async def _weitere_sichten_2a(db, a):
+    """B6: Cockpit-Übersicht, Cockpit → Jahr, Nachhaltigkeit, monats_co2, HA-Export (Anlage und Gerät), Aussichten, ROI."""
+    from sqlalchemy import select
+
+    from backend.api.routes.aussichten import get_finanz_prognose
+    from backend.api.routes.cockpit.nachhaltigkeit import get_nachhaltigkeit
+    from backend.api.routes.cockpit.uebersicht import get_cockpit_uebersicht
+    from backend.api.routes.ha_export import calculate_anlage_sensors
+    from backend.api.routes.ha_export.investition_sensoren import calculate_investition_sensors
+    from backend.api.routes.ha_export.sensoren import _load_emob_pool_ctx
+    from backend.api.routes.investitionen.roi import get_roi_dashboard
+    from backend.models.strompreis import Strompreis as _Sp
+    from backend.services.jahres_aggregat import baue_jahr
+    from backend.services.monats_co2 import co2_bilanz_aus_fakt
+
+    (fakt,) = [f for f in await lade_monats_fakten(db, a.id) if f.schluessel == (2026, 6)]
+    invs = (await db.execute(select(Investition).where(Investition.anlage_id == a.id))).scalars().all()
+    ctx = await _load_emob_pool_ctx(db, invs)
+    sp = (await db.execute(select(_Sp).where(_Sp.anlage_id == a.id))).scalars().first()
+    geraet = {}
+    for inv in invs:
+        if inv.typ == "e-auto":
+            werte = {sv.definition.key: sv.value for sv in await calculate_investition_sensors(db, inv, sp, ctx)}
+            geraet[inv.bezeichnung] = werte.get("e_auto_ersparnis_vs_benzin_euro")
+    return {
+        "ue": await get_cockpit_uebersicht(anlage_id=a.id, jahr=2026, db=db),
+        "jahr": (await baue_jahr(db, a.id, 2026, heute=date(2026, 12, 15)))["kopf"],
+        "nachhaltigkeit": await get_nachhaltigkeit(anlage_id=a.id, db=db),
+        "monats_co2": co2_bilanz_aus_fakt(fakt, {i.id: i.parameter for i in invs if i.typ == "e-auto"}),
+        "ha": {sv.definition.key: sv.value for sv in await calculate_anlage_sensors(db, a)},
+        "geraet": geraet,
+        "aussichten": await get_finanz_prognose(anlage_id=a.id, monate=12, db=db),
+        "roi": await get_roi_dashboard(anlage_id=a.id, strompreis_cent=None, einspeiseverguetung_cent=None,
+                                       benzinpreis_euro=None, jahr=None, db=db),
+    }
+
+
+@pytest.mark.asyncio
+async def test_2a_hybrid_ohne_km_und_gast_ueber_alle_sichten(db):
+    """Eine Welt, alle Sichten: der Gast steht eigens (E-17-Felder in Cockpit → Monat und Wallbox-Hub, abgezogen in der
+    Community), der Hybrid ohne km behält seine Ladung, hat aber keine Ersparnis und schickt keine km. Gegenproben in
+    derselben Welt: Hybrid mit eingetragener 0 rechnet wie ein Elektroauto; ohne Fahrzeugart ist G ein privates Auto."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.services.monats_fakten import emob_ladung_der_co2_bilanz, extern_euro_der_ersparnis
+
+    a, ea, h, g, dw, imd = await _welt_2a(db)
+    emob, hub, wb, monat, mw = await _sichten_2a(db, a)
+    assert _pn(emob.je_auto[ea.id]) == (pytest.approx(125.0), pytest.approx(125.0))
+    assert _pn(emob.je_auto[h.id]) == (pytest.approx(25.0), pytest.approx(25.0)) and g.id not in emob.je_auto
+    assert (emob.ladung_kwh, emob.km, emob.km_nicht_erfasst) == (pytest.approx(300.0), 1000.0, frozenset({h.id}))
+    assert (emob.gast_pv_kwh, emob.gast_netz_kwh) == (pytest.approx(50.0), pytest.approx(50.0))
+    assert (monat.emob_ladung_kwh, monat.emob_gast_kwh, monat.emob_gast_pv_kwh, monat.emob_nicht_zugeordnet_kwh) == (
+        pytest.approx(300.0), pytest.approx(100.0), pytest.approx(50.0), pytest.approx(0.0))
+    assert monat.emob_ersparnis_euro == pytest.approx(hub["A"]["ersparnis_vs_benzin_euro"]), "nur A trägt Ersparnis"
+    assert (hub["H"]["ersparnis_vs_benzin_euro"], hub["H"]["gesamt_km"], hub["H"]["gesamt_ladung_kwh"]) == (
+        None, None, pytest.approx(70.0)), "Heim 50 + Extern 20"
+    assert (hub["G"]["fahrzeugart"], hub["G"]["ersparnis_vs_benzin_euro"], hub["G"]["gesamt_ladung_kwh"]) == (
+        "gastfahrzeug", None, pytest.approx(100.0))
+    assert (wb["emob_gast_kwh"], wb["emob_nicht_zugeordnet_kwh"]) == (pytest.approx(100.0), pytest.approx(0.0))
+    assert "eauto_km" not in mw, "ein Hybrid ohne erfasste km lädt — Verbrauch je 100 km wäre zu hoch"
+    assert (mw["wallbox_ladung_kwh"], mw["wallbox_ladung_pv_kwh"]) == (pytest.approx(300.0), pytest.approx(150.0))
+    # B6: dieselbe Welt über die übrigen Sichten. B1 (E-19 Satz 3): das Extern von H (12 €) zieht keine Ersparnis ab —
+    # Übersicht = Cockpit → Jahr = Cockpit → Monat = Hub A. B2 (CO₂ wie Geld): H geht nicht in die CO₂-Bilanz der
+    # E-Mobilität ein (nur A: 125/125). B3: der Dienstwagen ist im ROI nicht bewertet, seine Kosten bleiben; der HA-Sensor
+    # zeigt wie der Hub 0.
+    w = await _weitere_sichten_2a(db, a)
+    assert extern_euro_der_ersparnis(emob) == pytest.approx(0.0) and emob.extern_euro == pytest.approx(12.0)
+    assert w["ue"].emob_ersparnis_euro == pytest.approx(w["jahr"]["emob_ersparnis_euro"]) == pytest.approx(
+        monat.emob_ersparnis_euro) == pytest.approx(hub["A"]["ersparnis_vs_benzin_euro"])
+    assert emob_ladung_der_co2_bilanz(emob) == (pytest.approx(125.0), pytest.approx(125.0))
+    assert w["ue"].co2_emob_kg == pytest.approx(w["nachhaltigkeit"].co2_emob_kg, abs=0.1) == pytest.approx(
+        w["monats_co2"].co2_emob_kg, abs=0.1)
+    assert w["ha"]["co2_ersparnis_kg"] == pytest.approx(w["ue"].co2_gesamt_kg, abs=0.1)
+    assert (w["geraet"]["DW"], hub["DW"]["ersparnis_vs_benzin_euro"]) == (0.0, 0.0)
+    assert w["geraet"]["A"] == pytest.approx(hub["A"]["ersparnis_vs_benzin_euro"])
+    (dw_zeile,) = [b for b in w["roi"].berechnungen if b.investition_bezeichnung == "DW"]
+    assert (dw_zeile.jahres_einsparung, dw_zeile.relevante_kosten, dw_zeile.detail_berechnung["nicht_bewertet"]) == (
+        0.0, 10000.0, True)
+    assert w["roi"].gesamt_relevante_kosten == pytest.approx(22000.0), "PV 12 000 + Dienstwagen 10 000; Gast ohne Kosten"
+    assert w["aussichten"].kapitaleinsatz_euro == pytest.approx(w["roi"].gesamt_kapitaleinsatz)
+
+    imd[h.id].verbrauch_daten = {"ladung_kwh": 50.0, "ladung_extern_kwh": 20.0, "ladung_extern_euro": 12.0,
+                                 "km_gefahren": 0.0}
+    flag_modified(imd[h.id], "verbrauch_daten")
+    g.parameter = {}
+    flag_modified(g, "parameter")
+    await db.commit()
+    emob, hub, wb, monat, mw = await _sichten_2a(db, a)
+    assert emob.km_nicht_erfasst == frozenset() and hub["H"]["ersparnis_vs_benzin_euro"] is not None
+    assert emob.gast_je_auto == {} and emob.ladung_kwh == pytest.approx(400.0) and mw["eauto_km"] == pytest.approx(1000.0)
+    assert monat.emob_gast_kwh == pytest.approx(0.0)
+    # Gegenprobe B1/B2: mit eingetragener 0 trägt H sein Extern und seine Ladung wieder — in allen Sichten dieselbe Zahl.
+    w = await _weitere_sichten_2a(db, a)
+    assert extern_euro_der_ersparnis(emob) == pytest.approx(12.0)
+    assert emob_ladung_der_co2_bilanz(emob) == (pytest.approx(emob.ladung_pv_kwh), pytest.approx(emob.ladung_netz_kwh))
+    assert w["ue"].emob_ersparnis_euro == pytest.approx(w["jahr"]["emob_ersparnis_euro"]) == pytest.approx(
+        monat.emob_ersparnis_euro)
+    assert w["ue"].co2_emob_kg == pytest.approx(w["nachhaltigkeit"].co2_emob_kg, abs=0.1)

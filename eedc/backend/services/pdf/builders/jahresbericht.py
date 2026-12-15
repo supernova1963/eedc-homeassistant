@@ -36,7 +36,7 @@ from backend.core.berechnungen import (
 )
 from backend.core.berechnungen.dienstliche_ladekosten import DIENSTLICHE_LADEKOSTEN_HINWEIS
 from backend.core.investition_kennwerte import get_speicher_kapazitaet_kwh
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
 from backend.services.waermepumpe_jahreskennzahlen import waermepumpe_jahreskennzahlen
 from backend.services.monats_fakten import finanz_zeile_eingabe, lade_monats_fakten
 from backend.services.monats_co2 import co2_bilanz_aus_fakt
@@ -337,7 +337,7 @@ async def _bestand(db: AsyncSession, anlage, anlage_id: int, jahr: Optional[int]
     # DI-3: Dienstwagen zählen nicht als (private) E-Mobilität — konsistent zum
     # Cockpit (`hat_emobilitaet` schließt dienstliche Fahrzeuge aus).
     hat_emobilitaet = any(
-        i.typ in ("e-auto", "wallbox") and not ist_dienstlich(i)
+        i.typ in ("e-auto", "wallbox") and not ist_dienstlich(i) and not ist_gast_eauto(i)  # E-15
         for i in investitionen
     )
     hat_bkw = any(i.typ == "balkonkraftwerk" for i in investitionen)

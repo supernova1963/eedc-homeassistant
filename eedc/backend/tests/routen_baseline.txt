@@ -272,6 +272,7 @@ POST /api/infothek/migration/batch
 POST /api/infothek/migration/{investition_id}
 POST /api/infothek/{eintrag_id}/dateien
 POST /api/investitionen/
+POST /api/investitionen/{investition_id}/km-bestaetigen
 POST /api/korrekturprofil/{anlage_id}/aggregate
 POST /api/korrekturprofil/{anlage_id}/wetter-backfill
 POST /api/live/mqtt/gateway/mappings

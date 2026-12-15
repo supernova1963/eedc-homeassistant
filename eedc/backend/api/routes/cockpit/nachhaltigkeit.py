@@ -29,14 +29,11 @@ from backend.api.deps import get_db
 from backend.models.investition import Investition
 from backend.core.berechnungen import CO2_FAKTOREN, co2_aequivalente, eigenverbrauch_ohne_verluste_kwh
 from backend.core.calculations import berechne_co2_bilanz
-from backend.services.eauto_wirtschaftlichkeit import (
-    fossil_getankte_liter,
-    km_gewichtete_eauto_params,
-)
+from backend.services.eauto_wirtschaftlichkeit import km_gewichtete_eauto_params
 from typing import Optional
 
 from backend.core.berechnungen.waermepumpe_kennzahl import ersparnis_vorbehalt
-from backend.services.monats_fakten import MonatsFakt, lade_monats_fakten
+from backend.services.monats_fakten import MonatsFakt, emob_ladung_der_co2_bilanz, lade_monats_fakten
 from backend.api.routes.cockpit._shared import MONATSNAMEN
 
 router = APIRouter()
@@ -178,17 +175,11 @@ async def get_nachhaltigkeit(
             # gehört nicht in die vermiedene Heiz-Emission.
             wp_strom_kuehlen_kwh=fakt.wp.modus_strom_kuehlen_kwh,
             emob_km=fakt.emob.km,
-            emob_netz_ladung_kwh=fakt.emob.ladung_netz_kwh,
+            # CO₂ wie Geld (Gernot 15.12.2026): ohne die Ladung der Hybride ohne erfasste km (E-19 Satz 3).
+            emob_netz_ladung_kwh=emob_ladung_der_co2_bilanz(fakt.emob)[1],
             # N-672: die PV-Ladung trägt den Strommix wie die Netzladung (eine kWh ist einmal CO₂).
-            emob_pv_ladung_kwh=fakt.emob.ladung_pv_kwh,
+            emob_pv_ladung_kwh=emob_ladung_der_co2_bilanz(fakt.emob)[0],
             benzin_verbrauch_liter=fakt.emob.km / 100 * vergleich_l_100km,
-            # #331: der real getankte Anteil eines Plug-in-Hybrids mindert die
-            # vermiedene Emission. Für ein BEV ist er 0.
-            fossil_getankt_liter=fossil_getankte_liter(
-                km_je_fahrzeug=fakt.emob.km_je_fahrzeug,
-                fahrverbrauch_je_fahrzeug=fakt.emob.fahrverbrauch_je_fahrzeug,
-                params_je_fahrzeug=eauto_parameter,
-            ),
         )
 
         # Die Komponenten werden hier geklemmt ausgewiesen — anders als im

@@ -62,8 +62,6 @@ from backend.services.speicher_wirtschaftlichkeit import (
     berechne_ist_wirkungsgrad,
 )
 from backend.services.eauto_wirtschaftlichkeit import (
-    eigener_verbrauch_l_100km,
-    fahranteil_prozent,
     letzter_kraftstoffpreis_aus_lookup,
     resolve_eauto_benzinpreis,
 )

@@ -339,10 +339,14 @@ class EmobFakten:
     #: km je Fahrzeug (``Investition.id``) — Voraussetzung dafür, dass eine
     #: Ersparnis je Fahrzeug mit DESSEN Verbrauchs-Parameter gerechnet wird (G20-2).
     km_je_fahrzeug: dict[int, float] = field(default_factory=dict)
+    #: E-16/E-19 Satz 3/4: die privaten Plug-in-Hybride in Betrieb, deren km in diesem Monat **nicht erfasst** sind (kein
+    #: Wert, keine Zeile oder vor ``km_bestaetigt_ab``, ``investition_parameter.km_des_monats``) — sie haben keine
+    #: E-Mob-Ersparnis und keinen Verbrauch je 100 km; ihre Ladung bleibt in ``je_auto``. Ein Elektroauto steht nie darin.
+    km_nicht_erfasst: frozenset = frozenset()
     #: Elektrischer Fahrverbrauch je Fahrzeug (``Investition.id``) — dieselbe
-    #: Begründung wie ``km_je_fahrzeug`` eine Zeile höher, eine Stufe weiter:
-    #: der elektrische Fahranteil eines Plug-in-Hybrids folgt aus DESSEN
-    #: Fahrverbrauch und DESSEN ``verbrauch_kwh_100km`` (#331, Phase 4). Die
+    #: Begründung wie ``km_je_fahrzeug`` eine Zeile höher: Eingang der kWh/100 km je Auto
+    #: (N-873, ``ableitungen.eauto_effizienz_des_fakts``) und des Daten-Checkers. Einen
+    #: elektrischen Fahranteil leitet eedc daraus seit E-16 (15.12.2026) nicht mehr ab. Die
     #: anlagenweite Summe ``fahrverbrauch_kwh`` darüber bleibt unverändert —
     #: additiv statt umgedeutet (Muster ``BkwFakten.erzeugung_je_investition``).
     fahrverbrauch_je_fahrzeug: dict[int, float] = field(default_factory=dict)
@@ -431,6 +435,33 @@ class EmobFakten:
     wallbox_summe_gemessen: EmobLadungPool = field(
         default_factory=lambda: EmobLadungPool(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "")
     )
+    #: E-15/E-19 Satz 2: die Zahl je Gastfahrzeug (``inv_id → AutoHeimladung``) — vom Rest der Wallbox abgezogen, nicht
+    #: in ``ladung_kwh`` (Heimladung der eigenen Autos), nicht in der Ersparnis; Verbrauch der Wallbox.
+    gast_je_auto: dict = field(default_factory=dict)
+    #: E-15: die gespeicherten Zeilen der Gastfahrzeuge (``inv_id →``, roh) — für *Cockpit → Monat*, das den Monat neu
+    #: entscheidet (wie ``dienstlich_ladedaten_je_inv``).
+    gast_ladedaten_je_inv: dict = field(default_factory=dict)
+
+    @property
+    def gast_pv_kwh(self) -> float:
+        """PV-Teil der Gastfahrzeuge mit Zahl je Auto (nach dem PV-Anteil der Wallbox), kWh."""
+        return sum(a.pv_kwh for a in self.gast_je_auto.values())
+
+    @property
+    def gast_netz_kwh(self) -> float:
+        """Netz-Teil der Gastfahrzeuge mit Zahl je Auto, kWh."""
+        return sum(a.netz_kwh for a in self.gast_je_auto.values())
+
+    @property
+    def nicht_zugeordnet_pv_kwh(self) -> float:
+        """E-17: PV-Teil des Rests der Wallbox, den kein Auto trägt («Nicht zugeordnet»), kWh; 0, wenn der Rest an die
+        Autos (oder bei W-1 an die Wallbox als eigenes Auto) ging."""
+        return 0.0 if self.rest_zugeordnet else self.rest_pv_kwh
+
+    @property
+    def nicht_zugeordnet_netz_kwh(self) -> float:
+        """E-17: Netz-Teil von «Nicht zugeordnet», kWh."""
+        return 0.0 if self.rest_zugeordnet else self.rest_netz_kwh
 
 @dataclass(frozen=True)
 class SonstigesGeraetFakten:

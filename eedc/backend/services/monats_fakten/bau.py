@@ -21,7 +21,13 @@ from backend.core.berechnungen.anlagen_kwp import BKW_TYP, PV_MODUL_TYP
 from backend.core.berechnungen.erzeuger_traeger import abgetretene_bkw_ids
 from backend.models.investition import Investition
 from backend.models.monatsdaten import Monatsdaten
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import (
+    ist_dienstlich,
+    ist_plug_in_hybrid,
+    ist_privates_eauto,
+    km_der_verteilung,
+    km_des_monats,
+)
 from backend.core.investition_kennwerte import aggregiere_speicher_basis
 from backend.services.eauto_wirtschaftlichkeit import (
     eauto_zeile_ohne_altwert,
@@ -349,8 +355,10 @@ def _emob_entscheid(ctx: _FaktKontext):
     # Monatszeile ist trotzdem da (Regel 2-Ü Schritt 2, alter Gesamtwert am Auto).
     # Die Tages-Quote gilt auch für die Schätzung — dieselbe Zahl wie vor N-555,
     # als die Anreicherung sie über den Fahrverbrauch der Zeile legte.
+    eauto_je_inv = dict(zip(roh.eauto_ladedaten_ids, ctx.eauto_ladedaten))
+    inv_je_id = {i.id: i for i in ctx.investitionen}
     entscheid = entscheide_emob_heimladung(
-        eauto_je_inv=dict(zip(roh.eauto_ladedaten_ids, ctx.eauto_ladedaten)),
+        eauto_je_inv=eauto_je_inv,
         wallbox_zeilen=ctx.wallbox_ladedaten,
         wallbox_in_betrieb=ctx.wallbox_in_betrieb,
         # N-555 Stufe 2 (Regel 3): Dienstwagen und dienstliche Wallboxen getrennt — eine
@@ -379,10 +387,10 @@ def _emob_entscheid(ctx: _FaktKontext):
         },
         # Regel 2 Schritt 3: Empfänger des Rests sind alle privaten Autos in Betrieb, auch
         # die ohne Monatszeile (0 km, E6) — sonst fiele der Rest eines Monats, in dem nur
-        # die Wallbox erfasst ist, aus dem Topf.
+        # die Wallbox erfasst ist, aus dem Topf. E-15: ein Gastfahrzeug ist nie Empfänger.
         eauto_in_betrieb=[
             i.id for i in ctx.investitionen
-            if i.typ == "e-auto" and not ist_dienstlich(i)
+            if ist_privates_eauto(i)
             and ctx.aktiv(i)
         ],
         # W-1 (Konzept Regel 2 Schritt 3): „nur eine Wallbox" nur ohne Dienstwagen in Betrieb.
@@ -398,6 +406,12 @@ def _emob_entscheid(ctx: _FaktKontext):
         speicher_quote=(
             tages_summe.abgeleiteter_speicher_anteil if tages_summe is not None else None
         ),
+        # E-19 Satz 2: die Gastfahrzeuge — ihre Zahl je Auto wird vom Rest abgezogen, nie Empfänger.
+        gast_je_inv=roh.gast_je_inv or None,
+        # E-19 Satz 1: die km der Rest-Verteilung über die eine Regel (Plug-in-Hybrid ohne erfasste km zählt 0).
+        km_je_inv={
+            i: km_der_verteilung(inv_je_id.get(i, {}), z, ctx.jahr, ctx.monat) for i, z in eauto_je_inv.items()
+        },
     )
     if entscheid.anteil_abgeleitet:
         ctx.anteil_abgeleitet = True
@@ -405,10 +419,33 @@ def _emob_entscheid(ctx: _FaktKontext):
     return entscheid
 
 
+def _emob_km_der_hybride(ctx: _FaktKontext) -> tuple[float, dict[int, float], frozenset]:
+    """E-16/E-19 Satz 3/4: ``(km, km_je_fahrzeug, km_nicht_erfasst)`` der Plug-in-Hybride in Betrieb — über die eine
+    Regel ``investition_parameter.km_des_monats``. Ein Hybrid ohne Zeile, ohne Wert oder vor der Schwelle
+    ``km_bestaetigt_ab`` ist «nicht erfasst»: keine Ersparnis, kein Verbrauch je 100 km; seine Ladung bleibt."""
+    roh = ctx.roh
+    km_summe = 0.0
+    km_je: dict[int, float] = {}
+    nicht_erfasst: set[int] = set()
+    for inv in ctx.investitionen:
+        if not (ist_privates_eauto(inv) and ist_plug_in_hybrid(inv) and ctx.aktiv(inv)):
+            continue
+        zeile = roh.hybrid_km_zeilen.get(inv.id, (inv, {}))[1]
+        km = km_des_monats(inv, zeile, ctx.jahr, ctx.monat)
+        if km is None:
+            nicht_erfasst.add(inv.id)
+            continue
+        km_summe += km
+        if km:
+            km_je[inv.id] = km
+    return km_summe, km_je, frozenset(nicht_erfasst)
+
+
 def _emob_fakten(ctx: _FaktKontext, entscheid) -> EmobFakten:
     """Die ``EmobFakten`` aus dem Topf der EINEN Funktion und den Rohzeilen — RF-63, Unterphase von
     ``_emob_heimladung``."""
     roh = ctx.roh
+    hybrid_km, hybrid_km_je, km_nicht_erfasst = _emob_km_der_hybride(ctx)
     eauto_ladedaten, wallbox_ladedaten = ctx.eauto_ladedaten, ctx.wallbox_ladedaten
     pool = entscheid.pool
     return EmobFakten(
@@ -425,10 +462,13 @@ def _emob_fakten(ctx: _FaktKontext, entscheid) -> EmobFakten:
         extern_euro=pool.extern_euro,
         ladevorgaenge=pool.ladevorgaenge,
         quelle=pool.quelle,
-        km=roh.eauto_km,
+        km=roh.eauto_km + hybrid_km if hybrid_km else roh.eauto_km,
         fahrverbrauch_kwh=roh.eauto_fahrverbrauch,
         v2h_entladung_kwh=roh.eauto_v2h,
-        km_je_fahrzeug=dict(roh.eauto_km_je_fahrzeug),
+        km_je_fahrzeug={**roh.eauto_km_je_fahrzeug, **hybrid_km_je},
+        km_nicht_erfasst=km_nicht_erfasst,
+        gast_je_auto=dict(entscheid.gast_je_auto),
+        gast_ladedaten_je_inv=dict(roh.gast_je_inv),
         fahrverbrauch_je_fahrzeug=dict(roh.eauto_fahrverbrauch_je_fahrzeug),
         extern_je_fahrzeug=dict(entscheid.extern_je_auto),
         extern_ohne_auto_kwh=entscheid.extern_ohne_auto_kwh,

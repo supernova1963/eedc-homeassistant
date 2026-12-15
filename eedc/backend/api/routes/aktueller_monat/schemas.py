@@ -574,6 +574,16 @@ class AktuellerMonatResponse(BaseModel):
     netto_ertrag_euro: Optional[float] = None
     wp_ersparnis_euro: Optional[float] = None
     emob_ersparnis_euro: Optional[float] = None
+    #: E-17 (Stufe 2a, Anzeige in 2b): der Rest der Wallbox, den kein Auto trägt («Nicht zugeordnet») — kWh, PV-Teil,
+    #: Netz-Teil; Verbrauch, nicht in der E-Mob-Ersparnis. ``None`` ohne private Wallbox in Betrieb.
+    emob_nicht_zugeordnet_kwh: Optional[float] = None
+    emob_nicht_zugeordnet_pv_kwh: Optional[float] = None
+    emob_nicht_zugeordnet_netz_kwh: Optional[float] = None
+    #: E-15/E-19 Satz 2: die Zahl der Gastfahrzeuge («Heim: gesamt» am Gastfahrzeug, nach dem PV-Anteil der Wallbox
+    #: geteilt) — neben der Heimladung der eigenen Autos, nicht in der Ersparnis.
+    emob_gast_kwh: Optional[float] = None
+    emob_gast_pv_kwh: Optional[float] = None
+    emob_gast_netz_kwh: Optional[float] = None
     #: N-555 (Nebenfund 2): der Rechenweg hinter `emob_ersparnis_euro` — je Fahrzeug
     #: die Zeile, die das T-Konto dort schon trägt (km × SEIN Vergleichsverbrauch ×
     #: Benzinpreis des Monats). Der Client zeigte im Fallback „7/100 × 1,80 €", zwei

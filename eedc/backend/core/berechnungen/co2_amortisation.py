@@ -23,7 +23,7 @@ from typing import Optional
 
 from backend.core.berechnungen.erzeuger_traeger import erzeuger_traeger
 from backend.core.investition_kennwerte import get_erzeuger_kwp, get_speicher_kapazitaet_kwh
-from backend.core.investition_parameter import ist_dienstlich
+from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
 from backend.models.investition import InvestitionTyp
 
 # Hinweis: Die GRAUE_LAST_*-Richtwerte leben in core/calculations.py (neben den
@@ -110,13 +110,14 @@ def _ist_beruecksichtigt(inv, stichtag: Optional[date]) -> bool:
 
     - aktiv=False = wie gelöscht → nirgends ([[feedback_aktiv_inaktiv_semantik]]).
     - Dienstwagen-E-Autos raus ([[feedback_dienstwagen_alle_checks]]).
+    - Gastfahrzeuge raus (E-15: kein Fahrzeug des Haushalts, nicht in ROI/Kapitalrechnung).
     - stichtag (optional): graue Last fällt bei Anschaffung an → nur Investitionen,
       die bis zum Stichtag angeschafft wurden. Ohne Stichtag: alle aktiven.
     """
     if getattr(inv, "aktiv", True) is False:
         return False
 
-    if getattr(inv, "typ", None) == InvestitionTyp.E_AUTO.value and ist_dienstlich(inv):
+    if getattr(inv, "typ", None) == InvestitionTyp.E_AUTO.value and (ist_dienstlich(inv) or ist_gast_eauto(inv)):
         return False
 
     if stichtag is not None:
