@@ -204,15 +204,20 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 #### E-7 · Der Dienstwagen in der Rechnung
 
 - **Regel:** Ein Dienstwagen zählt nicht in die E-Mob-Ersparnis. Seine Ladekosten sind der eigene Posten «Dienstliche
-  Ladekosten»; der PV-Anteil zählt dort zum Netzbezugspreis, nicht zur Einspeisevergütung.
+  Ladekosten»; der PV-Anteil zählt dort zum Netzbezugspreis, nicht zur Einspeisevergütung. In Auswertungen → ROI ist
+  die Zeile des Dienstwagens «nicht bewertet» (keine Ersparnis aus der Jahresfahrleistung); eingetragene Kosten bleiben im
+  Kapitaleinsatz wie bei jeder nicht bewerteten Zeile. Der HA-Sensor «Ersparnis gegen Benzin» des Dienstwagens zeigt 0
+  wie die E-Auto-Seite.
 - **Status:** gemeinsam entschieden (15.12.2026)
 - **Entscheid:** Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 6 b (die Sitzung empfahl,
   den Satz zu bestätigen): «Dann kann ich jetzt mit der Änderung zu Punkt 5. zu anderen 8 offenen Entscheidungen =
   Empfehlung freigeben (geänderter Punkt 5!)» — Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md`
-  «Laufend», Eintrag 15.12. 10:45)
+  «Laufend», Eintrag 15.12. 10:45) · Gernot 15.12.2026 im Auswahl-Dialog zum Dienstwagen im ROI (gemessen: die Zeile
+  zeigte 1470 € im Jahr, die anderen Sichten 0): «ROI „nicht bewertet“, Kosten bleiben» (Eintrag 15.12. 17:21)
 - **Quelle:** BERECHNUNGEN «E-Mob-Ersparnis im Cockpit», Hinweis zu dienstlichen E-Autos (N-633; Formel unter
   «Dienstliche Ladekosten»)
-- **Gelesen an:** `eedc/backend/core/berechnungen/dienstliche_ladekosten.py` (PV-Teil × `netzbezug_preis_cent`)
+- **Gelesen an:** `eedc/backend/core/berechnungen/dienstliche_ladekosten.py` (PV-Teil × `netzbezug_preis_cent`);
+  `eedc/backend/api/routes/investitionen/roi_standalone.py::_eauto_nicht_bewertbar` (fragt zuerst `ist_dienstlich`)
 
 #### E-8 · Jeder E-Auto-Check prüft zuerst, ob es ein Dienstwagen ist
 
@@ -322,20 +327,26 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   **Gastfahrzeug:** nur geladene kWh — keine Kilometer-Felder, kein Verbrauch je 100 km, keine E-Mob-Ersparnis, nicht in
   der Kapitalrechnung; seine Ladung zählt als Verbrauch der Wallbox, nicht zur Heimladung der eigenen Autos. Der Schalter
   «Dienstwagen» bleibt daneben (ein Dienstwagen kann ein Hybrid sein). Jede Prüfung am E-Auto fragt neben `ist_dienstlich`
-  (E-8) die Fahrzeugart.
+  (E-8) die Fahrzeugart. Ein Gastfahrzeug trägt keine Kosten: das Speichern mit Anschaffungs-, Alternativ- oder
+  Betriebskosten wird abgewiesen, das Formular zeigt beim Gast keine Kostenfelder; kommt ein Gast mit Kosten über einen
+  Import herein, meldet es der Daten-Checker mit Lösungsweg (bis dahin zählen sie mit). Ein Gastfahrzeug kann nicht
+  zugleich Dienstwagen sein.
 - **Status:** gemeinsam entschieden (14.12.2026 · 15.12.2026)
 - **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 14.12.2026: «Gastfahrzeug: Geladene kWh als Summe ggf. pro Tag, keine KM-Stand, Kein Verbrauch
   100km, keine E-Mob-Ersparnis (gehört dem Gast).» (`~/.claude/plans/STAND.md` «Laufend», Eintrag 14.12. 09:19) · Gernot
   15.12.2026 auf die Empfehlung der Sitzung «kein eigener Investitions-Typ, aber eine Auswahl Fahrzeugart am E-Auto»: «Ich
-  stimme zu» (Eintrag 15.12. 10:41)
+  stimme zu» (Eintrag 15.12. 10:41) · Gernot 15.12.2026 im Auswahl-Dialog zur Kapitalrechnung (gemessen: Kosten eines
+  Gastfahrzeugs zählen an mindestens sieben getrennten Rechenstellen): «Gast trägt keine Kosten» (Eintrag 15.12. 17:21)
 - **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 3; Issue #453 (Gäste-Auto mit eigener
   Ladekarte, ohne Kilometer)
 - **Gelesen an:** `eedc/backend/services/eauto_wirtschaftlichkeit.py::berechne_eauto_ersparnis` (heute: ohne Kilometer ist
   die Ersparnis = −Stromkosten, für ein Elektroauto richtig, für einen Gast falsch);
   `eedc/frontend/src/components/forms/sections/InvestitionTypFelder/EAutoFelder.tsx` (Schalter «Dienstwagen», Abschnitt
   «Plug-in-Hybrid»); Master 15.12.2026, Suche ohne Tests: der Typ `e-auto` steht im Backend an 224 Stellen in 80 Dateien,
-  im Frontend an 42 Stellen in 29 Dateien
+  im Frontend an 42 Stellen in 29 Dateien. Die Rechnung ist mit Commit `5e5f37173` gebaut
+  (`eedc/backend/core/investition_parameter.py`: `fahrzeugart`, `ist_gast_eauto`, `gast_kosten_fehler`); Auswahl im
+  Formular, Kostenfelder, Befund und Zeilen der Sichten stehen aus
 
 #### E-16 · Beim Plug-in-Hybrid schätzt eedc keinen Fahranteil
 
@@ -399,22 +410,32 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   Autos; ohne Zahl ist es wirkungslos (E-4c) und der Daten-Checker sagt es. Die Community-Sendung zieht den Gast ab wie den
   Dienstwagen. Hat die Anlage nur ein Gastfahrzeug und kein eigenes Auto, zählt die Wallbox wie bisher als das eigene Auto.
   (3) Fehlt beim Hybrid der Kilometer-Wert eines Monats, gibt es keine Ersparnis und keinen Verbrauch; eine eingetragene 0
-  rechnet wie beim Elektroauto (Ersparnis = −Stromkosten). (4) Die Kilometer eines bestehenden Hybrids zählen erst ab dem
+  rechnet wie beim Elektroauto (Ersparnis = −Stromkosten). Ein solcher Monat zählt auch nicht in die CO₂-Bilanz der
+  E-Mobilität («CO₂ wie Geld»), und seine externen Ladekosten ziehen in keiner Sicht eine Ersparnis ab. (4) Die
+  Kilometer eines bestehenden Hybrids zählen erst ab dem
   Monat, in dem der Anwender die Zuordnung ändert oder bestätigt; seine früheren Monate zeigen keine Ersparnis und keinen
   Kraftstoff-Posten mehr (die Zahlen werden beim Anzeigen gerechnet; gespeichert bleibt alles). (5) Dass der
   Kilometer-Sensor nur elektrische Kilometer zählen darf, steht als Text am Feld, nicht als Befund — der Daten-Checker
   kennt kein Quittieren. (6) «Jahresfahrleistung» meint beim Hybrid die elektrische Fahrleistung; bleibt sie leer, gibt es
-  keine Prognose.
+  keine Prognose. Die gespeicherte Jahresfahrleistung eines bestehenden Hybrids rechnet die Prognose ab der Umstellung
+  sofort als elektrische; der Anwender passt sie an (Text am Feld, Changelog).
 - **Status:** gemeinsam entschieden (15.12.2026)
 - **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 15.12.2026 im Auswahl-Dialog zu den sechs Regeln für den Bauplan «Fahrzeugart»: «Ja, alle sechs» —
-  Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md` «Laufend», Eintrag 15.12. 13:07)
+  Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md` «Laufend», Eintrag 15.12. 13:07) · Gernot
+  15.12.2026 im Auswahl-Dialog nach der Nachmessung: zum CO₂ eines Hybrid-Monats ohne Kilometer-Wert «CO₂ wie Geld»; zur
+  Prognose des bestehenden Hybrids «Sofort weiterrechnen» — gegen die Empfehlung der Sitzung «keine Prognose bis zur
+  Bestätigung» (Eintrag 15.12. 17:21)
 - **Quelle:** Analyse `~/claude/eedc-werkzeug-daten/erhebungen/emob-abschluss-2026-12-15/analyse-fahrzeugart-bauplan.md`,
   Abschnitte A, B und D (Bau-Sitzung 15.12.2026)
 - **Gelesen an:** `eedc/backend/services/emob_heimladung_phasen.py::_rest_an_die_autos` (Rest nach Kilometern, ohne
   Kilometer zu gleichen Teilen); Messung `analyse-fahrzeugart/mess-lagen-ergebnis.json`, vom Master nachgelesen (ein Auto
   ohne Kilometer: 200 kWh, Ersparnis −60,00; Auto A mit 1000 km neben B ohne: A 200, B 0, kein Befund; B mit «Heim:
-  gesamt» 50: A 150, B 50); `eedc/backend/services/eauto_wirtschaftlichkeit.py::berechne_eauto_ersparnis`
+  gesamt» 50: A 150, B 50); `eedc/backend/services/eauto_wirtschaftlichkeit.py::berechne_eauto_ersparnis`. Die Rechnung
+  ist mit Commit `5e5f37173` gebaut: `eedc/backend/core/investition_parameter.py` (`km_des_monats`, `km_der_verteilung` —
+  ein Hybrid ohne erfasste Kilometer zählt bei der Verteilung des Rests ohne Kilometer, `km_zaehlen_ab`);
+  `eedc/backend/services/monats_fakten/ableitungen.py` (`extern_euro_der_ersparnis`, `emob_ladung_der_co2_bilanz`);
+  Befunde und Text am Feld stehen aus
 
 ### Verbotene Wendungen
 
