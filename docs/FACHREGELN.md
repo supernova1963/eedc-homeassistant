@@ -131,9 +131,8 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 #### E-4 · «Heim: PV» und «Heim: Netz» am E-Auto tragen keinen Sensor
 
 - **Regel:** Die Felder «Heim: PV» und «Heim: Netz» am E-Auto tragen keinen Sensor: woher der Strom kam, weiß nur die
-  Wallbox (E-1). Bis zum Bau bietet eedc die Zuordnung an diesen Feldern noch an — das ist der Stand, nicht das Ziel.
+  Wallbox (E-1). Gebaut mit E-14 (Stufe «Heim-Felder», 15.12.2026): neue Zuordnungen bietet eedc dort nicht mehr an.
 - **Status:** gemeinsam entschieden (13.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 13.12.2026: «OK, imo das wichtigste ist, dass diese Felder nicht mehr mit einem Sensor versehen
   sind, da es sich um reine eedc-eigene Berechnungsfelder sind, wie immer sie auch heissen oder irgendwo dazu geschrieben
   steht.» (`~/.claude/plans/STAND.md` «Laufend», Eintrag 13.12. 12:26). Der Satz galt allen drei Feldern; für «Heim:
@@ -148,9 +147,9 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - **Regel:** «Heim: gesamt» am E-Auto trägt die Menge, die die Ladeseite diesem Auto zuordnet (Zähler je Chip an der
   Wallbox, Fahrzeug-Zähler von evcc) — nie einen Sensor der Fahrzeug-Seite. Dafür behält das Feld seine Zuordnung, und
   die Rechnung aus BERECHNUNGEN «Heimladung und Fahrverbrauch» Regel 2 (Wert je Auto zuerst, die Wallbox trägt den
-  Rest) bleibt. Der Name «Heim: gesamt» bleibt; der Hinweis des Feldes sagt das heute noch nicht und wird neu geschrieben.
+  Rest) bleibt. Der Name «Heim: gesamt» bleibt; der Hinweis des Feldes sagt es seit dem Bau der Stufe «Heim-Felder»
+  (15.12.2026), mit dem Zusatz «ohne Wallbox mit dem PV-Anteil des Tages».
 - **Status:** gemeinsam entschieden (13.12.2026 · 15.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 13.12.2026, auf die Frage des Masters, ob «Heim: gesamt» am E-Auto seinen Sensor als Zahl je Auto
   von der Ladeseite behält: «ich denke schon, oder?» — vom Master bestätigt (`~/.claude/plans/STAND.md` «Laufend», Eintrag
   13.12. 15:09). Davor Gernot am selben Tag: «Sollen wir nicht einfach evcc als Spezialisten als Basis nehmen?» und «OK
@@ -181,10 +180,13 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - **Regel:** Ein privates E-Auto ohne Wert in einem der drei Heim-Felder (in keinem Monat, eine 0 ist ein Wert) und ohne
   Zähler an ihnen bekommt die Felder im Monatsabschluss-Formular und in der CSV-Vorlage nicht, wenn eine private Wallbox
   in Betrieb Lade-Daten trägt oder einen Zähler hat. Eine dienstliche Wallbox zählt dabei nicht; ein E-Auto ohne private
-  Wallbox behält die Felder. Ein CSV-Import nimmt die Spalten weiter an; nichts wird verworfen.
-- **Status:** gemeinsam entschieden (5.12.2026)
+  Wallbox behält die Felder. Ein CSV-Import nimmt die Spalten weiter an; nichts wird verworfen. **Seit E-14 gilt der Satz
+  nur noch für «Heim: gesamt»:** für «Heim: PV» und «Heim: Netz» am privaten E-Auto geht E-14 vor, auch ohne Wallbox.
+- **Status:** gemeinsam entschieden (5.12.2026 · 15.12.2026)
 - **Entscheid:** Gernot 5.12.2026 — «Entscheid Gernot 5.12.2026», «Bestätigt Gernot 5.12.2026 (zweite Sitzung)» und
-  «Entscheid Gernot 5.12.2026 (Halt P1-H1 der Bau-Sitzung A2)» in Memory `project_eauto_heim_felder_sind_restant.md`
+  «Entscheid Gernot 5.12.2026 (Halt P1-H1 der Bau-Sitzung A2)» in Memory `project_eauto_heim_felder_sind_restant.md` ·
+  Gernot 15.12.2026 auf die Frage zum E-Auto ohne Wallbox: «Regel gilt auch dort» (`~/.claude/plans/STAND.md` «Laufend»,
+  Eintrag 15.12. 13:07)
 - **Quelle:** Docstring `eedc/backend/services/emob_heim_felder_angebot.py`; Commit `966ae9ef3` (erstes Release v4.3.7,
   `git tag --contains 966ae9ef3`)
 - **Gelesen an:** `eedc/backend/services/emob_heim_felder_angebot.py` (Docstring und `lade_eautos_ohne_heim_felder`)
@@ -291,19 +293,24 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - **Regel:** «Heim: PV» und «Heim: Netz» am privaten E-Auto sind keine Eingabefelder: kein Sensor, kein MQTT-Topic, nicht im
   Monatsabschluss, nicht in der CSV-Vorlage. Wer den PV-Teil von Hand kennt, trägt ihn an der Wallbox ein («Ladung PV»).
   Gespeicherte Werte bleiben gültig und in ihrem Monat sichtbar, kein Monat wird neu gerechnet; ein CSV-Import alter Dateien
-  nimmt die Spalten weiter an. Trägt ein Auto noch eine Zuordnung an einem der beiden Felder, meldet das der Daten-Checker
-  mit Lösungsweg. Der Satz verschärft E-4 und löst mit dem Bau die Angebots-Regel E-5 für diese beiden Felder ab. Für den
-  Dienstwagen gilt E-6, bis der Bauplan der Stufe «Heim-Felder» den Fall vorgelegt hat.
+  nimmt die Spalten weiter an, ebenso eine gespeicherte Vorlage des Custom-Imports. Gesperrt ist das Neu-Anlegen; eine
+  bestehende Zuordnung zählt auf allen Wegen weiter, bis der Anwender sie auf «Keine» stellt — der Daten-Checker nennt sie
+  mit Lösungsweg (`eauto_heim_pv_netz_zuordnung`). Die Regel gilt auch für ein Auto ohne Wallbox: der PV-Teil wird dann aus
+  dem PV-Anteil des Tages abgeleitet (E-10), und wer Werte der Ladeseite hat, legt sie als Wallbox an. Der Satz verschärft
+  E-4 und geht E-5 für diese beiden Felder vor. Ein Dienstwagen behält die Felder (E-6).
 - **Status:** gemeinsam entschieden (13.12.2026 · 14.12.2026 · 15.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 13.12.2026: «"Handeingabe", wenn möglich, nur noch für externes Laden.» (`~/.claude/plans/STAND.md`
-  «Laufend», Eintrag 13.12. 12:33) · Gernot 14.12.2026: «Heim-Felder: über Daten-Checker» (bestehende Zuordnungen und Werte; Eintrag 14.12. 07:31)
+  «Laufend», Eintrag 13.12. 12:33) · Gernot 14.12.2026: «Heim-Felder: über Daten-Checker» (bestehende Zuordnungen und
+  Werte; Eintrag 14.12. 07:31)
   · Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 1: Gernot folgt der Empfehlung der Sitzung
-  (Eintrag 15.12. 10:45)
+  (Eintrag 15.12. 10:45); zum Auto ohne Wallbox: «Regel gilt auch dort» (Eintrag 15.12. 13:07). Dass eine bestehende
+  Zuordnung bis «Keine» weiter zählt, ist Halt-Entscheid des Masters vom 15.12.2026 nach Gernots Satz vom 14.12.
+  (Eintrag 15.12. 11:30), Gernot am 15.12. gemeldet
 - **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 1 (Quelle
   `~/claude/eedc-werkzeug-daten/erhebungen/emob-abschluss-2026-12-15/konzept-seite/index.html`)
-- **Gelesen an:** `eedc/backend/core/field_definitions/registry.py` (`ladung_pv_kwh`, `ladung_netz_kwh` am E-Auto sind
-  Eingabefelder mit Zuordnung); `eedc/backend/services/emob_heim_felder_angebot.py`; Master 15.12.2026: in acht
+- **Gelesen an:** `eedc/backend/core/field_definitions/heimladung.py::pv_netz_ohne_eingabe` (die eine Stelle der Regel);
+  `eedc/backend/services/emob_heim_felder_angebot.py`; `eedc/backend/services/daten_checker/emob_heim_zuordnung.py`;
+  `docs/daten-checker/eauto_heim_pv_netz_zuordnung.md`; Master 15.12.2026: in acht
   Datenbank-Kopien mit 15 E-Autos trägt kein Auto einen Sensor an einem der beiden Felder (eigene Anlage, Lab, Demo-Daten —
   keine Aussage über Anwender)
 
@@ -379,6 +386,33 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 7
 - **Gelesen an:** BERECHNUNGEN «Heimladung und Fahrverbrauch», Regel 1; BERECHNUNGEN zum Verbrauch je 100 km (N-873);
   BERECHNUNGEN «PV-Anteil der Heimladung: gemessen, sonst abgeleitet»
+
+#### E-19 · Fahrzeugart in der Rechnung: sechs Sätze
+
+- **Regel:** (1) Ein Plug-in-Hybrid ohne elektrische Kilometer bleibt Empfänger des Rests der Wallbox wie jedes private Auto
+  (Verteilung nach Kilometern, ohne Kilometer zu gleichen Teilen); er zeigt Ladung, aber keine Ersparnis und keinen
+  Verbrauch. Steht seine Ladung dadurch bei einem anderen Auto mit Kilometern, sagt es ein Hinweis im Daten-Checker mit dem
+  Weg «Zahl je Auto an Heim: gesamt». (2) Ein Gastfahrzeug ist nie Empfänger des Rests; trägt es eine Zahl je Auto («Heim:
+  gesamt»), wird sie vom Rest abgezogen wie beim Dienstwagen mit eigener Zahl und steht neben der Heimladung der eigenen
+  Autos; ohne Zahl ist es wirkungslos (E-4c) und der Daten-Checker sagt es. Die Community-Sendung zieht den Gast ab wie den
+  Dienstwagen. Hat die Anlage nur ein Gastfahrzeug und kein eigenes Auto, zählt die Wallbox wie bisher als das eigene Auto.
+  (3) Fehlt beim Hybrid der Kilometer-Wert eines Monats, gibt es keine Ersparnis und keinen Verbrauch; eine eingetragene 0
+  rechnet wie beim Elektroauto (Ersparnis = −Stromkosten). (4) Die Kilometer eines bestehenden Hybrids zählen erst ab dem
+  Monat, in dem der Anwender die Zuordnung ändert oder bestätigt; seine früheren Monate zeigen keine Ersparnis und keinen
+  Kraftstoff-Posten mehr (die Zahlen werden beim Anzeigen gerechnet; gespeichert bleibt alles). (5) Dass der
+  Kilometer-Sensor nur elektrische Kilometer zählen darf, steht als Text am Feld, nicht als Befund — der Daten-Checker
+  kennt kein Quittieren. (6) «Jahresfahrleistung» meint beim Hybrid die elektrische Fahrleistung; bleibt sie leer, gibt es
+  keine Prognose.
+- **Status:** gemeinsam entschieden (15.12.2026)
+- **Stand:** entschieden, noch nicht gebaut
+- **Entscheid:** Gernot 15.12.2026 im Auswahl-Dialog zu den sechs Regeln für den Bauplan «Fahrzeugart»: «Ja, alle sechs» —
+  Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md` «Laufend», Eintrag 15.12. 13:07)
+- **Quelle:** Analyse `~/claude/eedc-werkzeug-daten/erhebungen/emob-abschluss-2026-12-15/analyse-fahrzeugart-bauplan.md`,
+  Abschnitte A, B und D (Bau-Sitzung 15.12.2026)
+- **Gelesen an:** `eedc/backend/services/emob_heimladung_phasen.py::_rest_an_die_autos` (Rest nach Kilometern, ohne
+  Kilometer zu gleichen Teilen); Messung `analyse-fahrzeugart/mess-lagen-ergebnis.json`, vom Master nachgelesen (ein Auto
+  ohne Kilometer: 200 kWh, Ersparnis −60,00; Auto A mit 1000 km neben B ohne: A 200, B 0, kein Befund; B mit «Heim:
+  gesamt» 50: A 150, B 50); `eedc/backend/services/eauto_wirtschaftlichkeit.py::berechne_eauto_ersparnis`
 
 ### Verbotene Wendungen
 
