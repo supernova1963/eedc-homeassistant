@@ -35,7 +35,101 @@ Ein Bereich ist ein Abschnitt `## Bereich: <Name>` mit vier Unterabschnitten:
   beginnen, meinen das Schwester-Repo `eedc-community` (erkannt am Ordnernamen im Pfad).
 - `### Regeln` — je Satz eine Überschrift `#### <Kennung> · <Titel>` und die Zeilen **Regel**, **Status**, optional
   **Stand**, **Entscheid** (nur bei «gemeinsam entschieden»), **Quelle**, **Gelesen an**.
-- `### Verbotene Wendungen` — je Zeile eine Wendung in «…», die in Doku, Backend-Produktcode und Frontend nicht als eigene
+- `#### E-14 · «Heim: PV» und «Heim: Netz» am privaten E-Auto sind keine Eingabefelder
+
+- **Regel:** «Heim: PV» und «Heim: Netz» am privaten E-Auto sind keine Eingabefelder: kein Sensor, kein MQTT-Topic, nicht im
+  Monatsabschluss, nicht in der CSV-Vorlage. Wer den PV-Teil von Hand kennt, trägt ihn an der Wallbox ein («Ladung PV»).
+  Gespeicherte Werte bleiben gültig und in ihrem Monat sichtbar, kein Monat wird neu gerechnet; ein CSV-Import alter Dateien
+  nimmt die Spalten weiter an. Trägt ein Auto noch eine Zuordnung an einem der beiden Felder, meldet das der Daten-Checker
+  mit Lösungsweg. Der Satz verschärft E-4 und löst mit dem Bau die Angebots-Regel E-5 für diese beiden Felder ab. Für den
+  Dienstwagen gilt E-6, bis der Bauplan der Stufe «Heim-Felder» den Fall vorgelegt hat.
+- **Status:** gemeinsam entschieden (13.12.2026 · 14.12.2026 · 15.12.2026)
+- **Stand:** entschieden, noch nicht gebaut
+- **Entscheid:** Gernot 13.12.2026: «"Handeingabe", wenn möglich, nur noch für externes Laden.» (`~/.claude/plans/STAND.md`
+  «Laufend», Eintrag 13.12. 12:33) · Gernot 14.12.2026: «Heim-Felder: über Daten-Checker» (bestehende Zuordnungen und Werte; Eintrag 14.12. 07:31)
+  · Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 1: Gernot folgt der Empfehlung der Sitzung
+  (Eintrag 15.12. 10:45)
+- **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 1 (Quelle
+  `~/claude/eedc-werkzeug-daten/erhebungen/emob-abschluss-2026-12-15/konzept-seite/index.html`)
+- **Gelesen an:** `eedc/backend/core/field_definitions/registry.py` (`ladung_pv_kwh`, `ladung_netz_kwh` am E-Auto sind
+  Eingabefelder mit Zuordnung); `eedc/backend/services/emob_heim_felder_angebot.py`; Master 15.12.2026: in acht
+  Datenbank-Kopien mit 15 E-Autos trägt kein Auto einen Sensor an einem der beiden Felder (eigene Anlage, Lab, Demo-Daten —
+  keine Aussage über Anwender)
+
+#### E-15 · Die Fahrzeugart am E-Auto: Elektroauto, Plug-in-Hybrid, Gastfahrzeug
+
+- **Regel:** Am E-Auto gibt es die Auswahl «Fahrzeugart» mit drei Werten; einen eigenen Investitions-Typ für Hybrid oder
+  Gast gibt es nicht. **Elektroauto:** wie bisher. **Plug-in-Hybrid:** eedc führt die geladenen kWh; das Kilometer-Feld
+  heißt «Elektrisch gefahrene km», und nur wenn es Werte hat, gibt es Verbrauch je 100 km und E-Mob-Ersparnis (E-16).
+  **Gastfahrzeug:** nur geladene kWh — keine Kilometer-Felder, kein Verbrauch je 100 km, keine E-Mob-Ersparnis, nicht in
+  der Kapitalrechnung; seine Ladung zählt als Verbrauch der Wallbox, nicht zur Heimladung der eigenen Autos. Der Schalter
+  «Dienstwagen» bleibt daneben (ein Dienstwagen kann ein Hybrid sein). Jede Prüfung am E-Auto fragt neben `ist_dienstlich`
+  (E-8) die Fahrzeugart.
+- **Status:** gemeinsam entschieden (14.12.2026 · 15.12.2026)
+- **Stand:** entschieden, noch nicht gebaut
+- **Entscheid:** Gernot 14.12.2026: «Gastfahrzeug: Geladene kWh als Summe ggf. pro Tag, keine KM-Stand, Kein Verbrauch
+  100km, keine E-Mob-Ersparnis (gehört dem Gast).» (`~/.claude/plans/STAND.md` «Laufend», Eintrag 14.12. 09:19) · Gernot
+  15.12.2026 auf die Empfehlung der Sitzung «kein eigener Investitions-Typ, aber eine Auswahl Fahrzeugart am E-Auto»: «Ich
+  stimme zu» (Eintrag 15.12. 10:41)
+- **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 3; Issue #453 (Gäste-Auto mit eigener
+  Ladekarte, ohne Kilometer)
+- **Gelesen an:** `eedc/backend/services/eauto_wirtschaftlichkeit.py::berechne_eauto_ersparnis` (heute: ohne Kilometer ist
+  die Ersparnis = −Stromkosten, für ein Elektroauto richtig, für einen Gast falsch);
+  `eedc/frontend/src/components/forms/sections/InvestitionTypFelder/EAutoFelder.tsx` (Schalter «Dienstwagen», Abschnitt
+  «Plug-in-Hybrid»); Master 15.12.2026, Suche ohne Tests: der Typ `e-auto` steht im Backend an 224 Stellen in 80 Dateien,
+  im Frontend an 42 Stellen in 29 Dateien
+
+#### E-16 · Beim Plug-in-Hybrid schätzt eedc keinen Fahranteil
+
+- **Regel:** eedc schätzt beim Plug-in-Hybrid nichts: kein Fahranteil in Prozent, kein Rückfall «100 % elektrisch», keine
+  Ableitung elektrischer Kilometer aus Fahrverbrauch und gepflegtem Verbrauch je 100 km, kein Kraftstoff-Posten. Liefert das
+  Fahrzeug elektrisch gefahrene Kilometer als eigenen Wert, rechnet eedc es damit wie ein Elektroauto; sonst führt eedc nur
+  seine Ladung (E-15). Ein bestehender Hybrid (gepflegter «Eigener Verbrauch (L/100 km)») bekommt die Fahrzeugart
+  «Plug-in-Hybrid»; seine Kilometer vom Gesamt-Kilometerstand zählen nicht mehr, der Daten-Checker nennt den Weg;
+  gepflegte und gespeicherte Werte bleiben gespeichert. Grenze: eedc prüft nicht, ob ein Kilometer-Sensor nur elektrische
+  Kilometer zählt, und erkennt keinen Hybrid, der als «Elektroauto» geführt wird.
+- **Status:** gemeinsam entschieden (14.12.2026 · 15.12.2026)
+- **Stand:** entschieden, noch nicht gebaut
+- **Entscheid:** Gernot 14.12.2026: «Plugin-Hybrid hat eine Schätzung, die imo nicht sinnvoll ist … Entweder er liefert alle
+  notwendigen Werte separat, die die elektrischen Fahrwerte betrifft und kann als e-Auto geführt werden oder die Werte
+  werden nicht berechnet.» (`~/.claude/plans/STAND.md` «Laufend», Eintrag 14.12. 09:19) · Gernot 15.12.2026: «Ich stimme
+  zu» (Fahrzeugart, Eintrag 15.12. 10:41) und Freigabe mit dem geänderten Punkt 5 (Eintrag 15.12. 10:45)
+- **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 5; Issue #331 und Discussion #330
+  (Anlass des Hybrid-Baus vom August 2026)
+- **Gelesen an:** `eedc/backend/core/berechnungen/phev_anteil.py::teile_fahrleistung` (heute drei Wege: gerechnet aus dem
+  Fahrverbrauch, geschätzt aus dem Prozentwert, sonst 100 % elektrisch);
+  `eedc/frontend/src/components/forms/sections/InvestitionTypFelder/EAutoFelder.tsx` (Felder «Eigener Verbrauch (L/100 km)»
+  und «Elektrischer Fahranteil (%)»)
+
+#### E-17 · Der Rest der Wallbox heißt «Nicht zugeordnet» und ist sichtbar
+
+- **Regel:** Was die Wallbox geladen hat und kein Auto trägt, steht als eigene Zeile «Nicht zugeordnet» im Block
+  E-Mobilität von Monat und Jahr und im Wallbox-Hub. Es zählt als Verbrauch, nicht in die E-Mob-Ersparnis. Die Zeile heißt
+  nicht «Gast»: der Rest enthält auch Ladung, die evcc nicht als Ladevorgang erfasst hat, und Unterschiede zwischen zwei
+  Zählern.
+- **Status:** gemeinsam entschieden (15.12.2026)
+- **Stand:** entschieden, noch nicht gebaut
+- **Entscheid:** Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 4: Gernot folgt der Empfehlung
+  der Sitzung (`~/.claude/plans/STAND.md` «Laufend», Eintrag 15.12. 10:45)
+- **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 4
+- **Gelesen an:** BERECHNUNGEN «Heimladung und Fahrverbrauch», Regel 2 Schritt 3 und Regel 9;
+  `eedc/backend/services/monats_fakten/fakten.py` (`EmobFakten.rest_pv_kwh`, `rest_netz_kwh`, `rest_zugeordnet` — heute
+  gerechnet, von keiner Sicht gezeigt)
+
+#### E-18 · Drei benannte Näherungen der E-Mobilität bleiben
+
+- **Regel:** Drei Näherungen bleiben, jede in Oberfläche oder Daten als Näherung gekennzeichnet: (a) ist über die
+  Heimladung nichts bekannt (kein Wert, keine Quelle, keine Wallbox mit Wert), zählt der Fahrverbrauch des Autos als
+  Schätzung der Heimladung; (b) fehlt der Fahrverbrauch, rechnet eedc den Verbrauch je 100 km aus der Ladung («Näherung
+  über die Ladung»); (c) der abgeleitete PV-Anteil aus den Stundenwerten (E-10).
+- **Status:** gemeinsam entschieden (15.12.2026)
+- **Entscheid:** Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 7: Gernot folgt der Empfehlung
+  der Sitzung (`~/.claude/plans/STAND.md` «Laufend», Eintrag 15.12. 10:45)
+- **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 7
+- **Gelesen an:** BERECHNUNGEN «Heimladung und Fahrverbrauch», Regel 1; BERECHNUNGEN zum Verbrauch je 100 km (N-873);
+  BERECHNUNGEN «PV-Anteil der Heimladung: gemessen, sonst abgeleitet»
+
+### Verbotene Wendungen` — je Zeile eine Wendung in «…», die in Doku, Backend-Produktcode und Frontend nicht als eigene
   Aussage stehen soll (Groß-/Kleinschreibung egal). Den heutigen Bestand hält
   `eedc/backend/tests/fachregeln_wendungen_baseline.txt` fest; er darf nur schrumpfen.
 
@@ -118,7 +212,11 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 
 - **Regel:** Über die Werte in «Heim: gesamt / PV / Netz» steht nie als eigene Aussage «das Auto misst», «Zähler am Auto»
   oder «eigene Messung des Autos» (Liste «Verbotene Wendungen» unten).
-- **Status:** Vorschlag der Sitzung — gemeinsamer Entscheid steht aus
+- **Status:** gemeinsam entschieden (15.12.2026)
+- **Entscheid:** Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 6 a (die Sitzung empfahl,
+  den Satz zu bestätigen): «Dann kann ich jetzt mit der Änderung zu Punkt 5. zu anderen 8 offenen Entscheidungen =
+  Empfehlung freigeben (geänderter Punkt 5!)» — Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md`
+  «Laufend», Eintrag 15.12. 10:45)
 - **Quelle:** Memory `project_eauto_heim_felder_sind_restant.md`, Abschnitt «Vorfall 13.12.2026» (Lesart der Sitzung nach
   Gernots Sätzen in E-1); Bau-Auftrag «Fachregeln» des Masters vom 13.12.2026
 - **Gelesen an:** Hinweistexte in `eedc/backend/core/field_definitions/registry.py` (heute u. a. «für einen Zähler am
@@ -144,13 +242,15 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - **Regel:** «Heim: gesamt» am E-Auto trägt die Menge, die die Ladeseite diesem Auto zuordnet (Zähler je Chip an der
   Wallbox, Fahrzeug-Zähler von evcc) — nie einen Sensor der Fahrzeug-Seite. Dafür behält das Feld seine Zuordnung, und
   die Rechnung aus BERECHNUNGEN «Heimladung und Fahrverbrauch» Regel 2 (Wert je Auto zuerst, die Wallbox trägt den
-  Rest) bleibt. Name und Hinweis des Feldes sagen das heute noch nicht.
-- **Status:** gemeinsam entschieden (13.12.2026)
+  Rest) bleibt. Der Name «Heim: gesamt» bleibt; der Hinweis des Feldes sagt das heute noch nicht und wird neu geschrieben.
+- **Status:** gemeinsam entschieden (13.12.2026 · 15.12.2026)
 - **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 13.12.2026, auf die Frage des Masters, ob «Heim: gesamt» am E-Auto seinen Sensor als Zahl je Auto
   von der Ladeseite behält: «ich denke schon, oder?» — vom Master bestätigt (`~/.claude/plans/STAND.md` «Laufend», Eintrag
   13.12. 15:09). Davor Gernot am selben Tag: «Sollen wir nicht einfach evcc als Spezialisten als Basis nehmen?» und «OK
-  ichbindaschaos hat chips und einzel- und Gesamtwerte.» (Einträge 12:41 und 12:51)
+  ichbindaschaos hat chips und einzel- und Gesamtwerte.» (Einträge 12:41 und 12:51) · Gernot 15.12.2026 zur Konzept-Seite
+  «E-Mobilität abschließen», Entscheidung 2 (Name bleibt, Hinweis neu): Gernot folgt der Empfehlung der Sitzung
+  (`~/.claude/plans/STAND.md` «Laufend», Eintrag 15.12. 10:45)
 - **Quelle:** `~/.claude/plans/STAND.md` «Laufend», Einträge 13.12. 12:41, 12:51 und 15:09; Issue #453 (Wallbox mit Karten je
   Fahrzeug, Karte 2 ist ein Gäste-Auto)
 - **Gelesen an:** BERECHNUNGEN «Heimladung und Fahrverbrauch — zwei verschiedene Mengen (ab N-555)», Regel 2 und Regel 9;
@@ -197,7 +297,11 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 
 - **Regel:** Ein Dienstwagen zählt nicht in die E-Mob-Ersparnis. Seine Ladekosten sind der eigene Posten «Dienstliche
   Ladekosten»; der PV-Anteil zählt dort zum Netzbezugspreis, nicht zur Einspeisevergütung.
-- **Status:** Vorschlag der Sitzung — gemeinsamer Entscheid steht aus
+- **Status:** gemeinsam entschieden (15.12.2026)
+- **Entscheid:** Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 6 b (die Sitzung empfahl,
+  den Satz zu bestätigen): «Dann kann ich jetzt mit der Änderung zu Punkt 5. zu anderen 8 offenen Entscheidungen =
+  Empfehlung freigeben (geänderter Punkt 5!)» — Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md`
+  «Laufend», Eintrag 15.12. 10:45)
 - **Quelle:** BERECHNUNGEN «E-Mob-Ersparnis im Cockpit», Hinweis zu dienstlichen E-Autos (N-633; Formel unter
   «Dienstliche Ladekosten»)
 - **Gelesen an:** `eedc/backend/core/berechnungen/dienstliche_ladekosten.py` (PV-Teil × `netzbezug_preis_cent`)
@@ -206,7 +310,11 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 
 - **Regel:** Jeder neue E-Auto-spezifische Check (Daten-Checker, Plausibilität, Aggregation, Bericht-Filter) prüft
   `ist_dienstlich` zuerst.
-- **Status:** Vorschlag der Sitzung — gemeinsamer Entscheid steht aus
+- **Status:** gemeinsam entschieden (15.12.2026)
+- **Entscheid:** Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 6 c (die Sitzung empfahl,
+  den Satz zu bestätigen): «Dann kann ich jetzt mit der Änderung zu Punkt 5. zu anderen 8 offenen Entscheidungen =
+  Empfehlung freigeben (geänderter Punkt 5!)» — Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md`
+  «Laufend», Eintrag 15.12. 10:45)
 - **Quelle:** Memory `feedback_dienstwagen_alle_checks.md` (Anlass: Melder-PN vom 4.5.2026, Fehlalarm am Dienstwagen)
 - **Gelesen an:** `eedc/backend/core/investition_parameter.py::ist_dienstlich`;
   `eedc/backend/services/emob_heim_felder_angebot.py` (filtert damit)
@@ -228,7 +336,11 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 
 - **Regel:** Fehlt der PV-Teil der Heimladung, leitet eedc einen Anteil ab und wendet ihn auf die Monatsladung an — nie eine
   kWh. Ein erfasster PV-Wert gewinnt immer, auch eine gepflegte 0.
-- **Status:** Vorschlag der Sitzung — gemeinsamer Entscheid steht aus
+- **Status:** gemeinsam entschieden (15.12.2026)
+- **Entscheid:** Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 6 d (die Sitzung empfahl,
+  den Satz zu bestätigen): «Dann kann ich jetzt mit der Änderung zu Punkt 5. zu anderen 8 offenen Entscheidungen =
+  Empfehlung freigeben (geänderter Punkt 5!)» — Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md`
+  «Laufend», Eintrag 15.12. 10:45)
 - **Quelle:** BERECHNUNGEN «PV-Anteil der Heimladung: gemessen, sonst abgeleitet (ab 2026-08-08, N-141)», Reihenfolge 1
   und 3
 - **Gelesen an:** BERECHNUNGEN wie Quelle; Kopf von `eedc/backend/core/berechnungen/pv_anteil_ladung.py`
@@ -247,7 +359,11 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 
 - **Regel:** Die Community-Sendung trägt bei der Heimladung Messwerte (`eauto_summe_gemessen`, `wallbox_summe_gemessen`),
   keine Schätzung und keinen abgeleiteten PV-Anteil.
-- **Status:** Vorschlag der Sitzung — gemeinsamer Entscheid steht aus
+- **Status:** gemeinsam entschieden (15.12.2026)
+- **Entscheid:** Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 6 e (die Sitzung empfahl,
+  den Satz zu bestätigen): «Dann kann ich jetzt mit der Änderung zu Punkt 5. zu anderen 8 offenen Entscheidungen =
+  Empfehlung freigeben (geänderter Punkt 5!)» — Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md`
+  «Laufend», Eintrag 15.12. 10:45)
 - **Quelle:** BERECHNUNGEN «PV-Anteil der Heimladung», Punkt «Community-Payload» (F-16)
 - **Gelesen an:** `eedc/backend/services/community_service.py` (Kommentar F-16 und Bau von `eauto_ladung_gesamt_kwh`)
 
