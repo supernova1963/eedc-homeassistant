@@ -7,6 +7,26 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Portal-Import evcc: PV-Anteil aus dem deutschen Export.** Der deutsche CSV-Export der Ladevorgänge nennt den PV-Anteil
+  „PV (%)“; eedc suchte nur „Sonne“ bzw. „Solar“ und ließ „Ladung PV“ der Wallbox deshalb in jedem importierten Monat leer.
+  Jetzt liest der Import „PV (%)“ ebenso wie „Solar (%)“ aus dem englischen Export und „Sonne (%)“ aus älteren deutschen
+  Exporten. Schon importierte Monate ändert das Update nicht; ein erneuter Import überspringt sie, solange
+  „Bestehende Monate überschreiben“ nicht angekreuzt ist.
+
+### Changed
+
+- **Portal-Import evcc: keine gefahrenen Kilometer mehr.** evcc führt je Ladevorgang nur den Kilometerstand, keine Strecke
+  je Monat. eedc rechnete daraus „Gefahrene km“ als höchsten minus niedrigsten Stand im Monat – dabei fehlte die Strecke
+  zwischen dem letzten Ladevorgang eines Monats und dem ersten des nächsten, und mit zwei Fahrzeugen im Export mischten sich
+  deren Stände (etwa 49.200 statt 500 km). Der Import übernimmt deshalb nur noch Ladung, PV-Anteil und Ladevorgänge;
+  „Gefahrene km“ am E-Auto kommt vom dort zugeordneten Sensor oder aus deiner Eingabe. Schon importierte Kilometer bleiben
+  stehen: wer mit zwei Fahrzeugen im Export importiert hat, prüft „Gefahrene km“ am E-Auto in den betroffenen Monaten
+  unter *Einstellungen → Daten → Monatsdaten*.
+
 ## [4.4.1] - 2026-12-14
 
 Korrektur für Anlagen mit mehreren E-Autos: Der Verbrauch je 100 km der Anlage zählt jetzt nur die Autos, die im Monat Kilometer und Ladung oder Fahrverbrauch haben – ein Gäste-Auto ohne Kilometer verfälscht die Zahl nicht mehr. Dazu ein neuer Hinweis im Daten-Checker und klarere Texte beim Community-Share.

@@ -218,6 +218,88 @@ def test_evcc_d_spalte_fehlt_ganz():
     assert _monat(EVCCParser().parse(csv), 2026, 1).wallbox_ladung_pv_kwh is None
 
 
+# N-875: der heutige evcc-Export (evcc `i18n/de.json` bzw. `en.json`, `sessions.csv.*`) nennt den PV-Anteil
+# deutsch «PV (%)», englisch «Solar (%)». Der Parser suchte nur «Sonne»/«Solar»/«Sun» als Teilwort und las den
+# PV-Anteil eines deutschen Exports deshalb nicht (Ladung PV leer). «PV» gilt nur als ganzer Spaltenname.
+EVCC_KOPF_DE_HEUTE = [
+    "Startzeit", "Endzeit", "Ladepunkt", "Kennung", "Fahrzeug", "Kilometerstand (km)", "Anfangszählerstand (kWh)",
+    "Endzählerstand (kWh)", "Energie (kWh)", "Ladedauer", "PV (%)", "Kosten", "Preis/kWh", "CO₂/kWh",
+    "Geladene Reichweite (km)", "Ladestand Start (%)", "Ladestand Ende (%)",
+]
+EVCC_KOPF_EN_HEUTE = [
+    "Created", "Finished", "Charging point", "Identifier", "Vehicle", "Mileage (km)", "Meter start (kWh)",
+    "Meter stop (kWh)", "Energy (kWh)", "Duration", "Solar (%)", "Cost", "Price/kWh", "CO₂/kWh",
+    "Added range (km)", "SoC start (%)", "SoC end (%)",
+]
+
+
+def _evcc_heute(kopf: list[str], ohne_pv: bool = False) -> str:
+    """Jan: 20 kWh mit 50 % und 10 kWh mit 100 % · Feb: 8 kWh mit 0 % · Mär: 5 kWh, PV-Zelle leer."""
+    sessions = [("2026-01-10 18:00:00", "20,0", "50"), ("2026-01-20 18:00:00", "10,0", "100"),
+                ("2026-02-10 18:00:00", "8,0", "0"), ("2026-03-10 18:00:00", "5,0", "")]
+    pv_idx = 10
+    assert kopf[pv_idx] in ("PV (%)", "Solar (%)")
+    zeilen = []
+    for start, energie, pv in sessions:
+        zeile = [start, start, "Carport", "", "Auto", "", "100", "120", energie, "1h0m0s", pv,
+                 "1,5", "0,3", "120", "100", "20", "80"]
+        zeilen.append([z for i, z in enumerate(zeile) if not (ohne_pv and i == pv_idx)])
+    spalten = [k for i, k in enumerate(kopf) if not (ohne_pv and i == pv_idx)]
+    return "\n".join(";".join(z) for z in [spalten, *zeilen]) + "\n"
+
+
+def test_evcc_e_heutiger_export_pv_anteil_und_keine_km():
+    for kopf in (EVCC_KOPF_DE_HEUTE, EVCC_KOPF_EN_HEUTE):
+        csv = _evcc_heute(kopf)
+        parser = EVCCParser()
+        assert parser.can_parse(csv, "session.csv"), kopf[0]
+        werte = {(m.jahr, m.monat): (m.wallbox_ladung_kwh, m.wallbox_ladung_pv_kwh) for m in parser.parse(csv)}
+        # 20 × 50 % + 10 × 100 % = 20 · eine 0 bleibt 0 (N-714) · eine leere Zelle bleibt leer
+        assert werte == {(2026, 1): (30.0, 20.0), (2026, 2): (8.0, 0.0), (2026, 3): (5.0, None)}, kopf[0]
+
+        # Gegenprobe: dieselbe Datei ohne die PV-Spalte — keine andere Spalte (Preis/kWh, Ladestand … (%),
+        # Geladene Reichweite, Kosten …) wird als PV-Anteil gelesen; die Ladung bleibt.
+        ohne = {(m.jahr, m.monat): (m.wallbox_ladung_kwh, m.wallbox_ladung_pv_kwh)
+                for m in parser.parse(_evcc_heute(kopf, ohne_pv=True))}
+        assert ohne == {(2026, 1): (30.0, None), (2026, 2): (8.0, None), (2026, 3): (5.0, None)}, kopf[0]
+
+    # «PV» nur als ganzer Spaltenname: eine Spalte, in der «PV» nur ein Teil des Namens ist, ist nicht der Anteil.
+    csv = "Startzeit;Energie (kWh);PV-Leistung (kW)\n2026-01-10 18:00:00;20,0;50\n"
+    assert _monat(EVCCParser().parse(csv), 2026, 1).wallbox_ladung_pv_kwh is None
+
+    # N-876: evcc führt je Ladevorgang nur den Kilometerstand, keine Strecke je Monat — der Import schreibt keine
+    # gefahrenen km. Bis 15.12.2026 bildete er max − min der Stände im Monat: ein Fahrzeug 1000/1300 (Okt) und
+    # 1500/1900 (Nov) ergab 300 und 400 km (200 km zwischen den Monaten fehlten); zwei Fahrzeuge im selben Monat
+    # (1000→1300 und 50000→50200) ergaben 49200 km statt 500. Ladung, PV-Teil und Ladevorgänge bleiben.
+    for kopf in (EVCC_KOPF_DE_HEUTE, EVCC_KOPF_EN_HEUTE):
+        km_idx = 5
+        assert kopf[km_idx] in ("Kilometerstand (km)", "Mileage (km)")
+        faelle = {
+            "ein Fahrzeug über zwei Monate": [
+                ("2025-10-05 18:00:00", "Auto", "1000", "10,0", "50"), ("2025-10-25 18:00:00", "Auto", "1300", "10,0", "50"),
+                ("2025-11-05 18:00:00", "Auto", "1500", "20,0", "0"), ("2025-11-25 18:00:00", "Auto", "1900", "20,0", "100"),
+            ],
+            "zwei Fahrzeuge im selben Monat": [
+                ("2025-10-05 18:00:00", "Auto A", "1000", "10,0", "50"), ("2025-10-25 18:00:00", "Auto A", "1300", "10,0", "50"),
+                ("2025-10-06 18:00:00", "Auto B", "50000", "20,0", "0"), ("2025-10-26 18:00:00", "Auto B", "50200", "20,0", "100"),
+            ],
+        }
+        erwartet = {
+            "ein Fahrzeug über zwei Monate": {(2025, 10): (20.0, 10.0, 2), (2025, 11): (40.0, 20.0, 2)},
+            "zwei Fahrzeuge im selben Monat": {(2025, 10): (60.0, 30.0, 4)},
+        }
+        for fall, sessions in faelle.items():
+            zeilen = [";".join(kopf)]
+            for start, fahrzeug, km_stand, energie, pv in sessions:
+                zeilen.append(";".join([start, start, "Carport", "", fahrzeug, km_stand, "100", "120", energie,
+                                        "1h0m0s", pv, "1,5", "0,3", "120", "100", "20", "80"]))
+            ergebnis = EVCCParser().parse("\n".join(zeilen) + "\n")
+            assert [m.eauto_km_gefahren for m in ergebnis] == [None] * len(ergebnis), (kopf[0], fall)
+            werte = {(m.jahr, m.monat): (m.wallbox_ladung_kwh, m.wallbox_ladung_pv_kwh, m.wallbox_ladevorgaenge)
+                     for m in ergebnis}
+            assert werte == erwartet[fall], (kopf[0], fall)
+
+
 # ── SMA eCharger (unverändert: ein Monat ohne Ladung erscheint nicht) ─────────
 
 

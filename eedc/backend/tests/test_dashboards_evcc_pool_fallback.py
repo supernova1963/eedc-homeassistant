@@ -397,8 +397,8 @@ def test_evcc_parser_csv_smoketest():
     # Σ (Energie × Sonne%/100): 26.83 + 33.88 + 0.009 + 3.45 + 1.79 ≈ 65.96
     assert abs(m.wallbox_ladung_pv_kwh - 65.96) < 0.05
     assert m.wallbox_ladevorgaenge == 5
-    # km = 21085 - 20970 = 115 (3 von 5 Sessions ohne km-Eintrag)
-    assert m.eauto_km_gefahren == 115
+    # N-876: keine gefahrenen km aus dem Kilometerstand (bis 15.12.2026: 21085 − 20970 = 115)
+    assert m.eauto_km_gefahren is None
 
 
 def test_evcc_parser_to_write_writes_ladung_netz_kwh():
