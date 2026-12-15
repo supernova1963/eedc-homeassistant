@@ -38,7 +38,9 @@ from backend.models.anlage import Anlage
 from backend.models.investition import InvestitionMonatsdaten
 from backend.models.monatsdaten import Monatsdaten
 from backend.services.cloud_import.quellen import lade_quellen
-from backend.services.emob_heim_felder_angebot import lade_eautos_ohne_heim_felder, ohne_heim_felder
+from backend.services.emob_heim_felder_angebot import (
+    lade_eautos_ohne_heim_felder, lade_heim_pv_netz_zuordnungen, ohne_heim_felder,
+)
 from backend.services.ha_state_service import get_ha_state_service
 from backend.services.monats_fakten import NETZFELDER, netzfeld_ist_erfasst
 from backend.services.mqtt_inbound_service import get_mqtt_inbound_service
@@ -263,6 +265,8 @@ class MonatsabschlussKontext:
     #: A2 Punkt 1 (Entscheid Gernot 5.12.2026): E-Autos, denen «Heim: gesamt/PV/Netz» nicht mehr angeboten werden
     #: (``services/emob_heim_felder_angebot.py`` — dieselbe Antwort wie die CSV-Vorlage).
     eautos_ohne_heim_felder: frozenset[int] = frozenset()
+    #: E-14: «Heim: PV/Netz» privater E-Autos mit Zuordnung — sie stehen im Formular auch ohne Wert (lösbar bleiben).
+    heim_pv_netz_zuordnungen: frozenset[tuple[int, str]] = frozenset()
 
 
 async def lade_anlage_mit_investitionen(db: AsyncSession, anlage_id: int) -> Anlage:
@@ -751,6 +755,7 @@ async def baue_kontext(
             await lade_tarife_fuer_anlage(db, anlage_id, target_date=date(jahr, monat, 1))
         ),
         eautos_ohne_heim_felder=await lade_eautos_ohne_heim_felder(db, anlage, anlage.investitionen),
+        heim_pv_netz_zuordnungen=await lade_heim_pv_netz_zuordnungen(db, anlage, anlage.investitionen),
     )
 
 
@@ -1299,7 +1304,10 @@ async def baue_investition_status(
         jahr=ctx.jahr, monat=ctx.monat,
         eigene_tarife=set(ctx.eigene_tarife),
     )
-    felder_config = ohne_heim_felder(felder_config, inv, ctx.eautos_ohne_heim_felder)
+    felder_config = ohne_heim_felder(
+        felder_config, inv, ctx.eautos_ohne_heim_felder, verbrauch_daten, ctx.heim_pv_netz_zuordnungen,
+        ctx.anlage.investitionen,
+    )
     if not felder_config:
         return None
 

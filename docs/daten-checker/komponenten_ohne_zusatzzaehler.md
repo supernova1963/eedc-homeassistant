@@ -2,9 +2,10 @@
 
 ## Was eedc sieht
 Es geht um zusätzliche Messstellen: Wärmemengenzähler einer Wärmepumpe (Heizwärme, Warmwasser-Wärme) und die getrennte
-PV-Ladung an Wallbox oder E-Auto. Diese Werte lassen sich nur aus einem eigenen kumulativen Zähler ableiten; ohne ihn
+PV-Ladung an der Wallbox. Diese Werte lassen sich nur aus einem eigenen kumulativen Zähler ableiten; ohne ihn
 bleiben sie in der Tagesansicht im Cockpit auf „—“. Kein Fehler — solche Zähler hat längst nicht jede Anlage. Eine
-Split-Klimaanlage wird nicht nach Wärme gefragt, eine Brauchwasser-Wärmepumpe nicht nach Heizwärme.
+Split-Klimaanlage wird nicht nach Wärme gefragt, eine Brauchwasser-Wärmepumpe nicht nach Heizwärme, ein E-Auto nicht nach
+der PV-Ladung (den PV-Teil führt die Wallbox, ohne Wallbox leitet eedc ihn ab).
 
 ## Lösungsweg
 1. Hast du einen solchen Zähler: am Befund **«Sensor zuordnen»** klicken — die Datenquellen-Zuordnung öffnet sich bei der

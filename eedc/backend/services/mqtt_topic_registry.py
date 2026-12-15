@@ -29,6 +29,7 @@ from backend.core.field_definitions import (
     get_feld_bedarf,
     get_live_felder_fuer_investition,
     pflicht_felder_am_geraet,
+    pv_netz_ohne_eingabe,
 )
 
 
@@ -309,13 +310,18 @@ async def build_expected_topics(
                 "bedingung_anlage": bedingung_anlage_fuer(
                     feld.get("bedingung_anlage"), inv.parameter,
                 ),
-                "nur_manuell": bool(feld.get("nur_manuell")),
+                # E-14 (Gernot 15.12.2026): «Heim: PV/Netz» am privaten E-Auto sind keine Eingabefelder — markiert wie
+                # `nur_manuell` (kein Topic in der Liste, keine Erwartung im Daten-Checker, nicht zuordenbar).
+                "nur_manuell": bool(feld.get("nur_manuell"))
+                or pv_netz_ohne_eingabe(inv.typ, inv.parameter, feld["feld"], investitionen),
                 # N-780 (Päckchen U, 8.11.2026): eedc nimmt das Topic an, aber kein Leser verarbeitet den Wert
                 # (`energie_topic_ohne_leser`). Markiert statt gefiltert wie `nur_manuell` — `topic`/`match_key` bleiben
                 # (Verträge der Konsumenten): die Route `/api/live/mqtt/topics` nennt es nicht, die Fläche bietet nur
                 # HA-Sensor und Hand an (`nur_ha`), der Daten-Checker erwartet es nie. Ein `nur_manuell`-Feld trägt
                 # das Flag nicht — es hat schon seinen eigenen Grund.
-                "ohne_leser": not feld.get("nur_manuell") and energie_topic_ohne_leser(inv.id, feld["feld"]),
+                "ohne_leser": not feld.get("nur_manuell")
+                and not pv_netz_ohne_eingabe(inv.typ, inv.parameter, feld["feld"], investitionen)
+                and energie_topic_ohne_leser(inv.id, feld["feld"]),
                 "gruppe_id": gruppe_id,
                 "gruppe_titel": gruppe_titel,
             })

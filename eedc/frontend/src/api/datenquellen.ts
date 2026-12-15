@@ -31,6 +31,9 @@ export interface DatenquelleFeld {
   standard_topic: string
   /** Nur als HA-Sensor lesbar (Preis-Felder): Gateway/Inbound entfallen. */
   nur_ha?: boolean
+  /** E-14: an diesem Feld lässt sich eine bestehende Zuordnung nur noch lösen — die Zeile bietet nur «Keine» an und
+   *  zeigt diesen Satz (Backend `heimladung.PV_NETZ_NUR_LOESEN_TEXT`); sonst `null`. */
+  nur_loesen?: string | null
   /** #263 K-2: Zustand statt Zahl (Betriebsmodus) — vom Backend schon immer geliefert, hier nachgetragen (P-433-2).
    *  Seit HA-Bauform §9 auch über das Inbound-Topic. Seit P-433-2b K2b reicht das Gateway an ein Zustandsfeld den
    *  Text weiter (ohne Faktor/Offset); nur am Betriebsmodus bleibt der Gateway-Knopf aus (D3). */

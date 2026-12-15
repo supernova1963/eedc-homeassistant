@@ -471,7 +471,10 @@ async def test_wallbox_mit_ladezaehler_nimmt_dem_auto_die_ladefelder(db, monkeyp
 @pytest.mark.asyncio
 async def test_ohne_wallbox_zaehler_bleiben_die_ladefelder_erwartet(db, monkeypatch):
     """(b) Gegenprobe: dieselbe Anlage, aber die Wallbox liefert keinen Zähler ⇒
-    das Auto trägt seine Ladung selbst, die (zugeordneten) Felder bleiben erwartet."""
+    das Auto trägt seine Ladung selbst, die (zugeordneten) Felder bleiben erwartet.
+
+    E-14 (15.12.2026): «Heim: PV»/«Heim: Netz» am privaten Auto haben kein MQTT-Topic
+    mehr — der Check erwartet sie nicht, auch mit Inbound-Stempel."""
     anlage, _wb, auto = await _anlage_mit_auto(db)
     stumm = _auto_stumm(
         auto, "ladung_kwh", "ladung_pv_kwh", "ladung_netz_kwh", "verbrauch_kwh",
@@ -479,8 +482,10 @@ async def test_ohne_wallbox_zaehler_bleiben_die_ladefelder_erwartet(db, monkeypa
     _auf_inbound(anlage, stumm)
     details = await _stumm_gemeldet(db, monkeypatch, anlage, stumm, set())
     pfad = f"/inv/{auto.id}_ID3/"
-    for feld in ("ladung_kwh", "ladung_pv_kwh", "ladung_netz_kwh", "verbrauch_kwh"):
+    for feld in ("ladung_kwh", "verbrauch_kwh"):
         assert f"{pfad}{feld}" in details, feld
+    for feld in ("ladung_pv_kwh", "ladung_netz_kwh"):
+        assert f"{pfad}{feld}" not in details, feld
 
 
 @pytest.mark.asyncio

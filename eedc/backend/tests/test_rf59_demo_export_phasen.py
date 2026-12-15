@@ -105,7 +105,9 @@ async def test_demo_monatswerte_stichproben(db):
     assert (10, 2024, 9) not in imd and imd[(10, 2024, 10)] == {"erzeugung_kwh": 150}
     assert (11, 2024, 12) not in imd and imd[(11, 2025, 1)] == {"verbrauch_sonstig_kwh": 45}
     assert imd[(6, 2024, 6)] == {"pv_erzeugung_kwh": 857.6} and imd[(8, 2024, 12)] == {"pv_erzeugung_kwh": 27.4}
-    assert imd[(5, 2024, 1)] == {"ladung_kwh": 212, "ladevorgaenge": 8}
+    # E-14 (15.12.2026): den PV-Teil der Heimladung führt die Wallbox; am privaten E-Auto steht kein «Heim: PV/Netz» mehr.
+    assert imd[(5, 2024, 1)] == {"ladung_kwh": 212, "ladung_pv_kwh": 37, "ladevorgaenge": 8}
+    assert not {"ladung_pv_kwh", "ladung_netz_kwh"} & set(imd[(3, 2024, 1)])
     assert imd[(3, 2024, 11)]["sonstige_positionen"][1] == {"bezeichnung": "THG-Quote", "betrag": 85.0, "typ": "ertrag"}
     assert imd[(4, 2024, 10)]["sonstige_positionen"] == [{"bezeichnung": "Jahreswartung", "betrag": 180.0, "typ": "ausgabe"}]
     md = (await db.execute(select(Monatsdaten).where(Monatsdaten.jahr == 2023, Monatsdaten.monat == 6))).scalar_one()

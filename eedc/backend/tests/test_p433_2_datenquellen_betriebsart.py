@@ -303,7 +303,10 @@ async def test_andere_typen_unveraendert(db, monkeypatch):
         assert set(g) == _GRUPPEN_SCHLUESSEL_VORHER | neu, g["typ"]
         for f in g["felder"]:
             # P-433-2b K1: `abschnitt` (Registry, «zustand» ⇒ «Zustand & Sitzung») an jedem Feld, sonst `None`.
-            assert set(f) == _FELD_SCHLUESSEL_VORHER | {"betriebsart", "menge", "abschnitt"}, f["feld"]
+            # E-14 (15.12.2026): `nur_loesen` an jedem Feld — Satz nur an «Heim: PV/Netz» des privaten E-Autos mit
+            # bestehender Zuordnung, sonst `None`.
+            assert set(f) == _FELD_SCHLUESSEL_VORHER | {"betriebsart", "menge", "abschnitt", "nur_loesen"}, f["feld"]
+            assert f["nur_loesen"] is None, f["feld"]
             if g["typ"] != "waermepumpe":
                 assert f["betriebsart"] is None and f["menge"] is None, f["feld"]
             if f["abschnitt"] is not None:

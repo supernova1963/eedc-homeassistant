@@ -517,6 +517,11 @@ export default function DatenquellenZuordnung({ sprung = null, onSprungFertig, o
           }`}>
             {istText}
           </div>
+          {f.nur_loesen && (
+            <p className="mt-1 max-w-prose text-xs text-gray-500 dark:text-gray-400" data-nur-loesen={f.id}>
+              {f.nur_loesen}
+            </p>
+          )}
           {f.zulaessige_werte && f.zulaessige_werte.length > 0 && (
             <ZulaessigeWerte gruppen={f.zulaessige_werte} emob={f.abschnitt === ABSCHNITT_ZUSTAND} />
           )}
@@ -580,7 +585,7 @@ export default function DatenquellenZuordnung({ sprung = null, onSprungFertig, o
         {/* Wert + ±-Invert direkt am Wert (quellen-unabhängige Wert-Eigenschaft). */}
         <div className={`flex items-center justify-end gap-1 sm:w-28 sm:flex-shrink-0 ${istKeine ? 'opacity-60' : ''}`}>
           <span className={`text-sm tabular-nums ${wertTone}`}>{wertText}</span>
-          {f.id.includes('_energy_') && !istKeine && (
+          {f.id.includes('_energy_') && !istKeine && !f.nur_loesen && (
             <Button
               type="button" variant="ghost" size="icon"
               className="!h-7 !w-7 !min-h-0 !min-w-0 !p-1"
@@ -618,7 +623,7 @@ export default function DatenquellenZuordnung({ sprung = null, onSprungFertig, o
             (Weiche am Zielfeld im Backend); nur am Betriebsmodus bleibt der Knopf aus
             (D3, Gernot 27.10.2026: Modus über MQTT nur als Inbound-Topic, HA-Bauform §9). */}
         <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:flex-shrink-0">
-          {verfuegbarkeit.ha && (
+          {verfuegbarkeit.ha && !f.nur_loesen && (
             <QuelleButton
               icon={Home}
               label="HA-Sensor"
@@ -627,7 +632,7 @@ export default function DatenquellenZuordnung({ sprung = null, onSprungFertig, o
               onClick={() => waehleHa(f)}
             />
           )}
-          {verfuegbarkeit.mqtt && !f.nur_ha && !istModusFeld(f.feld) && (
+          {verfuegbarkeit.mqtt && !f.nur_ha && !f.nur_loesen && !istModusFeld(f.feld) && (
             <QuelleButton
               icon={Waypoints}
               label="Gateway"
@@ -636,7 +641,7 @@ export default function DatenquellenZuordnung({ sprung = null, onSprungFertig, o
               onClick={() => waehleGateway(f)}
             />
           )}
-          {verfuegbarkeit.mqtt && !f.nur_ha && (
+          {verfuegbarkeit.mqtt && !f.nur_ha && !f.nur_loesen && (
             <QuelleButton
               icon={Rss}
               label="Inbound"

@@ -30,6 +30,8 @@ from backend.core.betriebsmodus import (
 )
 from backend.core.feld_auswertungen import sichten_fuer
 from backend.core.field_definitions import (
+    EAUTO_PV_NETZ_FELDER,
+    PV_NETZ_NUR_LOESEN_TEXT,
     anlage_typen_mit_kontext,
     basis_feld_key,
     ist_text_feld,
@@ -360,6 +362,35 @@ def ohne_nicht_zuordenbare(eintraege: list[dict], quellen: dict) -> list[dict]:
     ]
 
 
+async def heim_pv_netz_nur_mit_zuordnung(db: AsyncSession, anlage: Anlage, eintraege: list[dict]) -> list[dict]:
+    """E-14: «Heim: PV/Netz» am privaten E-Auto steht auf der Fläche nur, solange das Feld eine Zuordnung trägt.
+
+    Die Topic-Registry markiert die beiden Felder ``nur_manuell``. ``ohne_nicht_zuordenbare`` ließe so ein Feld mit jedem
+    Eintrag ≠ «Keine» stehen — auch mit dem Inbound-Stempel der B8-Materialisierung (``mqtt_inbound_standard`` ist immer ein
+    Stempel, N-780), den an diesen Feldern viele ältere Anlagen tragen —, und ein Feld ganz ohne Eintrag, dessen MQTT-Stände
+    trotzdem ankommen, verschwände unlösbar. Deshalb entscheidet hier, **vor** ``ohne_nicht_zuordenbare``, die eine Regel
+    ``emob_heim_felder_angebot.heim_pv_netz_zugeordnet`` (dieselbe wie Formular und Daten-Checker
+    ``eauto_heim_pv_netz_zuordnung``): mit Zuordnung bleibt das Feld (als Kopie ohne die Marke, die Oberfläche bietet daran
+    nur «Keine» an — ``zuordnung_nur_loesen``), sonst fällt es weg.
+    """
+    from backend.services.emob_heim_felder_angebot import heim_pv_netz_zugeordnet
+    from backend.services.snapshot.keys import extract_quellen_energy
+    from backend.services.snapshot.reader import mqtt_zaehler_keys
+
+    def betroffen(e: dict) -> bool:
+        return bool(e.get("nur_manuell")) and e.get("typ") == "e-auto" and e.get("feld") in EAUTO_PV_NETZ_FELDER
+
+    if not any(betroffen(e) for e in eintraege):
+        return eintraege
+    quellen_energy = extract_quellen_energy(anlage)
+    mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)
+    return [
+        e if not betroffen(e) else {**e, "nur_manuell": False, "zuordnung_nur_loesen": True}
+        for e in eintraege
+        if not betroffen(e) or heim_pv_netz_zugeordnet(anlage, e["match_key"][1], e["feld"], quellen_energy, mqtt_keys)
+    ]
+
+
 def _quellen_map(anlage: Anlage) -> dict:
     """Liest die Feld→Quelle-Map aus anlage.sensor_mapping (leer wenn keine)."""
     mapping = anlage.sensor_mapping or {}
@@ -548,6 +579,8 @@ async def _felder_laden(db: AsyncSession, anlage_id: int) -> FelderKontext:
     # bleibt es stehen. Sonst verschwände eine bestehende Zuordnung unsichtbar und
     # ließe sich nicht mehr entfernen — dieselbe Falle, die `bedingung_anlage`
     # schon einmal gestellt hat (s. `get_felder_fuer_investition`).
+    # E-14: «Heim: PV/Netz» am privaten E-Auto nur mit einer lesbaren Zuordnung (vor dem allgemeinen Filter).
+    eintraege = await heim_pv_netz_nur_mit_zuordnung(db, anlage, eintraege)
     eintraege = ohne_nicht_zuordenbare(eintraege, quellen)
     # N-770/N-771 (F1): «Netzbezug zum WP-/Wallbox-Tarif» in der ersten Reihe nur mit eigenem Tarif (heute).
     eintraege = await _nach_eigenem_tarif(db, anlage_id, eintraege)
@@ -879,6 +912,9 @@ def _antwort(ctx: FelderKontext) -> list[dict]:
             # verarbeitete ihn aber nicht; HA-Sensor (Monatsabschluss-Vorschlag) und Hand bleiben. Eine bestehende
             # MQTT-/Gateway-Zuordnung bleibt sichtbar und über «Keine» entfernbar (die Fläche blendet nur die Knöpfe aus).
             "nur_ha": bool(e.get("nur_ha") or e.get("ohne_leser")),
+            # E-14: an «Heim: PV/Netz» des privaten E-Autos (nur mit bestehender Zuordnung auf der Fläche) bietet die
+            # Zeile nur noch «Keine» an — mit diesem Satz statt der übrigen Knöpfe (`heim_pv_netz_nur_mit_zuordnung`).
+            "nur_loesen": PV_NETZ_NUR_LOESEN_TEXT if e.get("zuordnung_nur_loesen") else None,
             # Zustand statt Zahl (#263 K-2): steuert den Entity-Picker — für
             # diese Felder ist auch die `climate.`-Domain zulässig, und der
             # Energie-Filter greift nicht; am Betriebsmodus kein Gateway-Knopf (D3).

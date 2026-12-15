@@ -98,3 +98,21 @@ def test_label_und_hinweis_sind_zwei_verschiedene_aussagen():
     )
     assert ww["hinweis"] != ww["label"]
     assert len(ww["hinweis"]) > len(ww["label"])
+
+
+def test_e14_heim_pv_netz_kein_ziel_am_privaten_e_auto_alte_vorlage_greift_weiter():
+    """E-14 (15.12.2026): «Heim: PV»/«Heim: Netz» am privaten E-Auto sind kein Ziel der Auswahl mehr; «Heim: gesamt» bleibt,
+    ein Dienstwagen behält beide (E-6). Eine gespeicherte alte Vorlage mit dem Ziel wendet der Import weiter an (wie der
+    CSV-Import alter Spalten, E-5) — ``plane_zuordnung`` nimmt den Slot an."""
+    from backend.api.routes.custom_import._shared import FieldMapping, MappingConfig, plane_zuordnung
+
+    privat = SimpleNamespace(id=3, typ="e-auto", bezeichnung="Zoe", parameter={})
+    dienst = SimpleNamespace(id=4, typ="e-auto", bezeichnung="Firma", parameter={"ist_dienstlich": True})
+    ziele = {f["id"] for f in _build_investition_felder([privat, dienst])}
+    assert "inv:3:ladung_kwh" in ziele
+    assert "inv:3:ladung_pv_kwh" not in ziele and "inv:3:ladung_netz_kwh" not in ziele
+    assert {"inv:4:ladung_pv_kwh", "inv:4:ladung_netz_kwh"} <= ziele
+
+    alt = MappingConfig(mappings=[FieldMapping(spalte="PV", eedc_feld="inv:3:ladung_pv_kwh")])
+    plan = plane_zuordnung(alt, [privat, dienst])
+    assert plan.inv_slots["PV"][:2] == (3, "ladung_pv_kwh")

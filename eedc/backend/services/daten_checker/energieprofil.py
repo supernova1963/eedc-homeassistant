@@ -25,6 +25,7 @@ from backend.core.field_definitions import (
     feld_herabgestuft,
     get_feld_bedarf,
     pflicht_felder_am_geraet,
+    pv_netz_ohne_eingabe,
     sonstiges_feld_reihenfolge,
 )
 from backend.core.berechnungen.anlagen_kwp import anlagen_kwp
@@ -655,7 +656,11 @@ class EnergieprofilChecks:
             zusatz = self._TAGES_ZUSATZFELDER.get(inv.typ)
             if not zusatz or not inv.ist_aktiv_an(heute):
                 continue
-            if inv.typ == "e-auto" and (hat_wallbox or ist_dienstlich(inv)):
+            if inv.typ == "e-auto" and (hat_wallbox or ist_dienstlich(inv)
+                                        or pv_netz_ohne_eingabe(inv.typ, inv.parameter, "ladung_pv_kwh",
+                                                                anlage.investitionen)):
+                # E-14 (15.12.2026): «Heim: PV» am privaten E-Auto ist kein Eingabefeld mehr — eine Zuordnung dort
+                # einzufordern, führte ins Leere (der PV-Anteil kommt von der Wallbox oder wird abgeleitet).
                 continue
             # B2 (05.09.2026, R1): genannt wird nur eine Größe, die eedc an
             # diesem Gerät **erwartet** — und ob es das tut, sagt die Registry

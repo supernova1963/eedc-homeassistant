@@ -31,8 +31,11 @@ from backend.core.ha_integrations_wissen import analysiere_vorschlaege
 from backend.models.anlage import Anlage
 from backend.models.investition import Investition
 from backend.core.field_definitions import (
+    EAUTO_PV_NETZ_FELDER,
+    PV_NETZ_NUR_LOESEN_TEXT,
     basis_feld_key,
     ist_zustand_feld,
+    pv_netz_ohne_eingabe,
 )
 from backend.services.live_sensor_config import (
     entferne_legacy_invert,
@@ -542,6 +545,20 @@ async def _ist_ohne_leser(db: AsyncSession, anlage: Anlage, field_id: str) -> bo
     )
 
 
+async def _ist_pv_netz_ohne_eingabe(db: AsyncSession, field_id: str) -> bool:
+    """E-14: ist das Feld «Heim: PV»/«Heim: Netz» eines privaten E-Autos (``heimladung.pv_netz_ohne_eingabe``)?"""
+    if not field_id.startswith("inv_energy_"):
+        return False
+    inv_id, _sep, feld = field_id[len("inv_energy_"):].partition("_")
+    if not inv_id.isdigit() or feld not in EAUTO_PV_NETZ_FELDER:
+        return False
+    inv = await db.get(Investition, int(inv_id))
+    if inv is None or inv.typ != "e-auto":
+        return False
+    geraete = (await db.execute(select(Investition).where(Investition.anlage_id == inv.anlage_id))).scalars().all()
+    return pv_netz_ohne_eingabe(inv.typ, inv.parameter, feld, geraete)
+
+
 async def setze_gateway_quellen(db: AsyncSession, anlage: Anlage, zeilen) -> tuple[int, list[str]]:
     """Setzt für frisch angelegte Gateway-Zeilen (Preset-Apply, P-433-2b K4-8) die Quelle ihres Feldes auf
     ``mqtt_gateway`` — dieselbe Schreibform wie ``set_feld_quelle`` (``quellen[field_id] = {quelle, mapping_id}`` +
@@ -935,6 +952,13 @@ async def _quelle_zulaessig(db: AsyncSession, anlage: Anlage, field_id: str, bod
             status_code=400,
             detail="eedc liest dieses Feld nicht über MQTT — ordne einen HA-Sensor zu oder trag den Wert im "
                    "Monatsabschluss von Hand ein.",
+        )
+    # E-14 (Gernot 15.12.2026): an «Heim: PV/Netz» des privaten E-Autos geht nur noch «Keine» — die Fläche zeigt das Feld
+    # nur, solange eine Zuordnung daran hängt (`datenquellen_felder.heim_pv_netz_nur_mit_zuordnung`); hier der Riegel.
+    if quelle != QUELLE_KEINE and await _ist_pv_netz_ohne_eingabe(db, field_id):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{PV_NETZ_NUR_LOESEN_TEXT} Hier geht nur „Keine“.",
         )
     if body.grund is not None and body.grund not in abfrage.GRUENDE:
         raise HTTPException(status_code=400, detail=f"Unbekannter Grund: {body.grund}")

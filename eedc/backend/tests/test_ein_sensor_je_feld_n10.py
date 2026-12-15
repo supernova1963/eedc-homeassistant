@@ -178,6 +178,13 @@ async def welt(db, monkeypatch, zeit: Zeit, grund: dict, a: FeldA, lage: str, *,
     w.ha_bis(P.ep(bis) - P.STUNDE)
     P.frisch(w)
     if lage in ("S", "B", "L"):
+        # E-14 (15.12.2026): an «Heim: PV/Netz» des privaten E-Autos (``inv:5``) nimmt die Route keine neue Quelle mehr an
+        # (``datenquellen._quelle_zulaessig``). Eine bestehende Zuordnung zählt weiter (Halt-Entscheid Master 15.12.2026,
+        # Option A) — die Welt legt sie deshalb wie ein Bestand von vor E-14 an, am Riegel vorbei; geprüft wird das Lesen.
+        async def _vor_e14(*_a, **_k):
+            return False
+
+        monkeypatch.setattr("backend.api.routes.datenquellen._ist_pv_netz_ohne_eingabe", _vor_e14)
         body = {"quelle": "ha_app", "entity_id": _eid(a.key, "_neu")}
         if lage != "S":
             body["grund"] = "fortsetzung" if lage == "B" else "loeschen"

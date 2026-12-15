@@ -21,6 +21,14 @@ ohne (private) Wallbox behält die Felder.
 nicht anbietet (F-55: nie still etwas wegwerfen); der eigene Import, der CSV-Export und die Zuordnungs-Fläche bleiben.
 Trägt das Auto später einen Wert (Import) oder bekommt es einen Zähler, erscheinen die Felder wieder.
 
+**E-14 (Entscheid Gernot 13./14./15.12.2026) — schärfer für «Heim: PV» und «Heim: Netz» am privaten E-Auto:** diese beiden
+Felder sind keine Eingabefelder mehr (``heimladung.pv_netz_ohne_eingabe``). Die CSV-Vorlage bietet sie einem privaten Auto nie
+an; das Monatsabschluss-Formular zeigt sie nur, wenn der Monat im Feld einen gespeicherten Wert trägt (berichtigen und leeren
+muss gehen) **oder** das Feld noch eine Zuordnung hat (``heim_pv_netz_zugeordnet`` — dieselbe Regel wie die Zuordnungs-Fläche
+und der Daten-Checker ``eauto_heim_pv_netz_zuordnung``). Eine bestehende Zuordnung zählt weiter, auf allen Wegen wie bisher,
+bis der Anwender sie auf «Keine» stellt (Gernot 14.12.2026: «Heim-Felder: über Daten-Checker»). Ein Dienstwagen behält beide
+(E-6); «Heim: gesamt» folgt weiter der Regel oben. Gespeicherte Werte bleiben gültig, der CSV-Import nimmt die Spalten weiter an.
+
 Aufrufer: ``api/routes/monatsabschluss/views.py::baue_kontext`` (Formular-Status — der Client übernimmt dessen Feldmenge,
 ``MonatsdatenForm.tsx::felderFuer``) und ``api/routes/import_export/csv_operations.py::get_csv_template_info`` (Vorlage).
 """
@@ -28,12 +36,14 @@ Aufrufer: ``api/routes/monatsabschluss/views.py::baue_kontext`` (Formular-Status
 from __future__ import annotations
 
 from datetime import date
-from typing import Iterable, Optional
+from typing import Iterable, Mapping, Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.field_definitions import HEIMLADE_FELDER, traegt_heimlade_wert
+from backend.core.field_definitions import (
+    EAUTO_PV_NETZ_FELDER, HEIMLADE_FELDER, pv_netz_ohne_eingabe, traegt_heimlade_wert,
+)
 from backend.core.investition_parameter import ist_dienstlich
 from backend.models.investition import InvestitionMonatsdaten
 
@@ -85,9 +95,63 @@ async def lade_eautos_ohne_heim_felder(
     return frozenset(a.id for a in autos if a.id not in mit_wert and not hat_zaehler(a))
 
 
-def ohne_heim_felder(felder: list[dict], inv, eautos_ohne: frozenset[int]) -> list[dict]:
-    """Die Feldliste eines Geräts ohne die drei Heim-Felder, wenn es eines der E-Autos aus
-    ``lade_eautos_ohne_heim_felder`` ist — sonst unverändert."""
-    if inv.typ != "e-auto" or inv.id not in eautos_ohne:
+#: Quellenwahl, die keine Zuordnung ist: kein Eintrag, «Keine» und der Inbound-Stempel der B8-Materialisierung
+#: (``mqtt_inbound_standard`` ist immer ein Stempel, N-780) — ob dann doch ein Zähler da ist, sagt ``feld_hat_zaehler``.
+_KEINE_WAHL = (None, "keine", "mqtt_inbound_standard")
+
+
+def heim_pv_netz_zugeordnet(anlage, inv_id: int, feld: str, quellen_energy: dict, mqtt_keys: set) -> bool:
+    """E-14: trägt «Heim: PV»/«Heim: Netz» (``feld``) des Autos ``inv_id`` noch eine Zuordnung, die eedc liest?
+
+    Ja, wenn der Anwender eine Quelle gewählt hat (HA, Connector, Gateway, eingefroren) oder ``snapshot.keys.feld_hat_zaehler``
+    einen Zähler kennt (HA-Sensor, angekommene MQTT-Stände). Die eine Regel für Zuordnungs-Fläche, Monatsabschluss-Formular
+    und Daten-Checker — damit der Sprung des Befunds das Feld immer findet und «Keine» es überall löst.
+    """
+    from backend.services.snapshot.keys import feld_hat_zaehler
+
+    mapping = anlage.sensor_mapping or {}
+    quelle = ((mapping.get("quellen") or {}).get(f"inv_energy_{inv_id}_{feld}") or {}).get("quelle")
+    if quelle not in _KEINE_WAHL:
+        return True
+    config = (((mapping.get("investitionen") or {}).get(str(inv_id)) or {}).get("felder") or {}).get(feld)
+    return feld_hat_zaehler(config, f"inv:{inv_id}:{feld}", quellen_energy, mqtt_keys)
+
+
+async def lade_heim_pv_netz_zuordnungen(db: AsyncSession, anlage, investitionen: Iterable) -> frozenset[tuple[int, str]]:
+    """``{(inv_id, feld), …}`` — die Felder «Heim: PV»/«Heim: Netz» privater E-Autos mit Zuordnung
+    (``heim_pv_netz_zugeordnet``). Leer und ohne Abfrage, wenn die Anlage kein privates E-Auto hat."""
+    from backend.services.snapshot.keys import extract_quellen_energy
+    from backend.services.snapshot.reader import mqtt_zaehler_keys
+
+    investitionen = list(investitionen)
+    autos = [i for i in investitionen
+             if pv_netz_ohne_eingabe(i.typ, i.parameter, EAUTO_PV_NETZ_FELDER[0], investitionen)]
+    if not autos:
+        return frozenset()
+    quellen_energy = extract_quellen_energy(anlage)
+    mqtt_keys = await mqtt_zaehler_keys(db, anlage.id)
+    return frozenset(
+        (a.id, f) for a in autos for f in EAUTO_PV_NETZ_FELDER
+        if heim_pv_netz_zugeordnet(anlage, a.id, f, quellen_energy, mqtt_keys)
+    )
+
+
+def ohne_heim_felder(
+    felder: list[dict], inv, eautos_ohne: frozenset[int], verbrauch_daten: Optional[Mapping] = None,
+    zuordnungen: frozenset[tuple[int, str]] = frozenset(), anlage_investitionen: Optional[Iterable] = None,
+) -> list[dict]:
+    """Die Feldliste eines Geräts ohne die Heim-Felder, die ihm nicht angeboten werden — sonst unverändert.
+
+    * die drei Heim-Felder, wenn es eines der E-Autos aus ``lade_eautos_ohne_heim_felder`` ist (E-5);
+    * «Heim: PV»/«Heim: Netz» eines privaten E-Autos (E-14), außer ``verbrauch_daten`` — die Zeile DES Monats im
+      Formular — trägt im Feld einen Wert (auch 0) oder das Feld steht in ``zuordnungen``
+      (``lade_heim_pv_netz_zuordnungen``). Ohne Monat und ohne Zuordnungen (CSV-Vorlage) fallen beide immer weg.
+    """
+    if inv.typ != "e-auto":
         return felder
-    return [f for f in felder if f.get("feld") not in EAUTO_HEIM_FELDER]
+    weg: set[str] = set(EAUTO_HEIM_FELDER) if inv.id in eautos_ohne else set()
+    daten = verbrauch_daten or {}
+    weg |= {f for f in EAUTO_PV_NETZ_FELDER
+            if pv_netz_ohne_eingabe(inv.typ, inv.parameter, f, anlage_investitionen) and daten.get(f) is None}
+    weg -= {f for f in EAUTO_PV_NETZ_FELDER if (inv.id, f) in zuordnungen}   # die Zuordnung muss lösbar bleiben
+    return [f for f in felder if f.get("feld") not in weg] if weg else felder

@@ -154,12 +154,18 @@ async def test_wallbox_deckt_die_pv_ladung_des_eautos_ab(db):
     assert not _treffer(anlage, db)
 
 
-async def test_ohne_wallbox_wird_die_pv_ladung_am_fahrzeug_genannt(db):
-    """Gegenprobe: dieselbe Anlage ohne Wallbox — jetzt trägt das Auto das Feld."""
+async def test_ohne_wallbox_wird_die_pv_ladung_am_fahrzeug_genannt(db, monkeypatch):
+    """⚑ E-14 (15.12.2026): am privaten E-Auto ist «Heim: PV» kein Eingabefeld mehr — auch ohne Wallbox nennt der
+    Checker keinen fehlenden Zähler dort (eine Zuordnung nimmt die Fläche nicht mehr an). Bis dahin war das hier die
+    Gegenprobe «ohne Wallbox trägt das Auto das Feld». Gegenprobe jetzt: gibt die eine Weiche ``pv_netz_ohne_eingabe``
+    das Feld frei (offene Frage an Gernot), ist die Nennung wieder da."""
+    import backend.services.daten_checker.energieprofil as E
+
     anlage = await _anlage(db, [("e-auto", "ID.4", {})])
+    assert not _treffer(anlage, db)
 
+    monkeypatch.setattr(E, "pv_netz_ohne_eingabe", lambda *_a, **_k: False)
     treffer = _treffer(anlage, db)
-
     assert len(treffer) == 1
     assert "ID.4: Ladung PV" in treffer[0].details
 

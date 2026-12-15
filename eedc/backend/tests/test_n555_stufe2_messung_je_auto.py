@@ -74,11 +74,15 @@ async def test_s2_1_alte_ladung_gesamt_zuordnung_erscheint_als_heim_gesamt(db):
 
 @pytest.mark.asyncio
 async def test_s2_1_heim_felder_neben_privater_wallbox_nicht_inaktiv(db):
-    """Regel 8: jedem E-Auto angeboten — auf der Fläche nicht mehr „inaktiv (keine_wallbox)"."""
+    """Regel 8: jedem E-Auto angeboten — auf der Fläche nicht mehr „inaktiv (keine_wallbox)".
+
+    ⚑ E-14 (15.12.2026): «Heim: PV»/«Heim: Netz» am privaten Auto stehen ohne Zuordnung nicht mehr auf der Fläche; die
+    Probe gilt seitdem für «Heim: gesamt»."""
     a, (wb, ea) = await _anlage(db, ("wallbox", "WB", False), ("e-auto", "Auto", False))
     felder = _flach(await get_datenquellen_felder(a.id, db))
-    for feld in ("ladung_pv_kwh", "ladung_netz_kwh", "ladung_kwh"):
-        assert felder[f"inv_energy_{ea.id}_{feld}"]["bedarf"] != "inaktiv", feld
+    assert felder[f"inv_energy_{ea.id}_ladung_kwh"]["bedarf"] != "inaktiv"
+    for feld in ("ladung_pv_kwh", "ladung_netz_kwh"):
+        assert f"inv_energy_{ea.id}_{feld}" not in felder, feld
 
 
 @pytest.mark.asyncio
@@ -92,19 +96,22 @@ async def test_s2_1_dienstwagen_neben_dienstlicher_wallbox_inaktiv_mit_grund(db)
     for feld in ("ladung_pv_kwh", "ladung_netz_kwh", "ladung_kwh"):
         f = felder[f"inv_energy_{dw.id}_{feld}"]
         assert f["bedarf"] == "inaktiv" and f["bedarf_grund"] == "keine_dienstliche_wallbox", feld
-        assert felder[f"inv_energy_{ea.id}_{feld}"]["bedarf"] != "inaktiv", feld
+    # E-14 (15.12.2026): am privaten Auto daneben nur noch «Heim: gesamt» (PV/Netz ohne Zuordnung nicht auf der Fläche).
+    assert felder[f"inv_energy_{ea.id}_ladung_kwh"]["bedarf"] != "inaktiv"
+    assert f"inv_energy_{ea.id}_ladung_pv_kwh" not in felder
 
 
 @pytest.mark.asyncio
 async def test_s2_1_csv_vorlage_traegt_heim_gesamt_neben_wallbox(db):
-    """Regel 8: „Heim: gesamt" in der CSV-Vorlage — auch neben einer Wallbox."""
+    """Regel 8: „Heim: gesamt" in der CSV-Vorlage — auch neben einer Wallbox. E-14 (15.12.2026): «Heim: PV/Netz» des
+    privaten Autos nicht mehr."""
     from backend.api.routes.import_export.csv_operations import get_csv_template_info
 
     a, _ = await _anlage(db, ("wallbox", "WB", False), ("e-auto", "Auto", False))
     info = await get_csv_template_info(a.id, db)
     spalten = info["spalten"] if isinstance(info, dict) else info.spalten
     assert "Auto_Ladung_Heim_kWh" in spalten
-    assert "Auto_Ladung_PV_kWh" in spalten and "Auto_Ladung_Netz_kWh" in spalten
+    assert "Auto_Ladung_PV_kWh" not in spalten and "Auto_Ladung_Netz_kWh" not in spalten
 
 
 @pytest.mark.asyncio
@@ -112,20 +119,27 @@ async def test_a2_heim_felder_nur_ohne_werte_neben_privater_wallbox_mit_daten_au
     """A2 Punkt 1 (Entscheid Gernot 5.12.2026): Monatsabschluss-Formular und CSV-Vorlage bieten «Heim: gesamt/PV/Netz»
     einem privaten E-Auto nicht mehr an, das in keinem Monat einen Wert und keinen Zähler daran hat, wenn eine private
     Wallbox Lade-Daten trägt. Es behalten sie: ein Auto mit Wert (auch 0), mit Sensor, ein Dienstwagen; ein Auto neben nur
-    einer dienstlichen Wallbox; ein Auto ohne Wallbox — und solange die private Wallbox keine Daten hat."""
+    einer dienstlichen Wallbox; ein Auto ohne Wallbox — und solange die private Wallbox keine Daten hat.
+
+    ⚑ E-14 (15.12.2026) schärft das für «Heim: PV»/«Heim: Netz» am privaten Auto: die Vorlage bietet sie nie an, das
+    Formular nur in einem Monat mit Wert im Feld oder solange das Feld eine Zuordnung trägt (``Sensor``). Bis dahin verglich
+    die Probe alle drei Felder zwischen Formular und Vorlage; seitdem «Heim: gesamt» (E-5) und die beiden Felder je Fläche."""
     from backend.api.routes.import_export.csv_operations import get_csv_template_info
     from backend.api.routes.monatsabschluss.views import get_monatsabschluss
     from backend.models.investition import InvestitionMonatsdaten
 
     heim = {"ladung_kwh", "ladung_pv_kwh", "ladung_netz_kwh"}
+    suffix = {"ladung_kwh": "Ladung_Heim_kWh", "ladung_pv_kwh": "Ladung_PV_kWh", "ladung_netz_kwh": "Ladung_Netz_kWh"}
+    alle, gesamt, gesamt_pv = set(heim), {"ladung_kwh"}, {"ladung_kwh", "ladung_pv_kwh"}
 
-    async def angebot(a) -> dict:
-        r = await get_monatsabschluss(a.id, 2026, 10, db)
-        form = {i.bezeichnung: heim <= {f.feld for f in i.felder} for i in r.investitionen if i.typ == "e-auto"}
+    async def angebot(a, monat: int = 10) -> tuple[dict, dict]:
+        r = await get_monatsabschluss(a.id, 2026, monat, db)
+        form = {i.bezeichnung: {f.feld for f in i.felder} & heim for i in r.investitionen if i.typ == "e-auto"}
         spalten = (await get_csv_template_info(a.id, db)).spalten
-        vorlage = {b: f"{b}_Ladung_Heim_kWh" in spalten and f"{b}_Ladung_PV_kWh" in spalten for b in form}
-        assert form == vorlage, (form, vorlage)        # eine Antwort für beide Flächen
-        return form
+        vorlage = {b: {f for f, suf in suffix.items() if f"{b}_{suf}" in spalten} for b in form}
+        # E-5: «Heim: gesamt» — eine Antwort für beide Flächen.
+        assert {b: "ladung_kwh" in v for b, v in form.items()} == {b: "ladung_kwh" in v for b, v in vorlage.items()}
+        return form, vorlage
 
     def wert(inv, **daten):
         db.add(InvestitionMonatsdaten(investition_id=inv.id, jahr=2026, monat=9, verbrauch_daten=daten))
@@ -138,18 +152,89 @@ async def test_a2_heim_felder_nur_ohne_werte_neben_privater_wallbox_mit_daten_au
         "ladung_pv_kwh": {"strategie": "sensor", "sensor_id": "sensor.auto_pv"}}}}}
     wert(null, ladung_netz_kwh=0.0, km_gefahren=100)
     await db.commit()
-    # Die private Wallbox ohne Daten: alle behalten die Felder.
-    assert await angebot(a) == {"Ohne": True, "Null": True, "Sensor": True, "Dienst": True}
+    # Die private Wallbox ohne Daten: alle behalten «Heim: gesamt»; «Heim: PV» nur mit Zuordnung, der Dienstwagen alle drei.
+    assert await angebot(a) == (
+        {"Ohne": gesamt, "Null": gesamt, "Sensor": gesamt_pv, "Dienst": alle},
+        {"Ohne": gesamt, "Null": gesamt, "Sensor": gesamt, "Dienst": alle},
+    )
+    # Der Monat mit gespeichertem Wert zeigt das Feld (berichtigen und leeren muss gehen) — nur das mit Wert.
+    form_sept, _ = await angebot(a, monat=9)
+    assert form_sept["Null"] == {"ladung_kwh", "ladung_netz_kwh"}
     wert(wb, ladung_kwh=120.0)
     await db.commit()
-    assert await angebot(a) == {"Ohne": False, "Null": True, "Sensor": True, "Dienst": True}
+    assert await angebot(a) == (
+        {"Ohne": set(), "Null": gesamt, "Sensor": gesamt_pv, "Dienst": alle},
+        {"Ohne": set(), "Null": gesamt, "Sensor": gesamt, "Dienst": alle},
+    )
 
     b, (wbd, priv) = await _anlage(db, ("wallbox", "WB dienstlich", True), ("e-auto", "Privat", False))
     wert(wbd, ladung_kwh=80.0)
     c, (solo,) = await _anlage(db, ("e-auto", "Solo", False))
     await db.commit()
-    assert await angebot(b) == {"Privat": True}
-    assert await angebot(c) == {"Solo": True}
+    assert await angebot(b) == ({"Privat": gesamt}, {"Privat": gesamt})
+    assert await angebot(c) == ({"Solo": gesamt}, {"Solo": gesamt})
+
+
+@pytest.mark.asyncio
+async def test_e14_heim_pv_netz_topic_flaeche_riegel_und_befund(db):
+    """E-14 (15.12.2026) auf einer Anlage: «Heim: PV/Netz» des privaten E-Autos haben kein Topic (``nur_manuell``), stehen
+    auf der Fläche nur mit Zuordnung und bieten dort nur «Keine» an (``nur_loesen``); die Route weist eine neue Quelle ab;
+    der Daten-Checker nennt die bestehende Zuordnung (``eauto_heim_pv_netz_zuordnung``). Gegenproben: der Dienstwagen behält
+    Topic und Zuordnung (E-6), «Heim: gesamt» bleibt, nach «Keine» ist das Feld weg und der Befund still; ohne private
+    Wallbox nennt der Befund den Weg über eine neue Wallbox."""
+    from fastapi import HTTPException
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    from backend.api.routes.datenquellen import QuelleSetRequest, set_feld_quelle
+    from backend.services.daten_checker import DatenChecker
+    from backend.services.mqtt_topic_registry import build_expected_topics
+
+    a, (wb, ea, dw) = await _anlage(db, ("wallbox", "WB", False), ("e-auto", "Privat", False), ("e-auto", "Dienst", True))
+    topics = await build_expected_topics(db, a, [wb, ea, dw])
+    nur_manuell = {t["match_key"][1:]: t["nur_manuell"] for t in topics if t["match_key"][0] == "inv_energy"}
+    assert nur_manuell[(str(ea.id), "ladung_pv_kwh")] and nur_manuell[(str(ea.id), "ladung_netz_kwh")]
+    assert not nur_manuell[(str(ea.id), "ladung_kwh")] and not nur_manuell[(str(dw.id), "ladung_pv_kwh")]
+
+    async def befunde(anlage_id: int) -> list:
+        db.expire_all()
+        anlage = (await db.execute(
+            select(Anlage).options(selectinload(Anlage.investitionen)).where(Anlage.id == anlage_id))).scalar_one()
+        return await DatenChecker(db=db)._check_eauto_heim_pv_netz_zuordnung(anlage)
+
+    def mit_sensor(anlage, inv, feld: str, sensor: str) -> None:
+        anlage.sensor_mapping = {
+            "investitionen": {str(inv.id): {"felder": {feld: {"strategie": "sensor", "sensor_id": sensor}}}},
+            "quellen": {f"inv_energy_{inv.id}_{feld}": {"quelle": "ha_app", "entity_id": sensor}},
+        }
+
+    assert await befunde(a.id) == []
+    mit_sensor(a, ea, "ladung_pv_kwh", "sensor.auto_pv")          # Bestand von vor E-14
+    await db.commit()
+    felder = _flach(await get_datenquellen_felder(a.id, db))
+    assert "„Keine“" in felder[f"inv_energy_{ea.id}_ladung_pv_kwh"]["nur_loesen"]
+    assert f"inv_energy_{ea.id}_ladung_netz_kwh" not in felder
+    assert felder[f"inv_energy_{dw.id}_ladung_pv_kwh"]["nur_loesen"] is None
+    assert felder[f"inv_energy_{ea.id}_ladung_kwh"]["nur_loesen"] is None
+    (b,) = await befunde(a.id)
+    assert (b.code, b.investition_id) == ("eauto_heim_pv_netz_zuordnung", ea.id)
+    assert "«Heim: PV»" in b.meldung and "«Ladung PV»" in b.details and "zählt weiter" in b.details
+
+    with pytest.raises(HTTPException) as fehler:
+        await set_feld_quelle(a.id, f"inv_energy_{ea.id}_ladung_netz_kwh",
+                              QuelleSetRequest(quelle="ha_app", entity_id="sensor.auto_netz"), db)
+    assert fehler.value.status_code == 400 and "„Keine“" in fehler.value.detail
+    await set_feld_quelle(a.id, f"inv_energy_{dw.id}_ladung_pv_kwh",
+                          QuelleSetRequest(quelle="ha_app", entity_id="sensor.dienst_pv"), db)   # E-6: Dienstwagen ja
+    await set_feld_quelle(a.id, f"inv_energy_{ea.id}_ladung_pv_kwh", QuelleSetRequest(quelle="keine"), db)
+    assert await befunde(a.id) == []
+    assert f"inv_energy_{ea.id}_ladung_pv_kwh" not in _flach(await get_datenquellen_felder(a.id, db))
+
+    solo_anlage, (solo,) = await _anlage(db, ("e-auto", "Solo", False))
+    mit_sensor(solo_anlage, solo, "ladung_netz_kwh", "sensor.solo_netz")
+    await db.commit()
+    (b,) = await befunde(solo_anlage.id)
+    assert "als Komponente «Wallbox» an" in b.details and "«Heim: Netz»" in b.meldung
 
 
 @pytest.mark.asyncio

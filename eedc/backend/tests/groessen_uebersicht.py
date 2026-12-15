@@ -1401,6 +1401,8 @@ PAYLOAD_ANZEIGE = "Zahl (Momentanwert) — nur Anzeige"
 #: Variante sie erfüllt. Ein neues solches Feld meldet das Sollbild beim Namen («in keiner Probe-Variante erwartet»).
 _MQ_VARIANTEN: dict[str, list[dict]] = {
     "waermepumpe": [{"wp_art": "luft_luft", "innengeraete": [{"id": 7, "bezeichnung": "Innengerät"}]}],
+    # E-14 (Gernot 15.12.2026): «Heim: PV/Netz» haben nur am Dienstwagen ein Topic, am privaten E-Auto nicht.
+    "e-auto": [{"ist_dienstlich": True}],
 }
 _MQ_PROBE_ANLAGE = ("1", "Haus")
 _MQ_PROBE_GERAET = "geraet"
@@ -1723,6 +1725,10 @@ def mq_sollbild_fehler(zeilen: list[MqZeile], topics: list[dict]) -> list[str]:
     for z in zeilen:
         je_schluessel[(z.typ, z.liste, z.feld)].append(z)
     fehler, erwartet = [], set()
+    # Ein Feld, das in einer Probe-Variante ein Topic hat, darf die Tabelle mit Topic nennen, auch wenn es in einer
+    # anderen Variante `nur_manuell` ist (E-14: «Heim: PV/Netz» nur am Dienstwagen).
+    mit_topic = {(t["typ"], t["kategorie"], basis_feld_key(t["feld"])) for t in topics
+                 if t.get("abschnitt") != "themen" and not t.get("nur_manuell") and not t.get("ohne_leser")}
     for t in topics:
         if t.get("abschnitt") == "themen":
             continue  # Themen: je Instanz aus dem Store, Hand-Prosa (Baustein «Themen»)
@@ -1731,6 +1737,8 @@ def mq_sollbild_fehler(zeilen: list[MqZeile], topics: list[dict]) -> list[str]:
         muster = _mq_muster(t["topic"], feld)
         kandidaten = je_schluessel.get(schl, [])
         erwartet.add(schl)
+        if t.get("nur_manuell") and schl in mit_topic:
+            continue  # die Variante mit Topic prüft die Zeile
         meldung = _mq_topic_meldung(t, feld, muster, kandidaten)
         if meldung:
             fehler.append(meldung)

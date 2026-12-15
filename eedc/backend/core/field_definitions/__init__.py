@@ -216,6 +216,9 @@ from backend.core.field_definitions.heimladung import (  # noqa: F401 — Re-Exp
     HERKUNFT_LADUNG_KWH,
     herkunft_quelle,
     ist_heim_gesamt,
+    EAUTO_PV_NETZ_FELDER,
+    PV_NETZ_NUR_LOESEN_TEXT,
+    pv_netz_ohne_eingabe,
 )
 from backend.core.field_definitions.wp_strom import (  # noqa: F401 — Re-Export
     FEINE_STROM_FELDER,

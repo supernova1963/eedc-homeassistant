@@ -27,6 +27,8 @@ from __future__ import annotations
 
 from typing import Mapping, Optional
 
+from backend.core.investition_parameter import ist_dienstlich
+
 #: Regel 1: Felder, deren Wert (auch 0) oder Quelle „über die Heimladung ist etwas bekannt" heißt.
 HEIMLADE_FELDER: dict[str, tuple[str, ...]] = {
     "wallbox": ("ladung_kwh", "ladung_pv_kwh"),
@@ -38,6 +40,39 @@ HEIMLADE_MENGEN_FELDER: dict[str, tuple[str, ...]] = {
     "wallbox": ("ladung_kwh",),
     "e-auto": ("ladung_netz_kwh", "ladung_kwh"),
 }
+
+
+#: E-14 (Entscheid Gernot 13./14./15.12.2026, Fachregeln «E-Mobilität»): «Heim: PV» und «Heim: Netz» am **privaten**
+#: E-Auto sind keine Eingabefelder mehr — kein Sensor, kein MQTT-Topic, nicht im Monatsabschluss, nicht in der
+#: CSV-Vorlage, kein Ziel im Custom-Import. Woher der Strom kam, weiß nur die Ladeseite (E-1); den PV-Teil führt die Wallbox
+#: («Ladung PV»). Gespeicherte Werte bleiben gültig; eine bestehende Zuordnung zählt weiter, bis der Anwender sie auf
+#: «Keine» stellt (der Daten-Checker nennt sie, ``eauto_heim_pv_netz_zuordnung``); ein Dienstwagen behält die Felder (E-6).
+EAUTO_PV_NETZ_FELDER: tuple[str, ...] = ("ladung_pv_kwh", "ladung_netz_kwh")
+
+#: Der Satz an einer verbliebenen Zuordnung dieser Felder — Zuordnungs-Fläche (die Zeile bietet nur «Keine» an) und Riegel
+#: der Route ``datenquellen._quelle_zulaessig``.
+PV_NETZ_NUR_LOESEN_TEXT = (
+    "Kein Eingabefeld mehr am privaten E-Auto: den PV-Teil der Heimladung führt die Wallbox („Ladung PV“). "
+    "Die Zuordnung zählt weiter, bis du „Keine“ wählst."
+)
+
+
+def pv_netz_ohne_eingabe(typ: Optional[str], parameter, feld: str, anlage_investitionen=None) -> bool:
+    """Ist ``feld`` am Gerät (``typ``, ``parameter``) «Heim: PV»/«Heim: Netz» eines **privaten** E-Autos (E-14)?
+
+    Die eine Antwort für Zuordnungs-Fläche, Topic-Liste, Riegel der Route, Monatsabschluss-Formular, CSV-Vorlage,
+    Custom-Import und Daten-Checker. ``parameter`` darf das Parameter-Dict oder die Investition selbst sein
+    (``ist_dienstlich``).
+
+    ``anlage_investitionen`` (die Geräte der Anlage, wo der Aufrufer sie hat) wertet die Regel heute **nicht** aus: E-14
+    gilt wörtlich für jedes private Auto, auch ohne Wallbox (der PV-Teil wird dann abgeleitet). Die offene Frage an Gernot
+    (Master 15.12.2026) ist «ohne private Wallbox behält das Auto die Felder» — die Antwort «ja» wäre hier EINE Zeile vor
+    dem ``return``: ``if anlage_investitionen is not None and not any(i.typ == "wallbox" and not ist_dienstlich(i) for i in
+    anlage_investitionen): return False``.
+    """
+    if typ != "e-auto" or feld not in EAUTO_PV_NETZ_FELDER:
+        return False
+    return not ist_dienstlich(parameter)
 
 
 def ist_heimlade_feld(typ: Optional[str], feld: str) -> bool:

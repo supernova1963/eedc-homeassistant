@@ -25,9 +25,10 @@ interface Props {
   gruppen: DatenquelleGruppe[]
 }
 
-/** Felder ohne Standard-Topic (Preis-Felder sind `nur_ha`) gehören nicht in die Liste. */
+/** Felder ohne Standard-Topic (Preis-Felder sind `nur_ha`) gehören nicht in die Liste — ebenso ein Feld, an dem sich
+ *  eine Zuordnung nur noch lösen lässt (`nur_loesen`, E-14: «Heim: PV/Netz» am privaten E-Auto hat kein Topic mehr). */
 function mitTopic(felder: DatenquelleFeld[]): DatenquelleFeld[] {
-  return felder.filter((f) => !f.nur_ha && !!f.standard_topic)
+  return felder.filter((f) => !f.nur_ha && !f.nur_loesen && !!f.standard_topic)
 }
 
 export default function DatenquellenTopicListe({ gruppen }: Props) {

@@ -41,6 +41,7 @@ from backend.core.field_definitions import (
     feld_urteil,
     get_speicher_netzladung_kwh,
     ist_zaehler_kategorie,
+    pv_netz_ohne_eingabe,
 )
 
 from .kategorien import CheckErgebnis, CheckSeverity
@@ -403,8 +404,12 @@ class StammdatenInvestitionenChecks:
         # ⚑ N-555 Stufe 2 (26.09.2026): Seitdem bietet das Formular die
         # Heim-Felder auch neben einer Wallbox an (Konzept Regel 8) — die
         # Bedingung hier bleibt trotzdem: mit Wallbox trägt SIE den Rest,
-        # eine Messung am Auto ist dort freiwillig und nichts, was fehlt.
-        if not hat_wallbox:
+        # eine Zahl, die die Ladeseite dem Auto zuordnet, ist dort freiwillig und nichts, was fehlt.
+        # E-14 (15.12.2026): am privaten E-Auto — nur das prüft diese Funktion — ist «Heim: PV» kein Eingabefeld mehr:
+        # der Monatsabschluss bietet es ohne Wert nicht an, «Monat öffnen» führte ins Leere (dieselbe Klasse wie F-64);
+        # ohne Wallbox leitet eedc den PV-Anteil ab. Die Frage geht an ``pv_netz_ohne_eingabe`` (``()`` = hier ist keine
+        # Wallbox in Betrieb) — kippt die Regel dort für Autos ohne Wallbox, fordert der Befund den Wert wieder ein.
+        if not hat_wallbox and not pv_netz_ohne_eingabe(inv.typ, inv.parameter, "ladung_pv_kwh", ()):
             ergebnisse.extend(self._check_investition_monatsdaten(
                 inv, name, "ladung_pv_kwh", "Ladung PV", CheckSeverity.INFO, monatsdaten,
             ))

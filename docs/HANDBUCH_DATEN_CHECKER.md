@@ -201,7 +201,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **46 Kategorien** mit **203 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **46 Kategorien** mit **204 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -261,6 +261,7 @@ eedc prüft **46 Kategorien** mit **203 Befunden** (gezählt an `CheckKategorie`
 | [PV-Ladung größer als Gesamtladung](#emob_pv_ladung_groesser_gesamt) `emob_pv_ladung_groesser_gesamt` | §4.5 | Sprung | Monat öffnen |
 | [Elektrischer Anteil eines Plug-in-Hybrids unbestimmt](#phev_anteil_unbestimmt) `phev_anteil_unbestimmt` | §4.20 | Sprung | Gerät bearbeiten |
 | [Gleicher Sensor an Wallbox und E-Auto](#emob_gleicher_sensor_wallbox_eauto) `emob_gleicher_sensor_wallbox_eauto` | §4.3.9 | Sprung | Zuordnung prüfen |
+| [E-Auto: Zuordnung an «Heim: PV» oder «Heim: Netz»](#eauto_heim_pv_netz_zuordnung) `eauto_heim_pv_netz_zuordnung` | §4.3.9 | Sprung | Zuordnung prüfen |
 | [Keine doppelt gezählte Ladung](#emob_doppelzaehlung_ok) `emob_doppelzaehlung_ok` | §4.19 | bestanden | — |
 | [Tage zählen dieselbe Ladung doppelt](#emob_doppelzaehlung_tage) `emob_doppelzaehlung_tage` | §4.19 | Aktion | Tage neu aufbauen |
 | [Jeder Monat mit E-Auto trägt einen Benzinpreis](#vergleichspreis_ok) `vergleichspreis_ok` | §4.24 | bestanden | — |
@@ -1281,14 +1282,14 @@ Monats-, Jahres- und String-Sichten rechnen mit den gemessenen Werten je Modul.
 **Was eedc sieht**
 Ein Pflichtfeld des Geräts ist in den genannten Monaten ab dem Anschaffungsdatum leer; die Meldung nennt Gerät und Feld.
 Typische Fälle: «Speicher-Ladung» (ohne sie gibt es für diese Monate keine Vollzyklen und keinen Wirkungsgrad), «Ladung
-gesamt» an der Wallbox, «Ladung PV» an einem E-Auto ohne Wallbox (der PV-Anteil der Ladung bleibt unbekannt) und
-«PV-Erzeugung» am Balkonkraftwerk. Das Balkonkraftwerk wird nur gemeldet, wenn es weder einen eigenen Wert noch einen
-Anteil am PV-Gesamtwert der Anlage hat — mit gespeichertem Gesamtwert bekommt es seinen kWp-Anteil, dann fehlt nichts.
-E-Autos mit Wallbox und Dienstwagen werden nach «Ladung PV» nicht gefragt.
+gesamt» an der Wallbox und «PV-Erzeugung» am Balkonkraftwerk. Das Balkonkraftwerk wird nur gemeldet, wenn es weder einen
+eigenen Wert noch einen Anteil am PV-Gesamtwert der Anlage hat — mit gespeichertem Gesamtwert bekommt es seinen
+kWp-Anteil, dann fehlt nichts. Nach «Heim: PV» am E-Auto wird nicht gefragt: den PV-Teil der Heimladung führt die
+Wallbox, ohne Wallbox leitet eedc ihn ab.
 
 **Lösungsweg**
 1. Am Befund **«Monat öffnen»** klicken — der Monatsabschluss des ersten betroffenen Monats öffnet sich beim Feld des
-   Geräts. Im Formular heißt es am Speicher «Ladung», am E-Auto «Heim: PV», am Balkonkraftwerk «Erzeugung».
+   Geräts. Im Formular heißt es am Speicher «Ladung», an der Wallbox «Ladung gesamt», am Balkonkraftwerk «Erzeugung».
 2. Den Wert eintragen (auch 0 ist ein Wert) und speichern, die übrigen Monate der Meldung ebenso. Ist am Gerät ein Sensor
    zugeordnet, holt [«Monatsdaten aus HA-Statistik laden»](eedc:/einstellungen/integration?block=ha-statistik-import)
    mehrere Monate auf einmal. Am Balkonkraftwerk genügt auch der PV-Gesamtwert der Anlage im selben Monat.
@@ -2072,10 +2073,12 @@ Checker sie trotzdem.
 
 #### 4.3.4 E-Auto (privat)
 
-Am E-Auto prüft eedc Fahrleistung bzw. Verbrauch und die Alternativkosten eines Verbrenners, ohne Wallbox außerdem die
-monatliche PV-Ladung. Dienstwagen werden übersprungen — kein PV-Bezug, kein Vergleich mit einem Verbrenner. Mit
-Wallbox trägt sie die Heimladung; eine Messung am E-Auto ist dann freiwillig (sie zählt für dieses Auto, die Wallbox
-trägt den Rest), und nach der PV-Ladung des Autos wird nicht gefragt.
+Am E-Auto prüft eedc Fahrleistung bzw. Verbrauch und die Alternativkosten eines Verbrenners. Dienstwagen werden
+übersprungen — kein PV-Bezug, kein Vergleich mit einem Verbrenner. Die Heimladung kommt von der Ladeseite: mit Wallbox
+trägt sie die Summe; «Heim: gesamt» am Auto ist freiwillig (es zählt für dieses Auto, die Wallbox trägt den Rest). Nach
+der PV-Ladung des Autos wird nicht gefragt: «Heim: PV» und «Heim: Netz» sind am privaten E-Auto keine Eingabefelder mehr,
+den PV-Teil führt die Wallbox, ohne Wallbox leitet eedc ihn ab. Hängt dort noch eine Zuordnung, nennt sie der Befund
+unten.
 
 #### 4.3.5 Wallbox
 
@@ -2117,10 +2120,11 @@ aktive Komponente bleiben Cockpit und Wirtschaftlichkeit leer.
 
 #### 4.3.9 E-Auto + Wallbox – Heimladung je Auto <a name="439-heimladung-je-auto"></a>
 
-Greift nur, wenn eine **private Wallbox** existiert. Die Wallbox ist die **Summe** aller Ladungen an ihr; ein Auto mit
-eigener Messung («Heim: PV», «Heim: Netz», «Heim: gesamt», auch 0) trägt diese, der Rest der Wallbox geht an die privaten
-Autos ohne eigene Messung ([Bedienung §3.5](HANDBUCH_BEDIENUNG.md#35-e-auto)). Dass Wallbox **und** Auto Heimladung
-tragen, ist damit der Normalfall und wird nicht gemeldet. Geprüft wird das Fenster der letzten 12 Monate; mit einem
+Greift nur, wenn eine **private Wallbox** existiert — außer dem Befund zur Zuordnung an «Heim: PV»/«Heim: Netz», der
+jedes private E-Auto betrifft. Die Wallbox ist die **Summe** aller Ladungen an ihr; trägt ein Auto einen eigenen Wert
+(«Heim: gesamt», gespeicherte «Heim: PV»/«Heim: Netz», auch 0), zählt dieser für das Auto, der Rest der Wallbox geht an
+die privaten Autos ohne eigenen Wert ([Bedienung §3.5](HANDBUCH_BEDIENUNG.md#35-e-auto)). Dass Wallbox **und** Auto
+Heimladung tragen, ist damit der Normalfall und wird nicht gemeldet. Geprüft wird das Fenster der letzten 12 Monate; mit einem
 Ladezähler je Auto vergleicht der Checker die Summe seiner Ladevorgänge im Monat — ein Ladevorgang über den Monatswechsel
 löst deshalb keinen Befund aus.
 
@@ -2204,6 +2208,27 @@ bleibt kein Rest) — die Zuordnung ist trotzdem falsch.
 **Was ohne Handlung gilt**
 Ein weiteres Auto ohne eigene Messung bekommt von dieser Wallbox keine Heimladung, und die Sichten je Gerät zeigen
 denselben Ladestrom an Wallbox und E-Auto.
+
+##### E-Auto: Zuordnung an «Heim: PV» oder «Heim: Netz» <a name="eauto_heim_pv_netz_zuordnung"></a>
+
+**Was eedc sieht**
+Am privaten E-Auto hängt noch ein Sensor oder ein MQTT-Topic an «Heim: PV» oder «Heim: Netz»; die Meldung nennt Auto und
+Feld. Woher der Strom kam, weiß nur die Ladeseite — den PV-Teil der Heimladung führt die Wallbox («Ladung PV»). Neue
+Zuordnungen an diesen beiden Feldern bietet eedc deshalb nicht mehr an. Die bestehende zählt weiter, bis du sie löst.
+Ein Dienstwagen behält beide Felder und wird hier nicht gemeldet.
+
+**Lösungsweg**
+1. Am Befund **«Zuordnung prüfen»** klicken — die Datenquellen-Zuordnung öffnet sich beim E-Auto am genannten Feld. Dort
+   **«Keine»** wählen, bei «Heim: PV» und bei «Heim: Netz».
+2. Den PV-Wert der Ladeseite an die Wallbox: in der Datenquellen-Zuordnung bei der Wallbox **«Ladung PV»** zuordnen und,
+   falls noch nicht geschehen, **«Ladung gesamt»**. Hat die Anlage keine private Wallbox, legst du die Ladeseite zuerst
+   unter *Einstellungen → Komponenten* im Block «Wallbox» mit **«+»** als Wallbox an und speicherst; danach ordnest du
+   bei ihr «Ladung gesamt» und «Ladung PV» zu. Derselbe Sensor gehört nicht zugleich an die Wallbox und an das E-Auto.
+3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
+
+**Was ohne Handlung gilt**
+Die Zuordnung zählt weiter wie bisher, in Tages-, Monats- und Jahressichten. Gespeicherte Monatswerte in «Heim: PV» und
+«Heim: Netz» bleiben gültig und im Monatsabschluss ihres Monats sichtbar; eedc löscht oder ändert nichts.
 
 ### 4.4 Monatsdaten – Vollständigkeit <a name="44-monatsdaten--vollstaendigkeit"></a>
 
@@ -2801,9 +2826,10 @@ kWh-Zähler — ohne sie bleiben die Tagesansicht im Cockpit und die Stundenwert
 
 **Was eedc sieht**
 Es geht um zusätzliche Messstellen: Wärmemengenzähler einer Wärmepumpe (Heizwärme, Warmwasser-Wärme) und die getrennte
-PV-Ladung an Wallbox oder E-Auto. Diese Werte lassen sich nur aus einem eigenen kumulativen Zähler ableiten; ohne ihn
+PV-Ladung an der Wallbox. Diese Werte lassen sich nur aus einem eigenen kumulativen Zähler ableiten; ohne ihn
 bleiben sie in der Tagesansicht im Cockpit auf „—“. Kein Fehler — solche Zähler hat längst nicht jede Anlage. Eine
-Split-Klimaanlage wird nicht nach Wärme gefragt, eine Brauchwasser-Wärmepumpe nicht nach Heizwärme.
+Split-Klimaanlage wird nicht nach Wärme gefragt, eine Brauchwasser-Wärmepumpe nicht nach Heizwärme, ein E-Auto nicht nach
+der PV-Ladung (den PV-Teil führt die Wallbox, ohne Wallbox leitet eedc ihn ab).
 
 **Lösungsweg**
 1. Hast du einen solchen Zähler: am Befund **«Sensor zuordnen»** klicken — die Datenquellen-Zuordnung öffnet sich bei der

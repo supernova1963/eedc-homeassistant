@@ -26,6 +26,19 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   „Gefahrene km“ am E-Auto kommt vom dort zugeordneten Sensor oder aus deiner Eingabe. Schon importierte Kilometer bleiben
   stehen: wer mit zwei Fahrzeugen im Export importiert hat, prüft „Gefahrene km“ am E-Auto in den betroffenen Monaten
   unter *Einstellungen → Daten → Monatsdaten*.
+- **E-Mobilität: „Heim: PV“ und „Heim: Netz“ am privaten E-Auto sind keine Eingabefelder mehr.** Ein Auto weiß nicht, ob
+  der Strom aus der PV-Anlage oder aus dem Netz kam – das weiß nur die Ladeseite. Den PV-Teil der Heimladung führt deshalb
+  die Wallbox („Ladung PV“). Am privaten E-Auto lassen sich die beiden Felder unter *Einstellungen → Datenquellen* nicht
+  mehr neu zuordnen, es gibt dafür kein MQTT-Topic mehr, und sie stehen weder in der CSV-Vorlage noch als Ziel im
+  Custom-Import. Im Monatsabschluss erscheinen sie nur noch, wenn ein Monat schon einen Wert hat oder noch eine Zuordnung
+  besteht. **Was bleibt:** gespeicherte Monatswerte zählen weiter, eine schon bestehende Zuordnung zählt weiter, bis du an
+  ihr „Keine“ wählst, und ein CSV-Import mit den alten Spalten oder einer gespeicherten Custom-Import-Vorlage kommt an.
+  Der Daten-Checker nennt eine solche Zuordnung („E-Auto: Zuordnung an «Heim: PV» oder «Heim: Netz»“) mit dem Weg: „Keine“
+  wählen und den PV-Wert der Ladeseite an der Wallbox „Ladung PV“ zuordnen – ohne Wallbox zuerst die Ladeseite unter
+  *Einstellungen → Komponenten* als Wallbox anlegen. Er fragt am privaten E-Auto auch nicht mehr nach „Ladung PV“. Am
+  Dienstwagen ändert sich nichts. „Heim: gesamt“ bleibt und hat einen neuen Hinweis: die Zahl, die Wallbox oder evcc diesem
+  Auto zuordnen; geteilt wird mit dem PV-Anteil der Wallbox, ohne Wallbox mit dem PV-Anteil des Tages. Die Demo-Anlage
+  führt den PV-Anteil jetzt an der Wallbox.
 
 ## [4.4.1] - 2026-12-14
 

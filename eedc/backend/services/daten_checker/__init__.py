@@ -40,6 +40,7 @@ from .monatsdaten import ErfassungsortChecks, MonatsdatenChecks
 from .energieprofil import EnergieprofilChecks
 from .sensoren import SensorChecks
 from .emob import EmobChecks
+from .emob_heim_zuordnung import EmobHeimZuordnungChecks
 from .waermepumpe import WaermepumpeChecks
 from .zaehler import ZaehlerChecks
 from .datenquelle import DatenquelleChecks
@@ -60,6 +61,7 @@ class DatenChecker(
     EnergieprofilChecks,
     SensorChecks,
     EmobChecks,
+    EmobHeimZuordnungChecks,
     WaermepumpeChecks,
     ZaehlerChecks,
     DatenquelleChecks,
@@ -228,6 +230,8 @@ class DatenChecker(
         ergebnisse.extend(self._check_emob_pv_ueber_gesamt(anlage))
         ergebnisse.extend(self._check_phev_anteil_unbestimmt(anlage))
         ergebnisse.extend(self._check_emob_sensor_doppelmapping(anlage))
+        # E-14 (Gernot 15.12.2026): «Heim: PV/Netz» am privaten E-Auto trägt noch eine Zuordnung — lösen, Wallbox «Ladung PV».
+        ergebnisse.extend(await self._check_eauto_heim_pv_netz_zuordnung(anlage))
         ergebnisse.extend(await self._check_emob_doppelzaehlung_tage(anlage))
         ergebnisse.extend(await self._check_vergleichspreis_fehlt(anlage))
         # N-426-Nachtrag: die erste Wetterfeld-Kategorie. Anlagenweit, eine

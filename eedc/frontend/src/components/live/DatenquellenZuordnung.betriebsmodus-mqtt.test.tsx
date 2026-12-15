@@ -28,11 +28,24 @@ vi.mock('../../api/datenquellen', () => {
     gateway_topic: null, ha_entity: null, ha_name: null, nur_ha: false,
     invertieren: false, wert: 812.345, wert_zeit: null, probleme: [], zulaessige_werte: null, betriebsart: 'geraet',
   }
+  // E-14: «Heim: PV» am privaten E-Auto mit bestehender Inbound-Zuordnung — die Zeile bietet nur «Keine» an.
+  const heimPv = {
+    id: 'inv_energy_3_ladung_pv_kwh', feld: 'ladung_pv_kwh', typ: 'e-auto',
+    label: 'Heim: PV', einheit: 'kWh', kategorie: 'energy',
+    hinweis: '', standard_topic: 'eedc/1_Test/energy/inv/3_Auto/ladung_pv_kwh', quelle: 'mqtt_inbound_standard',
+    gateway_topic: null, ha_entity: null, ha_name: null, nur_ha: false,
+    nur_loesen: 'Kein Eingabefeld mehr am privaten E-Auto: den PV-Teil der Heimladung führt die Wallbox („Ladung PV“). '
+      + 'Die Zuordnung zählt weiter, bis du „Keine“ wählst.',
+    invertieren: false, wert: 12.5, wert_zeit: null, probleme: [], zulaessige_werte: null, betriebsart: 'geraet',
+  }
   return {
     VERBINDUNG_GEAENDERT_EVENT: 'eedc:verbindung-geaendert',
     datenquellenApi: {
       getFelder: vi.fn(() => Promise.resolve({
-        gruppen: [{ id: 'inv:7', titel: 'Wärmepumpe', typ: 'waermepumpe', felder: [modus, leistung] }],
+        gruppen: [
+          { id: 'inv:7', titel: 'Wärmepumpe', typ: 'waermepumpe', felder: [modus, leistung] },
+          { id: 'inv:3', titel: 'E-Auto', typ: 'e-auto', felder: [heimPv] },
+        ],
         verfuegbarkeit: { ha: false, mqtt: true, ha_quelle: null },
       })),
       pruefeQuelle: vi.fn(() => Promise.resolve({ grund_erforderlich: false })),
@@ -88,5 +101,19 @@ describe('HA-Bauform §9 — Betriebsmodus über MQTT-Inbound', () => {
     expect(within(zeile).getByRole('button', { name: 'Inbound' })).toBeTruthy()
     expect(within(zeile).getByRole('button', { name: 'Gateway' })).toBeTruthy()
     expect(zeile.textContent).toContain('812.35 W')
+  })
+
+  it('E-14: an «Heim: PV» des privaten E-Autos nur «Keine», mit dem Satz an der Zeile und ohne Topic in der Liste', async () => {
+    await oeffneWpBlock()
+    const zeile = await zeileVon('Heim: PV (kWh)')
+    expect(within(zeile).getByRole('button', { name: 'Keine' })).toBeTruthy()
+    expect(within(zeile).queryByRole('button', { name: 'Inbound' })).toBeNull()
+    expect(within(zeile).queryByRole('button', { name: 'Gateway' })).toBeNull()
+    expect(zeile.textContent).toContain('Die Zuordnung zählt weiter, bis du „Keine“ wählst.')
+    // Das Topic steht nur als Ist-Angabe der Zeile, nicht in der Topic-Liste; Gegenprobe: das Zahlenfeld steht in beiden.
+    const anzahl = (text: string) => (document.body.textContent ?? '').split(text).length - 1
+    expect(zeile.textContent).toContain('energy/inv/3_Auto/ladung_pv_kwh')
+    expect(anzahl('energy/inv/3_Auto/ladung_pv_kwh')).toBe(1)
+    expect(anzahl('live/inv/7_WP/leistung_w')).toBeGreaterThanOrEqual(2)
   })
 })

@@ -18,7 +18,7 @@ from backend.api.routes.import_export.helpers import (
     _normalize_for_matching,
     _sanitize_column_name,
 )
-from backend.core.field_definitions import get_alle_felder_fuer_investition
+from backend.core.field_definitions import get_alle_felder_fuer_investition, pv_netz_ohne_eingabe
 from backend.models.investition import Investition
 
 from ._shared import (
@@ -166,6 +166,10 @@ def _build_investition_felder(investitionen: list) -> list[dict]:
 
         for feld in get_alle_felder_fuer_investition(inv.typ, inv.parameter):
             feld_name = feld["feld"]
+            if pv_netz_ohne_eingabe(inv.typ, inv.parameter, feld_name, investitionen):
+                # E-14: «Heim: PV/Netz» am privaten E-Auto ist kein Ziel mehr; eine gespeicherte alte Vorlage wendet
+                # `apply` weiter an (wie der CSV-Import alter Spalten, E-5).
+                continue
             einheit = feld["einheit"]
             label_teil = feld["label"]
             einheit_str = f" ({einheit})" if einheit else ""

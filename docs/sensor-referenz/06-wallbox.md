@@ -1,6 +1,6 @@
 ## 6. Wallbox
 
-> **Die Wallbox ist die Summe aller Ladungen an ihr** — privates Auto, Gast, Dienstwagen. So zählt sie in der Energiebilanz, am Tag, in der Stunde und in ihrer eigenen Anzeige. Mehrere Wallboxen werden summiert (jeder Ladepunkt zählt). Trägt ein Auto eine eigene Heim-Messung (siehe E-Auto), zählt sie für dieses Auto; der **Rest** der Wallbox geht nach Kilometern an die privaten Autos ohne eigene Messung, ohne solche bleibt er nicht zugeordnet (Gast, Verluste: nur Verbrauch, keine Ersparnis) — außer es ist gar kein Fahrzeug angelegt: dann ist die Wallbox selbst das private Auto. Ohne Messung am Auto ist das die bisherige km-anteilige Aufteilung. Ordne den Loadpoint-/Wallbox-Energiesensor hier zu.
+> **Die Wallbox ist die Summe aller Ladungen an ihr** — privates Auto, Gast, Dienstwagen. So zählt sie in der Energiebilanz, am Tag, in der Stunde und in ihrer eigenen Anzeige. Mehrere Wallboxen werden summiert (jeder Ladepunkt zählt). Trägt ein Auto in „Heim: gesamt“ eine Zahl, die die Ladeseite ihm zuordnet (siehe E-Auto), zählt sie für dieses Auto; der **Rest** der Wallbox geht nach Kilometern an die privaten Autos ohne solche Zahl, ohne solche bleibt er nicht zugeordnet (Gast, Verluste: nur Verbrauch, keine Ersparnis) — außer es ist gar kein Fahrzeug angelegt: dann ist die Wallbox selbst das private Auto. Ohne Zahl am Auto ist das die bisherige km-anteilige Aufteilung. Den PV-Teil der Heimladung führt die Wallbox („Ladung PV“), nicht das private E-Auto. Ordne den Loadpoint-/Wallbox-Energiesensor hier zu.
 
 ### Monatserfassung
 

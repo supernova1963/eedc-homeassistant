@@ -187,8 +187,8 @@ async def get_csv_template_info(anlage_id: int, db: AsyncSession = Depends(get_d
         )
         # A2 Punkt 1 (Entscheid Gernot 5.12.2026): dieselbe Antwort wie der Monatsabschluss — ein privates E-Auto ohne
         # Heim-Werte und ohne Zähler daran bekommt neben einer privaten Wallbox mit Daten keine Heim-Spalten mehr. Der
-        # Import nimmt sie weiter an (`helpers.py`, alle Registry-Felder).
-        felder = ohne_heim_felder(felder, inv, eautos_ohne)
+        # Import nimmt sie weiter an (`helpers.py`, alle Registry-Felder). E-14: «Heim: PV/Netz» des privaten Autos nie.
+        felder = ohne_heim_felder(felder, inv, eautos_ohne, anlage_investitionen=investitionen)
         for feld_def in felder:
             feld = feld_def["feld"]
             # Der Name: Registry-Suffix, sonst der rohe Key — identisch zur

@@ -83,9 +83,10 @@ Live-Topics:
 
 <!-- erzeugt: mqtt-topics typ=e-auto liste=live -->
 
-Heimladung am Auto: entweder `ladung_pv_kwh` und `ladung_netz_kwh` oder `ladung_kwh` (gesamt, für einen Zähler, der PV
-und Netz nicht trennt — dann die beiden anderen leer lassen). Neben einer Wallbox zählt der Wert für dieses Auto, die
-Wallbox trägt den Rest.
+Heimladung am privaten E-Auto: nur `ladung_kwh` („Heim: gesamt“) — die Zahl, die Wallbox oder evcc diesem Auto
+zuordnen. Neben einer Wallbox zählt der Wert für dieses Auto, die Wallbox trägt den Rest. `ladung_pv_kwh` und
+`ladung_netz_kwh` haben am privaten E-Auto seit E-14 kein Topic mehr; den PV-Teil führt die Wallbox (`ladung_pv_kwh`
+dort). Am Dienstwagen gibt es beide Topics weiter, außer neben einer dienstlichen Wallbox.
 
 #### Wallbox
 

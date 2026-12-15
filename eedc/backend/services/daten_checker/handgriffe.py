@@ -35,7 +35,8 @@ ganzen Tagen mit Sonne keine Stundenwerte geliefert, Sprung an sein Feld in den 
 (`horizontprofil_alte_datei` «Horizontprofil öffnen»: ein Horizontprofil aus einer Datei, die eedc vor 4.4.0 ohne ihre Richtungen
 eingelesen hat, Sprung in die Solarprognose; Sprung 128). **Seit N-873 203** (`eauto_km_oder_ladung_fehlt` «Monat öffnen»: ein privates
 E-Auto hat in einem Monat Ladung ohne Kilometer oder Kilometer ohne Ladung und zählt dort nicht im Verbrauch je 100 km der
-Anlage, Sprung in den Monat ans fehlende Feld; Sprung 129).
+Anlage, Sprung in den Monat ans fehlende Feld; Sprung 129). **Seit E-14 204** (`eauto_heim_pv_netz_zuordnung` «Zuordnung prüfen»: an
+«Heim: PV»/«Heim: Netz» eines privaten E-Autos hängt noch eine Zuordnung, Sprung an das Feld in den Datenquellen; Sprung 130).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -125,6 +126,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'emob_pv_ladung_groesser_gesamt': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # Nr 42
     'phev_anteil_unbestimmt': Handgriff(SPRUNG, 'Gerät bearbeiten', '420-phev-anteil'),  # Nr 44
     'emob_gleicher_sensor_wallbox_eauto': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # Nr 45
+    'eauto_heim_pv_netz_zuordnung': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # E-14, 15.12.2026: Zuordnung an «Heim: PV/Netz» des privaten E-Autos lösen
     'emob_doppelzaehlung_ok': Handgriff(OK, None, '419-ladung-doppelt-gezaehlt'),  # Nr 46
     'emob_doppelzaehlung_tage': Handgriff(AKTION, 'Tage neu aufbauen', '419-ladung-doppelt-gezaehlt'),  # Nr 47
     'vergleichspreis_ok': Handgriff(OK, None, '424-vergleichspreise-benzinpreis'),  # Nr 48

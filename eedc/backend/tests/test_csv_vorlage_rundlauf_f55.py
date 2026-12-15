@@ -35,7 +35,10 @@ from backend.api.routes.import_export.csv_operations import (
     get_csv_template_info,
     import_csv,
 )
-from backend.core.field_definitions import get_felder_fuer_investition
+from backend.core.field_definitions import (
+    get_felder_fuer_investition,
+    pv_netz_ohne_eingabe,
+)
 from backend.models.anlage import Anlage
 from backend.models.investition import Investition, InvestitionMonatsdaten
 
@@ -180,6 +183,10 @@ async def test_jeder_angebotene_wert_kommt_an(db):
         daten = imd_je_inv.get(inv.id, {})
         for feld_def in felder:
             feld = feld_def["feld"]
+            if pv_netz_ohne_eingabe(inv.typ, inv.parameter, feld):
+                # E-14: kein Angebot der Vorlage — die Annahme alter Spalten
+                # prüft test_e14_ohne_wallbox_kein_angebot_aber_alte_spalten_kommen_an.
+                continue
             spalte = f"{inv.bezeichnung}_{feld_def.get('csv_suffix', feld)}"
             if spalte not in geschrieben:
                 fehlend.append(f"{inv.typ}/{inv.bezeichnung}: Spalte fehlt — {spalte}")
@@ -235,9 +242,9 @@ async def test_n302_die_vorlage_folgt_dem_anlagen_kontext_des_formulars(db):
     ⚑ **Umgestellt am 26.09.2026 (N-555 Stufe 2).** Bis dahin hieß die Probe
     „Wallbox verdrängt die E-Auto-Heimladung auch in der Vorlage": mit Wallbox blendete
     `bedingung_anlage: keine_wallbox` „Heim: PV/Netz" am E-Auto aus. Das Konzept
-    Heimladung/Fahrverbrauch (Regel 8) bietet die Heim-Felder seitdem **jedem** E-Auto an,
-    auch neben einer Wallbox (sie ist die Summe, ein Auto mit eigener Messung trägt seine
-    eigene Heimladung). **Die Substanz von N-302 bleibt:** die Vorlage reicht
+    Heimladung/Fahrverbrauch (Regel 8) bot die Heim-Felder seitdem **jedem** E-Auto an,
+    auch neben einer Wallbox. Seit E-14 (15.12.2026) bietet die Vorlage am privaten Auto
+    nur noch «Heim: gesamt» an. **Die Substanz von N-302 bleibt:** die Vorlage reicht
     ``anlage_investitionen`` durch und nimmt damit zurück, was das Formular zurücknimmt —
     jetzt die Heim-Felder eines **Dienstwagens neben einer dienstlichen Wallbox** (Regel 3).
     Ohne den Anlagen-Kontext böte die Vorlage sie an (die Gegenprobe unten).
@@ -248,9 +255,10 @@ async def test_n302_die_vorlage_folgt_dem_anlagen_kontext_des_formulars(db):
     """
     anlage_id, _ = await _baue_anlage(db, GERAETE)          # MIT (privater) Wallbox
     mit_wb = set((await get_csv_template_info(anlage_id, db)).spalten)
-    # Regel 8: das private Auto trägt seine Heim-Felder auch neben der Wallbox.
-    assert "EAutoZoe_Ladung_PV_kWh" in mit_wb
-    assert "EAutoZoe_Ladung_Netz_kWh" in mit_wb
+    # E-14 (15.12.2026): «Heim: PV/Netz» am privaten Auto sind keine Eingabefelder mehr;
+    # «Heim: gesamt» bleibt (E-4b).
+    assert "EAutoZoe_Ladung_PV_kWh" not in mit_wb
+    assert "EAutoZoe_Ladung_Netz_kWh" not in mit_wb
     assert "EAutoZoe_Ladung_Heim_kWh" in mit_wb
     assert "WallboxHof_Ladung_kWh" in mit_wb
     assert "WallboxHof_Ladung_PV_kWh" in mit_wb
@@ -266,20 +274,59 @@ async def test_n302_die_vorlage_folgt_dem_anlagen_kontext_des_formulars(db):
     spalten = set((await get_csv_template_info(anlage_dw, db)).spalten)
     for suffix in ("Ladung_PV_kWh", "Ladung_Netz_kWh", "Ladung_Heim_kWh"):
         assert f"Dienstwagen_{suffix}" not in spalten, suffix
-        assert f"Privat_{suffix}" in spalten, suffix
+    assert "Privat_Ladung_Heim_kWh" in spalten
+    assert "Privat_Ladung_PV_kWh" not in spalten                 # E-14
+    assert "Privat_Ladung_Netz_kWh" not in spalten
     assert "Dienstwagen_Ladung_Extern_kWh" in spalten
+
+    # E-6: ein Dienstwagen OHNE dienstliche Wallbox behält «Heim: PV/Netz» in der Vorlage.
+    anlage_dw2, _ = await _baue_anlage(db, [
+        ("e-auto", "DienstwagenZwei", {"ist_dienstlich": True}),
+        ("wallbox", "WallboxPrivat", {}),
+    ])
+    spalten2 = set((await get_csv_template_info(anlage_dw2, db)).spalten)
+    assert "DienstwagenZwei_Ladung_PV_kWh" in spalten2
+    assert "DienstwagenZwei_Ladung_Netz_kWh" in spalten2
     assert "WallboxFirma_Ladung_kWh" in spalten
 
 
 @pytest.mark.asyncio
-async def test_n302_ohne_wallbox_bleibt_die_aufteilung_angeboten(db):
-    """Die Gegenrichtung: ohne Wallbox ist das E-Auto die Quelle.
+async def test_e14_ohne_wallbox_kein_angebot_aber_alte_spalten_kommen_an(db):
+    """E-14 (15.12.2026) — auch ohne Wallbox bietet die Vorlage «Heim: PV/Netz» am
+    privaten Auto nicht mehr an; «Heim: gesamt» bleibt.
 
-    Ohne diese Hälfte wäre der Test oben auch dann grün, wenn die Vorlage die
-    beiden Spalten **nie** mehr anbietet — und damit ein Anwender ohne Wallbox
-    seine PV/Netz-Aufteilung per CSV nicht mehr liefern könnte.
+    ⚑ Bis zum 15.12.2026 hieß die Probe „ohne Wallbox bleibt die Aufteilung angeboten".
+    Die Gegenprobe ist jetzt die Annahme: eine alte Datei mit den beiden Spalten kommt
+    beim Import weiter an (der Import wirft nie still etwas weg, F-55/E-5).
     """
     anlage_id, _ = await _baue_anlage(db, GERAETE_OHNE_WALLBOX)
     ohne_wb = set((await get_csv_template_info(anlage_id, db)).spalten)
-    assert "EAutoZoe_Ladung_PV_kWh" in ohne_wb
-    assert "EAutoZoe_Ladung_Netz_kWh" in ohne_wb
+    assert "EAutoZoe_Ladung_PV_kWh" not in ohne_wb
+    assert "EAutoZoe_Ladung_Netz_kWh" not in ohne_wb
+    assert "EAutoZoe_Ladung_Heim_kWh" in ohne_wb
+
+    out = StringIO()
+    writer = csv.writer(out, delimiter=";")
+    writer.writerow(["Jahr", "Monat", "EAutoZoe_Ladung_PV_kWh", "EAutoZoe_Ladung_Netz_kWh"])
+    writer.writerow([JAHR, MONAT, "61", "39"])
+    ergebnis = await import_csv(
+        anlage_id=anlage_id,
+        file=_FakeUpload(out.getvalue()),
+        ueberschreiben=True,
+        auto_wetter=False,
+        db=db,
+    )
+    assert ergebnis.erfolg, ergebnis.fehler
+    auto = (
+        await db.execute(select(Investition).where(
+            Investition.anlage_id == anlage_id, Investition.typ == "e-auto"))
+    ).scalar_one()
+    imd = (
+        await db.execute(select(InvestitionMonatsdaten).where(
+            InvestitionMonatsdaten.investition_id == auto.id,
+            InvestitionMonatsdaten.jahr == JAHR,
+            InvestitionMonatsdaten.monat == MONAT,
+        ))
+    ).scalar_one()
+    assert float(imd.verbrauch_daten["ladung_pv_kwh"]) == 61.0
+    assert float(imd.verbrauch_daten["ladung_netz_kwh"]) == 39.0

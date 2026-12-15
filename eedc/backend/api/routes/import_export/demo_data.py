@@ -553,8 +553,7 @@ def _demo_monatsdaten(db: AsyncSession, anlage: Anlage, g: _DemoGeraete) -> int:
         ])
         monatsdaten_count += 1
 
-        _demo_monat_eauto(db, g.eauto, jahr, monat, eauto_km, eauto_verbrauch, eauto_pv, eauto_netz,
-                          eauto_extern_kwh, eauto_extern_euro, v2h)
+        _demo_monat_eauto(db, g.eauto, jahr, monat, eauto_km, eauto_verbrauch, eauto_extern_kwh, eauto_extern_euro, v2h)
         _demo_monat_speicher(db, g.speicher, jahr, monat, batt_ladung, batt_entladung)
         _demo_monat_wp(db, g.waermepumpe, jahr, monat, wp_strom, wp_heizung, wp_warmwasser)
         _demo_monat_bkw(db, g.balkonkraftwerk, jahr, monat, pv_erzeugung)
@@ -567,15 +566,15 @@ def _demo_monatsdaten(db: AsyncSession, anlage: Anlage, g: _DemoGeraete) -> int:
 
 
 def _demo_monat_eauto(db: AsyncSession, eauto: Investition, jahr: int, monat: int, eauto_km, eauto_verbrauch,
-                      eauto_pv, eauto_netz, eauto_extern_kwh, eauto_extern_euro, v2h) -> None:
+                      eauto_extern_kwh, eauto_extern_euro, v2h) -> None:
     """Phase 4 (RF-59): E-Auto-Monatszeile ab Dezember 2023, Sonderposten April/Juni/November 2024."""
     # E-Auto Monatsdaten
     if eauto_km > 0:
         eauto_verbrauch_daten = {
             "km_gefahren": eauto_km,
             "verbrauch_kwh": eauto_verbrauch,
-            "ladung_pv_kwh": eauto_pv,
-            "ladung_netz_kwh": eauto_netz,
+            # E-14 (Gernot 15.12.2026): «Heim: PV/Netz» am privaten E-Auto sind keine Eingabefelder — die Heimladung samt
+            # PV-Teil steht an der Wallbox (`_demo_monat_wallbox`), das Auto trägt sie als Rest der Wallbox (Regel 2).
             "v2h_entladung_kwh": v2h,
         }
         if eauto_extern_kwh > 0:
@@ -709,12 +708,13 @@ def _demo_monat_pv(db: AsyncSession, pv_sued: Investition, pv_ost: Investition, 
 
 def _demo_monat_wallbox(db: AsyncSession, wallbox: Investition, jahr: int, monat: int, eauto_km, eauto_pv,
                         eauto_netz) -> None:
-    """Phase 4 (RF-59): Wallbox-Monatszeile = Heimladung des E-Autos (PV + Netz)."""
+    """Phase 4 (RF-59): Wallbox-Monatszeile = Heimladung des E-Autos (PV + Netz), mit ihrem PV-Teil «Ladung PV» (E-14)."""
     # Wallbox Monatsdaten
     if eauto_km > 0:
         heimladung = eauto_pv + eauto_netz
         _add_demo_imd(db, wallbox.id, jahr, monat, {
             "ladung_kwh": heimladung,
+            "ladung_pv_kwh": eauto_pv,
             "ladevorgaenge": max(4, int(heimladung / 25)),
         })
 

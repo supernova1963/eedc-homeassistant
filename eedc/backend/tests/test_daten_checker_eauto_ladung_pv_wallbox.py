@@ -127,18 +127,24 @@ async def test_mit_wallbox_wird_ladung_pv_am_eauto_nicht_eingefordert(db):
     )
 
 
-async def test_ohne_wallbox_wird_ladung_pv_weiterhin_eingefordert(db):
-    """Gegenprobe — ohne Wallbox ist das Feld sichtbar und der Hinweis richtig.
+async def test_ohne_wallbox_wird_ladung_pv_weiterhin_eingefordert(db, monkeypatch):
+    """⚑ E-14 (15.12.2026): am privaten E-Auto ist «Heim: PV» kein Eingabefeld mehr — auch ohne Wallbox fordert der
+    Checker den Wert nicht mehr ein (der Monatsabschluss böte das Feld ohne Wert nicht an; «Monat öffnen» führte ins
+    Leere, die F-64-Klasse). Bis dahin war das hier die Gegenprobe «ohne Wallbox wird eingefordert».
 
-    Ohne sie koennte der Fix die Pruefung ersatzlos streichen und beide Proben
-    waeren gruen.
+    Gegenprobe jetzt: die eine Weiche ``pv_netz_ohne_eingabe`` (offene Frage an Gernot: «ohne private Wallbox behält das
+    Auto die Felder») — gibt sie das Feld frei, ist die Meldung wieder da. Ohne sie könnte der Fix die Prüfung ersatzlos
+    streichen und beide Proben wären grün.
     """
+    import backend.services.daten_checker.stammdaten_investitionen as S
+
     anlage = await _anlage_mit(db, mit_wallbox=False)
+    assert await _ladung_pv_meldungen(db, anlage) == []
 
+    monkeypatch.setattr(S, "pv_netz_ohne_eingabe", lambda *_a, **_k: False)
     meldungen = await _ladung_pv_meldungen(db, anlage)
-
     assert len(meldungen) == 1, (
-        f"Ohne Wallbox gehoert der Hinweis weiterhin gemeldet, bekam aber: {meldungen}"
+        f"Mit freigegebenem Feld gehoert der Hinweis gemeldet, bekam aber: {meldungen}"
     )
     assert f"{len(MONATE)} Monat(en)" in meldungen[0]
 
