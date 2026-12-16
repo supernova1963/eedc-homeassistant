@@ -285,7 +285,8 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - **Regel:** Für Anlagen mit letzter Sendung ab dem 27.9.2026: trägt eine Monatszeile eine E-Auto-Ladung und einen
   Wallbox-Wert über 0, ist der Wallbox-Wert die Heimladung (Ladung = Wallbox + Extern, PV-Teil = PV-Teil der Wallbox); hat
   die Anlage eine Wallbox, die Zeile aber weder Wallbox-Wert noch Heimladung am E-Auto, zählt sie für «Verbrauch je 100 km»
-  nicht; sonst gilt die Zeile wie gesendet.
+  nicht; sonst gilt die Zeile wie gesendet. Trägt eine Zeile das Feldpaar «Ladung je 100 km» (E-20), geht das
+  Paar vor (16.12.2026; noch nicht gebaut).
 - **Status:** gemeinsam entschieden (13.12.2026)
 - **Entscheid:** Gernot 13.12.2026: «Ja, aber ggf. bei Änderungen in den apps berücksichtigen» — Gernot folgt der
   Empfehlung der Sitzung (`~/.claude/plans/STAND.md` «Laufend», Eintrag 13.12. 11:04); gebaut im Community-Repo, Commit
@@ -444,6 +445,33 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   `eauto_ladung_bei_anderem_auto`, `eauto_gast_ohne_zahl`, `eauto_hybrid_km_bestaetigen`),
   `eedc/backend/core/field_definitions/registry.py` (Hinweis am Kilometer-Feld: beim Plug-in-Hybrid nur die elektrisch
   gefahrenen Kilometer), `eedc/backend/core/investition_parameter.py` (`km_des_tages`)
+
+#### E-20 · Community: «Ladung je 100 km» ist ein eigenes Feldpaar der Sendung
+
+- **Regel:** Die Community-Sendung trägt je Monat ein eigenes Feldpaar für «Ladung je 100 km» (kWh und km): je privatem Auto
+  mit Kilometern und Energie die Heimladung — die Zahl je Auto an «Heim: gesamt» oder sein Teil vom Rest der Wallbox, nie die
+  Schätzung aus dem Fahrverbrauch — plus Extern, geteilt durch die Kilometer dieser Autos. Der Fahrverbrauch ersetzt die
+  Ladung nicht; die bisherigen Felder der Sendung bleiben. Der Rest der Wallbox ist die Differenz zweier Messwerte, keine
+  Schätzung (E-12). Die Fassung, die das Paar kennt, sendet es in jedem Monat einer Anlage mit E-Auto, 0/0 heißt «kein Wert».
+  Der Server rechnet mit dem Paar, wo eine Zeile es trägt; Zeilen ohne Paar behalten die Regel E-13, bis die Anlage neu
+  sendet. Kein Auto wird wegen unsicherer Zuordnung aus dem Paar genommen: die Community-Werte sind so gut wie die Eingaben
+  der Anwender, grobe Ausreißer fängt der Median. Im Community-Reiter des Add-ons heißt die Zahl «Ladung je 100 km» mit dem
+  Hinweis «mit Ladeverlusten».
+- **Status:** gemeinsam entschieden (13.12.2026 · 16.12.2026)
+- **Stand:** entschieden, noch nicht gebaut
+- **Entscheid:** Gernot 13.12.2026 zur Regel des Feldpaars: «1. OK, Empfehlung» (Fundregister N-874, Feld `entscheid`) ·
+  Gernot 16.12.2026 im Auswahl-Dialog: zu Zeilen ohne Paar «Alte Regel bis neu gesendet»; zur Frage, ob ein Auto mit unklarer
+  Heimladung herausfällt, «Nein, wörtlich wie am 13.12.» — gegen die Empfehlung der Sitzung; zur Beschriftung: «Wegen mir
+  umbenennen, aber du verzettelst dich gerade in theoretischen Sonderfällen. Wir können nicht garantieren, dass alle Benutzer
+  alles richtig eingestellt und eingegeben haben. Die Community Werte sind genauso gut oder schlecht, wie die Eingaben der
+  Benutzer. Grobe Ausreisser können wir filtern (Median, ...) mehr nicht aber auch nicht weniger.»
+  (`~/.claude/plans/STAND.md` «Laufend», Einträge vom 16.12.)
+- **Quelle:** Fundregister `~/.claude/plans/fundregister.yaml`, N-874; Bauplan
+  `~/claude/eedc-werkzeug-daten/erhebungen/emob-abschluss-2026-12-15/stufe4/bauplan-stufe-4.md` (Bau-Sitzung 16.12.2026)
+- **Gelesen an:** `eedc/backend/services/community_service.py` (Bau von `eauto_ladung_gesamt_kwh` und `eauto_km`,
+  `_km_der_sendung` — am Stand `563f7f19b` ohne das Paar); `eedc-community/backend/core/mengen_plausibel.py` (Kommentar «Die
+  Stelle für das spätere Feldpaar», Arbeitsname `eauto_verbrauch_basis_kwh` / `eauto_verbrauch_basis_km`); Messung der
+  Bau-Sitzung `stufe4/mess/tabelle-s4.txt`, vom Master gelesen (Lage des Melders #453: Seite 37,5, Paar 35,7, Add-on 35,7)
 
 ### Verbotene Wendungen
 
