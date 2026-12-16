@@ -331,9 +331,9 @@ class EmobChecks:
                 meldung="Die Autos haben zusammen mehr zu Hause geladen, als die Wallbox gemessen hat",
                 details=(
                     f"In {len(ueberschuss_monate)} Monaten der letzten "
-                    f"{self.EMOB_POOL_FENSTER_MONATE} übersteigen die eigenen Heimlade-Messungen "
+                    f"{self.EMOB_POOL_FENSTER_MONATE} übersteigen die Heimlade-Werte "
                     f"der Autos die Wallbox ({beispiele}). Mögliche Ursachen: Streudaten am "
-                    "Auto, eine Quelle am Auto, die auch das Laden unterwegs zählt, oder ein "
+                    "Auto, eine Quelle an „Heim: gesamt“, die auch das Laden unterwegs zählt, oder ein "
                     "Auto, das an der Steckdose statt an der Wallbox geladen hat. eedc rechnet "
                     "mit den erfassten Werten weiter; der Rest der Wallbox ist in diesen "
                     "Monaten 0. Prüfe die Heimlade-Werte der Autos („Heim: PV“, „Heim: Netz“, "
