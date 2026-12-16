@@ -7,6 +7,103 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [4.4.2] - 2026-12-16
+
+Die E-Mobilität ist aufgeräumt: Den PV-Teil der Heimladung führt die Wallbox, am E-Auto wählst du die Fahrzeugart (Elektroauto, Plug-in-Hybrid ohne Schätzung, Gastfahrzeug), und was an der Wallbox keinem eigenen Auto gehört, steht eigens als „Nicht zugeordnet“ und „Gastfahrzeuge“ da. Die Community bekommt „Ladung je 100 km“ als eigenes Wertepaar, und eedc sendet bei eingeschaltetem Teilen einmal nach jedem Update. Der evcc-Import liest den PV-Anteil auch aus dem deutschen Export und übernimmt keine Kilometer mehr.
+
+### Fixed
+
+- **Portal-Import evcc: PV-Anteil aus dem deutschen Export.** Der deutsche CSV-Export der Ladevorgänge nennt den PV-Anteil
+  „PV (%)“; eedc suchte nur „Sonne“ bzw. „Solar“ und ließ „Ladung PV“ der Wallbox deshalb in jedem importierten Monat leer.
+  Jetzt liest der Import „PV (%)“ ebenso wie „Solar (%)“ aus dem englischen Export und „Sonne (%)“ aus älteren deutschen
+  Exporten. Schon importierte Monate ändert das Update nicht; ein erneuter Import überspringt sie, solange
+  „Bestehende Monate überschreiben“ nicht angekreuzt ist.
+
+### Changed
+
+- **Community: „Ladung je 100 km“ statt „Verbrauch“.** eedc sendet der Community je Monat mit privatem E-Auto zwei neue
+  Felder: die geladene Energie der privaten E-Autos mit Kilometern und Ladung – zu Hause die Zahl, die Wallbox oder evcc
+  dem Auto an „Heim: gesamt“ zuordnen, sonst sein Teil der Wallbox-Ladung, nie eine Schätzung aus dem Fahrverbrauch, dazu
+  die Ladung unterwegs – und die Kilometer dieser Autos; zählt kein Auto, gehen 0 und 0 („kein Wert“). Die Community-Seite
+  rechnet „Verbrauch je 100 km“ damit, wo eine Anlage sie sendet: mit mehreren E-Autos stimmt die Zahl jetzt (gemeldet
+  37,5 statt 35,7 kWh/100 km, #453), und eine Anlage, die nur an der Wallbox misst, bekommt eine. Im Community-Reiter
+  heißt die Zahl „Ladung je 100 km“ mit dem Hinweis „mit Ladeverlusten“ (Kachel, Übersicht, Spalte der
+  Nutzungsintensität, Tipp über 20). Die Liste der gesendeten Felder zeigt die zwei neuen Zeilen. Wer automatisch teilt,
+  sendet nach dem Update einmal neu; die übrigen sehen den Hinweis mit „Jetzt übertragen“. Ältere Sendungen zeigt die
+  Community-Seite weiter nach der bisherigen Regel, bis die Anlage neu sendet.
+- **Community: Senden einmal nach jedem Update.** Wer unter *Einstellungen → Stammdaten → Community-Share* das Teilen
+  eingeschaltet hat, wird nicht mehr gefragt: eedc sendet den ganzen Datensatz wie bisher bei jedem Monatsabschluss und
+  jetzt einmal beim ersten Start nach jedem Update – so kommen Verbesserungen eines Releases auch ohne neuen
+  Monatsabschluss bei der Community an. Bisher geschah das nur nach Updates, die den gesendeten Datensatz änderten. Einen
+  nächtlichen oder zeitgesteuerten Versand gibt es nicht. Ohne eingeschaltetes Teilen sendet eedc nichts von selbst; wer
+  schon geteilt hat, sieht nach dem Update den Hinweis „eedc wurde aktualisiert. Übertrage deine Daten einmal neu, damit
+  die Community mit dem Stand dieser Version rechnet.“ mit dem Knopf „Jetzt übertragen“. Der Text am Schalter sagt jetzt
+  „… danach automatisch mit jedem Monatsabschluss und einmal nach jedem Update.“ Test-Stände (Lab-Kandidaten mit „-rc“)
+  senden nicht.
+- **Portal-Import evcc: keine gefahrenen Kilometer mehr.** evcc führt je Ladevorgang nur den Kilometerstand, keine Strecke
+  je Monat. eedc rechnete daraus „Gefahrene km“ als höchsten minus niedrigsten Stand im Monat – dabei fehlte die Strecke
+  zwischen dem letzten Ladevorgang eines Monats und dem ersten des nächsten, und mit zwei Fahrzeugen im Export mischten sich
+  deren Stände (etwa 49.200 statt 500 km). Der Import übernimmt deshalb nur noch Ladung, PV-Anteil und Ladevorgänge;
+  „Gefahrene km“ am E-Auto kommt vom dort zugeordneten Sensor oder aus deiner Eingabe. Schon importierte Kilometer bleiben
+  stehen: wer mit zwei Fahrzeugen im Export importiert hat, prüft „Gefahrene km“ am E-Auto in den betroffenen Monaten
+  unter *Einstellungen → Daten → Monatsdaten*.
+- **E-Mobilität: „Heim: PV“ und „Heim: Netz“ am privaten E-Auto sind keine Eingabefelder mehr.** Ein Auto weiß nicht, ob
+  der Strom aus der PV-Anlage oder aus dem Netz kam – das weiß nur die Ladeseite. Den PV-Teil der Heimladung führt deshalb
+  die Wallbox („Ladung PV“). Am privaten E-Auto lassen sich die beiden Felder unter *Einstellungen → Datenquellen* nicht
+  mehr neu zuordnen, es gibt dafür kein MQTT-Topic mehr, und sie stehen weder in der CSV-Vorlage noch als Ziel im
+  Custom-Import. Im Monatsabschluss erscheinen sie nur noch, wenn ein Monat schon einen Wert hat oder noch eine Zuordnung
+  besteht. **Was bleibt:** gespeicherte Monatswerte zählen weiter, eine schon bestehende Zuordnung zählt weiter, bis du an
+  ihr „Keine“ wählst, und ein CSV-Import mit den alten Spalten oder einer gespeicherten Custom-Import-Vorlage kommt an.
+  Der Daten-Checker nennt eine solche Zuordnung („E-Auto: Zuordnung an «Heim: PV» oder «Heim: Netz»“) mit dem Weg: „Keine“
+  wählen und den PV-Wert der Ladeseite an der Wallbox „Ladung PV“ zuordnen – ohne Wallbox zuerst die Ladeseite unter
+  *Einstellungen → Komponenten* als Wallbox anlegen. Er fragt am privaten E-Auto auch nicht mehr nach „Ladung PV“. Am
+  Dienstwagen ändert sich nichts. „Heim: gesamt“ bleibt und hat einen neuen Hinweis: die Zahl, die Wallbox oder evcc diesem
+  Auto zuordnen; geteilt wird mit dem PV-Anteil der Wallbox, ohne Wallbox mit dem PV-Anteil des Tages. Die Demo-Anlage
+  führt den PV-Anteil jetzt an der Wallbox.
+- **E-Mobilität: neue Auswahl „Fahrzeugart“ am E-Auto.** Im Formular des E-Autos (und im Einrichtungs-Assistenten) steht
+  „Fahrzeugart“ mit „Elektroauto“ (Vorgabe), „Plug-in-Hybrid“ und „Gastfahrzeug“. Bestehende Autos bleiben Elektroautos,
+  außer sie hatten „Eigener Verbrauch (L/100 km)“ gepflegt – die werden beim Update zum Plug-in-Hybrid.
+- **E-Mobilität: beim Plug-in-Hybrid schätzt eedc nichts mehr.** Die Felder „Eigener Verbrauch (L/100 km)“ und
+  „Elektrischer Fahranteil (%)“ und der Abschnitt „Plug-in-Hybrid“ im Formular entfallen; eedc rechnet keinen
+  Verbrenner-Anteil und keinen Kraftstoff-Posten mehr. Es zählen die elektrisch gefahrenen Kilometer: das Feld heißt
+  beim Hybrid überall „Elektrisch gefahrene km“ (Monatsabschluss, Monatsdaten, Datenquellen, CSV-Vorlage,
+  Custom-Import), die Kachel im E-Auto-Hub heißt „Elektrisch gefahren“, im Block «Überblick» „Elektrisch gefahren
+  heute“; ein zugeordneter Sensor darf nur sie zählen; „Tachostand“ und den Vorschlag „Aus Jahresfahrleistung“
+  für die Monats-Kilometer bietet eedc beim Hybrid nicht mehr an. Ein Monat ohne Kilometer-Wert zeigt keine Ersparnis
+  gegen Benzin, keinen Verbrauch je 100 km und zählt nicht in die CO₂-Bilanz der E-Mobilität; eine eingetragene 0 ist
+  ein Wert. Frühere Monate bestehender Hybride zeigen deshalb keine Ersparnis der E-Mobilität mehr: ihre Kilometer
+  stammen vom Gesamt-Kilometerstand und zählen erst, wenn du sie im Formular mit „Kilometer bestätigen“ freigibst (dann
+  ab dem laufenden Monat) oder die Kilometer-Zuordnung änderst; gespeicherte Werte bleiben. „Jahresfahrleistung (km)“
+  meint beim Hybrid die elektrisch gefahrenen Kilometer im Jahr; leer heißt keine Prognose. Ein bestehender Hybrid
+  behält seine bisher gepflegte „Jahresfahrleistung (km)“: sie meinte die gesamte Fahrleistung und wird jetzt als
+  elektrische gerechnet – pass sie deshalb an, sonst ist die Prognose in *Auswertungen → ROI* zu hoch. Der E-Auto-Hub
+  zeigt die Kacheln „Verbrenner-Anteil“ und „Kraftstoffkosten“ nicht mehr und nennt beim Hybrid die Zahl der Monate ohne
+  Kilometer-Wert.
+- **E-Mobilität: Gastfahrzeug.** Ein fremdes Auto, das an deiner Wallbox lädt, legst du als E-Auto mit der Fahrzeugart
+  „Gastfahrzeug“ an. Die Zahl, die Wallbox oder evcc ihm an „Heim: gesamt“ zuordnen, zählt nicht zur Heimladung deiner
+  Autos, sondern steht eigens als „Gastfahrzeuge“; ohne zugeordnete Zahl bewegt das Gastfahrzeug nichts. Es hat keine
+  Kilometer, keine Ersparnis, keine Prognose und keine Kosten – das Formular zeigt beim Gastfahrzeug keine Kostenfelder
+  und leert sie beim Speichern; ein Gastfahrzeug kann kein Dienstwagen sein.
+- **E-Mobilität: neue Zeilen „Nicht zugeordnet“ und „Gastfahrzeuge“.** In *Cockpit → Monat*, *Cockpit → Jahr* und auf der
+  Wallbox-Karte im Komponenten-Hub steht unter „Weitere Ladung an der Wallbox“, was die Wallbox geladen hat, ohne dass es
+  einem eigenen Auto gehört („Nicht zugeordnet“ – zählt als Verbrauch, nicht in der Ersparnis), und was den
+  Gastfahrzeugen gehört, je mit PV- und Netz-Teil. Die Zeilen erscheinen nur mit einem Wert über 0.
+- **Dienstwagen: in *Auswertungen → ROI* „nicht bewertet“.** Die Zeile eines Dienstwagens zeigt keine Ersparnis mehr,
+  sondern „—“ mit dem Grund; eingetragene Kosten bleiben im Kapitaleinsatz. Der Home-Assistant-Sensor „Ersparnis vs
+  Benzin“ zeigt beim Dienstwagen 0 wie die E-Auto-Seite. Ein Gastfahrzeug und ein Hybrid ohne Jahresfahrleistung sind
+  dort ebenfalls „nicht bewertet“. Der Schalter im Formular des E-Autos heißt jetzt „Dienstwagen (keine Ersparnis gegen
+  Benzin, im ROI „nicht bewertet“)“, an der Wallbox „Ausschließlich dienstliches Laden (Dienstwagen)“.
+- **Daten-Checker: E-Mobilität.** Der Hinweis „elektrischer Anteil unbestimmt“ entfällt mit der Schätzung. Neu sind
+  „Plug-in-Hybrid: Kilometer bestätigen“, „Plug-in-Hybrid: seine Ladung steht bei einem anderen Auto“ (Monate, in denen
+  der Rest der Wallbox ganz an ein anderes Auto ging, weil der Hybrid keine elektrisch gefahrenen Kilometer hat),
+  „Gastfahrzeug ohne Zahl an «Heim: gesamt»“ und „Gastfahrzeug mit Kosten“ (für Bestand aus einem Import). „Kilometer
+  bestätigen“ und „Gastfahrzeug mit Kosten“ führen mit „Gerät bearbeiten“ ins Formular, die beiden anderen mit
+  „Zuordnung prüfen“ zur Zuordnung von „Heim: gesamt“.
+- **Handbuch: „Grenzen der E-Mobilität“.** Ein neuer Abschnitt im Handbuch Bedienung (§3.6a) nennt, was eedc bei
+  Gastfahrzeugen ohne Zahl an „Heim: gesamt“, beim Plug-in-Hybrid und mit evcc nicht lösen kann – etwa Ladung ohne
+  evcc-Ladevorgang, den PV-Teil je Stunde, den Monatswechsel, die andere Geldrechnung von evcc und den Sensor
+  „Ersparnis vs Benzin“ ohne Kilometer. Das Handbuch Einstellungen verweist beim E-Auto darauf.
+
 ## [4.4.1] - 2026-12-14
 
 Korrektur für Anlagen mit mehreren E-Autos: Der Verbrauch je 100 km der Anlage zählt jetzt nur die Autos, die im Monat Kilometer und Ladung oder Fahrverbrauch haben – ein Gäste-Auto ohne Kilometer verfälscht die Zahl nicht mehr. Dazu ein neuer Hinweis im Daten-Checker und klarere Texte beim Community-Share.
