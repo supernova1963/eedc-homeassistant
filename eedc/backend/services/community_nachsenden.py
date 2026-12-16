@@ -1,52 +1,40 @@
-"""Einmaliges Nachsenden des Gemeinschaftsdatensatzes nach einem Update.
+"""Einmaliges Senden des Community-Datensatzes beim ersten Start nach einem Update.
 
-**Anlass: eedc #387, Schritt 3 (Gernot, 2026-08-19).** Mit v4.0.22 gehen vier
-Felder erstmals mit — der PVGIS-Maßstab je Monat und je Jahr, die CO₂-Zahl nach
-eedcs Kanon und der gemessene Eigenverbrauch. Der Community-Server stellt seine
-Rangliste am **01.09.2026** auf diesen Maßstab um; bis dahin soll er ihn von so
-vielen Anlagen wie möglich haben.
+**Regel (Fachregel C-6, docs/FACHREGELN.md, Gernot 16.12.2026).** Wer das Teilen eingeschaltet hat, wird nicht mehr
+gefragt: eedc sendet den ganzen Datensatz bei jedem Monatsabschluss (``monatsabschluss/wizard.py``, eigener Weg) und
+einmal beim ersten Start nach jedem Update (dieser Lauf). Einen nächtlichen oder zeitgesteuerten Versand gibt es nicht.
+Ohne eingeschaltetes Teilen sendet eedc nichts von selbst; diese Anlagen sehen je Version Hinweis und Knopf «Jetzt
+übertragen» (:func:`nachsende_status`), bis sie in dieser Version übertragen haben.
 
-**Warum es diesen Lauf überhaupt braucht — am Code gemessen.** Der Datensatz
-geht heute an genau zwei Stellen raus: beim **Monatsabschluss**
-(``monatsabschluss/wizard.py::_post_save_hintergrund``, nur mit
-``community_auto_share``) und über den **Teilen-Knopf**
-(``api/routes/community.py``). Es gibt **keinen** Scheduler-Job und keinen
-Start-Hook — wer seinen August erst Mitte September abschließt, hätte den
-Maßstab am 01.09. also nicht geschickt. Ohne diesen Lauf wäre die Umstellung
-auf einer Datenlage gestartet, die es erst Wochen später gibt.
+- Der Lauf hängt an der Versionsnummer (``core/config.py::APP_VERSION``). Der Marker in ``Settings`` unter
+  ``community_nachsende_lauf`` trägt die Version im Feld ``stand``; ein Marker mit anderem Stand heißt «noch nicht
+  gelaufen».
+- Er startet nur, wenn ``APP_VERSION`` eine reine Release-Nummer ``X.Y.Z`` ist. Ein Stand mit Zusatz (``-rc1``, ``dev``,
+  ``+…``) sendet nicht und setzt keinen Marker — so tragen Lab-Kandidaten ihre Version (``lab-rc.sh`` setzt
+  ``<BASE>-rc<N>``). ``main.py`` startet ihn nicht bei ``EEDC_DISABLE_SCHEDULER=true``.
+- **Grenze Entwicklungsstand:** ein Entwicklungsstand startet mit der Release-Nummer aus dem Repo; er sendet nur, wenn
+  seine Datenbank eine Anlage mit eingeschaltetem Teilen und bestätigter Kennung trägt und der Marker dieser Version
+  fehlt. Wer eine Kopie einer geteilten Anlage startet, setzt ``EEDC_DISABLE_SCHEDULER=true``.
+- Gesendet wird nur für Anlagen mit ``community_auto_share`` und bestätigter Kennung (``community_hash``; eine nur
+  ausstehende Kennung zählt nicht, N-833), über ``services/community_senden.py`` — die Demo-Anlage nie.
+- Ein Fehlschlag setzt keinen Marker; der nächste Start versucht es erneut. Ein Start von eedc scheitert daran nie.
 
-**Was er tut und was ausdrücklich nicht:**
-
-- Er sendet **nur** für Anlagen mit ``community_auto_share`` — die haben dem
-  automatischen Teilen nach dem Monatsabschluss bereits zugestimmt, und ein
-  Voll-Submit ist genau das, was dort ohnehin passiert. **Keine neue
-  Einwilligungsstufe**, und niemand wird erstmals geteilt.
-- Er verlangt einen vorhandenen ``community_hash``: nur wer schon einmal
-  geteilt hat, wird nachgesendet. Eine Erstanmeldung ist eine bewusste
-  Handlung und bleibt es. Eine nur selbst vergebene, noch nicht bestätigte
-  Kennung (``community_hash_ausstehend``, N-833) zählt nicht als geteilt.
-- Gesendet wird über ``services/community_senden.py`` (Kennung, Übernahme der
-  Antwort-Kennung, Demo-Anlage nie) — wie Knopf und Monatsabschluss.
-- Er läuft **einmal**. Der Marker steht in ``Settings`` unter
-  ``community_nachsende_lauf`` und trägt den Schema-Stand — käme später ein
-  weiteres Feld dazu, genügt ein neuer Stand, um erneut nachzusenden.
-- Alle anderen bekommen **Hinweis und Knopf** statt eines stillen Versands;
-  dafür liefert :func:`nachsende_status` die Angaben an die Oberfläche.
-
-⚠ **Fehler sind hier kein Grund zum Abbruch.** Der Community-Server kann
-offline sein oder ein Rate-Limit ziehen; dann bleibt der Marker ungesetzt und
-der nächste Start versucht es erneut. Ein Start von eedc darf daran nicht
-scheitern.
+Geschichte: der Lauf entstand mit v4.0.22 (#387 Schritt 3), um den PVGIS-Maßstab vor der Umstellung der Rangliste am
+01.09.2026 einzusammeln, und hing an einer von Hand gepflegten Zeichenkette ``SCHEMA_STAND``, die drei Läufe auslöste
+(#387, F-73, Feldpaar «Ladung je 100 km»). Seit C-6 löst jedes Update ihn aus; alte Zeichenketten im Marker gelten als
+anderer Stand.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from typing import Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core import config
 from backend.models import Anlage
 from backend.models.settings import Settings
 
@@ -55,24 +43,17 @@ logger = logging.getLogger(__name__)
 #: Key im Settings-Store.
 NACHSENDE_SETTINGS_KEY = "community_nachsende_lauf"
 
-#: Der Schema-Stand, den dieser Lauf herstellt. Wer ihn ändert, löst einen
-#: neuen Lauf aus — bewusst als Zeichenkette und nicht als Versionsnummer:
-#: nicht jede Version ändert den Datensatz.
-#:
-#: ⭐ **Zweiter Lauf, 17.09.2026 (F-73, Gernots Auftrag):** Seit v4.0.0 hatte
-#: der Monatsabschluss keinen Nachlauf mehr — das v4-Formular speicherte über
-#: eine Route ohne Auto-Share. Jeder seit dem 25.07. abgeschlossene Monat liegt
-#: damit bei Anwendern mit automatischem Teilen **ungesendet**. Der Datensatz
-#: selbst ist unverändert; der Stand wechselt trotzdem, weil genau dieser Lauf
-#: der eine Mechanismus ist, der den Bestand ohne Zutun des Anwenders heilt —
-#: mit der Einwilligung, die für das automatische Teilen ohnehin vorliegt.
-#: Alle anderen bekommen wie beim ersten Lauf Hinweis und Knopf.
-#:
-#: ⭐ **Dritter Lauf, Dezember 2026 (Fachregel E-20, Fund N-874):** der Datensatz trägt je Monat mit privatem E-Auto das
-#: Feldpaar «Ladung je 100 km» (``eauto_verbrauch_basis_kwh``/``eauto_verbrauch_basis_km``). Der Server rechnet mit dem
-#: Paar, wo eine Zeile es trägt, und nach der bisherigen Regel, bis die Anlage neu sendet — der neue Stand holt die
-#: Anlagen mit automatischem Teilen einmal nach; die übrigen sehen Hinweis und Knopf.
-SCHEMA_STAND = "2026-12-ladung-je-100km"
+_RELEASE_NUMMER = re.compile(r"\d+\.\d+\.\d+")
+
+
+def aktueller_stand() -> str:
+    """Der Stand, den Lauf und Hinweis tragen: die Versionsnummer dieses eedc (zur Laufzeit gelesen)."""
+    return config.APP_VERSION
+
+
+def ist_release_stand(version: str) -> bool:
+    """Eine reine Release-Nummer ``X.Y.Z`` — ohne Zusatz wie ``-rc1``, ``dev`` oder ``+…``."""
+    return bool(_RELEASE_NUMMER.fullmatch(version or ""))
 
 
 async def _marker(db: AsyncSession) -> Optional[dict]:
@@ -84,7 +65,7 @@ async def _marker(db: AsyncSession) -> Optional[dict]:
 
 
 async def ist_erledigt(db: AsyncSession) -> bool:
-    """Lief der automatische Lauf für den aktuellen Schema-Stand schon?
+    """Lief der automatische Lauf für diese Version schon?
 
     ⚠ Prüft ``lauf_erledigt``, **nicht** nur den Stand: seit
     :func:`merke_gesendet` denselben Eintrag auch beim manuellen Teilen
@@ -94,41 +75,42 @@ async def ist_erledigt(db: AsyncSession) -> bool:
     marker = await _marker(db)
     return bool(
         marker
-        and marker.get("stand") == SCHEMA_STAND
+        and marker.get("stand") == aktueller_stand()
         and marker.get("lauf_erledigt")
     )
 
 
 async def _erledigte_anlagen(db: AsyncSession) -> set[int]:
-    """Anlagen, die im aktuellen Schema-Stand bereits gesendet haben.
+    """Anlagen, die in dieser Version bereits gesendet haben.
 
     Nötig, weil der Hinweis für Anlagen **ohne** Auto-Share sonst stehen bliebe,
     nachdem ihr Besitzer den Knopf gedrückt hat: der globale Marker sagt nur,
     dass der *automatische* Lauf durch ist, nicht wer manuell geteilt hat.
     """
     marker = await _marker(db)
-    if not marker or marker.get("stand") != SCHEMA_STAND:
+    if not marker or marker.get("stand") != aktueller_stand():
         return set()
     return {int(x) for x in marker.get("anlagen", []) if isinstance(x, (int, str))}
 
 
 async def merke_gesendet(db: AsyncSession, anlage_id: int) -> None:
-    """Hält fest, dass diese Anlage im aktuellen Schema-Stand gesendet hat.
+    """Hält fest, dass diese Anlage in dieser Version gesendet hat.
 
     Wird sowohl vom automatischen Lauf als auch vom Teilen-Knopf aufgerufen —
     beide erzeugen denselben Voll-Submit, also zählt beides gleich.
     """
+    stand = aktueller_stand()
     result = await db.execute(
         select(Settings).where(Settings.key == NACHSENDE_SETTINGS_KEY)
     )
     vorhanden = result.scalar_one_or_none()
     alt = vorhanden.value if vorhanden and isinstance(vorhanden.value, dict) else {}
-    anlagen = set(alt.get("anlagen", [])) if alt.get("stand") == SCHEMA_STAND else set()
+    anlagen = set(alt.get("anlagen", [])) if alt.get("stand") == stand else set()
     anlagen.add(anlage_id)
     wert = {
-        "stand": SCHEMA_STAND,
+        "stand": stand,
         "anlagen": sorted(anlagen),
-        "lauf_erledigt": bool(alt.get("lauf_erledigt")) if alt.get("stand") == SCHEMA_STAND else False,
+        "lauf_erledigt": bool(alt.get("lauf_erledigt")) if alt.get("stand") == stand else False,
     }
     if vorhanden:
         vorhanden.value = wert
@@ -143,7 +125,8 @@ async def nachsende_status(db: AsyncSession) -> dict:
     Returns:
         ``{"erledigt": bool, "offen": [{"anlage_id", "anlagenname"}]}`` —
         ``offen`` sind Anlagen, die geteilt haben, aber **nicht** automatisch
-        nachsenden. Genau ihnen gehört der Hinweis.
+        senden und in dieser Version noch nicht übertragen haben. Genau ihnen
+        gehört der Hinweis.
     """
     erledigt = await ist_erledigt(db)
     schon_gesendet = await _erledigte_anlagen(db)
@@ -166,12 +149,17 @@ async def nachsende_status(db: AsyncSession) -> dict:
 
 
 async def fuehre_nachsende_lauf_aus(db: AsyncSession) -> dict:
-    """Sendet den Datensatz aller Auto-Share-Anlagen einmalig neu.
+    """Sendet den Datensatz aller Auto-Share-Anlagen einmal je Version.
 
     Returns:
         ``{"gesendet": int, "fehlgeschlagen": int, "uebersprungen": bool}``.
-        ``uebersprungen`` heißt: für diesen Schema-Stand lief es schon.
+        ``uebersprungen`` heißt: für diese Version lief es schon, oder die
+        Version ist keine reine Release-Nummer (dann ohne Marker).
     """
+    stand = aktueller_stand()
+    if not ist_release_stand(stand):
+        logger.info("Community-Nachsendung: Stand %s ist keine Release-Nummer — kein Lauf", stand)
+        return {"gesendet": 0, "fehlgeschlagen": 0, "uebersprungen": True}
     if await ist_erledigt(db):
         return {"gesendet": 0, "fehlgeschlagen": 0, "uebersprungen": True}
 
@@ -237,8 +225,8 @@ async def fuehre_nachsende_lauf_aus(db: AsyncSession) -> dict:
         )
         vorhanden = eintrag.scalar_one_or_none()
         alt = vorhanden.value if vorhanden and isinstance(vorhanden.value, dict) else {}
-        anlagen = sorted(set(alt.get("anlagen", []))) if alt.get("stand") == SCHEMA_STAND else []
-        wert = {"stand": SCHEMA_STAND, "anlagen": anlagen, "lauf_erledigt": True}
+        anlagen = sorted(set(alt.get("anlagen", []))) if alt.get("stand") == stand else []
+        wert = {"stand": stand, "anlagen": anlagen, "lauf_erledigt": True}
         if vorhanden:
             vorhanden.value = wert
         else:

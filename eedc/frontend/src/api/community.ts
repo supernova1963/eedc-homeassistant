@@ -536,11 +536,11 @@ export interface MonatsVergleich {
 // API Client
 // =============================================================================
 
-/** Antwort von `GET /community/nachsende-status` (#387 Schritt 3). */
+/** Antwort von `GET /community/nachsende-status` (Fachregel C-6). */
 export interface NachsendeStatus {
-  /** Lief der automatische Nachsende-Lauf für den aktuellen Stand schon durch? */
+  /** Lief der automatische Lauf für diese Version schon durch? */
   erledigt: boolean
-  /** Anlagen, die geteilt haben, aber nicht automatisch nachsenden. */
+  /** Anlagen, die geteilt haben, nicht automatisch senden und in dieser Version noch nicht übertragen haben. */
   offen: { anlage_id: number; anlagenname: string }[]
 }
 
@@ -567,13 +567,11 @@ export const communityApi = {
   },
 
   /**
-   * Wer muss seinen Datensatz einmal neu teilen? (#387 Schritt 3)
+   * Wer muss seinen Datensatz nach dem Update einmal neu teilen? (Fachregel C-6)
    *
-   * Seit v4.0.22 gehen vier Felder mit, die der Community-Server für die neue
-   * Hochrechnung braucht — der PVGIS-Maßstab je Monat und je Jahr, die CO₂-Zahl
-   * nach eedcs Kanon und der gemessene Eigenverbrauch. Anlagen mit
-   * `community_auto_share` senden einmalig von selbst nach; alle anderen stehen
-   * in `offen` und bekommen den Hinweis samt vorhandenem Teilen-Knopf.
+   * Anlagen mit `community_auto_share` senden einmal je Version von selbst;
+   * alle anderen, die geteilt haben, stehen in `offen` und bekommen den Hinweis
+   * samt vorhandenem Teilen-Knopf, bis sie in dieser Version übertragen haben.
    */
   async getNachsendeStatus(): Promise<NachsendeStatus> {
     return api.get<NachsendeStatus>('/community/nachsende-status')

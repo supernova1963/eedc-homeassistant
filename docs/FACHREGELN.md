@@ -484,7 +484,7 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   (`eauto_ladung_je_100km_des_fakts` — ruft `eauto_effizienz_monat` aus `eedc/backend/core/berechnungen/emob.py` ohne
   Fahrverbrauch), `eedc/backend/services/community_service.py` (`_feldpaar_ladung_je_100km`, Felder
   `eauto_verbrauch_basis_kwh` und `eauto_verbrauch_basis_km`), `eedc/backend/services/community_nachsenden.py`
-  (`SCHEMA_STAND`), Beschriftung in `eedc/frontend/src/pages/community/`; gebaut im Community-Repo mit Commit `78f7f2d`
+  (der Lauf nach dem Update, seit C-6 je Version), Beschriftung in `eedc/frontend/src/pages/community/`; gebaut im Community-Repo mit Commit `78f7f2d`
   (`eedc-community/backend/core/mengen_plausibel.py`), der mit dem Add-on-Release hinausgeht; Messung der Bau-Sitzung
   `stufe4/mess/tabelle-s4.txt` und `stufe4/sb/tabelle-sb.txt`, vom Master gelesen (Lage des Melders #453: Seite 37,5,
   Paar 35,7, Add-on 35,7; 50 Lage-Monate «ungleich: 0»)
@@ -788,7 +788,7 @@ jede Sitzung vor einem Satz, einer Vorlage oder einem Bau an der Seite kennen mu
   am Wirkungsgrad des Speichers sind entschieden und gebaut; die Regel gilt für alles Neue
 - **Gelesen an:** `eedc-community/backend/api/submit.py` (jede Sendung überschreibt alle gesendeten Monate der Anlage, mit
   `monate_vollstaendig` werden entfallene gelöscht); `eedc/backend/services/community_nachsenden.py` (Auslöser einer
-  Sendung: Monatsabschluss mit automatischem Teilen, Knopf «Teilen», einmaliger Lauf je Schema-Stand; kein Zeitplan);
+  Sendung: Monatsabschluss mit automatischem Teilen, Knopf «Teilen», einmaliger Lauf je Version, C-6; kein Zeitplan);
   `eedc-community/backend/dz/komponenten.py` (Band `WIRKUNGSGRAD_MIN_PROZENT` bis `WIRKUNGSGRAD_MAX_PROZENT`)
 
 #### C-6 · Gesendet wird beim Monatsabschluss und einmal nach jedem Update
@@ -798,7 +798,6 @@ jede Sitzung vor einem Satz, einer Vorlage oder einem Bau an der Seite kennen mu
   nächsten Monatsabschluss oder dem nächsten Release an; einen nächtlichen oder zeitgesteuerten Versand gibt es nicht. Ohne
   eingeschaltetes Teilen sendet eedc nichts von selbst.
 - **Status:** gemeinsam entschieden (16.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 16.12.2026 zum Vorschlag der Sitzung, nachts bei geändertem Datensatz zu senden: «Ich halte nicht
   viel von nächtlichen Sendungen, da, wenn kein Release gemacht wurde, DQ-Maßnahmen des Releases nicht übertragen wird.
   Mein Vorschlag: Senden nachdem/mit dem Releasen.» · zum ausgearbeiteten Weg: «OK, generell gilt, wer teilen aktiviert hat
@@ -806,11 +805,17 @@ jede Sitzung vor einem Satz, einer Vorlage oder einem Bau an der Seite kennen mu
   `project_datenzentrum_community.md`)
 - **Quelle:** Memory `project_datenzentrum_community.md`. Von der Sitzung festgelegt, Gernot genannt: der Lauf hängt an der
   Versionsnummer statt am handgepflegten Schema-Stand; Anlagen ohne eingeschaltetes Teilen sehen nach dem Update den
-  vorhandenen Hinweis mit dem Knopf «Jetzt übertragen»; Entwicklungs- und Lab-Stände senden nicht
-- **Gelesen an:** `eedc/backend/services/community_nachsenden.py` (Stand vor dem Bau: einmaliger Lauf je `SCHEMA_STAND`,
-  nur Anlagen mit `community_auto_share` und Kennung); `eedc/backend/main.py` (Start des Laufs, nicht bei
-  `EEDC_DISABLE_SCHEDULER`); `eedc/frontend/src/v4/CommunityShareBlock.tsx` (Text am Schalter: «danach automatisch mit
-  jedem Monatsabschluss»)
+  vorhandenen Hinweis mit dem Knopf «Jetzt übertragen»; Entwicklungs- und Lab-Stände senden nicht. Von der Master-Sitzung
+  beim Bau festgelegt (16.12.2026): der Lauf startet nur bei einer reinen Release-Nummer `X.Y.Z`; ein Lab-Kandidat trägt
+  `<BASE>-rc<N>` auch in eedc selbst (Werkzeug `lab-rc.sh`); ein Entwicklungsstand hat keine eigene Erkennung — wer eine
+  Kopie einer geteilten Anlage startet, setzt `EEDC_DISABLE_SCHEDULER=true` (`docs/DEVELOPMENT.md` §4)
+- **Gelesen an:** `eedc/backend/services/community_nachsenden.py` (`aktueller_stand`, `ist_release_stand`,
+  `fuehre_nachsende_lauf_aus`: Marker `community_nachsende_lauf` mit der Version im Feld `stand`, nur Anlagen mit
+  `community_auto_share` und bestätigter Kennung, bei Fehlschlag kein Marker; `nachsende_status` für den Hinweis je
+  Version); `eedc/backend/main.py` (Start des Laufs, nicht bei `EEDC_DISABLE_SCHEDULER`);
+  `eedc/frontend/src/v4/CommunityShareBlock.tsx` (Text am Schalter: «danach automatisch mit jedem Monatsabschluss und
+  einmal nach jedem Update»; Hinweis «eedc wurde aktualisiert. …» mit «Jetzt übertragen»); Test
+  `eedc/backend/tests/test_community_nachsenden.py`
 
 #### C-7 · «Prognose & Wetter», Fläche «Jahr»: laufende Summe der Monatswerte
 

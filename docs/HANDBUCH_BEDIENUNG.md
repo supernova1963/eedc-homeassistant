@@ -1707,6 +1707,7 @@ Bevor der Vergleich Werte zeigt, teilst du deine Anlagendaten ohne Namen und Adr
 
 - **Vorschau:** zeigt, welche Daten geteilt werden
 - **Ohne Namen und Adresse:** nur Bundesland, keine Adresse/PLZ
+- **Automatisch:** mit eingeschaltetem Teilen sendet eedc bei jedem Monatsabschluss und einmal nach jedem Update, ohne zu fragen ([Einstellungen §2.4](HANDBUCH_EINSTELLUNGEN.md#24-community-share))
 - **Jederzeit löschbar:** „Geteilte Daten löschen“ im selben Block entfernt die Daten dieser Anlage vom Community-Server und schaltet das automatische Teilen aus
 
 Solange nichts geteilt ist, führt der Community-Bereich dich mit „Jetzt teilen" direkt zu diesem Schalter. Der Teilen-Status ist zusätzlich in der Status-Fußzeile sichtbar.

@@ -29,6 +29,15 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Nutzungsintensität, Tipp über 20). Die Liste der gesendeten Felder zeigt die zwei neuen Zeilen. Wer automatisch teilt,
   sendet nach dem Update einmal neu; die übrigen sehen den Hinweis mit „Jetzt übertragen“. Ältere Sendungen zeigt die
   Community-Seite weiter nach der bisherigen Regel, bis die Anlage neu sendet.
+- **Community: Senden einmal nach jedem Update.** Wer unter *Einstellungen → Stammdaten → Community-Share* das Teilen
+  eingeschaltet hat, wird nicht mehr gefragt: eedc sendet den ganzen Datensatz wie bisher bei jedem Monatsabschluss und
+  jetzt einmal beim ersten Start nach jedem Update – so kommen Verbesserungen eines Releases auch ohne neuen
+  Monatsabschluss bei der Community an. Bisher geschah das nur nach Updates, die den gesendeten Datensatz änderten. Einen
+  nächtlichen oder zeitgesteuerten Versand gibt es nicht. Ohne eingeschaltetes Teilen sendet eedc nichts von selbst; wer
+  schon geteilt hat, sieht nach dem Update den Hinweis „eedc wurde aktualisiert. Übertrage deine Daten einmal neu, damit
+  die Community mit dem Stand dieser Version rechnet.“ mit dem Knopf „Jetzt übertragen“. Der Text am Schalter sagt jetzt
+  „… danach automatisch mit jedem Monatsabschluss und einmal nach jedem Update.“ Test-Stände (Lab-Kandidaten mit „-rc“)
+  senden nicht.
 - **Portal-Import evcc: keine gefahrenen Kilometer mehr.** evcc führt je Ladevorgang nur den Kilometerstand, keine Strecke
   je Monat. eedc rechnete daraus „Gefahrene km“ als höchsten minus niedrigsten Stand im Monat – dabei fehlte die Strecke
   zwischen dem letzten Ladevorgang eines Monats und dem ersten des nächsten, und mit zwei Fahrzeugen im Export mischten sich

@@ -164,10 +164,10 @@ async def share_to_community(
         result = response.json()
         anlage_hash = result.get("anlage_hash")
 
-        # #387 Schritt 3: Ein Voll-Submit über den Knopf ist dasselbe
-        # wie der automatische Nachsende-Lauf — beide schicken den
-        # kompletten Verlauf im neuen Format. Wer hier gedrückt hat,
-        # braucht den Hinweis nicht mehr.
+        # Fachregel C-6: Ein Voll-Submit über den Knopf ist dasselbe wie
+        # der Lauf nach einem Update — beide schicken den kompletten
+        # Verlauf. Wer hier gedrückt hat, braucht den Hinweis in dieser
+        # Version nicht mehr.
         from backend.services.community_nachsenden import merke_gesendet
 
         await merke_gesendet(db, anlage_id)
@@ -254,15 +254,12 @@ async def get_community_status():
 
 @router.get("/nachsende-status")
 async def get_nachsende_status(db: AsyncSession = Depends(get_db)):
-    """Wer muss seinen Datensatz einmal neu teilen? (#387 Schritt 3)
+    """Wer muss seinen Datensatz nach dem Update einmal neu teilen? (Fachregel C-6)
 
-    Mit v4.0.22 gehen vier Felder erstmals mit — der PVGIS-Maßstab je Monat und
-    je Jahr, die CO₂-Zahl nach eedcs Kanon und der gemessene Eigenverbrauch. Der
-    Community-Server stellt seine Rangliste am **01.09.2026** darauf um.
-
-    Anlagen mit ``community_auto_share`` senden einmalig von selbst nach
-    (``services/community_nachsenden.py``, beim nächsten Start). Alle anderen
-    stehen hier unter ``offen`` — für sie ist der Hinweis samt vorhandenem
+    Anlagen mit ``community_auto_share`` senden einmal je Version von selbst
+    (``services/community_nachsenden.py``, beim ersten Start nach dem Update).
+    Alle anderen, die geteilt haben, stehen hier unter ``offen``, bis sie in
+    dieser Version übertragen haben — für sie ist der Hinweis samt vorhandenem
     Teilen-Knopf gedacht, **kein** stiller Versand: sie haben dem automatischen
     Teilen nie zugestimmt.
     """

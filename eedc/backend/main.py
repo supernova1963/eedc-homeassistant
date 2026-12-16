@@ -251,13 +251,11 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
             "Scheduler konnte nicht gestartet werden (APScheduler nicht installiert?)."
         )
 
-    # #387 Schritt 3: einmaliges Nachsenden des Gemeinschaftsdatensatzes.
-    # Mit v4.0.22 gehen der PVGIS-Maßstab, die CO₂-Zahl und der gemessene
-    # Eigenverbrauch erstmals mit; der Community-Server stellt seine Rangliste
-    # am 01.09.2026 darauf um. Ohne diesen Lauf käme der Maßstab erst mit dem
-    # jeweils nächsten Monatsabschluss an — bei wem der Mitte September liegt,
-    # zu spät. Nur Anlagen mit `community_auto_share`, nur einmal je
-    # Schema-Stand, Fehler sind folgenlos (der nächste Start versucht es erneut).
+    # Fachregel C-6: einmal beim ersten Start nach jedem Update sendet eedc den
+    # Community-Datensatz der Anlagen mit `community_auto_share` und bestätigter
+    # Kennung (services/community_nachsenden.py). Nur einmal je Version und nur
+    # bei einer reinen Release-Nummer X.Y.Z (Lab-Kandidaten tragen `-rcN`);
+    # Fehler sind folgenlos (der nächste Start versucht es erneut).
     #
     # ⚠ **Bewusst NICHT im Scheduler-Zweig.** Der erste Entwurf hing im
     # `elif start_scheduler()`-Block — dann hätte eine Installation ohne
@@ -278,7 +276,7 @@ def _start_scheduler_und_prefetch(_cache_cold: bool, _disable_scheduler: bool) -
                 if ergebnis.get("gesendet"):
                     print(
                         f"Community: {ergebnis['gesendet']} Datensatz/Datensätze "
-                        "mit dem neuen Maßstab nachgesendet."
+                        "nach dem Update gesendet."
                     )
 
             asyncio.create_task(_nachsenden(), context=automatischer_kontext())

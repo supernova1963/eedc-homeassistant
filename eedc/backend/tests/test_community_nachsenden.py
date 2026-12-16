@@ -1,15 +1,16 @@
-"""Der einmalige Nachsende-Lauf (#387 Schritt 3) und sein Marker.
+"""Der Lauf nach jedem Update (Fachregel C-6) und sein Marker.
 
-**Warum es diesen Lauf gibt.** `prepare_community_data` hat baumweit genau zwei
-Aufrufer: den Monatsabschluss-Hook und den Teilen-Knopf. Es gibt **keinen**
-Scheduler-Job und keinen Start-Hook — wer seinen August erst Mitte September
-abschließt, hätte den neuen Maßstab am 01.09. nicht geschickt.
+**Regel.** Wer automatisch teilt, sendet bei jedem Monatsabschluss und einmal beim
+ersten Start nach jedem Update; der Marker trägt die Versionsnummer. Ein Stand mit
+Zusatz (Lab-Kandidat ``-rcN``) sendet nicht und setzt keinen Marker. Anlagen ohne
+automatisches Teilen sehen je Version den Hinweis, bis sie übertragen haben.
 
-**Warum der Marker zwei Dinge trennen muss.** Er trägt einen Schema-Stand *und*
+**Warum der Marker zwei Dinge trennen muss.** Er trägt einen Stand *und*
 die Liste der Anlagen, die bereits gesendet haben. Der erste Entwurf hatte nur
 den Stand — und weil `merke_gesendet` denselben Eintrag auch beim **manuellen**
 Teilen fortschreibt, hätte ein einziger Knopfdruck den automatischen Lauf für
-alle übrigen Anlagen abgeschaltet. Der vorletzte Test hält genau das fest.
+alle übrigen Anlagen abgeschaltet. `test_manuelles_teilen_schaltet_den_automatischen_lauf_nicht_ab`
+hält genau das fest.
 """
 
 from __future__ import annotations
@@ -72,7 +73,7 @@ async def test_manuelles_teilen_schaltet_den_automatischen_lauf_nicht_ab(db):
     """Der Fehler, den der erste Entwurf hatte.
 
     `merke_gesendet` schreibt denselben Settings-Eintrag wie der Lauf. Prüfte
-    `ist_erledigt` nur den Schema-Stand, hätte ein einziger manueller Knopfdruck
+    `ist_erledigt` nur den Stand, hätte ein einziger manueller Knopfdruck
     den automatischen Lauf für **alle** übrigen Anlagen übersprungen.
     """
     a = await _anlage(db, auto=False)
@@ -279,3 +280,64 @@ async def test_nachsende_lauf_sendet_kennung_uebernimmt_antwort_ohne_demo(db, mo
     assert demo.community_hash == _B, "die Demo-Anlage bleibt unberührt"
     assert await nl.ist_erledigt(db) is True, "die übersprungene Demo hält den Marker nicht auf"
     assert demo_hinweis.id not in [o["anlage_id"] for o in (await nl.nachsende_status(db))["offen"]]
+
+
+@pytest.mark.asyncio
+async def test_lauf_je_version_ohne_release_nummer_kein_lauf_hinweis_je_version(db, monkeypatch):
+    """C-6: ein Lauf je Version; alter Marker = anderer Stand; Zusatz ⇒ kein Lauf, kein Marker; Fehlschlag ⇒ kein Marker.
+
+    Gegenprobe im selben Test: die Anlage ohne automatisches Teilen wird nie gesendet, sieht den Hinweis bis zum
+    Knopf und nach der nächsten Version wieder.
+    """
+    from backend.core import config
+    from backend.models.settings import Settings
+    from backend.services import community_service
+
+    monkeypatch.setattr(community_service, "prepare_community_data", lambda db, anlage_id: _async(_DATEN))
+    server = _Server((200, _A), (503, None), (200, _A))
+    _stelle_server(monkeypatch, server)
+    auto = await _anlage(db, auto=True, hash_=_A)
+    ohne = await _anlage(db, auto=False, hash_=_B)
+
+    async def _stand():
+        return (await nl._marker(db) or {}).get("stand")
+
+    async def _offen():
+        return [o["anlage_id"] for o in (await nl.nachsende_status(db))["offen"]]
+
+    # Alter Marker aus der Zeit des handgepflegten Schema-Stands, «erledigt» und mit der Anlage ohne Teilen.
+    db.add(Settings(key=nl.NACHSENDE_SETTINGS_KEY,
+                    value={"stand": "2026-12-ladung-je-100km", "anlagen": [ohne.id], "lauf_erledigt": True}))
+    await db.commit()
+
+    monkeypatch.setattr(config, "APP_VERSION", "4.4.1")
+    assert await _offen() == [ohne.id], "der alte Marker zählt nicht als Übertragung in dieser Version"
+    assert await nl.fuehre_nachsende_lauf_aus(db) == {"gesendet": 1, "fehlgeschlagen": 0, "uebersprungen": False}
+    assert (await _stand(), await nl.ist_erledigt(db)) == ("4.4.1", True)
+    # Gleiche Version: kein zweiter Lauf.
+    assert (await nl.fuehre_nachsende_lauf_aus(db))["uebersprungen"] is True
+    assert len(server.gesendet) == 1
+    # Knopf «Jetzt übertragen» nimmt die Anlage ohne Teilen aus dem Hinweis.
+    await nl.merke_gesendet(db, ohne.id)
+    assert await _offen() == []
+
+    # Version mit Zusatz (Lab-Kandidat, Entwicklungsstand): kein Lauf, kein Marker.
+    for version in ("4.4.2-rc1", "4.4.2.dev0", "4.4.2+lab", "4.4", ""):
+        assert not nl.ist_release_stand(version)
+        monkeypatch.setattr(config, "APP_VERSION", version)
+        assert await nl.fuehre_nachsende_lauf_aus(db) == {"gesendet": 0, "fehlgeschlagen": 0, "uebersprungen": True}
+        assert await _stand() == "4.4.1"
+    assert len(server.gesendet) == 1
+
+    # Nächste Version, Server antwortet 503: kein Marker, der Hinweis steht wieder.
+    monkeypatch.setattr(config, "APP_VERSION", "4.4.2")
+    assert await nl.fuehre_nachsende_lauf_aus(db) == {"gesendet": 0, "fehlgeschlagen": 1, "uebersprungen": False}
+    assert (await _stand(), await nl.ist_erledigt(db)) == ("4.4.1", False)
+    assert await _offen() == [ohne.id]
+    # Nächster Start derselben Version: Lauf, Marker; der Hinweis bleibt bis zum Knopf.
+    assert (await nl.fuehre_nachsende_lauf_aus(db))["gesendet"] == 1
+    assert (await _stand(), await nl.ist_erledigt(db)) == ("4.4.2", True)
+    assert await _offen() == [ohne.id]
+
+    # Gesendet wurde nur die Anlage mit automatischem Teilen.
+    assert server.kennungen == [_A, _A, _A] and auto.community_hash == _A

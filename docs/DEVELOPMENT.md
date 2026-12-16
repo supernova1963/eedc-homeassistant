@@ -74,6 +74,11 @@ cd eedc && source backend/venv/bin/activate
 uvicorn backend.main:app --reload --port 8099
 ```
 
+> **Community-Sendung beim Start (Fachregel C-6):** Ein Entwicklungsstand startet mit der Release-Nummer aus dem Repo
+> (`core/config.py::APP_VERSION`); er sendet nur, wenn seine Datenbank eine Anlage mit eingeschaltetem Teilen und bestätigter
+> Kennung trägt und der Marker dieser Version fehlt. Wer eine Kopie einer geteilten Anlage startet, setzt
+> `EEDC_DISABLE_SCHEDULER=true`. Lab-Kandidaten tragen `<BASE>-rc<N>` (`lab-rc.sh`) und senden nicht.
+
 **Terminal 2 (Frontend):**
 
 ```bash
