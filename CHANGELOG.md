@@ -7,7 +7,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unreleased]
+## [4.4.2] - 2026-12-16
+
+Die E-Mobilität ist aufgeräumt: Den PV-Teil der Heimladung führt die Wallbox, am E-Auto wählst du die Fahrzeugart (Elektroauto, Plug-in-Hybrid ohne Schätzung, Gastfahrzeug), und was an der Wallbox keinem eigenen Auto gehört, steht eigens als „Nicht zugeordnet“ und „Gastfahrzeuge“ da. Die Community bekommt „Ladung je 100 km“ als eigenes Wertepaar, und eedc sendet bei eingeschaltetem Teilen einmal nach jedem Update. Der evcc-Import liest den PV-Anteil auch aus dem deutschen Export und übernimmt keine Kilometer mehr.
 
 ### Fixed
 

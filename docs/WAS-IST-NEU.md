@@ -1,6 +1,6 @@
 # Was ist neu
 
-> **Stand:** Dezember 2026 (v4.4.1)
+> **Stand:** Dezember 2026 (v4.4.2)
 > **Diese Seite** zeigt pro Version, was sich für dich als Anwender geändert hat — kürzer als der technische [CHANGELOG](https://github.com/supernova1963/eedc-homeassistant/blob/main/CHANGELOG.md), ausführlicher als die Schnellübersicht-Tabelle in der [Übersicht](BENUTZERHANDBUCH.md#was-ist-neu-seit-v316).
 >
 > **Kein Banner, kein Pop-up:** eedc zeigt diese Liste nicht ungefragt an. HA-App-Nutzer sehen den Changelog ohnehin schon im Add-on-Store, GitHub-Releases haben einen eigenen. Wer wissen will, was neu ist, schaut hier rein — Pull statt Push.
@@ -9,7 +9,7 @@
 
 ---
 
-## Unveröffentlicht
+## v4.4.2 — 16. Dezember 2026
 
 **Community: eedc sendet einmal nach jedem Update.** Hast du unter *Einstellungen → Stammdaten → Community-Share* das Teilen eingeschaltet, fragt eedc dich nicht mehr: es sendet deinen Datensatz wie bisher bei jedem Monatsabschluss und jetzt zusätzlich einmal beim ersten Start nach jedem Update – so rechnet die Community gleich mit den Verbesserungen des Releases, nicht erst nach deinem nächsten Monatsabschluss. Einen nächtlichen oder zeitgesteuerten Versand gibt es nicht. Teilst du nicht automatisch, sendet eedc nichts von selbst; hast du schon einmal geteilt, steht dort nach dem Update der Hinweis „eedc wurde aktualisiert. Übertrage deine Daten einmal neu, damit die Community mit dem Stand dieser Version rechnet.“ mit dem Knopf „Jetzt übertragen“ – nach dem Übertragen verschwindet er bis zum nächsten Update. → [Einstellungen: Community-Share](HANDBUCH_EINSTELLUNGEN.md#24-community-share)
 
