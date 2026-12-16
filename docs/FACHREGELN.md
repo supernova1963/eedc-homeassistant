@@ -644,6 +644,187 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 
 (keine)
 
+## Bereich: Community
+
+### Karten-Zeilen
+
+- Community
+
+### Pfade
+
+- `eedc/backend/api/routes/community.py`
+- `eedc/backend/services/community_*.py`
+- `eedc/backend/tests/test_community_*.py`
+- `eedc/frontend/src/v4/Community*.tsx`
+- `eedc/frontend/src/pages/community/`
+- `eedc-community/backend/dz/`
+- `eedc-community/backend/api/dz*.py`
+- `eedc-community/backend/core/mengen_plausibel.py`
+- `eedc-community/backend/schemas.py`
+- `eedc-community/frontend/src/dz/`
+
+### Regeln
+
+Die Regeln C-1 bis C-4 gelten der Community-Seite (Repo `eedc-community`, Routen `/api/dz/…`, Oberfläche `frontend/src/dz/`).
+Das ganze Konzept der Seite steht im Bau-Konzept «Community-Site: Neu»
+(`~/.claude/plans/datenzentrum-2026-12-09/BAUKONZEPT-DATENZENTRUM.md`, §2 Regeln, §9 Entscheide); hier stehen die Sätze, die
+jede Sitzung vor einem Satz, einer Vorlage oder einem Bau an der Seite kennen muss.
+
+#### C-1 · Mehrere Monate: eine Regel für alle Werte je Anlage
+
+- **Regel:** Auf der Community-Seite zählt für «12 Monate», ein Jahr und «Gesamt» jede Anlage mit den Monaten, die sie im
+  Zeitraum hat und die die Kennzahl tragen. Eine Quote ist die Summe des Zählers geteilt durch die Summe des Nenners dieser
+  Monate; eine Menge ist das Mittel je Monat über diese Monate und heißt «… je Monat». Kein Wert verlangt jeden Monat des
+  Zeitraums, nichts wird hochgerechnet, Monatsprozente werden nicht gemittelt. Das gilt für alle gezeigten und berechneten
+  Werte je Anlage — keine Sonderregel je Wert, auch nicht für einen neuen. Unverändert bleiben der einzelne Monat und die
+  Monatsreihen (sie zählen schon jede Anlage des Monats), der Jahresertrag je kWp (jede Anlage ab einem Monat, saisonal über
+  das Soll hochgerechnet), die Summen der Gruppe, Anteile und Stammdaten.
+- **Status:** gemeinsam entschieden (16.12.2026)
+- **Entscheid:** Gernot 16.12.2026: «Also nicht einmal nur wenn alle vorhanden und nebenan alle ohne diesen Auschluss, oder
+  allgemeiner einmal so und woanders anders. Das sollte imo durchgängig für alle angezeigten bzw. berechneten Werte gelten.» ·
+  zur Vorgabe «Nur vollständige Anlagen» vom 10.12.2026: «Das war imo auf den spezifischen Ertrag (per Definition ein
+  Jahreswert) bezogen.» · zur Vorlage der Sitzung mit zwei einheitlichen Regeln (A: nur Anlagen mit jedem Monat · B: jede
+  Anlage mit ihren Monaten, Mengen als Mittel je Monat): «Empfehlung: B» (Memory `project_datenzentrum_community.md`,
+  Bau-Konzept §9 Tabelle vom 16.12.2026)
+- **Quelle:** Bau-Konzept «Community-Site: Neu» §2 Kasten «Mehrere Monate» und Regel 20; löst dort Regel 11 («Nur
+  vollständige Anlagen», 10.12.2026) ab
+- **Gelesen an:** gebaut mit eedc-community 38838c7 — `eedc-community/backend/dz/komponenten.py::wert_je_anlage` (Kennzahl
+  mit `art` `QUOTE`/`MENGE`) und `::lage_im_zeitraum`, `eedc-community/backend/dz/seite.py::ertrag_je_kwp_im_zeitraum` und
+  `::quote_je_anlage`, `eedc-community/backend/api/dz_balkonkraftwerk.py::_bkw_je_anlage`. Bis dahin zählten diese Stellen
+  nur Anlagen mit jedem Monat, und «Gesamt» trug keinen Wert je Anlage. Für «Prognose & Wetter», Teil «Jahr», gilt die
+  eigene Regel C-7
+
+#### C-2 · Die Rechenregel steht einmal, nicht je Wert oder Zeile
+
+- **Regel:** Wie die Community-Seite Werte über mehrere Monate bildet, steht für Leser einmal auf «Daten & Methode». Einzelne
+  Werte und Zeilen tragen dazu keinen eigenen Hinweis.
+- **Status:** gemeinsam entschieden (16.12.2026)
+- **Entscheid:** Gernot 16.12.2026: «Empfehlung: B, aber mit einmaliger Dokumentation der Berechnungen (z.B. unter Daten &
+  Methode) nicht pro Wert oder Zeile.» (Memory `project_datenzentrum_community.md`)
+- **Quelle:** Bau-Konzept «Community-Site: Neu» §2 Regel 20, «Texte»
+- **Gelesen an:** gebaut mit eedc-community 38838c7 — `eedc-community/frontend/src/dz/seiten/DatenUndMethode.tsx`,
+  Abschnitt «Wie die Zahlen entstehen» (Absätze «Mehrere Monate», «Autarkie und Eigenverbrauch», «Ausnahmen»). Die
+  Unterzeilen «… der Anlagen mit jedem Monat …» in `teile/Lagezeilen.tsx`, `seiten/Lage.tsx`, `seiten/Rechner.tsx`,
+  `seiten/Photovoltaik.tsx` und `seiten/Wetter.tsx` sind entfallen
+
+#### C-3 · Autarkie und Eigenverbrauch über mehrere Monate aus den gesendeten kWh
+
+- **Regel:** Über mehrere Monate bildet der Server je Anlage nach C-1: Autarkie = Summe Eigenverbrauch ÷ Summe
+  (Eigenverbrauch + Netzbezug), Eigenverbrauch = Summe Eigenverbrauch ÷ Summe Ertrag, höchstens 100 % — aus den gesendeten
+  kWh. Ein Monat trägt die Kennzahl, wenn diese kWh vorhanden sind und der Nenner über null liegt. Der gesendete Prozentwert
+  ist dafür keine Bedingung und wird nicht gegen die kWh geprüft; kein Monat fällt heraus, weil Prozentwert und kWh nicht
+  zueinander passen. Der einzelne Monat zeigt den gesendeten Prozentwert. Bekannte Folge: wo eedc die Autarkie nicht als
+  Eigenverbrauch ÷ (Eigenverbrauch + Netzbezug) rechnet — Netzladung des Speichers mit Netzlade-Zähler, Kappung —, weicht der
+  Wert der Seite über mehrere Monate von dem in eedc ab.
+- **Status:** gemeinsam entschieden (16.12.2026)
+- **Entscheid:** Gernot 16.12.2026: «Da niemals einzelene Jahreswerte oder Gesamtwerte übertragen werden, müssen/können diese
+  Werte (wie andere auch) berechnet werden.» · zur Prüfung «der gesendete Prozentwert muss zu den kWh passen», die die
+  Sitzung vorgelegt und Gernot zuerst angenommen hatte: «Ich bin gegen C3, Begründung: Wenn der Prozentwert nicht passt
+  können mindestens 2 Werte falsch sein und nicht nur der Eigenverbrauch.» (Memory `project_datenzentrum_community.md`,
+  Bau-Konzept §9 Tabelle vom 16.12.2026)
+- **Quelle:** Bau-Konzept «Community-Site: Neu» §2 Regel 21 (löst dort den Teil «über mehrere Monate kein Wert» der Regel 13
+  ab)
+- **Gelesen an:** gebaut mit eedc-community 38838c7 — `eedc-community/backend/dz/seite.py::monatszahl`,
+  `eedc-community/backend/dz/komponenten.py::AUTARKIE` und `::EIGENVERBRAUCH`,
+  `eedc-community/backend/dz/kennzahlen.py::autarkie` und `::eigenverbrauchsquote`;
+  `eedc/backend/core/berechnungen/verbrauch.py::berechne_verbrauchs_kennzahlen` (Regelfall, `_mit_netzladung`, Kappung),
+  `::autarkie_der_summen` und `::quote_der_summen`; `eedc/backend/services/community_service.py` (Sendung von
+  `eigenverbrauch_kwh`, `netzbezug_kwh`, `autarkie_prozent`, `eigenverbrauch_prozent`); gemessen am Abzug des Bestands vom
+  10.12.2026: bei der Autarkie liegen 101 von 3307 Monatszeilen (15 Anlagen) außerhalb des Rundungsbereichs der Formel der
+  Seite — 67 mit Netzladung des Speichers, 32 gekappt, 2 mit Netzstrom aus dem Vormonat, keine ohne eedc-Regel; beim
+  Eigenverbrauch 5 von 3367 Zeilen (2 Anlagen mit weiterem Erzeuger hinter dem Zähler)
+
+#### C-4 · Netzladung des Speichers: die Menge zeigen, den Grund nicht benennen
+
+- **Regel:** «Speicher» zeigt «Anlagen mit Netzladung» (Anteil der Anlagen mit Speicher, die im Zeitraum mindestens einen
+  Monat mit Netzladung über null haben) und «Anteil der Netzladung an der Ladung» (Quote je Anlage nach C-1 über die Monate
+  mit Netzladung über null). Eine Netzladung über der Ladung des Monats zählt wie gesendet; die Quote kann über 100 % liegen,
+  die Zeile zeigt den Median. Die Seite schreibt «Netzladung des Speichers», nicht «Arbitrage»: gesendet wird die Menge,
+  nicht der Grund. Ein fehlendes Feld heißt «keine Netzladung oder kein Netzlade-Zähler» — der Server kann das nicht
+  unterscheiden und schließt daraus nichts.
+- **Status:** gemeinsam entschieden (16.12.2026)
+- **Entscheid:** Gernot 16.12.2026 auf die Frage der Sitzung, ob die zwei Zeilen zur Netzladung des Speichers auf «Speicher»
+  in das Paket sollen: «ja» — Gernot folgt der Empfehlung der Sitzung, die Wortwahl «Netzladung» statt «Arbitrage» war Teil
+  der Empfehlung · zum Ausschluss «eine Netzladung über der Ladung des Monats zählt nicht», den die Sitzung vorgelegt hatte:
+  «Ich bin auch gegen C4, Begründung: Es könnte auch die Ladung des Monats falsch sein.» (Memory
+  `project_datenzentrum_community.md`, Bau-Konzept §9 Tabelle vom 16.12.2026)
+- **Quelle:** Bau-Konzept «Community-Site: Neu» §2 Regel 22
+- **Gelesen an:** `eedc/backend/services/community_service.py` (sendet `speicher_ladung_netz_kwh` nur über null, ohne
+  Abgleich mit der Ladung); `docs/daten-checker/speicher_netzladung_groesser_gesamt.md` (eedc lässt den einzelnen Monat mit
+  Netzladung über der Ladung zu und meldet die Summe über die Geschichte des Speichers); gebaut mit eedc-community 38838c7:
+  `eedc-community/backend/dz/komponenten.py::NETZLADUNG_ANTEIL` und `::anlagen_mit_netzladung`,
+  `eedc-community/backend/api/dz_speicher.py`; gemessen am Abzug vom 10.12.2026: 20 von 156 Anlagen mit Speicher, zwei
+  Monatszeilen mit Netzladung über der Ladung (4090,2 gegen 149,7 kWh · 9605,7 gegen 232,0 kWh), V2H in keiner Monatszeile
+
+#### C-5 · Datenqualität ist Sache von eedc, nicht der Community-Seite
+
+- **Regel:** Die Community-Seite prüft gesendete Werte nicht auf Richtigkeit, berichtigt sie nicht und lässt keine Zeile
+  aus, weil zwei gesendete Werte nicht zueinander passen. Fehler in den Daten zeigt und löst eedc (Daten-Checker mit
+  Lösungsweg); am Server wirkt eine Verbesserung, sobald die Anlage neu sendet. Grobe Ausreißer fängt der Median. Eine neue
+  Kennzahl der Seite bekommt deshalb keine eigene Plausibilitätsprüfung.
+- **Status:** gemeinsam entschieden (16.12.2026)
+- **Entscheid:** Gernot 16.12.2026: «Generell: Datenqualität ist Thema von eedc-homeassistant/eedc nicht von
+  eedc-community» · am selben Tag in der Master-Sitzung (Fachregel E-20): «Die Community Werte sind genauso gut oder
+  schlecht, wie die Eingaben der Benutzer. Grobe Ausreisser können wir filtern (Median, ...) mehr nicht aber auch nicht
+  weniger.» (Memory `project_datenzentrum_community.md`)
+- **Quelle:** Bau-Konzept «Community-Site: Neu» §9 Tabelle vom 16.12.2026; Fachregel E-20. Lesart der Sitzung: der Bestand
+  bleibt — die Auswahl der Quelle je Zeile in `eedc-community/backend/core/mengen_plausibel.py` (E-13, E-20) und das Band
+  am Wirkungsgrad des Speichers sind entschieden und gebaut; die Regel gilt für alles Neue
+- **Gelesen an:** `eedc-community/backend/api/submit.py` (jede Sendung überschreibt alle gesendeten Monate der Anlage, mit
+  `monate_vollstaendig` werden entfallene gelöscht); `eedc/backend/services/community_nachsenden.py` (Auslöser einer
+  Sendung: Monatsabschluss mit automatischem Teilen, Knopf «Teilen», einmaliger Lauf je Schema-Stand; kein Zeitplan);
+  `eedc-community/backend/dz/komponenten.py` (Band `WIRKUNGSGRAD_MIN_PROZENT` bis `WIRKUNGSGRAD_MAX_PROZENT`)
+
+#### C-6 · Gesendet wird beim Monatsabschluss und einmal nach jedem Update
+
+- **Regel:** Wer das Teilen eingeschaltet hat, wird nicht mehr gefragt: eedc sendet den ganzen Datensatz bei jedem
+  Monatsabschluss und einmal beim ersten Start nach jedem Update. Eine Änderung des Anwenders kommt am Server mit dem
+  nächsten Monatsabschluss oder dem nächsten Release an; einen nächtlichen oder zeitgesteuerten Versand gibt es nicht. Ohne
+  eingeschaltetes Teilen sendet eedc nichts von selbst.
+- **Status:** gemeinsam entschieden (16.12.2026)
+- **Stand:** entschieden, noch nicht gebaut
+- **Entscheid:** Gernot 16.12.2026 zum Vorschlag der Sitzung, nachts bei geändertem Datensatz zu senden: «Ich halte nicht
+  viel von nächtlichen Sendungen, da, wenn kein Release gemacht wurde, DQ-Maßnahmen des Releases nicht übertragen wird.
+  Mein Vorschlag: Senden nachdem/mit dem Releasen.» · zum ausgearbeiteten Weg: «OK, generell gilt, wer teilen aktiviert hat
+  wir nicht mehr gefragt. Änderungen durch User entweder mit Monatsabschluss oder nächstem Release.» (Memory
+  `project_datenzentrum_community.md`)
+- **Quelle:** Memory `project_datenzentrum_community.md`. Von der Sitzung festgelegt, Gernot genannt: der Lauf hängt an der
+  Versionsnummer statt am handgepflegten Schema-Stand; Anlagen ohne eingeschaltetes Teilen sehen nach dem Update den
+  vorhandenen Hinweis mit dem Knopf «Jetzt übertragen»; Entwicklungs- und Lab-Stände senden nicht
+- **Gelesen an:** `eedc/backend/services/community_nachsenden.py` (Stand vor dem Bau: einmaliger Lauf je `SCHEMA_STAND`,
+  nur Anlagen mit `community_auto_share` und Kennung); `eedc/backend/main.py` (Start des Laufs, nicht bei
+  `EEDC_DISABLE_SCHEDULER`); `eedc/frontend/src/v4/CommunityShareBlock.tsx` (Text am Schalter: «danach automatisch mit
+  jedem Monatsabschluss»)
+
+#### C-7 · «Prognose & Wetter», Fläche «Jahr»: laufende Summe der Monatswerte
+
+- **Regel:** Auf der Fläche «Jahr» zählt jede Anlage in den Monaten, für die sie Ertrag und Soll gesendet hat. Ein fehlender
+  Monat wirkt neutral, weil die Anlage in diesem Monat nicht mitzählt. Ertrag und Soll seit Januar sind die laufende Summe
+  der Monatswerte; der Monatswert ist der Median der Anlagen des Monats, je kWp. Die Hochrechnung des laufenden Jahres ist
+  der aufgelaufene Ertrag plus das Soll des Jahres minus das aufgelaufene Soll, gebildet aus den Werten der Fläche. «Ertrag
+  gegen Soll» folgt C-1. Das Soll eines fehlenden Monats wird nicht geschätzt, und das Add-on sendet dafür kein neues Feld.
+- **Status:** gemeinsam entschieden (16.12.2026)
+- **Entscheid:** Gernot 16.12.2026: «Wie war nochmal der Stand zu «Prognose & Wetter» (unterjährig mitnehmen mit IST=SOLL
+  und/oder neutral auffüllen)?» · zum Weg der Sitzung (jede Anlage in ihren Monaten, Kurve als laufende Summe der
+  Monatswerte, Hochrechnung nach der Regel vom 11.12.2026 «Ertrag plus Soll der fehlenden Monate»): «OK, wie sähe dann die
+  Dokumentation der Regeln und ggf. Ausnahmen in Daten & Methoden aus?» · zum gezeigten Text mit den drei Ausnahmen «Jahr
+  auf Prognose & Wetter», «Hochrechnung», «Jahresertrag»: «ja, wenn du das mitträgst» (Memory
+  `project_datenzentrum_community.md`)
+- **Quelle:** Bau-Konzept «Community-Site: Neu» §2 Regel 20, Absatz «Prognose & Wetter». Von der Sitzung festgelegt, Gernot
+  genannt: wörtlich «mit dem eigenen Soll des fehlenden Monats auffüllen» geht nicht, weil der Server je Anlage nur das
+  Soll der gesendeten Monate und das Jahres-Soll kennt; gemessen am Abzug vom 10.12.2026 für Januar bis Oktober 2026:
+  140 statt 70 Anlagen (je Monat 94 bis 117), Ertrag 893 statt 904, Soll 842 wie zuvor, Soll des Jahres 912 statt 917,
+  «Ertrag gegen Soll» 105,0 statt 108,3 %, Hochrechnung 962 statt 971 kWh je kWp (die Route setzt ungerundet ein)
+- **Gelesen an:** gebaut mit eedc-community 38838c7 — `eedc-community/backend/api/dz_wetter.py::_jahr` und
+  `::_aufgelaufen`, `eedc-community/backend/dz/seite.py::ertrag_und_soll_im_monat`,
+  `eedc-community/backend/dz/kennzahlen.py::hochrechnung_je_kwp`;
+  `eedc-community/frontend/src/dz/seiten/DatenUndMethode.tsx`, Absatz «Ausnahmen». Bis dahin zählte die Fläche nur Anlagen
+  mit Ertrag und Soll in jedem Monat seit Januar (Median der aufgelaufenen Summen je Anlage, Hochrechnung je Anlage)
+
+### Verbotene Wendungen
+
+(keine)
+
 ## Noch nicht erhoben
 
 - Cockpit → Live
@@ -669,7 +850,6 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - Themen
 - Auswertungen
 - Jahresbericht / PDF / Monatsbericht
-- Community
 - Wetter
 - Strompreise / Tarife
 - Einstellungen
