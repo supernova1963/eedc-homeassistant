@@ -331,6 +331,8 @@ Hersteller/Modell/Seriennummer/Garantie, Ansprechpartner und Wartungsvertrag sin
   > Gastfahrzeug deshalb weder Verbrauch, Jahresfahrleistung und PV-Ladeanteil noch *Vergleich & Betrieb (ROI)*, Kostenfelder
   > und „Dienstwagen“; eingetragene Kosten leert es beim Speichern. Ohne Zahl an „Heim: gesamt“ bewegt ein Gastfahrzeug nichts.
   > Details: [Berechnungen §3.4](BERECHNUNGEN.md#34-e-auto-einsparung).
+  > Was eedc bei Gastfahrzeug, Plug-in-Hybrid und evcc nicht lösen kann, steht in
+  > [Bedienung §3.6a Grenzen der E-Mobilität](HANDBUCH_BEDIENUNG.md#36a-grenzen-der-e-mobilität).
 - **Wärmepumpe:** **JAZ** (Standardwert, falls kein Wärmemengenzähler), **Alternativkosten** (Gas/Öl als Mehrkosten-Basis), **jährliche Zusatzkosten der Vergleichsheizung** (Schornsteinfeger, Wartung, Gaszähler-Grundpreis), **Preis der Vergleichsheizung** (ct/kWh, Fallback wenn ein Monat keinen eigenen Gaspreis führt).
 - **Wallbox:** max. Ladeleistung (kW), bidirektional.
 - **Wechselrichter:** max. Leistung (kW), MaStR-ID.

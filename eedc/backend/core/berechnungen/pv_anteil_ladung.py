@@ -1,7 +1,7 @@
 """Wie viel der Heimladung aus der eigenen Sonne kam — ohne dass es jemand misst.
 
 Single Source of Truth für die **Ableitung** des PV-Anteils einer Heimladung aus
-eedcs eigenen Zeitreihen (Fund **N-141 Weg (c)**, ``KONZEPT-WALLBOX-EAUTO.md``).
+eedcs eigenen Zeitreihen (Fund **N-141 Weg (c)**, ``docs/EMOBILITAET.md`` §4.4).
 
 **Warum es diese Datei gibt.** Eine Wallbox misst ihren PV-Anteil nicht. Sie
 zählt Kilowattstunden, nicht deren Herkunft — an Gernots Anlage belegt: der

@@ -1,5 +1,5 @@
-"""Daten-Checker: Wallbox-Schwächen A+B (KONZEPT-WALLBOX-EAUTO.md »Bekannte
-Schwächen«, Phase-2a-Fehlalarme).
+"""Daten-Checker: Wallbox-Schwächen A+B (Archiv docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md
+»Bekannte Schwächen«, Phase-2a-Fehlalarme).
 
 A — `_check_emob_pool_pflege`: Ein E-Auto, das nur Fahrverbrauch (`verbrauch_kwh`)
     trägt, darf nicht als „Heimladung tragend" gewertet werden. `verbrauch_kwh`
@@ -80,7 +80,7 @@ async def test_eauto_echte_heimladung_weiterhin_konflikt(db):
     meldet der Check (WARNING).
 
     ⚑ N-555 Stufe 2 (Konzept Regel 7): bis 26.09.2026 genügte „beide tragen Heimladung,
-    PV-Anteil weicht ab". Nach Regel 2 ist eine eigene Messung am Auto der Normalfall;
+    PV-Anteil weicht ab". Nach Regel 2 ist eine Zahl je Auto an „Heim: gesamt“ der Normalfall;
     gemeldet wird der gerichtete Widerspruch „Autos mehr als die Wallbox". Die Substanz
     (Schwäche A: nur Heimlade-Felder zählen, nie der Fahrverbrauch) bleibt — die Probe
     darüber mit `verbrauch_kwh` bleibt still."""

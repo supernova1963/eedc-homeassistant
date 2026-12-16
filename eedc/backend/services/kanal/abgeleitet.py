@@ -10,7 +10,7 @@ N-569, Konzept Wallbox/E-Auto Phase 5) — gerufen, nicht nachgebaut. Je Stunde 
 
 * ``L(h)`` = Σ Δ der Ladezähler auf der Wallbox-Achse — dieselbe Auswahl wie der Tagespfad
   (``bilanz_adapter.zaehler_eintraege``: Wallbox-Regel N-196, Heimlade-Kaskade des E-Autos N-555, Aktiv-Filter des
-  Tages). Das ist dieselbe Größe wie ``wallbox_kw`` im Aggregator (alle Geräte der Achse, auch die mit eigener Messung).
+  Tages). Das ist dieselbe Größe wie ``wallbox_kw`` im Aggregator (alle Geräte der Achse, auch die mit Zahl je Auto).
 * ``pv(h) = pv_der_stunde(L, Netzbezug, Einspeisung)`` aus den Δ der Basis-Zähler derselben Stunde.
 * Je Gerät ``i`` der Achse ohne gemessene Aufteilung: ``Δ abgeleitet_i(h) = max(0, L_i(h)) × pv(h) / L(h)``.
 

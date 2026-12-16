@@ -11,8 +11,9 @@ leeren) Wallbox-Wert zeigen und unterzählen. Diese Migration konsolidiert die
 Heimladung in den kanonischen Wallbox-Slot, sodass der strukturelle Read im
 Steady-State stimmt.
 
-Regeln (docs/KONZEPT-WALLBOX-EAUTO.md, Phase 2a Entscheidungen 2–4)
-------------------------------------------------------------------
+Regeln (Phase 2a Entscheidungen 2–4, Archiv docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md;
+Geschichte in docs/EMOBILITAET.md §9)
+-------------------------------------------------------------------------------------
 Nur Anlagen mit **genau einer** (nicht-dienstlichen) Wallbox + ≥1 (nicht-
 dienstlichem) E-Auto. Pro **aktivem** Monat (Anschaffung→Stilllegung beider
 Seiten), in dem das E-Auto Heimladung trägt UND die Wallbox aktiv ist:

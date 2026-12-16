@@ -12,5 +12,5 @@ bleibt kein Rest) — die Zuordnung ist trotzdem falsch.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 ## Was ohne Handlung gilt
-Ein weiteres Auto ohne eigene Messung bekommt von dieser Wallbox keine Heimladung, und die Sichten je Gerät zeigen
+Ein weiteres Auto ohne Zahl je Auto bekommt von dieser Wallbox keine Heimladung, und die Sichten je Gerät zeigen
 denselben Ladestrom an Wallbox und E-Auto.

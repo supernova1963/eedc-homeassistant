@@ -5,8 +5,8 @@
 Erfassung „Heim: PV/Netz" am E-Auto aus* (``bedingung_anlage: keine_wallbox``). Das war die
 Formular-Hälfte von Entscheidung 1 des Wallbox-Konzepts („die Wallbox ist die kanonische
 Quelle"). Das abgenommene Konzept Heimladung/Fahrverbrauch dreht sie (Gernots Modell vom
-24.09.): **die Wallbox ist die Summe, ein Auto mit eigener Messung trägt seine eigene
-Heimladung, die Wallbox den Rest** (Regel 0 + 2). Ohne die Messung je Auto zählte ein
+24.09.): **die Wallbox ist die Summe, ein Auto mit Zahl je Auto trägt diese als seine
+Heimladung, die Wallbox den Rest** (Regel 0 + 2). Ohne die Zahl je Auto zählte ein
 Dienstwagen an der privaten Wallbox doppelt (F4). Die Felder stehen deshalb an **jedem**
 E-Auto; nur an einem **Dienstwagen neben einer dienstlichen Wallbox in Betrieb** fehlen sie
 (Regel 3: dort ist die dienstliche Wallbox die dienstliche Ladung).

@@ -1267,7 +1267,7 @@ CO₂ rechnet eedc nicht mehr ([Plug-in-Hybrid](#plug-in-hybrid-elektrisch-gefah
 > `netzladung_des_zaehlers` (Parameter `zuordnungsmonat`). E-Mob-Ersparnis und Heimladekosten lesen diese Netzladung; die Herleitung der Wallbox-Zeile und
 > eines E-Autos, dessen Heimladung aus der Wallbox kommt, nennt «Netzladung: Zähler des Versorgers». Wirkung: Netz und PV
 > der Wallbox-Zeile tauschen (N_wb − Netz_vorher) kWh; die E-Mob-Ersparnis bewegt sich um den Teil davon, der beim Auto
-> ankommt, × (Preis der Eigenverbrauchs-Ersparnis − Wallbox-Tarif). ⚑ Ein E-Auto **mit eigener Messung** der Heimladung
+> ankommt, × (Preis der Eigenverbrauchs-Ersparnis − Wallbox-Tarif). ⚑ Ein E-Auto **mit Zahl je Auto** an „Heim: …“
 > behält sie (Regel 2 Schritt 1, N-555) — der Zähler teilt dann nur den Rest der Wallbox; neben einer Wallbox, die das
 > Feld trägt, wird die Wallbox-Zeile zudem als PV-Ladung-Zeile im T-Konto sichtbar (Teil der Eigenverbrauchs-Ersparnis,
 > kein Posten). Die zweite Klemme der Stromrechnung (N_wb ≤
@@ -1278,14 +1278,15 @@ CO₂ rechnet eedc nicht mehr ([Plug-in-Hybrid](#plug-in-hybrid-elektrisch-gefah
 
 > **G20-2 — Aggregat bei mehreren E-Autos = Σ der Einzel-Fahrzeuge:** Die Gesamt-E-Mob-Ersparnis wird als **Summe der pro Fahrzeug** gerechneten Ersparnisse gebildet — jedes E-Auto mit seinem **eigenen** Vergleichsverbrauch (L/100 km) und Benzinpreis, wie die Per-Fahrzeug-Zeilen im T-Konto. Sie ist NICHT ein Einmal-Lauf über die Gesamt-Kilometer mit dem Parametersatz des ersten Fahrzeugs.
 
-**Heimladung je Auto (N-555 Stufe 2):** Die Wallbox ist die **Summe** aller Ladungen an ihr; jedes Auto mit eigener Messung trägt seine eigene Heimladung, die Wallbox den Rest (Regel 2 und 3 unten). Bei mehreren Wallboxen zählt ihre Summe. Die Netzladung **je Fahrzeug** in der Ersparnis ist die Summe seiner Monatsmengen aus dem Entscheid (`EmobFakten.je_auto`), kein km-Anteil an einem gemeinsamen Topf; ein Auto, das geladen hat, aber nicht gefahren ist, trägt seine Stromkosten (Ersparnis negativ statt 0). Zentraler Helper: `entscheide_emob_heimladung()` (`services/eauto_wirtschaftlichkeit.py`; `get_emob_heimladung_canonical()` ist seine Kurzform). **Monat des Beginns (Nachtrag N11):** beginnt die Quelle, die diese Funktion für den Monat wählt, erst im Monat (ohne Abschluss), ist der Monat die Summe der Tage — der Leser gibt ihr die Tage vor dem Beginn in der Aufteilung des Autos (`kanal/geraete_leser._netz_ab_dem_beginn`, Abschnitt «Ein Sensor je Feld»); die Funktion selbst ist unverändert. Unter einer zählenden Wallbox folgt der Monat der eigenen Messung des Autos, die Tage der Wallbox.
+**Heimladung je Auto (N-555 Stufe 2):** Die Wallbox ist die **Summe** aller Ladungen an ihr; jedes Auto mit Zahl je Auto (die Zahl, die Wallbox oder evcc ihm an „Heim: gesamt“ zuordnen) trägt sie als seine Heimladung, die Wallbox den Rest (Regel 2 und 3 unten). Bei mehreren Wallboxen zählt ihre Summe. Die Netzladung **je Fahrzeug** in der Ersparnis ist die Summe seiner Monatsmengen aus dem Entscheid (`EmobFakten.je_auto`), kein km-Anteil an einem gemeinsamen Topf; ein Auto, das geladen hat, aber nicht gefahren ist, trägt seine Stromkosten (Ersparnis negativ statt 0). Zentraler Helper: `entscheide_emob_heimladung()` (`services/eauto_wirtschaftlichkeit.py`; `get_emob_heimladung_canonical()` ist seine Kurzform). **Monat des Beginns (Nachtrag N11):** beginnt die Quelle, die diese Funktion für den Monat wählt, erst im Monat (ohne Abschluss), ist der Monat die Summe der Tage — der Leser gibt ihr die Tage vor dem Beginn in der Aufteilung des Autos (`kanal/geraete_leser._netz_ab_dem_beginn`, Abschnitt «Ein Sensor je Feld»); die Funktion selbst ist unverändert. Unter einer zählenden Wallbox folgt der Monat der Zahl je Auto, die Tage der Wallbox.
 
 #### Heimladung und Fahrverbrauch — zwei verschiedene Mengen (ab N-555)
 
 Am E-Auto gibt es zwei Energiemengen, die leicht zu verwechseln sind:
 
-- **Heimladung** — was zu Hause ins Auto geladen wird. Gemessen an der **Wallbox** („Ladung gesamt", „Ladung PV")
-  und, wo vorhanden, am Auto („Heim: PV", „Heim: Netz", der alte Gesamtwert `ladung_kwh`). Das sind die
+- **Heimladung** — was zu Hause ins Auto geladen wird. Gezählt an der **Wallbox** („Ladung gesamt", „Ladung PV");
+  am Auto steht, wo vorhanden, die Zahl, die Wallbox oder evcc ihm zuordnen („Heim: gesamt" `ladung_kwh`; „Heim: PV",
+  „Heim: Netz" am privaten Auto nur noch als Bestand, E-14; der Dienstwagen behält sie, E-6). Das sind die
   **Heimlade-Felder** (`core/field_definitions/heimladung.py::HEIMLADE_FELDER`).
 - **Fahrverbrauch** — das Feld **„Verbrauch"** am E-Auto (`verbrauch_kwh`): was das Auto beim Fahren aus seiner
   Batterie verbraucht. Daraus rechnet eedc die kWh/100 km (seit E-16 keinen elektrischen Anteil eines Plug-in-Hybrids).
@@ -1306,17 +1307,17 @@ hat. Die Entscheidung fällt **je Monat**; ein Jahr, eine Übersicht, ein Hub-Ze
 **Regel 2 — wer welche Heimladung trägt** (je Monat):
 
 ```
-Schritt 1  Jedes Auto mit EIGENER Messung trägt sie — privat und Dienstwagen, auch neben
-           einer Wallbox, unabhängig von den km. Eigene Messung = „Heim: PV", „Heim: Netz"
+Schritt 1  Jedes Auto mit ZAHL JE AUTO trägt sie — privat und Dienstwagen, auch neben
+           einer Wallbox, unabhängig von den km. Zahl je Auto = „Heim: PV", „Heim: Netz"
            oder „Heim: gesamt" (`ladung_kwh`) mit Wert (auch 0) oder — laufend — Quelle.
              · „Heim: PV/Netz" gehen vor; ist nur eines erfasst, zählt das andere als 0.
              · „Heim: gesamt" wird mit dem PV-Anteil der Wallbox im Monat geteilt
                (ohne Wallbox wie jede Heimladung abgeleitet).
              · `ladung_kwh` mit Herkunft „legacy:unknown" oder ohne Herkunft ist der ALTE
                Gesamtwert: er zählt nur ohne Wallbox in Betrieb.
-Schritt 2  Rest = Σ private Wallboxen − Σ eigene Messungen, nie unter 0;
+Schritt 2  Rest = Σ private Wallboxen − Σ Zahlen je Auto, nie unter 0;
            Rest-PV = Wallbox-PV − Auto-PV, in [0, Rest]   ⇒  Autos + Rest = Wallbox
-Schritt 3  Der Rest geht nach km an die privaten Autos in Betrieb OHNE eigene Messung
+Schritt 3  Der Rest geht nach km an die privaten Autos in Betrieb OHNE Zahl je Auto
            (Elektroauto und Plug-in-Hybrid; auch ohne Monatszeile; bei 0 km zu gleichen Teilen).
            Die km sind die km des Monats (`investition_parameter.km_der_verteilung`, E-19 Satz 1):
            ein Plug-in-Hybrid ohne erfasste km (kein Wert, `km_bestaetigt_ab = "offen"` oder
@@ -1330,25 +1331,25 @@ Gastfahrzeug (E-15/E-19 Satz 2) nie Empfänger. Trägt es „Heim: gesamt", wird
            Schritt 2 vom Rest abgezogen wie beim Dienstwagen (PV/Netz nach dem Anteil der
            Wallbox) und steht als eigene Menge `EmobFakten.gast_je_auto`; ohne Zahl wirkungslos.
            Seine km und seine externe Ladung führt eedc nicht.
-Wallbox leer (kein Wert, keine Quelle)  ⇒ Regel 1 für die Autos ohne Messung (Schätzung)
+Wallbox leer (kein Wert, keine Quelle)  ⇒ Regel 1 für die Autos ohne Zahl (Schätzung)
 Wallbox 0                               ⇒ Rest 0
-Ohne private Wallbox in Betrieb         ⇒ jedes Auto seine Messung (auch der alte Gesamtwert), sonst Regel 1
+Ohne private Wallbox in Betrieb         ⇒ jedes Auto seine Zahl (auch der alte Gesamtwert), sonst Regel 1
 ```
 
-Beispiel: Wallbox 400 kWh (200 PV / 200 Netz). Auto A misst 100 (70/30), der Dienstwagen „Heim: gesamt" 150
-(Wallbox-Anteil 50 % ⇒ 75/75), Auto B ohne Messung ⇒ Rest 400 − 250 = 150, davon PV 200 − 145 = 55, Netz 95 an B.
+Beispiel: Wallbox 400 kWh (200 PV / 200 Netz). Auto A trägt die Zahl 100 (70/30), der Dienstwagen „Heim: gesamt" 150
+(Wallbox-Anteil 50 % ⇒ 75/75), Auto B ohne Zahl ⇒ Rest 400 − 250 = 150, davon PV 200 − 145 = 55, Netz 95 an B.
 
-Misst die Wallbox 0, ist die Heimladung der Autos ohne eigene Messung **0** (Rest 0) — ihr „Verbrauch" zählt dann nur
+Zählt die Wallbox 0, ist die Heimladung der Autos ohne Zahl je Auto **0** (Rest 0) — ihr „Verbrauch" zählt dann nur
 für die kWh/100 km. Eine Schätzung bekommt denselben aus der Tagesebene abgeleiteten PV-Anteil wie jede andere
 Heimladung (s. „PV-Anteil der Heimladung" unten).
 
 **Regel 3 — wozu die Menge zählt, und was „die Heimladung" ist:** Die Heimladung (`EmobFakten.ladung_*`, gelesen von
 Cockpit, CO₂-Bilanz, PV-Anteil der Heimladung, HA-Anlagen-Sensoren, Jahresbericht, Aussichten, Community E-Auto-Seite)
-ist die **Summe der privaten Autos** — eigene Messungen, zugeordneter Rest, Schätzungen (`Σ je_auto`). Daneben stehen
+ist die **Summe der privaten Autos** — Zahlen je Auto, zugeordneter Rest, Schätzungen (`Σ je_auto`). Daneben stehen
 mit eigenem Namen: die **Messung der Wallbox** (`wallbox_summe` — Energiebilanz, Tag, Stunde, Wallbox-Sichten), der
 **nicht zugeordnete Rest** (`rest_*` bei `rest_zugeordnet = False`), die **Gastfahrzeuge** (`gast_je_auto`) und die
 **dienstliche Ladung**. Trägt die Wallbox über 0, gilt `Wallbox = Heimladung + nicht zugeordnet + Gastfahrzeuge +
-Dienstwagen gemessen`, solange die Autos die Wallbox nicht übersteigen
+Dienstwagen mit Zahl`, solange die Autos die Wallbox nicht übersteigen
 (sonst rechnen sie mit ihren Werten weiter und der Daten-Checker warnt). Die **Wallbox-Sicht** zeigt als kWh die
 Messung der Wallbox, rechnet ihre „Ersparnis gegenüber externem Laden" und die Amortisation aber mit der Heimladung.
 **«Nicht zugeordnet» und «Gastfahrzeuge» als fertige Zahlen (E-17):** *Cockpit → Monat*, *Cockpit → Jahr* und der
@@ -1357,9 +1358,9 @@ Wallbox-Hub tragen `emob_nicht_zugeordnet_kwh/_pv_kwh/_netz_kwh` und `emob_gast_
 Summe der Monate, der Wallbox-Hub teilt die Summe der Anlage nach dem Anteil der Wallbox. Beides zählt als Verbrauch, nicht
 in die E-Mob-Ersparnis. Die *Cockpit-Übersicht* trägt die sechs Felder nicht.
 
-Der **Dienstwagen**: mit eigener Messung ist sie seine dienstliche Ladung und fehlt im Rest; an einer **dienstlichen
+Der **Dienstwagen**: mit Zahl je Auto ist sie seine dienstliche Ladung und fehlt im Rest; an einer **dienstlichen
 Wallbox in Betrieb** ist deren Menge die dienstliche Ladung, Felder und Schätzung des Dienstwagens zählen dann nicht;
-ohne eigene Messung ist sein Fahrverbrauch die Schätzung (als Netzstrom, `EmobFakten.dienstlich_geschaetzt`) und wird
+ohne Zahl je Auto ist sein Fahrverbrauch die Schätzung (als Netzstrom, `EmobFakten.dienstlich_geschaetzt`) und wird
 **nie** vom Rest abgezogen (sie enthält auch das Laden beim Arbeitgeber).
 
 **Ladevorgänge je Auto — Regel 9 (N-555 Stufe 3):** Trägt ein Auto an „Heim: gesamt" einen **Zähler**, der
@@ -1372,7 +1373,7 @@ Block    vom Sprung rückwärts über die Wallbox-Stunden; aus jeder Stunde, was
          haben — in der Sprungstunde höchstens den Bedarf, davor höchstens Bedarf + 0,05 kWh —, bis
          Σ ≥ Sprung − 0,05 kWh, höchstens bis zur Stunde des vorigen Sprungs IRGENDEINES Autos (einschließlich).
          Nullstunden werden übersprungen; eine gemeinsame Stunde wird nach Restmengen geteilt.
-Menge    = der Sprung (gemessen am Auto) — nie die Summe der Wallbox-Stunden.
+Menge    = der Sprung (des Fahrzeug-Zählers an „Heim: gesamt") — nie die Summe der Wallbox-Stunden.
 PV       = Σ (Blockstunde × PV-Anteil dieser Stunde nach der Einspeise-Deckung) ÷ Σ ableitbare Blockstunden × Sprung
            (ableitbar = Anteil bekannt und keine gebündelte Stunde; davon aus dem Speicher ebenso, als Teilmenge,
            höchstens der PV-Teil);
@@ -1390,7 +1391,7 @@ Stunden summiert, Stunden ≤ 0 fallen weg, Restmenge nach den schon gespeichert
 (Reihenfolge nach Zeit, dann Auto; ein Sprung ≤ 0 bildet keinen Block und setzt keine Schranke), `_block_rueckwaerts`
 (Zeile «Block») und `_block_anteile` (Zeilen «Menge», «PV», «Kennzeichen»).
 
-In Regel 2 Schritt 1 ist die Summe der monatsverteilten Sprünge dann die eigene Messung des Autos (Menge **und**
+In Regel 2 Schritt 1 ist die Summe der monatsverteilten Sprünge dann die Zahl je Auto (Menge **und**
 PV-Anteil) an der Stelle von „Heim: gesamt"; „Heim: PV/Netz" gehen weiter vor. Der Daten-Checker (Regel 7) vergleicht
 dieselbe Größe mit dem Wallbox-Monatswert. **Bedingung:** die Blöcke eines Autos gelten für einen Monat nur, wenn jeder
 Tag des Monats bis gestern, an dem das Auto in Betrieb war, nach dem Lückenhandling gerechnet ist (Tageszeile mit
@@ -2225,8 +2226,13 @@ Tagesebene trägt `source_provenance` die Marke `einspeise_deckung` bzw.
 Wert eine Teilsumme, P4).
 
 **Gegen evcc vermessen:** die Einspeise-Deckung lag näher an evccs PV-Anteil als die netzbasierte Regel
-`min(Ladung, Netzbezug)` und „Netz + Speicherentladung"; ohne Speicherabzug (N-569) trifft sie evcc in der Nachmessung
-auf rund einen Prozentpunkt, mit Abzug lag sie deutlich darunter — im Sommer lädt das Auto oft aus dem Hausakku.
+`min(Ladung, Netzbezug)` und „Netz + Speicherentladung"; mit Abzug der Speicherentladung lag sie deutlich darunter — im
+Sommer lädt das Auto oft aus dem Hausakku. **Messung vom 14.12.2026** (Kopie einer Anlage mit evcc, Tageswerte der
+Einspeise-Deckung gegen evccs Statistik): ohne Speicherabzug (N-569) liegt sie **über** evcc — gewichtet 02–11/2026
+76,5 % gegen 74,0 % (+2,5 Prozentpunkte), 02–08/2026 76,3 % gegen 73,8 %, je Monat +0,0 bis +5,4 Prozentpunkte.
+Gründe: die Stundenmittelung schreibt der Ladung die Einspeisung derselben Stunde gut, und die Speicherentladung zählt
+voll als PV, während evcc den PV-Anteil des Akkubestands nimmt. Die frühere Angabe «auf rund einen Prozentpunkt» ist
+damit überholt.
 
 ⚠ **Keine rückwirkende Berechnung.** Der Wert entsteht beim Aggregieren eines Tages; Tage, die ohne diese Ableitung
 aggregiert wurden, tragen `NULL`, und `NULL` heißt „keine Aussage", nicht „keine Sonne".
@@ -2324,7 +2330,7 @@ Trägt eine Wallbox die Ladeenergie, ist **sie** die Quelle — auch ohne gesetz
 (`parent_investition_id`). Die Regel gilt in allen drei Pfaden: Monatsebene
 `eauto_wirtschaftlichkeit.entscheide_emob_heimladung` (die eine Funktion, N-555; Kurzform `get_emob_heimladung_canonical`),
 Tages-**Leistungs**pfad `services/live_sensor_config.py::emob_auto_verdraengt` (#356; HA- und MQTT-Weg, N-779),
-Tages-**Zähler**pfad `snapshot/komponenten_beitraege.wallbox_deckt_ladung_ab` — sonst stünde ein E-Auto mit eigenem
+Tages-**Zähler**pfad `snapshot/komponenten_beitraege.wallbox_deckt_ladung_ab` — sonst stünde ein E-Auto mit zugeordnetem
 kWh-Zähler **ohne** Parent mit demselben Ladevorgang zweimal im Tagesverlauf. Tage, die vor der Regel gespeichert
 wurden, meldet der Daten-Checker (Kategorie `emob_doppelzaehlung_tage`) und bietet „Zeitraum neu aggregieren" an.
 **Bewusst kein Start-Migrationslauf:** die Heilung überschreibt Messwerte und bleibt eine Entscheidung des
@@ -2335,7 +2341,7 @@ ist die Heimladung eines E-Autos Gesamtverbrauch — auch beim V2H-fähigen Auto
 Liefert die Wallbox einen Wert, bucht sie, und das Auto steht nur als ihr Kind daneben; liefert sie
 gerade keinen, zählt das Auto selbst als Verbraucher. Eine gemessene V2H-**Entladung** zählt wie
 eine Speicher-Entladung zum Eigenverbrauch, und zwar einmal: Meldet die Wallbox den negativen Wert,
-ist **sie** die Quelle und das Auto zeigt nur seine Richtung; misst nur das Auto, bucht das Auto.
+ist **sie** die Quelle und das Auto zeigt nur seine Richtung; liefert nur das Auto einen Wert, bucht das Auto.
 Ohne erfasste Wallbox bleibt das V2H-Auto ein Speicher am Hausanschluss (F-69). Vorzeichentreu
 liest eedc die Wallbox nur, wenn ein V2H-fähiges Auto erfasst ist — sonst den Betrag. Ein
 invertiert angeschlossener Wallbox-Sensor im V2H-Haushalt gehört deshalb über „Vorzeichen umkehren
@@ -6695,7 +6701,7 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
   Gerät ab, wenn es im Kalendertag ableitet (`abgeleitet.auswahl_der_stunde`).
 - **Monat des Beginns = Summe der Tage** (`kanal/geraete_leser._beginn_im_fenster` öffnet `_monat_aus_tagen` wie der Monat eines
   Wechsels auf «Keine»): Prüfwelt Wallbox ab 02.11. 04:00, E-Auto mit gleicher Rate: *Cockpit → Monat* November 63,36 = Σ Tage
-  (bis 4.3.2: 62,04 aus der eigenen Messung des Autos gegen 25,08 der Tage). Trägt ein Gerät an einem Teil der Tage den
+  (bis 4.3.2: 62,04 aus der Zahl je Auto gegen 25,08 der Tage). Trägt ein Gerät an einem Teil der Tage den
   abgeleiteten Anteil und an den übrigen eine gemessene Aufteilung, trägt der Monat die Summe beider
   (`_mit_abgeleitetem_anteil`; Prüfwelt «Heim: PV» ab 01.11. 04:00: November 31,2 = 19,2 abgeleitet + 12,0 gemessen, bis 4.3.2
   22,0). **Nachtrag N11 (Entscheid Master H-N11-1):** beginnt die Quelle, die der Monat nach N-555 wählt («Heim: Netz» eines
@@ -6703,7 +6709,7 @@ Wer die Auswahl je Tag merkt (`kanal/stunden_leser`), merkt die Menge mit (`feld
   kommen in seine Aufteilung: ihr abgeleiteter PV-Teil nach «Heim: PV», der Rest nach «Heim: Netz»
   (`_netz_ab_dem_beginn`). Prüfwelt «Heim: Netz» (0,9) ab 02.11. 04:00 neben «Heim: gesamt» (1,5), Uhr 04.11.: November 93,6 =
   36,0 + 36,0 + 21,6. Deckt die gewählte Quelle den Monat ganz,
-  bleibt N-555 unverändert: unter einer zählenden Wallbox folgt der Monat der eigenen Messung des Autos («Heim: gesamt» 72,0),
+  bleibt N-555 unverändert: unter einer zählenden Wallbox folgt der Monat der Zahl je Auto («Heim: gesamt» 72,0),
   die Tage der Wallbox (63,36). Mit Monatsabschluss gilt der Abschluss; der Vorschlag je Feld im Monatsabschluss liest das
   Kanal-Δ des Felds (`wahl.ergebnisse`) und bleibt der Teilmonat mit Warnung (39,6 ab 02.11.).
 - **K3 der Wärmepumpe**: Tagesweg und Nenner-Abzug der Arbeitszahl wählen dieselbe Stufe je Tag

@@ -32,7 +32,7 @@ export function istRestZeile(md: InvestitionMonatsdaten): boolean {
 /** Tooltip der Rest-Kennzeichnung — ein Wortlaut für Tabelle und Probe. */
 export const REST_ZEILE_HINWEIS =
   'Für dieses Auto ist in diesem Monat nichts erfasst. eedc ordnet ihm den Rest der Wallbox zu '
-  + '(Wallbox minus die eigenen Messungen der Autos, nach Kilometern verteilt). '
+  + '(Wallbox minus die Zahlen je Auto an „Heim: gesamt“, nach Kilometern verteilt).'
   + 'Kilometer und Fahrverbrauch sind nicht erfasst.'
 
 /**

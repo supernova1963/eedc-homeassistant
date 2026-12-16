@@ -163,10 +163,13 @@ def _wallbox_des_monats(
 def _eigene_messungen_privat(
     e: _HeimladeEingang, wb_pv_anteil: Optional[float],
 ) -> tuple[dict[int, tuple[float, float]], bool]:
-    """``(gemessen, anteil_abgeleitet)`` der privaten Autos (Regel 2 Schritt 1)."""
+    """``(gemessen, anteil_abgeleitet)`` der privaten Autos (Regel 2 Schritt 1).
+
+    «Messung» im Namen dieser Funktion und in ``_autos_ohne_messung``/``_bloecke_der_messungen`` meint die Zahl je
+    Auto, die Wallbox oder evcc an „Heim: …" zuordnen (E-4b), keinen Wert der Fahrzeug-Seite (docs/EMOBILITAET.md §8)."""
     abgeleitet = False
 
-    # ── Schritt 1: eigene Messungen der privaten Autos ────────────────────────
+    # ── Schritt 1: Zahlen je Auto der privaten Autos ──────────────────────────
     gemessen: dict[int, tuple[float, float]] = {}
     for inv_id, zeile in e.eauto_je_inv.items():
         m = eigene_messung_des_autos(
@@ -224,7 +227,7 @@ def _dienstwagen_ohne_dienstliche_wallbox(
             dienstlich_je_inv[inv_id] = DienstlicheLadung(m[0], m[1], True)
             dw_gemessen[inv_id] = (m[0], m[1])
             continue
-        # Ohne eigene Messung: Fahrverbrauch als Schätzung, als Netzstrom (wie bisher);
+        # Ohne Zahl je Auto: Fahrverbrauch als Schätzung, als Netzstrom (wie bisher);
         # sie wird NIE vom Rest abgezogen — sie enthält auch das Laden beim Arbeitgeber.
         # Steht statt des Fahrverbrauchs nur ein ALTER Gesamtwert da (Herkunft
         # unbekannt, neben der Wallbox keine eigene Messung), ist er die Basis der
@@ -302,7 +305,7 @@ def _autos_ohne_messung(
     rest_netz: float,
 ) -> _AutosDesMonats:
     """Regel 2 Schritt 3 (Wallbox trägt einen Wert) bzw. Regel 1 (sonst)."""
-    # ── Schritt 3 (bzw. Regel 1): die privaten Autos ohne eigene Messung ──────
+    # ── Schritt 3 (bzw. Regel 1): die privaten Autos ohne Zahl je Auto ────────
     je_auto: dict[int, AutoHeimladung] = {
         inv_id: AutoHeimladung(p, n, ART_GEMESSEN) for inv_id, (p, n) in gemessen.items()
     }
@@ -328,7 +331,7 @@ def _rest_an_die_autos(
     rest_netz: float,
     je_auto: dict[int, AutoHeimladung],
 ) -> bool:
-    """Schritt 3: der Rest nach km an die privaten Autos ohne Messung (E6) — ``rest_zugeordnet``."""
+    """Schritt 3: der Rest nach km an die privaten Autos ohne Zahl je Auto (E6) — ``rest_zugeordnet``."""
     rest_zugeordnet = False
     if nur_wallbox:
         # W-1: keine Fahrzeuge angelegt ⇒ die Wallbox ist das private Auto.
@@ -483,7 +486,7 @@ def _bloecke_der_messungen(
     gemessen: dict[int, tuple[float, float]],
     dw_gemessen: dict[int, tuple[float, float]],
 ) -> dict:
-    """``bloecke_je_auto``: die Ladeblöcke, die in diesem Monat die Messung eines Autos sind."""
+    """``bloecke_je_auto``: die Ladeblöcke, die in diesem Monat die Zahl je Auto eines Autos sind."""
     return {
         i: b for i, b in e.bloecke.items()
         if (i in gemessen or i in dw_gemessen) and not _hat_heim_pv_netz(

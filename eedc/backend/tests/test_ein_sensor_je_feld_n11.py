@@ -4,7 +4,7 @@
   Regel-Felds (bestätigter Beginn), deckt die E-Mob-Gruppe den Monat aus den Tagen (``kanal/geraete_leser._monat_aus_tagen``).
   *Cockpit → Monat* nimmt dann je Gerät genau die Felder dieser Tage — ein Feld, das an keinem Tag des Monats in der Auswahl
   stand (vor dem Beginn bzw. am Tag des Beginns, Regel 2 tagesgenau), steht im Monat nicht mit seinem HA-Monatswert neben ihnen.
-  Die Monatsregel N-555 («eigene Messung des Autos hat im Monat Vorrang», «Heim: Netz» vor «Heim: gesamt») bleibt, wie sie ist;
+  Die Monatsregel N-555 («die Zahl je Auto hat im Monat Vorrang», «Heim: Netz» vor «Heim: gesamt») bleibt, wie sie ist;
   sie sieht nur die Felder der Tage. Hat das neue «Heim: Netz» im Monat gezählte Tage, kommen die Tage davor in die Aufteilung
   des Autos (``geraete_leser._netz_ab_dem_beginn``, Entscheid Master H-N11-1); ein Abschluss und der Vorschlag je Feld bleiben.
 * **Fund 2 — Werkbank «Werte eines Felds vor einem Zeitpunkt verwerfen»:** die Sperre am Tag des Ladezähler-Beginns entfällt;
@@ -64,8 +64,8 @@ FAELLE = {
 #: Fälle, in denen *Cockpit → Monat* nicht die Σ der Tage zeigt — mit Grund (Entscheid Master H-N11-1):
 #: ``"ha"`` = der Kalendermonat aus der HA-Attrappe für «Ladung gesamt» des Autos.
 COCKPIT_ANDERS = {
-    # Die vom Monat gewählte Quelle (die eigene Messung des Autos, «Ladung gesamt») deckt den Monat ganz: N-555 gilt — der
-    # Monat folgt der eigenen Messung (72,0), die Tage zeigen die zählende Wallbox (63,36).
+    # Die vom Monat gewählte Quelle (die Zahl je Auto, «Ladung gesamt») deckt den Monat ganz: N-555 gilt — der
+    # Monat folgt der Zahl je Auto (72,0), die Tage zeigen die zählende Wallbox (63,36).
     "eauto_unter_zaehlender_wallbox": 72.0,
     # Oktober: «Heim: Netz» hat im Oktober keinen gezählten Tag (Beginn 31.10. 04:00), der Monat nimmt «Ladung gesamt» des
     # Kalendermonats (HA). Die Stunde 31.10. 23–24 Uhr gehört zum Tag 01.11. (Tagesfenster des Bestands), zählt aber im

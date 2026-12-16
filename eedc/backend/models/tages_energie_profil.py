@@ -352,7 +352,8 @@ class TagesZusammenfassung(Base):
     kraftstoffpreis_euro: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     # PV-/Netz-Anteil der Heimladung — ABGELEITET, nicht gemessen (N-141 Weg c,
-    # `docs/KONZEPT-WALLBOX-EAUTO.md` Phase 5). Eine Wallbox zählt Kilowatt-
+    # `docs/BERECHNUNGEN.md` «PV-Anteil der Heimladung», `docs/EMOBILITAET.md`
+    # §4.4). Eine Wallbox zählt Kilowatt-
     # stunden, nicht deren Herkunft; wer kein evcc betreibt, hatte für den
     # PV-Anteil gar keine Quelle. Der Aggregator rechnet ihn nach der Regel
     # `einspeise_deckung` aus den Stundengrößen dieses Tages

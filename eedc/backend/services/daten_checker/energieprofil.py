@@ -405,9 +405,9 @@ class EnergieprofilChecks:
         # Reihenfolge nach Typ (#214 detLAN: WP vor Wallbox), nicht DB-ID
         heute = date.today()
 
-        # Wallbox-Schwäche B (KONZEPT-WALLBOX-EAUTO.md »Bekannte Schwächen«):
+        # Wallbox-Schwäche B (Archiv docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md »Bekannte Schwächen«):
         # Deckt eine aktive Wallbox mit gemapptem kWh-Zähler die Ladeenergie ab,
-        # ist ein eigener E-Auto-kWh-Zähler redundant — Phase 2a führt die
+        # ist ein kWh-Zähler an den Heim-Feldern des E-Autos redundant — Phase 2a führt die
         # Ladeenergie kanonisch an der Wallbox. Strukturelle Regel (Wallbox mit
         # Zähler vorhanden?), nicht magnitudenabhängig.
         # #425: über die eine Funktion der Beitragsschicht (verhaltensgleich zur

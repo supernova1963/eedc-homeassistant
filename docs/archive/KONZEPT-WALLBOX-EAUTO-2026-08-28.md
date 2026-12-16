@@ -1,5 +1,10 @@
 # Regel — Wallbox & E-Auto: wer misst was
 
+> **Archiv — ersetzt durch `docs/EMOBILITAET.md`** (Vorhaben «E-Mobilität abschließen», Stufe 5, 16.12.2026; verschoben aus
+> `docs/KONZEPT-WALLBOX-EAUTO.md`). Der Text unten ist der Stand vom 28.8.2026 mit Nachträgen bis 26.9.2026 und
+> wird nicht mehr gepflegt; Wendungen über ein Auto, das «misst», sind überholt (Fachregeln E-1 und E-3).
+
+
 > ## **Status (gemessen 2026-08-28): gebaut. Die Domäne hat keinen offenen Bau-Strang mehr.**
 >
 > **Was hier steht:** wie eedc Ladeenergie zwischen **Wallbox** (Infrastruktur, misst den
@@ -29,7 +34,7 @@
 >
 > > ~~Verworfen am 2026-08-28 (Entscheid Gernot): die Aufschlüsselung je Fahrzeug — weder eigene
 > > `ladung_heim_*`-Felder mit evcc-Vehicle-Topics (vormals „Phase 2b") noch die Zerlegung der
-> > Wallbox-Summe auf einzelne Autos (vormals „Phase 3").~~ [archivierter Bau-Vertrag](archive/KONZEPT-WALLBOX-EAUTO-BAUVERTRAG.md)
+> > Wallbox-Summe auf einzelne Autos (vormals „Phase 3").~~ [archivierter Bau-Vertrag](KONZEPT-WALLBOX-EAUTO-BAUVERTRAG.md)
 >
 > **Zwei Dinge, die neben diesem Dokument entstanden sind und hier hingehören:** Der Dienstwagen
 > **kostet**, statt zu verdienen (v4.0.5, `core/berechnungen/dienstliche_ladekosten.py`) — die
@@ -179,7 +184,7 @@ Heimladung **je Fahrzeug**. Weder eigene `ladung_heim_*`-Felder am E-Auto mit ev
 Ihr Trigger — „wenn Vehicle-Sensoren nachgefragt werden" — ist seit Mai 2026 nicht eingetreten,
 und die Pool-Aggregation deckt jedes gemeldete Setup: Wer zwei Autos an einer Wallbox lädt, sieht
 die Summe, nicht die Aufteilung. **Das ist eine Entscheidung, kein Rückstand.** Der Bauplan dazu
-liegt im [archivierten Bau-Vertrag](archive/KONZEPT-WALLBOX-EAUTO-BAUVERTRAG.md).
+liegt im [archivierten Bau-Vertrag](KONZEPT-WALLBOX-EAUTO-BAUVERTRAG.md).
 
 **Kein Breaking Change, unverändert gültig:** Wer ohne evcc/RFID arbeitet, merkt von alledem
 nichts — die manuelle Eingabe funktioniert wie am ersten Tag, und ein 1:1-Setup (eine Wallbox,

@@ -245,7 +245,7 @@ def reichere_ladezeilen_an(
     #
     # ⚠ „In Betrieb", nicht „hat eine Zeile": eine Wallbox ohne Monatszeile ist trotzdem
     # da, und ein alter Gesamtwert am Auto zählt neben ihr nicht — angereichert trüge er
-    # „Heim: PV/Netz" und sähe aus wie eine eigene Messung (Regel 2 Schritt 1).
+    # „Heim: PV/Netz" und sähe aus wie eine Zahl je Auto (Regel 2 Schritt 1).
     if wallbox_in_betrieb is None:
         wallbox_in_betrieb = bool(wb)
     return (ea if wallbox_in_betrieb else _anreichern(ea)), _anreichern(wb), abgeleitet

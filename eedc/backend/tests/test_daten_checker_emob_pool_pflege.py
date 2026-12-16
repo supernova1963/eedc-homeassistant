@@ -198,9 +198,9 @@ async def test_pv_inkonsistenz_warning(db):
     """Echter Widerspruch am Auto → WARNING.
 
     ⚑ N-555 Stufe 2 (Konzept Regel 7): hier stand „PV-Anteile von Wallbox und Auto weichen
-    > 10 % ab" — nach Regel 2 misst das Auto seine eigene Ladung, verschiedene PV-Anteile
+    > 10 % ab" — nach Regel 2 trägt das Auto seine Zahl je Auto, verschiedene PV-Anteile
     sind kein Widerspruch. Der #262-Fall (Streudaten am Auto) ist jetzt gerichtet: die
-    Messungen der Autos (300 kWh) übersteigen die Wallbox (200 kWh) um mehr als die
+    Zahlen je Auto (300 kWh) übersteigen die Wallbox (200 kWh) um mehr als die
     Toleranz max(10 kWh, 10 %).
     """
     anlage = await _seed_anlage(db)

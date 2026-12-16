@@ -128,7 +128,7 @@ async def get_wallbox_dashboard(
     # ⭐ N-555 Stufe 2 (Konzept Regel 0, §6 „Wallbox-Sichten, Kachel Heimladung"): der
     # Wallbox-Hub zeigt die **Messung der Wallbox** — die Summe aller Ladungen an ihr,
     # mit Gast und Dienstwagen. Bis 26.09.2026 zeigte er den Heimladungs-Topf der
-    # Anlage (je Monat Wallbox ODER E-Auto); trug ein Auto eine eigene Messung, stand
+    # Anlage (je Monat Wallbox ODER E-Auto); trug ein Auto eine Zahl je Auto, stand
     # hier deren Summe statt dessen, was die Wallbox gezählt hat. PV-Anteil nach
     # Phase 5 (je Zeile), Extern und Ladevorgänge wie bisher aus dem Entscheid.
     # N-568: die Messung wird seitdem JE Wallbox gebildet (`_eigen_je_wb` unten) — die

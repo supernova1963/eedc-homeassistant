@@ -156,7 +156,7 @@ def _vc() -> dict:
 
 
 def test_vc_semantik_haengt_nicht_am_sensor_uptime():
-    """V-C: die Wallbox ist erfasst, liefert aber gerade nichts; das Auto misst 7 kW.
+    """V-C: die Wallbox ist erfasst, liefert aber gerade nichts; das Auto meldet 7 kW.
 
     Die Heimladung bleibt Hausverbrauch ⇒ EV **100 %** (vorher 30 %). Sonst
     flackerte die EV-Gauge im 5-s-Takt, sobald der Wallbox-Sensor ausfällt.

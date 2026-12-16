@@ -13,5 +13,5 @@ dienstlich.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 ## Was ohne Handlung gilt
-Der Rest der Wallbox geht an die privaten Autos ohne eigene Messung; lädt der Dienstwagen zu Hause, ist deren Ladung zu
+Der Rest der Wallbox geht an die privaten Autos ohne Zahl je Auto; lädt der Dienstwagen zu Hause, ist deren Ladung zu
 hoch.

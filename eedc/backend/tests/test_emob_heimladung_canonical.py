@@ -1,6 +1,6 @@
 """Phase 2a: kanonische E-Mob-Heimladungs-Quelle (strukturelle Regel).
 
-Anlass: `docs/KONZEPT-WALLBOX-EAUTO.md` Abschnitt »Phase 2a — Umsetzungsplan«,
+Anlass: Archiv `docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md` Abschnitt »Phase 2a — Umsetzungsplan«,
 Etappe 1. Eine Magnituden-Heuristik (`wb.ladung_kwh >= ea.ladung_kwh`) kippt
 bei verirrten Streudaten auf der E-Auto-IMD (#262 junky84). Der Helfer
 `get_emob_heimladung_canonical` wählt stattdessen **strukturell**:

@@ -3,13 +3,13 @@
 **Der Befund** (Forum T89667 #363, Johnny_1993, 22.09.2026; am Code gemessen 23.09.):
 Der Live-Zweig von ``get_aktueller_monat`` (Werte aus HA-Statistik, MQTT, Connector)
 bildete die E-Mobilitäts-Ladung als ``max(E-Auto, Wallbox)``. Das ist die
-**Größen-Heuristik**, die ``get_emob_heimladung_canonical`` (KONZEPT-WALLBOX-EAUTO,
-Entscheidung 1) ausdrücklich abgelöst hat: Existiert eine Wallbox mit Heimladung, ist
+**Größen-Heuristik**, die ``get_emob_heimladung_canonical`` (Entscheidung 1, Archiv
+``docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md``) ausdrücklich abgelöst hat: Existiert eine Wallbox mit Heimladung, ist
 sie die Quelle. Alle anderen Sichten (Cockpit-Übersicht, Monats-Fakten und damit der
 gespeicherte Zweig desselben Monats, Jahresbericht, Wallbox-Dashboard) lesen längst
 den SoT — der Live-Zweig war die letzte Stelle mit der alten Regel.
 
-**Die Folge:** Ein Fahrverbrauchs-Zähler am E-Auto (Feld „Verbrauch", laut eigener
+**Die Folge:** Ein Zähler für den Fahrverbrauch des E-Autos (Feld „Verbrauch", laut eigener
 Felddefinition der *reine Fahrverbrauch*) schlug eine kleinere, echte Wallbox-Ladung
 — und die Zahl änderte sich, sobald der Monat abgeschlossen war, weil der gespeicherte
 Zweig schon strukturell wählte.

@@ -805,7 +805,7 @@ def _monatswert(
     # Wallbox-Feld trägt, was sein Vertrag verlangt — nur die **private** Ladung
     # („nur privat genutzte Fahrzeuge", `eedc-community/backend/schemas.py`). Der Server
     # ändert sich nicht.
-    # * kWh und PV um die gemessenen Dienstwagen gekürzt (sonst bildete der Server aus
+    # * kWh und PV um die Dienstwagen mit Zahl je Auto gekürzt (sonst bildete der Server aus
     #   gekürzter kWh und ungekürzter PV einen PV-Anteil über 100 %);
     # * ≤ 0 ⇒ Feld weglassen (ein negativer Wert scheiterte am Schema `ge=0` und wiese
     #   den ganzen Submit ab);

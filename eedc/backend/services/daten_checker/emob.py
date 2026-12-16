@@ -28,7 +28,7 @@ from backend.core.zahlenformat import fmt_zahl
 
 
 def _erstes_gemessenes_auto(e, doppel) -> int | None:
-    """E4 (Sprung aufs Feld): das erste Auto (kleinste Id) mit eigener Heimlade-Messung im Monat — Gerät des Sprungs."""
+    """E4 (Sprung aufs Feld): das erste Auto (kleinste Id) mit Zahl je Auto an „Heim: …" im Monat — Gerät des Sprungs."""
     from backend.services.eauto_wirtschaftlichkeit import ART_GEMESSEN
 
     autos = [i for i, a in e.je_auto.items() if a.art == ART_GEMESSEN and i not in doppel]
@@ -153,7 +153,7 @@ class EmobChecks:
 
     # ⭐ N-555 Stufe 2 (Konzept Heimladung/Fahrverbrauch 7.2, Regel 7): die Pflegeprüfung
     # der E-Mobilität fragt nicht mehr „tragen Wallbox UND Auto Heimladung?" — nach
-    # Regel 2 ist das der Normalfall (ein Auto mit eigener Messung trägt sie, die Wallbox
+    # Regel 2 ist das der Normalfall (ein Auto mit Zahl je Auto trägt sie, die Wallbox
     # den Rest). Sie fragt zwei Dinge, beide aus dem Monats-Entscheid der EINEN Funktion
     # (`entscheide_emob_heimladung`), nicht aus einer eigenen Faltung.
     #
@@ -221,7 +221,7 @@ class EmobChecks:
     ) -> list[CheckErgebnis]:
         """Regel 7: „Autos zusammen mehr als die Wallbox" und „Heimladung am Dienstwagen fehlt".
 
-        (a) **Warnung** — die eigenen Messungen der Autos (privat und Dienstwagen)
+        (a) **Warnung** — die Zahlen je Auto (privat und Dienstwagen)
             übersteigen die Summe der privaten Wallboxen um mehr als
             max(``EMOB_POOL_MIN_KWH_PRO_MONAT``, ``EMOB_POOL_UEBERSCHUSS_ANTEIL`` × Wallbox)
             — nur wenn die Wallbox einen Wert trägt (auch 0). Gerichtet: die frühere
@@ -493,8 +493,8 @@ class EmobChecks:
         `emob_heimladung_phasen._rest_der_wallbox`) einmal, aber dem falschen
         Gerät zugeteilt (E6.D D2). Deterministische Diagnose aus dem
         `sensor_mapping`: lenkt den Anwender darauf, eine der beiden Zuordnungen
-        zu entfernen. Brücke vor Phase 2a (kanonische Quelle),
-        docs/KONZEPT-WALLBOX-EAUTO.md.
+        zu entfernen. Brücke vor Phase 2a (kanonische Quelle), Archiv
+        docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md; heute docs/EMOBILITAET.md §4.1.
         """
         kat = CheckKategorie.EMOB_POOL_PFLEGE.value
         mapping = anlage.sensor_mapping or {}

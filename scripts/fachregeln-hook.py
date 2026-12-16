@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Hook «Fachregeln je Bereich» — gibt einer Sitzung die Fachregeln des Bereichs, dessen Datei sie anfasst.
 
-Eingetragen in ``.claude/settings.json`` des Repos (Ereignisse ``PostToolUse``, ``PostCompact``, ``SessionStart``).
+Eingetragen in ``.claude/settings.json`` des Repos (Ereignisse ``PostToolUse``, ``PostCompact``, ``SessionStart``; die
+Sperre ``PreToolUse`` erst, wenn ihr Eintrag dort steht).
 **Einzige Quelle** der Regeln und der Pfadmuster ist ``docs/FACHREGELN.md`` — dieses Skript führt keine eigene Liste.
 
 Verhalten
@@ -19,12 +20,33 @@ Verhalten
   Gemessen (``claude -p``, manuelles ``/compact``): beide Ereignisse feuern, ohne ``agent_id``, und der Text beider kam
   in der fortgesetzten Sitzung an; für eine Zusammenfassung in einer Unter-Sitzung ist das nicht gemessen.
 
+Pflichtlektüre mit Sperre (Konzept «E-Mobilität abschließen», Entscheidung 9, 15.12.2026)
+--------------------------------------------------------------------------------------------
+* Ein Bereich kann unter ``### Pflichtlektüre`` Dokumente nennen (Pfad in Backticks, relativ zur Repo-Wurzel).
+* ``PostToolUse`` mit ``Read`` auf ein solches Dokument merkt sich die gelesenen Zeilen. Gelesen ist es, wenn die Zeilen
+  die Datei decken. Die Deckung kommt aus der Antwort des Werkzeugs (``tool_response.file``: ``startLine``,
+  ``numLines``, ``totalLines`` — gemessen an den Mitschriften von Claude Code, 16.12.2026); fehlt sie, aus
+  ``tool_input`` (``offset``, ``limit``) und der Zeilenzahl der Datei; ist auch das nicht ablesbar (kein ``limit``),
+  zählt das ``Read`` als ganz gelesen.
+* ``PreToolUse`` (Edit, Write, MultiEdit, NotebookEdit): trifft der Pfad ein Pfadmuster oder die Pflichtlektüre eines
+  Bereichs mit Pflichtlektüre — oder ist er ``docs/FACHREGELN.md`` selbst (dann zählen die Pflichtlektüren aller
+  Bereiche) —, und hat diese Sitzung bzw. Unter-Sitzung eine dieser Lektüren noch nicht ganz gelesen, antwortet der
+  Hook mit ``permissionDecision: "deny"`` und nennt im Grund, was zu lesen ist. Frei bleiben: das Anlegen
+  (``Write``) einer noch nicht vorhandenen Pflichtlektüre; eine Pflichtlektüre, die es nicht gibt, sperrt nichts.
+* Nach einer Zusammenfassung (``SessionStart`` «compact» oder «clear», ``PostCompact``) gilt jede Lektüre aller Merker der
+  Sitzung als nicht gelesen.
+* **Grenze:** gesperrt werden nur die Datei-Werkzeuge. Eine Änderung über ``Bash`` (``sed -i``, Skripte, ``git``) sperrt
+  der Hook nicht, ebenso wenig einen Vorschlag im Gespräch.
+* Ein Fehler endet auch hier still mit Exit 0 und **ohne** Sperre.
+
 Merker je Sitzung und Unter-Sitzung (``session_id`` + ``agent_id``) unter ``~/.cache/eedc/fachregeln-hook/``
 (überschreibbar mit ``EEDC_FACHREGELN_MERKER``, z. B. in Tests); Merker älter als sieben Tage werden höchstens einmal am Tag
-entfernt. Jeder Fehler endet still mit Exit 0 und ohne Ausgabe — ein Hook darf eine Sitzung nie aufhalten. Nur
+entfernt. Jeder Fehler endet still mit Exit 0 und ohne Ausgabe — ein Hook hält eine Sitzung nie auf, außer mit der
+Sperre oben. Nur
 Standardbibliothek, kein Netz; geschrieben wird nur im Merker-Ordner.
 
-Wächter: ``eedc/backend/tests/test_fachregeln_waechter.py`` (liest Datei und Muster über die Funktionen dieses Skripts).
+Wächter: ``eedc/backend/tests/test_fachregeln_waechter.py`` (liest Datei und Muster über die Funktionen dieses Skripts);
+Proben der Sperre: ``eedc/backend/tests/test_fachregeln_hook_sperre.py``.
 """
 
 from __future__ import annotations
@@ -69,6 +91,7 @@ class Bereich:
     pfade: list[str] = field(default_factory=list)
     regeln: list[Regel] = field(default_factory=list)
     wendungen: list[str] = field(default_factory=list)
+    pflichtlektuere: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -136,10 +159,10 @@ def lies_fachregeln(text: str) -> Fachregeln:
         eintrag = zeile[2:].strip()
         if unter == "Karten-Zeilen":
             bereich.karten.append(eintrag)
-        elif unter == "Pfade":
+        elif unter in ("Pfade", "Pflichtlektüre"):
             m = re.fullmatch(r"`([^`]+)`", eintrag)
             if m:
-                bereich.pfade.append(m.group(1))
+                (bereich.pfade if unter == "Pfade" else bereich.pflichtlektuere).append(m.group(1))
         elif unter == "Verbotene Wendungen":
             m = re.fullmatch(r"«([^»]+)»", eintrag)
             if m:
@@ -329,10 +352,12 @@ def _merker_datei(eingabe: dict) -> Path:
 def _lies_merker(datei: Path) -> dict:
     try:
         d = json.loads(datei.read_text(encoding="utf-8"))
+        gelesen = d.get("gelesen")
         return {"gesehen": list(d.get("gesehen") or []), "ausgegeben": list(d.get("ausgegeben") or []),
-                "nachgereicht": float(d.get("nachgereicht") or 0.0)}
+                "nachgereicht": float(d.get("nachgereicht") or 0.0),
+                "gelesen": dict(gelesen) if isinstance(gelesen, dict) else {}}
     except (OSError, ValueError, TypeError):
-        return {"gesehen": [], "ausgegeben": [], "nachgereicht": 0.0}
+        return {"gesehen": [], "ausgegeben": [], "nachgereicht": 0.0, "gelesen": {}}
 
 
 def _schreibe_merker(datei: Path, d: dict) -> None:
@@ -360,6 +385,139 @@ def _aufraeumen(jetzt: float) -> None:
                 sitzung.rmdir()
     except OSError:
         pass
+
+
+# ── Pflichtlektüre ──────────────────────────────────────────────────────────────────────────────────
+
+SPERR_WERKZEUGE = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+
+
+def _rel_kandidaten(pfad: str, wurzel: Path) -> list[str]:
+    return kandidaten(pfad, wurzel) if pfad else []
+
+
+def _zeilen_der_datei(pfad: Path) -> int | None:
+    try:
+        with pfad.open("rb") as f:
+            return sum(1 for _ in f)
+    except OSError:
+        return None
+
+
+def _gelesener_bereich(eingabe: dict, datei: Path) -> tuple[int, int, int] | None:
+    """``(erste, letzte, gesamt)`` der Zeilen, die dieses ``Read`` gezeigt hat; ``None`` = nicht ablesbar."""
+    antwort = eingabe.get("tool_response")
+    f = antwort.get("file") if isinstance(antwort, dict) else None
+    if isinstance(f, dict) and all(isinstance(f.get(k), int) for k in ("startLine", "numLines", "totalLines")):
+        start, anzahl, gesamt = f["startLine"], f["numLines"], f["totalLines"]
+        return max(1, start), max(1, start) + anzahl - 1, gesamt
+    ti = eingabe.get("tool_input") or {}
+    limit = ti.get("limit")
+    if not isinstance(limit, int) or limit <= 0:
+        return None  # ohne Grenze zeigt Read die Datei ganz (oder ihre erste Seite — nicht ablesbar)
+    gesamt = _zeilen_der_datei(datei)
+    if gesamt is None:
+        return None
+    offset = ti.get("offset")
+    start = offset if isinstance(offset, int) and offset > 0 else 1
+    return start, start + limit - 1, gesamt
+
+
+def _gedeckt(teile: list, gesamt: int) -> bool:
+    bis = 0
+    for a, b in sorted(teile):
+        if a > bis + 1:
+            return False
+        bis = max(bis, b)
+    return bis >= gesamt
+
+
+def _merke_lektuere(eingabe: dict, quelle: Path, wurzel: Path) -> None:
+    """``PostToolUse`` · ``Read``: gelesene Zeilen einer Pflichtlektüre in den Merker; ganz gelesen ⇒ ``True``."""
+    ti = eingabe.get("tool_input") or {}
+    pfad = ti.get("file_path") or ""
+    if not isinstance(pfad, str) or not pfad:
+        return
+    fr = lies_fachregeln(quelle.read_text(encoding="utf-8"))
+    lektueren = {p for b in fr.bereiche for p in b.pflichtlektuere}
+    treffer = [k for k in _rel_kandidaten(pfad, wurzel) if k in lektueren]
+    if not treffer:
+        return
+    rel = treffer[0]
+    bereich = _gelesener_bereich(eingabe, Path(pfad))
+    datei = _merker_datei(eingabe)
+    d = _lies_merker(datei)
+    stand = d["gelesen"].get(rel)
+    if stand is True:
+        return
+    if bereich is None:
+        d["gelesen"][rel] = True
+    else:
+        erste, letzte, gesamt = bereich
+        teile = [list(t) for t in (stand.get("teile") if isinstance(stand, dict) else []) or []]
+        teile.append([erste, letzte])
+        d["gelesen"][rel] = True if _gedeckt(teile, gesamt) else {"teile": teile, "gesamt": gesamt}
+    _schreibe_merker(datei, d)
+
+
+def _lektuere_vergessen_in_der_sitzung(datei: Path) -> None:
+    """Nach einer Zusammenfassung gilt jede Pflichtlektüre aller Merker der Sitzung als nicht gelesen."""
+    try:
+        nachbarn = sorted(datei.parent.glob("*.json")) if datei.parent.is_dir() else []
+    except OSError:
+        nachbarn = []
+    for f in nachbarn:
+        d = _lies_merker(f)
+        if d["gelesen"]:
+            d["gelesen"] = {}
+            _schreibe_merker(f, d)
+
+
+def _noetige_lektueren(fr: Fachregeln, pfad: str, quelle: Path, wurzel: Path) -> list[str]:
+    """Die Pflichtlektüren, die eine Änderung an ``pfad`` voraussetzt (Reihenfolge der Datei, ohne Doppel)."""
+    kands = _rel_kandidaten(pfad, wurzel)
+    try:
+        quelle_rel = quelle.resolve().relative_to(wurzel.resolve()).as_posix()
+    except ValueError:
+        quelle_rel = "docs/FACHREGELN.md"
+    noetig: list[str] = []
+    for b in fr.bereiche:
+        if not b.pflichtlektuere:
+            continue
+        regexe = [muster_regex(m) for m in b.pfade]
+        if quelle_rel in kands or any(k in b.pflichtlektuere or any(r.match(k) for r in regexe) for k in kands):
+            noetig += [p for p in b.pflichtlektuere if p not in noetig]
+    return noetig
+
+
+def pruefe_sperre(eingabe: dict, quelle: Path = QUELLE, wurzel: Path = WURZEL) -> str | None:
+    """``PreToolUse``: Antwort-JSON mit ``deny`` oder ``None`` (keine Sperre)."""
+    if eingabe.get("tool_name") not in SPERR_WERKZEUGE:
+        return None
+    ti = eingabe.get("tool_input") or {}
+    pfad = ti.get("file_path") or ti.get("notebook_path") or ""
+    if not isinstance(pfad, str) or not pfad:
+        return None
+    fr = lies_fachregeln(quelle.read_text(encoding="utf-8"))
+    noetig = _noetige_lektueren(fr, pfad, quelle, wurzel)
+    kands = _rel_kandidaten(pfad, wurzel)
+    if eingabe.get("tool_name") == "Write" and not Path(pfad).exists():
+        noetig = [p for p in noetig if p not in kands]  # eine noch nicht vorhandene Pflichtlektüre anlegen ist frei
+    noetig = [p for p in noetig if (wurzel / p).is_file()]  # was es nicht gibt, kann niemand lesen — keine Sperre
+    if not noetig:
+        return None
+    gelesen = _lies_merker(_merker_datei(eingabe))["gelesen"]
+    offen = [p for p in noetig if gelesen.get(p) is not True]
+    if not offen:
+        return None
+    namen = " und ".join(f"{p} ({wurzel / p})" for p in offen)
+    grund = (
+        f"Fachregeln-Hook: Pflichtlektüre fehlt. Vor der ersten Änderung an {kands[0] if kands else pfad} liest diese "
+        f"Sitzung {namen} ganz (Read, auch in Teilen; nach einer Zusammenfassung des Gesprächs erneut). Danach ist "
+        "die Änderung frei. Quelle der Regel: docs/FACHREGELN.md, Abschnitt «Pflichtlektüre» des Bereichs."
+    )
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                              "permissionDecisionReason": grund}}, ensure_ascii=False)
 
 
 # ── Ablauf ──────────────────────────────────────────────────────────────────────────────────────────
@@ -390,6 +548,14 @@ def verarbeite(eingabe: dict, quelle: Path = QUELLE, wurzel: Path = WURZEL, jetz
     jetzt = time.time() if jetzt is None else jetzt
     ereignis = eingabe.get("hook_event_name") or ""
     datei = _merker_datei(eingabe)
+    if ereignis == "PreToolUse":
+        return pruefe_sperre(eingabe, quelle, wurzel)
+    if ereignis in ("PostCompact", "SessionStart") and (ereignis == "PostCompact" or eingabe.get("source") in
+                                                         ("compact", "clear")):
+        try:
+            _lektuere_vergessen_in_der_sitzung(datei)
+        except Exception:  # noqa: BLE001 — die bisherige Ausgabe bleibt, was immer hier scheitert
+            pass
     if ereignis == "PostCompact":
         # Gemessen (13.12.2026): SessionStart «compact» kommt VOR PostCompact. Hat SessionStart den Abschnitt eben
         # nachgereicht, bleibt dieser Merker stehen; sonst wird er geleert, und der nächste Zugriff gibt wieder aus.
@@ -424,6 +590,11 @@ def verarbeite(eingabe: dict, quelle: Path = QUELLE, wurzel: Path = WURZEL, jetz
                                                   "additionalContext": "\n\n".join(texte)}}, ensure_ascii=False)
     if ereignis != "PostToolUse":
         return None
+    if eingabe.get("tool_name") == "Read":
+        try:
+            _merke_lektuere(eingabe, quelle, wurzel)
+        except Exception:  # noqa: BLE001 — die bisherige Ausgabe bleibt, was immer hier scheitert
+            pass
     pfade = pfade_der_eingabe(eingabe, wurzel)
     if not pfade:
         return None

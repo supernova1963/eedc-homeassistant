@@ -88,6 +88,10 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   „Gastfahrzeug ohne Zahl an «Heim: gesamt»“ und „Gastfahrzeug mit Kosten“ (für Bestand aus einem Import). „Kilometer
   bestätigen“ und „Gastfahrzeug mit Kosten“ führen mit „Gerät bearbeiten“ ins Formular, die beiden anderen mit
   „Zuordnung prüfen“ zur Zuordnung von „Heim: gesamt“.
+- **Handbuch: „Grenzen der E-Mobilität“.** Ein neuer Abschnitt im Handbuch Bedienung (§3.6a) nennt, was eedc bei
+  Gastfahrzeugen ohne Zahl an „Heim: gesamt“, beim Plug-in-Hybrid und mit evcc nicht lösen kann – etwa Ladung ohne
+  evcc-Ladevorgang, den PV-Teil je Stunde, den Monatswechsel, die andere Geldrechnung von evcc und den Sensor
+  „Ersparnis vs Benzin“ ohne Kilometer. Das Handbuch Einstellungen verweist beim E-Auto darauf.
 
 ## [4.4.1] - 2026-12-14
 

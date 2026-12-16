@@ -240,7 +240,7 @@ class EmobFakten:
 
     ⭐ **N-555 Stufe 2 (Konzept Heimladung/Fahrverbrauch 7.2, Regel 3, G1):** der Topf
     ``ladung_kwh``/``ladung_pv_kwh``/``ladung_netz_kwh`` ist die **private Heimladung** —
-    ``Σ je_auto`` (eigene Messungen, zugeordneter Rest, Schätzungen der privaten Autos),
+    ``Σ je_auto`` (Zahlen je Auto, zugeordneter Rest, Schätzungen der privaten Autos),
     in jedem Monat, auch wenn die Wallbox geladen hat. Gast und Dienstwagen stehen nicht
     darin; die **Messung der Wallbox** (Regel 0, mit Gast und Dienstwagen) ist
     ``wallbox_summe``, der Rest ohne Empfänger ``rest_*`` bei ``rest_zugeordnet = False``,
@@ -250,7 +250,7 @@ class EmobFakten:
 
     Die Heimladungs-Trias (``ladung_kwh == ladung_pv_kwh + ladung_netz_kwh``)
     kommt geschlossen aus EINER Quelle (``get_emob_heimladung_canonical``,
-    Entscheidung 1 von ``KONZEPT-WALLBOX-EAUTO.md``); feldweises ``max()`` über
+    Entscheidung 1, Archiv ``docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md``); feldweises ``max()`` über
     getrennte Töpfe konnte einen PV-Anteil > 100 % erzeugen (#262).
 
     **Die Quellenwahl ist hier eine Monats-Entscheidung.** Wer über einen längeren
@@ -267,8 +267,8 @@ class EmobFakten:
     (``summiere_emob_quelle``) — für Sichten, die die beiden Seiten einzeln
     ausweisen müssen statt sie zu poolen. Sie sind **kein** Ersatz
     für die Trias oben: wer eine Gesamt-Heimladung braucht, nimmt den Pool,
-    sonst zählt derselbe Fluss zweimal (die Wallbox misst am Ladepunkt, was das
-    E-Auto als Ladung meldet). ``quelle`` ist in beiden leer — die Quellen-Wahl
+    sonst zählt derselbe Fluss zweimal (die Wallbox zählt am Ladepunkt, was am
+    E-Auto als Ladung steht). ``quelle`` ist in beiden leer — die Quellen-Wahl
     trifft nur der Pool.
 
     ⚠ **Die durchgereichten Zeilen tragen den abgeleiteten PV-Anteil** (F-16):
@@ -288,7 +288,7 @@ class EmobFakten:
     Tabelle und PDF führten ihn gar nicht.
     """
 
-    #: Private Heimladung des Monats in kWh: Σ der Heimladung je privatem Auto (eigene Messung, zugeordneter Rest,
+    #: Private Heimladung des Monats in kWh: Σ der Heimladung je privatem Auto (Zahl je Auto, zugeordneter Rest,
     #: Schätzung — ``je_auto``), in einem Monat ohne Auto-Zeile und ohne Dienstwagen der Rest der Wallbox (W-1); Gast
     #: und Dienstwagen stehen nicht darin (N-555 Regel 3, ``emob_heimladung_phasen._topf_des_monats``).
     ladung_kwh: float = 0.0
@@ -358,11 +358,11 @@ class EmobFakten:
     #: Paar gewinnt; sonst 0. Zählt in die kWh/100 km der Anlage nur neben einem Auto, das über die Ladung rechnet.
     extern_ohne_auto_kwh: float = 0.0
     #: PV-Teil der dienstlichen Ladung in kWh (N-555 Regel 3, ``_dienstliche_ladung_des_monats``): die Zeilen der
-    #: dienstlichen Wallboxen und, ohne dienstliche Wallbox in Betrieb, die eigene Messung jedes Dienstwagens — ein
-    #: Dienstwagen ohne Messung trägt hier 0.
+    #: dienstlichen Wallboxen und, ohne dienstliche Wallbox in Betrieb, die Zahl je Auto jedes Dienstwagens — ein
+    #: Dienstwagen ohne Zahl trägt hier 0.
     dienstlich_ladung_pv_kwh: float = 0.0
-    #: Netz-Teil der dienstlichen Ladung in kWh, gebildet wie ``dienstlich_ladung_pv_kwh`` — ein Dienstwagen ohne eigene
-    #: Messung trägt hier seinen Fahrverbrauch als Schätzung (N-555 Regel 3, ``dienstlich_geschaetzt``).
+    #: Netz-Teil der dienstlichen Ladung in kWh, gebildet wie ``dienstlich_ladung_pv_kwh`` — ein Dienstwagen ohne Zahl
+    #: je Auto trägt hier seinen Fahrverbrauch als Schätzung (N-555 Regel 3, ``dienstlich_geschaetzt``).
     dienstlich_ladung_netz_kwh: float = 0.0
     #: N-555: stammt die dienstliche Menge (ganz oder teilweise) aus dem
     #: Fahrverbrauch eines Dienstwagens ohne eigene Ladefelder? Die Menge ist
@@ -381,7 +381,7 @@ class EmobFakten:
     je_auto: dict = field(default_factory=dict)
     #: Regel 2 Schritt 2/3: der Rest der Wallbox und ob er an private Autos ging.
     rest_pv_kwh: float = 0.0
-    #: Netz-Teil des Wallbox-Rests in kWh: Wallbox-Ladung − gemessene Autos und Dienstwagen (≥ 0) abzüglich
+    #: Netz-Teil des Wallbox-Rests in kWh: Wallbox-Ladung − Zahlen je Auto der Autos und Dienstwagen (≥ 0) abzüglich
     #: ``rest_pv_kwh`` (N-555 Regel 2 Schritt 2, ``emob_heimladung_phasen._rest_der_wallbox``); 0, wenn die Wallbox
     #: keinen Wert trägt.
     rest_netz_kwh: float = 0.0
@@ -390,13 +390,14 @@ class EmobFakten:
     wallbox_hat_wert: bool = False
     #: Ist eine private Wallbox im Monat in Betrieb (auch ohne Zeile)?
     wallbox_in_betrieb: bool = False
-    #: Regel 3 / E3: die gemessene dienstliche Ladung (vom Rest abgezogen) — der
+    #: Regel 3 / E3: die dienstliche Ladung mit Zahl je Auto (vom Rest abgezogen) — der
     #: Community-Payload kürzt das Wallbox-Feld darum.
     dienstlich_gemessen_pv_kwh: float = 0.0
-    #: Netz-Teil der gemessenen dienstlichen Ladung in kWh — Σ über die Dienstwagen mit eigener Messung
+    #: Netz-Teil dieser dienstlichen Ladung in kWh — Σ über die Dienstwagen mit Zahl je Auto
     #: (``dienstwagen_gemessen``), wie der PV-Teil darüber.
     dienstlich_gemessen_netz_kwh: float = 0.0
-    #: Regel 3 / E3 / E7: Dienstwagen ohne bzw. mit eigener Messung (``inv_id``s).
+    #: Regel 3 / E3 / E7: Dienstwagen ohne bzw. mit Zahl je Auto (``inv_id``s); «gemessen» im Namen meint die Zahl, die
+    #: Wallbox oder evcc dem Dienstwagen zuordnen (docs/EMOBILITAET.md §8).
     dienstwagen_ungemessen: frozenset = frozenset()
     dienstwagen_gemessen: frozenset = frozenset()
     #: Regel 3: eine dienstliche Wallbox in Betrieb (dann zählen die Dienstwagen nicht).
@@ -428,7 +429,8 @@ class EmobFakten:
     #: in einem Benchmark nicht mehr als solche erkennbar, und der Anlagen-Hash
     #: bewegte sich ohne neue Messung. Jede andere Sicht nimmt die angereicherten
     #: Felder darüber — wer hier greift, ohne den Payload zu bauen, erzeugt genau
-    #: die zweite Zahl, die F-16 aufgelöst hat.
+    #: die zweite Zahl, die F-16 aufgelöst hat. «gemessen» im Namen heißt: so erfasst, ohne Schätzung und ohne
+    #: abgeleiteten Anteil (E-12); an den E-Auto-Zeilen ist das die Zahl, die Wallbox oder evcc dem Auto zuordnen.
     eauto_summe_gemessen: EmobLadungPool = field(
         default_factory=lambda: EmobLadungPool(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "")
     )

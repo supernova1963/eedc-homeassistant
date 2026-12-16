@@ -1,6 +1,6 @@
 """Phase 2a Etappe 4 — Daten-Migration auf die kanonische Heimladungs-Quelle.
 
-Deckt die Entscheidungen 2–4 ab (docs/KONZEPT-WALLBOX-EAUTO.md):
+Deckt die Entscheidungen 2–4 ab (Archiv docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md):
 höherer Wert gewinnt → Wallbox; unauflösbar → stehenlassen; nur aktive Monate;
 Multi-Wallbox überspringen. Plus Idempotenz.
 """

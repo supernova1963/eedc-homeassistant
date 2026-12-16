@@ -589,7 +589,7 @@ def test_s2_4_die_quote_wird_je_zeile_gebraucht():
 # S2-5 — die `km > 0`-Tore sind gefallen (Konzept Regel 2, E6)
 # ═════════════════════════════════════════════════════════════════════════════
 #
-# Ein Auto mit eigener Messung, das im Zeitraum nicht gefahren ist (0 km), trägt seine
+# Ein Auto mit Zahl je Auto, das im Zeitraum nicht gefahren ist (0 km), trägt seine
 # Stromrechnung. Differenzprobe je Sicht: dieselbe Anlage einmal mit 100 kWh Netzladung
 # am Auto (Wallbox 100, alles Netz), einmal mit 0 — die Ersparnis muss sich um die
 # Stromkosten unterscheiden. Mit einem Tor wären beide gleich.

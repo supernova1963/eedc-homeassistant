@@ -1050,7 +1050,7 @@ Energiefluss** — für das Auto, das du im Geräte-Selektor gewählt hast (die 
 wählst du oben im Selektor, die Kacheln wechseln mit):
 
 - **Laden** an der Säule (Desktop links neben dem Bild): die gemessene Lade- bzw. Entladeleistung des Autos, darunter sein
-  Zustand als Chip („Lädt", „Verbunden" …) bzw. „entlädt (V2H)"; ohne eigene Leistungsmessung steht nur der Zustand („Lädt DC").
+  Zustand als Chip („Lädt", „Verbunden" …) bzw. „entlädt (V2H)"; ohne zugeordneten Leistungssensor steht nur der Zustand („Lädt DC").
   Der Tooltip nennt „an ‹Wallbox›" (nur wenn eedc die Zuordnung kennt) bzw. „ohne Wallbox".
 - **Ladestand** am Akku im Unterboden: „62 %" mit Füllstand, darunter Ziel · Restzeit („90 % · noch 1 h 20 min").
 - **Reichweite** am Cockpit („312 km", darunter der Kilometerstand „23.044 km" — „Stand …" nur, wenn es in die Kachel passt;
@@ -1072,7 +1072,7 @@ wählst du oben im Selektor, die Kacheln wechseln mit):
   km-Zählers, siehe unten). Ein **Zustands-Chip** („Lädt", „Verbunden", „Nicht verbunden", „Lädt DC",
   „Fertig", „Fehler") steht **nur, wenn das Auto an keiner Wallbox steht** — an der Wallbox sagt es deren Chip, eine Aussage
   je Fläche. Ein Dienstwagen (Stammdatum) trägt den Chip „Dienstwagen".
-- **„Heute":** Ladung heute (nur mit eigenem Zähler bzw. Leistungssensor am Auto und ohne Wallbox, die die Ladung schon
+- **„Heute":** Ladung heute (nur mit einem Zähler bzw. Leistungssensor, der dem Auto zugeordnet ist, und ohne Wallbox, die die Ladung schon
   zählt — sonst stünde die Wallbox-Energie zweimal da), PV-Ladung heute „(Anlage)" (der PV-Anteil aller Ladungen der Anlage
   aus den Tageswerten), **„Gefahren heute"** (km) und **„Fahrverbrauch heute"** (kWh) — der Zuwachs von km-Zähler bzw.
   Fahrverbrauch-Zähler über die abgeschlossenen Stunden des Tages. Keine Kopfzahl: kWh je 100 km eines einzelnen Tages wären
@@ -1125,7 +1125,7 @@ In der Monatstabelle steht ein Monat, in dem das Auto nur einen Anteil am Rest d
 > „Heim: gesamt“ zuordnen, ohne Kilometer, Ersparnis, Kosten und Prognose; diese Ladung steht nicht in der Heimladung deiner
 > Autos, sondern als **„Gastfahrzeuge“** an der Wallbox ([§3.6](#36-wallbox)).
 
-> **Wo wird die Heimladung erfasst — Wallbox oder E-Auto?** Beides ist möglich, und es zählt nichts doppelt. Die **Wallbox** misst die **Summe** aller Ladungen an ihr. Hat ein Auto eine **eigene Messung** („Heim: gesamt“ oder gespeicherte Werte in „Heim: PV“/„Heim: Netz“, auch 0), trägt es diese — auch neben der Wallbox. „Heim: PV“ und „Heim: Netz“ sind am privaten E-Auto keine Eingabefelder mehr: woher der Strom kam, weiß nur die Ladeseite, den PV-Teil führt die Wallbox („Ladung PV“); eine bestehende Zuordnung zählt weiter, bis du sie löst (der Daten-Checker nennt sie). Als eigene Messung zählt auch ein Sensor der Lade-Steuerung (etwa evcc), der die Ladung an der Wallbox dem Auto zurechnet und am Feld „Heim: gesamt" hängt; lädt nur **ein** Auto an der Wallbox, genügt die Wallbox — „Heim: gesamt" bleibt dann auf „Keine". Beginnt die Quelle von „Heim: gesamt" erst im Lauf eines Monats, zählt in diesem Monat die Wallbox bzw. dein Monatsabschluss, ab dem ersten vollen Monat die eigene Messung. **Ein neu zugeordneter Zähler zählt ab seinem ersten Wert:** beginnt die Statistik eines Ladezählers der Wallbox in Home Assistant erst nach der Zuordnung, zählt bis dahin weiter, was vorher galt – die Tage davor zeigen die Ladung des E-Autos, am ersten Tag zählt das E-Auto bis zur ersten Stunde der Wallbox (Beispiel: Statistik ab 04:00 – E-Auto 6,0 kWh, Wallbox 26,4 kWh). Ebenso bei „Heim: Netz“ neben „Heim: gesamt“ oder dem Fahrverbrauch und bei „Heim: PV/Netz“ neben dem berechneten PV-Anteil; dort zählt am Tag des ersten Werts noch der bisherige Wert, die neue Quelle ab dem Folgetag (gibt es für „Heim: PV“ keinen berechneten PV-Anteil, zählt es schon ab seiner ersten Stunde). Bis dahin sagt *Cockpit → Tag* „Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände vor“ – zuzuordnen ist nichts. Der **Rest der Wallbox** geht nach Kilometern an die privaten Autos ohne eigene Messung; gibt es keines, zählt er nur als Verbrauch (Gäste, Verluste). Ein **Dienstwagen** mit eigener Messung zählt dienstlich und fehlt im Rest. **Ohne Wallbox** (z. B. Schuko-Lader) erfasst du die Heimladung direkt am E-Auto in „Heim: gesamt“; den PV-Anteil leitet eedc aus dem Tag ab. Ein privates E-Auto, an dem nie ein Heim-Wert stand und dem kein Zähler dafür zugeordnet ist, zeigt die drei Heim-Felder im Monatsabschluss nicht mehr, sobald eine private Wallbox, die in Betrieb ist, Lade-Daten trägt oder einen zugeordneten Zähler hat – seine Heimladung kommt dann von der Wallbox (Dienstwagen und Autos ohne private Wallbox behalten sie). Km, Verbrauch, externe Ladung und V2H stehen immer am E-Auto. Mehr in [Berechnungen §3.4](BERECHNUNGEN.md#34-e-auto-einsparung).
+> **Wo wird die Heimladung erfasst — Wallbox oder E-Auto?** Beides ist möglich, und es zählt nichts doppelt. Die **Wallbox** zählt die **Summe** aller Ladungen an ihr. Trägt ein Auto eine **Zahl je Auto** („Heim: gesamt“ — die Zahl, die Wallbox oder evcc diesem Auto zuordnen — oder gespeicherte Werte in „Heim: PV“/„Heim: Netz“, auch 0), zählt diese — auch neben der Wallbox. „Heim: PV“ und „Heim: Netz“ sind am privaten E-Auto keine Eingabefelder mehr: woher der Strom kam, weiß nur die Ladeseite, den PV-Teil führt die Wallbox („Ladung PV“); eine bestehende Zuordnung zählt weiter, bis du sie löst (der Daten-Checker nennt sie). Als Zahl je Auto zählt ein Sensor der Ladeseite (Zähler je Ladekarte an der Wallbox oder ein Sensor der Lade-Steuerung wie evcc), der die Ladung an der Wallbox dem Auto zurechnet und am Feld „Heim: gesamt" hängt; lädt nur **ein** Auto an der Wallbox, genügt die Wallbox — „Heim: gesamt" bleibt dann auf „Keine". Beginnt die Quelle von „Heim: gesamt" erst im Lauf eines Monats, zählt in diesem Monat die Wallbox bzw. dein Monatsabschluss, ab dem ersten vollen Monat die Zahl je Auto. **Ein neu zugeordneter Zähler zählt ab seinem ersten Wert:** beginnt die Statistik eines Ladezählers der Wallbox in Home Assistant erst nach der Zuordnung, zählt bis dahin weiter, was vorher galt – die Tage davor zeigen die Ladung des E-Autos, am ersten Tag zählt das E-Auto bis zur ersten Stunde der Wallbox (Beispiel: Statistik ab 04:00 – E-Auto 6,0 kWh, Wallbox 26,4 kWh). Ebenso bei „Heim: Netz“ neben „Heim: gesamt“ oder dem Fahrverbrauch und bei „Heim: PV/Netz“ neben dem berechneten PV-Anteil; dort zählt am Tag des ersten Werts noch der bisherige Wert, die neue Quelle ab dem Folgetag (gibt es für „Heim: PV“ keinen berechneten PV-Anteil, zählt es schon ab seiner ersten Stunde). Bis dahin sagt *Cockpit → Tag* „Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände vor“ – zuzuordnen ist nichts. Der **Rest der Wallbox** geht nach Kilometern an die privaten Autos ohne Zahl je Auto; gibt es keines, steht er als „Nicht zugeordnet“ und zählt nur als Verbrauch. Ein **Dienstwagen** mit Zahl je Auto zählt dienstlich und fehlt im Rest. **Ohne Wallbox** (z. B. Schuko-Lader) erfasst du die Heimladung direkt am E-Auto in „Heim: gesamt“; den PV-Anteil leitet eedc aus dem Tag ab. Ein privates E-Auto, an dem nie ein Heim-Wert stand und dem kein Zähler dafür zugeordnet ist, zeigt die drei Heim-Felder im Monatsabschluss nicht mehr, sobald eine private Wallbox, die in Betrieb ist, Lade-Daten trägt oder einen zugeordneten Zähler hat – seine Heimladung kommt dann von der Wallbox (Dienstwagen und Autos ohne private Wallbox behalten sie). Km, Verbrauch, externe Ladung und V2H stehen immer am E-Auto. Mehr in [Berechnungen §3.4](BERECHNUNGEN.md#34-e-auto-einsparung).
 
 ### 3.6 Wallbox
 
@@ -1212,7 +1212,7 @@ und bewertet sie nicht; der Solaranteil, den evcc je Sitzung rechnet, ist kein e
 oder Autos erreichst du über den Selektor, nicht im Bild. Ein Auto an mehreren live liefernden Wallboxen ohne Meldung der
 Steuerung steht in keinem Bild (Satz im Tooltip der Wallbox); ein Gast ebenso nicht. „An ‹Wallbox›" steht nur bei eindeutiger
 Zuordnung. Der PV-Anteil steht nur gemessen; die PV-Ladung der Anlage steht nur in der Karte. Lade- und Entladeleistung am
-Auto gibt es nur mit eigener Leistungsmessung des Autos. Die Reichweite aus evcc kommt vom Ladepunkt, also nur, solange das
+Auto gibt es nur mit einem Leistungssensor, der dem Auto zugeordnet ist. Die Reichweite aus evcc kommt vom Ladepunkt, also nur, solange das
 Auto dort steht; der Standort ist nur die Zone aus Home Assistant. Die Kacheln sind halbdurchsichtig und dürfen Stoßstange
 und Kabel überdecken.
 
@@ -1236,13 +1236,45 @@ Tag (meist also keine Karte). Mehr in [Berechnungen → Stunden je Zustand](BERE
 **Ersparnis und Amortisation** rechnen dagegen nur mit der **privaten** Heimladung — Gast und Dienstwagen sind keine Ersparnis. Was davon keinem eigenen Auto gehört, zeigt die Karte unter **„Weitere Ladung an der Wallbox“**: **„Nicht zugeordnet“** (die Wallbox hat mehr geladen, als ihren Autos zugeordnet ist – Verbrauch, keine Ersparnis) und **„Gastfahrzeuge“** (die Zahl, die die Ladeseite den E-Autos mit der Fahrzeugart „Gastfahrzeug“ zuordnet), je mit PV- und Netz-Teil, nur mit einem Wert über 0. Hast du **mehrere Wallboxen**, zeigt jede Karte ihre eigene Messung; Kosten, Ersparnis und Amortisation einer Karte sind ihr Anteil nach dieser Messung, gerechnet gegen ihre eigenen Anschaffungskosten. Die Karte einer **dienstlichen** Wallbox trägt keine private Ersparnis und sagt das dazu; ihre Ladekosten stehen im Cockpit.
 
 **Wallbox auf „Keine“.** Stellst du das Ladungs-Feld der Wallbox unter *Einstellungen → Datenquellen* mit „Bisherige Werte
-bleiben“ auf „Keine“ und hat dein E-Auto einen eigenen Ladezähler, zählt ab dem Wechsel der Zähler des E-Autos die Heimladung:
+bleiben“ auf „Keine“ und ist an „Heim: gesamt“ deines E-Autos ein Ladezähler zugeordnet, zählt ab dem Wechsel dieser Zähler die Heimladung:
 bis zum Wechsel zeigen Tag, Monat und Jahr die Werte der Wallbox, danach die des E-Autos; die Wallbox selbst zählt ab dann 0.
 Den PV-Anteil der Ladung rechnet eedc dann aus den Stunden, in denen der Zähler des E-Autos zählt — meldet er die Ladung einer
 Sitzung gesammelt in einer Stunde, kann sich der Anteil deutlich ändern (gemessen an einer Anlage: November 54 % → 80 %). Hast
 du zwei Wallboxen und stellst eine auf „Keine“, zählt die andere weiter; das E-Auto springt dann nicht ein. Diese Lage nennt
 der Daten-Checker nicht eigens. Im **Monat des Wechsels** zeigt *Cockpit → Monat* die Summe der Tage (auch der PV-Anteil ist
 der der Tage); die Ladevorgänge dieses Monats stehen als „n Ladevorgänge“, ohne Aufteilung aus den Ladeblöcken.
+
+### 3.6a Grenzen der E-Mobilität
+
+eedc rechnet mit dem, was die Ladeseite zählt — Wallbox, Ladekarte, evcc. Ein E-Auto kann nicht wissen, ob sein Strom aus
+der PV-Anlage oder aus dem Netz kam; deshalb kommt die Heimladung von der Wallbox, und „Heim: gesamt“ am E-Auto trägt die
+Zahl, die Wallbox oder evcc diesem Auto zuordnen. Was eedc daraus nicht lösen kann:
+
+- **Gastfahrzeug ohne Zahl.** Ohne Zähler je Ladekarte an der Wallbox oder Fahrzeug-Zähler aus evcc an „Heim: gesamt“ des
+  Gastfahrzeugs zählt die ganze Wallbox für deine eigenen Autos — die Ladung des Gasts auch. Der Daten-Checker nennt das
+  als „Gastfahrzeug ohne Zahl an «Heim: gesamt»“. Getrennt führen lassen sich Gäste nur mit einer Zahl je Auto.
+- **Eine 0 ist ein Wert.** Meldet die Ladeseite für ein Auto 0, bekommt es nichts vom Rest der Wallbox; die Ladung steht in
+  der Karte „Weitere Ladung an der Wallbox“ unter „Nicht zugeordnet“.
+- **evcc: Ladung ohne Ladevorgang.** Kommt die Menge vom Zähler der Wallbox und der PV-Teil aus evcc, zählt eine Ladung, die
+  evcc nicht als Ladevorgang erfasst hat, ganz als Netzstrom. Netzladung und PV-Anteil weichen dann von evcc ab.
+- **evcc: PV je Stunde.** evcc meldet den PV-Teil erst am Ende eines Ladevorgangs. In *Cockpit → Tag* kann deshalb eine
+  Stunde PV-Ladung ohne Ladung zeigen; der Monat stimmt.
+- **evcc: Monatswechsel.** Fehlt der Fahrzeug-Zähler aus evcc über den Monatswechsel in Home Assistant, kann ein Ladevorgang
+  vom Monatsende im Folgemonat stehen. Ob eedc ihn dann dem richtigen Monat zuordnet, ist nicht geprüft.
+- **evcc rechnet anders.** evcc bewertet PV-Strom zur Einspeisevergütung und vergleicht mit dem Laden aus dem Netz; eedc
+  vergleicht mit einem Verbrenner und bewertet PV-Strom zu dem Preis, den er im Eigenverbrauch spart. Ersparnis und CO₂ aus
+  eedc und evcc lassen sich deshalb nicht vergleichen.
+- **Berechneter PV-Anteil.** Hat die Ladeseite keinen PV-Wert, berechnet eedc den PV-Anteil aus den Stunden der Anlage. An
+  einer Anlage lag er im Mittel 2,5 Prozentpunkte über dem Wert von evcc, je Monat 0 bis 5,4.
+- **Kilometer.** evcc kennt den Kilometerstand je Ladevorgang, aber keine gefahrenen Kilometer. Die Kilometer kommen aus einem
+  Sensor des Fahrzeugs oder von Hand.
+- **Plug-in-Hybrid.** eedc prüft nicht, ob dein Kilometer-Sensor nur die elektrisch gefahrenen Kilometer zählt, und erkennt
+  keinen Hybrid, der mit der Fahrzeugart „Elektroauto“ angelegt ist. Wähle „Plug-in-Hybrid“ und ordne „Elektrisch gefahrene
+  km“ nur einen Sensor zu, der elektrische Kilometer zählt.
+- **Home-Assistant-Sensor „Ersparnis vs Benzin“.** Ihn gibt es erst mit Kilometern über 0. Hat ein Auto geladen, ist aber
+  nicht gefahren, zeigt *Komponenten → E-Auto* eine negative Ersparnis (die Stromkosten), Home Assistant keinen Wert.
+- **Community „Ladung je 100 km“.** Das ist die geladene Energie je 100 km mit Ladeverlusten, nicht der Fahrverbrauch aus der
+  Batterie. Die Community-Werte sind so gut wie die Eingaben der Anlagen ([§5.2](#52-die-community-reiter)).
 
 ### 3.7 Balkonkraftwerk
 

@@ -37,8 +37,8 @@ async def lade_emob_heimlade_quellen(
     """Die Heimlade-Felder der Geräte in Betrieb, denen eine Quelle zugeordnet ist.
 
     Private E-Autos und Wallboxen — und seit N-555 Stufe 2 auch **Dienstwagen** (Konzept
-    Regel 2 Schritt 1: „Eine eigene Messung hat ein Auto, wenn … im laufenden Monat eine
-    Quelle hat. Das gilt für private Autos und Dienstwagen gleich"). Eine **dienstliche
+    Regel 2 Schritt 1: ein Auto hat eine Zahl je Auto, wenn „Heim: …" einen Wert oder im laufenden
+    Monat eine Quelle hat; das gilt für private Autos und Dienstwagen gleich). Eine **dienstliche
     Wallbox** nicht: ihre Menge ist die dienstliche Ladung, eine Quelle an ihr sagt über die
     private Heimladung nichts.
 

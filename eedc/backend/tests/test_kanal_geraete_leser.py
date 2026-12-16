@@ -7,7 +7,7 @@
 * **Eine Aufteilung für alle Sichten** (F-16): die Quote, die die Monats-Fakten für einen gedeckten Monat nehmen, ist
   dieselbe, die ``emob_ladeanteil.lade_abgeleitete_ladeanteile`` den Sichten außerhalb der Fakten gibt — auch wenn
   die Tagesebene etwas anderes sagt.
-* **Pool auf den Kanal-Zeilen** (eigene Form: Wallbox + Auto mit eigener Messung + Auto ohne): das gemessene Auto trägt
+* **Pool auf den Kanal-Zeilen** (eigene Form: Wallbox + Auto mit Zahl je Auto + Auto ohne): das Auto mit Zahl trägt
   seine Ladung, der Rest der Wallbox geht an das andere — über die eine Funktion, wie im abgeschlossenen Monat.
 
 Schwesterdateien: test_kanal_abgeleitet.py, test_kanal_geraete_gleichheit.py, test_kanal_bilanz_leser_wahl.py.

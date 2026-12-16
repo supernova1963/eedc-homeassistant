@@ -489,9 +489,9 @@ async def test_regel4_strom_je_betriebsart_vor_dem_ersten_wert_des_zaehlers(dbs,
 @pytest.mark.parametrize("auto", ["gesamt", "fahrverbrauch"])
 async def test_monat_des_beginns_ist_die_summe_der_tage(dbs, monkeypatch, stehende_uhr, auto):  # noqa: F811
     """Wallbox ab T1 (02.11. 04:00, laufender Monat; die Läufe enden mit dem 02.11.), Raten verschieden (Wallbox 1,32, E-Auto 1,5).
-    ``fahrverbrauch`` (das Auto misst nur den Fahrverbrauch): *Cockpit → Monat* November (``emob_ladung_kwh``) = Σ der Tage
-    (``eauto_5`` + ``wallbox_2``) — der Monat des Beginns nimmt die Tage (``geraete_leser._beginn_im_fenster``). ``gesamt`` (das
-    Auto misst «Ladung gesamt»): es gilt die Monatsregel N-555 «eigene Messung des Autos hat im Monat Vorrang» (kein Gegenstand
+    ``fahrverbrauch`` (am Auto steht nur der Fahrverbrauch): *Cockpit → Monat* November (``emob_ladung_kwh``) = Σ der Tage
+    (``eauto_5`` + ``wallbox_2``) — der Monat des Beginns nimmt die Tage (``geraete_leser._beginn_im_fenster``). ``gesamt`` (am
+    Auto hängt eine Quelle an «Ladung gesamt»): es gilt die Monatsregel N-555 «die Zahl je Auto hat im Monat Vorrang» (kein Gegenstand
     von N10, Nachmessung Fund 3) — der Monat ist die Summe der HA-Attrappe des Autos im November. Sprengsatz (``fahrverbrauch``):
     ohne «Monat des Beginns» ⇒ der Monat ist nicht die Σ der Tage. (Nachtrag N11: bis dahin gleiche Raten, blind.)"""
     import backend.services.kanal.geraete_leser as GL

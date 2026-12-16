@@ -46,20 +46,20 @@ PARAM_E_AUTO: Final[dict[str, str]] = {
     # #331 (PHEV): der REAL getankte Verbrauch des Fahrzeugs — nicht zu
     # verwechseln mit `vergleich_verbrauch_l_100km` darüber, das den FIKTIVEN
     # Vergleichs-Benziner beschreibt und sieben Produktions-Leser hat. Zwei
-    # Bedeutungen brauchen zwei Felder (Entscheidung 2, KONZEPT-WALLBOX-EAUTO
-    # Phase 4); eine Umdeutung des Vergleichsfelds hätte Zahlen bei allen
+    # Bedeutungen brauchen zwei Felder (Entscheidung 2, Phase 4 des Konzepts
+    # vom 28.8.2026, Archiv `docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md`); eine Umdeutung des Vergleichsfelds hätte Zahlen bei allen
     # Nicht-PHEV-Nutzern bewegt.
     #
-    # ⚠ **Das gesetzte Feld IST die Aussage** (Entscheidung 3): ist es > 0, hat
-    # das Fahrzeug einen Verbrenner; fehlt es, ist es ein BEV und jede Zahl
-    # bleibt exakt wie vorher. Deshalb steht es bewusst NICHT in
-    # `PARAM_E_AUTO_DEFAULTS` — ein Default würde genau die Aussage zerstören,
-    # die es trägt, und aus jedem Bestands-BEV einen Hybrid machen.
+    # Seit E-16 (15.12.2026) rechnet eedc nicht mehr damit: das Formular zeigt
+    # das Feld nicht, ein gespeicherter Wert > 0 entscheidet nur noch die
+    # Umstellung eines Bestands auf die Fahrzeugart «Plug-in-Hybrid»
+    # (`eauto_wirtschaftlichkeit.fahrzeugart_aus_altbestand`). Deshalb steht es
+    # weiter NICHT in `PARAM_E_AUTO_DEFAULTS` — ein Default machte aus jedem
+    # Bestands-BEV einen Hybrid.
     "EIGENER_VERBRAUCH_L_100KM": "eigener_verbrauch_l_100km",
-    # #331: geschätzter elektrischer Fahranteil (0–100). Fallback für die
-    # Prognose-Achse, die keine Messung hat, und für ein IST ohne gepflegten
-    # Fahrverbrauch. Ebenfalls **ohne Default** — ein erfundener Richtwert wäre
-    # eine Behauptung über ein fremdes Fahrzeug (Entscheidung 4).
+    # #331: früher der geschätzte elektrische Fahranteil (0–100). Seit E-16
+    # (15.12.2026) schätzt eedc keinen Fahranteil; der Schlüssel bleibt nur für
+    # gespeicherte Werte (Formular: «nicht mehr verwendet»). Ohne Default.
     "ELEKTRISCHER_FAHRANTEIL_PROZENT": "elektrischer_fahranteil_prozent",
     "BENZINPREIS_EURO": "benzinpreis_euro",
     "V2H_FAEHIG": "v2h_faehig",

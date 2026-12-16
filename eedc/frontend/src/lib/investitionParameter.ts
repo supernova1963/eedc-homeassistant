@@ -34,12 +34,12 @@ export const PARAM_E_AUTO = {
   PV_LADEANTEIL_PROZENT: 'pv_ladeanteil_prozent',
   VERGLEICH_VERBRAUCH_L_100KM: 'vergleich_verbrauch_l_100km',
   // #331 (PHEV): der REAL getankte Verbrauch — nicht der fiktive
-  // Vergleichs-Benziner darüber. Ist er gesetzt (> 0), hat das Fahrzeug einen
-  // Verbrenner; fehlt er, bleibt jede Zahl wie vorher. Deshalb steht er
-  // bewusst NICHT in PARAM_E_AUTO_DEFAULTS.
+  // Vergleichs-Benziner darüber. Seit E-16 (15.12.2026) nicht mehr im Formular;
+  // ein gespeicherter Wert > 0 entscheidet nur die Umstellung auf «Plug-in-Hybrid»
+  // (Backend). Deshalb steht er bewusst NICHT in PARAM_E_AUTO_DEFAULTS.
   EIGENER_VERBRAUCH_L_100KM: 'eigener_verbrauch_l_100km',
-  // #331: geschätzter elektrischer Fahranteil (0–100), Fallback ohne Messung.
-  // Ebenfalls ohne Default.
+  // #331: früher der geschätzte elektrische Fahranteil (0–100); seit E-16 nicht
+  // mehr verwendet, bleibt für gespeicherte Werte. Ohne Default.
   ELEKTRISCHER_FAHRANTEIL_PROZENT: 'elektrischer_fahranteil_prozent',
   BENZINPREIS_EURO: 'benzinpreis_euro',
   V2H_FAEHIG: 'v2h_faehig',

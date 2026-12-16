@@ -2,7 +2,7 @@
 
 Konzept Heimladung/Fahrverbrauch, Fassung 7.1, §4 (Regel 2, 3, 8). Die eine Funktion
 (``eauto_wirtschaftlichkeit.entscheide_emob_heimladung``) braucht je Monat mehr als die privaten
-Zeilen, seit ein Auto seine eigene Messung trägt:
+Zeilen, seit ein Auto seine Zahl je Auto trägt (die Zahl, die Wallbox oder evcc ihm zuordnen):
 
 * die **Dienstwagen** und **dienstlichen Wallboxen** — eine gemessene dienstliche Ladung fehlt im
   Rest der privaten Wallbox, eine dienstliche Wallbox in Betrieb macht die Felder der Dienstwagen

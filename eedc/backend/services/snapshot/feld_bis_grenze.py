@@ -466,7 +466,7 @@ def _mit_spannen(mapping: dict, key: str, spannen) -> None:
 
 #: Abschnitt 2q (H50 = A, Master 26.11.2026): die Gerätetypen, deren Feld einen ganzen Zeitraum nach seiner eigenen Grenze
 #: als «ohne Sensor» gilt (``felder_bis_grenze`` mit ``zeitraum``) — wie die Wallbox an einem Tag ganz nach der Grenze
-#: (``ohne_sensor``): das E-Auto hat dort keine eigene Messung, der Rest der Wallbox geht an es (Regel 2).
+#: (``ohne_sensor``): das E-Auto hat dort keine Zahl je Auto, der Rest der Wallbox geht an es (Regel 2).
 TYPEN_OHNE_SENSOR_IM_ZEITRAUM = frozenset({"e-auto"})
 
 
@@ -497,7 +497,7 @@ def ohne_sensor_im_zeitraum(grenzen_je_key: Optional[dict], zeitraum: tuple[int,
     ``teilweise`` (Teil 2s, Q1 — «der Monat ist die Summe der Tage»): schon eine Spanne, die den Zeitraum nur trifft
     (``schneidet_regel_null``, der Monat des Wechsels auf «Keine»), macht das Feld dort «ohne Sensor». Der Aufrufer setzt es nur,
     wenn im Zeitraum eine private Wallbox misst — dann bekommt das Auto den Rest der Wallbox, wie es die Tage zählen. Nur die
-    Heimlade-Felder (``LADE_FELDER_TEILWEISE``, die eigene Messung des Autos); Kilometer und Fahrverbrauch tragen ihre Werte bis
+    Heimlade-Felder (``LADE_FELDER_TEILWEISE``, die Zahl je Auto); Kilometer und Fahrverbrauch tragen ihre Werte bis
     zum Wechsel weiter."""
     out = set()
     for key, liste in (grenzen_je_key or {}).items():

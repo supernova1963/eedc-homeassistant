@@ -2,7 +2,7 @@
 
 > ## **Historie und verworfene Wege. Kein gültiges Dokument.**
 >
-> Am 2026-08-28 aus [`KONZEPT-WALLBOX-EAUTO.md`](../KONZEPT-WALLBOX-EAUTO.md) herausgelöst, als
+> Am 2026-08-28 aus [`KONZEPT-WALLBOX-EAUTO.md`](KONZEPT-WALLBOX-EAUTO-2026-08-28.md) herausgelöst, als
 > der Bau durch war. Dort steht die **Regel** — hier stehen der Migrationspfad, die Etappen-Pläne
 > und die Fragen, die sich mit dem Bau erledigt haben.
 >

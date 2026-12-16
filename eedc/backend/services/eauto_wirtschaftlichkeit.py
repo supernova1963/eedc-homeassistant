@@ -297,7 +297,7 @@ def berechne_eauto_ersparnis(
     if km_gefahren <= 0:
         # ⭐ N-555 Stufe 2 (Konzept Regel 2, E6): ohne km gibt es keinen vermiedenen
         # Verbrenner — die Stromrechnung eines Autos, das geladen hat, bleibt aber
-        # stehen. Bis 26.09.2026 stand hier „alles 0"; ein gemessenes Auto, das im
+        # stehen. Bis 26.09.2026 stand hier „alles 0"; ein Auto mit Zahl je Auto, das im
         # Monat nicht gefahren ist, verlor so still seine Stromkosten (dasselbe
         # `km > 0`-Tor wie in Übersicht und T-Konto). Ohne Ladung bleibt es bei 0.
         pv_kosten_0 = heimladung_stromkosten_euro(
@@ -596,7 +596,7 @@ def compute_emob_pool_attribution(
     """Aggregiert das Wallbox-IMD-`verbrauch_daten` zum km-verteilbaren Pool und
     entscheidet **strukturell**, ob dieser Pool die E-Auto-Sichten speist.
 
-    Phase-2a-Regel (`docs/KONZEPT-WALLBOX-EAUTO.md`, Entscheidung 1): sobald eine
+    Phase-2a-Regel (Entscheidung 1, Archiv `docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md`): sobald eine
     Wallbox-Investition Heimladung trägt, ist sie die kanonische Quelle
     (`use_wb_pool=True`) — unabhängig davon, wie viel (ggf. verirrte) Heimladung
     auf den E-Auto-IMD steht. Das löst den früheren Magnituden-Vergleich ab, der
@@ -1103,7 +1103,7 @@ def get_emob_heimladung_canonical(
 ) -> EmobLadungPool:
     """Kanonische E-Mob-Heimladung über eine **strukturelle** Quellen-Regel.
 
-    Phase-2a-Helfer (`docs/KONZEPT-WALLBOX-EAUTO.md`, Entscheidung 1). Wählt die
+    Phase-2a-Helfer (Entscheidung 1, Archiv `docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md`). Wählt die
     Quelle deterministisch — nicht magnitudenabhängig (die frühere Magnituden-
     Heuristik `wb.ladung_kwh >= ea.ladung_kwh` kippte bei verirrten Streudaten):
 
@@ -1193,7 +1193,9 @@ class DienstlicheLadung:
 
 
 #: Art der Heimladung EINES privaten Autos im Monat (Stufe 2, Regel 2).
-#: Schritt 1: eigene Messung („Heim: PV/Netz/gesamt" mit Wert, auch 0, oder — laufend — Quelle).
+#: Schritt 1: Zahl je Auto („Heim: PV/Netz/gesamt" mit Wert, auch 0, oder — laufend — Quelle). Der Name
+#: ``gemessen`` meint die Zahl, die Wallbox oder evcc dem Auto zuordnen (E-4b), keinen Wert der Fahrzeug-Seite;
+#: er bleibt (gespeicherte Art, Schnittstellen), docs/EMOBILITAET.md §8.
 ART_GEMESSEN = "gemessen"
 #: Schritt 3: sein Anteil am Rest der Wallbox (nach km, bei 0 km zusammen gleich verteilt — E6).
 ART_REST = "rest"
@@ -1228,7 +1230,7 @@ class EmobHeimladungEntscheid:
     #: Gastfahrzeuge (``gast_je_auto``), der nicht zugeordnete Rest und Dienstwagen stehen NICHT
     #: darin — sie haben für den Haushalt keine Ersparnis (E-15, E-17). Die Messung der Wallbox (Regel 0) steht getrennt in
     #: ``wallbox_summe``; trägt sie über 0, gilt ``wallbox_summe = Topf + Rest nicht
-    #: zugeordnet + Gastfahrzeuge + Dienstwagen gemessen`` (solange die Autos sie nicht übersteigen, E2).
+    #: zugeordnet + Gastfahrzeuge + Dienstwagen mit Zahl`` (solange die Autos sie nicht übersteigen, E2).
     #: ``pool.quelle`` ∈ {wallbox, e-auto, null, schaetzung, leer} sagt, was den Monat
     #: **bestimmt** (``wallbox``: die Wallbox trägt einen Wert über 0), nicht, woraus der
     #: Topf besteht.
@@ -1248,16 +1250,17 @@ class EmobHeimladungEntscheid:
     #: Übersicht, Hub, Aussichten, HA-Export), lesen hier statt selbst zu verteilen.
     je_auto: dict[int, AutoHeimladung] = field(default_factory=dict)
     #: Schritt 2: der Rest der Wallbox (PV, Netz) — ``rest_zugeordnet`` sagt, ob er an
-    #: private Autos ohne Messung ging (sonst «nicht zugeordnet», E-17: Fahrzeuge ohne Eintrag, Verluste — nur
+    #: private Autos ohne Zahl je Auto ging (sonst «nicht zugeordnet», E-17: Fahrzeuge ohne Eintrag, Verluste — nur
     #: Verbrauch). Gastfahrzeuge mit Zahl sind schon abgezogen (``gast_je_auto``).
     rest_pv_kwh: float = 0.0
     rest_netz_kwh: float = 0.0
     rest_zugeordnet: bool = False
     #: Trägt eine private Wallbox im Monat einen Wert (auch 0) oder — laufend — eine Quelle?
     wallbox_hat_wert: bool = False
-    #: Dienstwagen mit eigener Messung, deren Menge vom Rest abgezogen ist (Regel 3).
+    #: Dienstwagen mit Zahl je Auto an „Heim: …", deren Menge vom Rest abgezogen ist (Regel 3). Der Name
+    #: ``dienstwagen_gemessen`` meint diese Zahl der Ladeseite (E-4b), docs/EMOBILITAET.md §8.
     dienstwagen_gemessen: frozenset = frozenset()
-    #: Dienstwagen ohne eigene Messung (Schätzung oder nichts) — nicht an einer
+    #: Dienstwagen ohne Zahl je Auto (Schätzung oder nichts) — nicht an einer
     #: dienstlichen Wallbox. Community E3 und Checker-Hinweis E7 fragen danach.
     dienstwagen_ungemessen: frozenset = frozenset()
     #: Ist im Monat eine dienstliche Wallbox in Betrieb (Regel 3)?
@@ -1370,8 +1373,12 @@ def eigene_messung_des_autos(
     pv_quote: Optional[float] = None,
     block=None,
 ) -> Optional[tuple[float, float, bool]]:
-    """Regel 2 Schritt 1: die eigene Messung EINES Autos — ``(pv, netz, anteil_abgeleitet)``
-    oder ``None`` (keine eigene Messung).
+    """Regel 2 Schritt 1: die Zahl EINES Autos an „Heim: …" — ``(pv, netz, anteil_abgeleitet)``
+    oder ``None`` (keine Zahl).
+
+    Der Name ``eigene_messung_des_autos`` stammt aus der Zeit vor E-2 und bleibt: gemeint ist die Zahl,
+    die Wallbox oder evcc dem Auto an „Heim: PV/Netz/gesamt" zuordnen (E-4b) — kein Wert der Fahrzeug-Seite
+    (docs/EMOBILITAET.md §8).
 
     * „Heim: PV" oder „Heim: Netz" tragen einen Wert (auch 0) ⇒ diese. Ist nur eines
       erfasst, zählt das andere als 0 — außer „Heim: gesamt" steht daneben: dann ist das
@@ -1444,19 +1451,19 @@ def entscheide_emob_heimladung(
     Stufe 2 (Konzept Heimladung/Fahrverbrauch, Fassung 7.1, §4 — Gernots Modell vom
     24.09.2026), ersetzt Regel 2-Ü:
 
-    1. **Jedes Auto mit eigener Messung trägt seine eigene** (``eigene_messung_des_autos``) —
+    1. **Jedes Auto mit Zahl je Auto trägt sie** (``eigene_messung_des_autos``) —
        private Autos und Dienstwagen gleich, auch neben einer Wallbox, unabhängig von km.
     2. **Der Rest der Wallbox:** trägt eine private Wallbox in Betrieb einen Wert (auch 0)
        oder — laufend — eine Quelle, ist Rest = Σ Wallbox − Σ eigene Messungen, nie unter 0;
        sein PV-Teil = PV der Wallbox − PV der Autos, in ``[0, Rest]``. Autos + Rest = Wallbox.
-    3. **Wer den Rest bekommt:** nach km die privaten Autos ohne eigene Messung, bei 0 km
+    3. **Wer den Rest bekommt:** nach km die privaten Autos ohne Zahl je Auto, bei 0 km
        zusammen gleich verteilt (E6); ohne Empfänger «nicht zugeordnet» (E-17). Ein Gastfahrzeug ist nie Empfänger.
 
     Ist die Wallbox **leer** oder keine private Wallbox in Betrieb, gilt für jedes private
-    Auto ohne Messung Regel 1: ein Heimlade-Feld mit Wert (auch 0) ⇒ 0, sonst der
+    Auto ohne Zahl je Auto Regel 1: ein Heimlade-Feld mit Wert (auch 0) ⇒ 0, sonst der
     Fahrverbrauch als Schätzung.
 
-    **Dienstwagen (Regel 3):** mit eigener Messung ist sie die dienstliche Ladung und fehlt
+    **Dienstwagen (Regel 3):** mit Zahl je Auto ist sie die dienstliche Ladung und fehlt
     im Rest; ohne ist der Fahrverbrauch die Schätzung (als Netz) und wird **nie** vom Rest
     abgezogen. Ist eine **dienstliche Wallbox in Betrieb**, ist ihre Menge die dienstliche
     Ladung, Felder und Schätzung der Dienstwagen zählen dann nicht.
@@ -1490,12 +1497,12 @@ def entscheide_emob_heimladung(
             Investitionsliste).
         dienstwagen_in_betrieb: die Dienstwagen in Betrieb im Monat — auch die ohne
             Monatszeile. Für die Frage „nur eine Wallbox?" (W-1, unten) und — ohne Zeile,
-            ohne dienstliche Wallbox in Betrieb — als Dienstwagen ohne eigene Messung
+            ohne dienstliche Wallbox in Betrieb — als Dienstwagen ohne Zahl je Auto
             (``dienstwagen_ungemessen``, Community E3). ``None`` ⇒ nur die Dienstwagen mit Zeile.
 
         bloecke: N-555 Stufe 3 — ``inv_id → BlockMonat`` der Autos (privat und Dienstwagen),
             deren Ladeblöcke in diesem Monat gelten (``monats_aus_tagen.emob_je_auto``, W-C
-            geprüft). Sie sind die eigene Messung des Autos an der Stelle von „Heim: gesamt"
+            geprüft). Sie sind die Zahl je Auto an der Stelle von „Heim: gesamt"
             (Regel 9 Punkt 3); Regel 7 vergleicht damit dieselbe Größe. ``None`` ⇒ Stufe 2.
         speicher_quote: N-569-Ergänzung — der Speicheranteil der Heimladung dieses Monats aus
             der Tagesebene (``TagesMonatsSumme.abgeleiteter_speicher_anteil``, 0…1). Er füllt

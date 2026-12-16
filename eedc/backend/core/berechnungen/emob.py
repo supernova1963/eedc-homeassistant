@@ -19,7 +19,8 @@ Quellen-Vorrang:
   3. **Keine Basis** (kein Verbrauch, keine Ladung oder km = 0) → ``None``
      („—", NICHT 0,0 — eine erfundene Null ist irreführend).
 
-Hintergrund `verbrauch_kwh`-Überladung: docs/KONZEPT-WALLBOX-EAUTO.md §A.
+Hintergrund `verbrauch_kwh`-Überladung: docs/BERECHNUNGEN.md «Heimladung und Fahrverbrauch — zwei
+verschiedene Mengen (ab N-555)», docs/EMOBILITAET.md §3 und §4.8.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Optional
 
-# Quellen-Marker für die UI (ehrliches Label je nach Berechnungsbasis).
+# Quellen-Marker für die UI (ehrliches Label je nach Berechnungsbasis). ``gemessen`` meint hier den
+# Fahrverbrauch («Verbrauch» am E-Auto) als Basis — nicht die Heimladung (docs/EMOBILITAET.md §8).
 QUELLE_GEMESSEN = "gemessen"
 QUELLE_LADUNG = "ladung"
 QUELLE_KEINE = "keine"

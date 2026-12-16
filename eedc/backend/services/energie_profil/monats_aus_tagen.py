@@ -111,7 +111,8 @@ class TagesMonatsSumme:
     #: MENGE**, sondern eine Aufteilung: die Menge bleibt Sache der
     #: Monatszeile. Die Auflage aus dem Klassen-Docstring ist erfüllt — die
     #: Regel wurde am 2026-08-08 gegen evcc als externe Referenz vermessen
-    #: (963 kWh, −3,2 pp), nachzulesen in `KONZEPT-WALLBOX-EAUTO.md` Phase 5.
+    #: (963 kWh, −3,2 pp), nachzulesen im Archiv `docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md`
+    #: Phase 5; die Messung vom 14.12.2026 steht in BERECHNUNGEN «PV-Anteil der Heimladung».
     emob_ladung_pv_abgeleitet_kwh: float = 0.0
     emob_ladung_netz_abgeleitet_kwh: float = 0.0
     #: N-569-Ergänzung: davon aus dem Speicher (Teilmenge des PV-Teils); ``None`` = kein Tag
@@ -555,7 +556,7 @@ async def emob_je_auto_monate(
 
 
 def _deckt_ab(beginn, erster_aktiver: Optional[date]) -> bool:
-    """Nachtrag N9 (P2): die eigene Messung gilt im Monat nur, wenn die Quelle von «Heim: gesamt» ab dem ersten Tag Werte
+    """Nachtrag N9 (P2): die Zahl je Auto gilt im Monat nur, wenn die Quelle von «Heim: gesamt» ab dem ersten Tag Werte
     führt, an dem das Auto im Monat in Betrieb ist (bis gestern) — sonst trügen die Blöcke ab Monatsmitte den ganzen Monat
     (Produktiv-Kopie 03/2026: Quelle ab 27.03., Blöcke 41,35 kWh gegen die Wallbox-Zeile 239,8)."""
     from datetime import datetime
@@ -599,7 +600,7 @@ async def _messung_beginnt(db: AsyncSession, anlage_id: int, autos: dict) -> dic
 async def _monat_eines_wechsels(db: AsyncSession, anlage_id: int, schluessel: MonatsSchluessel) -> bool:
     """Teil 2s (Q1): im Monat, in dem ein Feld eines E-Mob-Geräts auf «Keine» geht, nimmt der Monat die Tage
     (``kanal/geraete_leser.monat_eines_wechsels``, ``_monat_aus_tagen``) — die Ladeblöcke sind dort nicht die Messung (Stufe 2):
-    sonst trüge ein Auto, das im Monat als «ohne Sensor» gilt, seine Blöcke bis zum Wechsel als eigene Messung. **Teil 2t
+    sonst trüge ein Auto, das im Monat als «ohne Sensor» gilt, seine Blöcke bis zum Wechsel als Zahl je Auto. **Teil 2t
     (Punkt 4):** sie tragen dort nur ihre Ladevorgänge (``BlockMonat.nur_vorgaenge``) — keine Zahl, die vorher da war,
     verschwindet. (Die 719 statt 720 Stunden aus 2s: der Block der Stunde 30.11. 23–24 entsteht mit dem Tag 01.12., Fenster
     ``[Vortag 23:00, 23:00)``; gemessen in Teil 2t, kein Fehler des Monats.)"""

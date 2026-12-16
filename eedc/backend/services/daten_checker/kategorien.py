@@ -116,9 +116,9 @@ class CheckKategorie(str, Enum):
     # und keine für einzelne Strings (Nulleinspeisung, autarke Tage, Schnee, Teilbeschattung sind richtige
     # Datenlagen). Kein Reparatur-Knopf.
     PV_ZAEHLER_STEHT = "pv_zaehler_steht"
-    # Wallbox/E-Auto Phase 2a aus KONZEPT-WALLBOX-EAUTO.md: wenn EAuto-
+    # Wallbox/E-Auto Phase 2a (Archiv docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md): wenn EAuto-
     # Investition UND Wallbox-Investition beide Heimladungs-Werte tragen,
-    # messen sie häufig denselben Stromfluss aus zwei Perspektiven. Die
+    # steht häufig derselbe Stromfluss zweimal da. Die
     # Read-Sites wählen die Quelle strukturell (Wallbox vorhanden → Wallbox),
     # die einmalige Migration konsolidiert Bestände in den Wallbox-Slot. Was
     # die Migration NICHT verlustfrei auflösen kann (Total auf der einen,

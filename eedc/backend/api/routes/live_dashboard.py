@@ -771,7 +771,8 @@ def _generate_demo_tagesverlauf(anlage_id: int) -> dict:
     Dieselbe Demo-Anlage wie `_generate_demo_data` — dieselben Schlüssel, damit
     Energiefluss, Tagesverlauf und Heute-Kacheln einander nicht widersprechen.
     Wie im echten Pfad keine E-Auto-Serie: existiert eine Wallbox-Serie, entfällt
-    jede E-Auto-Serie (KONZEPT-WALLBOX-EAUTO §Gebaut).
+    jede E-Auto-Serie (BERECHNUNGEN «Heimladung und Fahrverbrauch», Absatz «Tag und
+    Stunde»; docs/EMOBILITAET.md §4.3).
     """
     import math
 

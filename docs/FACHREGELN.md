@@ -26,7 +26,7 @@
 
 ## Aufbau (für Mensch, Hook und Wächter)
 
-Ein Bereich ist ein Abschnitt `## Bereich: <Name>` mit vier Unterabschnitten:
+Ein Bereich ist ein Abschnitt `## Bereich: <Name>` mit vier Unterabschnitten und einem fünften, optionalen:
 
 - `### Karten-Zeilen` — die Zeilen der Bereichs-Karte, die dieser Abschnitt trägt, je Zeile ihr Kurzname (Text der ersten
   Spalte bis vor « (» bzw. «: »).
@@ -35,6 +35,12 @@ Ein Bereich ist ein Abschnitt `## Bereich: <Name>` mit vier Unterabschnitten:
   beginnen, meinen das Schwester-Repo `eedc-community` (erkannt am Ordnernamen im Pfad).
 - `### Regeln` — je Satz eine Überschrift `#### <Kennung> · <Titel>` und die Zeilen **Regel**, **Status**, optional
   **Stand**, **Entscheid** (nur bei «gemeinsam entschieden»), **Quelle**, **Gelesen an**.
+- `### Pflichtlektüre` (optional) — je Zeile ein Dokument in Backticks, relativ zur Repo-Wurzel. Der Hook
+  `scripts/fachregeln-hook.py` verweigert einer Sitzung die erste Änderung (Edit, Write, MultiEdit, NotebookEdit) an einer
+  Datei des Bereichs, an der Pflichtlektüre selbst und an `docs/FACHREGELN.md`, bis die Sitzung das Dokument ganz
+  gelesen hat; nach einer Zusammenfassung des Gesprächs gilt es wieder als ungelesen. Grenze: Änderungen über die Shell
+  sperrt er nicht.
+  Probe: `eedc/backend/tests/test_fachregeln_hook_sperre.py`.
 - `### Verbotene Wendungen` — je Zeile eine Wendung in «…», die in Doku, Backend-Produktcode und Frontend nicht als eigene
   Aussage stehen soll (Groß-/Kleinschreibung egal). Den heutigen Bestand hält
   `eedc/backend/tests/fachregeln_wendungen_baseline.txt` fest; er darf nur schrumpfen.
@@ -81,12 +87,16 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - `eedc/backend/tests/test_n557_*.py`
 - `eedc/backend/tests/test_pv_anteil_ladung*.py`
 - `eedc/backend/tests/test_p433_2b_k*.py`
-- `docs/KONZEPT-WALLBOX-EAUTO.md`
+- `docs/EMOBILITAET.md`
 - `docs/daten-checker/emob_*.md`
 - `docs/daten-checker/eauto_*.md`
 - `docs/daten-checker/wallbox_*.md`
 - `eedc-community/backend/core/mengen_plausibel.py`
 - `eedc-community/backend/dz/`
+
+### Pflichtlektüre
+
+- `docs/EMOBILITAET.md`
 
 ### Regeln
 
@@ -166,14 +176,16 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 
 - **Regel:** Ohne Zahl je Auto von der Ladeseite (keine Chips, kein Fahrzeug-Zähler) trennt eedc eine Gast-Ladung
   nicht: die ganze Wallbox zählt für die privaten Autos. Wer Gäste getrennt führen will, braucht Chips. Das ist eine
-  Grenze von eedc, kein Fehler; ihr Ort in der Doku wird im Vorhaben «Heim-Felder am E-Auto» benannt.
+  Grenze von eedc, kein Fehler; sie steht in `docs/EMOBILITAET.md` §7 und im Handbuch Bedienung §3.6a «Grenzen der
+  E-Mobilität».
 - **Status:** gemeinsam entschieden (13.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 13.12.2026: «Als Grenze definieren wäre mein Vorschlag» und «Dann würde ich sagen, wenn ich Gäste
   laden lassen will, muss ich Chips haben.» (`~/.claude/plans/STAND.md` «Laufend», Einträge 13.12. 12:46 und 12:51)
 - **Quelle:** `~/.claude/plans/STAND.md` «Laufend», Einträge 13.12. 12:46 und 12:51
 - **Gelesen an:** BERECHNUNGEN «Heimladung und Fahrverbrauch», Regel 2 Schritt 3 (der Rest der Wallbox geht nach
-  Kilometern an die privaten Autos ohne Wert; gibt es keines, ist er «nicht zugeordnet (Gast, Verluste)»); Issue #453
+  Kilometern an die privaten Autos ohne Wert; gibt es keines, ist er «nicht zugeordnet (Gast, Verluste)»); Issue #453;
+  `docs/EMOBILITAET.md` §7 und `docs/HANDBUCH_BEDIENUNG.md` §3.6a (Punkt «Gastfahrzeug ohne Zahl»); Befund
+  `eauto_gast_ohne_zahl` in `eedc/backend/services/daten_checker/emob_fahrzeugart.py`
 
 #### E-5 · Heim-Felder werden seit 4.3.7 nicht mehr überall angeboten
 
@@ -286,7 +298,8 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   Wallbox-Wert über 0, ist der Wallbox-Wert die Heimladung (Ladung = Wallbox + Extern, PV-Teil = PV-Teil der Wallbox); hat
   die Anlage eine Wallbox, die Zeile aber weder Wallbox-Wert noch Heimladung am E-Auto, zählt sie für «Verbrauch je 100 km»
   nicht; sonst gilt die Zeile wie gesendet. Trägt eine Zeile das Feldpaar «Ladung je 100 km» (E-20), geht das
-  Paar vor (16.12.2026; noch nicht gebaut).
+  Paar vor (16.12.2026; gebaut im Community-Repo mit Commit `78f7f2d`, der mit dem Add-on-Release hinausgeht, das das
+  Paar sendet).
 - **Status:** gemeinsam entschieden (13.12.2026)
 - **Entscheid:** Gernot 13.12.2026: «Ja, aber ggf. bei Änderungen in den apps berücksichtigen» — Gernot folgt der
   Empfehlung der Sitzung (`~/.claude/plans/STAND.md` «Laufend», Eintrag 13.12. 11:04); gebaut im Community-Repo, Commit
@@ -458,7 +471,6 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   der Anwender, grobe Ausreißer fängt der Median. Im Community-Reiter des Add-ons heißt die Zahl «Ladung je 100 km» mit dem
   Hinweis «mit Ladeverlusten».
 - **Status:** gemeinsam entschieden (13.12.2026 · 16.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 13.12.2026 zur Regel des Feldpaars: «1. OK, Empfehlung» (Fundregister N-874, Feld `entscheid`) ·
   Gernot 16.12.2026 im Auswahl-Dialog: zu Zeilen ohne Paar «Alte Regel bis neu gesendet»; zur Frage, ob ein Auto mit unklarer
   Heimladung herausfällt, «Nein, wörtlich wie am 13.12.» — gegen die Empfehlung der Sitzung; zur Beschriftung: «Wegen mir
@@ -468,10 +480,14 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   (`~/.claude/plans/STAND.md` «Laufend», Einträge vom 16.12.)
 - **Quelle:** Fundregister `~/.claude/plans/fundregister.yaml`, N-874; Bauplan
   `~/claude/eedc-werkzeug-daten/erhebungen/emob-abschluss-2026-12-15/stufe4/bauplan-stufe-4.md` (Bau-Sitzung 16.12.2026)
-- **Gelesen an:** `eedc/backend/services/community_service.py` (Bau von `eauto_ladung_gesamt_kwh` und `eauto_km`,
-  `_km_der_sendung` — am Stand `563f7f19b` ohne das Paar); `eedc-community/backend/core/mengen_plausibel.py` (Kommentar «Die
-  Stelle für das spätere Feldpaar», Arbeitsname `eauto_verbrauch_basis_kwh` / `eauto_verbrauch_basis_km`); Messung der
-  Bau-Sitzung `stufe4/mess/tabelle-s4.txt`, vom Master gelesen (Lage des Melders #453: Seite 37,5, Paar 35,7, Add-on 35,7)
+- **Gelesen an:** gebaut im Add-on mit Commit `d325c7e9f`: `eedc/backend/services/monats_fakten/ableitungen.py`
+  (`eauto_ladung_je_100km_des_fakts` — ruft `eauto_effizienz_monat` aus `eedc/backend/core/berechnungen/emob.py` ohne
+  Fahrverbrauch), `eedc/backend/services/community_service.py` (`_feldpaar_ladung_je_100km`, Felder
+  `eauto_verbrauch_basis_kwh` und `eauto_verbrauch_basis_km`), `eedc/backend/services/community_nachsenden.py`
+  (`SCHEMA_STAND`), Beschriftung in `eedc/frontend/src/pages/community/`; gebaut im Community-Repo mit Commit `78f7f2d`
+  (`eedc-community/backend/core/mengen_plausibel.py`), der mit dem Add-on-Release hinausgeht; Messung der Bau-Sitzung
+  `stufe4/mess/tabelle-s4.txt` und `stufe4/sb/tabelle-sb.txt`, vom Master gelesen (Lage des Melders #453: Seite 37,5,
+  Paar 35,7, Add-on 35,7; 50 Lage-Monate «ungleich: 0»)
 
 ### Verbotene Wendungen
 

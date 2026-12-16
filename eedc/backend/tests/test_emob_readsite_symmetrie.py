@@ -1,7 +1,7 @@
 """Phase 2a — Pflicht-Symmetrie-Test: alle E-Mob-Read-Sites liefern für
 dieselbe Anlage denselben Heimladungs-Wert.
 
-Hintergrund (`docs/KONZEPT-WALLBOX-EAUTO.md`, Etappe 2): die Heimladungs-Quelle
+Hintergrund (Archiv `docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md`, Etappe 2): die Heimladungs-Quelle
 wurde von einer datenabhängigen Magnituden-Heuristik (`wb >= ea`) auf eine
 strukturelle Regel (Wallbox vorhanden + hat Heimladung → Wallbox) umgestellt.
 Jede Read-Site routet ihre Quellen-Entscheidung über genau EINEN von zwei

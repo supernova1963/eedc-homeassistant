@@ -101,7 +101,7 @@ async def test_emob_quellenwahl_ist_strukturell_nicht_magnitudenabhaengig(db):
 
     Hier trägt die E-Auto-Zeile den **größeren** Netzanteil (300 gegen 50).
     Ein Magnituden-Pool nähme sie; der Kanon nimmt trotzdem die Wallbox
-    (KONZEPT-WALLBOX-EAUTO Entscheidung 1 — #262 junky84 hatte 3.300 kWh
+    (Entscheidung 1 des archivierten Konzepts vom 28.8.2026 — #262 junky84 hatte 3.300 kWh
     Streudaten auf der E-Auto-IMD). Dieser Test hält fest, dass die Route
     dieselbe Regel erbt wie ROI, Aussichten, HA-Export und Vorjahresvergleich,
     statt sich eine eigene zu bauen.
