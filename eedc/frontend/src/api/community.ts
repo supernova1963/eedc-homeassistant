@@ -53,6 +53,11 @@ export interface MonatswertPreview {
   eauto_ladung_extern_kwh?: number
   eauto_km?: number
   eauto_v2h_kwh?: number
+  /** «Ladung je 100 km» (Fachregel E-20): Ladung zu Hause und unterwegs der privaten E-Autos mit Kilometern und Ladung —
+   *  in jedem Monat mit privatem E-Auto, 0 und 0 heißt «kein Wert». */
+  eauto_verbrauch_basis_kwh?: number
+  /** Die Kilometer dieser Autos — das Gegenstück zu `eauto_verbrauch_basis_kwh`. */
+  eauto_verbrauch_basis_km?: number
   // Wallbox
   wallbox_ladung_kwh?: number
   wallbox_ladung_pv_kwh?: number

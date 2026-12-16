@@ -124,6 +124,34 @@ describe('GeteilteFelderDetail', () => {
     expect(screen.getByText(/24 Felder/)).toBeInTheDocument()
   })
 
+  it('E-20: das Feldpaar «Ladung je 100 km» steht als zwei Zeilen, auch als 0 und 0 («kein Wert»)', () => {
+    const LABELS = ['E-Auto Ladung für „Ladung je 100 km“', 'E-Auto Kilometer für „Ladung je 100 km“']
+    // Gegenprobe: ohne das Paar in der Sendung keine Zeile.
+    const { unmount } = render(<GeteilteFelderDetail v={PAYLOAD} />)
+    for (const label of LABELS) expect(screen.queryByText(label)).toBeNull()
+    unmount()
+
+    const [mai, juni] = PAYLOAD.monatswerte
+    const { unmount: weg } = render(<GeteilteFelderDetail v={{
+      ...PAYLOAD,
+      monatswerte: [mai, { ...juni, eauto_verbrauch_basis_kwh: 120, eauto_verbrauch_basis_km: 336 }],
+    }} />)
+    for (const label of LABELS) expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText('120,0 kWh')).toBeInTheDocument()
+    expect(screen.getByText('336,0 km')).toBeInTheDocument()
+    expect(screen.getByText(/18 Felder/)).toBeInTheDocument()
+    weg()
+
+    // 0/0 ist ein gesendeter Wert und steht da.
+    render(<GeteilteFelderDetail v={{
+      ...PAYLOAD,
+      monatswerte: [mai, { ...juni, eauto_verbrauch_basis_kwh: 0, eauto_verbrauch_basis_km: 0 }],
+    }} />)
+    for (const label of LABELS) expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText('0,0 kWh')).toBeInTheDocument()
+    expect(screen.getByText('0,0 km')).toBeInTheDocument()
+  })
+
   it('R15-8: der laufende Monat ist NICHT der Beispiel-Monat', () => {
     const heute = new Date()
     const lauf = { jahr: heute.getFullYear(), monat: heute.getMonth() + 1 }

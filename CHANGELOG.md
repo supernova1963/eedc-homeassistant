@@ -19,6 +19,16 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Changed
 
+- **Community: „Ladung je 100 km“ statt „Verbrauch“.** eedc sendet der Community je Monat mit privatem E-Auto zwei neue
+  Felder: die geladene Energie der privaten E-Autos mit Kilometern und Ladung – zu Hause die Zahl, die Wallbox oder evcc
+  dem Auto an „Heim: gesamt“ zuordnen, sonst sein Teil der Wallbox-Ladung, nie eine Schätzung aus dem Fahrverbrauch, dazu
+  die Ladung unterwegs – und die Kilometer dieser Autos; zählt kein Auto, gehen 0 und 0 („kein Wert“). Die Community-Seite
+  rechnet „Verbrauch je 100 km“ damit, wo eine Anlage sie sendet: mit mehreren E-Autos stimmt die Zahl jetzt (gemeldet
+  37,5 statt 35,7 kWh/100 km, #453), und eine Anlage, die nur an der Wallbox misst, bekommt eine. Im Community-Reiter
+  heißt die Zahl „Ladung je 100 km“ mit dem Hinweis „mit Ladeverlusten“ (Kachel, Übersicht, Spalte der
+  Nutzungsintensität, Tipp über 20). Die Liste der gesendeten Felder zeigt die zwei neuen Zeilen. Wer automatisch teilt,
+  sendet nach dem Update einmal neu; die übrigen sehen den Hinweis mit „Jetzt übertragen“. Ältere Sendungen zeigt die
+  Community-Seite weiter nach der bisherigen Regel, bis die Anlage neu sendet.
 - **Portal-Import evcc: keine gefahrenen Kilometer mehr.** evcc führt je Ladevorgang nur den Kilometerstand, keine Strecke
   je Monat. eedc rechnete daraus „Gefahrene km“ als höchsten minus niedrigsten Stand im Monat – dabei fehlte die Strecke
   zwischen dem letzten Ladevorgang eines Monats und dem ersten des nächsten, und mit zwei Fahrzeugen im Export mischten sich

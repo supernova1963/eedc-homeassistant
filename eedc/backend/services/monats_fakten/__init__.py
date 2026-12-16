@@ -120,6 +120,7 @@ from backend.services.monats_fakten.bau import (  # noqa: F401 — Re-Export
 from backend.services.monats_fakten.ableitungen import (  # noqa: F401 — Re-Export
     ist_pv_ladeanteil_prozent,
     eauto_effizienz_des_fakts,
+    eauto_ladung_je_100km_des_fakts,
     emob_ladung_der_co2_bilanz,
     emob_nicht_zugeordnet_und_gast,
     extern_euro_der_ersparnis,
@@ -184,6 +185,7 @@ __all__ = [
     "finanz_zeile_eingabe",
     "kennzahlen_aus_fakten",
     "eauto_effizienz_des_fakts",
+    "eauto_ladung_je_100km_des_fakts",
     "emob_ladung_der_co2_bilanz",
     "emob_nicht_zugeordnet_und_gast",
     "extern_euro_der_ersparnis",

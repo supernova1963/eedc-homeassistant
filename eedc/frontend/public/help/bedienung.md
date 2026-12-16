@@ -1697,9 +1697,11 @@ Der Community-Bereich hat **sechs Reiter**: **Übersicht · PV-Ertrag · Kompone
 |------------|------------|
 | **Speicher** | Zyklen/Jahr, Wirkungsgrad, Netzlade-Anteil — ohne Community-Vergleich; dazu die Community-Verteilung nach Kapazitätsklasse |
 | **Wärmepumpe** | JAZ vs. Community (gleiche Bauart, wenn bekannt), Stromverbrauch, Wärmeerzeugung; dazu die Community-JAZ nach Bauart und nach Region |
-| **E-Auto** | PV-Ladeanteil vs. Community, Ladung gesamt, Verbrauch kWh/100 km, gefahrene km, V2H-Entladung (falls vorhanden); dazu die Community nach Nutzungsintensität |
+| **E-Auto** | PV-Ladeanteil vs. Community, Ladung gesamt, Ladung je 100 km (kWh/100 km, mit Ladeverlusten), gefahrene km, V2H-Entladung (falls vorhanden); dazu die Community nach Nutzungsintensität |
 | **Wallbox** | PV-Ladeanteil vs. Community, Ladung gesamt, Ladevorgänge |
 | **Balkonkraftwerk** | Spezifischer Ertrag vs. Community, Erzeugung, Eigenverbrauch % |
+
+> **Ladung je 100 km** ist die geladene Energie deiner privaten E-Autos — zu Hause und unterwegs — geteilt durch ihre gefahrenen Kilometer. Zu Hause zählt die Zahl, die Wallbox oder evcc dem Auto an „Heim: gesamt“ zuordnen, sonst sein Teil der Wallbox-Ladung; nie eine Schätzung aus dem Fahrverbrauch. Es zählen nur Autos, die im Monat Kilometer **und** Ladung haben. Weil die Ladeverluste darin stecken, liegt die Zahl über dem Fahrverbrauch, den das Fahrzeug selbst anzeigt (und den *Cockpit → Monat* nimmt, wenn du ihn pflegst). Fehlt die Kachel „Ladung gesamt“, kennt der Community-Server für den Zeitraum nur den Wallbox-Wert — die Zahl „Ladung je 100 km“ steht trotzdem.
 
 **Regional** — interaktive Deutschlandkarte (Farbkodierung nach spezifischem Ertrag; Hover zeigt Bundesland-Details), Bundesland-Tabelle und regionale Einordnung.
 

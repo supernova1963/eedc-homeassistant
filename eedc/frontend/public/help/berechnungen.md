@@ -1436,7 +1436,28 @@ solange mindestens ein Auto mit Basis über die Ladung rechnet — nichts wird v
 über die Summen aller Autos: die Ladung eines Autos ohne km stand im Zähler ohne seinen Nenner (gemeldet 37,5 statt 35,7),
 der gemessene Fahrverbrauch eines Autos wurde durch die km beider geteilt (26,6 «gemessen» statt 28,2). Die Sichten je
 Auto (E-Auto-Hub, HA-Sensor `e_auto_verbrauch_kwh_100km`) rechneten immer je Auto. Ein Auto ohne km bzw. ohne Energie
-meldet der Daten-Checker (`eauto_km_oder_ladung_fehlt`, Hinweis ohne Sperre). Die Community-Sendung bleibt unverändert.
+meldet der Daten-Checker (`eauto_km_oder_ladung_fehlt`, Hinweis ohne Sperre). Die Community-Sendung trägt dafür ein
+eigenes Feldpaar, «Ladung je 100 km» (nächster Absatz); ihre bisherigen E-Auto-Felder bleiben unverändert.
+
+**Community: «Ladung je 100 km» — das Feldpaar der Sendung (Fachregel E-20, Fund N-874).** Die Sendung an den
+Community-Server trägt je Monat `eauto_verbrauch_basis_kwh` und `eauto_verbrauch_basis_km`
+(`services/community_service.py::_feldpaar_ladung_je_100km` über
+`services/monats_fakten/ableitungen.py::eauto_ladung_je_100km_des_fakts`, Layer `eauto_effizienz_monat` ohne
+Fahrverbrauch). Je privatem Auto (`EmobFakten.je_auto`; Dienstwagen und Gastfahrzeug stehen dort nicht) mit km über 0
+und Energie über 0 zählt seine Heimladung — die Zahl je Auto an «Heim: gesamt» oder sein Teil vom Rest der Wallbox,
+**nie die Schätzung aus dem Fahrverbrauch** (dann 0) — plus sein Extern; dazu das Extern der Wallbox-Zeile
+(Altbestand), sobald ein Auto zählt. Nenner sind die km dieser Autos. Gerundet auf 0,1. Das Paar geht in jedem Monat
+hinaus, in dem die Anlage ein privates E-Auto hat; zählt kein Auto, geht **0 / 0** («kein Wert»). Ohne privates E-Auto
+(nur Wallbox, nur Gastfahrzeug, nur Dienstwagen) kein Paar. Der Server teilt Σ kWh durch Σ km der Paare und rechnet nichts
+nach; eine Zeile ohne Paar (ältere Fassung, noch nicht neu gesendet) rechnet er weiter nach der bisherigen Regel (E-13).
+Gemessen (Lage des Melders #453): Seite vorher 37,5, mit dem Paar 35,7 wie *Cockpit → Monat*. **Grenzen:**
+- Ladung je 100 km ist **nicht der Fahrverbrauch**: sie enthält die Ladeverluste, und ein gepflegter Fahrverbrauch ersetzt
+  die Ladung nicht (Lage mit Fahrverbrauch 100 kWh: Paar 35,7, Kachel *Cockpit → Monat* 29,8).
+- **Ohne Wallbox und ohne Wert an «Heim: gesamt»** zählt nur das Extern (500 km, Extern 25 kWh ⇒ 5,0) — eine Anlage, die
+  zu Hause ungezählt lädt, ist nicht erkennbar; ebenso eine Wallbox ohne Wert im Monat.
+- **Gastfahrzeug ohne Zahl je Auto:** seine Ladung steckt im Rest der Wallbox und zählt bei den eigenen Autos (E-4c).
+- Kein Auto wird wegen unsicherer Zuordnung herausgenommen (Gernot 16.12.2026): die Werte sind so gut wie die Eingaben,
+  grobe Ausreißer fängt der Median am Server.
 
 **Zeitraum (Jahr, Übersicht, Hub, Auswertungen) — N-557:** Jeder Monat entscheidet für sich (Regel oben), der
 Zeitraum ist die **Summe der Monatswerte geteilt durch die Summe der Kilometer**
@@ -2182,7 +2203,10 @@ holen dieselbe Anreicherung über `reichere_monatszeilen_an`.
 
 - Der **Community-Payload** liest `eauto_summe_gemessen`/`wallbox_summe_gemessen` — der Server hat
   die Rohdaten nie gesehen und rechnet nichts nach; eine Schätzung wäre in einem Benchmark nicht
-  mehr als solche erkennbar (dieselbe Linie wie beim BKW-Eigenverbrauch).
+  mehr als solche erkennbar (dieselbe Linie wie beim BKW-Eigenverbrauch). Das Feldpaar «Ladung je 100 km»
+  (`eauto_verbrauch_basis_kwh`/`_km`, Abschnitt «Heimladung und Fahrverbrauch» oben) nimmt die Heimladung je Auto aus `je_auto` — die Zahl
+  je Auto oder den Teil vom Rest der Wallbox, die Differenz zweier Messwerte; die Schätzung aus dem Fahrverbrauch nie. Es
+  trägt keinen PV-Teil, der abgeleitete Anteil ändert es nicht.
 - **Schreib-, Import- und Checker-Pfade** bleiben außen vor. Die Anreicherung geschieht zur
   **Lesezeit** auf Kopien; programmatisch in `verbrauch_daten` zu schreiben bleibt verboten.
 

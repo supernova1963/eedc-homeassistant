@@ -19,6 +19,7 @@ from backend.core.berechnungen import (
 )
 from backend.core.berechnungen.bkw_finanz import BkwEigenverbrauchsAnteil, bkw_eigenverbrauch_anteil
 from backend.core.berechnungen.pv_verteilung import eigenverbrauch_ohne_verluste_kwh
+from backend.services.eauto_wirtschaftlichkeit import ART_GEMESSEN, ART_REST
 from backend.services.finanz_zeilen import FinanzZeileEingabe
 from backend.services.monats_fakten.fakten import EmobFakten, MonatsFakt, MonatsSchluessel
 from backend.services.monats_fakten.laden import lade_monats_fakten
@@ -175,6 +176,31 @@ def eauto_effizienz_des_fakts(emob: EmobFakten) -> EffizienzWert:
     return eauto_effizienz_monat(
         fahrverbrauch_je_auto=emob.fahrverbrauch_je_fahrzeug,
         heimladung_je_auto={i: a.ladung_kwh for i, a in emob.je_auto.items()},
+        extern_je_auto=emob.extern_je_fahrzeug,
+        km_je_auto=emob.km_je_fahrzeug,
+        extern_ohne_auto_kwh=emob.extern_ohne_auto_kwh,
+    )
+
+
+def eauto_ladung_je_100km_des_fakts(emob: EmobFakten) -> EffizienzWert:
+    """«Ladung je 100 km» der Anlage in einem Monat — das Feldpaar der Community-Sendung (Fachregel E-20, Fund N-874).
+
+    Je privatem Auto (``je_auto``; Dienstwagen und Gastfahrzeug stehen dort nicht) seine Heimladung, wenn sie die Zahl
+    je Auto an «Heim: gesamt» (Art ``gemessen``) oder sein Teil vom Rest der Wallbox (Art ``rest``) ist — **nie die
+    Schätzung aus dem Fahrverbrauch** (dann 0) — plus sein Extern (``extern_je_fahrzeug``), gegen seine km. Der
+    Fahrverbrauch ersetzt die Ladung nicht: der Layer ``eauto_effizienz_monat`` bekommt keinen. Damit zählt ein Auto
+    nur mit km > 0 und Energie > 0, und das Extern der Wallbox-Zeile (``extern_ohne_auto_kwh``, Altbestand) geht in
+    den Zähler, sobald ein Auto zählt. ``basis_kwh`` und ``km`` des Ergebnisses sind das Paar; ohne zählendes Auto ist
+    ``wert`` ``None``.
+
+    ⚠ Nicht die Kachel *Cockpit → Monat* (``eauto_effizienz_des_fakts``): die nimmt einen gepflegten Fahrverbrauch vor
+    der Ladung und die Schätzung als Heimladung. Ladung je 100 km enthält die Ladeverluste.
+    """
+    return eauto_effizienz_monat(
+        fahrverbrauch_je_auto={},
+        heimladung_je_auto={
+            i: a.ladung_kwh for i, a in emob.je_auto.items() if a.art in (ART_GEMESSEN, ART_REST)
+        },
         extern_je_auto=emob.extern_je_fahrzeug,
         km_je_auto=emob.km_je_fahrzeug,
         extern_ohne_auto_kwh=emob.extern_ohne_auto_kwh,

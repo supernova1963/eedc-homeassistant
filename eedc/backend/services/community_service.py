@@ -27,7 +27,7 @@ from backend.core.investition_parameter import (
 from typing import Mapping, Sequence
 
 from backend.core.berechnungen.waermepumpe_kennzahl import abgrenzungs_grund
-from backend.services.monats_fakten import MonatsFakt, lade_monats_fakten
+from backend.services.monats_fakten import MonatsFakt, eauto_ladung_je_100km_des_fakts, lade_monats_fakten
 from backend.services.monats_co2 import co2_bilanz_aus_fakt
 from backend.services.pvgis_soll import (
     SollQuelle,
@@ -798,6 +798,9 @@ def _monatswert(
         if emob.v2h_entladung_kwh > 0:
             monatswert_data["eauto_v2h_kwh"] = round(emob.v2h_entladung_kwh, 1)
 
+    # E-20 (Fund N-874): das Feldpaar «Ladung je 100 km» — in jedem Monat mit privatem E-Auto, 0.0/0.0 = «kein Wert».
+    monatswert_data.update(_feldpaar_ladung_je_100km(emob))
+
     # ⭐ N-555 Stufe 2 (Konzept Heimladung/Fahrverbrauch 7.2, Community E3): das
     # Wallbox-Feld trägt, was sein Vertrag verlangt — nur die **private** Ladung
     # („nur privat genutzte Fahrzeuge", `eedc-community/backend/schemas.py`). Der Server
@@ -869,3 +872,25 @@ def _km_der_sendung(emob) -> float | None:
         for i in emob.km_nicht_erfasst
     )
     return round(emob.km, 1) if emob.km > 0 and not hybrid_ohne_km_laedt else None
+
+
+def _feldpaar_ladung_je_100km(emob) -> dict[str, float]:
+    """Das Feldpaar «Ladung je 100 km» der Sendung (Fachregel E-20, Fund N-874): ``eauto_verbrauch_basis_kwh`` und
+    ``eauto_verbrauch_basis_km``, gerundet auf 0,1.
+
+    Gebildet in den Monats-Fakten (``eauto_ladung_je_100km_des_fakts``: je privatem Auto mit km und Energie die
+    Heimladung — Zahl je Auto an «Heim: gesamt» oder sein Teil vom Rest der Wallbox, nie die Schätzung — plus Extern);
+    hier wird nur gerundet. Das Paar geht in **jedem** Monat hinaus, in dem die Anlage ein privates E-Auto hat
+    (``je_auto`` nennt jedes private Auto in Betrieb, auch ohne Monatszeile); sind nicht beide Werte über 0, geht
+    **0.0 / 0.0** («kein Wert») — dieselbe Linie wie ``wp_strom_funktionsfremd_abzug_kwh``: fehlt das Feld, liest der
+    Server «ältere Fassung» und rechnet nach der bisherigen Regel (E-13). Ohne privates E-Auto (nur Wallbox, nur
+    Gastfahrzeug, nur Dienstwagen) kein Paar.
+    """
+    if not emob.je_auto:
+        return {}
+    paar = eauto_ladung_je_100km_des_fakts(emob)
+    kwh = round(paar.basis_kwh, 1) if paar.wert is not None else 0.0
+    km = round(paar.km, 1) if paar.wert is not None else 0.0
+    if kwh > 0 and km > 0:
+        return {"eauto_verbrauch_basis_kwh": kwh, "eauto_verbrauch_basis_km": km}
+    return {"eauto_verbrauch_basis_kwh": 0.0, "eauto_verbrauch_basis_km": 0.0}

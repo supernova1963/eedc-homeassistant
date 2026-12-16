@@ -310,3 +310,154 @@ async def test_monat_ohne_zaehlerzeile_wird_nicht_geteilt(db):
     data = await prepare_community_data(db, anlage.id)
 
     assert [(m["jahr"], m["monat"]) for m in data["monatswerte"]] == [(2026, 6)]
+
+
+# ============================================================================
+# Fachregel E-20 (Fund N-874) — das Feldpaar «Ladung je 100 km»
+# ============================================================================
+
+_PAAR = ("eauto_verbrauch_basis_kwh", "eauto_verbrauch_basis_km")
+_ART = {"E": {}, "H": {"fahrzeugart": "plug_in_hybrid"}, "G": {"fahrzeugart": "gastfahrzeug"},
+        "D": {"ist_dienstlich": True}}
+
+#: Lage → (Wallbox-Zeile im Oktober oder ``None`` = keine Wallbox, ``{}`` = Wallbox ohne Wert; Autos
+#: ``(Bezeichnung, Art, Oktober-Zeile, «Heim: gesamt» nach Herkunft)``; erwartetes Paar im Oktober).
+#: Die Lagen und ihr Soll stammen aus der Messung der Stufe 4 (``stufe4/mess/mess_lagen_s4.py``, Spalte «Paar B1» in
+#: ``tabelle-s4.txt``). ``(0.0, 0.0)`` = gesendet als «kein Wert»; ``None`` = kein Paar in der Sendung.
+_LAGEN_E20 = {
+    # Lage des Melders #453: Wallbox 126, Karte 1 (A) mit 120 an «Heim: gesamt» und 336 km, Karte 2 mit 6.
+    "a1": ({"ladung_kwh": 126.0}, [("A", "E", {"ladung_kwh": 120.0, "km_gefahren": 336.0}, True),
+                                   ("K2", "E", {"ladung_kwh": 6.0}, True)], (120.0, 336.0)),
+    "a2": ({"ladung_kwh": 126.0}, [("A", "E", {"km_gefahren": 336.0}, False),
+                                   ("K2", "E", {"ladung_kwh": 6.0}, True)], (120.0, 336.0)),
+    "a3": ({"ladung_kwh": 126.0}, [("A", "E", {"km_gefahren": 336.0}, False),
+                                   ("K2", "G", {"ladung_kwh": 6.0}, True)], (120.0, 336.0)),
+    # Der gepflegte Fahrverbrauch ersetzt die Ladung nicht (Ladung je 100 km ≠ Fahrverbrauch).
+    "b": ({"ladung_kwh": 126.0}, [("A", "E", {"ladung_kwh": 120.0, "km_gefahren": 336.0, "verbrauch_kwh": 100.0}, True),
+                                  ("K2", "E", {"ladung_kwh": 6.0}, True)], (120.0, 336.0)),
+    "r2": ({"ladung_kwh": 120.0, "ladung_extern_kwh": 30.0, "ladung_extern_euro": 20.0},
+           [("A", "E", {"km_gefahren": 336.0}, False)], (150.0, 336.0)),
+    "r3": ({"ladung_kwh": 120.0, "ladung_extern_kwh": 20.0, "ladung_extern_euro": 20.0},
+           [("A", "E", {"km_gefahren": 336.0, "ladung_extern_kwh": 30.0, "ladung_extern_euro": 15.0}, False)],
+           (140.0, 336.0)),
+    "h1": ({"ladung_kwh": 200.0}, [("A", "E", {"km_gefahren": 1000.0}, False), ("B", "H", None, False)],
+           (200.0, 1000.0)),
+    "h2": ({"ladung_kwh": 200.0}, [("A", "E", {"km_gefahren": 1000.0}, False),
+                                   ("B", "H", {"ladung_kwh": 50.0}, True)], (150.0, 1000.0)),
+    "h3": ({"ladung_kwh": 200.0}, [("B", "H", {"ladung_extern_kwh": 20.0, "ladung_extern_euro": 10.0}, False)],
+           (0.0, 0.0)),
+    "h5": ({"ladung_kwh": 200.0}, [("B", "H", {"km_gefahren": 0.0}, False)], (0.0, 0.0)),
+    "g1": ({"ladung_kwh": 200.0}, [("A", "E", {"km_gefahren": 1000.0}, False),
+                                   ("Gast", "G", {"ladung_kwh": 40.0}, True),
+                                   ("DW", "D", {"ladung_kwh": 30.0, "km_gefahren": 500.0}, True)], (130.0, 1000.0)),
+    "d1": ({"ladung_kwh": 200.0}, [("A", "E", {"km_gefahren": 1000.0}, False),
+                                   ("DW", "D", {"km_gefahren": 500.0}, False)], (200.0, 1000.0)),
+    # Ohne Wallbox: die Schätzung aus dem Fahrverbrauch zählt nicht als Heimladung, es bleibt das Extern.
+    "o2": (None, [("A", "E", {"verbrauch_kwh": 90.0, "km_gefahren": 500.0, "ladung_extern_kwh": 25.0,
+                              "ladung_extern_euro": 12.0}, False)], (25.0, 500.0)),
+    "o3": (None, [("A", "E", {"km_gefahren": 500.0, "ladung_extern_kwh": 25.0, "ladung_extern_euro": 12.0}, False)],
+           (25.0, 500.0)),
+    "o5": ({}, [("A", "E", {"km_gefahren": 500.0, "ladung_extern_kwh": 25.0, "ladung_extern_euro": 12.0}, False)],
+           (25.0, 500.0)),
+    "m": ({"ladung_kwh": 300.0}, [("A", "E", {"ladung_kwh": 100.0, "km_gefahren": 800.0, "ladung_extern_kwh": 20.0,
+                                              "ladung_extern_euro": 10.0}, True),
+                                  ("B", "E", {"km_gefahren": 400.0}, False), ("C", "H", None, False),
+                                  ("Gast", "G", {"ladung_kwh": 30.0}, True)], (290.0, 1200.0)),
+    # Ohne privates E-Auto kein Paar: nur Wallbox, nur Gastfahrzeug, nur Dienstwagen.
+    "w": ({"ladung_kwh": 200.0}, [], None),
+    "g3": ({"ladung_kwh": 200.0}, [("Gast", "G", {"ladung_kwh": 50.0, "km_gefahren": 300.0,
+                                                  "ladung_extern_kwh": 10.0, "ladung_extern_euro": 6.0}, True)], None),
+    "dw": ({"ladung_kwh": 200.0}, [("DW", "D", {"ladung_kwh": 30.0, "km_gefahren": 500.0}, True)], None),
+}
+
+#: Sprengsatz «Kachel»: das Paar aus der Kachel *Cockpit → Monat* (Fahrverbrauch vor Ladung, Schätzung als Heimladung)
+#: — dann weichen genau die Lagen mit gepflegtem Fahrverbrauch ab.
+_KACHEL_ABWEICHUNG = {"b": (100.0, 336.0), "o2": (90.0, 500.0)}
+
+
+async def _lage_e20(db, name: str, wallbox, autos) -> int:
+    """Eine Anlage der Lage: September 2025 nur mit Zählerzeile (Autos ohne Zeile), Oktober 2025 mit den Zeilen."""
+    from backend.models import Strompreis
+    from backend.services.provenance import seed_provenance
+
+    anlage = Anlage(anlagenname=name, leistung_kwp=10.0, standort_land="DE", standort_plz="12345", sensor_mapping={})
+    db.add(anlage)
+    await db.flush()
+    db.add(Strompreis(anlage_id=anlage.id, gueltig_ab=date(2024, 1, 1), netzbezug_arbeitspreis_cent_kwh=30.0,
+                      einspeiseverguetung_cent_kwh=8.0))
+    db.add(Investition(anlage_id=anlage.id, typ="pv-module", bezeichnung="PV", anschaffungsdatum=date(2024, 1, 1),
+                       leistung_kwp=10.0, parameter={}))
+    for monat in (9, 10):
+        md = Monatsdaten(anlage_id=anlage.id, jahr=2025, monat=monat, netzbezug_kwh=300.0, einspeisung_kwh=400.0,
+                         pv_erzeugung_kwh=900.0)
+        seed_provenance(md, source="manual:form", writer="test",
+                        fields=["einspeisung_kwh", "netzbezug_kwh", "pv_erzeugung_kwh"])
+        db.add(md)
+
+    async def geraet(typ: str, bez: str, parameter: dict) -> Investition:
+        inv = Investition(anlage_id=anlage.id, typ=typ, bezeichnung=bez, anschaffungsdatum=date(2024, 1, 1),
+                          parameter=dict(parameter))
+        db.add(inv)
+        await db.flush()
+        return inv
+
+    if wallbox is not None:
+        wb = await geraet("wallbox", "WB", {})
+        if wallbox:
+            db.add(InvestitionMonatsdaten(investition_id=wb.id, jahr=2025, monat=10, verbrauch_daten=dict(wallbox)))
+    for bez, art, zeile, heim_gesamt in autos:
+        auto = await geraet("e-auto", bez, _ART[art])
+        if zeile is not None:
+            z = InvestitionMonatsdaten(investition_id=auto.id, jahr=2025, monat=10, verbrauch_daten=dict(zeile))
+            if heim_gesamt:
+                seed_provenance(z, source="manual:form", writer="test",
+                                json_subkeys={"verbrauch_daten": ["ladung_kwh"]})
+            db.add(z)
+    await db.commit()
+    return anlage.id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sprengsatz", ["gebaut", "kachel"])
+async def test_e20_feldpaar_ladung_je_100km_je_lage(db, monkeypatch, sprengsatz):
+    """E-20: das Paar je Lage gleich der Spalte «Paar B1» der Messung (Stufe 4), in jedem Monat mit privatem E-Auto.
+
+    * Oktober: das Paar der Lage (kWh, km); 0.0/0.0, wenn kein Auto km und Energie trägt (h3, h5).
+    * September (Zählerzeile, keine Zeile an Wallbox und Autos): jede Anlage mit privatem E-Auto sendet 0.0/0.0.
+    * Ohne privates E-Auto (w, g3, dw): kein Paar in keinem Monat.
+    * Die bisherigen E-Auto-Felder bleiben unverändert (a1: ``eauto_ladung_gesamt_kwh`` 126, ``eauto_km`` 336).
+
+    Sprengsatz «kachel»: das Paar aus ``eauto_effizienz_des_fakts`` (Kachel) ⇒ genau b und o2 weichen ab.
+    """
+    import backend.services.community_service as CS
+    from backend.services.monats_fakten import eauto_effizienz_des_fakts
+
+    if sprengsatz == "kachel":
+        monkeypatch.setattr(CS, "eauto_ladung_je_100km_des_fakts", eauto_effizienz_des_fakts)
+    ids = {name: await _lage_e20(db, f"E20 {name}", wb, autos) for name, (wb, autos, _) in _LAGEN_E20.items()}
+
+    ist: dict[str, dict] = {}
+    alte_felder: dict[str, dict] = {}
+    for name, anlage_id in ids.items():
+        data = await prepare_community_data(db, anlage_id)
+        je_monat = {mw["monat"]: mw for mw in data["monatswerte"]}
+        assert set(je_monat) == {9, 10}, (name, sorted(je_monat))
+        ist[name] = {
+            monat: (tuple(mw[k] for k in _PAAR) if _PAAR[0] in mw else None) for monat, mw in je_monat.items()
+        }
+        assert (_PAAR[0] in je_monat[10]) == (_PAAR[1] in je_monat[10]), (name, je_monat[10])
+        alte_felder[name] = {k: v for k, v in je_monat[10].items() if k.startswith("eauto_") and k not in _PAAR}
+
+    soll = {
+        name: {9: (0.0, 0.0) if paar is not None else None, 10: paar}
+        for name, (_, _, paar) in _LAGEN_E20.items()
+    }
+    if sprengsatz == "kachel":
+        abweichend = sorted(n for n in soll if ist[n] != soll[n])
+        assert abweichend == sorted(_KACHEL_ABWEICHUNG), abweichend
+        assert {n: ist[n][10] for n in abweichend} == _KACHEL_ABWEICHUNG
+        return
+    assert ist == soll
+    # Die bisherigen Felder bleiben (E-20: «die bisherigen Felder der Sendung bleiben»).
+    assert alte_felder["a1"] == {"eauto_ladung_gesamt_kwh": 126.0, "eauto_km": 336.0}
+    assert alte_felder["w"] == {} and alte_felder["d1"] == {}

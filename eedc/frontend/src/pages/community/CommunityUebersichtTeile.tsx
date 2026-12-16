@@ -583,7 +583,7 @@ export function KomponentenBenchmarks({ benchmark }: { benchmark: CommunityBench
           <KomponentenCard title="E-Auto" icon={<Car className="h-6 w-6 text-purple-500" />}>
             <KPIRow label="PV-Anteil" kpi={e.eauto.pv_anteil} einheit="%" />
             <KPIRow label="Ladung gesamt" kpi={e.eauto.ladung_gesamt} einheit="kWh" hideComparison />
-            <KPIRow label="Verbrauch" kpi={e.eauto.verbrauch_100km} einheit="kWh/100km" invertColors />
+            <KPIRow label="Ladung je 100 km" kpi={e.eauto.verbrauch_100km} einheit="kWh/100km" invertColors />
             {e.eauto.v2h && <KPIRow label="V2H Entladung" kpi={e.eauto.v2h} einheit="kWh" hideComparison />}
           </KomponentenCard>
         </Parkbar>
@@ -658,7 +658,7 @@ const KPI_TOOLTIPS: Record<string, string> = {
   'Wärmeerzeugung': 'Erzeugte Wärme für Heizung und Warmwasser',
   'PV-Anteil': 'Anteil der Ladung aus PV-Überschuss',
   'Ladung': 'Gesamte Lademenge im Zeitraum',
-  'Verbrauch': 'Durchschnittlicher Energieverbrauch',
+  'Ladung je 100 km': 'Geladene Energie (zu Hause und unterwegs) je 100 gefahrene Kilometer, mit Ladeverlusten',
   'Erzeugung': 'Gesamte PV-Erzeugung im Zeitraum',
 }
 

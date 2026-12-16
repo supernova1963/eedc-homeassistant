@@ -850,7 +850,7 @@ export function EAutoDeepDive({
     }
 
     if (eauto.verbrauch_100km && eauto.verbrauch_100km.wert > 20) {
-      tips.push('Hoher Verbrauch: Prüfe Reifendruck, Fahrweise und Klimaanlagen-Nutzung.')
+      tips.push('Hohe Ladung je 100 km: Prüfe Reifendruck, Fahrweise und Klimaanlagen-Nutzung.')
     }
 
     if (eauto.v2h && eauto.v2h.wert > 0) {
@@ -890,14 +890,14 @@ export function EAutoDeepDive({
           parkTitel="E-Auto · Ladung gesamt"
         />
         <CommunityVergleichsKPI
-          label="Verbrauch"
+          label="Ladung je 100 km"
           icon={<Gauge className="h-5 w-5 text-blue-500" />}
           kpi={eauto.verbrauch_100km}
           einheit="kWh/100km"
-          beschreibung="Durchschnittsverbrauch"
+          beschreibung="Zu Hause und unterwegs geladen, mit Ladeverlusten"
           invertColors
           parkId="komp-eauto-kpi-verbrauch"
-          parkTitel="E-Auto · Verbrauch"
+          parkTitel="E-Auto · Ladung je 100 km"
         />
         {eauto.km && (
           <CommunityVergleichsKPI
@@ -979,7 +979,7 @@ export function EAutoDeepDive({
                 <TableHead>
                   <tr className="text-gray-500 dark:text-gray-400">
                     <th className={`${KOPF_ZELLE} text-left`}>Nutzung</th>
-                    <th className={`${KOPF_ZELLE} text-right`}>Ø Verbrauch</th>
+                    <th className={`${KOPF_ZELLE} text-right`}>Ø Ladung je 100 km</th>
                     <th className={`${KOPF_ZELLE} text-right`}>Ø PV-Anteil</th>
                   </tr>
                 </TableHead>

@@ -67,7 +67,12 @@ NACHSENDE_SETTINGS_KEY = "community_nachsende_lauf"
 #: der eine Mechanismus ist, der den Bestand ohne Zutun des Anwenders heilt —
 #: mit der Einwilligung, die für das automatische Teilen ohnehin vorliegt.
 #: Alle anderen bekommen wie beim ersten Lauf Hinweis und Knopf.
-SCHEMA_STAND = "2026-09-nachlauf-f73"
+#:
+#: ⭐ **Dritter Lauf, Dezember 2026 (Fachregel E-20, Fund N-874):** der Datensatz trägt je Monat mit privatem E-Auto das
+#: Feldpaar «Ladung je 100 km» (``eauto_verbrauch_basis_kwh``/``eauto_verbrauch_basis_km``). Der Server rechnet mit dem
+#: Paar, wo eine Zeile es trägt, und nach der bisherigen Regel, bis die Anlage neu sendet — der neue Stand holt die
+#: Anlagen mit automatischem Teilen einmal nach; die übrigen sehen Hinweis und Knopf.
+SCHEMA_STAND = "2026-12-ladung-je-100km"
 
 
 async def _marker(db: AsyncSession) -> Optional[dict]:

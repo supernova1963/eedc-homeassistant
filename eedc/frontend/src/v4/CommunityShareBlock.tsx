@@ -112,6 +112,9 @@ const MONATSWERT_FELDER: { key: keyof MonatswertPreview; label: string; einheit:
   { key: 'eauto_ladung_extern_kwh', label: 'E-Auto-Ladung extern', einheit: 'kWh' },
   { key: 'eauto_km', label: 'E-Auto gefahrene Kilometer', einheit: 'km' },
   { key: 'eauto_v2h_kwh', label: 'E-Auto V2H-Entladung', einheit: 'kWh' },
+  // E-20: das Feldpaar «Ladung je 100 km» — eine gesendete 0 steht als 0,0 da («kein Wert» für den Server).
+  { key: 'eauto_verbrauch_basis_kwh', label: 'E-Auto Ladung für „Ladung je 100 km“', einheit: 'kWh' },
+  { key: 'eauto_verbrauch_basis_km', label: 'E-Auto Kilometer für „Ladung je 100 km“', einheit: 'km' },
   { key: 'sonstiges_verbrauch_kwh', label: 'Sonstiges Stromverbrauch', einheit: 'kWh' },
 ]
 
