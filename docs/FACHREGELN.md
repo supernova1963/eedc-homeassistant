@@ -332,7 +332,6 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   Import herein, meldet es der Daten-Checker mit Lösungsweg (bis dahin zählen sie mit). Ein Gastfahrzeug kann nicht
   zugleich Dienstwagen sein.
 - **Status:** gemeinsam entschieden (14.12.2026 · 15.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 14.12.2026: «Gastfahrzeug: Geladene kWh als Summe ggf. pro Tag, keine KM-Stand, Kein Verbrauch
   100km, keine E-Mob-Ersparnis (gehört dem Gast).» (`~/.claude/plans/STAND.md` «Laufend», Eintrag 14.12. 09:19) · Gernot
   15.12.2026 auf die Empfehlung der Sitzung «kein eigener Investitions-Typ, aber eine Auswahl Fahrzeugart am E-Auto»: «Ich
@@ -340,13 +339,16 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   Gastfahrzeugs zählen an mindestens sieben getrennten Rechenstellen): «Gast trägt keine Kosten» (Eintrag 15.12. 17:21)
 - **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 3; Issue #453 (Gäste-Auto mit eigener
   Ladekarte, ohne Kilometer)
-- **Gelesen an:** `eedc/backend/services/eauto_wirtschaftlichkeit.py::berechne_eauto_ersparnis` (heute: ohne Kilometer ist
-  die Ersparnis = −Stromkosten, für ein Elektroauto richtig, für einen Gast falsch);
-  `eedc/frontend/src/components/forms/sections/InvestitionTypFelder/EAutoFelder.tsx` (Schalter «Dienstwagen», Abschnitt
-  «Plug-in-Hybrid»); Master 15.12.2026, Suche ohne Tests: der Typ `e-auto` steht im Backend an 224 Stellen in 80 Dateien,
-  im Frontend an 42 Stellen in 29 Dateien. Die Rechnung ist mit Commit `5e5f37173` gebaut
-  (`eedc/backend/core/investition_parameter.py`: `fahrzeugart`, `ist_gast_eauto`, `gast_kosten_fehler`); Auswahl im
-  Formular, Kostenfelder, Befund und Zeilen der Sichten stehen aus
+- **Gelesen an:** `eedc/backend/services/eauto_wirtschaftlichkeit.py::berechne_eauto_ersparnis` (am Stand `b71340b99`: ohne
+  Kilometer ist die Ersparnis = −Stromkosten, für ein Elektroauto richtig, für einen Gast falsch);
+  `eedc/frontend/src/components/forms/sections/InvestitionTypFelder/EAutoFelder.tsx` (am Stand `b71340b99`: Schalter
+  «Dienstwagen», Abschnitt «Plug-in-Hybrid»); Master 15.12.2026, Suche ohne Tests: der Typ `e-auto` steht im Backend an 224
+  Stellen in 80 Dateien, im Frontend an 42 Stellen in 29 Dateien. Die Rechnung ist mit Commit `5e5f37173` gebaut
+  (`eedc/backend/core/investition_parameter.py`: `fahrzeugart`, `ist_gast_eauto`, `gast_kosten_fehler`); Formular, Befund und
+  Zeilen der Sichten sind mit Commit `bef708f2e` gebaut:
+  `eedc/frontend/src/components/forms/sections/InvestitionTypFelder/EAutoFelder.tsx` (Auswahl «Fahrzeugart»; beim
+  Gastfahrzeug keine Kilometer- und keine Kostenfelder), `eedc/backend/services/daten_checker/emob_fahrzeugart.py` (Befunde
+  `eauto_gast_mit_kosten`, `eauto_gast_ohne_zahl`), `eedc/frontend/src/lib/emobRestGast.ts` (Zeile «Gastfahrzeuge»)
 
 #### E-16 · Beim Plug-in-Hybrid schätzt eedc keinen Fahranteil
 
@@ -358,19 +360,21 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   gepflegte und gespeicherte Werte bleiben gespeichert. Grenze: eedc prüft nicht, ob ein Kilometer-Sensor nur elektrische
   Kilometer zählt, und erkennt keinen Hybrid, der als «Elektroauto» geführt wird.
 - **Status:** gemeinsam entschieden (14.12.2026 · 15.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 14.12.2026: «Plugin-Hybrid hat eine Schätzung, die imo nicht sinnvoll ist … Entweder er liefert alle
   notwendigen Werte separat, die die elektrischen Fahrwerte betrifft und kann als e-Auto geführt werden oder die Werte
   werden nicht berechnet.» (`~/.claude/plans/STAND.md` «Laufend», Eintrag 14.12. 09:19) · Gernot 15.12.2026: «Ich stimme
   zu» (Fahrzeugart, Eintrag 15.12. 10:41) und Freigabe mit dem geänderten Punkt 5 (Eintrag 15.12. 10:45)
 - **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 5; Issue #331 und Discussion #330
   (Anlass des Hybrid-Baus vom August 2026)
-- **Gelesen an:** `core/berechnungen/phev_anteil.py::teile_fahrleistung` am Stand `b71340b99` (drei Wege: gerechnet aus
-  dem Fahrverbrauch, geschätzt aus dem Prozentwert, sonst 100 % elektrisch — die Datei ist mit der Stufe «Fahrzeugart in
-  der Rechnung» am 15.12.2026 entfernt, Gernots Go vom selben Tag); `eedc/backend/core/investition_parameter.py`
-  (`fahrzeugart`, `km_des_monats`);
-  `eedc/frontend/src/components/forms/sections/InvestitionTypFelder/EAutoFelder.tsx` (Felder «Eigener Verbrauch (L/100 km)»
-  und «Elektrischer Fahranteil (%)»)
+- **Gelesen an:** `core/berechnungen/phev_anteil.py::teile_fahrleistung` am Stand `b71340b99` (drei Wege: gerechnet aus dem
+  Fahrverbrauch, geschätzt aus dem Prozentwert, sonst 100 % elektrisch — die Datei ist mit der Stufe «Fahrzeugart in der
+  Rechnung» am 15.12.2026 entfernt, Gernots Go vom selben Tag); `eedc/backend/core/investition_parameter.py` (`fahrzeugart`,
+  `km_des_monats`); `eedc/frontend/src/components/forms/sections/InvestitionTypFelder/EAutoFelder.tsx` (am Stand `b71340b99`:
+  Felder «Eigener Verbrauch (L/100 km)» und «Elektrischer Fahranteil (%)»; mit Commit `bef708f2e` entfernt, das
+  Kilometer-Feld heißt beim Hybrid «Elektrisch gefahrene km»);
+  `eedc/backend/services/eauto_wirtschaftlichkeit.py::fahrzeugart_aus_altbestand` (bestehender Hybrid, dieselbe Regel beim
+  Start und in POST/PUT der Investition); `eedc/backend/services/daten_checker/emob_fahrzeugart.py` (Befund
+  `eauto_hybrid_km_bestaetigen`)
 
 #### E-17 · Der Rest der Wallbox heißt «Nicht zugeordnet» und ist sichtbar
 
@@ -379,13 +383,15 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   nicht «Gast»: der Rest enthält auch Ladung, die evcc nicht als Ladevorgang erfasst hat, und Unterschiede zwischen zwei
   Zählern.
 - **Status:** gemeinsam entschieden (15.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 15.12.2026 zur Konzept-Seite «E-Mobilität abschließen», Entscheidung 4: Gernot folgt der Empfehlung
   der Sitzung (`~/.claude/plans/STAND.md` «Laufend», Eintrag 15.12. 10:45)
 - **Quelle:** Konzept-Seite «E-Mobilität abschließen» vom 15.12.2026, Entscheidung 4
 - **Gelesen an:** BERECHNUNGEN «Heimladung und Fahrverbrauch», Regel 2 Schritt 3 und Regel 9;
-  `eedc/backend/services/monats_fakten/fakten.py` (`EmobFakten.rest_pv_kwh`, `rest_netz_kwh`, `rest_zugeordnet` — heute
-  gerechnet, von keiner Sicht gezeigt)
+  `eedc/backend/services/monats_fakten/fakten.py` (`EmobFakten.rest_pv_kwh`, `rest_netz_kwh`, `rest_zugeordnet` — am Stand
+  `b71340b99` gerechnet, von keiner Sicht gezeigt); gebaut mit den Commits `5e5f37173` und `bef708f2e`:
+  `eedc/backend/services/monats_fakten/ableitungen.py::emob_nicht_zugeordnet_und_gast` (sechs Antwortfelder),
+  `eedc/frontend/src/lib/emobRestGast.ts` (Zeilen «Nicht zugeordnet» und «Gastfahrzeuge»), Karte «Weitere Ladung an der
+  Wallbox» in `eedc/frontend/src/v4/komponentenAdapter.tsx` und `eedc/frontend/src/v4/KomponentenSektionen.tsx`
 
 #### E-18 · Drei benannte Näherungen der E-Mobilität bleiben
 
@@ -420,7 +426,6 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   keine Prognose. Die gespeicherte Jahresfahrleistung eines bestehenden Hybrids rechnet die Prognose ab der Umstellung
   sofort als elektrische; der Anwender passt sie an (Text am Feld, Changelog).
 - **Status:** gemeinsam entschieden (15.12.2026)
-- **Stand:** entschieden, noch nicht gebaut
 - **Entscheid:** Gernot 15.12.2026 im Auswahl-Dialog zu den sechs Regeln für den Bauplan «Fahrzeugart»: «Ja, alle sechs» —
   Gernot folgt der Empfehlung der Sitzung (`~/.claude/plans/STAND.md` «Laufend», Eintrag 15.12. 13:07) · Gernot
   15.12.2026 im Auswahl-Dialog nach der Nachmessung: zum CO₂ eines Hybrid-Monats ohne Kilometer-Wert «CO₂ wie Geld»; zur
@@ -428,14 +433,17 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   Bestätigung» (Eintrag 15.12. 17:21)
 - **Quelle:** Analyse `~/claude/eedc-werkzeug-daten/erhebungen/emob-abschluss-2026-12-15/analyse-fahrzeugart-bauplan.md`,
   Abschnitte A, B und D (Bau-Sitzung 15.12.2026)
-- **Gelesen an:** `eedc/backend/services/emob_heimladung_phasen.py::_rest_an_die_autos` (Rest nach Kilometern, ohne
-  Kilometer zu gleichen Teilen); Messung `analyse-fahrzeugart/mess-lagen-ergebnis.json`, vom Master nachgelesen (ein Auto
-  ohne Kilometer: 200 kWh, Ersparnis −60,00; Auto A mit 1000 km neben B ohne: A 200, B 0, kein Befund; B mit «Heim:
-  gesamt» 50: A 150, B 50); `eedc/backend/services/eauto_wirtschaftlichkeit.py::berechne_eauto_ersparnis`. Die Rechnung
-  ist mit Commit `5e5f37173` gebaut: `eedc/backend/core/investition_parameter.py` (`km_des_monats`, `km_der_verteilung` —
-  ein Hybrid ohne erfasste Kilometer zählt bei der Verteilung des Rests ohne Kilometer, `km_zaehlen_ab`);
-  `eedc/backend/services/monats_fakten/ableitungen.py` (`extern_euro_der_ersparnis`, `emob_ladung_der_co2_bilanz`);
-  Befunde und Text am Feld stehen aus
+- **Gelesen an:** `eedc/backend/services/emob_heimladung_phasen.py::_rest_an_die_autos` (Rest nach Kilometern, ohne Kilometer
+  zu gleichen Teilen); Messung `analyse-fahrzeugart/mess-lagen-ergebnis.json`, vom Master nachgelesen (ein Auto ohne
+  Kilometer: 200 kWh, Ersparnis −60,00; Auto A mit 1000 km neben B ohne: A 200, B 0, kein Befund; B mit «Heim: gesamt» 50: A
+  150, B 50); `eedc/backend/services/eauto_wirtschaftlichkeit.py::berechne_eauto_ersparnis`. Die Rechnung ist mit Commit
+  `5e5f37173` gebaut: `eedc/backend/core/investition_parameter.py` (`km_des_monats`, `km_der_verteilung` — ein Hybrid ohne
+  erfasste Kilometer zählt bei der Verteilung des Rests ohne Kilometer, `km_zaehlen_ab`);
+  `eedc/backend/services/monats_fakten/ableitungen.py` (`extern_euro_der_ersparnis`, `emob_ladung_der_co2_bilanz`); Befunde
+  und Text am Feld sind mit Commit `bef708f2e` gebaut: `eedc/backend/services/daten_checker/emob_fahrzeugart.py` (Befunde
+  `eauto_ladung_bei_anderem_auto`, `eauto_gast_ohne_zahl`, `eauto_hybrid_km_bestaetigen`),
+  `eedc/backend/core/field_definitions/registry.py` (Hinweis am Kilometer-Feld: beim Plug-in-Hybrid nur die elektrisch
+  gefahrenen Kilometer), `eedc/backend/core/investition_parameter.py` (`km_des_tages`)
 
 ### Verbotene Wendungen
 
