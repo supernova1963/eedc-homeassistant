@@ -9,7 +9,7 @@
  *   entladung_v2h_kwh        → v2h_entladung_kwh  (E-Auto V2H)
  */
 
-import { PARAM_SONSTIGES_DEFAULTS, istBrauchwasser, istLuftLuft } from './investitionParameter'
+import { PARAM_SONSTIGES_DEFAULTS, istBrauchwasser, istGastfahrzeug, istLuftLuft, istPlugInHybrid } from './investitionParameter'
 
 export interface FeldDefinition {
   feld: string
@@ -190,13 +190,20 @@ const WAERMEPUMPE_FELDER: FeldDefinition[] = [
     hint: 'Abgegebene Wärme gesamt (thermisch) — für EINEN Zähler über Heizung und Warmwasser. Mit getrennten Zählern leer lassen.' },
 ]
 
+// E-15/E-19 Satz 5 (Stufe 2b): Spiegel der Bedingungen `!gastfahrzeug` / `plug_in_hybrid` in
+// `field_definitions/registry.py` — ein Gastfahrzeug führt nur «Heim: gesamt», beim Plug-in-Hybrid heißt das
+// Kilometer-Feld «Elektrisch gefahrene km» und der Tachostand (zählt alle km) ist erweitert.
 const EAUTO_FELDER: FeldDefinition[] = [
-  { feld: 'km_gefahren',       label: 'Gefahrene km', einheit: 'km',  placeholder: 'z.B. 1200' },
+  { feld: 'km_gefahren',       label: 'Gefahrene km', einheit: 'km',  placeholder: 'z.B. 1200',
+    bedingung: '!gastfahrzeug',
+    label_wenn: { plug_in_hybrid: 'Elektrisch gefahrene km' },
+    hint_wenn: { plug_in_hybrid: 'Nur die elektrisch gefahrenen Kilometer — ein zugeordneter Sensor darf nur sie zählen, nicht den Kilometerstand des Fahrzeugs.' } },
   // #407 (8ear): der Tachostand als Handeingabe — Zählerstand-Modell aus #377.
   { feld: 'km_stand',          label: 'Tachostand',   einheit: 'km',  placeholder: 'z.B. 45230',
     hint: 'Kilometerstand am Monatsende. eedc rechnet daraus die gefahrenen Kilometer (Stand minus Stand des Vormonats).',
-    differenzZiel: 'km_gefahren' },
-  { feld: 'verbrauch_kwh',     label: 'Verbrauch',    einheit: 'kWh', placeholder: 'z.B. 216'  },
+    differenzZiel: 'km_gefahren',
+    bedingung: ['!gastfahrzeug', '!plug_in_hybrid'], weich: ['plug_in_hybrid'] },
+  { feld: 'verbrauch_kwh',     label: 'Verbrauch',    einheit: 'kWh', placeholder: 'z.B. 216', bedingung: '!gastfahrzeug' },
   { feld: 'ladung_pv_kwh',     label: 'Heim: PV',     einheit: 'kWh', placeholder: 'z.B. 130',
     hint: 'Zählt für dieses Auto. Die Wallbox trägt den Rest.' },
   { feld: 'ladung_netz_kwh',   label: 'Heim: Netz',   einheit: 'kWh', placeholder: 'z.B. 50',
@@ -206,8 +213,8 @@ const EAUTO_FELDER: FeldDefinition[] = [
   // dienstlicher Wallbox) löst der Backend-Status auf (MonatsdatenForm, D1-Fix).
   { feld: 'ladung_kwh',        label: 'Heim: gesamt', einheit: 'kWh', placeholder: 'z.B. 180',
     hint: 'Zählt für dieses Auto. Die Wallbox trägt den Rest.' },
-  { feld: 'ladung_extern_kwh', label: 'Extern',       einheit: 'kWh', placeholder: 'z.B. 36'   },
-  { feld: 'ladung_extern_euro',label: 'Extern Kosten',einheit: '€',   placeholder: 'z.B. 18.00'},
+  { feld: 'ladung_extern_kwh', label: 'Extern',       einheit: 'kWh', placeholder: 'z.B. 36', bedingung: '!gastfahrzeug' },
+  { feld: 'ladung_extern_euro',label: 'Extern Kosten',einheit: '€',   placeholder: 'z.B. 18.00', bedingung: '!gastfahrzeug' },
   { feld: 'v2h_entladung_kwh', label: 'V2H Entladung',einheit: 'kWh', placeholder: 'z.B. 25', bedingung: 'v2h_faehig' },
 ]
 
@@ -339,6 +346,9 @@ export function getFelderFuerInvestition(
     // ein `label_wenn: { luft_luft: … }` wäre im Client still wirkungslos
     // geblieben, im Backend aber nicht. Beide Wege lesen jetzt dieselbe Map.
     luft_luft: luftLuft,
+    // E-15 (Stufe 2b): die Fahrzeugart am E-Auto — Spiegel von `_bedingungs_werte` im Backend.
+    plug_in_hybrid: istPlugInHybrid(params),
+    gastfahrzeug: istGastfahrzeug(params),
   }
 
   // Spiegel von `field_definitions.bedingung_erfuellt`: ein Schlüssel aus
@@ -349,9 +359,9 @@ export function getFelderFuerInvestition(
   // N-578 B2b: Spiegel von `bedingungs_urteil` — ein scheiternder Schlüssel aus
   // `weich` blendet das Feld nur aus, solange es nicht belegt ist; ein
   // scheiternder harter Schlüssel blendet es immer aus (hart schlägt weich).
-  const erfuellt = (f: FeldDefinition): boolean => {
+  const urteil = (f: FeldDefinition): 'gilt' | 'erweitert' | 'nein' => {
     const { bedingung } = f
-    if (!bedingung) return true
+    if (!bedingung) return 'gilt'
     const tokens = typeof bedingung === 'string' ? [bedingung] : bedingung
     const weich = new Set(f.weich ?? [])
     let nurWeichGescheitert = false
@@ -360,15 +370,26 @@ export function getFelderFuerInvestition(
       const schluessel = negiert ? token.slice(1) : token
       if (!(schluessel in bedingungsWerte)) continue
       if (bedingungsWerte[schluessel] === negiert) {
-        if (!weich.has(schluessel)) return false
+        if (!weich.has(schluessel)) return 'nein'
         nurWeichGescheitert = true
       }
     }
-    return !nurWeichGescheitert || (belegteFelder?.has(f.feld) ?? false)
+    return nurWeichGescheitert ? 'erweitert' : 'gilt'
+  }
+  const erfuellt = (f: FeldDefinition): boolean => {
+    const u = urteil(f)
+    return u === 'gilt' || (u === 'erweitert' && (belegteFelder?.has(f.feld) ?? false))
   }
 
-  return allFields.filter(erfuellt).map(({ bedingung: _b, weich: _w, label_wenn, hint_wenn, ...rest }) => {
+  return allFields.filter(erfuellt).map((f) => {
+    const { bedingung: _b, weich: _w, label_wenn, hint_wenn, ...rest } = f
     let feld: FeldDefinition = rest
+    // E-19 Satz 5 (Stufe 2b): ein nur erweitert gezeigtes Stand-Feld bietet keine Übernahme in sein Mengen-Feld an —
+    // der Tachostand eines Plug-in-Hybrids zählt alle Kilometer, nicht die elektrisch gefahrenen.
+    if (feld.differenzZiel && urteil(f) === 'erweitert') {
+      const { differenzZiel: _d, ...ohne } = feld
+      feld = ohne
+    }
     if (hint_wenn) {
       for (const [cond, altHint] of Object.entries(hint_wenn)) {
         if (bedingungsWerte[cond]) { feld = { ...feld, hint: altHint }; break }

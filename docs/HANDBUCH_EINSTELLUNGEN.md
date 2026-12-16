@@ -307,18 +307,29 @@ Hersteller/Modell/Seriennummer/Garantie, Ansprechpartner und Wartungsvertrag sin
   > **Aus dieser Zahl folgt deine Entladegrenze.** eedc rechnet `1 − nutzbar ÷ brutto` und behandelt das Ergebnis als den Ladestand, ab dem dein Speicher nichts mehr abgibt — davon hängt unter *Wirtschaftlichkeit* die Antwort auf „hätte mehr Kapazität geholfen?" ab. Das Formular rechnet die Grenze deshalb beim Eintippen vor.
   > ⚠ **Die Annahme dahinter: die ganze Reserve liegt unten.** Wer 10/90 fährt, trägt die obere Grenze korrekt mit ein (bei 10 kWh brutto also 8 kWh) — die abgeleitete Untergrenze fällt dann aber zu hoch aus (20 % statt 10 %), und die Kapazitätsfrage wird zu positiv beantwortet. Ein zweites Feld „Entladegrenze %" gibt es dafür bewusst nicht; die Anzeige nennt stattdessen die Annahme, damit du die Abweichung siehst.
   > **Kopplung — AC oder DC?** Die Vorbelegung *Automatisch* leitet sie aus der Wechselrichter-Zuordnung ab (zugeordnet ⇒ DC, sonst AC) und schreibt im Formular dazu, was dabei herauskommt. Das trifft die meisten Anlagen, aber nicht alle: Ein **AC-Speicher an einem Hybrid-Wechselrichter** und ein **DC-Speicher ohne erfassten Wechselrichter** brauchen die ausdrückliche Angabe. Sie **ändert keine Zahl** — ob der Speicher als Teil des PV-Systems oder eigenständig gerechnet wird, entscheidet weiterhin allein die Zuordnung. Wozu sie dient: Sie legt fest, **wo** Ladung und Entladung gemessen werden — bei AC-Kopplung hausseitig hinter dem Batterie-Wechselrichter, bei DC-Kopplung am Batterie-Anschluss. **Beide Werte müssen von derselben Seite kommen**, sonst enthält der Wirkungsgrad die Wandlung nur in eine Richtung und beschreibt die Messstelle statt den Speicher.
-- **E-Auto:** Batteriekapazität (kWh), V2H-fähig, „nutzt V2H aktiv".
-  > **Plug-in-Hybrid?** Dann trag unter *Vergleich & Betrieb* den **eigenen Verbrauch (L/100 km)**
-  > ein — das ist, was dein Fahrzeug im Verbrenner-Betrieb wirklich tankt, nicht der
-  > Vergleichs-Benziner darüber. Erst dieses Feld sagt eedc, dass überhaupt ein Verbrenner
-  > mitfährt; ein eigenes „Fahrzeugtyp"-Feld gibt es bewusst nicht. Lässt du es leer, rechnet
-  > eedc wie bisher mit rein elektrischer Fahrt.
+- **E-Auto:** **Fahrzeugart**, Batteriekapazität (kWh), Verbrauch (kWh/100km), Jahresfahrleistung (km), PV-Ladeanteil (%),
+  unter *V2H und Dienstwagen* „V2H-fähig (Vehicle-to-Home)“ und „Dienstwagen“.
+  > **Fahrzeugart: Elektroauto, Plug-in-Hybrid oder Gastfahrzeug.** Vorgabe ist „Elektroauto“.
   >
-  > Den elektrischen Anteil bestimmt eedc am liebsten **gemessen**: aus dem monatlich erfassten
-  > Fahrverbrauch (kWh) und deinem kWh/100 km. Erfasst du den Fahrverbrauch nicht, trag den
-  > **elektrischen Fahranteil (%)** als Schätzung ein — sonst rechnet eedc weiter mit 100 %
-  > elektrisch und sagt es dir im [Daten-Checker](HANDBUCH_DATEN_CHECKER.md). Einen Richtwert
-  > setzt eedc nicht von sich aus ein: das wäre eine Behauptung über dein Fahrzeug.
+  > Beim **Plug-in-Hybrid** schätzt eedc nichts: es zählen die **„Elektrisch gefahrene km“** — so heißt das Kilometer-Feld
+  > beim Hybrid im Monatsabschluss, in den Monatsdaten, unter Datenquellen, in der CSV-Vorlage und im Custom-Import. Ein
+  > zugeordneter Sensor darf nur die elektrisch gefahrenen Kilometer zählen, nicht den Kilometerstand des Fahrzeugs; den
+  > „Tachostand“ bietet eedc beim Hybrid nicht an. Ein Monat ohne Kilometer-Wert zeigt keine Ersparnis gegen Benzin und keinen
+  > Verbrauch je 100 km und zählt nicht in die CO₂-Bilanz der E-Mobilität; eine eingetragene 0 ist ein Wert.
+  > **„Jahresfahrleistung (km)“** meint beim Hybrid die elektrisch gefahrenen Kilometer im Jahr; leer heißt keine Prognose.
+  > Ein bestehender Hybrid behält seine bisher gepflegte Jahresfahrleistung: sie meinte die gesamte Fahrleistung und wird
+  > jetzt als elektrische gerechnet — pass sie deshalb an, sonst ist die Prognose in *Auswertungen → ROI* zu hoch. Den
+  > Vorschlag „Aus Jahresfahrleistung“ für die Monats-Kilometer gibt es beim Hybrid nicht.
+  > Die früheren Felder „Eigener Verbrauch (L/100 km)“ und „Elektrischer Fahranteil (%)“ gibt es nicht mehr; ein E-Auto, an
+  > dem „Eigener Verbrauch“ gepflegt war, ist seit dem Update ein Plug-in-Hybrid. Seine bisherigen Kilometer stammen vom
+  > Gesamt-Kilometerstand und zählen erst, wenn du sie freigibst: das Formular zeigt dann „Kilometer zählen noch nicht“ mit
+  > dem Knopf **„Kilometer bestätigen“** — prüfe vorher die Kilometer-Zuordnung und die Jahresfahrleistung; ab dem laufenden
+  > Monat zählen die Kilometer. Ändern der Kilometer-Zuordnung unter *Datenquellen* gibt sie ebenso frei.
+  >
+  > Ein **Gastfahrzeug** ist ein fremdes Fahrzeug, das an deiner Wallbox lädt. Es zählt nur die Energie, die Wallbox oder
+  > evcc ihm an „Heim: gesamt“ zuordnen — ohne Kilometer, Ersparnis, Kosten und Prognose. Das Formular zeigt beim
+  > Gastfahrzeug deshalb weder Verbrauch, Jahresfahrleistung und PV-Ladeanteil noch *Vergleich & Betrieb (ROI)*, Kostenfelder
+  > und „Dienstwagen“; eingetragene Kosten leert es beim Speichern. Ohne Zahl an „Heim: gesamt“ bewegt ein Gastfahrzeug nichts.
   > Details: [Berechnungen §3.4](BERECHNUNGEN.md#34-e-auto-einsparung).
 - **Wärmepumpe:** **JAZ** (Standardwert, falls kein Wärmemengenzähler), **Alternativkosten** (Gas/Öl als Mehrkosten-Basis), **jährliche Zusatzkosten der Vergleichsheizung** (Schornsteinfeger, Wartung, Gaszähler-Grundpreis), **Preis der Vergleichsheizung** (ct/kWh, Fallback wenn ein Monat keinen eigenen Gaspreis führt).
 - **Wallbox:** max. Ladeleistung (kW), bidirektional.

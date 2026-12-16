@@ -547,6 +547,17 @@ def km_des_monats(
         return None
 
 
+def km_des_tages(inv_or_parameter, km: Optional[float], tag) -> Optional[float]:
+    """Die gefahrenen km eines E-Autos an einem Tag (``tag``: ``date``) — der Tag folgt seinem Monat (Stufe 2b).
+
+    Dieselbe Regel wie :func:`km_des_monats` mit dem Tageswert als Zeile: ``None`` beim Gastfahrzeug, beim
+    Plug-in-Hybrid mit Kilometern «offen» oder vor der Schwelle ``km_bestaetigt_ab``; sonst ``km`` (``None`` bleibt
+    ``None`` — ohne Tageswert gibt es keine Zahl)."""
+    if km is None:
+        return None
+    return km_des_monats(inv_or_parameter, {"km_gefahren": km}, tag.year, tag.month)
+
+
 def km_der_verteilung(inv_or_parameter, zeile: Optional[dict], jahr: Optional[int], monat: Optional[int]) -> float:
     """Die km eines E-Autos, nach denen der Rest der Wallbox und ihr Extern-Anteil verteilt werden (E-19 Satz 1).
 

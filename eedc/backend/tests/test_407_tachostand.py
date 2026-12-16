@@ -94,6 +94,18 @@ async def test_gefahrene_km_aus_ende_minus_anfang(db):
     assert v.details == {"km_stand": 45_230, "km_stand_vormonat": 44_100}
     # Er ist der beste Vorschlag — vor Jahresfahrleistung (30) und Vormonat (80).
     assert vs[0] is v
+    # Stufe 2b (E-19 Satz 5): beim Plug-in-Hybrid kein «Aus Tachostand» — der Tachostand zählt alle km, das Feld meint
+    # die elektrisch gefahrenen; ein Gastfahrzeug führt keine km und bekommt keinen Vorschlag aus den Parametern.
+    # E-16 (Nachbesserung 2b): beim Plug-in-Hybrid auch keine «Jahresfahrleistung ÷ 12» — das Elektroauto behält sie.
+    from sqlalchemy.orm.attributes import flag_modified
+
+    for art, tacho_erwartet in (("plug_in_hybrid", False), ("gastfahrzeug", False), ("elektroauto", True)):
+        inv.parameter = {**(inv.parameter or {}), "fahrzeugart": art, "jahresfahrleistung_km": 12000}
+        flag_modified(inv, "parameter")
+        await db.commit()
+        vs = await VorschlagService(db).get_vorschlaege(anlage.id, "km_gefahren", 2026, 8, inv.id)
+        assert bool(_tacho(vs)) is tacho_erwartet, art
+        assert any("Jahresfahrleistung" in v.beschreibung for v in vs) is (art == "elektroauto"), art
 
 
 @pytest.mark.asyncio

@@ -19,7 +19,7 @@
  * → lebt in Cockpit/Aussicht. Typ-spezifische IST-Analysen (PV-SOLL/IST je String)
  * kommen aus `komponentenAnalyse.tsx`, nicht aus diesem Daten-Adapter.
  */
-import { Activity, Battery, Clock, Droplet, Euro, Flame, Fuel, Leaf, Power, Snowflake, TrendingUp, Zap } from 'lucide-react'
+import { Activity, Battery, Clock, Droplet, Euro, Flame, Leaf, Power, Snowflake, TrendingUp, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { fmtCalc } from '../components/ui'
 import { fmtStundenDauer, formatEnergie, formatEffizienz } from '../lib/einheiten'
@@ -30,7 +30,9 @@ import {
   BKW_ABGETRETEN_HINWEIS,
 } from '../lib/pvHerkunft'
 import { istAbgabeKategorie, istZaehlerKategorie } from '../lib/fieldDefinitions'
-import { SPEICHER_KOPPLUNG_LABELS, aufgeloesteSpeicherKopplung, speicherParameter } from '../lib/investitionParameter'
+import {
+  FAHRZEUGART_OPTIONEN, SPEICHER_KOPPLUNG_LABELS, aufgeloesteSpeicherKopplung, gefahrenLabel, speicherParameter,
+} from '../lib/investitionParameter'
 import { cockpitApi, type PVStringsGesamtlaufzeitResponse } from '../api/cockpit'
 import {
   investitionenApi, type InvestitionMonatsdaten, type SonstigesAbgabeMonat, type SonstigesMonatsWert,
@@ -50,6 +52,7 @@ import type { VerteilungSegment, WertHerkunft } from '../components/blocks'
 import type { VerlaufBar, VerlaufRow } from './KomponentenVerlaufChart'
 import type { Investition } from '../types'
 import { herleitungMengen } from './wpFunktionsGruppen'
+import { emobRestGastZeilen } from '../lib/emobRestGast'
 
 /** Datenrollen→bg-Klassen für Aufteilungs-Segmente — SoT in `lib/colors.ts`. */
 const SEG = ROLLEN_BG
@@ -263,7 +266,7 @@ function kpi(stil: KpiStyle, value: string | number, unit?: string): KpiStripIte
 function k(
   title: string, value: string | number, unit: string | undefined,
   color: KomponentenColor, icon: LucideIcon,
-  extra?: { subtitle?: string; formel?: string; berechnung?: string },
+  extra?: { subtitle?: string; formel?: string; berechnung?: string; subtitleUmbruch?: boolean },
 ): KpiStripItem {
   return { title, value, unit, color, icon, ...extra }
 }
@@ -284,6 +287,27 @@ const energie = (kwh: number | null | undefined, referenzKwh?: number) => format
 const n0 = (v: number | null | undefined) => fmtCalc(v, 0, '—')
 const n1 = (v: number | null | undefined) => fmtCalc(v, 1, '—')
 const n2 = (v: number | null | undefined) => fmtCalc(v, 2, '—')
+
+/** E-15 (Stufe 2b): Badge am Geräte-Selektor des E-Auto-Hubs — nur für Plug-in-Hybrid und Gastfahrzeug. */
+function fahrzeugartBadge(art: string | undefined): string | undefined {
+  if (art !== 'plug_in_hybrid' && art !== 'gastfahrzeug') return undefined
+  return FAHRZEUGART_OPTIONEN.find((o) => o.value === art)?.label
+}
+
+/** E-15/E-16/E-19 (Stufe 2b): der Grund einer fehlenden Ersparnis im E-Auto-Hub — beim Hybrid die Monate ohne
+ *  Kilometer-Wert (`monate_ohne_km`), beim Gast ein Satz zur Fahrzeugart. */
+function eautoFahrzeugartHinweise(
+  art: string | undefined, monateOhneKm: number | undefined,
+): { ton: 'info'; text: string }[] | undefined {
+  if (art === 'gastfahrzeug') {
+    return [{ ton: 'info', text: 'Gastfahrzeug: es zählt nur die geladene Energie – keine Kilometer, keine Ersparnis, keine Kosten.' }]
+  }
+  if (art === 'plug_in_hybrid' && (monateOhneKm ?? 0) > 0) {
+    const n = monateOhneKm!
+    return [{ ton: 'info', text: `${n} ${n === 1 ? 'Monat' : 'Monate'} ohne Kilometer-Wert: keine Ersparnis, kein Verbrauch je 100 km.` }]
+  }
+  return undefined
+}
 
 /** Zahl aus dem parameter-JSON (`Record<string, unknown>`) defensiv lesen. */
 function pnum(p: Record<string, unknown> | undefined, key: string): number | null {
@@ -887,29 +911,25 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
         // N-564: nur erfasste Monatszeilen — eine Anzeigezeile „aus Wallbox-Rest" ist kein
         // erfasster Monat; der N-247-Hinweis „keine Monatswerte" bleibt damit wie bisher.
         monatswerte: md.filter((m) => !istRestZeile(m)).length,
+        // E-15 (Stufe 2b): die Fahrzeugart am Geräte-Selektor (Elektroauto ist die Vorgabe und bleibt ohne Badge) und
+        // der Grund einer fehlenden Ersparnis beim Hybrid bzw. Gast.
+        selektorBadge: fahrzeugartBadge(z.fahrzeugart),
+        hinweise: eautoFahrzeugartHinweise(z.fahrzeugart, z.monate_ohne_km),
         status: [
-          kpi(EAUTO_KPI.gefahren, n0(z.gesamt_km), 'km'),
+          // E-16 (Stufe 2b): beim Plug-in-Hybrid «Elektrisch gefahren» — Cockpit → Monat (dieselbe Vorlage) summiert alle
+          // Autos und bleibt «Gefahren».
+          kpi({ ...EAUTO_KPI.gefahren, title: gefahrenLabel(z.fahrzeugart, false) }, n0(z.gesamt_km), 'km'),
           kpi(EAUTO_KPI.verbrauch, n1(z.durchschnitt_verbrauch_kwh_100km), 'kWh/100km'),
           // N-569-Ergänzung: „davon aus dem Speicher" als Unterzeile — nur mit Wert > 0.
           { ...kpi(EAUTO_KPI.pvAnteil, n0(z.pv_anteil_heim_prozent), '%'),
             ...(speicherUnterzeile(z.speicher_anteil_heim_prozent) ? { subtitle: speicherUnterzeile(z.speicher_anteil_heim_prozent) } : {}) },
           kpi(EAUTO_KPI.ersparnis, n0(z.ersparnis_vs_benzin_euro), '€'),
         ],
-        // ① CO₂-Ersparnis vs. Verbrenner (IST-getreu, eigene Kennzahl).
-        //    #331: fährt das Fahrzeug einen Verbrenner-Anteil, stehen dessen
-        //    Kilometer und Tankkosten daneben — benannt statt in der Ersparnis
-        //    versteckt. Bei einem BEV sind beide 0 und der Block bleibt, wie er war.
+        // ① CO₂-Ersparnis vs. Verbrenner (IST-getreu, eigene Kennzahl). E-16 (Stufe 2a/2b): die Kacheln
+        //    «Verbrenner-Anteil» und «Kraftstoffkosten» des Plug-in-Hybrids sind entfallen — eedc schätzt keinen Fahranteil.
         kennzahlen: z.co2_ersparnis_kg != null ? {
           titel: 'Umwelt', kpis: [
             k('CO₂-Ersparnis', n0(z.co2_ersparnis_kg), 'kg', 'green', Leaf, { subtitle: 'vs. Verbrenner' }),
-            ...((z.fossile_kosten_euro ?? 0) > 0 ? [
-              k('Verbrenner-Anteil', n0(z.km_verbrenner), 'km', 'gray', Fuel, {
-                subtitle: z.phev_anteil_quelle === 'gemessen'
-                  ? 'aus dem gemessenen Fahrverbrauch'
-                  : 'geschätzt aus dem gepflegten Anteil',
-              }),
-              k('Kraftstoffkosten', n0(z.fossile_kosten_euro), '€', 'orange', Euro, { subtitle: 'real getankt' }),
-            ] : []),
           ],
         } : undefined,
         aufteilung: z.gesamt_ladung_kwh > 0 ? {
@@ -950,6 +970,16 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
           kpi(WALLBOX_KPI.ladevorgaenge, n0(z.gesamt_ladevorgaenge)),
           kpi(WALLBOX_KPI.ersparnis, n0(z.ersparnis_vs_extern_euro), '€'),
         ],
+        // E-17 / E-19 Satz 2 (Stufe 2b): «Nicht zugeordnet» und «Gastfahrzeuge» — Verbrauch der Wallbox neben der
+        // Heimladung der eigenen Autos (nicht in Kosten und Ersparnis); nur mit Wert > 0.
+        kennzahlen: emobRestGastZeilen(z).length > 0 ? {
+          titel: 'Weitere Ladung an der Wallbox',
+          kpis: emobRestGastZeilen(z).map((r) => k(r.titel, n0(r.kwh), 'kWh', 'gray', Zap, {
+            subtitle: (r.pvKwh != null && r.netzKwh != null ? `PV ${n0(r.pvKwh)} · Netz ${n0(r.netzKwh)} kWh · ` : '')
+              + r.hinweis,
+            subtitleUmbruch: true,
+          })),
+        } : undefined,
         aufteilung: z.gesamt_heim_ladung_kwh > 0 ? {
           titel: 'Heimladung nach Quelle', segmente: [
             { label: 'PV', wert: z.ladung_pv_kwh, farbe: SEG.pv },

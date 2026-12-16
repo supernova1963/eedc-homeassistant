@@ -189,8 +189,8 @@ def _migrate_speicher_laedt_aus_netz_backfill(connection) -> None:
 def _migrate_eauto_fahrzeugart_backfill(connection) -> None:
     """E-16/E-19 Satz 4 (Stufe 2a «E-Mobilität abschließen», 15.12.2026): bestehende Plug-in-Hybride bekommen ihre Fahrzeugart.
 
-    Ein E-Auto mit gepflegtem ``eigener_verbrauch_l_100km`` (> 0, dieselbe Lesart wie
-    ``eauto_wirtschaftlichkeit.eigener_verbrauch_l_100km``) und **ohne** Schlüssel ``fahrzeugart`` bekommt
+    Die Regel steht in ``eauto_wirtschaftlichkeit.fahrzeugart_aus_altbestand`` (dieselbe für POST/PUT ``/investitionen``):
+    ein E-Auto mit gepflegtem ``eigener_verbrauch_l_100km`` (> 0) und **ohne** Schlüssel ``fahrzeugart`` bekommt
     ``fahrzeugart = "plug_in_hybrid"`` und ``km_bestaetigt_ab = "offen"``: seine bisherigen Kilometer stammen vom
     Gesamt-Kilometerstand und zählen nicht, bis der Anwender die Kilometer-Zuordnung ändert, leert oder bestätigt
     (``investition_parameter.km_des_monats``). Nichts wird gelöscht — der gepflegte Verbrauch bleibt im JSON.
@@ -200,8 +200,7 @@ def _migrate_eauto_fahrzeugart_backfill(connection) -> None:
     import json
     from sqlalchemy import text as _text
 
-    from backend.core.investition_parameter import FAHRZEUGART_PLUG_IN_HYBRID, KM_BESTAETIGT_OFFEN, PARAM_E_AUTO
-    from backend.services.eauto_wirtschaftlichkeit import eigener_verbrauch_l_100km
+    from backend.services.eauto_wirtschaftlichkeit import fahrzeugart_aus_altbestand
 
     rows = connection.execute(_text(
         "SELECT id, parameter FROM investitionen WHERE typ = 'e-auto' AND parameter IS NOT NULL"
@@ -211,15 +210,12 @@ def _migrate_eauto_fahrzeugart_backfill(connection) -> None:
             params = json.loads(parameter_raw) if isinstance(parameter_raw, str) else dict(parameter_raw)
         except (TypeError, ValueError):
             continue
-        if not isinstance(params, dict) or PARAM_E_AUTO["FAHRZEUGART"] in params:
+        neu = fahrzeugart_aus_altbestand(params)  # die eine Regel, auch für POST/PUT /investitionen
+        if neu is None:
             continue
-        if eigener_verbrauch_l_100km(params) is None:
-            continue
-        params[PARAM_E_AUTO["FAHRZEUGART"]] = FAHRZEUGART_PLUG_IN_HYBRID
-        params[PARAM_E_AUTO["KM_BESTAETIGT_AB"]] = KM_BESTAETIGT_OFFEN
         connection.execute(
             _text("UPDATE investitionen SET parameter = :p WHERE id = :id"),
-            {'p': json.dumps(params), 'id': inv_id},
+            {'p': json.dumps(neu), 'id': inv_id},
         )
 
 

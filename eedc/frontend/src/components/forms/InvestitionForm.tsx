@@ -20,6 +20,7 @@ import {
   ERTRAGSFELD_HINT_ABGABE,
 } from './sections/investitionFormHelpers'
 import { istAbgabeKategorie } from '../../lib/fieldDefinitions'
+import { istGastfahrzeug, kmBestaetigungOffen } from '../../lib/investitionParameter'
 import { SchalterZeile } from './sections/SchalterZeile'
 import { InvestitionTypFelder } from './sections/InvestitionTypFelder'
 import type { ParamWert } from './sections/InvestitionTypFelder/types'
@@ -62,6 +63,12 @@ export default function InvestitionForm({ investition, anlageId, typ, onSubmit, 
   const [paramData, setParamData] = useState<Record<string, ParamWert>>(
     () => getInitialParamData(typ, investition?.parameter ?? {}),
   )
+  // E-19 Satz 4 (Stufe 2b): wartet ein bestehender Plug-in-Hybrid auf «Kilometer bestätigen»? Nach dem Knopf
+  // false — die Schreib-Route behält die bestätigte Schwelle auch, wenn das Formular danach gespeichert wird.
+  const [kmOffen, setKmOffen] = useState(() => typ === 'e-auto' && kmBestaetigungOffen(investition?.parameter))
+  const [kmBestaetigt, setKmBestaetigt] = useState(false)
+  // E-15: ein Gastfahrzeug trägt keine Kosten — die drei Kostenfelder fehlen, gespeichert wird leer.
+  const gastOhneKosten = typ === 'e-auto' && istGastfahrzeug(paramData)
 
   // V1/V2: Inline-Fehler erst nach Berührung (touched) bzw. Absende-Versuch (Muster Slice 1–3).
   const [touched, setTouched] = useState<Set<string>>(new Set())
@@ -190,7 +197,8 @@ export default function InvestitionForm({ investition, anlageId, typ, onSubmit, 
       const dateFields: string[] = []
       // P-433-2b K1 (K-10): Text-Parameter — nie über `parseFloat` (aus „192.168.1.5:7070" würde sonst 192.168).
       // P-433-2b K2a (K2-4): die Kennung in der Steuerung ebenso (aus „4711" würde sonst die Zahl 4711).
-      const textFelder: string[] = ['oberflaeche_url', 'kennung_in_steuerung']
+      // E-19 (Stufe 2b): die Fahrzeugart ebenso (Auswahl-Wert, kein Zahlwert).
+      const textFelder: string[] = ['oberflaeche_url', 'kennung_in_steuerung', 'fahrzeugart']
       const convertedParams: Record<string, unknown> = {}
       Object.entries(paramData).forEach(([key, value]) => {
         // #263 — strukturierte Werte (Innengeräte-Liste) gehen unverändert
@@ -278,9 +286,11 @@ export default function InvestitionForm({ investition, anlageId, typ, onSubmit, 
         bezeichnung: formData.bezeichnung.trim(),
         anschaffungsdatum: txt(formData.anschaffungsdatum),
         stilllegungsdatum: txt(formData.stilllegungsdatum),
-        anschaffungskosten_gesamt: zahl(formData.anschaffungskosten_gesamt),
-        anschaffungskosten_alternativ: zahl(formData.anschaffungskosten_alternativ),
-        betriebskosten_jahr: zahl(formData.betriebskosten_jahr),
+        // E-15: beim Gastfahrzeug gehen die Kosten leer — wer ein Auto mit Kosten auf «Gastfahrzeug» stellt,
+        // leert sie im selben Speichern (die Schreib-Route wiese ein Gastfahrzeug mit Kosten sonst ab).
+        anschaffungskosten_gesamt: gastOhneKosten ? leer : zahl(formData.anschaffungskosten_gesamt),
+        anschaffungskosten_alternativ: gastOhneKosten ? leer : zahl(formData.anschaffungskosten_alternativ),
+        betriebskosten_jahr: gastOhneKosten ? leer : zahl(formData.betriebskosten_jahr),
         // Ertrag/Jahr nur dort senden, wo das Backend ihn liest (§8/1) —
         // sonst stünde an einer PV-Zeile ein Wert ohne jede Wirkung.
         ...(ERTRAGSFELD_TYPEN.includes(typ) && {
@@ -356,14 +366,16 @@ export default function InvestitionForm({ investition, anlageId, typ, onSubmit, 
               <p className="mt-1 text-xs text-red-600 dark:text-red-400">{zeige('anschaffungsdatum')}</p>
             )}
           </div>
-          <Input
-            label="Anschaffungskosten (€)"
-            name="anschaffungskosten_gesamt"
-            type="number" step="0.01" min="0"
-            value={formData.anschaffungskosten_gesamt}
-            onChange={handleInputChange}
-            hint="Gesamtkosten inkl. Installation"
-          />
+          {!gastOhneKosten && (
+            <Input
+              label="Anschaffungskosten (€)"
+              name="anschaffungskosten_gesamt"
+              type="number" step="0.01" min="0"
+              value={formData.anschaffungskosten_gesamt}
+              onChange={handleInputChange}
+              hint="Gesamtkosten inkl. Installation"
+            />
+          )}
         </div>
       </FormSection>
 
@@ -377,22 +389,26 @@ export default function InvestitionForm({ investition, anlageId, typ, onSubmit, 
             onChange={(v) => setFormData(prev => ({ ...prev, stilllegungsdatum: v }))}
             hint="Ab diesem Datum zählt die Komponente nicht mehr für Live/Prognose. Historische Werte bleiben erhalten."
           />
-          <Input
-            label="Alternative Kosten (€)"
-            name="anschaffungskosten_alternativ"
-            type="number" step="0.01" min="0"
-            value={formData.anschaffungskosten_alternativ}
-            onChange={handleInputChange}
-            hint={alternativkostenHints[typ]}
-          />
-          <Input
-            label="Betriebskosten/Jahr (€)"
-            name="betriebskosten_jahr"
-            type="number" step="0.01" min="0"
-            value={formData.betriebskosten_jahr}
-            onChange={handleInputChange}
-            hint="Wartung, Versicherung, etc."
-          />
+          {!gastOhneKosten && (
+            <>
+              <Input
+                label="Alternative Kosten (€)"
+                name="anschaffungskosten_alternativ"
+                type="number" step="0.01" min="0"
+                value={formData.anschaffungskosten_alternativ}
+                onChange={handleInputChange}
+                hint={alternativkostenHints[typ]}
+              />
+              <Input
+                label="Betriebskosten/Jahr (€)"
+                name="betriebskosten_jahr"
+                type="number" step="0.01" min="0"
+                value={formData.betriebskosten_jahr}
+                onChange={handleInputChange}
+                hint="Wartung, Versicherung, etc."
+              />
+            </>
+          )}
           {ERTRAGSFELD_TYPEN.includes(typ) && (
             <Input
               label="Ertrag/Jahr (€)"
@@ -528,7 +544,13 @@ export default function InvestitionForm({ investition, anlageId, typ, onSubmit, 
         leistungKwp={formData.leistung_kwp}
         hatZuordnung={!!formData.parent_investition_id}
         modulKinder={modulKinder}
+        investitionId={investition?.id}
+        kmBestaetigungOffen={kmOffen}
+        onKmBestaetigt={() => { setKmOffen(false); setKmBestaetigt(true) }}
       />
+      {kmBestaetigt && (
+        <Alert type="success">Die Kilometer dieses Plug-in-Hybrids zählen ab dem laufenden Monat.</Alert>
+      )}
 
       {/* ── Verknüpfte Infothek-Einträge (nur beim Bearbeiten) ── */}
       {investition && <InfothekVerknuepfungen investitionId={investition.id} />}

@@ -11,7 +11,9 @@ from backend.core.investition_parameter import (
     KUEHLUNG_PASSIV,
     ist_brauchwasser_waermepumpe,
     ist_dienstlich,
+    ist_gastfahrzeug,
     ist_luft_luft_waermepumpe,
+    ist_plug_in_hybrid,
     kuehlung_art,
 )
 from backend.core.betriebsmodus import (
@@ -323,7 +325,10 @@ def pflicht_felder_am_geraet(
 #: verschwindet. Weiche Bedingungen sind von beidem unberührt — sie entfernen
 #: nie, sie markieren (`bedingungs_urteil`).
 GERAETEKLASSEN_SCHLUESSEL: Final[frozenset[str]] = frozenset(
-    {"luft_luft", "brauchwasser"}
+    # E-15 (Stufe 2b, 15.12.2026): ein Gastfahrzeug hat keine Kilometer, keinen Fahrverbrauch und keine Extern-Felder —
+    # eine Geräteklasse wie die Split-Klimaanlage: die Felder verschwinden von der Zuordnungs-Fläche, außer sie tragen
+    # eine Quelle (dann bleibt die Zuordnung lösbar).
+    {"luft_luft", "brauchwasser", "gastfahrzeug"}
 )
 
 def _ist_geraeteklasse(bedingung) -> bool:
@@ -363,6 +368,12 @@ def _bedingungs_werte(parameter: Optional[dict]) -> dict[str, bool]:
         "laedt_aus_netz": bool(params.get("laedt_aus_netz")) or arbitrage_faehig,
         "v2h_faehig": bool(params.get("v2h_faehig") or params.get("nutzt_v2h")),
         "hat_speicher": bool(params.get("hat_speicher")),
+        # E-15/E-19 Satz 5 (Stufe 2b, 15.12.2026): die Fahrzeugart am E-Auto. Beim Plug-in-Hybrid heißt das
+        # Kilometer-Feld «Elektrisch gefahrene km» (`label_wenn`), der Tachostand ist erweitert (er zählt alle km);
+        # ein Gastfahrzeug führt nur «Heim: gesamt». Gast und Dienstwagen zugleich weist die Schreib-Route ab; trägt
+        # ein Bestand beides, gilt der Dienstwagen (E-8, wie `investition_parameter.ist_gast_eauto`).
+        "plug_in_hybrid": ist_plug_in_hybrid(params),
+        "gastfahrzeug": ist_gastfahrzeug(params) and not ist_dienstlich(params),
     }
 
 #: Die drei Ausgänge von `bedingungs_urteil`.

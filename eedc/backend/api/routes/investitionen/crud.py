@@ -20,6 +20,7 @@ from backend.core.exceptions import not_found
 from backend.core.field_definitions import innengeraet_id_von_feld
 from backend.services.datenquellen_mapping_sync import inv_feld_der_investition
 from backend.services.activity_service import log_activity
+from backend.services.eauto_wirtschaftlichkeit import fahrzeugart_aus_altbestand
 from backend.core.zahlenformat import fmt_datum
 from backend.api.deps import get_db
 from backend.models.investition import (
@@ -32,7 +33,8 @@ from backend.models.investition import (
 from backend.utils.investition_filter import aktiv_jetzt, sort_investitionen_nach_typ
 from backend.models.anlage import Anlage
 from backend.core.investition_parameter import (
-    GAST_KOSTENFELDER, fahrzeugart_fehler, gast_kosten_fehler, ist_plug_in_hybrid, lade_innengeraete, mit_km_bestaetigt,
+    GAST_KOSTENFELDER, PARAM_E_AUTO, fahrzeugart_fehler, gast_kosten_fehler, ist_plug_in_hybrid, lade_innengeraete,
+    mit_km_bestaetigt,
 )
 from backend.api.routes.investitionen.schemas import (  # noqa: F401 — Re-Export (dashboards.py, aussichten/finanz_zerlegung.py, finanzbericht.py, Tests)
     InvestitionBase,
@@ -219,6 +221,10 @@ async def create_investition(data: InvestitionCreate, db: AsyncSession = Depends
 
     # Parent-Child Validierung (v0.9)
     await _validate_parent_child(db, data.anlage_id, data.typ, data.parent_investition_id)
+    if data.typ == "e-auto" and (neu := fahrzeugart_aus_altbestand(data.parameter)) is not None:
+        # E-16/E-19 Satz 4 (Nachbesserung 2b N5): ein E-Auto mit «Eigener Verbrauch (L/100 km)» und ohne Fahrzeugart
+        # kommt als Plug-in-Hybrid herein wie bei der Start-Umstellung — dieselbe Regel, ein Ort.
+        data.parameter = neu
     if (fehler := fahrzeugart_fehler(data.typ, data.parameter)) is not None:  # E-8/E-15
         raise HTTPException(status_code=400, detail=fehler)
     if (fehler := gast_kosten_fehler(data.typ, data.parameter, data.model_dump())) is not None:  # E-15
@@ -374,6 +380,13 @@ async def update_investition(
         raise not_found("Investition")
 
     update_data = data.model_dump(exclude_unset=True)
+    if inv.typ == "e-auto" and isinstance(update_data.get("parameter"), dict):
+        # E-19 Satz 4: die Schwelle `km_bestaetigt_ab` schreiben nur «Kilometer bestätigen», die Kilometer-Zuordnung
+        # und die Start-Umstellung — das Formular sendet die beim Öffnen gelesenen Parameter zurück und hätte eine
+        # inzwischen gegebene Bestätigung sonst wieder auf «offen» gesetzt. Es gilt der gespeicherte Stand.
+        update_data["parameter"] = _km_schwelle_wie_gespeichert(update_data["parameter"], inv.parameter)
+        # E-16/E-19 Satz 4 (Nachbesserung 2b N5): ohne Fahrzeugart, mit «Eigener Verbrauch» ⇒ Plug-in-Hybrid wie beim Start.
+        update_data["parameter"] = fahrzeugart_aus_altbestand(update_data["parameter"]) or update_data["parameter"]
     if "parameter" in update_data and (fehler := fahrzeugart_fehler(inv.typ, update_data["parameter"])) is not None:
         raise HTTPException(status_code=400, detail=fehler)  # E-8/E-15
     # E-15: ein Gastfahrzeug trägt keine Kosten — es zählt der Stand NACH dem Update (Parameter und Kostenfelder).
@@ -429,10 +442,20 @@ async def update_investition(
         await _umgelegte_tage(db, inv.anlage_id)
     return inv
 
+def _km_schwelle_wie_gespeichert(neu: dict, alt: Optional[dict]) -> dict:
+    """Die Parameter ``neu`` mit der gespeicherten Schwelle ``km_bestaetigt_ab`` aus ``alt`` (fehlt sie dort, fehlt sie
+    auch hier) — eine Kopie."""
+    schluessel = PARAM_E_AUTO["KM_BESTAETIGT_AB"]
+    ergebnis = {k: v for k, v in neu.items() if k != schluessel}
+    if isinstance(alt, dict) and schluessel in alt:
+        ergebnis[schluessel] = alt[schluessel]
+    return ergebnis
+
+
 @router.post("/{investition_id}/km-bestaetigen", response_model=InvestitionResponse)
 async def km_bestaetigen(investition_id: int, db: AsyncSession = Depends(get_db, scope="function")):
     """E-19 Satz 4: die Kilometer eines Plug-in-Hybrids zählen ab dem laufenden Monat (``km_bestaetigt_ab``).
-    400 für jedes andere Gerät. Die Oberfläche dazu kommt in Stufe 2b."""
+    400 für jedes andere Gerät. Knopf «Kilometer bestätigen» im Formular des E-Autos."""
     from backend.services.emob_heimlade_quellen import laufender_monat
 
     inv = (await db.execute(select(Investition).where(Investition.id == investition_id))).scalar_one_or_none()

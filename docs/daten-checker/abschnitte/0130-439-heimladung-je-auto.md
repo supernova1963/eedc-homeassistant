@@ -7,6 +7,8 @@ jedes private E-Auto betrifft. Die Wallbox ist die **Summe** aller Ladungen an i
 die privaten Autos ohne eigenen Wert ([Bedienung §3.5](HANDBUCH_BEDIENUNG.md#35-e-auto)). Dass Wallbox **und** Auto
 Heimladung tragen, ist damit der Normalfall und wird nicht gemeldet. Geprüft wird das Fenster der letzten 12 Monate; mit einem
 Ladezähler je Auto vergleicht der Checker die Summe seiner Ladevorgänge im Monat — ein Ladevorgang über den Monatswechsel
-löst deshalb keinen Befund aus.
+löst deshalb keinen Befund aus. Zwei Befunde gelten der Fahrzeugart: ein Plug-in-Hybrid ohne elektrisch gefahrene
+Kilometer bekommt vom Rest nichts, wenn ein anderes Auto Kilometer hat — seine Ladung steht dann dort; ein Gastfahrzeug ist
+nie Empfänger des Rests und zählt nur mit einer Zahl an «Heim: gesamt».
 
 ---

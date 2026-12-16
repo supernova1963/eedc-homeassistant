@@ -48,6 +48,8 @@ from backend.core.field_definitions import (
 )
 from backend.utils.investition_value import param_zahl
 from backend.core.investition_parameter import (
+    FAHRZEUGART_PLUG_IN_HYBRID,
+    KM_BESTAETIGT_OFFEN,
     PARAM_E_AUTO,
     PARAM_E_AUTO_DEFAULTS,
     km_der_verteilung,
@@ -98,8 +100,8 @@ def _vergleich_verbrauch(eauto_parameter: Optional[dict]) -> float:
 def eigener_verbrauch_l_100km(eauto_parameter: Optional[dict]) -> Optional[float]:
     """Der REAL getankte Verbrauch — ``None``, wenn nicht gepflegt.
 
-    Seit E-16 (15.12.2026) rechnet keine Zahl mehr damit; einziger Leser ist die Start-Umstellung
-    ``database._migrate_eauto_fahrzeugart_backfill``: ein gepflegter Wert erkennt einen bestehenden Plug-in-Hybrid.
+    Seit E-16 (15.12.2026) rechnet keine Zahl mehr damit; einziger Leser ist ``fahrzeugart_aus_altbestand`` (Start-Umstellung
+    und Schreib-Route): ein gepflegter Wert erkennt einen bestehenden Plug-in-Hybrid.
 
     ⚠ **Hier gibt es bewusst keinen Default** (Entscheidung 3 des Konzepts): das
     gesetzte Feld *ist* die Aussage „dieses Fahrzeug hat einen Verbrenner". Ein
@@ -117,6 +119,25 @@ def eigener_verbrauch_l_100km(eauto_parameter: Optional[dict]) -> Optional[float
     except (TypeError, ValueError):
         return None
     return wert if wert and wert > 0 else None
+
+
+def fahrzeugart_aus_altbestand(eauto_parameter: Optional[dict]) -> Optional[dict]:
+    """Die Umstellung eines bestehenden Plug-in-Hybrids (E-16/E-19 Satz 4) — für ein Parameter-Dict, ``None`` ohne Änderung.
+
+    Ein E-Auto mit gepflegtem «Eigener Verbrauch (L/100 km)» (``eigener_verbrauch_l_100km``) und **ohne** Schlüssel
+    ``fahrzeugart`` bekommt ``fahrzeugart = "plug_in_hybrid"`` und ``km_bestaetigt_ab = "offen"``: seine bisherigen
+    Kilometer stammen vom Gesamt-Kilometerstand und zählen erst nach «Kilometer bestätigen». Die eine Regel für die
+    Start-Umstellung (``database._migrate_eauto_fahrzeugart_backfill``) und die Wege, auf denen ein E-Auto von außen
+    hereinkommt (POST/PUT ``/investitionen``, Nachbesserung 2b N5). Steht ``fahrzeugart`` schon, bleibt alles. Eine Kopie —
+    nichts wird gelöscht, der gepflegte Verbrauch bleibt."""
+    if not isinstance(eauto_parameter, dict) or PARAM_E_AUTO["FAHRZEUGART"] in eauto_parameter:
+        return None
+    if eigener_verbrauch_l_100km(eauto_parameter) is None:
+        return None
+    neu = dict(eauto_parameter)
+    neu[PARAM_E_AUTO["FAHRZEUGART"]] = FAHRZEUGART_PLUG_IN_HYBRID
+    neu[PARAM_E_AUTO["KM_BESTAETIGT_AB"]] = KM_BESTAETIGT_OFFEN
+    return neu
 
 
 def _benzinpreis_default(eauto_parameter: Optional[dict]) -> float:

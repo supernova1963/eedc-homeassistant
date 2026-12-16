@@ -191,6 +191,10 @@ KLASSEN_H59 = {
     "gesamt_neben_fahrverbrauch": ({"ladung_kwh": ("sensor.x_g", 1.1), "verbrauch_kwh": ("sensor.x_v", 0.9)}, "ladung_kwh",
                                    21.6),
 }
+#: Parameter des Geräts je Klasse. «netz_neben_gesamt» ist ein Dienstwagen: seit E-14 (Stufe 1, dddeda4e8) nimmt die Route an
+#: «Heim: PV/Netz» des privaten E-Autos nur noch «Keine» an — den Schritt «Heim: Netz auf einen neuen Sensor» gibt es dort
+#: nicht mehr; der Dienstwagen behält die Felder (E-6), und dort gilt H59 weiter (Entscheid Master 16.12.2026).
+PARAMS_H59 = {"netz_neben_gesamt": {"ist_dienstlich": True}}
 TAGE_H59 = [R.D27, K.D28, K.D30, K.D31]
 
 
@@ -227,7 +231,8 @@ async def test_h59_geloeschte_zeit_zaehlt_wie_ohne_feld(db, monkeypatch, stehend
     gelöscht ⇒ Ladung gesamt 26,4; «Ladung gesamt» gelöscht ⇒ Fahrverbrauch 21,6). Sprengsätze: «Auswahl wie heute» ⇒ «—» am
     neu gebildeten Tag und an Kanal-Tagen; «Aufteilung verlangt» ⇒ die E-Mob-Gruppe der Kanal-Tage fällt auf den Bestand."""
     felder, fa, soll = KLASSEN_H59[klasse]
-    monkeypatch.setitem(R.KLASSEN, "h59_" + klasse, ("e-auto", {}, felder, fa, "eauto_7", None, soll))
+    monkeypatch.setitem(R.KLASSEN, "h59_" + klasse,
+                        ("e-auto", PARAMS_H59.get(klasse, {}), felder, fa, "eauto_7", None, soll))
     if sprengsatz != "gebaut":
         _sprengsatz_h59(monkeypatch, sprengsatz)
     w = await R.welt(db, monkeypatch, "h59_" + klasse)

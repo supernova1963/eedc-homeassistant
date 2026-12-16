@@ -203,11 +203,12 @@ export function getInitialParamData(
         pv_ladeanteil_prozent: paramStr(params.pv_ladeanteil_prozent),
         vergleich_verbrauch_l_100km: paramStr(params.vergleich_verbrauch_l_100km, PARAM_E_AUTO_DEFAULTS.vergleich_verbrauch_l_100km),
         benzinpreis_euro: paramStr(params.benzinpreis_euro),
-        // #331: bewusst OHNE Default-Argument — das leere Feld ist die Aussage
-        // „dieses Fahrzeug fährt rein elektrisch". Ein vorbelegter Wert würde
-        // aus jedem Bestands-BEV beim ersten Speichern einen Hybrid machen.
-        eigener_verbrauch_l_100km: paramStr(params.eigener_verbrauch_l_100km),
-        elektrischer_fahranteil_prozent: paramStr(params.elektrischer_fahranteil_prozent),
+        // E-19 (Stufe 2b): die Fahrzeugart ist Text (`textFelder`), ohne Default — leer zeigt die Auswahl
+        // «Elektroauto», und erst eine Auswahl schreibt den Wert. «Eigener Verbrauch (L/100 km)» und
+        // «Elektrischer Fahranteil (%)» stehen nicht mehr im Formular; gespeicherte Werte bleiben über den
+        // Merge der Parameter erhalten. `km_bestaetigt_ab` gehört nie hierher (schreibt nur der Knopf
+        // «Kilometer bestätigen»; die Schreib-Route behält beim Speichern den gespeicherten Stand).
+        fahrzeugart: paramStr(params.fahrzeugart),
         v2h_faehig: (params.v2h_faehig as boolean) ?? PARAM_E_AUTO_DEFAULTS.v2h_faehig,
         v2h_entladeleistung_kw: paramStr(params.v2h_entladeleistung_kw),
         ist_dienstlich: (params.ist_dienstlich as boolean) ?? PARAM_E_AUTO_DEFAULTS.ist_dienstlich,

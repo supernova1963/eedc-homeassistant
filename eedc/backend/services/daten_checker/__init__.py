@@ -41,6 +41,7 @@ from .energieprofil import EnergieprofilChecks
 from .sensoren import SensorChecks
 from .emob import EmobChecks
 from .emob_heim_zuordnung import EmobHeimZuordnungChecks
+from .emob_fahrzeugart import EmobFahrzeugartChecks
 from .waermepumpe import WaermepumpeChecks
 from .zaehler import ZaehlerChecks
 from .datenquelle import DatenquelleChecks
@@ -62,6 +63,7 @@ class DatenChecker(
     SensorChecks,
     EmobChecks,
     EmobHeimZuordnungChecks,
+    EmobFahrzeugartChecks,
     WaermepumpeChecks,
     ZaehlerChecks,
     DatenquelleChecks,
@@ -232,6 +234,9 @@ class DatenChecker(
         ergebnisse.extend(self._check_emob_sensor_doppelmapping(anlage))
         # E-14 (Gernot 15.12.2026): «Heim: PV/Netz» am privaten E-Auto trägt noch eine Zuordnung — lösen, Wallbox «Ladung PV».
         ergebnisse.extend(await self._check_eauto_heim_pv_netz_zuordnung(anlage))
+        # E-15/E-16/E-19 (Stufe 2b): Kilometer eines bestehenden Hybrids bestätigen, Ladung eines Hybrids ohne km bei
+        # einem anderen Auto, Gastfahrzeug ohne Zahl, Gastfahrzeug mit Kosten.
+        ergebnisse.extend(await self._check_emob_fahrzeugart(anlage))
         ergebnisse.extend(await self._check_emob_doppelzaehlung_tage(anlage))
         ergebnisse.extend(await self._check_vergleichspreis_fehlt(anlage))
         # N-426-Nachtrag: die erste Wetterfeld-Kategorie. Anlagenweit, eine

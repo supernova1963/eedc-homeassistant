@@ -48,4 +48,12 @@ export interface TypFelderProps {
    * `undefined` = noch nicht ermittelt (Anlegen-Fall, kein Fetch nötig).
    */
   modulKinder?: number
+  /**
+   * Nur das E-Auto (E-19 Satz 4, Stufe 2b): die ID der gespeicherten Investition und ob ihre Kilometer noch
+   * auf «Kilometer bestätigen» warten (`km_bestaetigt_ab = "offen"`). Beim Anlegen undefined.
+   */
+  investitionId?: number
+  kmBestaetigungOffen?: boolean
+  /** Nach erfolgreichem «Kilometer bestätigen» — die Shell vermerkt den neuen Stand. */
+  onKmBestaetigt?: () => void
 }

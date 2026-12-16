@@ -14,8 +14,9 @@ haben; dieses Auto zählt dort nicht mit. Die Details nennen die Zahl der Monate
    Sensor zuordnen. Dasselbe für die übrigen genannten Monate.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
-Ein Gäste-Auto, das nur zu Hause lädt und dessen Kilometer niemand erfasst, kann so bleiben: Seine Ladung zählt weiter
-zur Heimladung, nur nicht im Verbrauch je 100 km.
+Gehört das Fahrzeug nicht zum Haushalt (ein Gast, der nur an deiner Wallbox lädt), wähle in seinem Formular die
+Fahrzeugart **«Gastfahrzeug»**: dann führt eedc nur seine geladene Energie, ohne Kilometer. Ein Plug-in-Hybrid ohne
+elektrisch gefahrene Kilometer wird hier nicht gemeldet — bei ihm zählt nur die Ladung.
 
 ## Was ohne Handlung gilt
 Der Verbrauch je 100 km der Anlage gilt für die Autos mit Kilometern und Ladung bzw. Fahrverbrauch; Heimladung, Kosten,

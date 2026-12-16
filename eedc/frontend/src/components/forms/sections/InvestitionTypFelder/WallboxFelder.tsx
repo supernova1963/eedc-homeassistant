@@ -42,7 +42,7 @@ export function WallboxFelder({ paramData, onInputChange, setParam }: TypFelderP
           <SchalterZeile
             checked={paramData.ist_dienstlich as boolean}
             onChange={(an) => setParam('ist_dienstlich', an)}
-            label="Ausschließlich dienstliches Laden (Firmenwagen)"
+            label="Ausschließlich dienstliches Laden (Dienstwagen)"
           />
           {paramData.ist_dienstlich && (
             <Alert type="warning">

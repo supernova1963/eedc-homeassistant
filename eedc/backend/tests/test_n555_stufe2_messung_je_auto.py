@@ -1142,6 +1142,25 @@ async def test_2a_umstellung_beim_start_und_routen(db, monkeypatch):
         anlage_id=a.id, typ="e-auto", bezeichnung="Gast", anschaffungsdatum=date(2024, 1, 1),
         parameter={"fahrzeugart": "gastfahrzeug"}), db=db)
     assert gast.parameter == {"fahrzeugart": "gastfahrzeug"}
+    # Nachbesserung 2b N5: ein E-Auto mit «Eigener Verbrauch» und ohne Fahrzeugart kommt über POST/PUT als Plug-in-Hybrid
+    # «offen» herein — dieselbe Regel wie die Start-Umstellung (`fahrzeugart_aus_altbestand`). Gegenproben: mit
+    # Fahrzeugart oder mit 0 bleibt alles; ein PUT behält eine gegebene Bestätigung nicht, wenn die Fahrzeugart fehlt — wie
+    # der nächste Start es täte.
+    alt = await crud.create_investition(InvestitionCreate(
+        anlage_id=a.id, typ="e-auto", bezeichnung="Alt", anschaffungsdatum=date(2024, 1, 1),
+        parameter={"eigener_verbrauch_l_100km": 6.0}), db=db)
+    assert alt.parameter == {"eigener_verbrauch_l_100km": 6.0, "fahrzeugart": "plug_in_hybrid", "km_bestaetigt_ab": "offen"}
+    for p_ein in ({"eigener_verbrauch_l_100km": 6.0, "fahrzeugart": "elektroauto"}, {"eigener_verbrauch_l_100km": 0}):
+        neu = await crud.create_investition(InvestitionCreate(
+            anlage_id=a.id, typ="e-auto", bezeichnung="Neu", anschaffungsdatum=date(2024, 1, 1), parameter=p_ein), db=db)
+        assert neu.parameter == p_ein
+    for p_ein, erwartet in (({"eigener_verbrauch_l_100km": 4.0},
+                             {"eigener_verbrauch_l_100km": 4.0, "fahrzeugart": "plug_in_hybrid", "km_bestaetigt_ab": "offen"}),
+                            ({"eigener_verbrauch_l_100km": 0}, {"eigener_verbrauch_l_100km": 0})):
+        leer = await crud.create_investition(InvestitionCreate(
+            anlage_id=a.id, typ="e-auto", bezeichnung="Put", anschaffungsdatum=date(2024, 1, 1), parameter={}), db=db)
+        put = await crud.update_investition(leer.id, InvestitionUpdate(parameter=p_ein), db=db)
+        assert put.parameter == erwartet, p_ein
     # B4 (Gernot 15.12.2026: «Gast trägt keine Kosten», E-15): abgewiesen wird ein Gast mit Kosten — beim Anlegen, beim
     # Nachtragen und beim Umstellen auf Gast mit stehenden Kosten; es zählt der Stand NACH dem Schreiben.
     for kosten in ({"anschaffungskosten_gesamt": 5000.0}, {"anschaffungskosten_alternativ": 1.0},
@@ -1193,6 +1212,14 @@ async def test_2a_umstellung_beim_start_und_routen(db, monkeypatch):
     neu = await crud.km_bestaetigen(hyb.id, db=db)
     assert neu.parameter["km_bestaetigt_ab"] == "2027-01", "die Route bestätigt ab dem laufenden Monat"
     assert neu.parameter["elektrischer_fahranteil_prozent"] == 40
+    # Stufe 2b: das Formular schickt die beim Öffnen gelesenen Parameter zurück — die Schreib-Route behält die
+    # gespeicherte Schwelle (auch ohne den Schlüssel); ohne gespeicherte Schwelle setzt das Formular keine.
+    for gesendet in ({**neu.parameter, "km_bestaetigt_ab": "offen"}, {"fahrzeugart": "plug_in_hybrid"}):
+        neu = await crud.update_investition(hyb.id, InvestitionUpdate(parameter=gesendet), db=db)
+        assert neu.parameter["km_bestaetigt_ab"] == "2027-01", gesendet
+    neu = await crud.update_investition(bev.id, InvestitionUpdate(
+        parameter={"fahrzeugart": "plug_in_hybrid", "km_bestaetigt_ab": "offen"}), db=db)
+    assert "km_bestaetigt_ab" not in neu.parameter, "nur die Route, die Kilometer-Zuordnung und der Start schreiben sie"
 
 
 async def _welt_2a(db):
@@ -1338,3 +1365,120 @@ async def test_2a_hybrid_ohne_km_und_gast_ueber_alle_sichten(db):
     assert w["ue"].emob_ersparnis_euro == pytest.approx(w["jahr"]["emob_ersparnis_euro"]) == pytest.approx(
         monat.emob_ersparnis_euro)
     assert w["ue"].co2_emob_kg == pytest.approx(w["nachhaltigkeit"].co2_emob_kg, abs=0.1)
+
+
+def test_2b_tag_folgt_monat_und_spalte_gefahren():
+    """Stufe 2b: der Tag folgt seinem Monat (``km_des_tages``) und die Spalte «Gefahren» der Tabelle ist «nicht erfasst»
+    statt 0, wenn kein Auto im Monat erfasste km hat (Hybrid ohne km, Gast). Gegenproben: Elektroauto mit 0 km daneben,
+    bestätigter Hybrid, ein Auto mit km neben dem Hybrid, Elektroauto außer Betrieb, Dienstwagen."""
+    from types import SimpleNamespace
+
+    from backend.api.routes.monatsdaten_aggregiert import _eauto_km_der_zeile
+    from backend.core.investition_parameter import km_des_tages
+
+    juni = date(2026, 6, 3)
+    offen = {"fahrzeugart": "plug_in_hybrid", "km_bestaetigt_ab": "offen"}
+    assert km_des_tages(offen, 40.0, juni) is None
+    assert km_des_tages({**offen, "km_bestaetigt_ab": "2026-06"}, 40.0, juni) == 40.0
+    assert km_des_tages({**offen, "km_bestaetigt_ab": "2026-07"}, 40.0, juni) is None, "vor der Schwelle"
+    assert km_des_tages({"fahrzeugart": "gastfahrzeug"}, 40.0, juni) is None
+    assert (km_des_tages({}, 40.0, juni), km_des_tages({}, None, juni)) == (40.0, None)
+
+    # Spalte «Gefahren» (Nachbesserung N2): «—» nur, wenn kein privates Auto in Betrieb erfasste km hat — je Auto über
+    # `km_des_monats`, beim Hybrid über die Marke des Fakts (`km_nicht_erfasst`).
+    class Auto(SimpleNamespace):
+        def ist_aktiv_im_monat(self, jahr, monat):
+            return self.aktiv
+
+    def auto(i, art, aktiv=True, **p):
+        return Auto(id=i, typ="e-auto", parameter={"fahrzeugart": art, **p}, aktiv=aktiv)
+
+    def zeile(autos, km=0.0, nicht=()):
+        f = SimpleNamespace(jahr=2026, monat=6, emob=SimpleNamespace(km=km, km_nicht_erfasst=frozenset(nicht)))
+        return _eauto_km_der_zeile(f, autos)
+
+    e, h, g = auto(1, "elektroauto"), auto(7, "plug_in_hybrid"), auto(8, "gastfahrzeug")
+    assert zeile([h], nicht={7}) is None, "Hybrid ohne km allein"
+    assert zeile([g]) is None, "Gast allein"
+    assert zeile([h, g], nicht={7}) is None
+    assert zeile([e, h, g], nicht={7}) == 0.0, "Elektroauto mit 0 km neben Hybrid ohne km und Gast: 0, nicht «—»"
+    assert zeile([e]) == 0.0, "Elektroauto ohne km: 0 wie bisher"
+    assert zeile([e, h], km=1000.0, nicht={7}) == 1000.0
+    assert zeile([h]) == 0.0, "bestätigter Hybrid mit eingetragener 0"
+    assert zeile([auto(1, "elektroauto", aktiv=False), h], nicht={7}) is None, "Elektroauto nicht in Betrieb"
+    assert zeile([auto(9, "elektroauto", ist_dienstlich=True), h], nicht={7}) is None, "Dienstwagen zählt nicht"
+
+
+@pytest.mark.asyncio
+async def test_2b_befunde_fahrzeugart(db):
+    """Stufe 2b, vier Befunde in der Welt der Stufe 2a (``_welt_2a``) mit Gegenprobe im selben Test: Kilometer eines
+    bestehenden Hybrids bestätigen (C1) · Ladung des Hybrids ohne km beim Auto mit km (C2) · Gast ohne Zahl (C3) · Gast
+    mit Kosten (C4). Dazu fragt der Stammdaten-Prüfer den Gast nicht nach Fahrleistung, Alternativkosten und Kosten."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.services.daten_checker import DatenChecker
+
+    a, ea, h, g, dw, imd = await _welt_2a(db)
+
+    async def befunde():
+        res = await DatenChecker(db).check_anlage(a.id)
+        return {(e.code, e.investition_id) for e in res.ergebnisse}, res.ergebnisse
+
+    codes = ("eauto_hybrid_km_bestaetigen", "eauto_ladung_bei_anderem_auto", "eauto_gast_ohne_zahl",
+             "eauto_gast_mit_kosten")
+    stamm = ("eauto_fahrleistung_fehlt", "eauto_alternativkosten_fehlen", "anschaffungskosten_fehlen")
+    vorher, _ = await befunde()
+    assert not {c for c, _ in vorher} & set(codes), "Welt 2a: H trägt eine Zahl, G trägt eine Zahl ohne Kosten"
+    assert not {(c, i) for c, i in vorher if i == g.id} & {(c, g.id) for c in stamm}, "der Gast wird nicht gefragt"
+    assert {("eauto_alternativkosten_fehlen", ea.id), ("anschaffungskosten_fehlen", ea.id)} <= vorher, "Gegenprobe A"
+
+    h.parameter = {"fahrzeugart": "plug_in_hybrid", "km_bestaetigt_ab": "offen"}
+    flag_modified(h, "parameter")
+    imd[h.id].verbrauch_daten = {"ladung_extern_kwh": 20.0, "ladung_extern_euro": 12.0}
+    flag_modified(imd[h.id], "verbrauch_daten")
+    imd[g.id].verbrauch_daten = {}
+    flag_modified(imd[g.id], "verbrauch_daten")
+    g.betriebskosten_jahr = 120.0
+    await db.commit()
+    nachher, ergebnisse = await befunde()
+    assert {("eauto_hybrid_km_bestaetigen", h.id), ("eauto_ladung_bei_anderem_auto", h.id),
+            ("eauto_gast_ohne_zahl", g.id), ("eauto_gast_mit_kosten", g.id)} <= nachher
+    assert {c for c, _ in nachher} & set(codes) == set(codes)
+    text = {e.code: e for e in ergebnisse if e.code in codes}
+    assert "„A“" in text["eauto_ladung_bei_anderem_auto"].meldung and "06/2026" in text[
+        "eauto_ladung_bei_anderem_auto"].details
+    assert "«Betriebskosten/Jahr (€)»" not in text["eauto_gast_mit_kosten"].details and "„Betriebskosten/Jahr (€)“" in text[
+        "eauto_gast_mit_kosten"].details
+    assert (text["eauto_hybrid_km_bestaetigen"].ziel.anker, text["eauto_gast_mit_kosten"].ziel.anker) == (
+        "param_km_bestaetigt_ab", "param_fahrzeugart")
+    # Gegenprobe Stammdaten: ohne Fahrzeugart ist G ein privates Auto und wird nach Fahrleistung und Kosten gefragt.
+    g.parameter = {}
+    flag_modified(g, "parameter")
+    await db.commit()
+    privat, _ = await befunde()
+    assert ("eauto_alternativkosten_fehlen", g.id) in privat and ("eauto_gast_mit_kosten", g.id) not in privat
+
+    # GM-Fall E5c (dienstliche Wallbox): der HA-Sensor «Ersparnis gegen Benzin» entsteht nur am E-Auto mit km > 0 — der
+    # Dienstwagen mit 800 km zeigt 0, ohne km keinen Wert; eine dienstliche Wallbox bekommt ihn nie.
+    from sqlalchemy import select
+
+    from backend.api.routes.ha_export.investition_sensoren import calculate_investition_sensors
+    from backend.api.routes.ha_export.sensoren import _load_emob_pool_ctx
+    from backend.models.strompreis import Strompreis as _Sp
+
+    wb_dienst = Investition(anlage_id=a.id, typ="wallbox", bezeichnung="WB dienstlich", anschaffungsdatum=date(2024, 1, 1),
+                            parameter={"ist_dienstlich": True})
+    db.add(wb_dienst)
+    await db.commit()
+
+    async def sensor(inv):
+        invs = (await db.execute(select(Investition).where(Investition.anlage_id == a.id))).scalars().all()
+        sp = (await db.execute(select(_Sp).where(_Sp.anlage_id == a.id))).scalars().first()
+        werte = {sv.definition.key: sv.value
+                 for sv in await calculate_investition_sensors(db, inv, sp, await _load_emob_pool_ctx(db, invs))}
+        return werte.get("e_auto_ersparnis_vs_benzin_euro", "fehlt")
+    assert (await sensor(dw), await sensor(wb_dienst)) == (0.0, "fehlt")
+    imd[dw.id].verbrauch_daten = {"km_gefahren": 0.0, "ladung_kwh": 0.0}
+    flag_modified(imd[dw.id], "verbrauch_daten")
+    await db.commit()
+    assert await sensor(dw) == "fehlt", "ohne km kein Sensor"

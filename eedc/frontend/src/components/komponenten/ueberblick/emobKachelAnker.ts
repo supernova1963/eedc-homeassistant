@@ -40,6 +40,7 @@ import type { TagDetail } from '../../../api/energie_profil'
 import type { Investition } from '../../../types'
 import { KATEGORIE_FARBEN, fmtDauer, fmtZahl } from '../../../lib'
 import { funktionsFarbe } from '../../../lib/funktionsFarben'
+import { fahrzeugartVon, gefahrenLabel } from '../../../lib/investitionParameter'
 import {
   SATZ_ZUORDNUNG_UNBEKANNT, autoTip, autoZeile, formatPower, getNodeColor, heuteKwhVon, socColor, zeichenBudget,
 } from '../../live/EnergieFluss'
@@ -332,14 +333,16 @@ function fahrtKachel(inv: Investition, tag: TagDetail | null): UeberblickKachel 
   const km = zeile?.km ?? null
   const kwh = zeile?.fahrverbrauch_kwh ?? null
   if (km == null && kwh == null) return null
+  // E-16 (Stufe 2b): beim Plug-in-Hybrid «Elektrisch gefahren heute».
+  const kmLabel = gefahrenLabel(fahrzeugartVon(inv.parameter), true)
   const tip = [
     inv.bezeichnung,
-    ...(km != null ? [`Gefahren heute: ${fmtZahl(km, 0)} km`] : []),
+    ...(km != null ? [`${kmLabel}: ${fmtZahl(km, 0)} km`] : []),
     ...(kwh != null ? [`Fahrverbrauch heute: ${fmtZahl(kwh, 1)} kWh`] : []),
     'Quelle: Tag-Detail (Kanal-Stunden)',
   ].join('\n')
   return km != null
-    ? wertKachel(`wert-fahrt-${inv.id}`, 'R', 'Gefahren heute', 'car', FARBE_EAUTO, `${fmtZahl(km, 0)} km`,
+    ? wertKachel(`wert-fahrt-${inv.id}`, 'R', kmLabel, 'car', FARBE_EAUTO, `${fmtZahl(km, 0)} km`,
       kwh != null ? `${fmtZahl(kwh, 1)} kWh` : null, tip, inv.id)
     : wertKachel(`wert-fahrt-${inv.id}`, 'R', 'Fahrverbrauch heute', 'car', FARBE_EAUTO, `${fmtZahl(kwh!, 1)} kWh`, null, tip, inv.id)
 }

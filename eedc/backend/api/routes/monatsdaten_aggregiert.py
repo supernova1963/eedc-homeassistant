@@ -8,7 +8,7 @@ Arbeitszahl eines Monats und die Felder der Zeile in vier Gruppen (Reihenfolge d
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.berechnungen.anlagen_kwp import anlagen_kwp as berechne_anlagen_kwp
 from backend.core.berechnungen.kennzahlen import spezifischer_ertrag_kwh_kwp
@@ -17,6 +17,7 @@ from backend.core.berechnungen.speicher_wirkungsgrad import speicher_wirkungsgra
 from backend.core.berechnungen.waermepumpe_kennzahl import abgrenzungs_grund, arbeitszahl
 from backend.core.berechnungen import berechne_finanz_aggregat
 from backend.core.berechnungen.ergebnis import ErgebnisEingang, berechne_ergebnis, ust_anteil_euro
+from backend.core.investition_parameter import ist_plug_in_hybrid, ist_privates_eauto, km_des_monats
 from backend.services.finanz_zeilen import baue_finanz_zeile
 from backend.services.monats_fakten import (
     eauto_effizienz_des_fakts, finanz_zeile_eingabe, komponenten_anteile_des_fakts, stromrechnung_euro,
@@ -232,7 +233,7 @@ def _zeile_erzeugung(kx: _TabellenKontext, f, hat_pv_imd: bool, finanz) -> dict[
 
 
 def _zeile_komponenten(
-    f, typen, hat_speicher_imd: bool, speicher_ladung: float, speicher_entladung: float, _wp_az,
+    f, typen, hat_speicher_imd: bool, speicher_ladung: float, speicher_entladung: float, _wp_az, inv_rows=(),
 ) -> dict[str, Any]:
     """Felder der Zeile, Teil 3: Speicher, Wärmepumpe, E-Auto, Wallbox."""
     # E-Mob je Quelle getrennt ausweisen (die Response trägt eauto_* und
@@ -272,10 +273,30 @@ def _zeile_komponenten(
         wp_arbeitszahl=_wp_az.wert if "waermepumpe" in typen else None,
         wp_arbeitszahl_grund=_wp_az.grund if "waermepumpe" in typen else None,
         eauto_ladung_kwh=round(eauto.ladung_kwh, 1) if "e-auto" in typen else None,
-        eauto_km=round(f.emob.km, 1) if "e-auto" in typen else None,
+        eauto_km=_eauto_km_der_zeile(f, inv_rows) if "e-auto" in typen else None,
         wallbox_ladung_kwh=round(wallbox.ladung_kwh, 1) if "wallbox" in typen else None,
         wallbox_ladung_pv_kwh=round(wallbox.pv_kwh, 1) if "wallbox" in typen else None,
     )
+
+
+def _eauto_km_der_zeile(f, inv_rows) -> Optional[float]:
+    """Spalte «Gefahren» (E-16/E-19 Satz 3, Stufe 2b): die Summe der erfassten km (``EmobFakten.km``) — «—» nur, wenn
+    im Monat kein Auto erfasste km hat.
+
+    Erfasst sind die km eines privaten Autos in Betrieb, wenn ``investition_parameter.km_des_monats`` einen Wert gibt:
+    beim Elektroauto immer (ein fehlender Wert ist 0), beim Plug-in-Hybrid nach dem Fakt (``km_nicht_erfasst`` trägt die
+    Hybride, für die ``km_des_monats`` mit ihrer Monatszeile ``None`` gab), beim Gastfahrzeug nie. Ein Elektroauto mit
+    eingetragenen 0 km neben einem Hybrid ohne km oder einem Gast zeigt deshalb 0."""
+    def erfasst(inv) -> bool:
+        if not (ist_privates_eauto(inv) and inv.ist_aktiv_im_monat(f.jahr, f.monat)):
+            return False
+        if ist_plug_in_hybrid(inv):
+            return inv.id not in f.emob.km_nicht_erfasst
+        return km_des_monats(inv, None, f.jahr, f.monat) is not None
+
+    if not any(erfasst(inv) for inv in inv_rows):
+        return None
+    return round(f.emob.km, 1)
 
 
 def _zeile_bilanz_und_geld(

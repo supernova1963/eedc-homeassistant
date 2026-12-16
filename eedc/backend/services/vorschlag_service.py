@@ -20,6 +20,7 @@ from sqlalchemy import select, and_
 from backend.models.monatsdaten import Monatsdaten
 from backend.models.investition import Investition, InvestitionMonatsdaten
 from backend.core.field_definitions import ist_stand_feld, ist_wetter_feld
+from backend.core.investition_parameter import ist_gastfahrzeug, ist_plug_in_hybrid
 from backend.core.berechnungen.modus_split import REGEL_JAZ_VORSCHLAG
 from backend.core.berechnungen.waerme_vorschlag import (
     WAERME_FELDER,
@@ -517,15 +518,24 @@ class VorschlagService:
         monat: int,
         investition_id: int,
     ) -> list[Vorschlag]:
-        """E-Auto: gefahrene km aus dem Tachostand (#407) und aus der Jahresfahrleistung ÷ 12."""
+        """E-Auto: gefahrene km aus dem Tachostand (#407) und aus der Jahresfahrleistung ÷ 12.
+
+        E-19 Satz 5 (Stufe 2b): beim Plug-in-Hybrid kein Vorschlag «Aus Tachostand» — der Tachostand zählt alle
+        Kilometer, das Feld meint die elektrisch gefahrenen. E-16 (Nachbesserung 2b, Master 15.12.2026): beim Hybrid auch
+        kein Vorschlag aus der Jahresfahrleistung — eine Jahreszahl ÷ 12 ist eine Schätzung der Monats-Kilometer, und bei
+        einem bestehenden Hybrid steht dort noch die Gesamt-Fahrleistung. Ein Gastfahrzeug führt keine km (E-15): kein
+        Vorschlag."""
         vorschlaege: list[Vorschlag] = []
+        if inv.typ == "e-auto" and ist_gastfahrzeug(params):
+            return vorschlaege
+        hybrid = inv.typ == "e-auto" and ist_plug_in_hybrid(params)
 
         # #407 (8ear): gefahrene km aus dem TACHOSTAND — Ende − Anfang, das
         # Zählerstand-Modell aus #377. Nur wenn beide Stände da sind und der
         # Zähler nicht rückwärts lief: sonst KEIN Vorschlag statt eines falschen
         # (dieselbe Regel wie die MQTT-Reihe, #396). Konfidenz 95 — der Wert ist
         # eine Rechnung auf zwei abgelesenen Zahlen, keine Schätzung.
-        if inv.typ == "e-auto" and feld == "km_gefahren":
+        if inv.typ == "e-auto" and feld == "km_gefahren" and not hybrid:
             stand = await self._get_feld_wert(
                 anlage_id, "km_stand", jahr, monat, investition_id
             )
@@ -542,8 +552,8 @@ class VorschlagService:
                     rechnung=RECHNUNG_KM_TACHOSTAND,
                 ))
 
-        # E-Auto: km aus Jahresfahrleistung
-        if inv.typ == "e-auto" and feld == "km_gefahren":
+        # E-Auto: km aus Jahresfahrleistung (nicht beim Plug-in-Hybrid, E-16)
+        if inv.typ == "e-auto" and feld == "km_gefahren" and not hybrid:
             jahresfahrleistung = params.get("jahresfahrleistung_km")
             if jahresfahrleistung:
                 monats_km = round(jahresfahrleistung / 12, 0)

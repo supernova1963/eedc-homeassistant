@@ -200,7 +200,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **45 Kategorien** mit **203 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **45 Kategorien** mit **207 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -260,6 +260,10 @@ eedc prüft **45 Kategorien** mit **203 Befunden** (gezählt an `CheckKategorie`
 | [PV-Ladung größer als Gesamtladung](#emob_pv_ladung_groesser_gesamt) `emob_pv_ladung_groesser_gesamt` | §4.5 | Sprung | Monat öffnen |
 | [Gleicher Sensor an Wallbox und E-Auto](#emob_gleicher_sensor_wallbox_eauto) `emob_gleicher_sensor_wallbox_eauto` | §4.3.9 | Sprung | Zuordnung prüfen |
 | [E-Auto: Zuordnung an «Heim: PV» oder «Heim: Netz»](#eauto_heim_pv_netz_zuordnung) `eauto_heim_pv_netz_zuordnung` | §4.3.9 | Sprung | Zuordnung prüfen |
+| [Plug-in-Hybrid: seine Ladung steht bei einem anderen Auto](#eauto_ladung_bei_anderem_auto) `eauto_ladung_bei_anderem_auto` | §4.3.9 | Sprung | Zuordnung prüfen |
+| [Gastfahrzeug ohne Zahl an «Heim: gesamt»](#eauto_gast_ohne_zahl) `eauto_gast_ohne_zahl` | §4.3.9 | Sprung | Zuordnung prüfen |
+| [Plug-in-Hybrid: Kilometer bestätigen](#eauto_hybrid_km_bestaetigen) `eauto_hybrid_km_bestaetigen` | §4.3.4 | Sprung | Gerät bearbeiten |
+| [Gastfahrzeug mit Kosten](#eauto_gast_mit_kosten) `eauto_gast_mit_kosten` | §4.3.4 | Sprung | Gerät bearbeiten |
 | [Keine doppelt gezählte Ladung](#emob_doppelzaehlung_ok) `emob_doppelzaehlung_ok` | §4.19 | bestanden | — |
 | [Tage zählen dieselbe Ladung doppelt](#emob_doppelzaehlung_tage) `emob_doppelzaehlung_tage` | §4.19 | Aktion | Tage neu aufbauen |
 | [Jeder Monat mit E-Auto trägt einen Benzinpreis](#vergleichspreis_ok) `vergleichspreis_ok` | §4.24 | bestanden | — |
@@ -2071,11 +2075,56 @@ Checker sie trotzdem.
 #### 4.3.4 E-Auto (privat)
 
 Am E-Auto prüft eedc Fahrleistung bzw. Verbrauch und die Alternativkosten eines Verbrenners. Dienstwagen werden
-übersprungen — kein PV-Bezug, kein Vergleich mit einem Verbrenner. Die Heimladung kommt von der Ladeseite: mit Wallbox
+übersprungen — kein PV-Bezug, kein Vergleich mit einem Verbrenner. Ein Gastfahrzeug ebenso: es hat keine Fahrleistung,
+keinen Vergleich und keine Kosten; trägt es doch Kosten, nennt sie der Befund unten. Bei einem bestehenden Plug-in-Hybrid
+zählen die Kilometer erst nach «Kilometer bestätigen» — auch das nennt ein Befund. Die Heimladung kommt von der Ladeseite: mit Wallbox
 trägt sie die Summe; «Heim: gesamt» am Auto ist freiwillig (es zählt für dieses Auto, die Wallbox trägt den Rest). Nach
 der PV-Ladung des Autos wird nicht gefragt: «Heim: PV» und «Heim: Netz» sind am privaten E-Auto keine Eingabefelder mehr,
 den PV-Teil führt die Wallbox, ohne Wallbox leitet eedc ihn ab. Hängt dort noch eine Zuordnung, nennt sie der Befund
 unten.
+
+##### Plug-in-Hybrid: Kilometer bestätigen <a name="eauto_hybrid_km_bestaetigen"></a>
+
+**Was eedc sieht**
+Ein E-Auto, bei dem «Eigener Verbrauch (L/100 km)» gepflegt war, führt eedc seit diesem Update mit der Fahrzeugart
+«Plug-in-Hybrid». Beim Plug-in-Hybrid schätzt eedc nichts: es zählen nur die elektrisch gefahrenen Kilometer. Die
+bisherigen Kilometer dieses Fahrzeugs stammen vom Gesamt-Kilometerstand — auch die mit dem Verbrenner gefahrenen — und zählen
+deshalb nicht: in den bisherigen Monaten gibt es keine Ersparnis und keinen Verbrauch je 100 km. Seine Ladung zählt weiter.
+
+**Lösungsweg**
+1. Die Kilometer-Zuordnung prüfen: in [Datenquellen](eedc:/einstellungen/datenquellen) (*Einstellungen → Datenquellen*)
+   beim Fahrzeug das Feld «Elektrisch gefahrene km». Der zugeordnete Sensor darf nur die elektrisch gefahrenen Kilometer
+   zählen, nicht den Kilometerstand des Fahrzeugs. Liefert dein Fahrzeug keinen solchen Wert, wähle dort «Keine».
+2. Am Befund **«Gerät bearbeiten»** klicken — das Formular des Fahrzeugs öffnet sich. Die **«Jahresfahrleistung (km)»**
+   meint beim Plug-in-Hybrid die elektrisch gefahrenen Kilometer im Jahr; trage sie so ein oder leere das Feld (leer =
+   keine Prognose).
+3. Im Hinweis «Kilometer zählen noch nicht» **«Kilometer bestätigen»** klicken. Ab dem laufenden Monat zählen die
+   elektrisch gefahrenen Kilometer; danach **«Speichern»** oder **«Abbrechen»** — die Bestätigung bleibt.
+4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
+
+Ordnest du die Kilometer neu zu, gilt das ebenfalls als Bestätigung. Ist das Fahrzeug in Wahrheit ein reines
+Elektroauto, wähle im Formular die Fahrzeugart **«Elektroauto»** und speichere.
+
+**Was ohne Handlung gilt**
+Die Kilometer des Fahrzeugs zählen nicht: keine Ersparnis gegen einen Verbrenner, kein Verbrauch je 100 km, nicht in der
+CO₂-Bilanz der E-Mobilität. Die Heimladung zählt weiter. Gespeicherte Werte bleiben; eedc löscht nichts.
+
+##### Gastfahrzeug mit Kosten <a name="eauto_gast_mit_kosten"></a>
+
+**Was eedc sieht**
+Ein E-Auto mit der Fahrzeugart «Gastfahrzeug» trägt Kosten — «Anschaffungskosten (€)», «Alternative Kosten (€)» oder
+«Betriebskosten/Jahr (€)»; die Meldung nennt die Felder. Ein Gastfahrzeug gehört nicht zum Haushalt und trägt keine
+Kosten: das Formular zeigt beim Gast keine Kostenfelder, und das Speichern mit Kosten weist eedc ab. So ein Stand entsteht
+nur über einen Import. Bis die Kosten geleert sind, zählen sie in Amortisation und Kapitaleinsatz mit.
+
+**Lösungsweg**
+1. Am Befund **«Gerät bearbeiten»** klicken — das Formular des Fahrzeugs öffnet sich bei «Fahrzeugart».
+2. Ist es ein Gastfahrzeug: **«Speichern»** — eedc leert die Kosten dabei. Gehört das Fahrzeug doch zum Haushalt: die
+   Fahrzeugart **«Elektroauto»** oder **«Plug-in-Hybrid»** wählen und speichern; die Kosten bleiben.
+3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
+
+**Was ohne Handlung gilt**
+Die Kosten des Gastfahrzeugs zählen in Amortisation und Kapitaleinsatz mit; eine Ersparnis rechnet eedc ihm nicht zu.
 
 #### 4.3.5 Wallbox
 
@@ -2123,7 +2172,9 @@ jedes private E-Auto betrifft. Die Wallbox ist die **Summe** aller Ladungen an i
 die privaten Autos ohne eigenen Wert ([Bedienung §3.5](HANDBUCH_BEDIENUNG.md#35-e-auto)). Dass Wallbox **und** Auto
 Heimladung tragen, ist damit der Normalfall und wird nicht gemeldet. Geprüft wird das Fenster der letzten 12 Monate; mit einem
 Ladezähler je Auto vergleicht der Checker die Summe seiner Ladevorgänge im Monat — ein Ladevorgang über den Monatswechsel
-löst deshalb keinen Befund aus.
+löst deshalb keinen Befund aus. Zwei Befunde gelten der Fahrzeugart: ein Plug-in-Hybrid ohne elektrisch gefahrene
+Kilometer bekommt vom Rest nichts, wenn ein anderes Auto Kilometer hat — seine Ladung steht dann dort; ein Gastfahrzeug ist
+nie Empfänger des Rests und zählt nur mit einer Zahl an «Heim: gesamt».
 
 ---
 
@@ -2182,8 +2233,9 @@ haben; dieses Auto zählt dort nicht mit. Die Details nennen die Zahl der Monate
    Sensor zuordnen. Dasselbe für die übrigen genannten Monate.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
-Ein Gäste-Auto, das nur zu Hause lädt und dessen Kilometer niemand erfasst, kann so bleiben: Seine Ladung zählt weiter
-zur Heimladung, nur nicht im Verbrauch je 100 km.
+Gehört das Fahrzeug nicht zum Haushalt (ein Gast, der nur an deiner Wallbox lädt), wähle in seinem Formular die
+Fahrzeugart **«Gastfahrzeug»**: dann führt eedc nur seine geladene Energie, ohne Kilometer. Ein Plug-in-Hybrid ohne
+elektrisch gefahrene Kilometer wird hier nicht gemeldet — bei ihm zählt nur die Ladung.
 
 **Was ohne Handlung gilt**
 Der Verbrauch je 100 km der Anlage gilt für die Autos mit Kilometern und Ladung bzw. Fahrverbrauch; Heimladung, Kosten,
@@ -2226,6 +2278,53 @@ Ein Dienstwagen behält beide Felder und wird hier nicht gemeldet.
 **Was ohne Handlung gilt**
 Die Zuordnung zählt weiter wie bisher, in Tages-, Monats- und Jahressichten. Gespeicherte Monatswerte in «Heim: PV» und
 «Heim: Netz» bleiben gültig und im Monatsabschluss ihres Monats sichtbar; eedc löscht oder ändert nichts.
+
+##### Plug-in-Hybrid: seine Ladung steht bei einem anderen Auto <a name="eauto_ladung_bei_anderem_auto"></a>
+
+**Was eedc sieht**
+Ein Plug-in-Hybrid hat in den genannten Monaten keine elektrisch gefahrenen Kilometer. Was die Wallbox geladen hat und
+kein Auto mit eigener Zahl an «Heim: gesamt» trägt, verteilt eedc nach Kilometern auf die eigenen Autos — ohne Kilometer
+bekommt der Hybrid davon nichts, und der Rest ging ganz an das genannte Auto mit Kilometern. Hat der Hybrid in diesen
+Monaten an der Wallbox geladen, steht seine Ladung beim anderen Auto: dessen Verbrauch je 100 km und Ersparnis sind dann
+zu hoch bzw. zu niedrig gerechnet.
+
+**Lösungsweg**
+1. Am Befund **«Zuordnung prüfen»** klicken — die Datenquellen-Zuordnung öffnet sich beim Hybrid am Feld
+   «Heim: gesamt».
+2. Dort die Zahl zuordnen, die deine Wallbox oder evcc diesem Fahrzeug zuordnet (Ladung je Fahrzeug, z. B. über die
+   Kennung in der Steuerung oder die Ladekarte). Gibt es keinen solchen Sensor, trage die Heimladung des Hybrids je Monat
+   im Monatsabschluss bei «Heim: gesamt» ein.
+3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden, sobald der Hybrid in den Monaten
+   eine eigene Zahl hat.
+
+Liefert der Hybrid elektrisch gefahrene Kilometer, ist auch das ein Weg: dann bekommt er seinen Anteil am Rest nach
+Kilometern.
+
+**Was ohne Handlung gilt**
+Der Rest der Wallbox bleibt beim Auto mit Kilometern. Die Summe der Heimladung, die Kosten und der PV-Anteil der
+Anlage stimmen; nur die Aufteilung auf die Autos kann falsch sein.
+
+##### Gastfahrzeug ohne Zahl an «Heim: gesamt» <a name="eauto_gast_ohne_zahl"></a>
+
+**Was eedc sieht**
+Ein E-Auto mit der Fahrzeugart «Gastfahrzeug» hat keine Zahl an «Heim: gesamt» — weder einen zugeordneten Sensor oder
+ein MQTT-Topic noch einen gespeicherten Monatswert in den letzten zwölf Monaten. Ein Gastfahrzeug zählt nur mit der Zahl,
+die die Ladeseite (Wallbox, evcc, Ladekarte) ihm zuordnet; ohne sie bewegt es keine Zahl. Seine Ladung steht dann im
+Rest der Wallbox — bei den eigenen Autos oder als «Nicht zugeordnet».
+
+**Lösungsweg**
+1. Am Befund **«Zuordnung prüfen»** klicken — die Datenquellen-Zuordnung öffnet sich beim Gastfahrzeug am Feld
+   «Heim: gesamt».
+2. Dort die Zahl zuordnen, die deine Wallbox oder evcc diesem Fahrzeug zuordnet. Gibt es keinen solchen Sensor, trage die
+   geladene Energie des Gastfahrzeugs je Monat im Monatsabschluss bei «Heim: gesamt» ein.
+3. Lädt das Fahrzeug nicht mehr bei dir: unter [Komponenten](eedc:/einstellungen/komponenten)
+   (*Einstellungen → Komponenten*) das Gastfahrzeug bearbeiten und ein **«Stilllegungsdatum (optional)»** setzen
+   oder es löschen.
+4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
+
+**Was ohne Handlung gilt**
+Das Gastfahrzeug ist wirkungslos: seine Ladung zählt im Rest der Wallbox, nicht als «Gastfahrzeuge». Die Wallbox-Summe,
+der PV-Anteil und die Kosten der Anlage stimmen.
 
 ### 4.4 Monatsdaten – Vollständigkeit <a name="44-monatsdaten--vollstaendigkeit"></a>
 

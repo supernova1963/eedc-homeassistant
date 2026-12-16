@@ -469,6 +469,11 @@ class EnergieprofilChecks:
             # Wallbox-kWh-Zähler gedeckt → kein eigener E-Auto-Zähler nötig.
             if inv.typ == "e-auto" and wallbox_deckt_eauto_ladung:
                 continue
+            if inv.typ == "e-auto":
+                # E-15 (Stufe 2b): genannt wird nur ein Feld, das dieses Auto führt — ein Gastfahrzeug hat keinen
+                # Fahrverbrauch (`verbrauch_kwh`), nur «Heim: gesamt» (`ladung_kwh`).
+                erwartet = [[f for f in alts if not feld_herabgestuft(inv.typ, f, inv.parameter)] for alts in erwartet]
+                erwartet = [alts for alts in erwartet if alts]
 
             # Achse C: PV/BKW über den Anlagen-Gesamtzähler gedeckt (s. oben).
             if inv.typ in ("pv-module", "balkonkraftwerk") and pv_aggregat_deckt:

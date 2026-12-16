@@ -232,17 +232,18 @@ export interface EAutoDashboardResponse {
     v2h_entladung_kwh: number
     v2h_ersparnis_euro: number
     // Kosten-Vergleich
-    benzin_kosten_alternativ_euro: number
-    verwendeter_benzinpreis_euro: number
+    /** `null`, wenn die Zeile nicht bewertet ist (Dienstwagen, Gast, Hybrid ohne km) — leer, nicht 0. */
+    benzin_kosten_alternativ_euro: number | null
+    verwendeter_benzinpreis_euro: number | null
     strom_kosten_heim_euro: number
     strom_kosten_extern_euro: number
-    strom_kosten_gesamt_euro: number
-    ersparnis_vs_benzin_euro: number
-    // #331 Plug-in-Hybrid — 0 bzw. 'unbestimmt' bei einem BEV.
-    fossile_kosten_euro: number
-    km_elektrisch: number
-    km_verbrenner: number
-    phev_anteil_quelle: 'gemessen' | 'prozent' | 'unbestimmt'
+    strom_kosten_gesamt_euro: number | null
+    ersparnis_vs_benzin_euro: number | null
+    /** E-15 (Stufe 2a, Anzeige in 2b): die Fahrzeugart — 'elektroauto' | 'plug_in_hybrid' | 'gastfahrzeug'. */
+    fahrzeugart?: string
+    /** E-16/E-19: Monate, deren km nicht erfasst sind (Hybrid ohne Wert oder vor «Kilometer bestätigen»,
+     *  Gastfahrzeug jeder Monat) — der Grund einer fehlenden Ersparnis. */
+    monate_ohne_km?: number
     // Wallbox-Ersparnis
     wallbox_ersparnis_euro: number
     // Gesamt
@@ -717,6 +718,14 @@ export interface WallboxDashboardResponse {
     anzahl_monate: number
     /** F-7/Regel 3: dienstliche Wallbox — keine private Ersparnis. */
     dienstlich?: boolean
+    /** E-17/E-19 Satz 2 (Stufe 2b): «Nicht zugeordnet» und «Gastfahrzeuge» — Verbrauch der Wallbox neben der
+     *  Heimladung der eigenen Autos, je Karte ihr Anteil; nicht in Kosten und Ersparnis oben. */
+    emob_nicht_zugeordnet_kwh?: number | null
+    emob_nicht_zugeordnet_pv_kwh?: number | null
+    emob_nicht_zugeordnet_netz_kwh?: number | null
+    emob_gast_kwh?: number | null
+    emob_gast_pv_kwh?: number | null
+    emob_gast_netz_kwh?: number | null
   }
 }
 
@@ -904,6 +913,14 @@ export const investitionenApi = {
    */
   async update(id: number, data: InvestitionUpdate): Promise<Investition> {
     return api.put<Investition>(`/investitionen/${id}`, data)
+  },
+
+  /**
+   * E-19 Satz 4: die Kilometer eines bestehenden Plug-in-Hybrids zählen ab dem laufenden Monat
+   * (Knopf «Kilometer bestätigen»).
+   */
+  async kmBestaetigen(id: number): Promise<Investition> {
+    return api.post<Investition>(`/investitionen/${id}/km-bestaetigen`, {})
   },
 
   /**

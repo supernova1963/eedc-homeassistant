@@ -43,7 +43,7 @@ import LadestandLeiste from '../../ui/LadestandLeiste'
 import ModusChip, { ZusatzChip, ladezustandKlartext } from '../../ui/ModusChip'
 import { fmtDauer, fmtStundenDauer, fmtZahl } from '../../../lib'
 import { funktionsFarbe } from '../../../lib/funktionsFarben'
-import { PARAM_WALLBOX } from '../../../lib/investitionParameter'
+import { PARAM_WALLBOX, fahrzeugartVon, gefahrenLabel } from '../../../lib/investitionParameter'
 import { SATZ_ZUORDNUNG_UNBEKANNT, formatPower } from '../../live/EnergieFluss'
 import type { LiveDashboardResponse, LiveFahrzeug, LiveKomponente } from '../../../api/liveDashboard'
 import type { EmobBetriebZeile, EmobHeuteZeile, TagDetail } from '../../../api/energie_profil'
@@ -242,14 +242,21 @@ function OberflaecheLink({ url }: { url: string }) {
 }
 
 /** Die Eingänge der Karte «Heute» — eine Stelle für die Karte und ihre Park-Hülle (S1c). */
-interface HeuteDaten { ladung: number | null; pvLadung: number | null; zeile: EmobHeuteZeile | null }
+interface HeuteDaten {
+  ladung: number | null; pvLadung: number | null; zeile: EmobHeuteZeile | null
+  /** E-16 (Stufe 2b): Beschriftung der Zeile «Gefahren heute» — beim Plug-in-Hybrid «Elektrisch gefahren heute». */
+  kmLabel: string
+}
 
 function heuteDaten({ inv, live, tag, mehrereGeraete }: UeberblickKarteEmobProps): HeuteDaten {
   // K-6/W3: Ladung heute am Auto nur mit eigenem Knoten — sonst stünde die Wallbox-Energie zweimal da.
   const ladung = inv.typ === 'wallbox'
     ? ladungHeute(live, `wallbox_${inv.id}`, 'wallbox', mehrereGeraete)
     : (eautoKnoten(live, inv.id) ? ladungHeute(live, `eauto_${inv.id}`, 'eauto', true) : null)
-  return { ladung, pvLadung: tag?.emob_ladung_pv_kwh ?? null, zeile: heuteZeile(tag, inv.id) }
+  return {
+    ladung, pvLadung: tag?.emob_ladung_pv_kwh ?? null, zeile: heuteZeile(tag, inv.id),
+    kmLabel: gefahrenLabel(fahrzeugartVon(inv.parameter), true),
+  }
 }
 
 /** Hat die Karte «Heute» einen Wert? */
@@ -267,14 +274,14 @@ export function emobKartenTeile(props: UeberblickKarteEmobProps): UeberblickKart
   }
 }
 
-function HeuteKarte({ ladung, pvLadung, zeile }: HeuteDaten) {
+function HeuteKarte({ ladung, pvLadung, zeile, kmLabel }: HeuteDaten) {
   // K4-6 (D-K4-2): trägt das Tag-Detail die Ladung, zeigt die Karte diese Zahl; der Live-Wert ist nur Rückfall.
   const ausTag = zeile?.ladung_kwh != null
   const ladungAnzeige = ausTag ? zeile!.ladung_kwh! : ladung
   const anteil = zeile?.pv_anteil_prozent ?? null
   const km = zeile?.km ?? null
   const fahrverbrauch = zeile?.fahrverbrauch_kwh ?? null
-  if (!heuteDa({ ladung, pvLadung, zeile })) return null
+  if (!heuteDa({ ladung, pvLadung, zeile, kmLabel })) return null
   const herleitung = anteil != null ? herleitungPvAnteil(zeile?.ladung_pv_kwh, zeile?.ladung_kwh) : null
   return (
     <Karte name="heute">
@@ -298,7 +305,7 @@ function HeuteKarte({ ladung, pvLadung, zeile }: HeuteDaten) {
             <Zeile label="PV-Ladung heute" data="pv-ladung-heute">{fmtZahl(pvLadung, 1)} kWh (Anlage)</Zeile>
           </div>
         )}
-        {km != null && <Zeile label="Gefahren heute" data="gefahren-heute">{fmtZahl(km, 0)} km</Zeile>}
+        {km != null && <Zeile label={kmLabel} data="gefahren-heute">{fmtZahl(km, 0)} km</Zeile>}
         {fahrverbrauch != null && <Zeile label="Fahrverbrauch heute" data="fahrverbrauch-heute">{fmtZahl(fahrverbrauch, 1)} kWh</Zeile>}
       </div>
     </Karte>

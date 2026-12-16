@@ -785,7 +785,8 @@ def _meldung_eauto_km_oder_ladung(name, inv_id: int, ohne_km: list, ohne_energie
         details=(
             " ".join(teile) + " In diesen Monaten zählt das Auto beim Verbrauch je 100 km der Anlage nicht mit; "
             "eedc rechnet ihn über die Autos, die beides haben. Fehlen die Kilometer, ordne den Kilometerstand-Sensor "
-            "zu oder trage die Kilometer im Monatsabschluss ein. Ein Gäste-Auto ohne Kilometer kann so bleiben."
+            "zu oder trage die Kilometer im Monatsabschluss ein. Gehört das Fahrzeug nicht zum Haushalt, wähle bei ihm die "
+            "Fahrzeugart „Gastfahrzeug“."
         ),
     )
 

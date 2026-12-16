@@ -29,6 +29,7 @@ from backend.core.investition_parameter import (
     PARAM_E_AUTO,
     PARAM_SPEICHER,
     PARAM_WAERMEPUMPE,
+    ist_gastfahrzeug,
 )
 from backend.core.investition_parameter import PARAM_SONSTIGES as _PARAM_SONSTIGES
 from backend.core.berechnungen import (
@@ -707,7 +708,9 @@ class StammdatenInvestitionenChecks:
         # ⚠ Das **Anschaffungsdatum** bleibt bewusst Pflicht (ERROR oben) —
         # es begrenzt den Zeitraum, in dem das Gerät zählt, und diese Frage
         # hat auch ein Zähler (Konzept #377 §8, Entscheid 2).
-        if inv.anschaffungskosten_gesamt is None and not _ist_zaehler(inv):
+        # E-15 (Stufe 2b): ein Gastfahrzeug trägt keine Kosten — sie fehlen dort nicht.
+        if inv.anschaffungskosten_gesamt is None and not _ist_zaehler(inv) and not (
+                inv.typ == "e-auto" and ist_gastfahrzeug(param)):
             ergebnisse.append(CheckErgebnis(
                 kategorie=kat, schwere=CheckSeverity.INFO, code="anschaffungskosten_fehlen",
                 meldung=f"{name}: Anschaffungskosten fehlen",

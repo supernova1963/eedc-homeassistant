@@ -16,6 +16,7 @@ import { useState, type ReactNode } from 'react'
 import { Battery, TrendingUp, TrendingDown, Plug, Power, Clock, ExternalLink } from 'lucide-react'
 import { fmtCalc, CollapsibleSection, SegmentControl, Table, TableHead, TableBody } from '../components/ui'
 import { ZELLE, KOPF_ZELLE } from '../components/ui/tabelleMasse'
+import { emobRestGastZeilen } from '../lib/emobRestGast'
 import FormelTooltip from '../components/ui/FormelTooltip'
 import QuelleBadge from '../components/ui/QuelleBadge'
 import { KpiStrip, VerteilungsBalken, GeraeteHinweis, type Block, type KpiStripItem } from '../components/blocks'
@@ -1183,7 +1184,9 @@ export function baueKomponentenBloecke(
   // bekannt ist — eine eigene Größe aus dem Backend. Der Tag kennt kein Extern;
   // dort (und bei älteren Antworten) ist sie die Heimladung.
   const emobGesamt = d.emob_ladung_gesamt_kwh ?? d.emob_ladung_kwh
-  if (hat(emobGesamt) || hat(d.emob_km)) {
+  // Stufe 2b: der Block steht auch, wenn an der Wallbox nur ein Gastfahrzeug oder nicht zugeordnete Ladung war.
+  const restGast = emobRestGastZeilen(d)
+  if (hat(emobGesamt) || hat(d.emob_km) || restGast.length > 0) {
     // Päckchen BB2: der PV-Anteil (Heim) kommt fertig aus dem Backend (Monat/Jahr `computed_field`, Tag aus dem
     // Tagesdetail; Layer `pv_anteil_ladung`) — hier nur formatiert.
     const pvAnteil = d.emob_pv_anteil_prozent ?? null
@@ -1240,6 +1243,16 @@ export function baueKomponentenBloecke(
     const emobKpis = mitParkId('emob', kpis)
     const emobEls: SektionElement[] = []
     if (emobDetail.length > 0) emobEls.push({ id: 'el:emob-detail', titel: 'Lade-Herkunft', node: <DetailListe rows={emobDetail} /> })
+    // E-17 / E-19 Satz 2 (Stufe 2b): «Nicht zugeordnet» und «Gastfahrzeuge» — Verbrauch der Wallbox neben der
+    // Heimladung der eigenen Autos, je Zeile mit ihrem Hinweis; nur mit Wert > 0 (Monat und Jahr, der Tag kennt sie nicht).
+    if (restGast.length > 0) emobEls.push({
+      id: 'el:emob-rest-gast', titel: 'Weitere Ladung an der Wallbox',
+      node: <DetailListe rows={restGast.map((z) => ({
+        label: <span>{z.titel}<span className="block text-xs text-gray-400 dark:text-gray-500">{z.hinweis}</span></span>,
+        wert: `${fmt(z.kwh)} kWh`
+          + (z.pvKwh != null && z.netzKwh != null ? ` · PV ${fmt(z.pvKwh)} · Netz ${fmt(z.netzKwh)}` : ''),
+      }))} />,
+    })
     const emobGeraete = geraeteNamen(d, 'e-auto', 'wallbox')
     if (emobGeraete.length >= 2) emobEls.push({ id: 'el:emob-geraete', titel: 'Geräte-Hinweis', node: <GeraeteHinweis namen={emobGeraete} /> })
     if (!alleGeparkt(park, emobKpis, emobEls)) bloecke.push({

@@ -37,6 +37,11 @@ eingelesen hat, Sprung in die Solarprognose; Sprung 128). **Seit N-873 203** (`e
 E-Auto hat in einem Monat Ladung ohne Kilometer oder Kilometer ohne Ladung und zählt dort nicht im Verbrauch je 100 km der
 Anlage, Sprung in den Monat ans fehlende Feld; Sprung 129). **Seit E-14 204** (`eauto_heim_pv_netz_zuordnung` «Zuordnung prüfen»: an
 «Heim: PV»/«Heim: Netz» eines privaten E-Autos hängt noch eine Zuordnung, Sprung an das Feld in den Datenquellen; Sprung 130).
+**Seit E-16 203** (`phev_anteil_unbestimmt` entfällt, Sprung 129). **Seit «E-Mobilität abschließen», Stufe 2b 207** (Fahrzeugart
+am E-Auto, E-15/E-19): `eauto_hybrid_km_bestaetigen` «Gerät bearbeiten» (Kilometer eines bestehenden Plug-in-Hybrids zählen
+erst nach «Kilometer bestätigen») · `eauto_ladung_bei_anderem_auto` «Zuordnung prüfen» (die Ladung eines Hybrids ohne km
+steht beim Auto mit km) · `eauto_gast_ohne_zahl` «Zuordnung prüfen» (Gastfahrzeug ohne Zahl an «Heim: gesamt») ·
+`eauto_gast_mit_kosten` «Gerät bearbeiten» (Gastfahrzeug trägt Kosten); Sprung 133.
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -126,6 +131,10 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'emob_pv_ladung_groesser_gesamt': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # Nr 42
     'emob_gleicher_sensor_wallbox_eauto': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # Nr 45
     'eauto_heim_pv_netz_zuordnung': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # E-14, 15.12.2026: Zuordnung an «Heim: PV/Netz» des privaten E-Autos lösen
+    'eauto_ladung_bei_anderem_auto': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # E-19 Satz 1, Stufe 2b: Ladung eines Hybrids ohne km steht beim Auto mit km
+    'eauto_gast_ohne_zahl': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # E-19 Satz 2, Stufe 2b: Gastfahrzeug ohne Zahl ist wirkungslos
+    'eauto_hybrid_km_bestaetigen': Handgriff(SPRUNG, 'Gerät bearbeiten', '434-e-auto-privat'),  # E-19 Satz 4, Stufe 2b: Kilometer eines bestehenden Hybrids bestätigen
+    'eauto_gast_mit_kosten': Handgriff(SPRUNG, 'Gerät bearbeiten', '434-e-auto-privat'),  # E-15, Stufe 2b: Gastfahrzeug trägt keine Kosten
     'emob_doppelzaehlung_ok': Handgriff(OK, None, '419-ladung-doppelt-gezaehlt'),  # Nr 46
     'emob_doppelzaehlung_tage': Handgriff(AKTION, 'Tage neu aufbauen', '419-ladung-doppelt-gezaehlt'),  # Nr 47
     'vergleichspreis_ok': Handgriff(OK, None, '424-vergleichspreise-benzinpreis'),  # Nr 48

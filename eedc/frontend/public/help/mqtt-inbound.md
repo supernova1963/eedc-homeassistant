@@ -258,14 +258,14 @@ Energie-Topics:
 
 | Feld | Label | Einheit | Topic | Payload | Bedingung |
 |---|---|---|---|---|---|
-| `km_gefahren` | Gefahrene km | km | `eedc/{anlage_id}_{name}/energy/inv/{inv_id}_{name}/km_gefahren` | Zählerstand (kumuliert) | — |
-| `km_stand` | Tachostand | km | kein MQTT-Topic — nur manuell | — | — |
-| `verbrauch_kwh` | Verbrauch | kWh | `eedc/{anlage_id}_{name}/energy/inv/{inv_id}_{name}/verbrauch_kwh` | Zählerstand (kumuliert) | — |
+| `km_gefahren` | Gefahrene km — mit `plug_in_hybrid`: «Elektrisch gefahrene km» | km | `eedc/{anlage_id}_{name}/energy/inv/{inv_id}_{name}/km_gefahren` | Zählerstand (kumuliert) | `!gastfahrzeug` |
+| `km_stand` | Tachostand | km | kein MQTT-Topic — nur manuell | — | `['!gastfahrzeug', '!plug_in_hybrid']` (weich) |
+| `verbrauch_kwh` | Verbrauch | kWh | `eedc/{anlage_id}_{name}/energy/inv/{inv_id}_{name}/verbrauch_kwh` | Zählerstand (kumuliert) | `!gastfahrzeug` |
 | `ladung_pv_kwh` | Heim: PV | kWh | `eedc/{anlage_id}_{name}/energy/inv/{inv_id}_{name}/ladung_pv_kwh` | Zählerstand (kumuliert) | Anlage: `keine_dienstliche_wallbox` |
 | `ladung_netz_kwh` | Heim: Netz | kWh | `eedc/{anlage_id}_{name}/energy/inv/{inv_id}_{name}/ladung_netz_kwh` | Zählerstand (kumuliert) | Anlage: `keine_dienstliche_wallbox` |
 | `ladung_kwh` | Heim: gesamt | kWh | `eedc/{anlage_id}_{name}/energy/inv/{inv_id}_{name}/ladung_kwh` | Zählerstand (kumuliert) | Anlage: `keine_dienstliche_wallbox` |
-| `ladung_extern_kwh` | Extern | kWh | kein MQTT-Topic — Monatsabschluss (Hand oder HA-Sensor) | — | — |
-| `ladung_extern_euro` | Extern Kosten | € | kein MQTT-Topic — Monatsabschluss (Hand) | — | — |
+| `ladung_extern_kwh` | Extern | kWh | kein MQTT-Topic — Monatsabschluss (Hand oder HA-Sensor) | — | `!gastfahrzeug` |
+| `ladung_extern_euro` | Extern Kosten | € | kein MQTT-Topic — Monatsabschluss (Hand) | — | `!gastfahrzeug` |
 | `v2h_entladung_kwh` | V2H Entladung | kWh | `eedc/{anlage_id}_{name}/energy/inv/{inv_id}_{name}/v2h_entladung_kwh` | Zählerstand (kumuliert) | `v2h_faehig` |
 
 Live-Topics:

@@ -786,7 +786,9 @@ async def _monatszeile(kx: _TabellenKontext, f) -> AggregierteMonatsdatenRespons
     return _ohne_netz_bilanz(f, AggregierteMonatsdatenResponse(
         **_zeile_kopf(kx, f, md, einspeisung, netzbezug),
         **_zeile_erzeugung(kx, f, hat_pv_imd, finanz),
-        **_zeile_komponenten(f, typen, hat_speicher_imd, speicher_ladung, speicher_entladung, _wp_az),
+        **_zeile_komponenten(
+            f, typen, hat_speicher_imd, speicher_ladung, speicher_entladung, _wp_az, inv_rows=kx.inv_rows,
+        ),
         **_zeile_bilanz_und_geld(
             f, finanz, ust_eigenverbrauch=ust_eigenverbrauch, netzbezug_kosten=netzbezug_kosten,
             netto_ertrag=netto_ertrag, hat_legacy=hat_legacy, legacy_ohne_ziel=legacy_ohne_ziel, aus_tagen=aus_tagen,

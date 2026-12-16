@@ -188,12 +188,15 @@ def _emob_heute_wallbox(inv_id: str, komp: dict, pv_je_inv: dict) -> EmobHeuteZe
         pv_anteil_prozent=pv_anteil_prozent(pv, ladung, stellen=0, gedeckelt=True))
 
 
-def _emob_heute_eauto(inv_id: str, komp: dict, fahrt: dict, wallbox_deckt: bool) -> EmobHeuteZeile:
+def _emob_heute_eauto(inv, inv_id: str, komp: dict, fahrt: dict, wallbox_deckt: bool, datum: date) -> EmobHeuteZeile:
     """Die E-Auto-Zeile von ``emob_heute`` (K4-2): Gefahren/Fahrverbrauch heute aus den Kanal-Stunden, die Ladung
-    ``eauto_<id>`` nur ohne deckende Wallbox (sonst zählte die Wallbox-Energie zweimal, W3/N-555)."""
+    ``eauto_<id>`` nur ohne deckende Wallbox (sonst zählte die Wallbox-Energie zweimal, W3/N-555). Die km folgen dem
+    Monat (``km_des_tages``, Stufe 2b): keine beim Gastfahrzeug und beim Plug-in-Hybrid vor «Kilometer bestätigen»."""
+    from backend.core.investition_parameter import km_des_tages
+
     werte = fahrt.get(inv_id) or {}
     return EmobHeuteZeile(
-        investition_id=int(inv_id), typ="e-auto", km=_gerundet(werte.get("km")),
+        investition_id=int(inv_id), typ="e-auto", km=_gerundet(km_des_tages(inv, werte.get("km"), datum)),
         fahrverbrauch_kwh=_gerundet(werte.get("verbrauch_kwh")),
         ladung_kwh=None if wallbox_deckt else _gerundet(_betrag(komp.get(f"eauto_{inv_id}"))))
 
@@ -214,7 +217,7 @@ async def _mit_emob_heute(db, anlage, investitionen_by_id, datum, tagesdetail) -
     fahrt = await fahrt_je_tag(db, anlage, investitionen_by_id, datum)
     zeilen = [
         _emob_heute_wallbox(i, komp, pv_je_inv) if investitionen_by_id[i].typ == "wallbox"
-        else _emob_heute_eauto(i, komp, fahrt, deckt)
+        else _emob_heute_eauto(investitionen_by_id[i], i, komp, fahrt, deckt, datum)
         for i in geraete
     ]
     return [z for z in zeilen if z.model_dump(exclude={"investition_id", "typ"}, exclude_none=True)]
@@ -320,7 +323,10 @@ async def _emob_ladung_tag(ctx: "_TagKontext") -> None:
     mit_ladung = ladung is not None and ladung > 0
     autos = [i for i in geraete if ctx.investitionen_by_id[i].typ == "e-auto"]
     fahrt = await fahrt_je_tag(ctx.db, ctx.anlage, ctx.investitionen_by_id, ctx.datum) if autos else {}
-    km = [fahrt[i]["km"] for i in autos if (fahrt.get(i) or {}).get("km") is not None]
+    from backend.core.investition_parameter import km_des_tages
+    # Stufe 2b: der Tag folgt seinem Monat (`km_des_tages`) — ohne km eines Plug-in-Hybrids vor «Kilometer bestätigen».
+    km = [k for i in autos
+          if (k := km_des_tages(ctx.investitionen_by_id[i], (fahrt.get(i) or {}).get("km"), ctx.datum)) is not None]
     ctx.emob_felder = dict(
         emob_ladung_kwh=ladung if mit_ladung else None,
         emob_ladung_quelle=quelle if mit_ladung else None,

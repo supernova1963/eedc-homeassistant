@@ -222,6 +222,16 @@ EMOB_REST_GAST_FELDER: tuple[str, ...] = (
 )
 
 
+def _kwh_2(x: float) -> float:
+    """Auf 2 Stellen gerundet, nachdem das Gleitkomma-Rauschen entfernt ist (erst 9 Stellen, dann 2).
+
+    Gemessen (Test N9 ``wallbox``/W6b, 16.12.2026): der PV-Teil des Rests der Wallbox war in zwei Welten, die sich nur in
+    gelöschten Werten unterscheiden, 0,5250000000000128 gegen 0,5249999999999986 — ``round(x, 2)`` ergab 0,53 gegen 0,52
+    (Netz-Teil 0,61 gegen 0,62), obwohl beide Zahlen dieselbe Menge sind.
+    """
+    return round(round(x, 9), 2)
+
+
 def emob_nicht_zugeordnet_und_gast(quelle) -> dict[str, Optional[float]]:
     """E-17 und E-19 Satz 2: «Nicht zugeordnet» (Rest der Wallbox ohne Empfänger) und «Gastfahrzeuge» (die Zahl je
     Gastfahrzeug) — kWh, PV-Teil, Netz-Teil als fertige Zahlen. Beides ist Verbrauch der Wallbox, nicht Heimladung der
@@ -238,12 +248,12 @@ def emob_nicht_zugeordnet_und_gast(quelle) -> dict[str, Optional[float]]:
     gast_pv = sum(a.pv_kwh for a in quelle.gast_je_auto.values())
     gast_netz = sum(a.netz_kwh for a in quelle.gast_je_auto.values())
     return {
-        "emob_nicht_zugeordnet_kwh": round(nz_pv + nz_netz, 2),
-        "emob_nicht_zugeordnet_pv_kwh": round(nz_pv, 2),
-        "emob_nicht_zugeordnet_netz_kwh": round(nz_netz, 2),
-        "emob_gast_kwh": round(gast_pv + gast_netz, 2),
-        "emob_gast_pv_kwh": round(gast_pv, 2),
-        "emob_gast_netz_kwh": round(gast_netz, 2),
+        "emob_nicht_zugeordnet_kwh": _kwh_2(nz_pv + nz_netz),
+        "emob_nicht_zugeordnet_pv_kwh": _kwh_2(nz_pv),
+        "emob_nicht_zugeordnet_netz_kwh": _kwh_2(nz_netz),
+        "emob_gast_kwh": _kwh_2(gast_pv + gast_netz),
+        "emob_gast_pv_kwh": _kwh_2(gast_pv),
+        "emob_gast_netz_kwh": _kwh_2(gast_netz),
     }
 
 

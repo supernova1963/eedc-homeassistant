@@ -73,7 +73,7 @@ def _wp_zaehler(tz_pro_tag: Mapping[date, Any], invs: list) -> dict[date, dict]:
 async def _emob(db: AsyncSession, anlage, invs: list, von: date, bis: date) -> dict[date, dict]:
     """Wallbox-Ladung, E-Auto km/Fahrverbrauch und Ladevorgänge je Tag über die privaten, am Tag aktiven Geräte."""
     from backend.core import zustands_kanon as zk
-    from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
+    from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto, km_des_tages
     from backend.services.energie_profil.kanal_stunden import (
         GRUPPE_EMOB, fahrt_der_tage, komponenten_der_tage, zustand_wechsel_der_tage,
     )
@@ -103,7 +103,10 @@ async def _emob(db: AsyncSession, anlage, invs: list, von: date, bis: date) -> d
             # Betrag wie `tag.py::_betrag` (K4-N1): Zählerpfad positiv, Leistungspfad negativ im selben JSON.
             "wallbox_ladung": _summe([abs(k[f"wallbox_{i}"]) for i in aktiv_wb
                                       if k.get(f"wallbox_{i}") is not None], 3),
-            "eauto_km": _summe([f[i]["km"] for i in aktiv_auto if "km" in f.get(i, {})], 1),
+            # Stufe 2b: der Tag folgt seinem Monat — die km eines Plug-in-Hybrids vor «Kilometer bestätigen» zählen
+            # nicht (`km_des_tages`, E-19 Satz 4).
+            "eauto_km": _summe([km for i in aktiv_auto if "km" in f.get(i, {})
+                                if (km := km_des_tages(privat[i], f[i]["km"], tag)) is not None], 1),
             "eauto_fahrverbrauch": _summe([f[i]["verbrauch_kwh"] for i in aktiv_auto
                                            if "verbrauch_kwh" in f.get(i, {})], 3),
             "ladevorgaenge": _summe([float(w[i]) for i in aktiv_wb if i in w], 0),

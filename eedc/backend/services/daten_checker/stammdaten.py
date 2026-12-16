@@ -15,6 +15,7 @@ from backend.core.berechnungen.spez_ertrag import PV_ERZEUGER_TYPEN
 from backend.core.investition_parameter import (
     PARAM_PV_MODULE,
     ist_dienstlich,
+    ist_gastfahrzeug,
 )
 from backend.core.wirtschaftlichkeit_defaults import EINSPEISEVERGUETUNG_DEFAULT_CENT, NETZBEZUG_DEFAULT_CENT
 from backend.core.investition_parameter import PARAM_SONSTIGES as _PARAM_SONSTIGES
@@ -1219,7 +1220,10 @@ class StammdatenChecks(StammdatenInvestitionenChecks):
                 # Dienstwagen: keine PV-Ladungs-/ROI-Checks (kein PV-Bezug, kein Invest)
                 if ist_dienstlich(param):
                     continue
-                ergebnisse.extend(self._check_typ_e_auto(kat, inv, name, param, monatsdaten, hat_wallbox))
+                # E-15 (Stufe 2b): ein Gastfahrzeug hat keine Fahrleistung, keinen Vergleich und keine Kosten — die
+                # Fragen dieses Prüfers stellen sich nicht (die allgemeinen Prüfungen darunter laufen weiter).
+                if not ist_gastfahrzeug(param):
+                    ergebnisse.extend(self._check_typ_e_auto(kat, inv, name, param, monatsdaten, hat_wallbox))
             elif inv.typ == "wallbox":
                 ergebnisse.extend(self._check_typ_wallbox(kat, inv, name, param, monatsdaten))
             elif inv.typ == "wechselrichter":

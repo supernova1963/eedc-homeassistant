@@ -39,6 +39,45 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Dienstwagen ändert sich nichts. „Heim: gesamt“ bleibt und hat einen neuen Hinweis: die Zahl, die Wallbox oder evcc diesem
   Auto zuordnen; geteilt wird mit dem PV-Anteil der Wallbox, ohne Wallbox mit dem PV-Anteil des Tages. Die Demo-Anlage
   führt den PV-Anteil jetzt an der Wallbox.
+- **E-Mobilität: neue Auswahl „Fahrzeugart“ am E-Auto.** Im Formular des E-Autos (und im Einrichtungs-Assistenten) steht
+  „Fahrzeugart“ mit „Elektroauto“ (Vorgabe), „Plug-in-Hybrid“ und „Gastfahrzeug“. Bestehende Autos bleiben Elektroautos,
+  außer sie hatten „Eigener Verbrauch (L/100 km)“ gepflegt – die werden beim Update zum Plug-in-Hybrid.
+- **E-Mobilität: beim Plug-in-Hybrid schätzt eedc nichts mehr.** Die Felder „Eigener Verbrauch (L/100 km)“ und
+  „Elektrischer Fahranteil (%)“ und der Abschnitt „Plug-in-Hybrid“ im Formular entfallen; eedc rechnet keinen
+  Verbrenner-Anteil und keinen Kraftstoff-Posten mehr. Es zählen die elektrisch gefahrenen Kilometer: das Feld heißt
+  beim Hybrid überall „Elektrisch gefahrene km“ (Monatsabschluss, Monatsdaten, Datenquellen, CSV-Vorlage,
+  Custom-Import), die Kachel im E-Auto-Hub heißt „Elektrisch gefahren“, im Block «Überblick» „Elektrisch gefahren
+  heute“; ein zugeordneter Sensor darf nur sie zählen; „Tachostand“ und den Vorschlag „Aus Jahresfahrleistung“
+  für die Monats-Kilometer bietet eedc beim Hybrid nicht mehr an. Ein Monat ohne Kilometer-Wert zeigt keine Ersparnis
+  gegen Benzin, keinen Verbrauch je 100 km und zählt nicht in die CO₂-Bilanz der E-Mobilität; eine eingetragene 0 ist
+  ein Wert. Frühere Monate bestehender Hybride zeigen deshalb keine Ersparnis der E-Mobilität mehr: ihre Kilometer
+  stammen vom Gesamt-Kilometerstand und zählen erst, wenn du sie im Formular mit „Kilometer bestätigen“ freigibst (dann
+  ab dem laufenden Monat) oder die Kilometer-Zuordnung änderst; gespeicherte Werte bleiben. „Jahresfahrleistung (km)“
+  meint beim Hybrid die elektrisch gefahrenen Kilometer im Jahr; leer heißt keine Prognose. Ein bestehender Hybrid
+  behält seine bisher gepflegte „Jahresfahrleistung (km)“: sie meinte die gesamte Fahrleistung und wird jetzt als
+  elektrische gerechnet – pass sie deshalb an, sonst ist die Prognose in *Auswertungen → ROI* zu hoch. Der E-Auto-Hub
+  zeigt die Kacheln „Verbrenner-Anteil“ und „Kraftstoffkosten“ nicht mehr und nennt beim Hybrid die Zahl der Monate ohne
+  Kilometer-Wert.
+- **E-Mobilität: Gastfahrzeug.** Ein fremdes Auto, das an deiner Wallbox lädt, legst du als E-Auto mit der Fahrzeugart
+  „Gastfahrzeug“ an. Die Zahl, die Wallbox oder evcc ihm an „Heim: gesamt“ zuordnen, zählt nicht zur Heimladung deiner
+  Autos, sondern steht eigens als „Gastfahrzeuge“; ohne zugeordnete Zahl bewegt das Gastfahrzeug nichts. Es hat keine
+  Kilometer, keine Ersparnis, keine Prognose und keine Kosten – das Formular zeigt beim Gastfahrzeug keine Kostenfelder
+  und leert sie beim Speichern; ein Gastfahrzeug kann kein Dienstwagen sein.
+- **E-Mobilität: neue Zeilen „Nicht zugeordnet“ und „Gastfahrzeuge“.** In *Cockpit → Monat*, *Cockpit → Jahr* und auf der
+  Wallbox-Karte im Komponenten-Hub steht unter „Weitere Ladung an der Wallbox“, was die Wallbox geladen hat, ohne dass es
+  einem eigenen Auto gehört („Nicht zugeordnet“ – zählt als Verbrauch, nicht in der Ersparnis), und was den
+  Gastfahrzeugen gehört, je mit PV- und Netz-Teil. Die Zeilen erscheinen nur mit einem Wert über 0.
+- **Dienstwagen: in *Auswertungen → ROI* „nicht bewertet“.** Die Zeile eines Dienstwagens zeigt keine Ersparnis mehr,
+  sondern „—“ mit dem Grund; eingetragene Kosten bleiben im Kapitaleinsatz. Der Home-Assistant-Sensor „Ersparnis vs
+  Benzin“ zeigt beim Dienstwagen 0 wie die E-Auto-Seite. Ein Gastfahrzeug und ein Hybrid ohne Jahresfahrleistung sind
+  dort ebenfalls „nicht bewertet“. Der Schalter im Formular des E-Autos heißt jetzt „Dienstwagen (keine Ersparnis gegen
+  Benzin, im ROI „nicht bewertet“)“, an der Wallbox „Ausschließlich dienstliches Laden (Dienstwagen)“.
+- **Daten-Checker: E-Mobilität.** Der Hinweis „elektrischer Anteil unbestimmt“ entfällt mit der Schätzung. Neu sind
+  „Plug-in-Hybrid: Kilometer bestätigen“, „Plug-in-Hybrid: seine Ladung steht bei einem anderen Auto“ (Monate, in denen
+  der Rest der Wallbox ganz an ein anderes Auto ging, weil der Hybrid keine elektrisch gefahrenen Kilometer hat),
+  „Gastfahrzeug ohne Zahl an «Heim: gesamt»“ und „Gastfahrzeug mit Kosten“ (für Bestand aus einem Import). „Kilometer
+  bestätigen“ und „Gastfahrzeug mit Kosten“ führen mit „Gerät bearbeiten“ ins Formular, die beiden anderen mit
+  „Zuordnung prüfen“ zur Zuordnung von „Heim: gesamt“.
 
 ## [4.4.1] - 2026-12-14
 

@@ -19,6 +19,8 @@ import {
   PARAM_WECHSELRICHTER,
   PARAM_BALKONKRAFTWERK,
   PARAM_WAERMEPUMPE_DEFAULTS,
+  FAHRZEUGART_OPTIONEN,
+  istGastfahrzeug,
 } from '../../../lib'
 import { getDeviceIcon, AUSRICHTUNG_OPTIONEN } from './setupInvestitionHelpers'
 
@@ -74,6 +76,19 @@ export function SetupInvestitionForm({
   const getBoolParam = (key: string) => investition.parameter?.[key] === true
   const updateParam = (key: string, value: unknown) => {
     onUpdate({ parameter: { ...investition.parameter, [key]: value } })
+  }
+  // E-15/E-19 (Stufe 2b): ein Gastfahrzeug trägt keine Kosten und ist kein Dienstwagen — die Auswahl leert beides
+  // im selben Schreiben (die Schreib-Route wiese es sonst ab).
+  const gast = investition.typ === 'e-auto' && istGastfahrzeug(investition.parameter)
+  const waehleFahrzeugart = (wert: string) => {
+    if (wert === 'gastfahrzeug') {
+      onUpdate({
+        parameter: { ...investition.parameter, [PARAM_E_AUTO.FAHRZEUGART]: wert, [PARAM_E_AUTO.IST_DIENSTLICH]: false },
+        anschaffungskosten_gesamt: null, anschaffungskosten_alternativ: null, betriebskosten_jahr: null,
+      })
+    } else {
+      updateParam(PARAM_E_AUTO.FAHRZEUGART, wert)
+    }
   }
   /**
    * Balkonkraftwerk: Anzahl/Wp pflegen **und** die abgeleitete Spalte
@@ -147,14 +162,16 @@ export function SetupInvestitionForm({
               // Backend behält (exclude_unset) den alten Wert — Leeren wäre unmöglich.
               onChange={(v) => onUpdate({ anschaffungsdatum: v || null })}
             />
-            <Input
-              label="Kaufpreis (€)"
-              required
-              type="number" min="0" step="any"
-              value={investition.anschaffungskosten_gesamt ?? ''}
-              onChange={(e) => onUpdate({ anschaffungskosten_gesamt: parseFloat(e.target.value) || 0 })}
-              placeholder="z.B. 5000"
-            />
+            {!gast && (
+              <Input
+                label="Kaufpreis (€)"
+                required
+                type="number" min="0" step="any"
+                value={investition.anschaffungskosten_gesamt ?? ''}
+                onChange={(e) => onUpdate({ anschaffungskosten_gesamt: parseFloat(e.target.value) || 0 })}
+                placeholder="z.B. 5000"
+              />
+            )}
           </div>
 
           {/* Parent-Zuordnung */}
@@ -273,6 +290,13 @@ export function SetupInvestitionForm({
 
           {investition.typ === 'e-auto' && (
             <div className="grid md:grid-cols-2 gap-4 items-start">
+              <Select
+                label="Fahrzeugart"
+                value={(getParam(PARAM_E_AUTO.FAHRZEUGART) as string) || 'elektroauto'}
+                onChange={(e) => waehleFahrzeugart(e.target.value)}
+                options={FAHRZEUGART_OPTIONEN.map((o) => ({ value: o.value, label: o.label }))}
+                hint={gast ? 'Ein fremdes Fahrzeug, das an deiner Wallbox lädt – etwa das eines Besuchers.' : undefined}
+              />
               <Input
                 label="Batteriekapazität (kWh)" required
                 type="number" min="0" step="any"
@@ -280,13 +304,15 @@ export function SetupInvestitionForm({
                 onChange={(e) => updateParam(PARAM_E_AUTO.BATTERIE_KAPAZITAET_KWH, num(e.target.value))}
                 placeholder="z.B. 66"
               />
-              <Input
-                label="Verbrauch (kWh/100km)" required
-                type="number" min="0" step="any"
-                value={getParam(PARAM_E_AUTO.VERBRAUCH_KWH_100KM) ?? ''}
-                onChange={(e) => updateParam(PARAM_E_AUTO.VERBRAUCH_KWH_100KM, num(e.target.value))}
-                placeholder="z.B. 15"
-              />
+              {!gast && (
+                <Input
+                  label="Verbrauch (kWh/100km)" required
+                  type="number" min="0" step="any"
+                  value={getParam(PARAM_E_AUTO.VERBRAUCH_KWH_100KM) ?? ''}
+                  onChange={(e) => updateParam(PARAM_E_AUTO.VERBRAUCH_KWH_100KM, num(e.target.value))}
+                  placeholder="z.B. 15"
+                />
+              )}
               <div className="md:col-span-2 flex items-center">
                 <SchalterZeile
                   checked={getBoolParam(PARAM_E_AUTO.V2H_FAEHIG)}

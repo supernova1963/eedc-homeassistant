@@ -94,7 +94,11 @@ WISSENSBASIS: list[dict] = [
                 "felder": {
                     "km_gefahren": {
                         "muster": ["sensor.evcc_*odometer*"],
-                        "hinweis": "Kilometerstand des Fahrzeugs (kumulativ).",
+                        # E-19 Satz 5 (Stufe 2b): die Route kennt das Gerät nicht — der Satz zum Hybrid steht am Vorschlag.
+                        "hinweis": (
+                            "Kilometerstand des Fahrzeugs (kumulativ). Beim Plug-in-Hybrid nicht geeignet: er zählt "
+                            "alle Kilometer, nicht nur die elektrisch gefahrenen."
+                        ),
                     },
                     "reichweite_km": {
                         "muster": ["sensor.evcc_*_vehicle_range"],

@@ -569,11 +569,20 @@ INVESTITION_FELDER: dict = {
     ],
 
     "e-auto": [
+        # E-15/E-19 Satz 5 (Stufe 2b, 15.12.2026): beim Plug-in-Hybrid heißt das Feld «Elektrisch gefahrene km» — eedc rechnet
+        # mit ihm wie beim Elektroauto (E-16); dass der Sensor nur elektrische km zählen darf, steht als Text am Feld, nicht als
+        # Befund (der Daten-Checker kennt kein Quittieren). Ein Gastfahrzeug hat keine km (Geräteklasse `gastfahrzeug`).
         {
             "feld": "km_gefahren", "label": "Gefahrene km", "einheit": "km",
             "placeholder": "z.B. 1200",
             "csv_suffix": "km",
-            "hinweis": "Gefahrene Kilometer im Monat — kumulativer km-Zähler (Auto-Integration/OBD) oder Tagessensor, sonst manuell.",
+            "bedingung": "!gastfahrzeug",
+            "label_wenn": {"plug_in_hybrid": "Elektrisch gefahrene km"},
+            "hinweis": (
+                "Gefahrene Kilometer im Monat — kumulativer km-Zähler (Auto-Integration/OBD) oder Tagessensor, sonst "
+                "manuell. Beim Plug-in-Hybrid nur die elektrisch gefahrenen Kilometer: ein zugeordneter Sensor darf nur "
+                "sie zählen, nicht den Kilometerstand des Fahrzeugs."
+            ),
         },
         # #407 (8ear): der TACHOSTAND als Handeingabe — das Zählerstand-Modell
         # aus #377 auf das Auto übertragen: eedc führt den Stand, die einzige
@@ -597,6 +606,10 @@ INVESTITION_FELDER: dict = {
             "csv_suffix": "Tachostand",
             "stand": True,
             "nur_manuell": True,
+            # E-19 Satz 5 (Stufe 2b): der Tachostand zählt alle Kilometer — beim Plug-in-Hybrid ist er erweitert (nur mit
+            # gespeichertem Wert sichtbar, kein Vorschlag daraus), beim Gastfahrzeug gibt es ihn nicht.
+            "bedingung": ["!gastfahrzeug", "!plug_in_hybrid"],
+            "weich": ("plug_in_hybrid",),
             "hinweis": (
                 "Kilometerstand am Monatsende, wie er im Auto steht. eedc rechnet "
                 "daraus die gefahrenen Kilometer (Stand dieses Monats minus Stand des "
@@ -609,6 +622,7 @@ INVESTITION_FELDER: dict = {
             "feld": "verbrauch_kwh", "label": "Verbrauch", "einheit": "kWh",
             "placeholder": "z.B. 216",
             "csv_suffix": "Verbrauch_kWh",
+            "bedingung": "!gastfahrzeug",  # E-15: kein Fahrverbrauch am Gastfahrzeug
             "hinweis": "Kumulativer kWh-Zähler des gefahrenen Energieverbrauchs (zählt fortlaufend hoch, Tagessensor geht auch) — der reine Fahrverbrauch, NICHT pro Fahrt und NICHT kWh/100 km. eedc errechnet daraus mit den km die Effizienz. Optional: fehlt der Wert, nähert eedc die kWh/100 km aus der geladenen Energie an (inkl. Ladeverluste).",
         },
         # ⭐ N-555 Stufe 2 (Konzept Heimladung/Fahrverbrauch, Regel 2 + 8): die Wallbox ist die SUMME
@@ -650,12 +664,14 @@ INVESTITION_FELDER: dict = {
             "feld": "ladung_extern_kwh", "label": "Extern", "einheit": "kWh",
             "placeholder": "z.B. 36",
             "csv_suffix": "Ladung_Extern_kWh",
+            "bedingung": "!gastfahrzeug",  # E-15: ein Gastfahrzeug führt nur «Heim: gesamt»
             "hinweis": "Unterwegs geladene Energie (Autobahn, Arbeit) in kWh. Meist manuell im Monatsabschluss. Optional.",
         },
         {
             "feld": "ladung_extern_euro", "label": "Extern Kosten", "einheit": "€",
             "placeholder": "z.B. 18.00",
             "csv_suffix": "Ladung_Extern_Euro",
+            "bedingung": "!gastfahrzeug",
             "hinweis": "Kosten der externen Ladung (€). Manuell. Optional.",
         },
         # Konditionell — nur wenn v2h_faehig=true oder nutzt_v2h=true:

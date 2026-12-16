@@ -664,6 +664,18 @@
     "block": null,
     "params": {
      "bearbeiten": 1,
+     "feld": "fahrzeugart"
+    },
+    "anker": "param_fahrzeugart"
+   },
+   "pfad": "/einstellungen/komponenten?bearbeiten=1&feld=fahrzeugart"
+  },
+  {
+   "ziel": {
+    "bereich": "komponenten",
+    "block": null,
+    "params": {
+     "bearbeiten": 1,
      "feld": "getrennte_strommessung"
     },
     "anker": "param_getrennte_strommessung"
@@ -741,6 +753,18 @@
     "anker": "param_kennung_in_steuerung"
    },
    "pfad": "/einstellungen/komponenten?bearbeiten=1&feld=kennung_in_steuerung"
+  },
+  {
+   "ziel": {
+    "bereich": "komponenten",
+    "block": null,
+    "params": {
+     "bearbeiten": 1,
+     "feld": "km_bestaetigt_ab"
+    },
+    "anker": "param_km_bestaetigt_ab"
+   },
+   "pfad": "/einstellungen/komponenten?bearbeiten=1&feld=km_bestaetigt_ab"
   },
   {
    "ziel": {

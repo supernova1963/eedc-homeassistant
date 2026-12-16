@@ -51,7 +51,51 @@ export const PARAM_E_AUTO = {
   // P-433-2b K2a (K2-4): der Name des Autos in der Steuerung (evcc vehicleName, openWB Fahrzeug) — Text, kein
   // Default; Treffer mit `fahrzeug_am_ladepunkt` der Wallbox (Backend `kennung_in_steuerung`). Nicht in der Karte (P8).
   KENNUNG_IN_STEUERUNG: 'kennung_in_steuerung',
+  // E-15 (Stufe 2b): die Fahrzeugart — `elektroauto` (Vorgabe, auch ohne Schlüssel) · `plug_in_hybrid` ·
+  // `gastfahrzeug`. Text, ohne Default (ein fehlender Schlüssel heißt Elektroauto). Backend `investition_parameter.fahrzeugart`.
+  FAHRZEUGART: 'fahrzeugart',
+  // E-19 Satz 4: ab welchem Monat die km eines bestehenden Plug-in-Hybrids zählen (`"JJJJ-MM"` oder `"offen"`). Setzt nur
+  // das Backend (Start-Umstellung, Knopf «Kilometer bestätigen», neue Kilometer-Zuordnung) — nie das Formular.
+  KM_BESTAETIGT_AB: 'km_bestaetigt_ab',
 } as const
+
+/** Die drei Fahrzeugarten am E-Auto (E-15) — Spiegel von `investition_parameter.FAHRZEUGART_WERTE`. */
+export type Fahrzeugart = 'elektroauto' | 'plug_in_hybrid' | 'gastfahrzeug'
+export const FAHRZEUGART_OPTIONEN: readonly { value: Fahrzeugart; label: string }[] = [
+  { value: 'elektroauto', label: 'Elektroauto' },
+  { value: 'plug_in_hybrid', label: 'Plug-in-Hybrid' },
+  { value: 'gastfahrzeug', label: 'Gastfahrzeug' },
+]
+/** Wert von `km_bestaetigt_ab` nach der Start-Umstellung eines bestehenden Hybrids (E-19 Satz 4). */
+export const KM_BESTAETIGT_OFFEN = 'offen'
+
+/** Die Fahrzeugart eines E-Autos — fehlend, leer oder unbekannt ⇒ `elektroauto` (Spiegel von `fahrzeugart`). */
+export function fahrzeugartVon(params: Record<string, unknown> | null | undefined): Fahrzeugart {
+  const roh = params?.[PARAM_E_AUTO.FAHRZEUGART]
+  const wert = typeof roh === 'string' ? roh.trim().toLowerCase() : ''
+  return wert === 'plug_in_hybrid' || wert === 'gastfahrzeug' ? wert : 'elektroauto'
+}
+/** Ein Gastfahrzeug, das kein Dienstwagen ist (Gast und Dienstwagen zugleich: der Dienstwagen gilt, E-8). */
+export function istGastfahrzeug(params: Record<string, unknown> | null | undefined): boolean {
+  const dienstlich = params?.[PARAM_E_AUTO.IST_DIENSTLICH]
+  return fahrzeugartVon(params) === 'gastfahrzeug' && dienstlich !== true && dienstlich !== 'true'
+}
+/** Ein Plug-in-Hybrid (E-15/E-16). */
+export function istPlugInHybrid(params: Record<string, unknown> | null | undefined): boolean {
+  return fahrzeugartVon(params) === 'plug_in_hybrid'
+}
+/** Beschriftung der Kilometer eines Autos (E-16, Stufe 2b): beim Plug-in-Hybrid zählen nur die elektrisch gefahrenen km —
+ *  «Elektrisch gefahren» bzw. «Elektrisch gefahren heute»; sonst (Elektroauto, Gast, ohne Angabe) «Gefahren» bzw.
+ *  «Gefahren heute». `fahrzeugart` ist der Wert des Parameters (oder der Antwort `fahrzeugart`), fehlend ⇒ Elektroauto. */
+export function gefahrenLabel(fahrzeugart: string | null | undefined, heute: boolean): string {
+  const hybrid = fahrzeugartVon({ [PARAM_E_AUTO.FAHRZEUGART]: fahrzeugart }) === 'plug_in_hybrid'
+  const label = hybrid ? 'Elektrisch gefahren' : 'Gefahren'
+  return heute ? `${label} heute` : label
+}
+/** Bestehender Hybrid nach der Start-Umstellung: seine Kilometer zählen erst nach «Kilometer bestätigen» (E-19 Satz 4). */
+export function kmBestaetigungOffen(params: Record<string, unknown> | null | undefined): boolean {
+  return istPlugInHybrid(params) && params?.[PARAM_E_AUTO.KM_BESTAETIGT_AB] === KM_BESTAETIGT_OFFEN
+}
 
 export const PARAM_E_AUTO_DEFAULTS = {
   verbrauch_kwh_100km: 18,
@@ -79,6 +123,8 @@ export interface EAutoParameter {
   ist_dienstlich?: boolean
   alternativ_kosten_euro?: number
   kennung_in_steuerung?: string
+  fahrzeugart?: Fahrzeugart
+  km_bestaetigt_ab?: string
 }
 
 // ============================================================================
@@ -637,17 +683,19 @@ export const PARAMETER_LABELS: Readonly<Record<string, LabelEintrag>> = {
     jahresfahrleistung_km: 'Jahresfahrleistung (km)',
     pv_ladeanteil_prozent: 'PV-Ladeanteil (%)',
     vergleich_verbrauch_l_100km: 'Verbrenner-Verbrauch (L/100km)',
-    eigener_verbrauch_l_100km: 'Eigener Verbrauch (L/100 km)',
-    elektrischer_fahranteil_prozent: 'Elektrischer Fahranteil (%)',
+    eigener_verbrauch_l_100km: 'Eigener Verbrauch (L/100 km) – nicht mehr verwendet',
+    elektrischer_fahranteil_prozent: 'Elektrischer Fahranteil (%) – nicht mehr verwendet',
     benzinpreis_euro: 'Benzinpreis (€/L)',
     v2h_faehig: 'V2H-fähig (Vehicle-to-Home)',
     v2h_entladeleistung_kw: 'V2H Entladeleistung (kW)',
     v2h_entlade_preis_cent: 'V2H Entladepreis (ct/kWh)',
     v2h_entladung_kwh_jahr: 'V2H-Entladung (kWh/Jahr)',
-    ist_dienstlich: 'Firmenwagen (dienstlich – kein Benzinvergleich im ROI)',
+    ist_dienstlich: 'Dienstwagen (keine Ersparnis gegen Benzin, im ROI „nicht bewertet“)',
     alternativ_kosten_euro: 'Alternativkosten (€)',
     kennung_in_steuerung: 'Kennung in der Steuerung (evcc vehicleName, openWB Fahrzeug)',
-  }),
+    fahrzeugart: 'Fahrzeugart',
+    km_bestaetigt_ab: 'Kilometer zählen ab',
+  }, { fahrzeugart: ausOptionen(FAHRZEUGART_OPTIONEN) }),
   speicher: labelsFuer(PARAM_SPEICHER, {
     kapazitaet_kwh: 'Kapazität (kWh)',
     nutzbare_kapazitaet_kwh: 'Nutzbare Kapazität (kWh)',
@@ -694,7 +742,7 @@ export const PARAMETER_LABELS: Readonly<Record<string, LabelEintrag>> = {
     max_ladeleistung_kw: 'Max. Ladeleistung (kW)',
     bidirektional: 'Bidirektional (V2H/V2G)',
     pv_optimiert: 'PV-Überschussladen möglich',
-    ist_dienstlich: 'Ausschließlich dienstliches Laden (Firmenwagen)',
+    ist_dienstlich: 'Ausschließlich dienstliches Laden (Dienstwagen)',
     oberflaeche_url: 'Adresse der Hersteller-Oberfläche',
   }),
   wechselrichter: labelsFuer(PARAM_WECHSELRICHTER, {

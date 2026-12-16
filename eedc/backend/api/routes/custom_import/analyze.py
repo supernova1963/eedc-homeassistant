@@ -170,6 +170,10 @@ def _build_investition_felder(investitionen: list) -> list[dict]:
                 # E-14: «Heim: PV/Netz» am privaten E-Auto ist kein Ziel mehr; eine gespeicherte alte Vorlage wendet
                 # `apply` weiter an (wie der CSV-Import alter Spalten, E-5).
                 continue
+            if inv.typ == "e-auto" and feld.get("nicht_an_dieser_bauart"):
+                # E-15 (Stufe 2b): ein Gastfahrzeug hat keine km, keinen Fahrverbrauch und keine externe Ladung —
+                # dieselben Felder fehlen im Formular und im Monatsabschluss.
+                continue
             einheit = feld["einheit"]
             label_teil = feld["label"]
             einheit_str = f" ({einheit})" if einheit else ""

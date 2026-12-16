@@ -1,12 +1,51 @@
-import { FormSection, Input, Alert } from '../../../ui'
+import { useState } from 'react'
+import { FormSection, Input, Alert, Select, Button } from '../../../ui'
 import { SchalterZeile } from '../SchalterZeile'
 import type { TypFelderProps } from './types'
+import { investitionenApi } from '../../../../api'
+import {
+  FAHRZEUGART_OPTIONEN, PARAM_E_AUTO_DEFAULTS, istGastfahrzeug, istPlugInHybrid,
+} from '../../../../lib/investitionParameter'
 
-export function EAutoFelder({ paramData, onInputChange, setParam }: TypFelderProps) {
+/**
+ * E-Auto (E-15, E-16, E-19 — Stufe 2b): die Auswahl «Fahrzeugart» steuert, welche Felder es gibt.
+ * Elektroauto wie bisher; Plug-in-Hybrid ohne Schätzung (keine Liter, kein Fahranteil — die km sind die
+ * elektrisch gefahrenen); Gastfahrzeug nur mit der geladenen Energie (keine km, kein Vergleich, kein Dienstwagen,
+ * keine Kosten — die Kostenfelder blendet die Shell `InvestitionForm` aus).
+ */
+export function EAutoFelder({
+  paramData, onInputChange, setParam, investitionId, kmBestaetigungOffen, onKmBestaetigt,
+}: TypFelderProps) {
+  const gast = istGastfahrzeug(paramData)
+  const hybrid = istPlugInHybrid(paramData)
+
+  const waehleFahrzeugart = (wert: string) => {
+    setParam('fahrzeugart', wert)
+    if (wert === 'gastfahrzeug') setParam('ist_dienstlich', false)
+    // Beim Anlegen steht die Vorgabe der Jahresfahrleistung im Feld; beim Hybrid meint das Feld die elektrisch
+    // gefahrenen km, und leer heißt «keine Prognose» — die Vorgabe wäre dort eine geratene Zahl.
+    if (wert === 'plug_in_hybrid' && investitionId === undefined
+        && paramData.jahresfahrleistung_km === String(PARAM_E_AUTO_DEFAULTS.jahresfahrleistung_km)) {
+      setParam('jahresfahrleistung_km', '')
+    }
+  }
+
   return (
     <>
       <FormSection title="E-Auto">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+          <Select
+            label="Fahrzeugart"
+            name="param_fahrzeugart"
+            value={(paramData.fahrzeugart as string) || 'elektroauto'}
+            onChange={(e) => waehleFahrzeugart(e.target.value)}
+            options={FAHRZEUGART_OPTIONEN.map((o) => ({ value: o.value, label: o.label }))}
+            hint={gast
+              ? 'Ein fremdes Fahrzeug, das an deiner Wallbox lädt – etwa das eines Besuchers.'
+              : hybrid
+                ? 'eedc schätzt beim Plug-in-Hybrid nichts: es zählen die elektrisch gefahrenen Kilometer.'
+                : undefined}
+          />
           <Input
             label="Batteriekapazität (kWh)"
             name="param_batteriekapazitaet_kwh"
@@ -14,31 +53,36 @@ export function EAutoFelder({ paramData, onInputChange, setParam }: TypFelderPro
             value={paramData.batteriekapazitaet_kwh as string}
             onChange={onInputChange}
           />
-          <Input
-            label="Verbrauch (kWh/100km)"
-            name="param_verbrauch_kwh_100km"
-            type="number" step="any" min="0"
-            value={paramData.verbrauch_kwh_100km as string}
-            onChange={onInputChange}
-          />
-          <Input
-            label="Jahresfahrleistung (km)"
-            name="param_jahresfahrleistung_km"
-            type="number" step="any" min="0"
-            value={paramData.jahresfahrleistung_km as string}
-            onChange={onInputChange}
-          />
-          <Input
-            label="PV-Ladeanteil (%)"
-            name="param_pv_ladeanteil_prozent"
-            type="number" step="1" min="0" max="100"
-            value={paramData.pv_ladeanteil_prozent as string}
-            onChange={onInputChange}
-            // N-572: das Feld ist bewusst NICHT vorbelegt — leer ist eine
-            // Aussage (N-188: gepflegt → gemessen → 60 %), kein fehlender Wert.
-            placeholder="gemessen, sonst 60"
-            hint="Anteil der Ladung aus PV-Strom. Leer lassen: eedc nimmt den gemessenen Anteil aus deinen Monatsdaten, ohne Messung 60 %."
-          />
+          {!gast && (
+            <>
+              <Input
+                label="Verbrauch (kWh/100km)"
+                name="param_verbrauch_kwh_100km"
+                type="number" step="any" min="0"
+                value={paramData.verbrauch_kwh_100km as string}
+                onChange={onInputChange}
+              />
+              <Input
+                label="Jahresfahrleistung (km)"
+                name="param_jahresfahrleistung_km"
+                type="number" step="any" min="0"
+                value={paramData.jahresfahrleistung_km as string}
+                onChange={onInputChange}
+                hint={hybrid ? 'Elektrisch gefahrene Kilometer im Jahr; leer = keine Prognose.' : undefined}
+              />
+              <Input
+                label="PV-Ladeanteil (%)"
+                name="param_pv_ladeanteil_prozent"
+                type="number" step="1" min="0" max="100"
+                value={paramData.pv_ladeanteil_prozent as string}
+                onChange={onInputChange}
+                // N-572: das Feld ist bewusst NICHT vorbelegt — leer ist eine
+                // Aussage (N-188: gepflegt → gemessen → 60 %), kein fehlender Wert.
+                placeholder="gemessen, sonst 60"
+                hint="Anteil der Ladung aus PV-Strom. Leer lassen: eedc nimmt den gemessenen Anteil aus deinen Monatsdaten, ohne Messung 60 %."
+              />
+            </>
+          )}
           {/* P-433-2b K2a (K2-4): ein Name, keine Zahl — `InvestitionForm` speichert ihn als Text (`textFelder`). */}
           <Input
             label="Kennung in der Steuerung (evcc vehicleName, openWB Fahrzeug)"
@@ -50,62 +94,46 @@ export function EAutoFelder({ paramData, onInputChange, setParam }: TypFelderPro
             hint="Optional: der Name, unter dem deine Wallbox-Steuerung dieses Auto meldet. Dann sagt die Wallbox-Karte im Komponenten-Hub, welches Auto gerade angeschlossen ist — auch bei mehreren Wallboxen. Groß-/Kleinschreibung ist egal."
           />
         </div>
-      </FormSection>
-
-      <FormSection variant="erweitert" title="Vergleich & Betrieb (ROI)">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-          <Input
-            label="Verbrenner-Verbrauch (L/100km)"
-            name="param_vergleich_verbrauch_l_100km"
-            type="number" step="any" min="0"
-            value={paramData.vergleich_verbrauch_l_100km as string}
-            onChange={onInputChange}
-            hint="Verbrauch des alternativen Verbrenners"
-          />
-          <Input
-            label="Benzinpreis (€/L)"
-            name="param_benzinpreis_euro"
-            type="number" step="0.01" min="0"
-            value={paramData.benzinpreis_euro as string}
-            onChange={onInputChange}
-            // N-572: bewusst NICHT vorbelegt — ein eingetragener Preis hat
-            // Vorrang vor dem Kraftstoffpreis der Monatsdaten und friert ihn ein.
-            placeholder="Monatspreis, sonst 1,65"
-            hint="Benzin-/Diesel-Preis je Liter. Leer lassen: eedc nimmt den Kraftstoffpreis aus deinen Monatsdaten (EU-Monatswert), ohne ihn 1,65 €."
-          />
-        </div>
-      </FormSection>
-
-      {/* #331: Plug-in-Hybrid. Kein Fahrzeugtyp und kein Schalter — das
-          gepflegte Feld ist die Aussage. Bleibt es leer, rechnet eedc wie
-          bisher mit 100 % elektrisch gefahrenen Kilometern. */}
-      <FormSection variant="erweitert" title="Plug-in-Hybrid (nur bei Verbrenner-Anteil)">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-          <Input
-            label="Eigener Verbrauch (L/100 km)"
-            name="param_eigener_verbrauch_l_100km"
-            type="number" step="any" min="0"
-            value={paramData.eigener_verbrauch_l_100km as string}
-            onChange={onInputChange}
-            hint="Was dieses Fahrzeug im Verbrenner-Betrieb wirklich tankt — nicht der Vergleichs-Benziner darüber. Leer lassen, wenn das Fahrzeug rein elektrisch fährt."
-          />
-          <Input
-            label="Elektrischer Fahranteil (%)"
-            name="param_elektrischer_fahranteil_prozent"
-            type="number" step="1" min="0" max="100"
-            value={paramData.elektrischer_fahranteil_prozent as string}
-            onChange={onInputChange}
-            hint="Nur als Schätzung für die Vorschau nötig. Ist der monatliche Fahrverbrauch (kWh) erfasst, rechnet eedc den Anteil daraus — gemessen schlägt geschätzt."
-          />
-        </div>
-        {(paramData.eigener_verbrauch_l_100km as string) && (
-          <Alert type="info">
-            eedc rechnet ab jetzt mit einem Verbrenner-Anteil: der Vergleich mit einem Benziner
-            bleibt über alle Kilometer bestehen, die real getankten Liter stehen als eigene
-            Kostenposition daneben und mindern auch die CO₂-Einsparung.
+        {gast && (
+          <Alert type="info" className="mt-4">
+            Beim Gastfahrzeug zählt nur die geladene Energie: die Zahl, die Wallbox oder evcc ihm an „Heim: gesamt“
+            zuordnen, steht in den Auswertungen als „Gastfahrzeuge“ neben der Heimladung deiner eigenen Autos —
+            ohne Kilometer, Ersparnis, Kosten und Prognose.
           </Alert>
         )}
-        <div className="space-y-3 mt-4">
+        {hybrid && kmBestaetigungOffen && investitionId !== undefined && (
+          <KmBestaetigen investitionId={investitionId} onKmBestaetigt={onKmBestaetigt} />
+        )}
+      </FormSection>
+
+      {!gast && (
+        <FormSection variant="erweitert" title="Vergleich & Betrieb (ROI)">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <Input
+              label="Verbrenner-Verbrauch (L/100km)"
+              name="param_vergleich_verbrauch_l_100km"
+              type="number" step="any" min="0"
+              value={paramData.vergleich_verbrauch_l_100km as string}
+              onChange={onInputChange}
+              hint="Verbrauch des alternativen Verbrenners"
+            />
+            <Input
+              label="Benzinpreis (€/L)"
+              name="param_benzinpreis_euro"
+              type="number" step="0.01" min="0"
+              value={paramData.benzinpreis_euro as string}
+              onChange={onInputChange}
+              // N-572: bewusst NICHT vorbelegt — ein eingetragener Preis hat
+              // Vorrang vor dem Kraftstoffpreis der Monatsdaten und friert ihn ein.
+              placeholder="Monatspreis, sonst 1,65"
+              hint="Benzin-/Diesel-Preis je Liter. Leer lassen: eedc nimmt den Kraftstoffpreis aus deinen Monatsdaten (EU-Monatswert), ohne ihn 1,65 €."
+            />
+          </div>
+        </FormSection>
+      )}
+
+      <FormSection variant="erweitert" title="V2H und Dienstwagen">
+        <div className="space-y-3">
           <SchalterZeile
             checked={paramData.v2h_faehig as boolean}
             onChange={(an) => setParam('v2h_faehig', an)}
@@ -120,14 +148,17 @@ export function EAutoFelder({ paramData, onInputChange, setParam }: TypFelderPro
               onChange={onInputChange}
             />
           )}
-          <SchalterZeile
-            checked={paramData.ist_dienstlich as boolean}
-            onChange={(an) => setParam('ist_dienstlich', an)}
-            label="Firmenwagen (dienstlich – kein Benzinvergleich im ROI)"
-          />
-          {paramData.ist_dienstlich && (
+          {!gast && (
+            <SchalterZeile
+              checked={paramData.ist_dienstlich as boolean}
+              onChange={(an) => setParam('ist_dienstlich', an)}
+              label="Dienstwagen (keine Ersparnis gegen Benzin, im ROI „nicht bewertet“)"
+            />
+          )}
+          {!gast && paramData.ist_dienstlich && (
             <Alert type="warning">
-              Die Kraftstoffersparnis geht an den Arbeitgeber. ROI-Berechnung: die AG-Erstattung
+              Die Kraftstoffersparnis geht an den Arbeitgeber: in Auswertungen → ROI ist der Dienstwagen „nicht
+              bewertet“, seine Kosten bleiben im Kapitaleinsatz. Gerechnet werden die AG-Erstattung
               (als „Sonstiger Ertrag" im Monatsabschluss erfassen) und ihr Gegenposten — der dienstlich
               geladene Strom wird als Ausgabe gegengerechnet, Netzanteil zum Wallbox-Tarif, PV-Anteil
               zum Netzbezugspreis. Ihre Energiebilanz (Eigenverbrauch, Autarkie) bleibt davon unberührt.
@@ -136,5 +167,44 @@ export function EAutoFelder({ paramData, onInputChange, setParam }: TypFelderPro
         </div>
       </FormSection>
     </>
+  )
+}
+
+/**
+ * E-19 Satz 4: ein bestehender Plug-in-Hybrid (Start-Umstellung, `km_bestaetigt_ab = "offen"`) — seine bisherigen
+ * Kilometer stammen vom Gesamt-Kilometerstand und zählen nicht, bis der Anwender sie bestätigt.
+ */
+function KmBestaetigen({ investitionId, onKmBestaetigt }: { investitionId: number; onKmBestaetigt?: () => void }) {
+  const [laeuft, setLaeuft] = useState(false)
+  const [fehler, setFehler] = useState<string | null>(null)
+  const bestaetigen = async () => {
+    setLaeuft(true)
+    setFehler(null)
+    try {
+      await investitionenApi.kmBestaetigen(investitionId)
+      onKmBestaetigt?.()
+    } catch (e) {
+      setFehler(e instanceof Error ? e.message : 'Bestätigen fehlgeschlagen')
+    } finally {
+      setLaeuft(false)
+    }
+  }
+  return (
+    <div className="mt-4" data-feld="km_bestaetigt_ab">
+      <Alert type="warning" title="Kilometer zählen noch nicht">
+        <p>
+          Die bisherigen Kilometer dieses Plug-in-Hybrids stammen vom Gesamt-Kilometerstand und zählen nicht:
+          keine Ersparnis, kein Verbrauch je 100 km. Prüfe zuerst die Kilometer-Zuordnung — sie darf nur die
+          elektrisch gefahrenen Kilometer zählen — und die Jahresfahrleistung. Mit „Kilometer bestätigen“ zählen
+          die Kilometer ab dem laufenden Monat.
+        </p>
+        <div className="mt-2">
+          <Button type="button" variant="secondary" onClick={bestaetigen} disabled={laeuft}>
+            Kilometer bestätigen
+          </Button>
+        </div>
+        {fehler && <p className="mt-2">{fehler}</p>}
+      </Alert>
+    </div>
   )
 }

@@ -126,7 +126,8 @@ async def get_csv_template_info(anlage_id: int, db: AsyncSession = Depends(get_d
         "heizstab_strom_kwh":     "Strom Zusatzheizung {bez} (kWh)",
         "heizenergie_kwh":        "Heizenergie {bez} (kWh)",
         "warmwasser_kwh":         "Warmwasser {bez} (kWh)",
-        "km_gefahren":            "Gefahrene km {bez}",
+        # E-19 (Stufe 2b): das Label der Registry — beim Plug-in-Hybrid «Elektrisch gefahrene km» (`label_wenn`).
+        "km_gefahren":            "{label} {bez}",
         "verbrauch_kwh":          "Verbrauch {bez} (kWh)",
         "ladung_pv_kwh":          "PV-Ladung {bez} (kWh)",
         "ladung_extern_kwh":      "Externe Ladung {bez} (kWh)",

@@ -394,6 +394,16 @@ export interface AktuellerMonatResponse {
    *  eine eigene Anzeige-Größe; `emob_ladung_kwh` bleibt die Heimladung (PV-Anteil,
    *  T-Konto rechnen mit ihr). Optional: der Tag kennt kein Extern. */
   emob_ladung_gesamt_kwh?: number | null
+  /** E-17 (Stufe 2b): der Rest der Wallbox, den kein eigenes Auto trägt («Nicht zugeordnet») — kWh, PV-Teil,
+   *  Netz-Teil; Verbrauch, nicht in der Ersparnis. `null` ohne private Wallbox in Betrieb; der Tag kennt sie nicht. */
+  emob_nicht_zugeordnet_kwh?: number | null
+  emob_nicht_zugeordnet_pv_kwh?: number | null
+  emob_nicht_zugeordnet_netz_kwh?: number | null
+  /** E-15/E-19 Satz 2 (Stufe 2b): die Zahl der Gastfahrzeuge an «Heim: gesamt» — neben der Heimladung der eigenen
+   *  Autos, nicht in der Ersparnis. */
+  emob_gast_kwh?: number | null
+  emob_gast_pv_kwh?: number | null
+  emob_gast_netz_kwh?: number | null
   /** N-557: die Menge hinter `emob_verbrauch_100km` — damit ein Zeitraum
    *  Σ Monatswerte ÷ Σ km bilden kann (Backend `eauto_effizienz_zeitraum`, Jahresroute). */
   emob_verbrauch_basis_kwh?: number | null
