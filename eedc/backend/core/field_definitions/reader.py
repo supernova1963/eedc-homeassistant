@@ -178,6 +178,19 @@ def misst_netz_zaehler(data: Optional[Mapping]) -> bool:
     return bool(data) and data.get(NETZBEZUG_EIGENER_TARIF_FELD) is not None and not ist_zuordnungsmonat(data)
 
 
+def hat_pv_aufteilung(data: Optional[Mapping]) -> bool:
+    """Trägt die Ladezeile eine Aufteilung — «PV» oder «Netz» (auch 0) oder den Zähler «Netzbezug zum Wallbox-Tarif»
+    (``misst_netz_zaehler``)? Die eine Frage hinter «erfasste 0 gegen kein Wert» (N-878, ``docs/EMOBILITAET.md`` §4.4):
+    eine Zeile mit Ladung und Aufteilung hat einen PV-Wert (an einer angereicherten Zeile auch den abgeleiteten), eine
+    Zeile mit Ladung ohne Aufteilung keinen — ihr PV-Teil 0 ist dann «kein Wert», nicht 0 %. Gelesen von
+    ``emob_ladeanteil._zeile_ohne_aufteilung`` (wann abgeleitet wird) und ``summiere_emob_quelle`` (welche Ladung einen
+    PV-Wert trägt)."""
+    if not data:
+        return False
+    return (data.get("ladung_pv_kwh") is not None or data.get("ladung_netz_kwh") is not None
+            or misst_netz_zaehler(data))
+
+
 def netzladung_des_zaehlers(
     data: Optional[Mapping], total_kwh: float | None = None, *, zuordnungsmonat: Optional[bool] = None,
 ) -> tuple[float, float] | None:

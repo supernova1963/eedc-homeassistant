@@ -4,8 +4,8 @@ SoT der Feldmengen aus dem Konzept Heimladung/Fahrverbrauch (Fassung 7.1, Stufe 
 Regel 1 und Regel 4). Sie steht hier bei der Feld-Registry, weil beide Fragen **Feldfragen**
 sind und von Schichten gestellt werden, die einander nicht importieren dürfen: der
 Aufbereitungs-Service (die eine Funktion, ``services/eauto_wirtschaftlichkeit.py``), der
-Monatsabschluss (Vorschlag „0 — kein Zuwachs"), der Statistik-Import (eine 0 bleibt stehen)
-und der laufende Monat (Quelle zugeordnet?). Eine Liste je Aufrufer wäre die F-56-Klasse.
+Monatsabschluss (Vorschlag „0 — kein Zuwachs"), der Statistik-Import (eine gespeicherte 0 bleibt
+stehen) und der laufende Monat (Quelle zugeordnet?). Eine Liste je Aufrufer wäre die F-56-Klasse.
 
 **Zwei Mengen, weil es zwei Fragen sind:**
 
@@ -15,12 +15,19 @@ und der laufende Monat (Quelle zugeordnet?). Eine Liste je Aufrufer wäre die F-
   Zuordnungs-Assistent bis 04.04.2026 bot ihn als „Ladung Gesamt" an, ein MQTT-Topic bildet
   ihn ab, „Aus HA laden" schreibt ihn — er ist eine lebende Quelle (Fable-Runde 6, A1).
 * ``HEIMLADE_MENGEN_FELDER`` — *Darf eine 0 vorgeschlagen und stehen gelassen werden?*
-  (Regel 4, E1 eng). **Keine PV-Felder:** eine leere PV-Zeile löst die Ableitung des
-  PV-Anteils aus der Tagesebene aus (Phase 5, ``services/emob_ladeanteil.py``), eine 0 sperrt
-  sie — ein eingefrorener PV-Zähler ergäbe mit Konfidenz 92 eine 0 und damit PV-Anteil 0 %
-  statt der Ableitung. Die Wallbox hat **kein** ``ladung_netz_kwh``-Feld in der Registry
-  (``registry.py``: ``ladung_kwh``, ``ladung_pv_kwh``, ``ladevorgaenge``) — deshalb steht es
-  hier nicht (Fable-Runde 6, C1).
+  (Regel 4, E1 eng). Gelesen vom Monatsabschluss (eine HA-0 wird als „0 — kein Zuwachs"
+  vorgeschlagen) und vom Statistik-Import (eine gespeicherte 0 ist ein Wert und wird nur mit
+  „überschreiben" ersetzt). An der Wallbox gehört **„Ladung PV"** dazu (Grundregel Quellentreue,
+  CLAUDE.md; Entscheid Gernot 17.12.2026: «Wenn HA als Ergebnis der Abfrage 0 für den Vorschlag ausgibt
+  ist es 0.»): liefert Home Assistant im Monat 0, ist der Wert 0, auch wenn der PV-Zähler nur
+  stand — eedc zeigt dann 0 %, wie Home Assistant den Zähler führt, statt den Anteil aus der
+  Tagesebene abzuleiten (Phase 5, ``services/emob_ladeanteil.py``, nur bei leerem Feld). Wer die
+  Ableitung will, leert das Feld. Bis 17.12.2026 stand hier „keine PV-Felder" (N-721, N-879);
+  für ``pv_erzeugung_kwh`` gilt die Ausnahme weiter (``monatsabschluss/views.py::
+  NULL_KEIN_VORSCHLAG_FELDER``). «Heim: PV» am E-Auto (Restant, E-2) gehört nicht dazu. Die
+  Wallbox hat **kein** ``ladung_netz_kwh``-Feld in der Registry (``registry.py``:
+  ``ladung_kwh``, ``ladung_pv_kwh``, ``ladevorgaenge``) — deshalb steht es hier nicht
+  (Fable-Runde 6, C1).
 """
 
 from __future__ import annotations
@@ -35,9 +42,10 @@ HEIMLADE_FELDER: dict[str, tuple[str, ...]] = {
     "e-auto": ("ladung_pv_kwh", "ladung_netz_kwh", "ladung_kwh"),
 }
 
-#: Regel 4 (E1 eng): Mengenfelder der Heimladung, bei denen eine gemessene 0 ein Wert ist.
+#: Regel 4 (E1 eng): Mengenfelder der Heimladung, bei denen eine gemessene 0 ein Wert ist — an der Wallbox auch
+#: «Ladung PV» (Grundregel Quellentreue, 17.12.2026).
 HEIMLADE_MENGEN_FELDER: dict[str, tuple[str, ...]] = {
-    "wallbox": ("ladung_kwh",),
+    "wallbox": ("ladung_kwh", "ladung_pv_kwh"),
     "e-auto": ("ladung_netz_kwh", "ladung_kwh"),
 }
 

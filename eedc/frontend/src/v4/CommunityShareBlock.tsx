@@ -82,6 +82,8 @@ export function CommunityTeilenSchalter() {
 // `janein`: ein Feld, das der Datensatz als ja/nein trägt (kein Zahlwert).
 const MONATSWERT_FELDER: { key: keyof MonatswertPreview; label: string; einheit: string; janein?: boolean }[] = [
   { key: 'ertrag_kwh', label: 'PV-Ertrag', einheit: 'kWh' },
+  // C-8 (N-877): der Nenner von «Ertrag je kWp» — Module und Balkonkraftwerk am Monatsende, wie Cockpit → Monat.
+  { key: 'spez_ertrag_nenner_kwp', label: 'Leistung für „Ertrag je kWp“', einheit: 'kWp' },
   { key: 'soll_ertrag_kwh', label: 'SOLL (PVGIS)', einheit: 'kWh' },
   { key: 'einspeisung_kwh', label: 'Einspeisung', einheit: 'kWh' },
   { key: 'netzbezug_kwh', label: 'Netzbezug', einheit: 'kWh' },

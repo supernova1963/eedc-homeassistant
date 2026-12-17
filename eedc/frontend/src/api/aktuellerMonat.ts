@@ -387,6 +387,8 @@ export interface AktuellerMonatResponse {
   emob_verbrauch_100km: number | null
   emob_verbrauch_quelle: 'gemessen' | 'ladung' | 'keine'
   emob_ladung_pv_kwh: number | null
+  /** N-878: die Heimladung mit PV-Wert — Nenner von `emob_pv_anteil_prozent` (nur Monate mit Wert); `null` ohne Wert. */
+  emob_ladung_mit_pv_wert_kwh?: number | null
   emob_ladung_netz_kwh: number | null
   emob_ladung_extern_kwh: number | null
   emob_v2h_kwh: number | null

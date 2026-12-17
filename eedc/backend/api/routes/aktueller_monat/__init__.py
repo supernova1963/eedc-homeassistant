@@ -925,7 +925,7 @@ async def _berechne_monat(
     bkw_eigenverbrauch = _out["bkw_eigenverbrauch"]
     emob_ladung_extern = _out["emob_ladung_extern"]
     emob_ladung_netz = _out["emob_ladung_netz"]
-    emob_pv = _out["emob_pv"]
+    emob_pv, emob_ladung_mit_pv_wert = _out["emob_pv"], _out["emob_ladung_mit_pv_wert"]   # N-878: Nenner des PV-Anteils
     emob_v2h = _out["emob_v2h"]
     netzladung_kosten = _out["netzladung_kosten"]
     sonstiges_bezug_netz = _out["sonstiges_bezug_netz"]
@@ -1133,7 +1133,8 @@ async def _berechne_monat(
         emob_km=get_val("emob_km"),
         emob_verbrauch_100km=round(emob_eff.wert, 1) if emob_eff.wert is not None else None,
         emob_verbrauch_quelle=emob_eff.quelle,
-        emob_ladung_pv_kwh=emob_pv if emob_pv else None,
+        # N-878: eine 0 mit Wert bleibt 0 («0 %»), ohne Wert None («—»); der Nenner trägt nur die Ladung mit PV-Wert.
+        emob_ladung_pv_kwh=emob_pv, emob_ladung_mit_pv_wert_kwh=emob_ladung_mit_pv_wert,
         emob_ladung_netz_kwh=emob_ladung_netz,
         emob_ladung_extern_kwh=emob_ladung_extern,
         emob_v2h_kwh=emob_v2h,

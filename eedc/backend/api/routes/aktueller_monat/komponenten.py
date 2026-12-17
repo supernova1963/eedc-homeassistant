@@ -540,8 +540,9 @@ def geraete_sicht(*, _wp_kennzahlen_je_geraet, get_val, emob_entscheid=None, inv
         ("Arbeitszahl Kühlen", wp_az_kuehlen.grund),
     ], wp_block_geraete)
 
-    # E-Mobilität: PV/Netz/Extern-Split + V2H
-    emob_pv, emob_ladung_netz, emob_ladung_extern, emob_v2h = _emob_mengen(get_val, mf_emob, emob_entscheid)
+    # E-Mobilität: PV/Netz/Extern-Split + V2H; N-878: die Ladung mit PV-Wert (Nenner des PV-Anteils)
+    emob_pv, emob_ladung_netz, emob_ladung_extern, emob_v2h, emob_ladung_mit_pv_wert = _emob_mengen(
+        get_val, mf_emob, emob_entscheid)
 
     # BKW: Eigenverbrauch
     bkw_eigenverbrauch = None
@@ -568,13 +569,15 @@ def geraete_sicht(*, _wp_kennzahlen_je_geraet, get_val, emob_entscheid=None, inv
         netzbezug_preis_cent=netzbezug_preis_effektiv_cent,
     )
     _loc = locals()  # nur gebundene Namen zurueckgeben — ein bedingt gesetzter Name bleibt sonst UnboundLocal
-    return {k: _loc[k] for k in ("bkw_eigenverbrauch", "emob_ladung_extern", "emob_ladung_netz", "emob_pv", "emob_v2h", "netzladung_kosten", "sonstiges_bezug_netz", "sonstiges_bezug_pv", "sonstiges_eigenverbrauch", "sonstiges_einspeisung", "sonstiges_erzeugung", "sonstiges_geraete", "sonstiges_verbrauch", "wp_block_geraete", "wp_block_moeglich",) if k in _loc}
+    return {k: _loc[k] for k in ("bkw_eigenverbrauch", "emob_ladung_extern", "emob_ladung_mit_pv_wert", "emob_ladung_netz", "emob_pv", "emob_v2h", "netzladung_kosten", "sonstiges_bezug_netz", "sonstiges_bezug_pv", "sonstiges_eigenverbrauch", "sonstiges_einspeisung", "sonstiges_erzeugung", "sonstiges_geraete", "sonstiges_verbrauch", "wp_block_geraete", "wp_block_moeglich",) if k in _loc}
 
 
 def _emob_mengen(get_val, mf_emob, emob_entscheid):
     """E-Mobilität (RF-68): PV/Netz/Extern-Split + V2H — Rückgabe ``(emob_pv, emob_ladung_netz, emob_ladung_extern,
-    emob_v2h)``, je ``None`` ohne Menge über 0."""
+    emob_v2h, emob_ladung_mit_pv_wert)``, je ``None`` ohne Menge über 0. N-878: ``emob_pv`` ist auch als 0 ein Wert, wenn
+    der PV-Teil einen trägt; ``emob_ladung_mit_pv_wert`` ist der Nenner des PV-Anteils (``None`` ⇒ «kein Wert»)."""
     emob_pv = get_val("emob_pv_ladung_kwh")
+    emob_ladung_mit_pv_wert = None
     emob_ladung_netz = None
     emob_ladung_extern = None
     emob_v2h = None
@@ -586,6 +589,9 @@ def _emob_mengen(get_val, mf_emob, emob_entscheid):
     # aus derselben Trias (`get_val` → Fakten-Zweig), beide passen jetzt
     # zusammen statt aus zwei Rechnungen zu kommen.
     if mf_emob is not None:
+        # Gerundet wie `get_val` den Zähler und die Ladung rundet — sonst weicht der Anteil in der Rundung ab.
+        emob_ladung_mit_pv_wert = (round(mf_emob.ladung_mit_pv_wert_kwh, 2)
+                                   if mf_emob.ladung_mit_pv_wert_kwh > 0 else None)
         if mf_emob.ladung_netz_kwh > 0:
             emob_ladung_netz = round(mf_emob.ladung_netz_kwh, 2)
         if mf_emob.extern_kwh > 0:
@@ -599,11 +605,16 @@ def _emob_mengen(get_val, mf_emob, emob_entscheid):
     if emob_entscheid is not None:
         _pool = emob_entscheid.pool
         # Die Trias kommt geschlossen aus EINER Entscheidung (#262).
-        emob_pv = round(_pool.pv_kwh, 2) if _pool.pv_kwh > 0 else None
+        emob_ladung_mit_pv_wert = round(_pool.ladung_mit_pv_wert_kwh, 2) if _pool.ladung_mit_pv_wert_kwh > 0 else None
+        emob_pv = round(_pool.pv_kwh, 2) if emob_ladung_mit_pv_wert is not None else None
         emob_ladung_netz = round(_pool.netz_kwh, 2) if _pool.netz_kwh > 0 else None
         if _pool.extern_kwh > 0:
             emob_ladung_extern = round(_pool.extern_kwh, 2)
-    return emob_pv, emob_ladung_netz, emob_ladung_extern, emob_v2h
+    if emob_pv is not None and emob_ladung_mit_pv_wert is None:
+        # Ohne Nenner aus Fakt oder Entscheid (kein gespeicherter Monat, PV-Teil aus einer anderen Quelle) gilt die
+        # Ladung wie bisher als Nenner.
+        emob_ladung_mit_pv_wert = get_val("emob_ladung_kwh")
+    return emob_pv, emob_ladung_netz, emob_ladung_extern, emob_v2h, emob_ladung_mit_pv_wert
 
 
 def _sonstiges_summen(mf_sonstiges):

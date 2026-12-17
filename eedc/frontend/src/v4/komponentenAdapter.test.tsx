@@ -274,6 +274,18 @@ describe('KOMPONENTEN_ADAPTER', () => {
     expect(g.vergleich?.jahre).toEqual([{ jahr: 2024, summe: 50 }, { jahr: 2025, summe: 70 }])
   })
 
+  it('Wallbox: PV-Anteil 0 ist «0 %», ohne Monat mit PV-Wert (null) «—» (N-878)', async () => {
+    const z = (pv: number | null) => ({
+      gesamt_heim_ladung_kwh: 100, pv_anteil_prozent: pv, gesamt_ladevorgaenge: 0,
+      ersparnis_vs_extern_euro: 0, ladung_pv_kwh: 0, ladung_netz_kwh: 100,
+    })
+    for (const [pv, erwartet] of [[0, '0'], [null, '—']] as const) {
+      getWallboxDashboard.mockResolvedValue([{ investition: inv({ typ: 'wallbox' }), zusammenfassung: z(pv), monatsdaten: [] }])
+      const [g] = await KOMPONENTEN_ADAPTER.wallbox.fetch(1)
+      expect(g.status[1].value).toBe(erwartet)
+    }
+  })
+
   it('Wärmepumpe: JAZ + Heizung/Warmwasser-Aufteilung', async () => {
     getWaermepumpeDashboard.mockResolvedValue([{
       investition: inv({ typ: 'waermepumpe' }),

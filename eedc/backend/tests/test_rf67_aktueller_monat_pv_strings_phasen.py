@@ -230,12 +230,12 @@ def _sicht(**kw):
                 wp_az_kuehlen=_GRUND)
     args.update(kw)
     out = geraete_sicht(**args)
-    assert len(out) == 15
+    assert len(out) == 16   # N-878: dazu `emob_ladung_mit_pv_wert`
     return out
 
 
-def _emob(netz=0.0, extern=0.0, v2h=0.0):
-    return SimpleNamespace(ladung_netz_kwh=netz, extern_kwh=extern, v2h_entladung_kwh=v2h)
+def _emob(netz=0.0, extern=0.0, v2h=0.0, mit_pv_wert=0.0):
+    return SimpleNamespace(ladung_netz_kwh=netz, extern_kwh=extern, v2h_entladung_kwh=v2h, ladung_mit_pv_wert_kwh=mit_pv_wert)
 
 
 def test_c1d_emob_split_aus_dem_monats_fakt():
@@ -248,12 +248,16 @@ def test_c1d_emob_split_aus_dem_monats_fakt():
 def test_n555_entscheid_der_route_schliesst_die_trias():
     """Hat die Route den Monat selbst entschieden, kommen PV/Netz/Extern geschlossen aus ihrem Pool (#262) — auch gegen
     einen Netz-Anteil im Fakt; V2H bleibt der des Fakts."""
-    pool = SimpleNamespace(pv_kwh=20.004, netz_kwh=0.0, extern_kwh=5.555)
+    pool = SimpleNamespace(pv_kwh=20.004, netz_kwh=0.0, extern_kwh=5.555, ladung_mit_pv_wert_kwh=20.004)
     out = _sicht(get_val=lambda k: 40.0, mf_emob=_emob(12.0, 7.0, 3.0), emob_entscheid=SimpleNamespace(pool=pool))
     assert (out["emob_pv"], out["emob_ladung_netz"], out["emob_ladung_extern"], out["emob_v2h"]) == (20.0, None, 5.55, 3.0)
     ohne_extern = _sicht(mf_emob=_emob(12.0, 7.0), emob_entscheid=SimpleNamespace(pool=SimpleNamespace(
-        pv_kwh=0.0, netz_kwh=9.0, extern_kwh=0.0)))
+        pv_kwh=0.0, netz_kwh=9.0, extern_kwh=0.0, ladung_mit_pv_wert_kwh=0.0)))
     assert (ohne_extern["emob_pv"], ohne_extern["emob_ladung_netz"], ohne_extern["emob_ladung_extern"]) == (None, 9.0, 7.0)
+    # N-878 (E-11b): trägt der PV-Teil einen Wert, ist auch eine 0 ein Wert — Nenner ist die Ladung mit PV-Wert.
+    null_mit_wert = _sicht(mf_emob=_emob(12.0, 7.0), emob_entscheid=SimpleNamespace(pool=SimpleNamespace(
+        pv_kwh=0.0, netz_kwh=9.0, extern_kwh=0.0, ladung_mit_pv_wert_kwh=9.004)))
+    assert (null_mit_wert["emob_pv"], null_mit_wert["emob_ladung_mit_pv_wert"]) == (0.0, 9.0)
 
 
 def test_bkw_eigenverbrauch_nur_ueber_null():

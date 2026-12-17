@@ -645,9 +645,9 @@ def emob_aggregat_und_kennzahlen(*, anlage, einspeise_erloes, emob_ladung_extern
     # Community-Vergleich". Das machte Cockpit/Monat zur einzigen Sicht mit
     # einem anderen Nenner als Cockpit/Jahr (`cockpit/uebersicht.py` rechnet
     # seit jeher die Σ der Erzeuger) — zwei Zahlen für dieselbe Kennzahl.
-    # Der Community-Vergleich selbst ist unberührt: er läuft über die Payload
-    # in `community_service.py`, die weiterhin den gepflegten Wert meldet
-    # (der Anlagen-Hash des Servers wird daraus gebildet).
+    # Der Community-Vergleich teilt seit N-877 (C-8) durch denselben Nenner: die
+    # Payload in `community_service.py` sendet ihn je Monat; der Kopf meldet
+    # weiterhin den gepflegten Wert (Anlagen-Hash, Größenklasse).
     from calendar import monthrange as _monthrange_spez
 
     # N-355: `pv` statt `pv or 0`. Das `or 0` machte aus „für diesen Monat liegt

@@ -185,7 +185,9 @@ export interface AggregierteMonatsdaten {
   eauto_km: number | null
   wallbox_ladung_kwh: number | null
   wallbox_ladung_pv_kwh: number | null
-  /** Päckchen Z-Client: PV-Anteil der Wallbox-Ladung = die zwei Felder darüber (Layer `pv_anteil_prozent`).
+  /** N-878 (E-11b): die Wallbox-Ladung, deren PV-Teil einen Wert trägt — Nenner des PV-Anteils (0 ⇒ «—»). */
+  wallbox_ladung_mit_pv_wert_kwh?: number | null
+  /** Päckchen Z-Client: PV-Anteil der Wallbox-Ladung = PV ÷ Ladung mit PV-Wert (Layer `pv_anteil_prozent`).
    *  Optional: ältere Server liefern das Feld nicht. */
   wallbox_pv_anteil_prozent?: number | null
   // ── Tabellen-Spalten (28.10.2026) — fertig aus dem Backend (`monatsdaten_aggregiert._zeile_emob_zusatz`/

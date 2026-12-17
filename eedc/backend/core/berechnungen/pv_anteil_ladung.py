@@ -296,9 +296,9 @@ def pv_anteil_prozent(
     ``faktor`` 100 (Prozent) oder 1 (Anteil 0…1). ``stellen``: ``None`` ungerundet, ``0`` ganze Zahl (``int``),
     ``n > 0`` ``round(wert, n)``. Klemmung auf 0…1 (Kanal-Gruppenquote) bleibt beim Aufrufer.
 
-    ⚠ Zwei weitere Quoten gemessener Mengen stehen außerhalb: ``monats_fakten/ableitungen.ist_pv_ladeanteil_prozent``
-    (Σ PV ÷ Σ Ladung in den Monats-Fakten — der Ort der Monatsgrößen, ADR-002/P10) und
-    ``api/routes/investitionen/dashboard_wallbox.py`` (``wb_pv_anteil``) — nicht Teil von Z1b.
+    ⚠ Eine weitere Quote gemessener Mengen steht außerhalb: ``monats_fakten/ableitungen.ist_pv_ladeanteil_prozent``
+    (Σ PV ÷ Σ Ladung mit PV-Wert in den Monats-Fakten, N-878/E-11b — der Ort der Monatsgrößen, ADR-002/P10) — nicht
+    Teil von Z1b. ``api/routes/investitionen/dashboard_wallbox.py`` (``wb_pv_anteil``) ruft seit N-878 diese Funktion.
     """
     if pv_kwh is None or ladung_kwh is None or ladung_kwh <= 0:
         return None

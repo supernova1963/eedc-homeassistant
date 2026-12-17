@@ -40,10 +40,12 @@ from backend.core.field_definitions import (
     get_wp_warmwasser_kwh,
     nenner_ist_feine_summe,
 )
+from backend.core.field_definitions.reader import hat_pv_aufteilung
 from backend.core.berechnungen import eauto_effizienz_100km, eauto_effizienz_zeitraum
 from backend.services.eauto_wirtschaftlichkeit import (
     berechne_eauto_ersparnis_periode,
     dienstliche_ladung_der_zeile,
+    emob_pv_hat_wert_im_monat,
     monate_des_autos,
 )
 from backend.models.monatsdaten import Monatsdaten
@@ -105,6 +107,23 @@ def _emob_pv_netz_des_monats(
     # #262: PV/Netz via SoT-Helper — bei Imports ohne expliziten
     # `ladung_netz_kwh`-Key wird aus `Total − PV` abgeleitet.
     return get_emob_pv_netz_kwh(d)
+
+
+def _emob_pv_hat_wert_des_monats(
+    investition: Investition, emob_ctx: Optional[_EmobPoolCtx], jahr: int, monat: int, d: dict,
+) -> bool:
+    """N-878 (E-11b): trägt der PV-Teil dieses Monats einen Wert? — dieselben Fälle wie ``_emob_pv_netz_des_monats``:
+    privates Auto und Gast nach dem Entscheid (``pv_hat_wert``), die Wallbox nach ihrer Zeile (``hat_pv_aufteilung``,
+    die angereicherte Zeile trägt auch den abgeleiteten Anteil); ein Dienstwagen behält die bisherige Rechnung."""
+    if ist_privates_eauto(investition):
+        return emob_pv_hat_wert_im_monat(emob_ctx, investition.id, jahr, monat, d)
+    if ist_gast_eauto(investition):
+        entscheid = emob_ctx.entscheide.get((jahr, monat)) if emob_ctx is not None else None
+        a = entscheid.gast_je_auto.get(investition.id) if entscheid is not None else None
+        return a is not None and a.pv_hat_wert
+    if investition.typ == "e-auto":
+        return True
+    return hat_pv_aufteilung(d)
 
 
 def laufzeit_attribute(investition: Investition, heute: Optional[date] = None) -> dict:
@@ -258,6 +277,8 @@ class _EmobSummen:
     gesamt_netz_ladung: float
     effizienz: object
     gesamt_ladung: float
+    #: N-878 (E-11b): die Ladung der Monate mit PV-Wert — Nenner des Sensors «PV-Anteil»; 0 ⇒ kein Sensor.
+    ladung_mit_pv_wert: float = 0.0
 
 
 def _emob_monate(
@@ -301,6 +322,8 @@ def _emob_summen(
     gesamt_verbrauch = 0.0
     gesamt_pv_ladung = 0.0
     gesamt_netz_ladung = 0.0
+    ladung_mit_pv_wert = 0.0
+    ohne_pv_wert = False
 
     # N-555 F-3 (Konzept Regel 10): kWh/100 km je Monat nach der Layer-Regel
     # (gemessener Fahrverbrauch vor Heim + Extern), der Zeitraum ist
@@ -316,6 +339,10 @@ def _emob_summen(
         pv, netz = _emob_pv_netz_des_monats(investition, emob_ctx, km_m, _j, _m, d)
         gesamt_pv_ladung += pv
         gesamt_netz_ladung += netz
+        if pv + netz <= 0 or _emob_pv_hat_wert_des_monats(investition, emob_ctx, _j, _m, d):
+            ladung_mit_pv_wert += pv + netz
+        else:
+            ohne_pv_wert = True
         if km_erfasst is None:
             continue
         effizienz_monate.append(eauto_effizienz_100km(
@@ -334,6 +361,8 @@ def _emob_summen(
         gesamt_netz_ladung=gesamt_netz_ladung,
         effizienz=effizienz,
         gesamt_ladung=gesamt_ladung,
+        # Tragen alle Monate einen Wert, ist der Nenner die Summe oben (bitgleich).
+        ladung_mit_pv_wert=ladung_mit_pv_wert if ohne_pv_wert else gesamt_ladung,
     )
 
 
@@ -391,9 +420,10 @@ async def _emob_sensorwert(
             )
             zusatz = {"quelle": effizienz.quelle}
     elif key == "e_auto_pv_anteil_prozent":
-        if s.gesamt_ladung > 0:
-            value = pv_anteil_prozent(s.gesamt_pv_ladung, s.gesamt_ladung)  # Layer, Päckchen Z1b
-            berechnung = f"{fmt_zahl(s.gesamt_pv_ladung, 0)} / {fmt_zahl(s.gesamt_ladung, 0)} × 100"
+        # N-878 (E-11b): nur die Monate mit PV-Wert; ohne einen solchen Monat kein Sensor («nicht verfügbar»).
+        if s.ladung_mit_pv_wert > 0:
+            value = pv_anteil_prozent(s.gesamt_pv_ladung, s.ladung_mit_pv_wert)  # Layer, Päckchen Z1b
+            berechnung = f"{fmt_zahl(s.gesamt_pv_ladung, 0)} / {fmt_zahl(s.ladung_mit_pv_wert, 0)} × 100"
     elif key == "e_auto_ersparnis_vs_benzin_euro" and s.gesamt_km > 0:
         if ist_dienstlich(investition):
             # E-7 (F-7): wie der E-Auto-Hub — dienstlich gefahrene km sind keine Ersparnis des Haushalts.

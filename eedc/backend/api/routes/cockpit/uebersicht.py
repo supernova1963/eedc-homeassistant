@@ -319,6 +319,8 @@ async def get_cockpit_uebersicht(
     # gemessenen Monate davor — und eine Wallbox mit 0 im September den Monat nicht.
     emob_ladung = sum(f.emob.ladung_kwh for f in fakten)
     emob_pv_ladung = sum(f.emob.ladung_pv_kwh for f in fakten)
+    # N-878 (E-11b): der Nenner des PV-Anteils nur aus der Ladung mit PV-Wert.
+    emob_ladung_mit_pv_wert = sum(f.emob.ladung_mit_pv_wert_kwh for f in fakten)
     emob_km = sum(f.emob.km for f in fakten)
     # Ø Verbrauch (kWh/100 km), N-557: Σ Monatswerte ÷ Σ km — jeder Monat nach der
     # Layer-Regel (gemessener Fahrverbrauch vor Heim + Extern). Bis 25.09.2026
@@ -420,7 +422,7 @@ async def get_cockpit_uebersicht(
     )
     wp_ersparnis, wp_felder = await _waermepumpe(db, k, mengen)
 
-    hat_emobilitaet, emob_pv_anteil = _emob_anzeige(k, emob_ladung, emob_pv_ladung)
+    hat_emobilitaet, emob_pv_anteil = _emob_anzeige(k, emob_ladung_mit_pv_wert, emob_pv_ladung)
     # #260: per-Monat-korrekter Benzinpreis (EU-OB-Monatspreis aus Monatsdaten),
     # km-gewichtet — derselbe Pfad wie E-Auto-Dashboard + Monatsberichte. Vorher
     # rief die Übersicht den Skalar-Helper mit dem statischen Inv-Parameter-Preis
@@ -635,7 +637,7 @@ async def get_cockpit_uebersicht(
         **wp_felder,
         emob_km=round(emob_km, 0),
         emob_ladung_kwh=round(emob_ladung, 1),
-        emob_pv_anteil_prozent=round(emob_pv_anteil, 1) if emob_pv_anteil else None,
+        emob_pv_anteil_prozent=round(emob_pv_anteil, 1) if emob_pv_anteil is not None else None,  # N-878: 0 % ist ein Wert
         emob_ersparnis_euro=round(emob_ersparnis, 2),
         emob_verbrauch_100km=round(emob_eff.wert, 1) if emob_eff.wert is not None else None,
         emob_verbrauch_quelle=emob_eff.quelle,
@@ -1103,7 +1105,8 @@ def _ohne_zusatzheizung_zeitraum(fakten, wp_az) -> dict:
 
 
 def _emob_anzeige(k: _Kontext, emob_ladung: float, emob_pv_ladung: float):
-    """RF-32 Phase: E-Mobilitäts-Flag (ohne Dienstwagen) und PV-Anteil der Heimladung."""
+    """RF-32 Phase: E-Mobilitäts-Flag (ohne Dienstwagen) und PV-Anteil der Heimladung — ``emob_ladung`` ist die Ladung
+    mit PV-Wert (N-878)."""
     investitionen, today = k.investitionen, k.today
     emob_invs = [
         i for i in investitionen

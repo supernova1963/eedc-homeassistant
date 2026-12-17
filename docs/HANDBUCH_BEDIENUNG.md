@@ -1266,6 +1266,14 @@ Zahl, die Wallbox oder evcc diesem Auto zuordnen. Was eedc daraus nicht lösen k
   eedc und evcc lassen sich deshalb nicht vergleichen.
 - **Berechneter PV-Anteil.** Hat die Ladeseite keinen PV-Wert, berechnet eedc den PV-Anteil aus den Stunden der Anlage. An
   einer Anlage lag er im Mittel 2,5 Prozentpunkte über dem Wert von evcc, je Monat 0 bis 5,4.
+- **PV-Anteil: 0 gegen „kein Wert“.** Eine eingetragene 0 an „Ladung PV“ zeigt 0 %. Ein Monat ohne PV-Wert — weder
+  eingetragen noch berechnet — zählt über mehrere Monate nicht mit; hat kein Monat einen Wert, steht „—“ und der
+  Home-Assistant-Sensor „PV-Anteil Ladung“ ist nicht verfügbar.
+- **Eine 0 aus Home Assistant an „Ladung PV“ ist 0.** Liefert Home Assistant für „Ladung PV“ im Monat 0, übernimmt eedc
+  sie wie jeden Wert — im Monatsabschluss als Vorschlag „0 — kein Zuwachs“, im Statistik-Import und mit „Aus HA laden“
+  ([Einstellungen §6.4](HANDBUCH_EINSTELLUNGEN.md#64-statistik-import)). Stand der PV-Zähler der Wallbox, obwohl sie mit
+  Sonnenstrom geladen hat, zeigt eedc deshalb 0 % statt des berechneten Anteils — so, wie Home Assistant den Zähler führt.
+  Willst du den berechneten Anteil, leere das Feld „Ladung PV“ des Monats.
 - **Kilometer.** evcc kennt den Kilometerstand je Ladevorgang, aber keine gefahrenen Kilometer. Die Kilometer kommen aus einem
   Sensor des Fahrzeugs oder von Hand.
 - **Plug-in-Hybrid.** eedc prüft nicht, ob dein Kilometer-Sensor nur die elektrisch gefahrenen Kilometer zählt, und erkennt
@@ -1721,6 +1729,8 @@ Der Community-Bereich hat **sechs Reiter**: **Übersicht · PV-Ertrag · Kompone
 **Übersicht** — Radar-Chart (eigene Performance vs. Community auf mehreren Achsen), **Ranking** (Platz X von Y, gesamt und regional) und **Achievements** (Solarprofi, Regionalchampion, Autarkiemeister, Effizienzwunder, Wärmekönig, Grüner Fahrer, Dauerbrenner).
 
 **PV-Ertrag** — dein spezifischer Ertrag (kWh/kWp) vs. Community-Durchschnitt, monatlicher Vergleich und ein Histogramm deiner Einordnung in der Verteilung.
+
+> **Durch welche Leistung geteilt wird.** Je Monat durch die Leistung, die eedc mit dem Monat sendet — dieselbe wie in *Cockpit → Monat*: deine PV-Module und Balkonkraftwerke am Monatsende (die eingetragene Anlagenleistung nur, wenn diese Summe 0 ist). Deine Größenklasse und dein Platz in der Verteilung nach Anlagengröße richten sich weiter nach der eingetragenen Anlagenleistung (*Einstellungen → Stammdaten*). Monate, die eedc vor dieser Version gesendet hat, teilt die Community durch die Anlagenleistung, bis eedc sie neu sendet — einmal nach dem Update geschieht das von selbst, wenn das Teilen eingeschaltet ist ([Einstellungen §2.4](HANDBUCH_EINSTELLUNGEN.md#24-community-share)).
 
 > **Woraus der Jahreswert entsteht.** Aus deinen **zwölf lückenlosen** jüngsten abgeschlossenen Monaten. Hat deine Anlage weniger, rechnet der Community-Server **saisonal** hoch — mit der PVGIS-Ertragserwartung deines Standorts als Maßstab, nicht mit dem Faktor zwölf — und eedc schreibt *„hochgerechnet aus 5 von 12 Monaten"* unter die Zahl. Ein Frühling zählt so als Frühling. Ohne aktive **Solarprognose** (Einstellungen → Solarprognose) fehlt dieser Maßstab, und unter zwölf Monaten gibt es dann keinen Jahreswert und keinen Rang; eedc sagt es dir an dieser Stelle. Die **monatlichen** Vergleiche gelten unabhängig davon. Ein Monat ohne Community-Mittel bekommt keinen Vergleichsbalken — vorher stand dort ein Zwölftel des Jahreswerts, das im Winter jede Anlage rot und im Sommer jede grün färbte.
 

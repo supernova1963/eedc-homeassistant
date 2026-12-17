@@ -16,6 +16,7 @@ from backend.core.berechnungen import (
     einspeise_erloes_euro,
     speicher_wirkungsgrad,
 )
+from backend.core.berechnungen.pv_anteil_ladung import pv_anteil_prozent
 from backend.core.berechnungen.waermepumpe_kennzahl import (
     abgrenzungs_grund, arbeitszahl,
 )
@@ -259,9 +260,8 @@ async def get_komponenten_zeitreihe(
         )
         wp_cop = _wp_az.wert
 
-        emob_pv_anteil = (
-            emob.ladung_pv_kwh / emob.ladung_kwh * 100
-        ) if emob.ladung_kwh > 0 else None
+        # N-878 (E-11b): nur die Ladung mit PV-Wert im Nenner — eine erfasste 0 ist 0 %, «kein Wert» bleibt None.
+        emob_pv_anteil = pv_anteil_prozent(emob.ladung_pv_kwh, emob.ladung_mit_pv_wert_kwh)
         # Ø Verbrauch pro Monat via zentralem Helper (gemessen > Ladungs-Näherung).
         # N-557: die Näherung ist Heim + Extern (Vertrag des Helfers); bis
         # 25.09.2026 bekam er hier nur die Heimladung.
@@ -338,7 +338,7 @@ async def get_komponenten_zeitreihe(
             wp_ersparnis_euro=round(m_wp_ersparnis, 2),
             emob_km=round(emob.km, 0),
             emob_ladung_kwh=round(emob.ladung_kwh, 1),
-            emob_pv_anteil_prozent=round(emob_pv_anteil, 1) if emob_pv_anteil else None,
+            emob_pv_anteil_prozent=round(emob_pv_anteil, 1) if emob_pv_anteil is not None else None,
             emob_ladung_pv_kwh=round(emob.ladung_pv_kwh, 1),
             emob_ladung_netz_kwh=round(emob.ladung_netz_kwh, 1),
             emob_ladung_extern_kwh=round(emob.extern_kwh, 1),

@@ -498,6 +498,9 @@ class AktuellerMonatResponse(BaseModel):
     emob_verbrauch_100km: Optional[float] = None
     emob_verbrauch_quelle: str = "keine"
     emob_ladung_pv_kwh: Optional[float] = None       # PV-Anteil der Ladung
+    #: N-878 (Entscheid Gernot 17.12.2026, E-11b): die Heimladung, deren PV-Teil einen Wert trägt — der Nenner von
+    #: ``emob_pv_anteil_prozent``. Im Monat die Heimladung oder ``None`` («kein Wert»), im Jahr die Σ der Monate mit Wert.
+    emob_ladung_mit_pv_wert_kwh: Optional[float] = None
     emob_ladung_netz_kwh: Optional[float] = None     # Netz-Anteil
     emob_ladung_extern_kwh: Optional[float] = None   # Extern (Ladesäule o.ä.)
     emob_v2h_kwh: Optional[float] = None             # V2H-Rückspeisung
@@ -520,7 +523,12 @@ class AktuellerMonatResponse(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def emob_pv_anteil_prozent(self) -> Optional[float]:
-        return _pv_anteil.pv_anteil_prozent(self.emob_ladung_pv_kwh, self.emob_ladung_kwh)
+        # N-878: nur die Ladung mit PV-Wert im Nenner (Monate ohne Wert zählen nicht, E-11b). Trägt der PV-Teil einen
+        # Wert, aber keine Antwort den Nenner (Antwort ohne das Feld gebaut), gilt die Ladung wie bisher.
+        nenner = self.emob_ladung_mit_pv_wert_kwh
+        if nenner is None and self.emob_ladung_pv_kwh is not None:
+            nenner = self.emob_ladung_kwh
+        return _pv_anteil.pv_anteil_prozent(self.emob_ladung_pv_kwh, nenner)
 
     # Komponenten — BKW
     bkw_erzeugung_kwh: Optional[float] = None

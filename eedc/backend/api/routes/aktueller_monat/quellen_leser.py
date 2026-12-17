@@ -453,6 +453,9 @@ def _collect_saved_data(
     ):
         if wert > 0:
             resolved[feld] = (wert, quelle)
+    # N-878 (E-11b): ein PV-Teil mit Wert ist auch als 0 ein Wert («0 %»); ohne Wert bleibt das Feld leer («—»).
+    if fakt.emob.ladung_mit_pv_wert_kwh > 0 and "emob_pv_ladung_kwh" not in resolved:
+        resolved["emob_pv_ladung_kwh"] = (fakt.emob.ladung_pv_kwh, quelle)
     return resolved
 
 

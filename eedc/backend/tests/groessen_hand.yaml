@@ -92,6 +92,10 @@ monatsgroesse:
   "EmobFakten.ladung_kwh":
     abschnitt: "BERECHNUNGEN.md#heimladung-und-fahrverbrauch--zwei-verschiedene-mengen-ab-n-555"
     test: "backend/tests/test_monats_fakten_schicht.py"
+  "EmobFakten.ladung_mit_pv_wert_kwh":
+    abschnitt: "BERECHNUNGEN.md#pv-anteil-der-heimladung-gemessen-sonst-abgeleitet-ab-2026-08-08-n-141"
+    test: "backend/tests/test_emob_pv_anteil_sichten_symmetrie.py"
+    hinweis: "Nenner des PV-Anteils der Heimladung: die Ladung der Zeilen, deren PV-Teil einen Wert trägt (N-878, Fachregel E-11b)."
   "EmobFakten.ladung_netz_kwh":
     abschnitt: "BERECHNUNGEN.md#heimladung-und-fahrverbrauch--zwei-verschiedene-mengen-ab-n-555"
     test: "backend/tests/test_n555_stufe2_messung_je_auto.py"

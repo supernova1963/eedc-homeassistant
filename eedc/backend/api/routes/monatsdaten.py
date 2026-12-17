@@ -401,14 +401,21 @@ class AggregierteMonatsdatenResponse(BaseModel):
     # Aggregiert aus InvestitionMonatsdaten - Wallbox
     wallbox_ladung_kwh: Optional[float]
     wallbox_ladung_pv_kwh: Optional[float]
+    #: N-878 (Fachregel E-11b): die Wallbox-Ladung, deren PV-Teil einen Wert trägt — Nenner von
+    #: ``wallbox_pv_anteil_prozent``; 0 ⇒ kein Monat mit Wert («—»). ``None`` = nicht geliefert, dann gilt die Ladung.
+    wallbox_ladung_mit_pv_wert_kwh: Optional[float] = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def wallbox_pv_anteil_prozent(self) -> Optional[float]:
-        """PV-Anteil der Wallbox-Ladung (Päckchen Z-Client) aus den zwei Feldern dieser Zeile, so wie sie die Antwort
+        """PV-Anteil der Wallbox-Ladung (Päckchen Z-Client) aus den Feldern dieser Zeile, so wie sie die Antwort
         trägt (auf 0,1 kWh gerundet) — Spalte «Wallbox PV-Anteil» der Werte-Tabelle; ungerundet, die Tabelle rundet
-        und mittelt (`aggregation: 'avg'`). Layer `pv_anteil_prozent`."""
-        return pv_anteil_prozent(self.wallbox_ladung_pv_kwh, self.wallbox_ladung_kwh)
+        und mittelt (`aggregation: 'avg'`). Layer `pv_anteil_prozent`. N-878 (E-11b): Nenner ist die Ladung mit
+        PV-Wert — ohne Wert «—», eine erfasste 0 bleibt 0 %."""
+        nenner = self.wallbox_ladung_mit_pv_wert_kwh
+        if nenner is None:
+            nenner = self.wallbox_ladung_kwh
+        return pv_anteil_prozent(self.wallbox_ladung_pv_kwh, nenner)
 
     # Berechnet
     direktverbrauch_kwh: Optional[float]

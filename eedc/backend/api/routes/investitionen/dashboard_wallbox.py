@@ -31,6 +31,7 @@ from backend.core.berechnungen.kapitalrechnung import (
     kapitaleinsatz_euro,
 )
 from backend.core.berechnungen.investitionskosten import relevante_kosten_aus_investitionen
+from backend.core.berechnungen.pv_anteil_ladung import pv_anteil_prozent
 from backend.api.routes.investitionen.crud import InvestitionResponse
 from backend.api.routes.investitionen.dashboard_basis import InvestitionMonatsdatenResponse, _gewichtete_monatspreise
 
@@ -252,9 +253,8 @@ async def get_wallbox_dashboard(
         else:
             wb_anteil = _anteil_kwh(wallbox.id)
             wb_ladevorgaenge = gesamt_ladevorgaenge * _anteil_ladevorgaenge(wallbox.id)
-        wb_pv_anteil = (
-            wb_eigen.pv_kwh / wb_eigen.ladung_kwh * 100 if wb_eigen.ladung_kwh > 0 else 0
-        )
+        # N-878 (E-11b): Σ PV ÷ Σ Ladung nur der Monate mit PV-Wert; ohne einen solchen Monat None («—»), nicht 0 %.
+        wb_pv_anteil = pv_anteil_prozent(wb_eigen.pv_kwh, wb_eigen.ladung_mit_pv_wert_kwh)
         wb_ersparnis = 0.0 if wb_dienstlich else ersparnis_vs_extern * wb_anteil
 
         # N-230: die Amortisationsdauer entsteht HIER, aus denselben zwei
@@ -328,7 +328,7 @@ async def get_wallbox_dashboard(
             'gesamt_heim_ladung_kwh': round(wb_eigen.ladung_kwh, 1),
             'ladung_pv_kwh': round(wb_eigen.pv_kwh, 1),
             'ladung_netz_kwh': round(wb_eigen.netz_kwh, 1),
-            'pv_anteil_prozent': round(wb_pv_anteil, 1),
+            'pv_anteil_prozent': round(wb_pv_anteil, 1) if wb_pv_anteil is not None else None,
             # Externe Ladung zum Vergleich
             'extern_ladung_kwh': round(gesamt_extern_kwh, 1),
             'extern_kosten_euro': round(gesamt_extern_euro, 2),

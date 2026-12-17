@@ -7,6 +7,37 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Community: „Ertrag je kWp“ mit derselben Leistung wie das Cockpit.** Die Community teilte den Ertrag jedes Monats durch
+  die eingetragene Anlagenleistung aus den Stammdaten. Passte sie nicht zur Summe der PV-Module oder fehlte ein
+  Balkonkraftwerk darin, stand auf energy.raunet.eu ein anderer Ertrag je kWp als in *Cockpit → Monat*. eedc sendet jetzt
+  je Monat die Leistung mit, durch die das Cockpit teilt (PV-Module und Balkonkraftwerke am Monatsende, die
+  Anlagenleistung nur, wenn diese Summe 0 ist); die Vorschau unter *Einstellungen → Stammdaten → Community-Share* zeigt sie
+  als „Leistung für „Ertrag je kWp““. Die Größenklasse bleibt bei der Anlagenleistung. Bei eingeschaltetem Teilen sendet
+  eedc nach dem Update einmal neu; bis dahin rechnet die Community wie bisher. Auch die Auswertung nach Anlagenalter im
+  Community-Reiter *Trends* teilt durch diese Leistung. Der Daten-Checker-Hinweis „Anlagenleistung
+  passt nicht zu den Modulen“ sagt jetzt, dass die Anlagenleistung in der Community die Größenklasse bestimmt.
+- **PV-Anteil der Heimladung: eine eingetragene 0 zeigt 0 %, ein Monat ohne Wert zählt nicht mit.** Eine 0 an „Ladung PV“
+  und ein Monat ganz ohne PV-Wert sahen gleich aus: beide zeigten 0 % — und über mehrere Monate zog ein Monat ohne Wert den
+  Anteil nach unten (August 40 von 100 kWh, September ohne Wert ⇒ 20 % statt 40 %). Jetzt zählen in *Cockpit → Jahr*, der
+  Übersicht, im Wallbox- und E-Auto-Hub, im Home-Assistant-Sensor „PV-Anteil Ladung“ und im PDF-Jahresbericht nur die
+  Monate mit Wert; hat kein Monat einen, steht „—“ und der Sensor ist nicht verfügbar. Die Spalte „Wallbox PV-Anteil“ der
+  Monatsdaten-Tabelle zeigt für einen Monat ohne Wert „—“ statt 0 %. Die Community bekommt eine eingetragene 0 jetzt als 0
+  und einen Monat ohne Wert gar nicht.
+- **Auswertungen → ROI: der E-Auto-Ertrag nimmt den PV-Anteil nur aus Monaten mit Wert.** Ist am E-Auto kein PV-Ladeanteil
+  eingetragen, rechnet die ROI-Prognose mit dem PV-Anteil der bisherigen Heimladung. Ein Monat ohne PV-Wert zählte dort als
+  0 % Sonnenstrom; die Ersparnis des E-Autos fiel dadurch zu niedrig aus. Jetzt zählen nur die Monate mit Wert; gibt es
+  keinen, gilt wie bisher die Vorgabe 60 %. Ein eingetragener PV-Ladeanteil am E-Auto geht weiter vor.
+- **Monatsabschluss: eine 0 aus Home Assistant an „Ladung PV“ wird vorgeschlagen.** Lieferte Home Assistant (oder die
+  MQTT-Zählerreihe) für „Ladung PV“ der Wallbox im Monat 0, schlug der Monatsabschluss nichts vor, während der
+  Statistik-Import und „Aus HA laden“ die 0 übernahmen. Jetzt steht sie auch im Monatsabschluss als „0 — kein Zuwachs“, und
+  eine gespeicherte 0 an „Ladung PV“ ersetzt der Statistik-Import nur noch mit „Vorhandene überschreiben“ – wie bei
+  „Ladung“. Steht der PV-Zähler, obwohl mit Sonnenstrom geladen wurde, zeigt eedc 0 % wie Home Assistant; soll eedc den
+  Anteil aus den Stundenwerten berechnen, leere das Feld „Ladung PV“ des Monats.
+
 ## [4.4.2] - 2026-12-16
 
 Die E-Mobilität ist aufgeräumt: Den PV-Teil der Heimladung führt die Wallbox, am E-Auto wählst du die Fahrzeugart (Elektroauto, Plug-in-Hybrid ohne Schätzung, Gastfahrzeug), und was an der Wallbox keinem eigenen Auto gehört, steht eigens als „Nicht zugeordnet“ und „Gastfahrzeuge“ da. Die Community bekommt „Ladung je 100 km“ als eigenes Wertepaar, und eedc sendet bei eingeschaltetem Teilen einmal nach jedem Update. Der evcc-Import liest den PV-Anteil auch aus dem deutschen Export und übernimmt keine Kilometer mehr.

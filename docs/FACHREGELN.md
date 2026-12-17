@@ -280,6 +280,27 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - **Quelle:** Memory `project_wallbox_eauto_konzept.md`
 - **Gelesen an:** BERECHNUNGEN «PV-Anteil der Heimladung», Absatz «Keine rückwirkende Berechnung»
 
+#### E-11b · PV-Anteil über mehrere Monate nur aus Monaten mit Wert
+
+- **Regel:** Der PV-Anteil der Heimladung über mehrere Monate ist Σ PV ÷ Σ Ladung nur der Monate, in denen der PV-Teil einen
+  Wert hat (erfasst, auch 0, oder abgeleitet). Ein Monat ohne Wert zählt weder im Zähler noch im Nenner. Hat kein Monat
+  einen Wert, zeigt eedc «—», der HA-Sensor ist «nicht verfügbar». Eine erfasste 0 ist ein Wert und zeigt 0 %.
+- **Status:** gemeinsam entschieden (17.12.2026)
+- **Entscheid:** Gernot 17.12.2026 zur Halt-Frage (a) des Bauplans N-877 + N-878
+  (`~/.claude/plans/bauplan-paeckchen-n877-n878-2026-12-17.md`; Empfehlung der Sitzung: nur Monate mit Wert, E-11:
+  `NULL` heißt «keine Aussage»): «Ja, nur Monate mit Wert»
+- **Quelle:** Bauplan `~/.claude/plans/bauplan-paeckchen-n877-n878-2026-12-17.md`, Abschnitt N-878, Halt-Frage (a); Fund N-878
+- **Gelesen an:** `eedc/backend/services/eauto_wirtschaftlichkeit.py` (`EmobLadungPool.ladung_mit_pv_wert_kwh`,
+  `summiere_emob_quelle`, `AutoHeimladung.pv_hat_wert`, `emob_pv_hat_wert_im_monat`); `eedc/backend/services/emob_heimladung_phasen.py`
+  (`_ladung_mit_pv_wert`); `EmobFakten.ladung_mit_pv_wert_kwh` (`services/monats_fakten/fakten.py`, `bau.py`); Sichten
+  `api/routes/cockpit/uebersicht.py`, `cockpit/komponenten.py`, `aktueller_monat/` (`emob_ladung_mit_pv_wert_kwh`),
+  `core/berechnungen/ergebnis.py::falte_zeitraum` (Cockpit → Jahr), `investitionen/dashboard_wallbox.py`,
+  `investitionen/dashboard_eauto.py`, `ha_export/investition_sensoren.py` (`e_auto_pv_anteil_prozent`),
+  `services/pdf/builders/jahresbericht.py`, `api/routes/monatsdaten_aggregiert.py` und `api/routes/monatsdaten.py`
+  (Spalte «Wallbox PV-Anteil», `wallbox_ladung_mit_pv_wert_kwh`), `services/monats_fakten/ableitungen.py::ist_pv_ladeanteil_prozent`
+  (IST-Anteil der ROI-Prognose; ohne Monat mit Wert `None`, dann der Vorgabewert in `investitionen/roi_standalone.py`);
+  Tests `eedc/backend/tests/test_emob_pv_anteil_sichten_symmetrie.py`, `eedc/backend/tests/test_p433_2b_k4_fahrt_pvanteil.py`
+
 #### E-12 · In die Community geht kein geschätzter Wert
 
 - **Regel:** Die Community-Sendung trägt bei der Heimladung Messwerte (`eauto_summe_gemessen`, `wallbox_summe_gemessen`),
@@ -841,6 +862,29 @@ jede Sitzung vor einem Satz, einer Vorlage oder einem Bau an der Seite kennen mu
   `eedc-community/backend/dz/kennzahlen.py::hochrechnung_je_kwp`;
   `eedc-community/frontend/src/dz/seiten/DatenUndMethode.tsx`, Absatz «Ausnahmen». Bis dahin zählte die Fläche nur Anlagen
   mit Ertrag und Soll in jedem Monat seit Januar (Median der aufgelaufenen Summen je Anlage, Hochrechnung je Anlage)
+
+#### C-8 · Ertrag je kWp teilt durch die Leistung, die eedc mit dem Monat sendet
+
+- **Regel:** Ertrag je kWp teilt je Monat durch die Leistung, die eedc mit dem Monatswert sendet (Erzeuger mit
+  Balkonkraftwerk am Monatsende, wie Cockpit → Monat); ohne Angabe durch die eingetragene Anlagenleistung. Größenklassen
+  bleiben auf der eingetragenen Anlagenleistung.
+- **Status:** gemeinsam entschieden (17.12.2026)
+- **Entscheid:** Gernot 17.12.2026 zum Vorschlag der Sitzung im Bauplan N-877 + N-878
+  (`~/.claude/plans/bauplan-paeckchen-n877-n878-2026-12-17.md`, Abschnitt N-877): «Ja, so eintragen»
+- **Quelle:** Bauplan `~/.claude/plans/bauplan-paeckchen-n877-n878-2026-12-17.md`, Abschnitt N-877, Halt-Fragen (i)–(iii);
+  Fund N-877. Von der Sitzung festgelegt, Gernot genannt: über mehrere Monate gilt C-1 auf den Monatswerten je kWp (je
+  Monat Ertrag ÷ Leistung des Monats, dann das Mittel); die Grenze 180/150 kWh je kWp der Annahme nimmt dieselbe Leistung
+- **Gelesen an:** Add-on `eedc/backend/services/community_service.py::_monatswert` (Feld `spez_ertrag_nenner_kwp` aus
+  `core/berechnungen/anlagen_kwp.py::anlagen_kwp`, Stichtag Monatsende, `mit_bkw=True`, Rückfall Anlagenleistung; nur über
+  0), Vorschau `eedc/frontend/src/v4/CommunityShareBlock.tsx` («Leistung für „Ertrag je kWp“»); Server
+  `eedc-community/backend/schemas.py::MonatswertInput`, `eedc-community/backend/core/spez_ertrag.py::nenner_kwp`,
+  `eedc-community/backend/dz/bestand.py`, `eedc-community/backend/dz/kennzahlen.py`, `eedc-community/backend/dz/seite.py`,
+  `eedc-community/backend/api/submit.py`,
+  `eedc-community/backend/api/dz_wetter.py`, `eedc-community/backend/api/benchmark.py`,
+  `eedc-community/backend/api/statistics.py`, `eedc-community/backend/api/stats.py`,
+  `eedc-community/frontend/src/dz/seiten/DatenUndMethode.tsx`; Tests `eedc/backend/tests/test_community_payload_monats_fakten.py`,
+  `eedc-community/backend/tests/test_spez_ertrag_387.py`, `eedc-community/backend/api/trends.py` (`/trends/degradation`:
+  Σ Ertrag ÷ Σ Leistung je Monatszeile, Test `eedc-community/backend/tests/test_wiedererkennung_n833.py`)
 
 ### Verbotene Wendungen
 

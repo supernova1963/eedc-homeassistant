@@ -73,12 +73,17 @@ async def ist_pv_ladeanteil_prozent(
     niemandem gemeldet wird. Das ist ein eigener offener Fund (**N-201**,
     fehlende Plausibilitätsregel im Daten-Checker).
 
+    ⚠ **Nur Monate mit PV-Wert** (N-878, Fachregel E-11b, Entscheid Gernot 17.12.2026): der Nenner ist
+    ``EmobFakten.ladung_mit_pv_wert_kwh`` — die Ladung, deren PV-Teil einen Wert trägt (erfasst, auch 0, oder
+    abgeleitet). Eine Ladung ohne Wert zählte bis dahin als 0 % PV und zog den Anteil nach unten.
+
     Returns:
-        ``0…100``, oder ``None``, wenn im Zeitraum keine Heimladung stattfand —
-        „keine Aussage", nicht 0 %.
+        ``0…100``, oder ``None``, wenn im Zeitraum keine Heimladung mit PV-Wert
+        stattfand — „keine Aussage", nicht 0 %; der Aufrufer fällt dann auf
+        seinen Rückfall (``roi_standalone.py``: Vorgabe der E-Auto-Parameter).
     """
     fakten = await lade_monats_fakten(db, anlage_id, von=von, bis=bis)
-    ladung = sum(f.emob.ladung_kwh for f in fakten)
+    ladung = sum(f.emob.ladung_mit_pv_wert_kwh for f in fakten)
     if ladung <= 0:
         return None
     return sum(f.emob.ladung_pv_kwh for f in fakten) / ladung * 100

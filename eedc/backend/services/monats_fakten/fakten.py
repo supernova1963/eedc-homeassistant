@@ -298,6 +298,10 @@ class EmobFakten:
     #: Netz-Teil der privaten Heimladung in kWh, gebildet wie ``ladung_kwh`` (Σ je Auto, W-1-Rest) — eedcs Zuteilung,
     #: nicht der zum Wallbox-Tarif abgerechnete Netzbezug (``wallbox_netz_eigener_tarif_kwh``).
     ladung_netz_kwh: float = 0.0
+    #: N-878 (Entscheid Gernot 17.12.2026, E-11b): der Teil von ``ladung_kwh``, dessen PV-Teil einen Wert trägt (erfasst
+    #: oder abgeleitet; ``EmobLadungPool.ladung_mit_pv_wert_kwh``). Der PV-Anteil des Monats und jedes Zeitraums ist
+    #: ``Σ ladung_pv_kwh ÷ Σ ladung_mit_pv_wert_kwh`` — nur Monate mit Wert; 0 ⇒ «kein Wert», nicht 0 %.
+    ladung_mit_pv_wert_kwh: float = 0.0
     #: N-771 (30.10.2026): Σ gemessener **Netzbezug zum Wallbox-Tarif** aller Wallboxen (privat und dienstlich) — Teilmenge
     #: der Ladung, nur für die Stromrechnung (``tarif.komponenten_anteile``); ``None`` = nicht gemessen (F3 wie an der WP).
     #: ⚠ Nicht ``ladung_netz_kwh``: die ist eedcs Zuteilung (N-569), dies die abgerechnete Menge.

@@ -817,7 +817,7 @@ def _pool_in_resolved(
         resolved.pop("emob_pv_ladung_kwh", None)
         if emob_quelle is None and pool.ladung_kwh > 0:
             emob_quelle = _gespeichert_info(resolved)
-        if pool.pv_kwh > 0 and emob_quelle is not None:
+        if pool.ladung_mit_pv_wert_kwh > 0 and emob_quelle is not None:  # N-878: auch eine 0 mit Wert
             resolved["emob_pv_ladung_kwh"] = (pool.pv_kwh, emob_quelle)
     if pool.ladung_kwh > 0 and emob_quelle is not None:
         resolved["emob_ladung_kwh"] = (pool.ladung_kwh, emob_quelle)

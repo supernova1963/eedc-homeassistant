@@ -46,7 +46,7 @@ from typing import Callable, Iterable, Optional, Sequence
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.field_definitions import get_eauto_ladung_kwh, get_emob_pv_netz_kwh
-from backend.core.field_definitions.reader import kopie_der_zeile, misst_netz_zaehler
+from backend.core.field_definitions.reader import hat_pv_aufteilung, kopie_der_zeile, misst_netz_zaehler
 from backend.services.eauto_wirtschaftlichkeit import wallbox_ist_heimlade_quelle
 from backend.services.energie_profil.monats_aus_tagen import (
     MonatsSchluessel,
@@ -125,9 +125,8 @@ def _zeile_ohne_aufteilung(zeile: Optional[dict]) -> bool:
     """Trägt die Zeile weder „PV" noch „Netz" (auch keine 0)? — S2-4, die Frage je Zeile. N-771 F11: der gemessene
     Netzbezug zum Wallbox-Tarif ist eine Aufteilung (``reader.netzladung_des_zaehlers``) — keine Tagesquote darüber; im
     Zuordnungsmonat des Felds (Rest 1) nicht, dort gilt die bisherige Regel samt Tagesquote."""
-    zeile = zeile or {}
-    return (zeile.get("ladung_pv_kwh") is None and zeile.get("ladung_netz_kwh") is None
-            and not misst_netz_zaehler(zeile))
+    # N-878: dieselbe Frage wie «hat die Zeile einen PV-Wert?» — die eine Stelle ist `reader.hat_pv_aufteilung`.
+    return not hat_pv_aufteilung(zeile)
 
 
 def braucht_tages_quote(

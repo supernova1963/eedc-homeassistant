@@ -73,12 +73,13 @@ router = APIRouter()
 NULL_VORSCHLAG_BESCHREIBUNG = "0 — kein Zuwachs"
 
 #: N-721: die Zählerfelder, bei denen eine gemessene **0** aus HA oder MQTT **kein** Vorschlag wird — die PV-Erzeugung
-#: (Module, Wechselrichter, Balkonkraftwerk) und der PV-Anteil der Ladung. Eine eingefrorene Integration ergäbe dort
-#: ebenfalls 0, verdrängte die Verteilung des Anlagenwerts bzw. sperrte die Ableitung des PV-Anteils aus der Tagesebene
-#: (N-555 Regel 4, ``core/field_definitions/heimladung.py``). Jedes andere Zählerfeld liefert mit einer 0 eine Messung:
-#: die Statistik bzw. die Standreihe trägt den Sensor nur, wenn sie im Monat Daten hat — bis 12.10.2026 stand dort statt
-#: der 0 der Vormonat mit dem Abzeichen «geschätzt» (Einspeisung 55, Entladung 40, Heizenergie 900).
-NULL_KEIN_VORSCHLAG_FELDER = frozenset({"pv_erzeugung_kwh", "ladung_pv_kwh"})
+#: (Module, Wechselrichter, Balkonkraftwerk): eine eingefrorene Integration ergäbe dort ebenfalls 0 und verdrängte die
+#: Verteilung des Anlagenwerts. Jedes andere Zählerfeld liefert mit einer 0 eine Messung: die Statistik bzw. die
+#: Standreihe trägt den Sensor nur, wenn sie im Monat Daten hat — bis 12.10.2026 stand dort statt der 0 der Vormonat mit
+#: dem Abzeichen «geschätzt» (Einspeisung 55, Entladung 40, Heizenergie 900). «Ladung PV» stand bis 17.12.2026 mit in der
+#: Liste; seit 17.12.2026 (Grundregel Quellentreue; Gernot: «Wenn HA als Ergebnis der Abfrage 0 für den Vorschlag ausgibt ist es 0.») ist
+#: ihre 0 ein Wert wie die der übrigen Heimlade-Mengenfelder (``core/field_definitions/heimladung.py``, Regel 4).
+NULL_KEIN_VORSCHLAG_FELDER = frozenset({"pv_erzeugung_kwh"})
 
 
 def null_ist_vorschlag(feld: str) -> bool:
@@ -609,7 +610,7 @@ async def lade_mqtt_monatsmengen(
     # also „Daten da, kein Zuwachs", nie „keine Daten" (das fehlt im Ergebnis). Bis
     # 25.09.2026 fraß der `<= 0`-Filter hier die Heimlade-0 (der Fahrverbrauch sprang
     # als Heimladung ein), bis 12.10.2026 verwarf `mqtt_monats_mengen` jede 0 schon
-    # selbst. Ausgenommen bleiben die PV-Felder (`null_ist_vorschlag`).
+    # selbst. Ausgenommen bleibt die PV-Erzeugung (`null_ist_vorschlag`); «Ladung PV» seit 17.12.2026 nicht mehr (Grundregel Quellentreue).
     for mqtt_key, val in monats_mengen.items():
         if not mqtt_key.startswith("inv/") or val is None or val < 0:
             continue
@@ -997,12 +998,12 @@ async def _ergaenze_investitions_vorschlaege(
     # gerechneten Vorschlag (s. `ist_zaehler_differenz_feld`).
     #
     # N-555 Regel 4 (E1 eng): bei den Heimlade-Mengenfeldern (Wallbox „Ladung
-    # gesamt", E-Auto „Heim: Netz" und der alte Gesamtwert) wird auch eine **0**
+    # gesamt" und seit 17.12.2026 „Ladung PV" (Grundregel Quellentreue), E-Auto „Heim: Netz" und der alte Gesamtwert) wird auch eine **0**
     # vorgeschlagen. `ha_stats_werte` trägt nur Sensoren, für die die Statistik im
     # Monat Daten hat (`lade_ha_statistik_werte`: `differenz is not None`) — eine 0
     # darin ist gemessen. Ohne sie blieb das Feld leer, und im abgeschlossenen
     # Monat sprang der Fahrverbrauch als Heimladung ein (Johnny_1993, 1.364 kWh).
-    # N-721: dieselbe Regel für jedes Zählerfeld außer den PV-Feldern
+    # N-721: dieselbe Regel für jedes Zählerfeld außer der PV-Erzeugung
     # (`null_ist_vorschlag`) — Speicher, Wärmepumpe, Kilometer, Sonstiges.
     null_ist_wert = (
         ist_heimlade_mengen_feld(getattr(inv, "typ", None), feld) or null_ist_vorschlag(feld)

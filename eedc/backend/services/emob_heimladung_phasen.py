@@ -161,9 +161,10 @@ def _wallbox_des_monats(
 
 
 def _eigene_messungen_privat(
-    e: _HeimladeEingang, wb_pv_anteil: Optional[float],
-) -> tuple[dict[int, tuple[float, float]], bool]:
-    """``(gemessen, anteil_abgeleitet)`` der privaten Autos (Regel 2 Schritt 1).
+    e: _HeimladeEingang, wb_pv_anteil: Optional[float], wb_pv_hat_wert: bool = False,
+) -> tuple[dict[int, tuple[float, float]], bool, set[int]]:
+    """``(gemessen, anteil_abgeleitet, mit_pv_wert)`` der privaten Autos (Regel 2 Schritt 1); ``mit_pv_wert`` (N-878)
+    nennt die Autos, deren PV-Teil einen Wert trägt.
 
     «Messung» im Namen dieser Funktion und in ``_autos_ohne_messung``/``_bloecke_der_messungen`` meint die Zahl je
     Auto, die Wallbox oder evcc an „Heim: …" zuordnen (E-4b), keinen Wert der Fahrzeug-Seite (docs/EMOBILITAET.md §8)."""
@@ -171,6 +172,7 @@ def _eigene_messungen_privat(
 
     # ── Schritt 1: Zahlen je Auto der privaten Autos ──────────────────────────
     gemessen: dict[int, tuple[float, float]] = {}
+    mit_pv_wert: set[int] = set()
     for inv_id, zeile in e.eauto_je_inv.items():
         m = eigene_messung_des_autos(
             zeile, wallbox_in_betrieb=e.wallbox_in_betrieb,
@@ -178,11 +180,14 @@ def _eigene_messungen_privat(
             wallbox_pv_anteil=wb_pv_anteil if e.wallbox_in_betrieb else None,
             pv_quote=e.pv_quote,
             block=e.bloecke.get(inv_id),
+            wallbox_pv_hat_wert=wb_pv_hat_wert,
         )
         if m is not None:
             gemessen[inv_id] = (m[0], m[1])
             abgeleitet = abgeleitet or m[2]
-    return gemessen, abgeleitet
+            if m[3]:
+                mit_pv_wert.add(inv_id)
+    return gemessen, abgeleitet, mit_pv_wert
 
 
 def _dienstliche_ladung_des_monats(
@@ -247,12 +252,13 @@ def _dienstwagen_ohne_dienstliche_wallbox(
 
 
 def _gastfahrzeuge_des_monats(
-    e: _HeimladeEingang, wb_pv_anteil: Optional[float],
-) -> dict[int, tuple[float, float]]:
+    e: _HeimladeEingang, wb_pv_anteil: Optional[float], wb_pv_hat_wert: bool = False,
+) -> tuple[dict[int, tuple[float, float]], set[int]]:
     """E-19 Satz 2: die Zahl je Gastfahrzeug ``(pv, netz)`` — gelesen wie die eines Dienstwagens mit eigener Zahl
     («Heim: gesamt», Ladeblöcke, alte «Heim: PV/Netz»), geteilt mit dem PV-Anteil der Wallbox. Ohne Zahl kein Eintrag: das
     Gastfahrzeug ist wirkungslos (E-4c), seine Ladung steckt im Rest der Wallbox."""
     gast: dict[int, tuple[float, float]] = {}
+    mit_pv_wert: set[int] = set()  # N-878: Gastfahrzeuge, deren PV-Teil einen Wert trägt
     for inv_id, zeile in e.gast_je_inv.items():
         m = eigene_messung_des_autos(
             zeile, wallbox_in_betrieb=e.wallbox_in_betrieb,
@@ -260,10 +266,13 @@ def _gastfahrzeuge_des_monats(
             wallbox_pv_anteil=wb_pv_anteil if e.wallbox_in_betrieb else None,
             pv_quote=None,  # wie beim Dienstwagen: die Zahl eines fremden Autos wird nicht aus Tageswerten abgeleitet
             block=e.bloecke.get(inv_id),
+            wallbox_pv_hat_wert=wb_pv_hat_wert,
         )
         if m is not None:
             gast[inv_id] = (m[0], m[1])
-    return gast
+            if m[3]:
+                mit_pv_wert.add(inv_id)
+    return gast, mit_pv_wert
 
 
 def _rest_der_wallbox(
@@ -303,11 +312,16 @@ def _autos_ohne_messung(
     wallbox_hat_wert: bool,
     rest_pv: float,
     rest_netz: float,
+    mit_pv_wert: frozenset | set = frozenset(),
+    wb_pv_hat_wert: bool = False,
 ) -> _AutosDesMonats:
-    """Regel 2 Schritt 3 (Wallbox trägt einen Wert) bzw. Regel 1 (sonst)."""
+    """Regel 2 Schritt 3 (Wallbox trägt einen Wert) bzw. Regel 1 (sonst). N-878: jedes Auto trägt ``pv_hat_wert`` —
+    die Zahl je Auto nach ``mit_pv_wert``, der Rest nach der Wallbox (``wb_pv_hat_wert``), die Schätzung nach der
+    Tages-Quote."""
     # ── Schritt 3 (bzw. Regel 1): die privaten Autos ohne Zahl je Auto ────────
     je_auto: dict[int, AutoHeimladung] = {
-        inv_id: AutoHeimladung(p, n, ART_GEMESSEN) for inv_id, (p, n) in gemessen.items()
+        inv_id: AutoHeimladung(p, n, ART_GEMESSEN, pv_hat_wert=inv_id in mit_pv_wert)
+        for inv_id, (p, n) in gemessen.items()
     }
     empfaenger = [i for i in e.eauto_je_inv if i not in gemessen]
     schaetzung: dict[int, tuple[float, float]] = {}
@@ -317,7 +331,7 @@ def _autos_ohne_messung(
         True for _ in e.dienstwagen_in_betrieb
     )
     if wallbox_hat_wert:
-        rest_zugeordnet = _rest_an_die_autos(e, empfaenger, nur_wallbox, rest_pv, rest_netz, je_auto)
+        rest_zugeordnet = _rest_an_die_autos(e, empfaenger, nur_wallbox, rest_pv, rest_netz, je_auto, wb_pv_hat_wert)
     else:
         abgeleitet = _schaetzung_ohne_wallbox_wert(e, empfaenger, je_auto, schaetzung)
     return _AutosDesMonats(je_auto, schaetzung, rest_zugeordnet, nur_wallbox, abgeleitet)
@@ -330,8 +344,10 @@ def _rest_an_die_autos(
     rest_pv: float,
     rest_netz: float,
     je_auto: dict[int, AutoHeimladung],
+    wb_pv_hat_wert: bool = False,
 ) -> bool:
-    """Schritt 3: der Rest nach km an die privaten Autos ohne Zahl je Auto (E6) — ``rest_zugeordnet``."""
+    """Schritt 3: der Rest nach km an die privaten Autos ohne Zahl je Auto (E6) — ``rest_zugeordnet``; der Rest trägt
+    einen PV-Wert, wenn die Wallbox einen trägt (N-878)."""
     rest_zugeordnet = False
     if nur_wallbox:
         # W-1: keine Fahrzeuge angelegt ⇒ die Wallbox ist das private Auto.
@@ -346,7 +362,7 @@ def _rest_an_die_autos(
         km_summe = sum(km.values())
         for i in empfaenger:
             f = km[i] / km_summe if km_summe > 0 else 1.0 / len(empfaenger)
-            je_auto[i] = AutoHeimladung(rest_pv * f, rest_netz * f, ART_REST)
+            je_auto[i] = AutoHeimladung(rest_pv * f, rest_netz * f, ART_REST, pv_hat_wert=wb_pv_hat_wert)
     return rest_zugeordnet
 
 
@@ -370,7 +386,7 @@ def _schaetzung_ohne_wallbox_wert(
         if fahrverbrauch > 0:
             pv = fahrverbrauch * pv_quote if pv_quote is not None else 0.0
             schaetzung[i] = (pv, fahrverbrauch - pv)
-            je_auto[i] = AutoHeimladung(pv, fahrverbrauch - pv, ART_SCHAETZUNG)
+            je_auto[i] = AutoHeimladung(pv, fahrverbrauch - pv, ART_SCHAETZUNG, pv_hat_wert=pv_quote is not None)
             abgeleitet = abgeleitet or pv_quote is not None
         else:
             je_auto[i] = AutoHeimladung(0.0, 0.0, ART_NULL)
@@ -445,10 +461,12 @@ def _topf_des_monats(
     # weiter (Rest 0), der Daten-Checker meldet den Widerspruch (Regel 7).
     pool_pv = sum(a.pv_kwh for a in autos.je_auto.values())
     pool_netz = sum(a.netz_kwh for a in autos.je_auto.values())
-    if autos.nur_wallbox and autos.rest_zugeordnet:
+    w1 = autos.nur_wallbox and autos.rest_zugeordnet
+    if w1:
         # W-1: der Rest (= die ganze Wallbox) ist die private Heimladung.
         pool_pv += rest_pv
         pool_netz += rest_netz
+    mit_pv_wert = _ladung_mit_pv_wert(autos, w1, wb.ladung_mit_pv_wert_kwh > 0, rest_pv + rest_netz, pool_pv + pool_netz)
 
     # Extern bleibt orthogonal (unverändert): das Paar kommt aus der Quelle mit den
     # höheren externen Kosten — die eine Regel, `waehle_extern_paar`.
@@ -478,7 +496,20 @@ def _topf_des_monats(
         extern_euro=extern_euro,
         ladevorgaenge=max(wb.ladevorgaenge, ea.ladevorgaenge),
         quelle=name,
+        ladung_mit_pv_wert_kwh=mit_pv_wert,
     ), extern_je_auto, extern_ohne_auto_kwh
+
+
+def _ladung_mit_pv_wert(autos: _AutosDesMonats, w1: bool, wb_pv_hat_wert: bool, rest_kwh: float, topf_kwh: float) -> float:
+    """N-878: der Teil des Topfs, dessen PV-Teil einen Wert trägt (``EmobLadungPool.ladung_mit_pv_wert_kwh``) — die Autos
+    mit ``pv_hat_wert``, bei W-1 der Rest, wenn die Wallbox einen Wert trägt. Trägt alles einen Wert, genau der Topf
+    (bitgleich ``ladung_kwh``)."""
+    teile = [(a.ladung_kwh, a.pv_hat_wert) for a in autos.je_auto.values()]
+    if w1:
+        teile.append((rest_kwh, wb_pv_hat_wert))
+    if all(hat or kwh <= 0 for kwh, hat in teile):
+        return topf_kwh
+    return sum(kwh for kwh, hat in teile if hat)
 
 
 def _bloecke_der_messungen(

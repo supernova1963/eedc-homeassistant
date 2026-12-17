@@ -576,9 +576,9 @@ fordert eedc nicht ein.
 
 **Was eedc sieht**
 An der Anlage ist keine Leistung in kWp eingetragen (oder 0). Sind PV-Module oder ein Balkonkraftwerk angelegt, rechnen
-spezifischer Ertrag, Performance Ratio und Plausibilität mit deren Summe; die Anlagenleistung ist dann der Wert für den
-Community-Vergleich, die Berichte und die Beschriftung «PV Gesamt» — und der Rückfall, solange keine Erzeuger angelegt
-sind.
+spezifischer Ertrag, Performance Ratio und Plausibilität mit deren Summe; die Anlagenleistung ist dann der Wert für die
+Größenklasse im Community-Vergleich, die Berichte und die Beschriftung «PV Gesamt» — und der Rückfall, solange keine
+Erzeuger angelegt sind.
 
 **Lösungsweg**
 1. Am Befund **«Anlage bearbeiten»** klicken — das Anlagen-Formular öffnet sich am Feld «Leistung (kWp)».
@@ -589,7 +589,7 @@ sind.
 
 **Was ohne Handlung gilt**
 Ohne angelegte Erzeuger bleiben die Kennzahlen, die durch die Anlagenleistung teilen, leer; mit Erzeugern rechnen sie mit
-deren Summe. Der Community-Vergleich kennt deine Anlagengröße nicht.
+deren Summe. Der Community-Vergleich kennt die Größenklasse deiner Anlage nicht.
 
 #### Anlagenleistung eingetragen <a name="anlagenleistung_ok"></a>
 
@@ -602,7 +602,8 @@ An der Anlage ist eine Leistung in kWp eingetragen; die Zeile nennt sie.
 
 **Was ohne Handlung gilt**
 eedc rechnet die Kennzahlen mit der Summe deiner Erzeuger-Komponenten; diese Leistung gilt nur ohne Erzeuger als Rückfall
-und ist der Wert für den Community-Vergleich und die Berichte.
+und ist der Wert für die Größenklasse im Community-Vergleich und für die Berichte. «Ertrag je kWp» in der Community teilt durch die
+Leistung, die eedc mit jedem Monat sendet (Erzeuger mit Balkonkraftwerk).
 
 #### Standort fehlt <a name="standort_fehlt"></a>
 
@@ -690,8 +691,9 @@ und lässt sich wieder aktivieren.
 **Was eedc sieht**
 Die «Leistung (kWp)» der Anlage weicht um mehr als 0,1 kWp von der Summe deiner aktiven PV-Module ab — sowohl ohne als
 auch mit Balkonkraftwerk gerechnet. eedc rechnet spezifischen Ertrag, Performance Ratio und die Plausibilitätsprüfungen
-mit der Modulsumme; die Anlagenleistung geht an den Community-Vergleich. Solange beide auseinanderliegen, vergleichst du
-dich dort mit einer anderen Anlagengröße als der, die du auswertest.
+mit der Modulsumme; auch der Community-Vergleich teilt den Ertrag je Monat durch die Leistung, die eedc mit dem Monat
+sendet (Module und Balkonkraftwerk). Die Anlagenleistung bestimmt dort die Größenklasse, mit der du verglichen wirst.
+Solange beide auseinanderliegen, stehst du dort in der Gruppe einer anderen Anlagengröße als der, die du auswertest.
 
 **Lösungsweg**
 1. Am Befund **«Anlage bearbeiten»** klicken — das Anlagen-Formular öffnet sich am Feld «Leistung (kWp)».
@@ -701,8 +703,8 @@ dich dort mit einer anderen Anlagengröße als der, die du auswertest.
 4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 **Was ohne Handlung gilt**
-eedc überschreibt keine der beiden Angaben: Die Auswertungen rechnen mit der Modulsumme, der Community-Vergleich mit der
-Anlagenleistung.
+eedc überschreibt keine der beiden Angaben: Die Auswertungen und «Ertrag je kWp» in der Community rechnen mit der Summe
+der Erzeuger, die Größenklasse in der Community mit der Anlagenleistung.
 
 #### Modulleistung weit über der Wechselrichter-Leistung <a name="wr_modulleistung_vielfach"></a>
 

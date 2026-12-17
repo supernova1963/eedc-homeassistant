@@ -46,6 +46,7 @@ from backend.core.field_definitions import (
     get_eauto_ladung_kwh,
     get_emob_pv_netz_kwh,
 )
+from backend.core.field_definitions.reader import hat_pv_aufteilung
 from backend.utils.investition_value import param_zahl
 from backend.core.investition_parameter import (
     FAHRZEUGART_PLUG_IN_HYBRID,
@@ -982,6 +983,21 @@ def emob_heimladung_im_monat(
     return heimladung_des_autos(entscheid, inv_id)
 
 
+def emob_pv_hat_wert_im_monat(
+    ctx: Optional[EmobPoolCtx], inv_id: int, jahr: int, monat: int, zeile: Optional[dict],
+) -> bool:
+    """N-878: trägt der PV-Teil der privaten Heimladung dieses Autos im Monat einen Wert (erfasst oder abgeleitet)? —
+    derselbe Entscheid wie ``emob_heimladung_im_monat`` (``je_auto[inv_id].pv_hat_wert``). Ein Monat ohne Wert zählt
+    nicht in den PV-Anteil eines Zeitraums (E-11b)."""
+    entscheid = ctx.entscheide.get((jahr, monat)) if ctx is not None else None
+    if entscheid is None:
+        entscheid = entscheide_emob_heimladung(
+            eauto_je_inv={inv_id: zeile or {}}, wallbox_zeilen=[],
+        )
+    a = entscheid.je_auto.get(inv_id)
+    return a is not None and a.pv_hat_wert
+
+
 @dataclass
 class EmobLadungPool:
     """Konsistentes E-Mobilitäts-Ladungs-Aggregat aus genau EINER Quelle.
@@ -1001,6 +1017,11 @@ class EmobLadungPool:
     extern_euro: float
     ladevorgaenge: float
     quelle: str             # "wallbox" | "e-auto" | "leer"
+    #: N-878 (Entscheid Gernot 17.12.2026, E-11b): der Teil von ``ladung_kwh``, dessen PV-Teil einen Wert trägt —
+    #: erfasst («PV»/«Netz» an der Zeile, auch 0) oder abgeleitet (angereicherte Zeile, Tages-Quote). Eine Ladung ohne
+    #: Aufteilung hat PV 0 als «kein Wert». Der PV-Anteil ist ``pv_kwh ÷ ladung_mit_pv_wert_kwh`` (Layer
+    #: ``pv_anteil_prozent``); 0 ⇒ keine Aussage («—»). Trägt jede Ladung einen Wert, ist er bitgleich ``ladung_kwh``.
+    ladung_mit_pv_wert_kwh: float = 0.0
 
 
 def summiere_emob_quelle(imd_data: Iterable[dict]) -> EmobLadungPool:
@@ -1016,16 +1037,24 @@ def summiere_emob_quelle(imd_data: Iterable[dict]) -> EmobLadungPool:
     `get_emob_heimladung_canonical`.
     """
     pv = netz = extern_kwh = extern_euro = ladevorgaenge = 0.0
+    mit_wert = 0.0
+    ohne_wert = False
     for d in imd_data:
         d = d or {}
         p, n = get_emob_pv_netz_kwh(d, total_kwh=get_eauto_ladung_kwh(d))
         pv += p
         netz += n
+        # N-878: welche Ladung einen PV-Wert trägt (die eine Frage `hat_pv_aufteilung`).
+        if hat_pv_aufteilung(d):
+            mit_wert += p + n
+        elif p + n > 0:
+            ohne_wert = True
         extern_kwh += d.get("ladung_extern_kwh", 0) or 0
         extern_euro += d.get("ladung_extern_euro", 0) or 0
         ladevorgaenge += d.get("ladevorgaenge", 0) or 0
+    # Trägt jede Ladung einen Wert, ist die Basis genau `pv + netz` (bitgleich `ladung_kwh`, kein Rundungsunterschied).
     return EmobLadungPool(pv + netz, pv, netz, extern_kwh, extern_euro,
-                          ladevorgaenge, "")
+                          ladevorgaenge, "", mit_wert if ohne_wert else pv + netz)
 
 
 def waehle_extern_paar(
@@ -1215,6 +1244,9 @@ class AutoHeimladung:
     #: nur Ausweis (keine Kosten-/Ersparnisrechnung liest ihn). ``None`` = keine Aussage
     #: (ohne Speicherzähler bzw. ohne Tages-/Blockanteil).
     speicher_kwh: Optional[float] = None
+    #: N-878: trägt der PV-Teil einen Wert (erfasst oder abgeleitet)? ``False`` ⇒ PV 0 heißt «kein Wert» — der Rest
+    #: einer Wallbox ohne «Ladung PV», die Zahl je Auto ohne Anteil, eine Schätzung ohne Tages-Quote.
+    pv_hat_wert: bool = False
 
     @property
     def ladung_kwh(self) -> float:
@@ -1372,9 +1404,11 @@ def eigene_messung_des_autos(
     wallbox_pv_anteil: Optional[float] = None,
     pv_quote: Optional[float] = None,
     block=None,
-) -> Optional[tuple[float, float, bool]]:
-    """Regel 2 Schritt 1: die Zahl EINES Autos an „Heim: …" — ``(pv, netz, anteil_abgeleitet)``
-    oder ``None`` (keine Zahl).
+    wallbox_pv_hat_wert: bool = False,
+) -> Optional[tuple[float, float, bool, bool]]:
+    """Regel 2 Schritt 1: die Zahl EINES Autos an „Heim: …" — ``(pv, netz, anteil_abgeleitet, pv_hat_wert)``
+    oder ``None`` (keine Zahl). ``pv_hat_wert`` (N-878): trägt der PV-Teil einen Wert — eigene «Heim: PV/Netz», ein
+    Wallbox-Anteil aus einer Wallbox mit Wert (``wallbox_pv_hat_wert``), die Tages-Quote oder Blockstunden mit Anteil.
 
     Der Name ``eigene_messung_des_autos`` stammt aus der Zeit vor E-2 und bleibt: gemeint ist die Zahl,
     die Wallbox oder evcc dem Auto an „Heim: PV/Netz/gesamt" zuordnen (E-4b) — kein Wert der Fahrzeug-Seite
@@ -1405,25 +1439,27 @@ def eigene_messung_des_autos(
     if pv_w is not None or netz_w is not None:
         pv = float(pv_w or 0)
         netz = float(netz_w) if netz_w is not None else max(0.0, float(gesamt or 0) - pv)
-        return pv, netz, False
+        return pv, netz, False, True
+    # N-878: hat der Anteil, mit dem geteilt wird, einen Wert?
+    anteil_hat_wert = wallbox_pv_hat_wert if wallbox_pv_anteil is not None else pv_quote is not None
     if block is not None:
         anteil = wallbox_pv_anteil if wallbox_pv_anteil is not None else pv_quote
         pv, netz = block.aufteilung(anteil)
         abgeleitet = (
             wallbox_pv_anteil is None and pv_quote is not None and block.kwh_ohne_pv > 0
         )
-        return pv, netz, abgeleitet
+        return pv, netz, abgeleitet, anteil_hat_wert or block.kwh_ohne_pv < block.kwh
     if gesamt is not None:
         g = float(gesamt)
         if wallbox_pv_anteil is not None:
             pv = g * wallbox_pv_anteil
-            return pv, g - pv, False
+            return pv, g - pv, False, anteil_hat_wert
         if pv_quote is not None:
             pv = g * pv_quote
-            return pv, g - pv, True
-        return 0.0, g, False
+            return pv, g - pv, True, True
+        return 0.0, g, False, False
     if hat_quelle:
-        return 0.0, 0.0, False
+        return 0.0, 0.0, False, False
     return None
 
 
@@ -1560,12 +1596,13 @@ def entscheide_emob_heimladung(
     )
     wallbox_quelle, quellen_privat = _quellen_der_privaten_heimladung(e)
     wb, wallbox_hat_wert, wb_pv_anteil = _wallbox_des_monats(e, wallbox_quelle)
-    gemessen, abgeleitet = _eigene_messungen_privat(e, wb_pv_anteil)
+    wb_pv_hat_wert = wb.ladung_mit_pv_wert_kwh > 0  # N-878
+    gemessen, abgeleitet, mit_pv_wert = _eigene_messungen_privat(e, wb_pv_anteil, wb_pv_hat_wert)
     dienstlich_je_inv, dw_gemessen, dw_ungemessen = _dienstliche_ladung_des_monats(e, wb_pv_anteil)
-    gast = _gastfahrzeuge_des_monats(e, wb_pv_anteil)
+    gast, gast_mit_pv_wert = _gastfahrzeuge_des_monats(e, wb_pv_anteil, wb_pv_hat_wert)
     abzug = {**dw_gemessen, **gast} if gast else dw_gemessen
     rest_pv, rest_netz = _rest_der_wallbox(wb, wallbox_hat_wert, gemessen, abzug)
-    autos = _autos_ohne_messung(e, gemessen, wallbox_hat_wert, rest_pv, rest_netz)
+    autos = _autos_ohne_messung(e, gemessen, wallbox_hat_wert, rest_pv, rest_netz, mit_pv_wert, wb_pv_hat_wert)
     _speicher_je_auto(e, autos.je_auto)
     name = _quelle_des_monats(e, wb, wallbox_hat_wert, gemessen, autos.schaetzung, quellen_privat)
 
@@ -1589,7 +1626,9 @@ def entscheide_emob_heimladung(
         vorgaenge_je_auto=dict(e.vorgaenge),
         extern_je_auto=extern_je_auto,
         extern_ohne_auto_kwh=extern_ohne_auto_kwh,
-        gast_je_auto={i: AutoHeimladung(p, n, ART_GEMESSEN) for i, (p, n) in gast.items()},
+        gast_je_auto={
+            i: AutoHeimladung(p, n, ART_GEMESSEN, pv_hat_wert=i in gast_mit_pv_wert) for i, (p, n) in gast.items()
+        },
     )
 
 

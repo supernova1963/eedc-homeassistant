@@ -452,6 +452,7 @@ def _emob_fakten(ctx: _FaktKontext, entscheid) -> EmobFakten:
         ladung_kwh=pool.ladung_kwh,
         ladung_pv_kwh=pool.pv_kwh,
         ladung_netz_kwh=pool.netz_kwh,
+        ladung_mit_pv_wert_kwh=pool.ladung_mit_pv_wert_kwh,
         wallbox_netz_eigener_tarif_kwh=roh.netz_eigener_tarif_kwh("wallbox"),
         wallbox_ladung_alle_kwh=roh.wallbox_ladung_alle,
         # F12 (E6, F12a = A): N_wb des gemeinsamen Zählers = die Netzladung der Wallbox-Zeilen nach der bisherigen Regel.

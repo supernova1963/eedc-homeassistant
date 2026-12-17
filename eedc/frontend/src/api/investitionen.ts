@@ -222,12 +222,12 @@ export interface EAutoDashboardResponse {
     ladung_netz_kwh: number
     ladung_extern_kwh: number
     ladung_extern_euro: number
-    // PV-Anteile
-    pv_anteil_heim_prozent: number
+    // PV-Anteile — N-878: nur Monate mit PV-Wert; `null` ohne einen solchen Monat («—», nicht 0 %)
+    pv_anteil_heim_prozent: number | null
     /** N-569-Ergänzung: davon aus dem Speicher in % der Heimladung (Teil des PV-Anteils);
      *  `null` ohne Speicherzähler — dann keine Unterzeile. */
     speicher_anteil_heim_prozent?: number | null
-    pv_anteil_gesamt_prozent: number
+    pv_anteil_gesamt_prozent: number | null
     // V2H
     v2h_entladung_kwh: number
     v2h_ersparnis_euro: number
@@ -695,7 +695,8 @@ export interface WallboxDashboardResponse {
     gesamt_heim_ladung_kwh: number
     ladung_pv_kwh: number
     ladung_netz_kwh: number
-    pv_anteil_prozent: number
+    /** N-878: nur Monate mit «Ladung PV»; `null` ohne einen solchen Monat («—», nicht 0 %). */
+    pv_anteil_prozent: number | null
     // Externe Ladung zum Vergleich
     extern_ladung_kwh: number
     extern_kosten_euro: number

@@ -20,8 +20,8 @@ Geprüft wird das, was der Umzug bewegt:
 Vorschlag — 0 kWh ist keine Aussage", und die Zusage hing an
 `mqtt_monats_mengen` (`menge.menge_kwh > 0`), nicht an der Route. Eine Menge mit
 beiden Rändern IST aber eine Messung („Daten da, kein Zuwachs"); ohne sie belegte
-das Formular das Feld mit dem Vormonat „geschätzt" vor. Ausgenommen bleiben nur
-die PV-Felder (`views.NULL_KEIN_VORSCHLAG_FELDER`). Die Punkte 1 und 2 sind
+das Formular das Feld mit dem Vormonat „geschätzt" vor. Ausgenommen bleibt nur
+die PV-Erzeugung (`views.NULL_KEIN_VORSCHLAG_FELDER`; «Ladung PV» seit 17.12.2026 nicht mehr, Grundregel Quellentreue). Die Punkte 1 und 2 sind
 scharf (Gegenprobe mit ``konfidenz=45`` meldet beide rot, gemessen 19.09.2026).
 
 ⛔ **Keine echte Uhr.** Der geprüfte Monat liegt fest in der Vergangenheit; die

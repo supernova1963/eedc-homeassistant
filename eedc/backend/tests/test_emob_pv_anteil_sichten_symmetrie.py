@@ -52,6 +52,8 @@ async def _seed(
     gepflegter_pv_anteil: float | None = None,
     mit_wallbox: bool = True,
     gepflegter_netz_anteil: float | None = None,
+    mit_tagesebene: bool = True,
+    vormonat_pv: float | None = None,
 ) -> int:
     """evcc-loses Setup: der Zähler zählt kWh, den PV-Anteil kennt er nicht.
 
@@ -65,6 +67,9 @@ async def _seed(
     hier einen Sprengsatz stumm bleiben lassen: sabotiert war ein Pfad, den die
     Fixture nicht betrat. Der Steckerlader (Ladung am Fahrzeug, keine Wallbox)
     ist die Konstellation, die ihn betritt.
+
+    N-878: ``mit_tagesebene=False`` lässt die Ableitung aus — eine Ladung ohne «PV» ist dann «kein Wert».
+    ``vormonat_pv`` legt den Vormonat mit derselben Ladung und diesem erfassten «PV» an (Monate gemischt, w8/w9).
     """
     anlage = Anlage(anlagenname="F16", leistung_kwp=10.0)
     db.add(anlage)
@@ -83,6 +88,11 @@ async def _seed(
     if gepflegter_netz_anteil is not None:
         lade_daten["ladung_netz_kwh"] = gepflegter_netz_anteil
 
+    # N-878 (w8/w9): der Vormonat mit derselben Ladung und einem erfassten «PV».
+    monate = [(MONAT, lade_daten)]
+    if vormonat_pv is not None:
+        monate.insert(0, (MONAT - 1, {"ladung_kwh": HEIMLADUNG_KWH, "ladung_pv_kwh": vormonat_pv, "ladevorgaenge": 20}))
+
     if mit_wallbox:
         wb = Investition(
             anlage_id=anlage.id, typ="wallbox", bezeichnung="SMA eCharger",
@@ -90,28 +100,34 @@ async def _seed(
         )
         db.add(wb)
         await db.flush()
-        db.add(InvestitionMonatsdaten(
-            investition_id=wb.id, jahr=JAHR, monat=MONAT, verbrauch_daten=lade_daten,
-        ))
-        ea_daten = {"km_gefahren": 2000}
+        for monat, daten in monate:
+            db.add(InvestitionMonatsdaten(
+                investition_id=wb.id, jahr=JAHR, monat=monat, verbrauch_daten=daten,
+            ))
+        ea_je_monat = {monat: {"km_gefahren": 2000} for monat, _ in monate}
     else:
         await db.flush()
-        ea_daten = {**lade_daten, "km_gefahren": 2000}
+        ea_je_monat = {monat: {**daten, "km_gefahren": 2000} for monat, daten in monate}
 
-    db.add(InvestitionMonatsdaten(
-        investition_id=ea.id, jahr=JAHR, monat=MONAT, verbrauch_daten=ea_daten,
-    ))
-    db.add(TagesZusammenfassung(
-        anlage_id=anlage.id, datum=date(JAHR, MONAT, 15),
-        emob_ladung_pv_abgeleitet_kwh=TAGES_PV,
-        emob_ladung_netz_abgeleitet_kwh=TAGES_NETZ,
-    ))
+    for monat, ea_daten in ea_je_monat.items():
+        db.add(InvestitionMonatsdaten(
+            investition_id=ea.id, jahr=JAHR, monat=monat, verbrauch_daten=ea_daten,
+        ))
+    if mit_tagesebene:
+        db.add(TagesZusammenfassung(
+            anlage_id=anlage.id, datum=date(JAHR, MONAT, 15),
+            emob_ladung_pv_abgeleitet_kwh=TAGES_PV,
+            emob_ladung_netz_abgeleitet_kwh=TAGES_NETZ,
+        ))
     await db.commit()
     return anlage.id
 
 
-async def _anteile_je_sicht(db, anlage_id: int) -> dict[str, float]:
-    """Der PV-Anteil der Heimladung in Prozent, je Read-Site einmal erhoben.
+async def _anteile_je_sicht(db, anlage_id: int) -> dict[str, float | None]:
+    """Der PV-Anteil der Heimladung in Prozent, je Read-Site einmal erhoben — so, wie die Sicht ihn ausliefert.
+
+    N-878: kein ``or 0`` mehr — ein fehlender Anteil («kein Wert») bleibt ``None``, und ein Sensor, den der HA-Export
+    nicht anlegt, steht als ``None`` da. Vorher machte der Helfer aus «kein Wert» 0 % und verdeckte den Fund.
 
     Jede Zeile ist eine Sicht, die den Anteil an eine Oberfläche oder an Home
     Assistant ausliefert. Es wird **gesammelt statt assertet** — eine Schleife
@@ -119,6 +135,7 @@ async def _anteile_je_sicht(db, anlage_id: int) -> dict[str, float]:
     Sichten blieben unbelegt (Lehre aus #331).
     """
     from backend.api.routes.aktueller_monat import get_aktueller_monat
+    from backend.api.routes.cockpit.jahr import CockpitJahrResponse, get_cockpit_jahr
     from backend.api.routes.cockpit.komponenten import get_komponenten_zeitreihe
     from backend.api.routes.cockpit.uebersicht import get_cockpit_uebersicht
     from backend.api.routes.ha_export import (
@@ -132,44 +149,38 @@ async def _anteile_je_sicht(db, anlage_id: int) -> dict[str, float]:
     from backend.models import Investition
     from sqlalchemy import select
 
-    anteile: dict[str, float] = {}
+    anteile: dict[str, float | None] = {}
 
-    def _prozent(pv: float | None, ladung: float | None) -> float | None:
-        if not ladung:
-            return None
-        return round((pv or 0.0) / ladung * 100, 1)
+    def _r(wert: float | None) -> float | None:
+        return round(wert, 1) if wert is not None else None
 
     am = await get_aktueller_monat(anlage_id=anlage_id, jahr=JAHR, monat=MONAT, db=db)
-    anteile["cockpit_monat"] = _prozent(am.emob_ladung_pv_kwh, am.emob_ladung_kwh)
+    anteile["cockpit_monat"] = _r(am.emob_pv_anteil_prozent)
+
+    # Cockpit → Jahr: der Kopf nach der Faltung im Layer (`falte_zeitraum`), validiert wie von der Route ausgeliefert.
+    jahr_antwort = CockpitJahrResponse.model_validate(await get_cockpit_jahr(anlage_id=anlage_id, jahr=JAHR, db=db))
+    anteile["cockpit_jahr_kopf"] = _r(jahr_antwort.kopf.emob_pv_anteil_prozent)
 
     # Auswertungen → Komponenten liefert den Anteil je Monat fertig gerundet —
     # dieselbe Zahl, die die KPI-Kachel zeigt.
     komp = await get_komponenten_zeitreihe(anlage_id=anlage_id, jahr=JAHR, db=db)
     monat = [m for m in komp.monatswerte if (m.jahr, m.monat) == (JAHR, MONAT)]
     if monat:
-        anteile["auswertungen_komponenten"] = monat[0].emob_pv_anteil_prozent or 0.0
+        anteile["auswertungen_komponenten"] = monat[0].emob_pv_anteil_prozent
 
     ueb = await get_cockpit_uebersicht(anlage_id=anlage_id, jahr=JAHR, db=db)
-    anteile["cockpit_jahr"] = (
-        round(ueb.emob_pv_anteil_prozent, 1)
-        if ueb.emob_pv_anteil_prozent is not None
-        else 0.0
-    )
+    anteile["cockpit_jahr"] = _r(ueb.emob_pv_anteil_prozent)
 
     wb_dash = await get_wallbox_dashboard(
         anlage_id=anlage_id, strompreis_cent=30.0, db=db
     )
     if wb_dash:
-        anteile["hub_wallbox"] = round(
-            wb_dash[0].zusammenfassung["pv_anteil_prozent"], 1
-        )
+        anteile["hub_wallbox"] = _r(wb_dash[0].zusammenfassung["pv_anteil_prozent"])
 
     ea_dash = await get_eauto_dashboard(
         anlage_id=anlage_id, strompreis_cent=30.0, db=db
     )
-    anteile["hub_eauto"] = round(
-        ea_dash[0].zusammenfassung["pv_anteil_heim_prozent"], 1
-    )
+    anteile["hub_eauto"] = _r(ea_dash[0].zusammenfassung["pv_anteil_heim_prozent"])
 
     # HA-Export: derselbe Weg wie die Route `/ha/export/sensors` — Pool-Kontext einmal,
     # dann je Investition. Der Sensor `e_auto_pv_anteil_prozent` ist der Wert,
@@ -178,6 +189,7 @@ async def _anteile_je_sicht(db, anlage_id: int) -> dict[str, float]:
         select(Investition).where(Investition.anlage_id == anlage_id)
     )).scalars().all()
     emob_ctx = await _load_emob_pool_ctx(db, invs)
+    anteile["ha_sensor"] = None
     for inv in invs:
         for sv in await calculate_investition_sensors(db, inv, None, emob_ctx):
             if sv.definition.key == "e_auto_pv_anteil_prozent" and sv.value is not None:
@@ -450,3 +462,50 @@ async def test_gepflegter_pv_anteil_schlaegt_die_ableitung_in_allen_sichten(
         f"gepflegt {gepflegt} kWh ⇒ erwartet {erwartet} %, abweichend: "
         f"{abweichungen} (alle: {anteile})"
     )
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# N-878: erfasste 0 gegen «kein Wert» — und Zeiträume nur über Monate mit Wert
+# ═══════════════════════════════════════════════════════════════════════
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mit_wallbox", [True, False], ids=["wallbox", "steckerlader"])
+async def test_n878_kein_wert_ist_keine_null_und_zeitraeume_zaehlen_nur_monate_mit_wert(db, mit_wallbox):
+    """N-878 (Entscheid Gernot 17.12.2026, E-11b): eine Ladung ohne «PV» und ohne Ableitung ist «kein Wert» — jede Sicht
+    zeigt «—» (``None``), der HA-Sensor fehlt; die erfasste 0 daneben ist 0 % (Gegenprobe). Über mehrere Monate gilt
+    Σ PV ÷ Σ Ladung nur der Monate mit Wert: Vormonat 200 von 500 kWh, dieser Monat erfasste 0 ⇒ 20 % (w8), dieser
+    Monat ohne Wert ⇒ 40 % (w9). Monatssichten zeigen den Monat selbst (0 % bzw. «—»)."""
+    # w2: kein Wert, keine Ableitung — überall «—».
+    anteile = await _mit_tabelle(db, await _seed(db, mit_wallbox=mit_wallbox, mit_tagesebene=False), mit_wallbox)
+    assert anteile and all(w is None for w in anteile.values()), f"«kein Wert» als Zahl gezeigt: {anteile}"
+
+    # w1 (Gegenprobe): dieselbe Lage mit erfasster 0 — überall 0 %.
+    anteile = await _mit_tabelle(db, await _seed(
+        db, mit_wallbox=mit_wallbox, mit_tagesebene=False, gepflegter_pv_anteil=0.0), mit_wallbox)
+    assert anteile and all(w == 0.0 for w in anteile.values()), f"die erfasste 0 fehlt: {anteile}"
+
+    monatssichten = {"cockpit_monat", "auswertungen_komponenten", "monatsdaten_tabelle"}
+    for gepflegt, monat_erwartet, zeitraum_erwartet in ((0.0, 0.0, 20.0), (None, None, 40.0)):
+        anteile = await _mit_tabelle(db, await _seed(
+            db, mit_wallbox=mit_wallbox, mit_tagesebene=False, gepflegter_pv_anteil=gepflegt, vormonat_pv=200.0),
+            mit_wallbox)
+        erwartet = {s: (monat_erwartet if s in monatssichten else zeitraum_erwartet) for s in anteile}
+        assert anteile == erwartet, f"«PV» {gepflegt}: erwartet {erwartet}, bekommen {anteile}"
+
+
+async def _mit_tabelle(db, anlage_id: int, mit_wallbox: bool) -> dict[str, float | None]:
+    """Die Sichten von ``_anteile_je_sicht`` und, mit Wallbox, die Spalte «Wallbox PV-Anteil» der Monatsdaten-Tabelle
+    (Folgerunde N-878): der Monat selbst — erfasste 0 ⇒ 0 %, ohne Wert «—»; dazu der IST-Anteil, den Auswertungen → ROI
+    ohne gepflegten Handwert nimmt (Zeitraum: das Jahr, nur Monate mit Wert)."""
+    from backend.api.routes.monatsdaten import list_monatsdaten_aggregiert
+    from backend.services.monats_fakten import ist_pv_ladeanteil_prozent
+
+    anteile = await _anteile_je_sicht(db, anlage_id)
+    ist = await ist_pv_ladeanteil_prozent(db, anlage_id, von=(JAHR, 1), bis=(JAHR, 12))
+    anteile["roi_ist"] = round(ist, 1) if ist is not None else None
+    if mit_wallbox:
+        zeilen = await list_monatsdaten_aggregiert(anlage_id=anlage_id, jahr=JAHR, inkl_ohne_zaehlerzeile=True, db=db)
+        wert = next(z.wallbox_pv_anteil_prozent for z in zeilen if z.monat == MONAT)
+        anteile["monatsdaten_tabelle"] = round(wert, 1) if wert is not None else None
+    return anteile

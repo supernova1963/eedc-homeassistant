@@ -37,8 +37,10 @@ from backend.services.eauto_wirtschaftlichkeit import (
     dienstliche_ladung_der_zeile,
     emob_extern_im_monat,
     emob_heimladung_im_monat,
+    emob_pv_hat_wert_im_monat,
     monate_des_autos,
 )
+from backend.core.berechnungen.pv_anteil_ladung import pv_anteil_prozent
 from backend.core.wirtschaftlichkeit_defaults import EXTERNE_LADUNG_DEFAULT_EURO_KWH
 from backend.services.emob_kontext import lade_emob_kontext
 from backend.services.finanz_zeilen import ev_preis_je_monat
@@ -125,6 +127,10 @@ class _AutoSummen:
     gesamt_extern_ladung: float = 0
     gesamt_extern_kosten: float = 0
     gesamt_v2h: float = 0
+    # N-878 (E-11b): Nenner des PV-Anteils nur aus Monaten mit PV-Wert (oder ohne Heimladung) — Heim bzw. Heim + Extern.
+    ohne_pv_wert: bool = False
+    heim_mit_pv_wert: float = 0
+    gesamt_mit_pv_wert: float = 0
     # N-569-Ergänzung: davon aus dem Speicher (Teil der PV-Heimladung) — nur Ausweis.
     gesamt_speicher: Optional[float] = None
     # #260: km pro Monat sammeln, damit berechne_eauto_ersparnis_periode
@@ -365,6 +371,9 @@ def _summen_der_monate(
         # Der Extern-Anteil an den Wallbox-Zeilen folgt den km der Verteilung wie der Rest (E-19 Satz 1,
         # `km_der_verteilung` = `km_this`; ein Dienstwagen behält sein Extern ohnehin).
         ext_kwh, ext_eur = _extern_des_monats(kx, dienstlich, km_this, md, d)
+        # N-878: ein Dienstwagen behält die bisherige Rechnung (jeder Monat zählt).
+        _pv_basis(s, pv + netz, ext_kwh, dienstlich or emob_pv_hat_wert_im_monat(
+            kx.emob_ctx, eauto.id, md.jahr, md.monat, d))
         s.extern_je_monat[(md.jahr, md.monat)] = (ext_kwh, ext_eur)
         s.gesamt_extern_ladung += ext_kwh
         s.gesamt_extern_kosten += ext_eur
@@ -385,7 +394,18 @@ def _gast_monat(s: _AutoSummen, eauto, md, _entscheid) -> None:
     pv, netz = (a.pv_kwh, a.netz_kwh) if a is not None else (0.0, 0.0)
     s.gesamt_pv_ladung += pv
     s.gesamt_netz_ladung += netz
+    _pv_basis(s, pv + netz, 0.0, a is not None and a.pv_hat_wert)
     s.ohne_km.add((md.jahr, md.monat))
+
+
+def _pv_basis(s: _AutoSummen, heim_kwh: float, extern_kwh: float, pv_hat_wert: bool) -> None:
+    """N-878 (E-11b): ein Monat zählt in den Nenner des PV-Anteils, wenn sein PV-Teil einen Wert trägt oder er keine
+    Heimladung hat (nichts aufzuteilen); ein Monat mit Heimladung ohne Wert zählt nicht («kein Wert», nicht 0 %)."""
+    if pv_hat_wert or heim_kwh <= 0:
+        s.heim_mit_pv_wert += heim_kwh
+        s.gesamt_mit_pv_wert += heim_kwh + extern_kwh
+    else:
+        s.ohne_pv_wert = True
 
 
 def _heimladung_des_monats(
@@ -446,6 +466,7 @@ def _monate_ohne_zeile(
             if km_des_monats(eauto, {}, _j, _m) is None:
                 s.ohne_km.add((_j, _m))  # E-19 Satz 3: ein Hybrid ohne Zeile hat keine erfassten km
             pv, netz = emob_heimladung_im_monat(kx.emob_ctx, eauto.id, 0.0, _j, _m, {})
+            _pv_basis(s, pv + netz, 0.0, emob_pv_hat_wert_im_monat(kx.emob_ctx, eauto.id, _j, _m, {}))
             s.gesamt_speicher = _speicher_addieren(
                 s.gesamt_speicher, kx.emob_ctx.entscheide.get((_j, _m)), eauto.id,
             )
@@ -504,10 +525,12 @@ async def _zusammenfassung(
     gesamt_heim_ladung = s.gesamt_pv_ladung + s.gesamt_netz_ladung
     # Gesamt-Ladung = Heim + Extern
     gesamt_ladung = gesamt_heim_ladung + s.gesamt_extern_ladung
-    # PV-Anteil nur auf Heim-Ladung bezogen
-    pv_anteil_heim = (s.gesamt_pv_ladung / gesamt_heim_ladung * 100) if gesamt_heim_ladung > 0 else 0
-    # PV-Anteil auf Gesamt-Ladung
-    pv_anteil_gesamt = (s.gesamt_pv_ladung / gesamt_ladung * 100) if gesamt_ladung > 0 else 0
+    # PV-Anteil nur auf Heim-Ladung bezogen bzw. auf Heim + Extern — N-878 (E-11b): nur Monate mit PV-Wert im Nenner;
+    # tragen alle einen Wert, sind es die Summen oben (bitgleich). Ohne Ladung mit Wert None («—»), nicht 0 %.
+    pv_anteil_heim = pv_anteil_prozent(
+        s.gesamt_pv_ladung, s.heim_mit_pv_wert if s.ohne_pv_wert else gesamt_heim_ladung)
+    pv_anteil_gesamt = pv_anteil_prozent(
+        s.gesamt_pv_ladung, s.gesamt_mit_pv_wert if s.ohne_pv_wert else gesamt_ladung)
 
     # E-Auto-Ersparnis über die Periode mit per-Monat-Benzinpreis
     # (#260, NongJoWo): Σ km_monat × verbrauch × preis_monat aus dem
@@ -617,7 +640,7 @@ async def _zusammenfassung(
         'ladung_extern_kwh': round(s.gesamt_extern_ladung, 1),
         'ladung_extern_euro': round(s.gesamt_extern_kosten, 2),
         # PV-Anteile
-        'pv_anteil_heim_prozent': round(pv_anteil_heim, 1),
+        'pv_anteil_heim_prozent': round(pv_anteil_heim, 1) if pv_anteil_heim is not None else None,
         # N-569-Ergänzung (Anhang E): davon aus dem Speicher, in % der Heimladung — Teil
         # des PV-Anteils; `None` ohne Speicherzähler (keine Unterzeile). Nur Ausweis.
         'speicher_anteil_heim_prozent': (
@@ -625,7 +648,7 @@ async def _zusammenfassung(
             if s.gesamt_speicher is not None and gesamt_heim_ladung > 0 and not dienstlich
             else None
         ),
-        'pv_anteil_gesamt_prozent': round(pv_anteil_gesamt, 1),
+        'pv_anteil_gesamt_prozent': round(pv_anteil_gesamt, 1) if pv_anteil_gesamt is not None else None,
         # V2H
         'v2h_entladung_kwh': round(s.gesamt_v2h, 1),
         'v2h_ersparnis_euro': round(v2h_ersparnis, 2),

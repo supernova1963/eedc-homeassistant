@@ -885,6 +885,8 @@ def _falte_emob_bkw_sonstiges(ctx: _FaltKontext) -> dict[str, Any]:
         "emob_verbrauch_basis_km": summe(f("emob_verbrauch_basis_km")),
         "emob_ladung_gesamt_kwh": summe(f("emob_ladung_gesamt_kwh")),
         "emob_ladung_pv_kwh": summe(f("emob_ladung_pv_kwh")),
+        # N-878 (E-11b): der Nenner des PV-Anteils nur aus den Monaten mit PV-Wert.
+        "emob_ladung_mit_pv_wert_kwh": summe(f("emob_ladung_mit_pv_wert_kwh")),
         "emob_ladung_netz_kwh": summe(f("emob_ladung_netz_kwh")),
         "emob_ladung_extern_kwh": summe(f("emob_ladung_extern_kwh")),
         "emob_v2h_kwh": summe(f("emob_v2h_kwh")),

@@ -42,6 +42,7 @@ from backend.services.monats_fakten import finanz_zeile_eingabe, lade_monats_fak
 from backend.services.monats_co2 import co2_bilanz_aus_fakt
 from backend.core.calculations import co2_wp_ersparnis_kg
 from backend.core.berechnungen.pv_verteilung import verluste_grund_zeitraum
+from backend.core.berechnungen.pv_anteil_ladung import pv_anteil_prozent
 from backend.core.berechnungen.ergebnis import ErgebnisEingang, berechne_ergebnis, ust_anteil_euro
 from backend.core.berechnungen.verbrauch import autarkie_der_summen
 from backend.services.ust_satz import (
@@ -458,6 +459,8 @@ class _FaktenSummen:
     emob_ladung: float
     emob_pv: float
     emob_netz: float
+    #: N-878 (E-11b): die Heimladung der Monate mit PV-Wert — Nenner des PV-Anteils.
+    emob_ladung_mit_pv_wert: float = 0.0
 
 
 def _fakten_summen(fakten) -> _FaktenSummen:
@@ -533,12 +536,14 @@ def _fakten_summen(fakten) -> _FaktenSummen:
     emob_ladung = sum(f.emob.ladung_kwh for f in fakten)
     emob_pv = sum(f.emob.ladung_pv_kwh for f in fakten)
     emob_netz = sum(f.emob.ladung_netz_kwh for f in fakten)
+    emob_ladung_mit_pv_wert = sum(f.emob.ladung_mit_pv_wert_kwh for f in fakten)
     return _FaktenSummen(
         sonstige_by_ym=sonstige_by_ym, erzeuger_erloes_gesamt=erzeuger_erloes_gesamt,
         speicher_ladung=speicher_ladung, speicher_entladung=speicher_entladung, wp_waerme=wp_waerme,
         abgabe_gesamt=abgabe_gesamt, wp_heizung=wp_heizung, wp_warmwasser=wp_warmwasser, wp_strom=wp_strom,
         wp_waerme_mit_ersatz=wp_waerme_mit_ersatz, wp_strom_mit_ersatz=wp_strom_mit_ersatz, emob_km=emob_km,
         emob_v2h=emob_v2h, emob_ladung=emob_ladung, emob_pv=emob_pv, emob_netz=emob_netz,
+        emob_ladung_mit_pv_wert=emob_ladung_mit_pv_wert,
     )
 
 
@@ -1004,7 +1009,8 @@ def _geraete_kennzahlen(investitionen, fakten, b: _Bestand, s: _FaktenSummen) ->
         fakten, [i for i in investitionen if i.typ == "waermepumpe"],
     )
     wp_cop = _wpk.arbeitszahl.wert
-    emob_pv_anteil = _safe_div(emob_pv, emob_ladung) * 100 if emob_ladung else None
+    # N-878 (E-11b): nur die Monate mit PV-Wert im Nenner; ohne einen solchen Monat «–».
+    emob_pv_anteil = pv_anteil_prozent(emob_pv, s.emob_ladung_mit_pv_wert)
     return _GeraeteKennzahlen(
         speicher_zyklen=speicher_zyklen, speicher_eff=speicher_eff, wpk=_wpk, wp_cop=wp_cop,
         emob_pv_anteil=emob_pv_anteil,

@@ -4,6 +4,7 @@ EEDC Community Service
 Bereitet Anlagendaten für die anonyme Übertragung an den Community-Server vor.
 """
 
+from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date
 from sqlalchemy import select, func
@@ -26,6 +27,7 @@ from backend.core.investition_parameter import (
 )
 from typing import Mapping, Sequence
 
+from backend.core.berechnungen.anlagen_kwp import anlagen_kwp
 from backend.core.berechnungen.waermepumpe_kennzahl import abgrenzungs_grund
 from backend.services.monats_fakten import MonatsFakt, eauto_ladung_je_100km_des_fakts, lade_monats_fakten
 from backend.services.monats_co2 import co2_bilanz_aus_fakt
@@ -466,7 +468,7 @@ def _payload(
 
 async def _monatswerte(db: AsyncSession, ctx: _CommunityKontext, data: dict, include_monatswerte: bool) -> None:
     """SOLL-Jahr und Monatswerte aus den Monats-Fakten (ADR-002/P10) — hängt an `data` an, in der Reihenfolge des Bestands."""
-    anlage_id, investitionen = ctx.anlage_id, ctx.investitionen
+    anlage_id, investitionen, anlage = ctx.anlage_id, ctx.investitionen, ctx.anlage
 
     # Monatswerte aus den Monats-Fakten (ADR-002/P10, S6 des Bauplans).
     # Vorher faltete diese Sicht die `InvestitionMonatsdaten` selbst — und
@@ -497,10 +499,24 @@ async def _monatswerte(db: AsyncSession, ctx: _CommunityKontext, data: dict, inc
                 soll_quelle=soll_quelle,
                 erzeuger=erzeuger,
                 eauto_parameter=eauto_parameter,
+                investitionen=investitionen,
+                referenz_kwp=anlage.leistung_kwp,
             )
             if monatswert_data is not None:
                 data["monatswerte"].append(monatswert_data)
 
+
+
+def _spez_ertrag_nenner(fakt: MonatsFakt, investitionen: Sequence, referenz_kwp: float | None) -> dict:
+    """Fachregel C-8 (N-877, 17.12.2026): die Leistung, durch die «Ertrag je kWp» diesen Monat teilt — derselbe Nenner
+    wie Cockpit → Monat (`aktueller_monat/finanzen.py`: Erzeuger mit Balkonkraftwerk am Monatsende, ohne Erzeuger
+    der gepflegte Wert), gerundet wie die Cockpit-Antwort. Der Kopf behält `kwp` (Größenklasse, Kennung). Ohne
+    Leistung über 0 fehlt das Feld — der Server teilt dann durch `kwp` (Schema `gt=0`)."""
+    nenner_kwp = round(anlagen_kwp(
+        investitionen, date(fakt.jahr, fakt.monat, monthrange(fakt.jahr, fakt.monat)[1]),
+        mit_bkw=True, referenzwert=referenz_kwp,
+    ), 3)
+    return {"spez_ertrag_nenner_kwp": nenner_kwp} if nenner_kwp > 0 else {}
 
 
 def _monatswert(
@@ -509,6 +525,8 @@ def _monatswert(
     soll_quelle: SollQuelle | None = None,
     erzeuger: Sequence = (),
     eauto_parameter: Mapping[int, dict | None] | None = None,
+    investitionen: Sequence = (),
+    referenz_kwp: float | None = None,
 ) -> dict | None:
     """Ein Community-Monatswert aus einem ``MonatsFakt`` — oder ``None``.
 
@@ -594,6 +612,8 @@ def _monatswert(
         # Speicher mitspielt. Hier ist es die kanonische Größe aus der Schicht.
         "eigenverbrauch_kwh": round(kennzahlen.eigenverbrauch_kwh, 1),
     }
+
+    monatswert_data.update(_spez_ertrag_nenner(fakt, investitionen, referenz_kwp))
 
     # Der Maßstab dieses Monats (#387) — tagesgenau gekürzt, siehe
     # `services/pvgis_soll.py`. Ohne aktive PVGIS-Prognose bleibt das Feld weg;
@@ -787,7 +807,8 @@ def _monatswert(
     eauto_ladung_gesamt = eauto.ladung_kwh + eauto.extern_kwh
     if eauto_ladung_gesamt > 0:
         monatswert_data["eauto_ladung_gesamt_kwh"] = round(eauto_ladung_gesamt, 1)
-        if eauto.pv_kwh > 0:
+        # N-878 (E-12): eine erfasste 0 an «PV» ist ein Wert und geht mit; ohne erfassten Wert fehlt das Feld.
+        if eauto.ladung_mit_pv_wert_kwh > 0:
             monatswert_data["eauto_ladung_pv_kwh"] = round(eauto.pv_kwh, 1)
         if eauto.extern_kwh > 0:
             monatswert_data["eauto_ladung_extern_kwh"] = round(eauto.extern_kwh, 1)
@@ -823,7 +844,8 @@ def _monatswert(
     dienstwagen_unbekannt = bool(emob.dienstwagen_ungemessen) and emob.wallbox_in_betrieb
     if wb_privat > 0 and not dienstwagen_unbekannt:
         monatswert_data["wallbox_ladung_kwh"] = round(wb_privat, 1)
-        if wb_privat_pv > 0:
+        # N-878 (E-12): aus erfassten Zeilen auch eine 0 («Ladung PV» = 0); ohne erfassten Wert fehlt das Feld.
+        if wallbox.ladung_mit_pv_wert_kwh > 0:
             monatswert_data["wallbox_ladung_pv_kwh"] = round(wb_privat_pv, 1)
         dienstwagen_kann_laden = (
             emob.dienstwagen_in_betrieb and not emob.dienstliche_wallbox_in_betrieb

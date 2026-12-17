@@ -109,6 +109,14 @@ BERECHNUNGEN «Ladevorgänge je Auto — Regel 9»; `services/emob_ladebloecke.p
 eedc den Anteil je Stunde aus Ladung, Netzbezug und Einspeisung ab («Einspeise-Deckung»; die Speicherentladung zählt zur
 PV-Deckung) und wendet ihn auf die Monatsladung an. BERECHNUNGEN «PV-Anteil der Heimladung: gemessen, sonst abgeleitet»;
 `core/berechnungen/pv_anteil_ladung.py`, `services/emob_ladeanteil.py`.
+**0 gegen «kein Wert»** (N-878, E-11b). Eine erfasste 0 an «Ladung PV» zeigt 0 %. Ein Monat ohne Wert (weder erfasst noch
+abgeleitet) ist «keine Aussage»: über mehrere Monate zählen nur die Monate mit Wert, ohne einen solchen Monat zeigt eedc «—».
+Die eine Frage «trägt die Zeile eine Aufteilung?» stellt `core/field_definitions/reader.py::hat_pv_aufteilung`; die Menge
+heißt `EmobFakten.ladung_mit_pv_wert_kwh`. **Eine 0 aus Home Assistant an «Ladung PV» ist 0** (Grundregel Quellentreue, CLAUDE.md): der Monatsabschluss
+schlägt sie als «0 — kein Zuwachs» vor (HA-Statistik und MQTT), Statistik-Import, Vorschau und «Aus HA laden» übernehmen
+sie, eine gespeicherte 0 ersetzt der Import nur mit «überschreiben» (Regel 4, `core/field_definitions/heimladung.py::
+HEIMLADE_MENGEN_FELDER`). Steht der PV-Zähler, obwohl mit PV geladen wurde, zeigt eedc 0 % — wie Home Assistant den Zähler
+führt; den abgeleiteten Anteil gibt es erst, wenn der Anwender das Feld leert.
 
 **4.5 Netzladung und Preis.** Vorrang der Netzladung für Geld: Zähler «Netzbezug zum Wallbox-Tarif» → evcc-Regel bzw.
 Ladung − PV → Tagesquote. Die Netzladung kostet den Wallbox-Tarif des Monats, die PV-Ladung den Preis, zu dem der

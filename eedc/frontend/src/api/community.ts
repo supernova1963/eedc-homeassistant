@@ -30,6 +30,9 @@ export interface MonatswertPreview {
   autarkie_prozent: number | null
   eigenverbrauch_prozent: number | null
   eigenverbrauch_kwh?: number
+  /** Leistung, durch die die Community «Ertrag je kWp» dieses Monats teilt (Fachregel C-8): Erzeuger mit
+   *  Balkonkraftwerk am Monatsende, wie Cockpit → Monat. */
+  spez_ertrag_nenner_kwp?: number
   /** PVGIS-SOLL des Monats — nur mit aktiver PVGIS-Prognose. */
   soll_ertrag_kwh?: number
   /** Vermiedenes CO₂ des Monats (PV, Wärmepumpe, E-Mobilität) — nur, wenn größer 0. */

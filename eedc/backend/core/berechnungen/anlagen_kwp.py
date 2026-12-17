@@ -32,10 +32,14 @@ Ursache. Wer den Nenner zieht, sagt hier ausdrücklich, welchen Zähler er hat.
 gepflegt hat, bekommt weiterhin eine Zahl statt einer Division durch 0 — und
 `Anlage.leistung_kwp` bleibt Pflichtfeld (Gernots Entscheid zu N-76 vom
 19.08.: „beim Pflichtfeld bleiben"). Dieser Helper ersetzt das Feld nicht, er
-ordnet nur, wer davon rechnet: die **Community-Payload** bleibt bewusst auf dem
-gepflegten Wert, weil der Anlagen-Hash des Benchmark-Servers aus ihm gebildet
-wird (SHA256 aus kwp + Datum + PLZ2 + Secret) — eine abgeleitete Zahl würde
-jeder betroffenen Anlage ihre Benchmark-Historie nehmen.
+ordnet nur, wer davon rechnet: der **Kopf der Community-Payload** (`kwp`) bleibt
+bewusst auf dem gepflegten Wert, weil der Anlagen-Hash des Benchmark-Servers aus
+ihm gebildet wird (SHA256 aus kwp + Datum + PLZ2 + Secret) und er die
+Größenklasse bestimmt — eine abgeleitete Zahl würde jeder betroffenen Anlage ihre
+Benchmark-Historie nehmen. **Jeder Monatswert** der Payload trägt dagegen seit
+N-877 (Fachregel C-8, 17.12.2026) diesen Nenner als `spez_ertrag_nenner_kwp`
+(``mit_bkw=True``, Stichtag Monatsende, wie Cockpit → Monat); der Server teilt
+«Ertrag je kWp» durch ihn.
 """
 
 from __future__ import annotations

@@ -462,6 +462,7 @@ Felder, Einheiten und Quellen je Typ stehen in der [Übersicht der Größen §1]
   Modul-Kinder abgetretenes Balkonkraftwerk zählt über seine Kinder, N-266); `Anlage.leistung_kwp` nur, wenn diese Summe 0 ist
   (`core/berechnungen/anlagen_kwp.py::anlagen_kwp`, `mit_bkw=True`). Zähler und Nenner dieselbe Grundgesamtheit (F-58, N-386).
   Die Monats-Antwort führt diese Leistung als `spez_ertrag_nenner_kwp`; Monatstext und Monatskarte nennen sie im Kopf.
+  Dieselbe Leistung sendet eedc je Monat an die Community (`spez_ertrag_nenner_kwp`, §3.11, Fachregel C-8, N-877).
 - **Spezifischer Ertrag und SOLL-Erreichung des Tages** (*Cockpit → Tag*, Spalte «Spez. Ertrag» der Tageswerte; N-854): der
   Zähler ist die PV des Tages, nicht `Erzeugung_gesamt`. Die Erzeugung der Tageszeile (`tage-werte.erzeugung`) ist die
   Bilanzgröße mit den sonstigen Erzeugern hinter dem Zähler (Kategorie `erzeugung_sonstiges`, etwa ein BHKW); PV-SOLL und kWp
@@ -874,7 +875,7 @@ Eigenverbrauch, Autarkie und EV-Quote dieselbe Gesamterzeugung hinter dem Zähle
 
 | Größe | Rechenweg | Wo |
 |---|---|---|
-| **Annualisiert** | saisonal gewichtet (PVGIS-Monatsverteilung) und mit der im jeweiligen Monat **tatsächlich installierten** Leistung — vergleichbar über verschieden lange Zeiträume | Cockpit, HA-Export, Community-Vergleich (SoT `core/berechnungen/spez_ertrag.py`) |
+| **Annualisiert** | saisonal gewichtet (PVGIS-Monatsverteilung) und mit der im jeweiligen Monat **tatsächlich installierten** Leistung — vergleichbar über verschieden lange Zeiträume | Cockpit, HA-Export, Community-Vergleich (SoT `core/berechnungen/spez_ertrag.py`; die Community teilt seit N-877 je Monat durch die Leistung, die eedc mit dem Monat sendet, §3.11) |
 | **Zeitraum** | Erzeugung des Berichtszeitraums ÷ Anlagen-Nennleistung, ohne Normierung — summiert sich über mehrere Jahre auf | PDF-Jahresbericht (beschriftet **„Spez. Ertrag (Zeitraum)"**), Monatsbericht |
 
 Beide Zahlen sind richtig, sie beantworten verschiedene Fragen; eine Angleichung steht aus, weil dieselbe Kennzahl im
@@ -2018,7 +2019,7 @@ Prognose liest die Investitions-Parameter (`core/investition_parameter.py`, `PAR
 |------|--------|
 | `jahresfahrleistung_km` | `Investition.parameter` (Default: 15000) |
 | `verbrauch_kwh_100km` | `Investition.parameter` (Default: 18) |
-| `pv_ladeanteil_prozent` | `Investition.parameter` (Default: 60) — im Formular **nicht vorbelegt** (N-572): ein geleertes Feld bleibt leer, dann gilt der gemessene IST-Anteil, ohne Messung 60 (s. N-188 unten) |
+| `pv_ladeanteil_prozent` | `Investition.parameter` (Default: 60) — im Formular **nicht vorbelegt** (N-572): ein geleertes Feld bleibt leer, dann gilt der gemessene IST-Anteil (nur Monate mit PV-Wert, N-878), ohne einen solchen Monat 60 (s. N-188 unten) |
 | `benzinpreis_euro` | `Investition.parameter` (Default: 1,65) — im Formular **nicht vorbelegt** (N-572): ein geleertes Feld bleibt leer, dann gilt der Kraftstoffpreis der Monatsdaten, ohne ihn 1,65 |
 | `vergleich_verbrauch_l_100km` | `Investition.parameter` (Default: 7,5) — der **fiktive** Vergleichs-Benziner |
 | `v2h_faehig` | `Investition.parameter` (Default: false) |
@@ -2213,8 +2214,8 @@ holen dieselbe Anreicherung über `reichere_monatszeilen_an`.
 
 **Die Prognose-Achse rechnet mit derselben Zahl** (N-188): fehlt am Fahrzeug der
 gepflegte `pv_ladeanteil_prozent`, nimmt die ROI-Prognose den IST-Anteil über
-`monats_fakten.ist_pv_ladeanteil_prozent` (Σ PV ÷ Σ Ladung, ladungsgewichtet); der Vorgabewert 60 % greift nur,
-wenn auch das IST keine Heimladung kennt. **Das Formular belegt das Feld nicht mit 60 vor** (N-572): ein geleertes Feld
+`monats_fakten.ist_pv_ladeanteil_prozent` (Σ PV ÷ Σ Ladung mit PV-Wert, ladungsgewichtet; seit N-878 nur Monate mit
+Wert, Absatz «Mehrere Monate» unten); der Vorgabewert 60 % greift nur, wenn das IST keine Heimladung mit PV-Wert kennt. **Das Formular belegt das Feld nicht mit 60 vor** (N-572): ein geleertes Feld
 bleibt beim nächsten Speichern leer, und es gilt der IST-Anteil. Eine gespeicherte 60 bleibt stehen — eedc kann sie
 nicht von einer Eingabe unterscheiden; wer den gemessenen Anteil will, leert das Feld. Die
 zweite Prognose-Quelle (`aussichten/finanz_prognose.py`, leitet ihre Quote aus der Historie ab) zieht über dieselbe
@@ -2236,6 +2237,44 @@ damit überholt.
 
 ⚠ **Keine rückwirkende Berechnung.** Der Wert entsteht beim Aggregieren eines Tages; Tage, die ohne diese Ableitung
 aggregiert wurden, tragen `NULL`, und `NULL` heißt „keine Aussage", nicht „keine Sonne".
+
+**Mehrere Monate: nur Monate mit Wert (N-878, Fachregel E-11b, 17.12.2026).** Eine erfasste 0 an «Ladung PV» ist ein Wert
+(Punkt 1) und zeigt 0 %; ein Monat ohne Wert (weder erfasst noch abgeleitet) ist «keine Aussage» und zählt im Anteil weder im
+Zähler noch im Nenner:
+
+```
+PV-Anteil (Zeitraum) = Σ PV ÷ Σ Ladung mit PV-Wert          über die Monate (Geräte, Autos) mit Wert
+Ladung mit PV-Wert   = Σ Ladung der Zeilen mit Aufteilung   (EmobLadungPool.ladung_mit_pv_wert_kwh; = Ladung, wenn jede Zeile eine trägt)
+kein Monat mit Wert  ⇒ «—», HA-Sensor e_auto_pv_anteil_prozent nicht verfügbar
+```
+
+«Mit Aufteilung» heißt: die Zeile trägt `ladung_pv_kwh` oder `ladung_netz_kwh` (auch 0) oder einen Netzbezug-Zähler zum
+Wallbox-Tarif, roh oder nach der Anreicherung (`core/field_definitions/reader.py::hat_pv_aufteilung`). Die Monats-Fakten
+führen die Menge als `EmobFakten.ladung_mit_pv_wert_kwh` (Pool: `eauto_wirtschaftlichkeit.summiere_emob_quelle`; Topf der
+Heimladung: `emob_heimladung_phasen._ladung_mit_pv_wert`; je Auto `AutoHeimladung.pv_hat_wert`). Leser: *Cockpit → Monat*
+und *Jahr* (`emob_ladung_mit_pv_wert_kwh`, Faltung `ergebnis.falte_zeitraum`), Übersicht und Komponenten-Kachel des
+Cockpits, Wallbox- und E-Auto-Hub (`pv_anteil_prozent`, `pv_anteil_heim_prozent`/`_gesamt_prozent` jetzt `null` statt 0),
+HA-Sensor «PV-Anteil» je Gerät, PDF-Jahresbericht, die Spalte «Wallbox PV-Anteil» der Monatsdaten-Tabelle
+(`monatsdaten_aggregiert.py`, Feld `wallbox_ladung_mit_pv_wert_kwh`) und der IST-Anteil der ROI-Prognose
+(`monats_fakten.ist_pv_ladeanteil_prozent`; ohne Monat mit Wert gilt der Vorgabewert 60 %); Formel `pv_anteil_ladung.pv_anteil_prozent`. Ein Dienstwagen zählt im
+E-Auto-Hub und im HA-Sensor weiter jeden Monat. Die Community-Sendung trägt «Ladung PV» der Wallbox und «Heim: PV» des Autos
+nur mit Wert — eine erfasste 0 geht als 0 mit, «kein Wert» fehlt (E-12). Bis 4.4.2 zählte ein Monat ohne Wert mit 0 im Zähler
+und seiner Ladung im Nenner (Beispiel: August 40 von 100, September 100 ohne Wert ⇒ 20 % statt 40 %).
+
+**Eine 0 aus Home Assistant an «Ladung PV» ist 0 (Grundregel Quellentreue, 17.12.2026).** Liefert die HA-Statistik bzw. die
+MQTT-Standreihe im Monat 0, ist das ein erfasster Wert (Punkt 1): der Monatsabschluss schlägt ihn als «0 — kein Zuwachs»
+vor, Statistik-Import, Import-Vorschau und «Aus HA laden» übernehmen ihn, und eine gespeicherte 0 ersetzt der Import nur mit
+«überschreiben» — wie bei «Ladung» (N-555 Regel 4; die eine Liste `core/field_definitions/heimladung.py::
+HEIMLADE_MENGEN_FELDER`). Ein Monatsabschluss, importiert oder von Hand erfasst, hat Vorrang. **Folge:** steht der PV-Zähler
+der Wallbox im Monat, obwohl mit PV geladen wurde, zeigt eedc 0 % statt des abgeleiteten Anteils (Punkt 2) — so, wie Home
+Assistant den Zähler führt; abgeleitet wird erst, wenn der Anwender das Feld leert. Entscheid Gernot 17.12.2026: «HA -
+Kompatibel soll es sein. […] Ein Monatsabschluss, ob importiert oder sogar manuell erfaßt gilt als vorrangig. Wenn HA als
+Ergebnis der Abfrage 0 für den Vorschlag ausgibt ist es 0.» Bis 17.12.2026 schlug der
+Monatsabschluss die 0 an «Ladung PV» nicht vor (Ausnahme N-721), und der Statistik-Import zählte eine gespeicherte 0 dort als
+leer. Für die PV-Erzeugung (`pv_erzeugung_kwh`) bleibt die Ausnahme N-721: eine HA-0 wird im Monatsabschluss nicht
+vorgeschlagen (`monatsabschluss/views.py::NULL_KEIN_VORSCHLAG_FELDER`). Proben:
+`test_n555_fahrverbrauch_bleibt_fahrverbrauch.py::test_ha_null_an_ladung_pv_ist_ein_wert`,
+`test_n721_abschluss_vorschlag_null.py` (HA und MQTT, Gegenprobe PV-Erzeugung).
 
 > **E-Mobilität und Sonstiges aus Zeitraum-Differenzen (HA-Bauform E4c).** Mit Home Assistant (bzw.
 > der eigenen Summe aus MQTT) führt eedc die Aufteilung der Heimladung als **abgeleiteten Kanal** je Gerät:
@@ -4280,6 +4319,7 @@ eedc sie bildet. Schlüssel, Namen und Rundungen sind der Vertrag mit `eedc-comm
 ```
 Region          = Land (AT/CH/IT) | Bundesland aus der PLZ (DE) | "XX"
 kwp             = round(Anlagen-kWp, 1)
+                  (Größenklasse und Kennung der Anlage; Ertrag je kWp teilt durch den Nenner je Monat, s. u.)
 Jetzt-Menge     = Investitionen mit ist_aktiv_an(heute)                               (F-24, N-617)
 speicher_kwh    = round(Σ Brutto-Kapazität der heute aktiven Speicher, 1)  | None bei 0  (F-24)
 wallbox_kw      = max Ladeleistung der heute aktiven Wallboxen             | None bei 0  (N-617)
@@ -4302,7 +4342,24 @@ soll_jahr_kwh   = round(Jahresertrag der aktiven PVGIS-Prognose, 1)  | None ohne
 
 Die Monatswerte kommen aus den **Monats-Fakten** (ADR-002/P10, `_monatswert` je Fakt mit seinen Filtern — u. a. ohne
 Zählerzeile bzw. erfasste Netzfelder und ohne PV kein Monatswert); `monate_vollstaendig` sagt dem Server, dass der Datensatz alle teilbaren
-Monate trägt (N18-2). Die Ausstattungs-Merkmale `hat_*` und `wp_art` laufen bewusst ohne Zeitfilter — sie öffnen auf
+Monate trägt (N18-2).
+
+**Leistung je Monat für «Ertrag je kWp» (N-877, Fachregel C-8, 17.12.2026):** jeder Monatswert trägt
+
+```
+spez_ertrag_nenner_kwp = round(anlagen_kwp(Investitionen, Monatsende, mit_bkw=True, referenzwert=Anlage.leistung_kwp), 3)
+                         — nur über 0; sonst fehlt das Feld
+```
+
+dieselbe Leistung wie *Cockpit → Monat* (Kasten «Leistung (kWp) für den spezifischen Ertrag» oben: Module und
+Balkonkraftwerke am Monatsende, Anlagenleistung nur, wenn diese Summe 0 ist). Der Server teilt den Ertrag des Monats
+durch diesen Wert, ohne ihn durch `kwp`; Größenklassen, Σ Leistung, Speicher je kWp und die Kennung bleiben auf `kwp`
+(`eedc-community/backend/core/spez_ertrag.py::nenner_kwp`). Grenzen: Anlagen auf alter Version und nie neu gesendete Monate
+rechnen weiter mit `kwp`; ein falsch gepflegtes Anschaffungs- oder Stilllegungsdatum verschiebt die Leistung des Monats —
+Quelle ist die Investition. Bis 4.4.2 teilte der Server durch `kwp`, die Anlagenleistung aus den Stammdaten (der
+Daten-Checker nennt den Abstand zur Modulsumme, `anlagenleistung_passt_nicht_zu_modulen`).
+
+Die Ausstattungs-Merkmale `hat_*` und `wp_art` laufen bewusst ohne Zeitfilter — sie öffnen auf
 dem Server den Vergleich der historischen Monatswerte (N-617, Abgrenzung im Test `test_n617_community_stammdaten_heute.py`).
 
 Code-Orte: `_stammdaten` (Region, Investitionen, `hat_*`, Sonstiges, Stichtag und Jetzt-Menge) ·
@@ -7683,10 +7740,12 @@ gelieferten Wert nicht an. Die Herleitung „9,8 kWh PV ÷ 14,7 kWh" steht aus d
 
 **Abgrenzung.** `leite_pv_anteil_ab` (§3.4) **schätzt** den PV-Teil einer Ladung aus Netzbezug und Einspeisung je Stunde
 (Einspeise-Deckung) und bleibt der Weg für Wallboxen ohne PV-Ladezähler; die Kopfzahl zeigt ihn nicht. Dieselbe Quote
-gemessener Mengen steht für den Zeitraum in `monats_fakten/ableitungen.ist_pv_ladeanteil_prozent` (Σ PV ÷ Σ Ladung) und im
-Wallbox-Dashboard (`wb_pv_anteil`). Die Gleichheit zur Layer-Funktion ist nur für `ist_pv_ladeanteil_prozent` belegt (Probe
-`test_p433_2b_k4_fahrt_pvanteil.py`, gerundet); `wb_pv_anteil` liefert bei einer Ladung von 0 kWh eine 0, die Layer-Funktion
-«keine Aussage» — die Zusammenführung beider Stellen in den Layer ist ein eigenes Päckchen.
+gemessener Mengen steht für den Zeitraum in `monats_fakten/ableitungen.ist_pv_ladeanteil_prozent` (Σ PV ÷ Σ Ladung mit
+PV-Wert) und im
+Wallbox-Dashboard (`wb_pv_anteil`). Das Wallbox-Dashboard ruft seit N-878 die Layer-Funktion selbst (ohne Ladung mit PV-Wert
+«keine Aussage»; bis 4.4.2 stand dort eine eigene Division, die bei einer Ladung von 0 kWh eine 0 lieferte). Für
+`ist_pv_ladeanteil_prozent` ist die Gleichheit zur Layer-Funktion belegt (Probe `test_p433_2b_k4_fahrt_pvanteil.py`,
+gerundet); die Zusammenführung dieser Stelle in den Layer ist ein eigenes Päckchen.
 
 ### Fahrt heute
 

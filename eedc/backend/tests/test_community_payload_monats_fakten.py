@@ -461,3 +461,49 @@ async def test_e20_feldpaar_ladung_je_100km_je_lage(db, monkeypatch, sprengsatz)
     # Die bisherigen Felder bleiben (E-20: «die bisherigen Felder der Sendung bleiben»).
     assert alte_felder["a1"] == {"eauto_ladung_gesamt_kwh": 126.0, "eauto_km": 336.0}
     assert alte_felder["w"] == {} and alte_felder["d1"] == {}
+
+
+# ============================================================================
+# N-877 (C-8) und N-878 (E-12): der Nenner von «Ertrag je kWp» und die erfasste 0
+# ============================================================================
+
+
+@pytest.mark.asyncio
+async def test_c8_nenner_wie_cockpit_und_n878_erfasste_null_geht_mit(db):
+    """Eine Welt, zwei Monate (Module 10 kWp, Balkonkraftwerk 0,8 kWp ab 10.07.; Anlagenleistung 10).
+
+    C-8 (N-877): jeder Monatswert trägt den Nenner von Cockpit → Monat — im Juni 10,0 (das Balkonkraftwerk ist am
+    Monatsende noch nicht da), im Juli 10,8; der Kopf behält die Anlagenleistung (Größenklasse, Kennung).
+    N-878 (E-12): «Ladung PV» = 0 an der Wallbox (Juni) geht als 0,0 mit; ohne erfassten Wert (Juli) fehlt das Feld —
+    die Gegenprobe in derselben Welt."""
+    from backend.api.routes.aktueller_monat import get_aktueller_monat
+
+    anlage = Anlage(anlagenname="C8", leistung_kwp=10.0)
+    db.add(anlage)
+    await db.flush()
+    pv = Investition(anlage_id=anlage.id, typ="pv-module", bezeichnung="Dach",
+                     leistung_kwp=10.0, anschaffungsdatum=date(2024, 1, 1))
+    bkw = Investition(anlage_id=anlage.id, typ="balkonkraftwerk", bezeichnung="Balkon",
+                      anschaffungsdatum=date(2026, 7, 10), parameter={"leistung_wp": 200, "anzahl": 4})
+    wallbox = Investition(anlage_id=anlage.id, typ="wallbox", bezeichnung="WB",
+                          anschaffungsdatum=date(2024, 1, 1), parameter={})
+    db.add_all([pv, bkw, wallbox])
+    await db.flush()
+    for monat, wb_daten in ((6, {"ladung_kwh": 100.0, "ladung_pv_kwh": 0.0}), (7, {"ladung_kwh": 100.0})):
+        db.add(Monatsdaten(anlage_id=anlage.id, jahr=2026, monat=monat, einspeisung_kwh=400.0, netzbezug_kwh=100.0))
+        db.add(InvestitionMonatsdaten(investition_id=pv.id, jahr=2026, monat=monat,
+                                      verbrauch_daten={"pv_erzeugung_kwh": 1000.0}))
+        db.add(InvestitionMonatsdaten(investition_id=wallbox.id, jahr=2026, monat=monat, verbrauch_daten=wb_daten))
+    await db.commit()
+
+    data = await prepare_community_data(db, anlage.id)
+    je_monat = {mw["monat"]: mw for mw in data["monatswerte"]}
+
+    assert data["kwp"] == 10.0, "der Kopf bleibt auf der Anlagenleistung (Kennung, Größenklasse)"
+    for monat, nenner in ((6, 10.0), (7, 10.8)):
+        cockpit = await get_aktueller_monat(anlage_id=anlage.id, jahr=2026, monat=monat, db=db)
+        assert je_monat[monat]["spez_ertrag_nenner_kwp"] == pytest.approx(nenner)
+        assert je_monat[monat]["spez_ertrag_nenner_kwp"] == cockpit.spez_ertrag_nenner_kwp, "Nenner ≠ Cockpit → Monat"
+    assert je_monat[6]["wallbox_ladung_pv_kwh"] == 0.0, "die erfasste 0 an «Ladung PV» fehlt in der Sendung"
+    assert "wallbox_ladung_pv_kwh" not in je_monat[7], "ohne erfassten Wert ging ein PV-Wert hinaus"
+    assert je_monat[7]["wallbox_ladung_kwh"] == pytest.approx(100.0)

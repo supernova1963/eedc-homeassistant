@@ -276,6 +276,8 @@ def _zeile_komponenten(
         eauto_km=_eauto_km_der_zeile(f, inv_rows) if "e-auto" in typen else None,
         wallbox_ladung_kwh=round(wallbox.ladung_kwh, 1) if "wallbox" in typen else None,
         wallbox_ladung_pv_kwh=round(wallbox.pv_kwh, 1) if "wallbox" in typen else None,
+        # N-878 (E-11b): Nenner der Spalte «Wallbox PV-Anteil» — nur die Ladung, deren PV-Teil einen Wert trägt.
+        wallbox_ladung_mit_pv_wert_kwh=round(wallbox.ladung_mit_pv_wert_kwh, 1) if "wallbox" in typen else None,
     )
 
 

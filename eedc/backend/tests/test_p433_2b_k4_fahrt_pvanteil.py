@@ -118,8 +118,12 @@ async def test_pv_anteil_gemessen_gleich_ist_pv_ladeanteil_auf_denselben_mengen(
     from backend.services.monats_fakten import ableitungen
 
     for pv, ladung in ((9.8, 14.7), (123.4, 180.0), (0.0, 12.0), (40.0, 40.0)):
-        fakten = [SimpleNamespace(emob=SimpleNamespace(ladung_kwh=ladung * 0.4, ladung_pv_kwh=pv * 0.4)),
-                  SimpleNamespace(emob=SimpleNamespace(ladung_kwh=ladung * 0.6, ladung_pv_kwh=pv * 0.6))]
+        fakten = [SimpleNamespace(emob=SimpleNamespace(ladung_kwh=ladung * 0.4, ladung_pv_kwh=pv * 0.4,
+                                                       ladung_mit_pv_wert_kwh=ladung * 0.4)),
+                  SimpleNamespace(emob=SimpleNamespace(ladung_kwh=ladung * 0.6, ladung_pv_kwh=pv * 0.6,
+                                                       ladung_mit_pv_wert_kwh=ladung * 0.6)),
+                  # N-878 (E-11b): ein Monat mit Ladung, aber ohne PV-Wert zählt nicht in den Nenner.
+                  SimpleNamespace(emob=SimpleNamespace(ladung_kwh=50.0, ladung_pv_kwh=0.0, ladung_mit_pv_wert_kwh=0.0))]
 
         async def _fakten(_db, _aid, *, von=None, bis=None, _f=fakten):
             return _f

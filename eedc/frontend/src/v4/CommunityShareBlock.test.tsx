@@ -152,6 +152,19 @@ describe('GeteilteFelderDetail', () => {
     expect(screen.getByText('0,0 km')).toBeInTheDocument()
   })
 
+  it('C-8: die Leistung für «Ertrag je kWp» steht, wenn die Sendung sie trägt', () => {
+    const LABEL = 'Leistung für „Ertrag je kWp“'
+    // Gegenprobe: ohne das Feld in der Sendung keine Zeile.
+    const { unmount } = render(<GeteilteFelderDetail v={PAYLOAD} />)
+    expect(screen.queryByText(LABEL)).toBeNull()
+    unmount()
+
+    const [mai, juni] = PAYLOAD.monatswerte
+    render(<GeteilteFelderDetail v={{ ...PAYLOAD, monatswerte: [mai, { ...juni, spez_ertrag_nenner_kwp: 10.8 }] }} />)
+    expect(screen.getByText(LABEL)).toBeInTheDocument()
+    expect(screen.getByText('10,8 kWp')).toBeInTheDocument()
+  })
+
   it('R15-8: der laufende Monat ist NICHT der Beispiel-Monat', () => {
     const heute = new Date()
     const lauf = { jahr: heute.getFullYear(), monat: heute.getMonth() + 1 }
