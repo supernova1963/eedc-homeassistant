@@ -85,8 +85,12 @@ export function BlockShell({
   sortierbar?: boolean
   persistKey: string
   /** D10-2: Kopf-Slot, der im Fokus/Vollbild oben mitläuft (z. B. die Datums-Nav
-   *  der Seite). Reicht ihn an {@link FokusVollbild} durch — kein Nav-Neubau. */
-  fokusKopf?: import('react').ReactNode
+   *  der Seite). Reicht ihn an {@link FokusVollbild} durch — kein Nav-Neubau.
+   *  Als Funktion bekommt er die ID des fokussierten Blocks und gibt den Kopf nur
+   *  für die Blöcke, die einen brauchen (Prognose-Seite: die Wahl von Zeitraum und
+   *  Stand im Vollbild «Quellen-Vergleich»); er bleibt stehen, wenn der Block für
+   *  die Wahl wegfällt. */
+  fokusKopf?: import('react').ReactNode | ((fokusId: string) => import('react').ReactNode)
   /** Deep-Link-Öffner (B5): klappt diesen Block beim Landen auf, auch wenn der
    *  gemerkte Zustand „zu" war (überstimmt Persistenz) — z. B. Fusszeile →
    *  Monatsabschluss öffnet den Monatsdaten-Block, damit dessen Form sichtbar
@@ -311,6 +315,7 @@ export function BlockShell({
   // ohne Daten). Statt zurückzuspringen zeigt es einen „keine Daten"-Hinweis +
   // die durchlaufende Datums-Nav (fokusKopf) — der Nutzer kann im Vollbild
   // weiterblättern, und sobald der Block zurückkommt, rendert er wieder.
+  const kopfFuer = (id: string) => (typeof fokusKopf === 'function' ? fokusKopf(id) : fokusKopf)
   if (fokus) {
     const b = byId[fokus]
     if (b) lastFokusMeta.current = { title: b.title, icon: b.icon, farbe: b.farbe }
@@ -324,7 +329,7 @@ export function BlockShell({
         : undefined
       return (
         <FokusVollbild
-          titel={meta.title} icon={meta.icon} farbe={meta.farbe} kopf={fokusKopf}
+          titel={meta.title} icon={meta.icon} farbe={meta.farbe} kopf={kopfFuer(fokus)}
           tabelle={b?.umschalter ? undefined : b?.renderTabelle?.()}
           umschalter={umschalter}
           deepLink={deep.deepLink}
@@ -358,7 +363,7 @@ export function BlockShell({
   // die ehrliche Form: lieber eine Sekunde „gibt es nicht", als dauerhaft
   // etwas anderes zu zeigen als bestellt.
   if (deep.deepLink && deep.fokusId != null) {
-    return <FokusFehltOverlay fokusId={deep.fokusId} kopf={fokusKopf} mitZeitraum />
+    return <FokusFehltOverlay fokusId={deep.fokusId} kopf={kopfFuer(deep.fokusId)} mitZeitraum />
   }
 
   // D7-4 (detLAN R7): KEIN Eigen-Padding/-max-width mehr — die konsumierende Sicht

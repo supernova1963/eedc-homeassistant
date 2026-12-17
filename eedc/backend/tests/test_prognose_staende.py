@@ -196,6 +196,9 @@ async def _integrationen(w, monkeypatch, tag3):  # noqa: C901 — ein Ablauf üb
             ("sfml", str(tag3)): 12.5, ("sfml", str(morgen)): 14.0,
             ("noxcast", str(tag3)): 7.7, ("noxcast", str(morgen)): 0.0}           # «Erwartung heute» (F-8); 0,0 ist ein Wert
         assert solcast["fc"].daily_kwh == 11.0 != 22.0, "Gegenprobe: daily_kwh trüge den Tag des Abrufs (gestern) als heute"
+        # N-880: die NoxCast-Zeile für heute trägt «Prognose heute» des Systems (8,8 — nicht die Fläche 1,111) in
+        # ``modell_tag_kwh``; die Zeile für morgen und die übrigen Integrationen tragen nichts.
+        assert {k: r.modell_tag_kwh for k, r in z0.items()} == {k: (8.8 if k == ("noxcast", str(tag3)) else None) for k in z0}
         profile = dict((await w.db.execute(text(
             "SELECT quelle, stundenprofil FROM prognose_staende WHERE anlage_id = :a AND stand_tag = :t AND stunde = 0 "
             "AND zieltag = :t"), {"a": w.a.id, "t": str(tag3)})).all())
@@ -222,6 +225,9 @@ async def _integrationen(w, monkeypatch, tag3):  # noqa: C901 — ein Ablauf üb
         # 09:05 — Solcast wirft (nur seine Zeilen fehlen); kein Profil mehr; die zweite Anlage mit API-Schlüssel und leerem
         # Zwischenspeicher: keine Solcast-Zeile und KEIN Abruf.
         solcast["fc"] = RuntimeError("gestellter Fehler der Quelle")
+        # Gegenprobe N-880: «Prognose heute» nicht verfügbar ⇒ die Zeile entsteht weiter aus «Erwartung heute», ohne Wert
+        # in ``modell_tag_kwh`` (weder die Fläche noch eine 0).
+        next(x for x in HA["states"] if x["entity_id"] == "sensor.nox_prognose_heute")["state"] = "unavailable"
         api = {"solcast_config": {"modus": "api", "api_key": "k", "resource_ids": [{"id": "r2"}, {"id": "r1"}]}}
         await w.db.execute(text("UPDATE anlagen SET sensor_mapping = :m WHERE id = 98"), {"m": _json.dumps(api)})
         await w.db.commit()
@@ -229,6 +235,8 @@ async def _integrationen(w, monkeypatch, tag3):  # noqa: C901 — ein Ablauf üb
         z9, z9b = await _zeilen(w, stand_tag=tag3, stunde=9), await _zeilen(w, anlage_id=98, stand_tag=tag3, stunde=9)
         assert sorted({r.quelle for r in z9}) == ["eedc", "noxcast", "openmeteo", "sfml"]
         assert all(r.ohne_profil for r in z9) and set(je(z9)) == set(je(z9b))
+        nox9 = je(z9)[("noxcast", str(tag3))]
+        assert (nox9.kwh, nox9.modell_tag_kwh) == (7.7, None)
         assert aufrufe["api"] == 0
         await echt_gsf(await w.db.get(Anlage, 98))                       # Gegenprobe: der Weg der Sichten ruft ab
         assert aufrufe["api"] == 1

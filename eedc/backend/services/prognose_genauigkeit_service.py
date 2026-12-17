@@ -19,7 +19,8 @@ und die Abweichungs-Ampel des HA-Exports (S3/P6, ``eedc_mae_prozent``):
    * ``abend`` — die eingefrorenen Abendstände: OpenMeteo ``pv_prognose_final_kwh`` (Fallback
      ``pv_prognose_kwh``, roh und **ungekappt**), eedc ``pv_prognose_eedc_final_kwh`` (seit N-782),
      Solcast ``solcast_prognose_kwh`` (letzter Schreiber, tagsüber per Satellit nachgeführt),
-     SFML ``sfml_prognose_kwh``.
+     SFML ``sfml_prognose_kwh``. (Die Güte nimmt SFML und NoxCast aus der Mitschrift, NoxCast am Abend mit
+     «Prognose heute» — :data:`ABEND_AUS_FESTEM_TAGESWERT`, N-880.)
 
    Wo kein Wert aufgezeichnet ist, steht ``None`` — „nicht erhoben", keine Rückrechnung, kein
    Rückfall auf einen anderen Stand (N-547-Haltung).
@@ -180,6 +181,10 @@ GUETE_QUELLEN: tuple[str, ...] = ("eedc", "openmeteo", "solcast", "sfml", "noxca
 HA_INTEGRATIONEN: tuple[str, ...] = ("solcast", "sfml", "noxcast")
 #: K3-3 Punkt 2: diese Quellen nehmen alle vier Stände aus der Mitschrift (``prognose_staende``), die übrigen nur «Morgen».
 NUR_MITSCHRIFT: tuple[str, ...] = ("sfml", "noxcast")
+#: N-880: diese Quellen gehen am Stand «Abend» mit dem festen Tageswert der Mitschrift ein (``modell_tag_kwh`` =
+#: «Prognose heute», von NoxCast um 6 Uhr festgeschrieben), nicht mit ``kwh`` («Erwartung heute» — abends der gezählte
+#: Ertrag der Quelle). Ein Tag ohne diesen Wert fehlt (ältere Stände tragen ihn nicht; nichts wird nachgefüllt).
+ABEND_AUS_FESTEM_TAGESWERT: tuple[str, ...] = ("noxcast",)
 #: Die Stände der Güte (K3-3) und der Zeitpunkt der Tageszeile, den «Vortag», «Mittag», «Abend» lesen (N-782).
 Stand = Literal["vortag", "morgen", "mittag", "abend"]
 STAENDE: tuple[str, ...] = ("vortag", "morgen", "mittag", "abend")
@@ -295,7 +300,8 @@ async def _prognose_je_tag(db, anlage_id: int, quelle: str, stand: str, tageszei
                            mit_staenden: set[str]) -> dict[date, float]:
     """Die Prognose ``P`` einer Quelle je Tag zum Stand (K3-3 Punkt 2): ``eedc``/``openmeteo``/``solcast`` «Vortag»,
     «Mittag», «Abend» aus der Tageszeile (:func:`prognosen_zum_zeitpunkt`), «Morgen» und jeder Stand von ``sfml``/``noxcast``
-    aus der Mitschrift (Lesestellen in ``prognose_staende``). Kein Wert ⇒ der Tag fehlt."""
+    aus der Mitschrift (Lesestellen in ``prognose_staende``); «Abend» von ``noxcast`` ist «Prognose heute» des letzten
+    Stands mit diesem Wert (:data:`ABEND_AUS_FESTEM_TAGESWERT`, ``stand_abend_fest``, N-880). Kein Wert ⇒ der Tag fehlt."""
     from backend.services import prognose_staende as ps
 
     if stand != "morgen" and quelle not in NUR_MITSCHRIFT:
@@ -304,13 +310,14 @@ async def _prognose_je_tag(db, anlage_id: int, quelle: str, stand: str, tageszei
         return {d: v for d, v in werte.items() if v is not None}
     if quelle not in mit_staenden:
         return {}
-    lesen = {"vortag": ps.stand_vortag, "morgen": ps.stand_morgen, "mittag": ps.stand_mittag,
-             "abend": ps.stand_abend}[stand]
+    fest = stand == "abend" and quelle in ABEND_AUS_FESTEM_TAGESWERT
+    lesen = ps.stand_abend_fest if fest else {"vortag": ps.stand_vortag, "morgen": ps.stand_morgen,
+                                               "mittag": ps.stand_mittag, "abend": ps.stand_abend}[stand]
     out: dict[date, float] = {}
     for tz in tageszeilen:
         s = await lesen(db, anlage_id, quelle, tz.datum)
         if s is not None:
-            out[tz.datum] = s.kwh
+            out[tz.datum] = s.modell_tag_kwh if fest else s.kwh
     return out
 
 

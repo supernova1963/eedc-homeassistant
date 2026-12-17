@@ -19,7 +19,9 @@
  * Fehlerkalender, Wetterlage/Monat und Stände («App: Prognose-Seiten», Stufe C4, O-7/O-8): je Block ein eigener Abruf,
  * erst wenn er aufgeklappt ist (der Inhalt der Seite wartet nicht darauf). Kalender und Gruppen nutzen die eine Wahl von
  * Zeitraum und Stand der Prognosegüte — sie zählen über dieselben gemeinsamen Tage; jeder dieser drei Blöcke zeigt die
- * Wahl und sagt, dass sie gemeinsam gilt. Die Stände haben ihre eigene Wahl: den Tag.
+ * Wahl und sagt, dass sie gemeinsam gilt. Der Quellen-Vergleich zeigt sie nur im Kopf seines Vollbilds (`fokusKopf`):
+ * dort bleibt sie stehen, wenn der Block für den gewählten Stand wegfällt (keine fremde Quelle mit Wert). Die Stände
+ * haben ihre eigene Wahl: den Tag.
  *
  * Umschalter «Diagramm | Tabelle» (fünfte Stufe «Abnahme», Go Gernot 12.12.2026, «Weg 2»): Prognosegüte, Sonnenbahn und
  * Korrekturprofil, Quellen-Vergleich und Stände eines Tages tragen ihn sichtbar im Kopf des Blocks und im Fokus
@@ -308,7 +310,9 @@ function BlockQuellenVergleich({ guete, ansicht, melde }: { guete: PrognoseGuete
 }
 
 // Zeitraum und Stand — eine Wahl für Prognosegüte, Quellen-Vergleich (derselbe Abruf), Fehlerkalender und Wetterlage/Monat,
-// an jedem dieser Blöcke außer dem Quellen-Vergleich sichtbar; der Satz nennt ihn, wenn er steht (dieselbe Bedingung).
+// an jedem dieser Blöcke außer dem Quellen-Vergleich sichtbar; der Satz nennt ihn, wenn er steht (dieselbe Bedingung). Im
+// Vollbild des Quellen-Vergleichs steht sie im Kopf (`fokusKopf` der BlockShell), nicht im Inhalt: fällt der Block für einen
+// Stand weg, bliebe sonst keine Wahl, um zurückzuschalten.
 function GueteWahlGemeinsam({ vm }: { vm: PrognoseGueteVM }) {
   return (
     <div className="space-y-1">
@@ -615,7 +619,10 @@ function PrognoseInner({ basis }: { basis: AuswertungBasis }) {
   return (
     <div className="p-3 sm:p-6 max-w-[1920px] mx-auto space-y-4">
       <AuswertungKopf titel="Prognose" />
-      <BlockShell key={`prog-${basis.jahr}`} persistKey={SICHT_KEY} bloecke={bloecke} sortierbar einreihen={EINREIHEN} />
+      <BlockShell
+        key={`prog-${basis.jahr}`} persistKey={SICHT_KEY} bloecke={bloecke} sortierbar einreihen={EINREIHEN}
+        fokusKopf={(fokusId: string) => (fokusId === 'quellen-vergleich' ? <GueteWahlGemeinsam vm={guete} /> : null)}
+      />
       <ParkFuss />
     </div>
   )

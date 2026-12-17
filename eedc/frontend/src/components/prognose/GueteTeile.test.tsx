@@ -35,6 +35,7 @@ const antwort = (
   anlage_id: 1, von: '2026-11-10', bis: '2026-12-09', zeitraum_tage: 30,
   guete: {
     stand: 'vortag', tage: 30, belastbar: true, monatsmittel_fehlt: null,
+    erster_tag: '2026-11-08', letzter_tag: '2026-12-09',
     zeilen: [
       zeile('eedc', 'quelle', 2.3), zeile('openmeteo', 'quelle', 3.1),
       zeile('wie_gestern', 'vergleich', 5.7), zeile('monatsmittel', 'vergleich', 6.2),
@@ -43,6 +44,7 @@ const antwort = (
   },
   quellen_vergleich: {
     stand: 'vortag', tage: 30, belastbar: true, monatsmittel_fehlt: null,
+    erster_tag: '2026-11-08', letzter_tag: '2026-12-09',
     zeilen: [zeile('eedc', 'quelle', 2.3), zeile('openmeteo', 'quelle', 3.1)],
     ...quellen,
   },
@@ -70,7 +72,9 @@ describe('O-5 · Prognosegüte im Mindestfall', () => {
     expect(text).toContain('6,2 kWh')
     expect(text).toContain('-0,4 kWh')
     expect(text).toContain('70 % (21 T.)')
-    expect(text).toContain('Gezählt über 30 gemeinsame Tage im Zeitraum')
+    // Die gezählten Tage (erster bis letzter gemeinsamer Tag der Tabelle), nicht das Abfrage-Fenster, und der Stand.
+    expect(text).toContain('Gezählt über 30 gemeinsame Tage vom 08.11.2026 bis 09.12.2026 · Stand «Vortag» (Vorhersage vom Vorabend):')
+    expect(text).not.toContain('10.11.')
     // Keine Reihenfolge nach Rang (O-6 Punkt 1): eedc steht vorn, obwohl Open-Meteo hier nicht besser ist — und die
     // Reihenfolge bleibt, wenn eedc schlechter liegt.
     const schlechter = antwort({}, { zeilen: [zeile('eedc', 'quelle', 9.9), zeile('openmeteo', 'quelle', 1.0)] })
@@ -148,6 +152,30 @@ describe('O-5 · Prognosegüte im Mindestfall', () => {
     expect(render(<GueteMindestfall antwort={antwort()} />).container.textContent).not.toContain('Ohne aktive PVGIS-Prognose')
   })
 
+  it('nennt in der Kopfzeile den Stand der Antwort, nicht die Wahl — beim Umschalten steht noch die vorige Antwort da', () => {
+    // Wahl schon «Vortag», die angezeigte Antwort ist noch die für «Abend» (keepPreviousData).
+    const vm = { zeitraum: 30, stand: 'vortag', setZeitraum: () => {}, setStand: () => {} } as unknown as PrognoseGueteVM
+    const a = antwort({}, { stand: 'abend' }, { stand: 'abend' })
+    a.quellen_vergleich.zeilen.push(zeile('noxcast', 'quelle', 2.7))
+    const { container } = render(<>
+      <GueteWahl vm={vm} />
+      <GueteMindestfall antwort={a} />
+      <GueteQuellenVergleich antwort={a} />
+    </>)
+    const text = container.textContent ?? ''
+    expect(text.match(/Stand «Abend» \(letzter Prognosewert des Tages\)/g)).toHaveLength(2)   // beide Blöcke
+    expect(text).not.toContain('Stand «Vortag» (Vorhersage vom Vorabend)')
+    // Gegenprobe: die Erklärung der Wahl folgt der Wahl.
+    expect(text).toContain('Stand «Vortag»: für eedc, Open-Meteo und Solcast')
+  })
+
+  it('Erklärung «Abend»: NoxCast mit «Prognose heute», die NoxCast um 6 Uhr festschreibt', () => {
+    const vm = { zeitraum: 30, stand: 'abend', setZeitraum: () => {}, setStand: () => {} } as unknown as PrognoseGueteVM
+    const text = render(<GueteWahl vm={vm} />).container.textContent ?? ''
+    expect(text).toContain('für SFML der letzte Stand des Tages; für NoxCast «Prognose heute», die NoxCast um 6 Uhr festschreibt.')
+    expect(text).not.toContain('für SFML und NoxCast der letzte Stand des Tages')
+  })
+
   it('ohne einen einzigen gemeinsamen Tag ein Satz statt einer leeren Tabelle', () => {
     const { container } = render(<GueteMindestfall antwort={antwort({}, { tage: 0, belastbar: false, zeilen: [] })} />)
     expect(container.querySelector('table')).toBeNull()
@@ -204,17 +232,23 @@ describe('O-6 · Quellen-Vergleich', () => {
   it('nennt seine eigenen gemeinsamen Tage — eine Quelle mit einem Tag Mitschrift kürzt nur diese Tabelle', () => {
     // Lage der Messung (Produktiv-Kopie mit gestellter Mitschrift): SFML und NoxCast mit einem Tag; die Prognosegüte
     // zählt über ihre 30 Tage, der Quellen-Vergleich über einen.
-    const a = antwort({ quelle_der_anlage: 'eedc' }, {}, { tage: 1, belastbar: false })
+    const a = antwort({ quelle_der_anlage: 'eedc' }, {}, {
+      tage: 1, belastbar: false, erster_tag: '2026-12-09', letzter_tag: '2026-12-09' })
     a.quellen_vergleich.zeilen.push(zeile('sfml', 'quelle', 1.7), zeile('noxcast', 'quelle', 2.7))
     const qv = render(<GueteQuellenVergleich antwort={a} />).container.textContent ?? ''
-    expect(qv).toContain('Gezählt über 1 gemeinsamen Tag im Zeitraum')
+    expect(qv).toContain('Gezählt über 1 gemeinsamen Tag am 09.12.2026 · Stand «Vortag»')
     expect(qv).toContain('noch nicht belastbar')
     expect(qv).toContain('Eine Quelle mit wenigen Tagen kürzt nur diese Tabelle.')
     // Gegenprobe: die Prognosegüte derselben Antwort nennt ihre 30 Tage, ohne Marke.
     const mf = render(<GueteMindestfall antwort={a} />).container.textContent ?? ''
-    expect(mf).toContain('Gezählt über 30 gemeinsame Tage im Zeitraum')
+    expect(mf).toContain('Gezählt über 30 gemeinsame Tage vom 08.11.2026 bis 09.12.2026')
     expect(mf).not.toContain('noch nicht belastbar')
     expect(qv).not.toContain('30 gemeinsame Tage')
+    // Zeilen mit Wert, aber kein Tag, an dem jede einen hat: dann nennt der Satz das Abfrage-Fenster.
+    const b = antwort({ quelle_der_anlage: 'eedc' }, {}, { tage: 0, belastbar: false, erster_tag: null, letzter_tag: null })
+    b.quellen_vergleich.zeilen.push(zeile('noxcast', 'quelle', 2.7))
+    expect(render(<GueteQuellenVergleich antwort={b} />).container.textContent).toContain(
+      'Kein gemeinsamer Tag im Zeitraum 10.11.–09.12.2026 · Stand «Vortag» (Vorhersage vom Vorabend).')
   })
 
   it('ohne Wert der fremden Quelle für diesen Stand ein Satz statt einer Tabelle', () => {

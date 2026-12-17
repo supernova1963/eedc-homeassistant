@@ -14,6 +14,11 @@ Nur an der Zeile ``eedc`` für ``zieltag = stand_tag`` (Felder desselben Kanon-L
 * ``rest_modell_kwh`` — der Modell-Rest **ab der Minute des Schreibens** (``erstellt_am``), nicht ab ``grenze_slot``.
 * ``faktor`` — der Nachführ-Faktor.
 
+``modell_tag_kwh`` steht außerdem an der Zeile ``noxcast`` für ``zieltag = stand_tag`` (N-880): «Prognose heute» der Quelle,
+der Tageswert, den NoxCast um 6 Uhr festschreibt und danach nicht nachführt (``kwh`` ist dort «Erwartung heute»); ohne Wert
+SQL-``NULL``. Beide Bedeutungen sind «der nicht nachgeführte Tageswert» — an ``eedc`` die Σ der Modell-Slots, an ``noxcast``
+der Wert der Quelle. Die übrigen Felder dieser Liste bleiben an ``noxcast`` leer.
+
 ``stundenprofil``: 24 Backward-Slots in kWh, nur an ``zieltag = stand_tag`` am ersten Stand des Tages je Quelle und an
 jedem Stand der Stunden 6, 7, 8; sonst SQL-``NULL`` (``none_as_null=True`` — ohne das stünde der JSON-Text ``null``).
 

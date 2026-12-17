@@ -37,6 +37,23 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   eine gespeicherte 0 an „Ladung PV“ ersetzt der Statistik-Import nur noch mit „Vorhandene überschreiben“ – wie bei
   „Ladung“. Steht der PV-Zähler, obwohl mit Sonnenstrom geladen wurde, zeigt eedc 0 % wie Home Assistant; soll eedc den
   Anteil aus den Stundenwerten berechnen, leere das Feld „Ladung PV“ des Monats.
+- **Auswertungen → Prognose: NoxCast am Stand „Abend“ mit seiner Vorhersage.** Am Stand „Abend“ ging NoxCast mit
+  „Erwartung heute“ in Prognosegüte und Quellen-Vergleich ein – am Abend ist das der Ertrag, den NoxCast selbst gezählt hat,
+  keine Vorhersage. NoxCast stand dort deshalb fast fehlerfrei da und alle anderen Quellen deutlich schlechter. Jetzt zählt
+  am Stand „Abend“ NoxCasts „Prognose heute“, die NoxCast um 6 Uhr festschreibt. eedc schreibt diesen Wert ab dem Update
+  stündlich mit; für frühere Tage hat NoxCast am Stand „Abend“ keinen Wert, der Quellen-Vergleich zählt dort zunächst nur
+  die Tage nach dem Update. Die übrigen Stände und „Stände eines Tages“ zeigen NoxCast wie bisher mit „Erwartung heute“.
+
+### Changed
+
+- **Auswertungen → Prognose: die Tabellen nennen die gezählten Tage und den Stand.** Der Satz über „Prognosegüte“ und
+  „Quellen-Vergleich“ nannte den abgefragten Zeitraum („im Zeitraum 17.11.–16.12.2026“), auch wenn nur drei Tage gezählt
+  wurden. Jetzt nennt er den ersten und den letzten gezählten Tag und den Stand, für den die Zahlen gelten („Gezählt über
+  3 gemeinsame Tage vom 14.12.2026 bis 16.12.2026 · Stand «Abend» (letzter Prognosewert des Tages)“). Die Erklärung des
+  Stands „Abend“ nennt NoxCast eigens.
+- **Auswertungen → Prognose: Zeitraum und Stand im Vollbild des Quellen-Vergleichs.** Im Vollbild des Blocks
+  „Quellen-Vergleich“ stehen Zeitraum und Stand jetzt oben im Kopf. Hat der gewählte Stand keine Zahlen für den Block,
+  bleibt die Wahl stehen, und du kannst zurückschalten.
 
 ## [4.4.2] - 2026-12-16
 

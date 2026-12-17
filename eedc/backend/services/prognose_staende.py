@@ -25,7 +25,13 @@ heute=stand_tag)``), nur an Anlagen mit Koordinaten und aktiver PV (dieselbe Bed
   keine Zeile für heute (F-22).
 * ``sfml``: Rollen ``heute_kwh``/``morgen_kwh``; Profil über ``prognose_adapter.sfml_profil_heute`` mit ``stand_tag``.
 * ``noxcast``: heute = «Erwartung heute» (``heute_erwartung_kwh``, F-8), morgen = ``morgen_kwh``; Profil aus dem Attribut
-  ``hourly`` von «Prognose heute» (``prognose_adapter.noxcast_stundenprofil_aus_hourly``).
+  ``hourly`` von «Prognose heute» (``prognose_adapter.noxcast_stundenprofil_aus_hourly``). Die Zeile für heute trägt dazu
+  «Prognose heute» (``heute_kwh``) in ``modell_tag_kwh`` (N-880) — den Tageswert, den NoxCast um 6 Uhr festschreibt und
+  danach nicht nachführt; ohne Wert ``NULL``, die Zeile entsteht weiter aus «Erwartung heute».
+
+``modell_tag_kwh`` hat damit je Quelle eine Bedeutung, beide «der nicht nachgeführte Tageswert»: an der Zeile ``eedc`` die
+Σ der Modell-Slots des Kanon-Laufs, an der Zeile ``noxcast`` «Prognose heute» der Quelle. Gelesen wird es für NoxCast nur
+von :func:`stand_abend_fest` (Stand «Abend» der Güte).
 
 Die Erkennung gilt für das Home Assistant: jede Anlage bekommt dieselben Zeilen; je Stundenlauf liest eedc jede Integration
 einmal (Zwischenspeicher der Erkennung 5 Minuten). Ein Fehler einer Quelle kostet nur ihre Zeilen.
@@ -39,7 +45,8 @@ Anstoßes, schreibt er nichts. Der Kanon-Lauf (jeder Abruf nach außen) liegt in
 (``INSERT … ON CONFLICT DO NOTHING`` — der erste Stand gilt) in einer eigenen kurzen Sitzung. Ein Fehler steht als Warnung im Log
 und höchstens einmal je Tag im Aktivitäts-Protokoll.
 
-**Lesestellen** «Morgen» (K2-2), «Vortag» (K2-5), dazu «Mittag» und «Abend» für die Güte (K3-3, Stufe C3); **Aufräumen** nach 400 Tagen aus dem Job «API-Cache Cleanup» (F-11), ohne
+**Lesestellen** «Morgen» (K2-2), «Vortag» (K2-5), dazu «Mittag» und «Abend» für die Güte (K3-3, Stufe C3; «Abend» für NoxCast
+über :func:`stand_abend_fest`, N-880); **Aufräumen** nach 400 Tagen aus dem Job «API-Cache Cleanup» (F-11), ohne
 Zeile im Aktivitäts-Protokoll. Keine Änderung an ``aggregate_day`` oder einem Lösch-Weg der Messwerte (K2-4): die Zeilen fallen
 nur mit der Anlage (Fremdschlüssel) und nach 400 Tagen.
 """
@@ -189,7 +196,12 @@ async def _staende_noxcast(stand_tag: date) -> list[Stand]:
         return []
     prognose_heute = disc.sensoren.get("heute_kwh")
     profil = noxcast_stundenprofil_aus_hourly(prognose_heute.attribute.get("hourly"), stand_tag) if prognose_heute else None
-    return _zwei_staende("noxcast", stand_tag, disc.wert("heute_erwartung_kwh"), disc.wert("morgen_kwh"), profil)
+    staende = _zwei_staende("noxcast", stand_tag, disc.wert("heute_erwartung_kwh"), disc.wert("morgen_kwh"), profil)
+    for s in staende:
+        if s.zieltag == stand_tag:
+            # N-880: «Prognose heute» (um 6 Uhr festgeschrieben) — der Wert des Stands «Abend» (:func:`stand_abend_fest`).
+            s.modell_tag_kwh = disc.wert("heute_kwh")
+    return staende
 
 
 async def staende_der_integrationen(anlage, stand_tag: date) -> list[Stand]:
@@ -270,6 +282,16 @@ async def stand_abend(db, anlage_id: int, quelle: str, tag: date) -> Optional[Pr
     return (await db.execute(select(PrognoseStand).where(
         PrognoseStand.anlage_id == anlage_id, PrognoseStand.quelle == quelle, PrognoseStand.stand_tag == tag,
         PrognoseStand.zieltag == tag,
+    ).order_by(PrognoseStand.stunde.desc()).limit(1))).scalar_one_or_none()
+
+
+async def stand_abend_fest(db, anlage_id: int, quelle: str, tag: date) -> Optional[PrognoseStand]:
+    """«Abend» für ``noxcast`` (N-880): der letzte Stand des Tages für den Tag selbst, der ``modell_tag_kwh`` trägt
+    («Prognose heute», von NoxCast um 6 Uhr festgeschrieben) — sonst ``None``. «Erwartung heute» (``kwh``) ist am Abend der
+    Ertrag, den NoxCast selbst gezählt hat, keine Vorhersage. Ältere Stände tragen den Wert nicht; nichts wird nachgefüllt."""
+    return (await db.execute(select(PrognoseStand).where(
+        PrognoseStand.anlage_id == anlage_id, PrognoseStand.quelle == quelle, PrognoseStand.stand_tag == tag,
+        PrognoseStand.zieltag == tag, PrognoseStand.modell_tag_kwh.isnot(None),
     ).order_by(PrognoseStand.stunde.desc()).limit(1))).scalar_one_or_none()
 
 

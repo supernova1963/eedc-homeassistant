@@ -260,6 +260,31 @@ describe('AuswertungenPrognoseV4 (Sub 4)', () => {
     expect(screen.getByText('Sonnenbahn-Karte').dataset.ansicht).toBe('tabelle')
   })
 
+  it('Vollbild «Quellen-Vergleich»: die Wahl von Zeitraum und Stand steht im Kopf und bleibt, wenn der Block für den Stand wegfällt', () => {
+    guete.quelle = 'solcast'
+    const { rerender } = render(<AuswertungenPrognoseV4 basis={basis()} />)
+    // Im Seitenfluss zeigt der Quellen-Vergleich keine Wahl (wie bisher).
+    fireEvent.click(screen.getByText('Quellen-Vergleich'))
+    expect(screen.queryByText(wahlGemeinsamSatz(true))).toBeNull()
+    const kopf = screen.getByText('Quellen-Vergleich').closest('section')!
+    fireEvent.click(within(kopf as HTMLElement).getByRole('button', { name: 'Fokus / Vollbild' }))
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/^Quellen-Vergleich/)
+    expect(screen.getByText('Vergleichstabelle')).toBeInTheDocument()
+    expect(screen.getAllByText(wahlGemeinsamSatz(true))).toHaveLength(1)
+    // Für den neuen Stand keine fremde Quelle mit Wert ⇒ der Block fällt aus der Liste; die Wahl bleibt im Kopf stehen.
+    guete.quelle = 'eedc'
+    rerender(<AuswertungenPrognoseV4 basis={basis()} />)
+    expect(screen.queryByText('Vergleichstabelle')).toBeNull()
+    expect(screen.getByText(/Für diesen Zeitraum liegen keine Daten vor/)).toBeInTheDocument()
+    expect(screen.getAllByText(wahlGemeinsamSatz(false))).toHaveLength(1)
+    // Gegenprobe: das Vollbild eines anderen Blocks trägt keine Wahl im Kopf.
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück' }))
+    const sonne = screen.getByText('Sonnenbahn und Korrekturprofil').closest('section')!
+    fireEvent.click(within(sonne as HTMLElement).getByRole('button', { name: 'Fokus / Vollbild' }))
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/^Sonnenbahn und Korrekturprofil/)
+    expect(screen.queryByText(wahlGemeinsamSatz(false))).toBeNull()
+  })
+
   it('Block «Sonnenbahn»: geparkte Karte (card:heatmap) ⇒ Block verborgen, Karte einmal auf dem Parkplatz; Fokus zeigt die Karte', () => {
     localStorage.setItem('eedc-park:v4-auswertungen-prognose', JSON.stringify([{ id: 'card:heatmap', titel: 'Sonnenbahn und Korrekturprofil' }]))
     const { unmount } = render(<AuswertungenPrognoseV4 basis={basis()} />)

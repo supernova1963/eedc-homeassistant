@@ -61,6 +61,10 @@ class GueteTabelleAntwort(BaseModel):
     tage: int = 0
     #: ``False`` unter 20 gemeinsamen Tagen — die Zahlen stehen trotzdem da.
     belastbar: bool = False
+    #: Erster und letzter gemeinsamer Tag DIESER Tabelle (ISO-Datum; ``None`` ohne gemeinsamen Tag) — die Kopfzeile nennt
+    #: die gezählten Tage, nicht das Abfrage-Fenster. Dazwischen können Tage fehlen; ``tage`` nennt ihre Zahl.
+    erster_tag: Optional[str] = None
+    letzter_tag: Optional[str] = None
     zeilen: List[GueteZeile] = []
     #: ``keine_aktive_prognose``, wenn die Zeile «Monatsmittel» fehlt, weil keine PVGIS-Prognose aktiv ist.
     monatsmittel_fehlt: Optional[str] = None
@@ -178,10 +182,12 @@ async def _guete_felder(db: AsyncSession, anlage, tage_daten, ohne_vergleich, st
 #: Die Grundmengen der Tageszahlen (Feldpfad → Satz).
 GRUNDMENGE_GUETE = ("gemeinsame Tage der Tabelle «Prognosegüte» (Mindestfall: eedc, Wetterdienst ohne Korrektur, «wie "
                     "gestern», Monatsmittel — soweit vorhanden) des Stands im Fenster von … bis: jede dieser Zeilen hat an "
-                    "jedem dieser Tage einen Wert, mit Tagesvergleich und gemessenem Ist")
+                    "jedem dieser Tage einen Wert, mit Tagesvergleich und gemessenem Ist; ``erster_tag``/``letzter_tag`` "
+                    "der Tabelle sind der erste und der letzte dieser Tage")
 GRUNDMENGE_QUELLEN_VERGLEICH = ("gemeinsame Tage der Tabelle «Quellen-Vergleich» (jede gezählte Quelle) des Stands im Fenster "
                                 "von … bis: jede Quelle der Tabelle hat an jedem dieser Tage einen Wert, mit Tagesvergleich "
-                                "und gemessenem Ist")
+                                "und gemessenem Ist; ``erster_tag``/``letzter_tag`` der Tabelle sind der erste und der "
+                                "letzte dieser Tage")
 GRUNDMENGE_TAGE_LISTE = ("jeder Kalendertag des Fensters von … bis; Grund leer genau an den gemeinsamen Tagen der Tabelle "
                          "«Prognosegüte», Ist leer nur ohne PV-Schlüssel")
 GRUNDMENGE_KALENDER = ("gemeinsame Tage der Tabelle «Prognosegüte», an denen auch die Quelle der Kacheln einen Wert hat — für "
@@ -368,6 +374,8 @@ def _nicht_gezaehlt(quellen: dict) -> list:
 def _tabelle_antwort(tabelle) -> GueteTabelleAntwort:
     return GueteTabelleAntwort(
         stand=tabelle.stand, tage=tabelle.tage, belastbar=tabelle.belastbar,
+        erster_tag=tabelle.gemeinsame_tage[0].isoformat() if tabelle.gemeinsame_tage else None,
+        letzter_tag=tabelle.gemeinsame_tage[-1].isoformat() if tabelle.gemeinsame_tage else None,
         zeilen=[GueteZeile(quelle=name, art=art, **_kennzahlen_felder(k)) for name, art, k in tabelle.zeilen],
         monatsmittel_fehlt=tabelle.monatsmittel_fehlt,
     )

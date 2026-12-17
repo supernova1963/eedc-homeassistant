@@ -28,7 +28,23 @@ export const STAND_ERKLAERUNG: Record<GueteStand, string> = {
   morgen: 'Stand «Morgen»: der letzte Stand zwischen 6 und 8 Uhr, aus den Ständen, die eedc stündlich mitschreibt.',
   mittag: 'Stand «Mittag»: der erste Stand zwischen 12 und 14 Uhr.',
   abend: 'Stand «Abend»: für eedc und Open-Meteo der Stand, den eedc nach Sonnenuntergang festhält; für Solcast der'
-    + ' letzte Wert des Tages; für SFML und NoxCast der letzte Stand des Tages.',
+    + ' letzte Wert des Tages; für SFML der letzte Stand des Tages; für NoxCast «Prognose heute», die NoxCast um 6 Uhr'
+    + ' festschreibt.',
+}
+
+/** Kurzbedeutung des Stands für die Kopfzeile der Blöcke «Prognosegüte» und «Quellen-Vergleich». */
+export const STAND_KURZ: Record<GueteStand, string> = {
+  vortag: 'Vorhersage vom Vorabend',
+  morgen: 'Stand zwischen 6 und 8 Uhr',
+  mittag: 'Stand zwischen 12 und 14 Uhr',
+  abend: 'letzter Prognosewert des Tages',
+}
+
+const STAND_NAME: Record<GueteStand, string> = { vortag: 'Vortag', morgen: 'Morgen', mittag: 'Mittag', abend: 'Abend' }
+
+/** «Stand «Abend» (letzter Prognosewert des Tages)» — der Stand, für den die Antwort gezählt hat. */
+export function standKurzSatz(stand: GueteStand): string {
+  return `Stand «${STAND_NAME[stand]}» (${STAND_KURZ[stand]})`
 }
 
 // ─── Kennzahlen (K3-3 Punkt 11) ─────────────────────────────────────────────────
@@ -54,10 +70,21 @@ export function nichtBelastbarSatz(abTagen: number): string {
   return `Unter ${abTagen} gemeinsamen Tagen sind die Zahlen noch nicht belastbar.`
 }
 
-/** Die Grundmenge der Kennzahlen — «gemeinsame Tage» heißen auf der Seite nur hier so. */
-export function gemeinsameTageSatz(tage: number, zeitraum: string): string {
-  return `Gezählt über ${mitAnzahl(tage, 'gemeinsamen Tag', 'gemeinsame Tage')} im Zeitraum ${zeitraum}: Tage, an denen`
-    + ' jede Zeile der Tabelle einen Wert hat, mit Tagesvergleich und gemessenem Ertrag.'
+/**
+ * Die Grundmenge der Kennzahlen — «gemeinsame Tage» heißen auf der Seite nur hier so. Genannt werden die gezählten Tage
+ * (erster und letzter gemeinsamer Tag der Tabelle, schon formatiert), nicht das Abfrage-Fenster; ohne gemeinsamen Tag das
+ * Fenster (`zeitraum`). Dazu der Stand der Antwort.
+ */
+export function gemeinsameTageSatz(
+  tage: number, erster: string | null, letzter: string | null, zeitraum: string, stand: GueteStand,
+): string {
+  const erklaerung = 'Tage, an denen jede Zeile der Tabelle einen Wert hat, mit Tagesvergleich und gemessenem Ertrag.'
+  if (tage === 0 || !erster || !letzter) {
+    return `Kein gemeinsamer Tag im Zeitraum ${zeitraum} · ${standKurzSatz(stand)}. Gezählt werden ${erklaerung}`
+  }
+  const spanne = erster === letzter ? `am ${erster}` : `vom ${erster} bis ${letzter}`
+  return `Gezählt über ${mitAnzahl(tage, 'gemeinsamen Tag', 'gemeinsame Tage')} ${spanne} · ${standKurzSatz(stand)}:`
+    + ` ${erklaerung}`
 }
 
 export const MINDESTFALL_EINLEITUNG = 'Wie weit die eedc-Prognose neben dem gemessenen Ertrag lag — und zum Vergleich:'

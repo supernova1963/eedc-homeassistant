@@ -305,6 +305,28 @@ describe('BlockShell — Fokus-Deep-Link (FD-1/FD-5)', () => {
     expect(screen.getByText('Zeitraum-Nav')).toBeInTheDocument()
   })
 
+  it('fokusKopf als Funktion: der Kopf je fokussiertem Block — Gegenprobe: als Knoten für jeden Block gleich', () => {
+    window.location.hash = '#/x'
+    const kopfFuer = (id: string) => (id === 'b' ? <p>Wahl für B</p> : null)
+    const { unmount } = render(<BlockShell bloecke={bloecke()} persistKey={KEY} fokusKopf={kopfFuer} />)
+    fireEvent.click(screen.getAllByLabelText('Fokus / Vollbild')[1])
+    expect(screen.getByText('Wahl für B')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Zurück'))
+    fireEvent.click(screen.getAllByLabelText('Fokus / Vollbild')[0])
+    expect(screen.queryByText('Wahl für B')).toBeNull()
+    unmount()
+    // Deep-Link auf einen Block, den es nicht gibt: die Funktion bekommt seine ID.
+    window.location.hash = '#/x?fokus=b'
+    const { unmount: weg } = render(<BlockShell bloecke={[bloecke()[0]]} persistKey={KEY} fokusKopf={kopfFuer} />)
+    expect(screen.getByText(/gibt es in dieser Sicht nicht/)).toBeInTheDocument()
+    expect(screen.getByText('Wahl für B')).toBeInTheDocument()
+    weg()
+    window.location.hash = '#/x'
+    render(<BlockShell bloecke={bloecke()} persistKey={KEY} fokusKopf={<p>Zeitraum-Nav</p>} />)
+    fireEvent.click(screen.getAllByLabelText('Fokus / Vollbild')[0])
+    expect(screen.getByText('Zeitraum-Nav')).toBeInTheDocument()
+  })
+
   it('Nachzügler: der Block kommt mit dem ZWEITEN Abruf und wird im selben Render fokussiert', () => {
     // Der reale Fall: `co2` auf Cockpit/Jahr, `bilanz` an einem Lücken-Tag. Ein
     // `useState`-Initialisierer hätte hier für immer den Hinweis stehen lassen.

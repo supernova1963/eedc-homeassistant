@@ -31,6 +31,9 @@ export interface GueteTabelle {
   /** Gemeinsame Tage DIESER Tabelle: jede ihrer Zeilen hat an jedem dieser Tage einen Wert, mit Tagesvergleich und gemessenem Ist. */
   tage: number
   belastbar: boolean
+  /** Erster und letzter gemeinsamer Tag DIESER Tabelle (ISO); `null` ohne gemeinsamen Tag. Dazwischen können Tage fehlen. */
+  erster_tag: string | null
+  letzter_tag: string | null
   zeilen: GueteZeile[]
   /** `keine_aktive_prognose`, wenn die Zeile «Monatsmittel» fehlt. */
   monatsmittel_fehlt: string | null

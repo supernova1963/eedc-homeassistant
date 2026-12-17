@@ -621,11 +621,11 @@ async def _anlage_mit_mitschrift(db, **felder):
     return a
 
 
-def _stand(anlage_id, quelle, stand_tag, stunde, zieltag, kwh):
+def _stand(anlage_id, quelle, stand_tag, stunde, zieltag, kwh, modell_tag_kwh=None):
     from datetime import datetime
     from backend.models.prognose_stand import PrognoseStand
     return PrognoseStand(anlage_id=anlage_id, quelle=quelle, stand_tag=stand_tag, stunde=stunde, zieltag=zieltag, kwh=kwh,
-                         erstellt_am=datetime(2026, 1, 1))
+                         modell_tag_kwh=modell_tag_kwh, erstellt_am=datetime(2026, 1, 1))
 
 
 def _zeilen(r) -> dict:
@@ -668,6 +668,13 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr, 
         db.add(_stand(a.id, "sfml", d, 13, d, ist + 9.0))
         db.add(_stand(a.id, "sfml", d, 23, d, ist + 0.5))                     # «Abend» (letzter des Tages)
         db.add(_stand(a.id, "eedc", d, 8, d, ist + 3.0))                      # eedc «Morgen»
+        # NoxCast (N-880): ``kwh`` = «Erwartung heute» (abends der gezählte Ertrag), ``modell_tag_kwh`` = «Prognose heute».
+        # Der 10.10. ist ein Tag von vor dem Bau: seine Stände tragen «Prognose heute» nicht.
+        fest = (lambda x: None) if d == t1 else (lambda x: x)
+        db.add(_stand(a.id, "noxcast", d, 12, d, ist + 2.5, fest(ist + 3.0)))  # «Mittag» liest weiter ``kwh``
+        db.add(_stand(a.id, "noxcast", d, 16, d, ist + 6.0, fest(ist + 4.0)))
+        db.add(_stand(a.id, "noxcast", d, 22, d, ist + 0.1, fest(ist + 3.0)))  # letzter Stand MIT «Prognose heute»
+        db.add(_stand(a.id, "noxcast", d, 23, d, ist + 0.1))                   # «Prognose heute» nicht verfügbar
     p = PVGISPrognose(anlage_id=a.id, abgerufen_am=datetime(2026, 1, 1), latitude=51.0, longitude=11.0, neigung_grad=30.0,
                       ausrichtung_grad=0.0, jahresertrag_kwh=3000.0, spezifischer_ertrag_kwh_kwp=300.0,
                       gesamt_leistung_kwp=10.0, ist_aktiv=True)
@@ -679,6 +686,9 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr, 
     r = await _route_stand(db, a.id, "vortag")
     z = _zeilen(r)
     assert r.guete.stand == "vortag" and r.guete.tage == 3 and r.guete.belastbar is False
+    # Kopfzeile: die gezählten Tage je Tabelle, nicht das Abfrage-Fenster (10.10.–8.11.).
+    assert (r.guete.erster_tag, r.guete.letzter_tag) == ("2026-10-10", "2026-10-12")
+    assert (r.quellen_vergleich.erster_tag, r.quellen_vergleich.letzter_tag) == ("2026-10-10", "2026-10-12")
     # Zwei Tabellen (K3-3 «Vergleichsmenge einer Tabelle»): Prognosegüte = Mindestfall, Quellen-Vergleich = jede Quelle.
     assert [(q, z[q].art) for q in z] == [("eedc", "quelle"), ("openmeteo", "quelle"), ("wie_gestern", "vergleich"),
                                          ("monatsmittel", "vergleich")]
@@ -705,10 +715,26 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr, 
     assert (set(morgen), set(morgen_q)) == ({"eedc", "wie_gestern", "monatsmittel"}, {"eedc", "sfml"}), \
         "«Morgen» nur aus der Mitschrift"
     assert (morgen["eedc"].tagesfehler_kwh, morgen_q["sfml"].schieflage_kwh) == (3.0, -1.0)
-    assert _quellen(await _route_stand(db, a.id, "mittag"))["sfml"].schieflage_kwh == 2.0, "erster Stand 12/13"
+    r_mittag = _quellen(await _route_stand(db, a.id, "mittag"))
+    assert r_mittag["sfml"].schieflage_kwh == 2.0, "erster Stand 12/13"
+    assert r_mittag["noxcast"].schieflage_kwh == 2.5, "NoxCast «Mittag» = «Erwartung heute» (``kwh``), nicht «Prognose heute»"
     r_abend = await _route_stand(db, a.id, "abend")
     assert _quellen(r_abend)["sfml"].schieflage_kwh == 0.5 and "eedc" not in _zeilen(r_abend) | _quellen(r_abend), \
         "eedc «Abend» ohne Endwert: keine Zeile"
+    # N-880: NoxCast «Abend» = «Prognose heute» des letzten Stands, der sie trägt (22 Uhr: Ist + 3,0) — nicht «Erwartung
+    # heute» des letzten Stands (Ist + 0,1, der gezählte Ertrag), und der 23-Uhr-Stand ohne Wert verdrängt ihn nicht.
+    # Gegenprobe im selben Aufruf: der 10.10. (Stände ohne «Prognose heute») hat keinen Wert und fehlt im Quellen-Vergleich,
+    # der damit über 11. und 12.10. zählt; die Prognosegüte hat am Abend keine Quelle mit Wert (Tabelle ohne Tag ⇒ ``None``).
+    nox_abend = _quellen(r_abend)["noxcast"]
+    assert (nox_abend.tagesfehler_kwh, nox_abend.schieflage_kwh) == (3.0, 3.0)
+    assert (r_abend.quellen_vergleich.tage, r_abend.quellen_vergleich.erster_tag, r_abend.quellen_vergleich.letzter_tag) \
+        == (2, "2026-10-11", "2026-10-12")
+    assert (r_abend.guete.tage, r_abend.guete.erster_tag, r_abend.guete.letzter_tag) == (0, None, None)
+    from backend.services import prognose_staende as _ps
+    alt = await _ps.stand_abend(db, a.id, "noxcast", t2)
+    assert (alt.stunde, alt.kwh, alt.modell_tag_kwh) == (23, 20.1, None), \
+        "Gegenprobe: die Lesestelle der übrigen Quellen nähme 23 Uhr, «Erwartung heute» 20,1 kWh"
+    assert await _ps.stand_abend_fest(db, a.id, "noxcast", t1) is None, "kein Nachfüllen für Tage vor dem Bau"
     ohne_param = await get_prognosen_genauigkeit_direkt(db, a.id, "mittag")
     assert ohne_param.guete.stand == "mittag", "ohne Parameter folgt der Stand dem Zeitpunkt"
 
@@ -718,10 +744,12 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr, 
     st = await get_staende(anlage_id=a.id, tag=t1, db=db)
     assert [(z.stand_tag, z.stunde, z.werte) for z in st.zeilen] == [
         ("2026-10-09", 22, {"sfml": 19.0}), ("2026-10-09", 23, {"sfml": 11.0}), ("2026-10-10", 6, {"sfml": 19.0}),
-        ("2026-10-10", 7, {"sfml": 9.0}), ("2026-10-10", 8, {"eedc": 13.0}), ("2026-10-10", 12, {"sfml": 12.0}),
-        ("2026-10-10", 13, {"sfml": 19.0}), ("2026-10-10", 23, {"sfml": 10.5})]
+        ("2026-10-10", 7, {"sfml": 9.0}), ("2026-10-10", 8, {"eedc": 13.0}),
+        ("2026-10-10", 12, {"sfml": 12.0, "noxcast": 12.5}), ("2026-10-10", 13, {"sfml": 19.0}),
+        ("2026-10-10", 16, {"noxcast": 16.0}), ("2026-10-10", 22, {"noxcast": 10.1}),
+        ("2026-10-10", 23, {"sfml": 10.5, "noxcast": 10.1})], "NoxCast je Stunde mit «Erwartung heute» (``kwh``), wie bisher"
     assert (st.quellen, st.ist_kwh, st.ist_grund, st.tagesvergleich, st.quellen_nicht_gezaehlt) == (
-        ["eedc", "sfml"], 10.0, None, True, [])
+        ["eedc", "noxcast", "sfml"], 10.0, None, True, [])
     # C5 (12.12.2026): der Treffer-Bereich um den Ertrag aus derselben Regel wie «Treffer» — Ist 10 ⇒ 7,5 … 12,5 kWh.
     assert (st.treffer_unten_kwh, st.treffer_oben_kwh) == (7.5, 12.5)
     jetzt = await get_staende(anlage_id=a.id, tag=None, db=db)
@@ -745,7 +773,7 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr, 
     assert set(g.grundmenge) == {"guete.tage", "quellen_vergleich.tage", "korrektur_nutzen_je_monat[].tage", "tage_liste[]",
                                  "korrektur_status.tage", "lernfaktor_lerntage.tage"}
     # O-5/O-6 (Stufe C4): Quelle der Seite und «seit» der Mitschrift nur für SFML/NoxCast (eedc trägt auch Stände).
-    assert (g.quelle_der_anlage, g.mitschrift_seit) == ("eedc", {"sfml": "2026-10-09"})
+    assert (g.quelle_der_anlage, g.mitschrift_seit) == ("eedc", {"sfml": "2026-10-09", "noxcast": "2026-10-10"})
 
     # Gegenprobe «wie gestern»: ohne das Ist vor dem Fenster fehlt der Wert am 10.10. ⇒ zwei gemeinsame Tage der
     # Prognosegüte; der Quellen-Vergleich (ohne «wie gestern») behält seine drei.
@@ -753,6 +781,8 @@ async def test_guete_in_kwh_je_stand_mit_vergleichsgroessen_und_nutzen(db, uhr, 
         TagesZusammenfassung.anlage_id == a.id, TagesZusammenfassung.datum == t1 - timedelta(days=1)))
     ohne_vortag = await _route_stand(db, a.id, "vortag")
     assert (ohne_vortag.guete.tage, ohne_vortag.quellen_vergleich.tage) == (2, 3)
+    assert (ohne_vortag.guete.erster_tag, ohne_vortag.quellen_vergleich.erster_tag) == ("2026-10-11", "2026-10-10"), \
+        "jede Tabelle nennt ihre eigenen Grenzen"
     # Gegenprobe Nutzen: roh und korrigiert vertauscht ⇒ das Vorzeichen kippt.
     for d, eedc, om in ((t1, 12.0, 15.0), (t2, 18.0, 25.0), (t3, 33.0, 20.0)):
         zeile = await _zeile(db, a.id, d)

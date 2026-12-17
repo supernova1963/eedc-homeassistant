@@ -73,11 +73,15 @@ export function GueteWahl({ vm }: { vm: PrognoseGueteVM }) {
   )
 }
 
-/** Grundmenge und «noch nicht belastbar» einer Tabelle — jede Tabelle nennt ihre eigenen Tage. */
+/** Grundmenge und «noch nicht belastbar» einer Tabelle — jede Tabelle nennt ihre eigenen Tage (erster bis letzter
+ *  gemeinsamer Tag) und den Stand, für den die Antwort gezählt hat (`g.stand`, nicht die Wahl: beim Umschalten steht
+ *  noch die vorige Antwort da). */
 function Kopfzeile({ antwort, g }: { antwort: GueteAntwort; g: GueteTabelle }) {
+  const erster = g.erster_tag ? formatDatum(g.erster_tag) : null
+  const letzter = g.letzter_tag ? formatDatum(g.letzter_tag) : null
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-      <span>{gemeinsameTageSatz(g.tage, formatZeitraumKurz(antwort.von, antwort.bis))}</span>
+      <span>{gemeinsameTageSatz(g.tage, erster, letzter, formatZeitraumKurz(antwort.von, antwort.bis), g.stand)}</span>
       {!g.belastbar && (
         <SimpleTooltip text={nichtBelastbarSatz(antwort.belastbar_ab_tagen)}>
           <span className={`${MARKE} bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300`}>

@@ -4790,7 +4790,8 @@ zeigt weiter die Karte «Wetter-Stratifizierung» (`api/routes/korrekturprofil.p
 **Welcher Prognosewert.** Für eedc, OpenMeteo und Solcast liest der Stand «Vortag» den Zeitpunkt `day_ahead`, «Mittag»
 `mittag`, «Abend» `abend` der Tageszeile (`STAND_ZU_ZEITPUNKT`, Auswahl in
 `services/prognose_genauigkeit_service.prognosen_zum_zeitpunkt`); «Morgen» und alle Stände von SFML und NoxCast kommen aus
-der Mitschrift (§4.1d, `NUR_MITSCHRIFT`). Query `stand` der Güte-Routen; die alte Query `zeitpunkt` der Route `/genauigkeit`
+der Mitschrift (§4.1d, `NUR_MITSCHRIFT`) — NoxCast am Stand «Abend» mit «Prognose heute» (`modell_tag_kwh` der Mitschrift,
+N-880, §4.1f «Stände»). Query `stand` der Güte-Routen; die alte Query `zeitpunkt` der Route `/genauigkeit`
 wirkt nur noch als Rückfall für `stand` (`day_ahead` → `vortag`):
 
 | Quelle | Vortag = Day-Ahead (Σ des first-write-Stundenprofils) | Mittag (first-write 12:00–13:59) | Abend (eingefrorener Tageswert) |
@@ -4879,14 +4880,14 @@ Schlüssel `(Anlage, Quelle, stand_tag, stunde, zieltag)` wird verworfen — der
 
 **Die Integrationen** (`staende_der_integrationen`). Mitgeschrieben wird jede Integration, die eedc erkennt — nicht nur die
 als Prognosequelle gewählte. Was sie nennt, wird unverändert übernommen (kein Wert ⇒ keine Zeile, eine gelieferte 0,0 ⇒
-Zeile); Zusatzfelder tragen diese Zeilen nicht.
+Zeile); Zusatzfelder tragen diese Zeilen nicht — außer `modell_tag_kwh` an der NoxCast-Zeile für heute (Spalte rechts).
 
 | Quelle | erkannt, wenn | `kwh` heute | `kwh` morgen | `stundenprofil` |
 | --- | --- | --- | --- | --- |
 | `solcast` über Home Assistant | `get_solcast_forecast(anlage)` liefert ein Ergebnis (Modus `ha_auto`/`ha_sensor` oder keine Konfiguration und Home Assistant erreichbar) — derselbe Weg wie der Prefetch | Eintrag von `tage_voraus` mit `datum = stand_tag`, Feld `kwh` | Eintrag mit `datum = stand_tag + 1` | `profil_fuer(stand_tag)` |
 | `solcast` mit API-Schlüssel (Modus `api`) | der Zwischenspeicher des Abrufs trägt ein Ergebnis (`solcast_api_zwischenspeicher`) | **keine Zeile** | Eintrag mit `datum = stand_tag + 1` | — |
 | `sfml` | `discover_prognose_sensoren("sfml")` findet Sensoren | Rolle `heute_kwh` | Rolle `morgen_kwh` | `prognose_adapter.sfml_profil_heute` mit `stand_tag` |
-| `noxcast` | `discover_prognose_sensoren("noxcast")` findet Sensoren (Erkennung unten) | «Erwartung heute» (`energy_expected_today`) | «Prognose morgen» (`energy_tomorrow`) | Attribut `hourly` von «Prognose heute» (`energy_today`), `prognose_adapter.noxcast_stundenprofil_aus_hourly` |
+| `noxcast` | `discover_prognose_sensoren("noxcast")` findet Sensoren (Erkennung unten) | «Erwartung heute» (`energy_expected_today`); dazu `modell_tag_kwh` ← «Prognose heute» (`energy_today`, Rolle `heute_kwh`; ohne Wert `NULL`, N-880) | «Prognose morgen» (`energy_tomorrow`) | Attribut `hourly` von «Prognose heute» (`energy_today`), `prognose_adapter.noxcast_stundenprofil_aus_hourly` |
 
 - **Solcast über das Datum, nicht über `daily_kwh`/`tomorrow_kwh`.** Die zwei Felder meinen den Tag des Abrufs, und der
   Zwischenspeicher reicht über Mitternacht (im freien Zugang 2 Stunden): um 00:05 trüge `daily_kwh` den Wert von gestern.
@@ -4899,6 +4900,13 @@ Zeile); Zusatzfelder tragen diese Zeilen nicht.
 - **SFML-Profil:** dieselbe Folge wie die Live-Sicht — Attribut `forecast` der Rolle `stundenprofil` für den Tag; trägt es
   dort keinen Wert, das Attribut `hours` der Rolle `heute_kwh`. `hours` trägt kein Datum: es ist, was SFML gerade als heute
   führt.
+- **NoxCast «Prognose heute» in `modell_tag_kwh`** (N-880): NoxCast führt für heute zwei Tageswerte — «Erwartung heute»
+  (bisher Erzeugtes plus Rest; am Abend ist das der Ertrag, den NoxCast selbst gezählt hat) und «Prognose heute», die NoxCast
+  um 6 Uhr festschreibt (Attribut `fixed_at`) und bis Mitternacht nicht mehr ändert. `kwh` bleibt «Erwartung heute» (Stände
+  «Morgen», «Mittag», Route «staende»); «Prognose heute» steht in der vorhandenen Spalte `modell_tag_kwh`, die an der Zeile
+  `eedc` die Σ der Modell-Slots trägt — beide Male der nicht nachgeführte Tageswert. Gelesen wird sie nur vom Stand «Abend»
+  der Güte (`prognose_staende.stand_abend_fest`). Stände von vor dem Update tragen den Wert nicht und werden nicht
+  nachgefüllt (auch nicht aus dem gespeicherten Stundenprofil).
 - **NoxCast-Profil:** die 24 Schlüssel von `hourly` nennen den **Stundenbeginn** (ISO-Zeit mit Zonenversatz; gezählt wird
   die Wanduhr des Schlüssels) ⇒ Backward-Slot = Stunde + 1 (`backward_slot_aus_period_start`); die Stunde 23:00 fällt auf
   Slot 0 des Folgetags und wird verworfen (wie bei SFML `hours`). Eine andere Schlüsselzahl als 24 ⇒ kein Profil, die
@@ -5014,8 +5022,10 @@ jede Zeile der Tabelle einen Wert hat. Ohne jede Quellen-Zeile bleibt die Tabell
 Lernfaktor und der Korrektur-Wächter lassen Tage mit Ist ≤ 0,5 kWh aus).
 
 **Vergleichsmenge je Tabelle** (Regelblatt: «Vergleichsmenge einer Tabelle = die Tage, an denen jede Zeile der Tabelle
-einen Wert hat»). Die Antwort trägt zwei Tabellen mit **eigenen** gemeinsamen Tagen, jede mit eigenem `tage` und eigenem
-`belastbar`:
+einen Wert hat»). Die Antwort trägt zwei Tabellen mit **eigenen** gemeinsamen Tagen, jede mit eigenem `tage`, eigenem
+`belastbar` und dem ersten und letzten ihrer gemeinsamen Tage (`erster_tag`, `letzter_tag`, ISO; `null` ohne gemeinsamen
+Tag — Auswahl aus den gemeinsamen Tagen, keine Rechnung; dazwischen können Tage fehlen). Die Kopfzeile beider Blöcke nennt
+diese Tage und den Stand der Antwort (`stand`), nicht das Abfrage-Fenster; ohne gemeinsamen Tag nennt sie das Fenster:
 
 ```
 guete              «Prognosegüte»: eedc, openmeteo («Wetterdienst ohne Korrektur»), wie_gestern, monatsmittel
@@ -5059,7 +5069,16 @@ Zeile `openmeteo`.
 | Quelle | Vortag | Morgen | Mittag | Abend |
 | --- | --- | --- | --- | --- |
 | eedc, OpenMeteo, Solcast | Day-Ahead-Spalte (§4.1c) | Mitschrift: letzter Stand 6–8 Uhr (§4.1d) | Mittags-Spalte | Abend-Spalte |
-| SFML, NoxCast | Mitschrift: letzter Stand des Vortags | wie links | Mitschrift: erster Stand 12 oder 13 Uhr | Mitschrift: letzter Stand des Tages |
+| SFML | Mitschrift: letzter Stand des Vortags | wie links | Mitschrift: erster Stand 12 oder 13 Uhr | Mitschrift: letzter Stand des Tages |
+| NoxCast | Mitschrift: letzter Stand des Vortags | wie links | Mitschrift: erster Stand 12 oder 13 Uhr | Mitschrift: «Prognose heute» (`modell_tag_kwh`) des letzten Stands des Tages, der sie trägt (`stand_abend_fest`, N-880) |
+
+**NoxCast am Stand «Abend»** (N-880, `ABEND_AUS_FESTEM_TAGESWERT`): «Erwartung heute» (`kwh`) ist am Abend der Ertrag, den
+NoxCast selbst gezählt hat («Erwartung Rest heute» 0,0) — keine Vorhersage; gezählt wird deshalb «Prognose heute», der
+Tageswert, den NoxCast um 6 Uhr festschreibt. Ein Tag ohne diesen Wert in der Mitschrift (vor dem Update, «Prognose heute»
+den ganzen Tag nicht verfügbar) hat für NoxCast am Stand «Abend» keinen Wert; der Quellen-Vergleich zählt am Stand «Abend»
+dann nur die Tage ab dem Update (Vergleichsmenge je Tabelle, oben). NoxCast zählt den Ertrag an den Sensoren, die in NoxCast
+eingetragen sind; zählen sie etwas anderes als der Zähler, den eedc liest (zum Beispiel DC statt AC), steht der Unterschied
+in jeder Zahl — eedc rechnet nicht um.
 
 **Regel F-21 — an welcher Anlage eine Quelle des Home Assistant zählt** (`quellen_der_anlage`, eine Stelle; gesetzt
 nach Empfehlung). SFML, NoxCast und Solcast über Home Assistant gehören zum Home Assistant, nicht zu einer
@@ -5215,7 +5234,7 @@ Grund in `quellen_nicht_gezaehlt`, nie als Zeile, Kachel, Stand oder Linie.
 
 | Route (`api/routes/…`) | liest | Tage |
 | --- | --- | --- |
-| `GET /prognosen/{id}/guete` (`prognose_guete.py`; `tage` 7–90, Standard 30; `stand`) | die Tabellen «Prognosegüte» (`guete`) und «Quellen-Vergleich» (`quellen_vergleich`), die Tage-Liste, den Nutzen der Korrektur (§4.1f) und `lernfaktor_lerntage` über das Fenster heute−`tage` … gestern | je Tabelle eigene gemeinsame Tage (`guete.tage`, `quellen_vergleich.tage`); belastbar ab 20 |
+| `GET /prognosen/{id}/guete` (`prognose_guete.py`; `tage` 7–90, Standard 30; `stand`) | die Tabellen «Prognosegüte» (`guete`) und «Quellen-Vergleich» (`quellen_vergleich`), die Tage-Liste, den Nutzen der Korrektur (§4.1f) und `lernfaktor_lerntage` über das Fenster heute−`tage` … gestern | je Tabelle eigene gemeinsame Tage (`guete.tage`, `quellen_vergleich.tage`) mit erstem und letztem Tag (`…erster_tag`, `…letzter_tag`); belastbar ab 20 |
 | `GET /prognosen/{id}/guete/kalender` (`quelle`; ohne Angabe die gewünschte Quelle, wenn sie zählt, sonst eedc) | je Kalendertag Abweichung und Stufe der Quelle | Tage mit Abweichung = gemeinsame Tage der Prognosegüte desselben Stands und Fensters, an denen auch die Quelle einen Wert hat (`quelle_in_prognoseguete`) |
 | `GET /prognosen/{id}/guete/lagen` (`tage` Standard 90) | die Tabelle «Prognosegüte» je Wetterlage und je Monat, dazu der Quellen-Vergleich je Wetterlage und je Monat | Σ der Lagen = Σ der Monate = `guete.tage` bzw. `quellen_vergleich.tage` |
 | `GET /prognosen/{id}/staende` (`tag`, Standard heute) | die Mitschrift der gezählten Quellen für den Tag (Stände des Vortags und des Tages, §4.1d) und das Ist | — |
