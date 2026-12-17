@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import zipfile
@@ -681,6 +682,9 @@ async def _gegenproben_ersetzen(eine1: bytes, welt: BackupWelt, tmp_path: Path, 
         kennung = auftrag.lies_auftrag(v)["buehne"]
         fremd = buehne.ordner(v) / ("x" * len(kennung))
         fremd.mkdir()
+        # Das Alter der fremden Bühne setzt der Test selbst (Zeit der Welt), nicht die echte Uhr — sonst ist sie ab
+        # START + 10 Tagen − UNBESTAETIGT_S «zu jung» und bleibt stehen.
+        os.utime(fremd, (START.timestamp(), START.timestamp()))
         weg = buehne.raeume_alte(v, jetzt_s=START.timestamp() + 10 * 86400)
         assert (buehne.ordner(v) / kennung).is_dir() and kennung not in weg and fremd.name in weg
         # M1 (2): fehlt die Bühne trotzdem, ist das Übernommene übernommen — Ergebnis «übernommen» mit dem Satz, Auftrag abgeschlossen;
