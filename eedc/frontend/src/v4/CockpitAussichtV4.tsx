@@ -27,7 +27,7 @@ import { DatumPicker } from '../components/ui/DatumPicker'
 import { BlockShell, BlockStackSkeleton, HerkunftZeile, KpiStrip, type Block, type KpiStripItem, type WertHerkunft } from '../components/blocks'
 import { ParkProvider, ParkFuss, usePark, Parkbar } from '../components/park'
 import {
-  BLOCK_IDENTITAET, STATUS_ICONS, WT_KURZ, PROGNOSE_QUELLEN_NAME, fmtZahl,
+  ARBEITSZAHL_TITEL, BLOCK_IDENTITAET, STATUS_ICONS, WT_KURZ, PROGNOSE_QUELLEN_NAME, fmtZahl,
   pvErtragKwh, pvVormittagKwh, pvNachmittagKwh,
   prognoseSummeKwh, prognoseDurchschnittKwh, prognoseQuelleLabel,
   unvollstaendigHerkunft,
@@ -452,7 +452,7 @@ function CockpitAussichtInner({ anlageId }: { anlageId: number | undefined }) {
     if (wp && wp.length > 0 && !park.istGeparkt('el:aussicht-wp')) {
       list.push({
         id: 'wp-aussicht', title: 'Wärmepumpe — Ausblick', ...BLOCK_IDENTITAET.wpAussicht,
-        summary: 'Effizienz-Trend (JAZ) + erwartete Heizsaison',
+        summary: `Effizienz-Trend (${ARBEITSZAHL_TITEL.gesamt}) + erwartete Heizsaison`,
         defaultOpen: false,
         render: () => <Parkbar id="el:aussicht-wp" titel="Wärmepumpe — Ausblick"><WpAussicht wpDashboards={wp} /></Parkbar>,
       })

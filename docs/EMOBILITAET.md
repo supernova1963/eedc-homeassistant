@@ -114,8 +114,8 @@ abgeleitet) ist «keine Aussage»: über mehrere Monate zählen nur die Monate m
 Die eine Frage «trägt die Zeile eine Aufteilung?» stellt `core/field_definitions/reader.py::hat_pv_aufteilung`; die Menge
 heißt `EmobFakten.ladung_mit_pv_wert_kwh`. **Eine 0 aus Home Assistant an «Ladung PV» ist 0** (Grundregel Quellentreue, CLAUDE.md): der Monatsabschluss
 schlägt sie als «0 — kein Zuwachs» vor (HA-Statistik und MQTT), Statistik-Import, Vorschau und «Aus HA laden» übernehmen
-sie, eine gespeicherte 0 ersetzt der Import nur mit «überschreiben» (Regel 4, `core/field_definitions/heimladung.py::
-HEIMLADE_MENGEN_FELDER`). Steht der PV-Zähler, obwohl mit PV geladen wurde, zeigt eedc 0 % — wie Home Assistant den Zähler
+sie, eine gespeicherte 0 ersetzt der Import nur mit «überschreiben» (Regel 4; seit N-881 an jedem Zählerfeld, die Liste
+`HEIMLADE_MENGEN_FELDER` ist entfallen — BERECHNUNGEN «Eine 0 aus Home Assistant ist 0»). Steht der PV-Zähler, obwohl mit PV geladen wurde, zeigt eedc 0 % — wie Home Assistant den Zähler
 führt; den abgeleiteten Anteil gibt es erst, wenn der Anwender das Feld leert.
 
 **4.5 Netzladung und Preis.** Vorrang der Netzladung für Geld: Zähler «Netzbezug zum Wallbox-Tarif» → evcc-Regel bzw.

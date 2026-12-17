@@ -30,7 +30,6 @@ from backend.core.field_definitions import (
     einheit_fuer,
     get_basis_felder,
     get_felder_fuer_investition,
-    ist_heimlade_mengen_feld,
     ist_stand_feld,
     ist_zaehler_differenz_feld,
 )
@@ -68,23 +67,19 @@ if TYPE_CHECKING:  # pragma: no cover — nur für die Signatur, kein Laufzeit-I
 
 router = APIRouter()
 
-#: N-555 Regel 4: der Wortlaut eines 0-Vorschlags bei einem Heimlade-Mengenfeld —
-#: EINE Zeichenkette für HA-Statistik und MQTT (die Quelle steht ohnehin am Vorschlag).
+#: Der Wortlaut eines 0-Vorschlags — EINE Zeichenkette für HA-Statistik, MQTT und Geräte-Connector (die Quelle steht
+#: ohnehin am Vorschlag).
+#:
+#: ⭐ **Eine 0 der Quelle ist ein Vorschlag — an jedem Zählerfeld** (Grundregel Quellentreue; Gernot 17.12.2026: «Wenn HA
+#: als Ergebnis der Abfrage 0 für den Vorschlag ausgibt ist es 0.», N-881). Die Quelle trägt ein Feld nur, wenn sie im
+#: Monat Daten hat: die HA-Statistik nur Sensoren mit Statistik-Zeilen (``lade_ha_statistik_werte``: ``differenz is not
+#: None``), die MQTT-Standreihe nur Keys mit beiden Rändern (``mqtt_monats_deltas``), der Geräte-Connector nur mit zwei
+#: Snapshots (``connector._calc_month_delta``). Eine 0 darin heißt «Daten da, kein Zuwachs»; ohne Daten im Monat gibt es
+#: keinen Vorschlag. Bis 17.12.2026 nahm der Vorschlag eine 0 an «PV-Erzeugung» (Module, Wechselrichter,
+#: Balkonkraftwerk) nicht an (Ausnahme N-721, «eine eingefrorene Integration ergäbe dort ebenfalls 0»), der Connector
+#: keine 0 überhaupt — das Feld blieb leer, und der Anlagenwert füllte den Anteil des stehenden Strings mit Ertrag, den
+#: Home Assistant dort nicht führt. Ein eingefrorener Sensor ist ein Fehler der Quelle; ihn benennt der Daten-Checker.
 NULL_VORSCHLAG_BESCHREIBUNG = "0 — kein Zuwachs"
-
-#: N-721: die Zählerfelder, bei denen eine gemessene **0** aus HA oder MQTT **kein** Vorschlag wird — die PV-Erzeugung
-#: (Module, Wechselrichter, Balkonkraftwerk): eine eingefrorene Integration ergäbe dort ebenfalls 0 und verdrängte die
-#: Verteilung des Anlagenwerts. Jedes andere Zählerfeld liefert mit einer 0 eine Messung: die Statistik bzw. die
-#: Standreihe trägt den Sensor nur, wenn sie im Monat Daten hat — bis 12.10.2026 stand dort statt der 0 der Vormonat mit
-#: dem Abzeichen «geschätzt» (Einspeisung 55, Entladung 40, Heizenergie 900). «Ladung PV» stand bis 17.12.2026 mit in der
-#: Liste; seit 17.12.2026 (Grundregel Quellentreue; Gernot: «Wenn HA als Ergebnis der Abfrage 0 für den Vorschlag ausgibt ist es 0.») ist
-#: ihre 0 ein Wert wie die der übrigen Heimlade-Mengenfelder (``core/field_definitions/heimladung.py``, Regel 4).
-NULL_KEIN_VORSCHLAG_FELDER = frozenset({"pv_erzeugung_kwh"})
-
-
-def null_ist_vorschlag(feld: str) -> bool:
-    """Wird eine gemessene 0 dieses (Zähler-)Feldes vorgeschlagen? (N-721; Innengeräte-Keys über ``basis_feld_key``)."""
-    return basis_feld_key(feld) not in NULL_KEIN_VORSCHLAG_FELDER
 
 
 # =============================================================================
@@ -466,7 +461,9 @@ def _verteile_gesamtwert(
     `_distribute_by_param` direkt.
     """
     from backend.api.routes.connector import _mapped_or_distribute
-    if wert is None or wert <= 0:
+    # N-881: ein Delta 0 (zwei Snapshots, kein Zuwachs) ist ein Wert und geht als 0 an jedes Gerät; ein negatives Delta
+    # (Zählerreset) und ein fehlendes bleiben ohne Vorschlag.
+    if wert is None or wert < 0:
         return
     geraete = [i for i in anlage.investitionen if i.typ == inv_typ]
     if not geraete:
@@ -605,19 +602,17 @@ async def lade_mqtt_monatsmengen(
 
     # Investitions-Felder: inv/{inv_id}/{key}
     #
-    # N-555 Regel 4 / N-721: eine 0 ist ein Wert. `mqtt_monats_deltas` liefert einen
+    # N-555 Regel 4 / N-721 / N-881: eine 0 ist ein Wert. `mqtt_monats_deltas` liefert einen
     # Key nur, wenn im Monat beide Ränder der Zählerreihe stehen — eine 0 hier heißt
     # also „Daten da, kein Zuwachs", nie „keine Daten" (das fehlt im Ergebnis). Bis
     # 25.09.2026 fraß der `<= 0`-Filter hier die Heimlade-0 (der Fahrverbrauch sprang
     # als Heimladung ein), bis 12.10.2026 verwarf `mqtt_monats_mengen` jede 0 schon
-    # selbst. Ausgenommen bleibt die PV-Erzeugung (`null_ist_vorschlag`); «Ladung PV» seit 17.12.2026 nicht mehr (Grundregel Quellentreue).
+    # selbst, bis 17.12.2026 blieb die PV-Erzeugung ausgenommen (N-881, Grundregel Quellentreue).
     for mqtt_key, val in monats_mengen.items():
         if not mqtt_key.startswith("inv/") or val is None or val < 0:
             continue
         ziel = _mqtt_inv_feld(mqtt_key)
         if not ziel:
-            continue
-        if val == 0 and not null_ist_vorschlag(ziel[1]):
             continue
         mqtt_inv_energy.setdefault(ziel[0], {})[ziel[1]] = val
 
@@ -887,13 +882,14 @@ async def baue_basis_feld(
     # Connector-Vorschlag einfügen
     if ctx.connector.delta and feld in ctx.connector.delta:
         conn_wert = ctx.connector.delta[feld]
-        if conn_wert is not None and conn_wert > 0:
+        # N-881: ein Delta 0 aus zwei Snapshots ist «kein Zuwachs», ein Wert wie bei HA-Statistik und MQTT.
+        if conn_wert is not None and conn_wert >= 0:
             vorschlaege.insert(0, Vorschlag(
                 wert=round(conn_wert, 1),
                 quelle=VorschlagQuelle.LOCAL_CONNECTOR,
                 # Basis-Feld = anlagenweiter Zählerstand, nichts verteilt.
                 konfidenz=KONFIDENZ_CONNECTOR_GEMESSEN,
-                beschreibung="Vom Wechselrichter (Zählerstand-Differenz)",
+                beschreibung=_connector_text(conn_wert),
             ))
 
     # MQTT Inbound-Vorschlag einfügen (Konfidenz 91)
@@ -997,24 +993,19 @@ async def _ergaenze_investitions_vorschlaege(
     # den Filter stand die mit Konfidenz 92 ÜBER dem korrekt
     # gerechneten Vorschlag (s. `ist_zaehler_differenz_feld`).
     #
-    # N-555 Regel 4 (E1 eng): bei den Heimlade-Mengenfeldern (Wallbox „Ladung
-    # gesamt" und seit 17.12.2026 „Ladung PV" (Grundregel Quellentreue), E-Auto „Heim: Netz" und der alte Gesamtwert) wird auch eine **0**
-    # vorgeschlagen. `ha_stats_werte` trägt nur Sensoren, für die die Statistik im
-    # Monat Daten hat (`lade_ha_statistik_werte`: `differenz is not None`) — eine 0
-    # darin ist gemessen. Ohne sie blieb das Feld leer, und im abgeschlossenen
-    # Monat sprang der Fahrverbrauch als Heimladung ein (Johnny_1993, 1.364 kWh).
-    # N-721: dieselbe Regel für jedes Zählerfeld außer der PV-Erzeugung
-    # (`null_ist_vorschlag`) — Speicher, Wärmepumpe, Kilometer, Sonstiges.
-    null_ist_wert = (
-        ist_heimlade_mengen_feld(getattr(inv, "typ", None), feld) or null_ist_vorschlag(feld)
-    )
+    # Eine **0** ist an jedem Zählerfeld ein Vorschlag (N-555 Regel 4, N-721, N-881 —
+    # Grundregel Quellentreue, Kasten an ``NULL_VORSCHLAG_BESCHREIBUNG``): `ha_stats_werte`
+    # trägt nur Sensoren, für die die Statistik im Monat Daten hat — eine 0 darin ist
+    # gemessen. Ohne sie blieb das Feld leer: im abgeschlossenen Monat sprang der
+    # Fahrverbrauch als Heimladung ein (Johnny_1993, 1.364 kWh), ein stehender String
+    # bekam einen Anteil am Anlagenwert (N-881).
     if (
         strategie == "sensor" and sensor_id and sensor_id in ctx.ha_stats_werte
         # N-666: Innengeräte-Keys (`…_kwh-3`) über `basis_feld_key` — wie „Aus HA laden" (N-622).
         and ist_zaehler_differenz_feld(basis_feld_key(feld))
     ):
         stats_wert = ctx.ha_stats_werte[sensor_id]
-        if stats_wert > 0 or (null_ist_wert and stats_wert == 0):
+        if stats_wert >= 0:
             vorschlaege.insert(0, Vorschlag(
                 wert=round(stats_wert, 1),
                 quelle=VorschlagQuelle.HA_STATISTICS,
@@ -1043,7 +1034,11 @@ async def _ergaenze_investitions_vorschlaege(
     inv_conn_values = ctx.connector.inv_verteilung.get(inv.id, {})
     if feld in inv_conn_values:
         conn_wert = inv_conn_values[feld]
-        if conn_wert > 0:
+        # N-881: ein Delta 0 ist «kein Zuwachs», ein Wert. Zerlegt auf mehrere Geräte trägt auch ein Gesamtwert 0
+        # Hinweis, Konfidenz «verteilt» und Marke wie jeder zerlegte Wert — gemessen hat der Connector den Gesamtwert,
+        # nicht das Gerät (A3/a2); mit der Marke gilt das Modul in der PV-Auflösung (P7) weiter als ohne eigenen Wert.
+        # Bei genau einem Empfänger (ein Gerät, ausdrückliche Zuordnung) bleibt «0 — kein Zuwachs», «gemessen».
+        if conn_wert >= 0:
             verteilt_hinweis = ctx.connector.verteilt_hinweis.get(inv.id, {}).get(feld)
             vorschlaege.insert(0, Vorschlag(
                 wert=round(conn_wert, 1),
@@ -1055,7 +1050,7 @@ async def _ergaenze_investitions_vorschlaege(
                 beschreibung=(
                     f"Vom Wechselrichter — Gesamtwert, {verteilt_hinweis}"
                     if verteilt_hinweis
-                    else "Vom Wechselrichter (Zählerstand-Differenz)"
+                    else _connector_text(conn_wert)
                 ),
                 # #352: der Client meldet die Marke beim Speichern
                 # zurück, damit der zerlegte Wert in der Provenance
@@ -1068,18 +1063,22 @@ async def _ergaenze_investitions_vorschlaege(
     # MQTT Inbound-Vorschlag einfügen (Konfidenz 91)
     mqtt_inv_values = ctx.mqtt_inv_energy.get(inv.id, {})
     if feld in mqtt_inv_values:
-        # Eine 0 steht hier nur bei Feldern, deren 0 ein Wert ist (Filter in
-        # `lade_mqtt_monatsmengen`, N-555/N-721) — und dann mit ihrem eigenen Wortlaut.
+        # Eine 0 steht hier nur mit beiden Rändern der Standreihe (`lade_mqtt_monatsmengen`) — mit ihrem eigenen Wortlaut.
         vorschlaege.insert(0, Vorschlag(
             wert=mqtt_inv_values[feld],
             quelle=VorschlagQuelle.MQTT_INBOUND,
             konfidenz=91,
             beschreibung=(
                 "Aus MQTT-Zählerständen (Differenz über den Monat)"
-                if mqtt_inv_values[feld] > 0 or not null_ist_wert
+                if mqtt_inv_values[feld] > 0
                 else NULL_VORSCHLAG_BESCHREIBUNG
             ),
         ))
+
+
+def _connector_text(conn_wert: float) -> str:
+    """Wortlaut eines gemessenen (nicht zerlegten) Connector-Vorschlags — bei 0 «0 — kein Zuwachs» (N-881)."""
+    return "Vom Wechselrichter (Zählerstand-Differenz)" if conn_wert > 0 else NULL_VORSCHLAG_BESCHREIBUNG
 
 
 #: K1 «Keine», Abschnitt 2i: Konfidenz der gespeicherten Summe — über dem Vormonat (80), unter den gemessenen Quellen (91–95).

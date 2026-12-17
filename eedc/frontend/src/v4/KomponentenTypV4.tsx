@@ -51,7 +51,7 @@ import type { InfothekEintrag } from '../types/infothek'
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/gi, '-')
 /** block-präfixierte parkId je KPI (Kollisionsschutz über mehrere Blöcke). */
 const mitParkId = (prefix: string, kpis: KpiStripItem[]): KpiStripItem[] =>
-  kpis.map((k) => ({ ...k, parkId: `kpi:${prefix}-${slug(k.title)}` }))
+  kpis.map((k) => ({ ...k, parkId: `kpi:${prefix}-${slug(k.parkSchluessel ?? k.title)}` }))
 
 /** `parameter`-Schlüssel, die oben schon als benannte Zeile stehen — der
  *  Roh-Dump darunter überspringt sie (N119). Ohne das zeigte ein #229-Modul

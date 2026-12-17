@@ -16,7 +16,7 @@ import {
 import ChartTooltip from '../ui/ChartTooltip'
 import { ChartLegende, SegmentControl } from '../ui'
 import { HerkunftZeile } from '../blocks'
-import { MONAT_KURZ, SAISON_FENSTER, SERIEN_PALETTE, CHART_HOVER_CURSOR, SERIE_GEDIMMT, xAchse, yAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, fmtZahl } from '../../lib'
+import { ARBEITSZAHL_TITEL, MONAT_KURZ, SAISON_FENSTER, SERIEN_PALETTE, CHART_HOVER_CURSOR, SERIE_GEDIMMT, xAchse, yAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, fmtZahl } from '../../lib'
 import type { InvestitionMonatsdaten } from '../../api/investitionen'
 import { useLegendenToggle } from '../../hooks'
 import { mitAnzahl } from '../../lib/plural'
@@ -242,8 +242,8 @@ function saisonFussText(
   }
   if (modus === 'jaz') {
     return hatGetrennteStrom
-      ? 'Saison-JAZ = nur Heizung (Warmwasser ausgeklammert, getrennte Strommessung).'
-      : 'Saison-JAZ = alle Funktionen zusammen (inkl. Warmwasser) — keine getrennte Strommessung erfasst.'
+      ? `${ARBEITSZAHL_TITEL.saison} = nur Heizung (Warmwasser ausgeklammert, getrennte Strommessung).`
+      : `${ARBEITSZAHL_TITEL.saison} = alle Funktionen zusammen (inkl. Warmwasser) — keine getrennte Strommessung erfasst.`
   }
   return hatGetrennteStrom
     ? 'Saison-Strom = Gesamtstrom des Geräts (Heizen + Warmwasser, bei gemessenem Kühlzähler auch Kühlen).'
@@ -313,7 +313,9 @@ export function WaermepumpeVergleich({ monatsdaten, jazJeMonat, hatGetrennteStro
     cfg, modus, kdAktiv, farben: jahrFarben,
   })
 
-  const achsenLabel = modus === 'jaz' ? 'JAZ' : kdAktiv ? 'kWh/Kd' : 'kWh'
+  // N-882 (Fachregel WK-12): der Name nennt den Zeitraum — je Monat «Arbeitszahl», über das Saison-Fenster
+  // «Saison-Arbeitszahl» (bis 17.12.2026 beides «JAZ»).
+  const achsenLabel = modus === 'jaz' ? ARBEITSZAHL_TITEL.saison : kdAktiv ? 'kWh/Kd' : 'kWh'
   const wertText = (v: number, zeile?: Record<string, unknown>): string =>
     saisonWertText(
       v, modus, kdAktiv,
@@ -331,8 +333,8 @@ export function WaermepumpeVergleich({ monatsdaten, jazJeMonat, hatGetrennteStro
         <SegmentControl
           ariaLabel="Kennzahl"
           optionen={kdMoeglich
-            ? [{ key: 'strom', label: 'Strom' }, { key: 'jaz', label: 'JAZ' }, { key: 'kd', label: 'kWh/Kd' }] as const
-            : [{ key: 'strom', label: 'Strom' }, { key: 'jaz', label: 'JAZ' }] as const}
+            ? [{ key: 'strom', label: 'Strom' }, { key: 'jaz', label: ARBEITSZAHL_TITEL.monat }, { key: 'kd', label: 'kWh/Kd' }] as const
+            : [{ key: 'strom', label: 'Strom' }, { key: 'jaz', label: ARBEITSZAHL_TITEL.monat }] as const}
           value={modus}
           onChange={setModus}
         />
@@ -382,7 +384,7 @@ export function WaermepumpeVergleich({ monatsdaten, jazJeMonat, hatGetrennteStro
               <BarChart data={monatData} margin={{ top: ACHSEN_MARGIN_TOP }}>
                 <CartesianGrid strokeDasharray="3 3" className="stroke-gray-200 dark:stroke-gray-700" vertical={false} />
                 <XAxis dataKey="name" {...xAchse()} /* achsen-allow: Zeit-/Kategorie-Achse (Monat) */ />
-                <YAxis domain={modus === 'jaz' ? [0, 6] : undefined} {...yAchse(false)} tickFormatter={achsenTick} label={achsenEinheit(modus === 'jaz' ? 'JAZ' : 'kWh')} />
+                <YAxis domain={modus === 'jaz' ? [0, 6] : undefined} {...yAchse(false)} tickFormatter={achsenTick} label={achsenEinheit(modus === 'jaz' ? ARBEITSZAHL_TITEL.monat : 'kWh')} />
                 <Tooltip cursor={CHART_HOVER_CURSOR} content={<ChartTooltip formatter={(v) => modus === 'jaz' ? fmtZahl(v, 2) : `${v} kWh`} />} />
                 <Legend content={<ChartLegende onItemClick={legende.onItemClick} />} />
                 {jahre.map((jahr, i) => (
@@ -404,7 +406,7 @@ export function WaermepumpeVergleich({ monatsdaten, jazJeMonat, hatGetrennteStro
                     eine feste Skala wie bei der JAZ [0,6] würde Anlagen abschneiden. */}
                 <YAxis domain={modus === 'jaz' ? [0, 6] : undefined} {...yAchse(false)} tickFormatter={achsenTick} label={achsenEinheit(achsenLabel)} />
                 <Tooltip cursor={CHART_HOVER_CURSOR} content={<ChartTooltip formatter={(v, _n, zeile) => wertText(v, zeile)} />} />
-                <Bar dataKey="value" name={modus === 'jaz' ? 'JAZ' : kdAktiv ? 'Strom je Heizgradtag' : 'Strom'}>
+                <Bar dataKey="value" name={modus === 'jaz' ? ARBEITSZAHL_TITEL.saison : kdAktiv ? 'Strom je Heizgradtag' : 'Strom'}>
                   {saisonData.map((s, i) => (
                     <Cell key={i} fill={jahrFarben[i % jahrFarben.length]} fillOpacity={s.vollstaendig ? 1 : SERIE_GEDIMMT} />
                   ))}

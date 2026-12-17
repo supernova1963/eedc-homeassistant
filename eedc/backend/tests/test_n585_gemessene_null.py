@@ -9,9 +9,10 @@ Nulleinspeisung verlor Eigenverbrauch, Quote, Erlös und Netto-Ertrag.
 **gemessen** hat, trägt deren Wert auch dann, wenn er 0 ist. Gemessen heißt bei der HA-Statistik mindestens ein
 Intervall (Anker + eine Zeile oder zwei Zeilen — ``SensorMonatswert.intervalle``), bei der Tagesebene mindestens eine
 Stunde mit Wert (``*_erfasst``). Eine einzelne Statistik-Zeile misst kein Intervall; ihre 0 wäre erfunden. Die 0 gilt für
-Einspeisung, Netzbezug, den Anlagen-PV-Zähler und die Gerätefelder von Speicher, Balkonkraftwerk, Wallbox und E-Auto —
-**nicht** für den PV-String (Halteprobe unten, Grund im Bauplan). Die Wärmepumpe folgt seit HA-Bauform E4d (Bauplan §8a,
-Rest N-585): Strom 0 und Wärme 0 gemessen ist „kein Betrieb im Zeitraum".
+Einspeisung, Netzbezug, den Anlagen-PV-Zähler und die Gerätefelder von Speicher, Balkonkraftwerk, Wallbox und E-Auto;
+seit N-881 (17.12.2026, Grundregel Quellentreue) für jedes Zählerfeld jedes Geräts, auch den PV-String (bis dahin
+ausgenommen, Halteprobe ``test_halteprobe_string_flach_tage_tragen_nicht`` jetzt umgedreht). Die Wärmepumpe folgt seit HA-Bauform E4d
+(Bauplan §8a, Rest N-585): Strom 0 und Wärme 0 gemessen ist „kein Betrieb im Zeitraum".
 
 **Datenstand wie im Betrieb** (Matrix-Bausteine, ``pv_achse_matrix.py``): HA-Langzeitstatistik im Recorder-Schema mit
 dem echten ``HAStatisticsService``, Tageszeilen über den echten ``aggregate_day`` für Juni und die drei Juli-Tage — HA
@@ -418,11 +419,24 @@ async def test_halteprobe_string_flach_neben_anlagenzaehler():
 
 
 async def test_halteprobe_string_flach_tage_tragen_nicht():
-    """Halteprobe für den Weg, auf dem die Tage den Monat nicht tragen (Tagesspur beginnt nach dem Ersten, Entscheid H-N5-1):
-    dort gilt die Monatsregel N-585 — ein String gemessen 0 nimmt dem Anlagenzähler seinen Rest nicht (PV 63, nicht 27)."""
-    async with _Lauf("F02", _zusatz(), {"sensor.pv_sued": (_null, None)}, tage=mx.TAGE_JUNI + mx.TAGE_JULI[1:]) as (db, aid, _ids):
+    """Der Weg, auf dem die Tage den Monat nicht tragen (Tagesspur beginnt nach dem Ersten, Entscheid H-N5-1): seit N-881
+    (17.12.2026, Grundregel Quellentreue) ist die gemessene 0 eines Strings auch hier ein Wert — PV 27 wie auf dem Weg mit
+    Tagen (bis dahin 63: Halteprobe der Monatsregel N-585, der stehende String bekam den Rest des Anlagenzählers). In
+    derselben Welt: ein Sonstiges-Verbraucher mit flachem Zähler trägt im HA-Sammler 0 (bis dahin fiel der Typ heraus);
+    Gegenprobe: das Ladepreis-Feld des Speichers (kein Zählerfeld, der HA-Wert wäre die Preis-Spreizung) kommt mit 0 nicht
+    als Wert (bis dahin galt jede 0 eines Speicherfelds)."""
+    import backend.api.routes.aktueller_monat as am
+
+    akku = _zusatz()["Akku"]
+    zusatz = _zusatz(Sonstig=("sonstiges", {"kategorie": "verbraucher"}, {"verbrauch_sonstig_kwh": _null}),
+                     Akku=(akku[0], akku[1], {**akku[2], "speicher_ladepreis_cent": _null}))
+    async with _Lauf("F02", zusatz, {"sensor.pv_sued": (_null, None)}, tage=mx.TAGE_JUNI + mx.TAGE_JULI[1:]) as (db, aid, ids):
         d = await _monat(db, aid, mx.JULI)
-        assert _r(d["pv_erzeugung_kwh"]) == 63.0, d["pv_erzeugung_kwh"]
+        assert _r(d["pv_erzeugung_kwh"]) == 27.0, d["pv_erzeugung_kwh"]
+        a = (await db.execute(select(Anlage).where(Anlage.id == aid))).scalar_one()
+        ha = await am._collect_ha_statistics_data(a, mx.JAHR, mx.JULI)
+        assert ha[f"inv_{ids['Sonstig']}_verbrauch_sonstig_kwh"][0] == 0.0
+        assert f"inv_{ids['Akku']}_speicher_ladepreis_cent" not in ha
 
 
 # ── Standalone: Tagesebene aus Zählerständen, kein HA ──────────────────────────────────────────────────────────────

@@ -525,7 +525,7 @@ INVESTITION_FELDER: dict = {
             # Dieses Feld ist deshalb eine **Teilmenge** des Gerätestroms und kein Summand — es trägt keinen
             # Bilanzbeitrag (`_SNAPSHOT_OHNE_KOMPONENTEN_BEITRAG`, kein `_categorize_counter`) und ändert weder
             # Stromverbrauch noch Ersparnis, CO₂, Community oder HA-Sensoren. Gelesen wird es allein für die
-            # Ausweis-Zahl „AZ ohne Zusatzheizung" neben der Arbeitszahl (B2: nur mit Zähler, nie aus der
+            # Ausweis-Zahl „Arbeitszahl ohne Zusatzheizung" (bis N-882 „AZ …") neben der Arbeitszahl (B2: nur mit Zähler, nie aus der
             # Leistung hochgerechnet). Keine Bedingung: an jeder Wärmepumpe zuordenbar (B1/P13).
             "feld": "heizstab_strom_kwh", "label": "Strom Zusatzheizung", "einheit": "kWh",
             "betriebsart": WP_BETRIEBSART_GERAET,
@@ -534,7 +534,7 @@ INVESTITION_FELDER: dict = {
                 "Strom, den der Heizstab bzw. die Zusatz- oder Notheizung dieses Geräts verbraucht hat (kWh, "
                 "kumulativer Zähler). Optional. Gemeint ist ein Heizstab HINTER dem Stromzähler der Wärmepumpe: "
                 "sein Strom steckt schon im Stromverbrauch und wird nie dazugezählt. eedc zeigt damit neben der "
-                "Arbeitszahl eine zweite Zahl „AZ ohne Zusatzheizung“ (Heizstab mit Wirkungsgrad 1 aus Wärme und "
+                "Arbeitszahl eine zweite Zahl „Arbeitszahl ohne Zusatzheizung“ (Heizstab mit Wirkungsgrad 1 aus Wärme und "
                 "Strom herausgerechnet). Hat der Heizstab einen eigenen Zähler am Hausnetz, gehört er als "
                 "Sonstiger Verbraucher erfasst, nicht hierher. Liefert das Gerät nur eine Leistung (W), bildet in "
                 "Home Assistant der Helfer „Integral“ (Riemann-Summe) daraus einen Zähler; ein Tageszähler "

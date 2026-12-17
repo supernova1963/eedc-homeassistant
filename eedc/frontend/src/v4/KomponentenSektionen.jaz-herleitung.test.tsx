@@ -80,7 +80,8 @@ describe('A6 — die Arbeitszahl zeigt ihre eingesetzten Werte', () => {
   it('der Tooltip trägt Formel UND Herleitung', () => {
     zeigeJazTooltip(DIETMAR, '0,67')
 
-    expect(screen.getAllByText(/JAZ = Wärme ÷ Strom/).length).toBeGreaterThan(0)
+    // N-882: die Formel nennt den Namen der Sicht — am Monat «Arbeitszahl» (am Jahr «JAZ»).
+    expect(screen.getAllByText(/Arbeitszahl = Wärme ÷ Strom/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/209,7 kWh Wärme ÷ 313,6 kWh Strom/).length).toBeGreaterThan(0)
   })
 

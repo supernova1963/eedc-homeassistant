@@ -286,7 +286,7 @@ describe('KOMPONENTEN_ADAPTER', () => {
     }
   })
 
-  it('Wärmepumpe: JAZ + Heizung/Warmwasser-Aufteilung', async () => {
+  it('Wärmepumpe: Arbeitszahl (Gesamt, N-882) + Heizung/Warmwasser-Aufteilung', async () => {
     getWaermepumpeDashboard.mockResolvedValue([{
       investition: inv({ typ: 'waermepumpe' }),
       zusammenfassung: { durchschnitt_cop: 3.8, gesamt_waerme_kwh: 12400, gesamt_stromverbrauch_kwh: 3300,
@@ -294,7 +294,9 @@ describe('KOMPONENTEN_ADAPTER', () => {
       monatsdaten: [{ jahr: 2025, monat: 11, verbrauch_daten: { heizenergie_kwh: 800, warmwasser_kwh: 200 } }],
     }])
     const [g] = await KOMPONENTEN_ADAPTER.waermepumpe.fetch(1)
-    expect(titles(g.status)).toEqual(['JAZ', 'Wärme erzeugt', 'Strom verbraucht', 'Ersparnis vs. Alternative'])
+    // N-882 (Fachregel WK-12): «Gesamt» heißt «Arbeitszahl», nie «JAZ»; die Park-ID bleibt `kpi:status-jaz`.
+    expect(titles(g.status)).toEqual(['Arbeitszahl', 'Wärme erzeugt', 'Strom verbraucht', 'Ersparnis vs. Alternative'])
+    expect(g.status[0].parkSchluessel).toBe('JAZ')
     expect(g.aufteilung?.segmente.map((s) => s.label)).toEqual(['Heizung', 'Warmwasser'])
     // CO₂-Ersparnis als eigene Kennzahl (IST-getreu)
     expect(titles(g.kennzahlen!.kpis)).toEqual(['CO₂-Ersparnis'])
@@ -727,7 +729,7 @@ describe('KOMPONENTEN_ADAPTER — spezifische Blöcke (Inc. 3b)', () => {
     expect(g.struktur?.art).toBe('referenz') // eigenständig
   })
 
-  it('WP ① Sekundär: getrennte JAZ + #238 nur wenn gepflegt', async () => {
+  it('WP ① Sekundär: getrennte Arbeitszahlen + #238 nur wenn gepflegt', async () => {
     getWaermepumpeDashboard.mockResolvedValue([{
       investition: inv({ typ: 'waermepumpe' }),
       zusammenfassung: { durchschnitt_cop: 3.8, gesamt_waerme_kwh: 100, gesamt_stromverbrauch_kwh: 30,
@@ -739,7 +741,10 @@ describe('KOMPONENTEN_ADAPTER — spezifische Blöcke (Inc. 3b)', () => {
       monatsdaten: [],
     }])
     const [g] = await KOMPONENTEN_ADAPTER.waermepumpe.fetch(1)
-    expect(titles(g.sekundaer!.kpis)).toEqual(['JAZ Heizen', 'JAZ Warmwasser', 'Kompressor-Starts', 'Betriebsstunden', 'Ø Laufzeit/Start'])
+    expect(titles(g.sekundaer!.kpis)).toEqual(['Arbeitszahl Heizen', 'Arbeitszahl Warmwasser', 'Kompressor-Starts', 'Betriebsstunden', 'Ø Laufzeit/Start'])
+    expect(g.sekundaer!.titel).toBe('Betrieb & getrennte Arbeitszahlen')
+    // Die Park-IDs der umbenannten Kacheln bleiben (`kpi:status-sekundaer-jaz-heizen` …).
+    expect(g.sekundaer!.kpis.slice(0, 2).map((k) => k.parkSchluessel)).toEqual(['JAZ Heizen', 'JAZ Warmwasser'])
     // Lab rc13 (28.10.2026): Laufzeit als Dauer, nicht «0,73 h».
     const laufzeit = g.sekundaer!.kpis.find((x) => x.title === 'Ø Laufzeit/Start')!
     expect([laufzeit.value, laufzeit.unit]).toEqual(['44 min', undefined])
@@ -747,7 +752,7 @@ describe('KOMPONENTEN_ADAPTER — spezifische Blöcke (Inc. 3b)', () => {
     expect(titles(g.sekundaer!.kpis)).not.toContain('Starts/Betriebsstunde')
   })
 
-  it('WP ① W-4: gesperrte JAZ je Funktion zeigt „—" MIT Grund statt zu verschwinden', async () => {
+  it('WP ① W-4: gesperrte Arbeitszahl je Funktion zeigt „—" MIT Grund statt zu verschwinden', async () => {
     // **S3.** Bis 26.08.2026 lieferte das Backend hier eine 0 — „Arbeitszahl
     // null" statt „unbekannt" (ADR-002/P4). Jetzt kommt `null` plus Grund, und
     // die Kachel bleibt: ein erklärtes „—" sagt mehr als eine fehlende Kachel.
@@ -760,7 +765,7 @@ describe('KOMPONENTEN_ADAPTER — spezifische Blöcke (Inc. 3b)', () => {
       monatsdaten: [],
     }])
     const [g] = await KOMPONENTEN_ADAPTER.waermepumpe.fetch(1)
-    expect(titles(g.sekundaer!.kpis)).toEqual(['JAZ Heizen', 'JAZ Warmwasser'])
+    expect(titles(g.sekundaer!.kpis)).toEqual(['Arbeitszahl Heizen', 'Arbeitszahl Warmwasser'])
     expect(g.sekundaer!.kpis[0].value).toBe('—')
     expect(g.sekundaer!.kpis[0].subtitle).toBe('Ein weiterer Verbraucher auf dem WP-Zähler (z. B. Heizstab)')
   })
@@ -824,14 +829,14 @@ describe('KOMPONENTEN_ADAPTER — spezifische Blöcke (Inc. 3b)', () => {
     return k!
   }
 
-  it('WP A6: JAZ Heizen/Warmwasser/Kühlen nennen Zähler und Nenner einzeln', async () => {
+  it('WP A6: Arbeitszahl Heizen/Warmwasser/Kühlen nennen Zähler und Nenner einzeln', async () => {
     getWaermepumpeDashboard.mockResolvedValue([wpMitFunktionsJaz()])
     const [g] = await KOMPONENTEN_ADAPTER.waermepumpe.fetch(1)
-    const heizen = sekundaer(g, 'JAZ Heizen')
+    const heizen = sekundaer(g, 'Arbeitszahl Heizen')
     expect(heizen.formel).toBe('Heizwärme ÷ Strom Heizen')
     expect(heizen.berechnung).toBe('1.000,0 kWh ÷ 250,0 kWh')
-    expect(sekundaer(g, 'JAZ Warmwasser').berechnung).toBe('150,0 kWh ÷ 50,0 kWh')
-    expect(sekundaer(g, 'JAZ Kühlen').berechnung).toBe('350,0 kWh ÷ 100,0 kWh')
+    expect(sekundaer(g, 'Arbeitszahl Warmwasser').berechnung).toBe('150,0 kWh ÷ 50,0 kWh')
+    expect(sekundaer(g, 'Arbeitszahl Kühlen').berechnung).toBe('350,0 kWh ÷ 100,0 kWh')
   })
 
   it('WP A6: ohne Nenner bleibt die Herleitung leer, die Formel steht weiter da', async () => {
@@ -841,11 +846,11 @@ describe('KOMPONENTEN_ADAPTER — spezifische Blöcke (Inc. 3b)', () => {
       jaz_heizen_nenner_kwh: null,
     })])
     const [g] = await KOMPONENTEN_ADAPTER.waermepumpe.fetch(1)
-    const heizen = sekundaer(g, 'JAZ Heizen')
+    const heizen = sekundaer(g, 'Arbeitszahl Heizen')
     expect(heizen.formel).toBe('Heizwärme ÷ Strom Heizen')
     expect(heizen.berechnung).toBeUndefined()
     // Gegenprobe in derselben Antwort: Warmwasser trägt seine Rechnung weiter.
-    expect(sekundaer(g, 'JAZ Warmwasser').berechnung).toBe('150,0 kWh ÷ 50,0 kWh')
+    expect(sekundaer(g, 'Arbeitszahl Warmwasser').berechnung).toBe('150,0 kWh ÷ 50,0 kWh')
   })
 
   it('WP A6: eine gesperrte Arbeitszahl bleibt ihr Grund, ohne Rechnung', async () => {
@@ -854,7 +859,7 @@ describe('KOMPONENTEN_ADAPTER — spezifische Blöcke (Inc. 3b)', () => {
       jaz_heizen_zaehler_kwh: null, jaz_heizen_nenner_kwh: null,
     })])
     const [g] = await KOMPONENTEN_ADAPTER.waermepumpe.fetch(1)
-    const heizen = sekundaer(g, 'JAZ Heizen')
+    const heizen = sekundaer(g, 'Arbeitszahl Heizen')
     expect(heizen.berechnung).toBeUndefined()
     expect(heizen.formel).toBeUndefined()
     expect(heizen.subtitle).toBe('Wärme ist gerechnet, nicht gemessen')
@@ -913,9 +918,9 @@ describe('KOMPONENTEN_ADAPTER — spezifische Blöcke (Inc. 3b)', () => {
     // Keine Ein-Segment-Aufteilung, und nichts nennt die Gesamtmenge „Heizung".
     expect(g.aufteilung).toBeUndefined()
     // Die beiden Funktions-Zeilen sagen, warum es sie nicht gibt (S3).
-    expect(sekundaer(g, 'JAZ Heizen').subtitle).toBe('Wärme nicht je Funktion gemessen')
-    expect(String(sekundaer(g, 'JAZ Heizen').value ?? '')).not.toContain('5')
-    expect(sekundaer(g, 'JAZ Warmwasser').subtitle).toBe('Wärme nicht je Funktion gemessen')
+    expect(sekundaer(g, 'Arbeitszahl Heizen').subtitle).toBe('Wärme nicht je Funktion gemessen')
+    expect(String(sekundaer(g, 'Arbeitszahl Heizen').value ?? '')).not.toContain('5')
+    expect(sekundaer(g, 'Arbeitszahl Warmwasser').subtitle).toBe('Wärme nicht je Funktion gemessen')
   })
 
   it('WP: keine Sekundär ohne getrennte/238-Daten', async () => {

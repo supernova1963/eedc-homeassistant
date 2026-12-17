@@ -153,12 +153,12 @@ async def _collect_ha_statistics_data(anlage: Anlage, jahr: int, monat: int) -> 
     Liest MAX(state) - MIN(state) pro Sensor aus der HA statistics-Tabelle.
     Funktioniert für total_increasing UND measurement Sensoren (Fallback).
 
-    ⭐ **N-585: eine gemessene 0 bleibt eine 0** — für die Felder aus ``_NULL_IST_MESSWERT_BASIS`` und die
-    Gerätefelder der Typen in ``_NULL_IST_MESSWERT_TYPEN``. Gemessen heißt: mindestens ein Intervall
-    (``SensorMonatswert.intervalle ≥ 1`` — Anker + eine Zeile oder zwei Zeilen; beginnt die HA-Statistik im Monat, ist
-    der Anfangsstand 0 der Anker, wie in HA). Alle anderen Felder kommen
-    weiter nur mit Werten über 0 — eine 0 dort verdrängte fremde Felder bzw. bräuchte erst eine Darstellungsregel.
-    Ein Feld ohne Zeilen im Monat fehlt im Ergebnis (``None`` in der Antwort, mit Grund).
+    ⭐ **N-585/N-881: eine gemessene 0 bleibt eine 0** — für die Basis-Zähler und jedes Gerätefeld, das ein Zählerfeld
+    ist, bei jedem Gerätetyp (``quellen_leser._null_ist_messwert``; seit 17.12.2026 auch PV-String, Wechselrichter und
+    Sonstiges). Gemessen heißt: mindestens ein Intervall (``SensorMonatswert.intervalle ≥ 1`` — Anker + eine Zeile oder
+    zwei Zeilen; beginnt die HA-Statistik im Monat, ist der Anfangsstand 0 der Anker, wie in HA). Ein Feld, das kein
+    Zählerfeld ist, kommt weiter nur mit Werten über 0. Ein Feld ohne Zeilen im Monat fehlt im Ergebnis (``None`` in
+    der Antwort, mit Grund).
     """
     # N-156/F-26: das frühere Gate auf `HA_INTEGRATION_AVAILABLE`
     # (= SUPERVISOR_TOKEN) stand unmittelbar vor der Frage, die es beantworten
@@ -186,16 +186,7 @@ async def _collect_ha_statistics_data(anlage: Anlage, jahr: int, monat: int) -> 
         # Zählerlücken wie HA (Vorlage §10): der Monat verwirft einen Rücksprung
         # des HA-`sum` (R4). ⭐ Kein Deckel (HA-Bauform S4-R-5): der Monat nennt
         # HAs Zahl wie Tag und Kanal-Monat — einen Phantomsprung benennt der
-        # Daten-Checker `ha_zaehlersprung`. Die Investitionen (Typ eines Geräte-
-        # felds, unten) hängen an der Anlage — die Route lädt sie per
-        # `selectinload`. Sind sie nicht geladen, wird hier nichts nachgeladen
-        # (kein Lazy-Load in der async-Sitzung).
-        from sqlalchemy import inspect as _sa_inspect
-        _zustand = _sa_inspect(anlage, raiseerr=False)
-        _invs = (
-            anlage.investitionen
-            if _zustand is None or "investitionen" not in _zustand.unloaded else []
-        )
+        # Daten-Checker `ha_zaehlersprung`.
         result = await asyncio.to_thread(
             ha_stats.get_monatswerte, sensor_ids, jahr, monat,
         )
@@ -209,7 +200,6 @@ async def _collect_ha_statistics_data(anlage: Anlage, jahr: int, monat: int) -> 
     now_str = datetime.now().isoformat()
     quelle = DatenquelleInfo(quelle="ha_statistics", konfidenz=92, zeitpunkt=now_str)
 
-    typ_je_inv = {str(i.id): i.typ for i in _invs}
     for sensor_wert in result.sensoren:
         feld_name = sensor_to_feld.get(sensor_wert.sensor_id)
         if not feld_name or sensor_wert.differenz is None:
@@ -217,7 +207,7 @@ async def _collect_ha_statistics_data(anlage: Anlage, jahr: int, monat: int) -> 
         if sensor_wert.differenz > 0 or (
             sensor_wert.differenz == 0
             and sensor_wert.intervalle >= 1
-            and _null_ist_messwert(feld_name, typ_je_inv)
+            and _null_ist_messwert(feld_name)
         ):
             resolved[feld_name] = (sensor_wert.differenz, quelle)
 
@@ -231,8 +221,8 @@ async def _ha_heimlade_felder_mit_daten(anlage: Anlage, investitionen, jahr: int
     Monatsabschluss aus der HA-Statistik (Cockpit → Monat), zählt deren Wert wie ein
     gespeicherter, auch 0, sofern die Statistik für den Monat Daten hat."*
     ``_collect_ha_statistics_data`` führt als Quelle der Präzedenz-Kaskade eine 0 nur für
-    die Felder, deren gemessene 0 ein Wert ist (N-585: Basis-Zähler, Speicher, Balkonkraftwerk,
-    Wallbox, E-Auto — und nur mit mindestens einem Intervall); die Heimladung fragt hier
+    die Felder, deren gemessene 0 ein Wert ist (N-585/N-881: Basis-Zähler und jedes Zählerfeld
+    eines Geräts — und nur mit mindestens einem Intervall); die Heimladung fragt hier
     weiter getrennt — nur die Heimlade-Felder privater E-Autos und Wallboxen, und nur, wenn
     ihnen ein Sensor zugeordnet ist. Ihre Menge „hatte Daten" gilt ohne Intervall-Schranke
     (Konzept Regel 1: „sofern die Statistik für den Monat Daten hat").
@@ -408,22 +398,31 @@ async def _collect_mqtt_inbound_data(
         "einspeisung_kwh": "einspeisung_kwh",
         "netzbezug_kwh": "netzbezug_kwh",
     }
+    # N-881: eine 0 ist ein Wert wie auf dem HA-Weg (`quellen_leser._null_ist_messwert`). Eine Menge entsteht nur
+    # mit zwei Rändern (`mqtt_monats_mengen`; beim Rückfall auf den ersten Stand des Monats mit der Abdeckung seit
+    # diesem Stand, `_quelle`) — eine 0 darin heißt „Daten da, kein Zuwachs". Bis 17.12.2026 fiel hier jede 0 weg.
     for mqtt_key, feld_name in basis_map.items():
         menge = mengen.get(mqtt_key)
-        if menge is not None and menge.menge_kwh > 0:
+        if menge is not None and _mqtt_menge_zaehlt(menge.menge_kwh, feld_name):
             resolved[feld_name] = (menge.menge_kwh, _quelle(menge))
 
     # Investitions-Felder: inv/{inv_id}/{key} → inv_{inv_id}_{key}
     # (passt zum Aggregations-Pattern in der Prioritätskette)
     inv_ids = {str(i.id) for i in investitionen}
     for mqtt_key, menge in mengen.items():
-        if not mqtt_key.startswith("inv/") or menge.menge_kwh <= 0:
-            continue
         parts = mqtt_key.split("/", 2)  # ["inv", "3", "ladung_kwh"]
-        if len(parts) == 3 and parts[1] in inv_ids:
-            resolved[f"inv_{parts[1]}_{parts[2]}"] = (menge.menge_kwh, _quelle(menge))
+        if parts[0] != "inv" or len(parts) != 3 or parts[1] not in inv_ids:
+            continue
+        feld_name = f"inv_{parts[1]}_{parts[2]}"
+        if _mqtt_menge_zaehlt(menge.menge_kwh, feld_name):
+            resolved[feld_name] = (menge.menge_kwh, _quelle(menge))
 
     return resolved
+
+
+def _mqtt_menge_zaehlt(menge_kwh: float, feld_name: str) -> bool:
+    """Zählt eine MQTT-Monatsmenge als Wert? Über 0 immer, eine 0 nach der Regel der gemessenen 0 (N-585/N-881)."""
+    return menge_kwh > 0 or (menge_kwh == 0 and _null_ist_messwert(feld_name))
 
 
 async def _collect_tagesebene_data(
@@ -704,15 +703,17 @@ async def _berechne_monat(
     ist (`netzfeld_ist_erfasst`, N-734: ohne Herkunftseintrag). Begründung im
     Docstring dort.
 
-    ⭐ **Eine gemessene 0 der Quellen HA-Statistik und Tagesebene ist ein Wert**
+    ⭐ **Eine gemessene 0 der Quellen HA-Statistik, MQTT und Tagesebene ist ein Wert**
     (N-585, ``KONZEPT-UNVOLLSTAENDIGE-WERTE.md`` §3) — für Einspeisung,
-    Netzbezug und den Anlagen-PV-Zähler, bei der HA-Statistik auch für die
-    Gerätefelder von Speicher, Balkonkraftwerk, Wallbox und E-Auto. Gemessen
-    heißt: mindestens ein Intervall (HA) bzw. eine Stunde mit Wert (Tagesebene).
-    Ein autarker Monat zeigt damit Netzbezug 0, Autarkie 100 % und eine
-    Stromrechnung von 0,00 € statt „kein Wert"; ein Feld ohne Messung bleibt
-    ``None`` mit Grund. Wärmepumpe und PV-String bleiben bei „über 0"
-    (Begründung an ``_NULL_IST_MESSWERT_TYPEN``).
+    Netzbezug und den Anlagen-PV-Zähler, bei HA-Statistik und MQTT seit N-881
+    (17.12.2026, Grundregel Quellentreue) auch für jedes Zählerfeld eines Geräts,
+    bei jedem Typ (``quellen_leser._null_ist_messwert``). Gemessen heißt:
+    mindestens ein Intervall (HA), beide Ränder der Standreihe (MQTT) bzw. eine
+    Stunde mit Wert (Tagesebene; dort bislang nur Einspeisung, Netzbezug und
+    Strom/Wärme der Wärmepumpe). Ein autarker Monat zeigt damit Netzbezug 0,
+    Autarkie 100 % und eine Stromrechnung von 0,00 € statt „kein Wert"; ein
+    stehender String-Zähler zeigt 0, und die PV-Erzeugung ist die Summe der
+    Strings; ein Feld ohne Messung bleibt ``None`` mit Grund.
 
     **Nur diese Route.** Auf der **Schreib**-Seite gilt die Aussage nicht:
     `external:portal_import` (Cloud-/Portal-Import) und `external:ha_statistics`

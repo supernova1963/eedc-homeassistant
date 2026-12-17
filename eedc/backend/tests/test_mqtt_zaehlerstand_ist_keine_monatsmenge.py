@@ -358,3 +358,36 @@ async def test_investitionsfeld_wird_ebenso_differenziert(db: AsyncSession):
     mengen = await mqtt_monats_deltas(db, anlage_id, jahr, monat, ["inv/7/ladung_kwh"])
 
     assert mengen["inv/7/ladung_kwh"] == 226.4  # der Wert aus seinem Screenshot
+
+
+async def test_n881_gemessene_null_eines_strings_ist_ein_wert(db: AsyncSession):
+    """N-881 (Grundregel Quellentreue, 17.12.2026): steht der String-Zähler über den Monat (beide Ränder, kein Zuwachs),
+    liefert der Sammler eine 0 — kein Loch, in das der Anlagenwert einen Anteil schöbe. Bis 17.12.2026 fiel hier jede 0
+    weg (auch Einspeisung und Netzbezug). Gegenprobe in derselben Welt: beginnt die Reihe der Einspeisung erst im Monat
+    (Rückfall N-472), trägt auch ihre 0 den Teilzeitraum seit dem ersten Stand."""
+    from backend.api.routes import aktueller_monat as am
+    from sqlalchemy import select
+
+    jahr, monat = FESTER_MONAT
+    jetzt = MESSZEITPUNKT
+    stunde = jetzt.replace(minute=0, second=0, microsecond=0)
+    anlage_id = await _anlage_mit_monatswert(db, jahr, monat)
+    anlage = (await db.execute(select(Anlage).where(Anlage.id == anlage_id))).scalar_one()
+    investitionen = list((await db.execute(
+        select(Investition).where(Investition.anlage_id == anlage_id)
+    )).scalars().all())
+    pv = investitionen[0]
+    ab_dem_fuenften = datetime(jahr, monat, 5)
+    for key, ts, wert in ((f"inv:{pv.id}:pv_erzeugung_kwh", datetime(jahr, monat, 1), 8000.0),
+                          (f"inv:{pv.id}:pv_erzeugung_kwh", stunde, 8000.0),
+                          ("basis:einspeisung", ab_dem_fuenften, STAND_ANFANG),
+                          ("basis:einspeisung", stunde, STAND_ANFANG)):
+        await _snapshot(db, anlage_id, key, ts, wert)
+    _stelle_mqtt_cache(anlage_id, {f"inv/{pv.id}/pv_erzeugung_kwh": 8000.0, "einspeisung_kwh": STAND_ANFANG})
+
+    resolved = await am._collect_mqtt_inbound_data(db, anlage, investitionen, jahr, monat, bis=jetzt)
+
+    wert, info = resolved[f"inv_{pv.id}_pv_erzeugung_kwh"]
+    assert (wert, info.abdeckung_von) == (0.0, None)
+    wert, info = resolved["einspeisung_kwh"]
+    assert (wert, info.abdeckung_von) == (0.0, ab_dem_fuenften)

@@ -1,5 +1,5 @@
 /**
- * P-433-3 Sitzung 3 (#432) — Tagessicht Wärme/Klima im Client: «AZ heute», Herleitung je Funktion, Wärme-Stapel nach
+ * P-433-3 Sitzung 3 (#432) — Tagessicht Wärme/Klima im Client: «Arbeitszahl» (bis N-882 «AZ heute»), Herleitung je Funktion, Wärme-Stapel nach
  * Funktion neben dem Strom-Stapel, Temperatur-Diagramm je Gerät (Hülle `WaermeVerlaufChart`), «Zahlen je Gerät» erst
  * ab zwei Geräten, eine Herleitungs-Formatierung für Tag und Hub (S3-9).
  *
@@ -14,11 +14,12 @@ import { baueTagAlsMonat, baueTagWaermeVerlauf } from './TagKomponenten'
 import { baueWaermeVerlauf, verlaufTitel } from './waermeVerlauf'
 import { baueTemperaturDiagramm, geraeteMitTemperaturen, temperaturKopf } from './waermeTemperaturen'
 import { herleitungMengen, wpFunktionsGruppen } from './wpFunktionsGruppen'
-import type { ParkApi } from '../components/park'
+import { ParkProvider, type ParkApi } from '../components/park'
+import { renderMitProvidern, stubMatchMedia } from '../test/render'
 import type { AktuellerMonatResponse } from '../api/aktuellerMonat'
 import type { TagDetail, WaermeTemperaturGeraet, WaermeTemperaturStunden, WaermeVerlaufStunde } from '../api/energie_profil'
 import { aktuellerMonat, tagWerte } from '../test/factories'
-import { CHART_COLORS } from '../lib'
+import { CHART_COLORS, arbeitszahlFormel } from '../lib'
 
 const NOOP: ParkApi = {
   aktiv: false, istGeparkt: () => false, park: () => {}, entparke: () => {},
@@ -35,17 +36,45 @@ function wpBlock(over: Partial<AktuellerMonatResponse>, periode: 'tag' | 'monat'
     .find((b) => b.id === 'k-waermepumpe')
 }
 
-// ── S3-6 «AZ heute» ─────────────────────────────────────────────────────────
+// ── S3-6 / N-882: der Name der Arbeitszahl nennt den Zeitraum ───────────────
 
-describe('KPI «AZ heute» nur am Tag', () => {
-  it('Tag: «AZ heute», Kopfzeile ebenso; Monat: «JAZ»', () => {
-    const tag = wpBlock(TAG)!
-    render(<>{tag.render(false)}</>)
-    expect(screen.getByText('AZ heute')).toBeInTheDocument()
+describe('N-882: der Titel der Arbeitszahl nennt den Zeitraum der Sicht (Fachregel WK-12)', () => {
+  /** Rendert den Block unter einem echten `ParkProvider` und liest die Park-IDs der Hüllen — die Park-ID bleibt
+   *  `kpi:wp-jaz`, wie die Kachel auch heißt. */
+  function parkIds(periode: 'tag' | 'monat' | 'jahr'): { block: ReturnType<typeof wpBlock>; ids: string[] } {
+    localStorage.clear()
+    stubMatchMedia()
+    const block = baueKomponentenBloecke(d(TAG), NOOP, periode).find((b) => b.id === 'k-waermepumpe')
+    renderMitProvidern(<ParkProvider persistKey="n882-test">{block!.render(false)}</ParkProvider>)
+    const ids = [...document.querySelectorAll('[data-park-id]')].map((e) => e.getAttribute('data-park-id') ?? '')
+    return { block, ids }
+  }
+
+  it('Tag (Cockpit → Tag, auch ein vergangener): «Arbeitszahl», nie «heute» oder «JAZ»; Formel und Kopfzeile ebenso', () => {
+    const { block, ids } = parkIds('tag')
+    expect(screen.getByText('Arbeitszahl')).toBeInTheDocument()
+    expect(screen.queryByText(/heute/)).toBeNull()
     expect(screen.queryByText('JAZ')).toBeNull()
-    expect(tag.summary).toMatch(/^AZ heute 4,33 · /)
-    const monat = wpBlock(TAG, 'monat')!
-    expect(monat.summary).toMatch(/^JAZ 4,33 · /)
+    expect(block!.summary).toMatch(/^Arbeitszahl 4,33 · /)
+    expect(ids).toContain('kpi:wp-jaz')
+    expect(ids).not.toContain('kpi:wp-arbeitszahl')
+    expect(arbeitszahlFormel('tag')).toBe('Arbeitszahl = Wärme ÷ Strom')
+  })
+
+  it('Monat: «Arbeitszahl»', () => {
+    const { block, ids } = parkIds('monat')
+    expect(screen.getByText('Arbeitszahl')).toBeInTheDocument()
+    expect(screen.queryByText('JAZ')).toBeNull()
+    expect(block!.summary).toMatch(/^Arbeitszahl 4,33 · /)
+    expect(ids).toContain('kpi:wp-jaz')
+  })
+
+  it('Jahr: «JAZ» bleibt, die Formel nennt «JAZ»', () => {
+    const { block, ids } = parkIds('jahr')
+    expect(screen.getByText('JAZ')).toBeInTheDocument()
+    expect(block!.summary).toMatch(/^JAZ 4,33 · /)
+    expect(ids).toContain('kpi:wp-jaz')
+    expect(arbeitszahlFormel('jahr')).toBe('JAZ = Wärme ÷ Strom')
   })
 })
 

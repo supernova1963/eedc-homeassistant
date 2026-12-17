@@ -111,12 +111,12 @@ export const WERTE_METRIKEN: WerteMetrik[] = [
   // Jahresarbeitszahl derselben Zeilen (Sigma Waerme / Sigma Strom) **2,66** ist —
   // zwei Wahrheiten in einer Tabelle. Dieselbe Entscheidung wie bei der
   // Grundlast-Spalte (01.09.), aus demselben Grund.
-  { key: 'wp_cop',             label: 'WP JAZ',            unit: '',        gruppe: 'waermepumpe', decimals: 1, aggregation: 'none', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: true },
+  { key: 'wp_cop',             label: 'WP Arbeitszahl',    unit: '',        gruppe: 'waermepumpe', decimals: 1, aggregation: 'none', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: true },
   // Tabellen-Spalten 28.10.2026 — je Funktion dieselbe Faltung wie Cockpit → Jahr (gleich Cockpit → Monat); `none`
   // aus demselben Grund wie `wp_cop`: ein Quotient wird nicht gemittelt.
-  { key: 'wp_jaz_heizen',      label: 'WP JAZ Heizen',     unit: '',        gruppe: 'waermepumpe', decimals: 1, aggregation: 'none', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: true },
-  { key: 'wp_jaz_warmwasser',  label: 'WP JAZ WW',         unit: '',        gruppe: 'waermepumpe', decimals: 1, aggregation: 'none', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: true },
-  { key: 'wp_jaz_kuehlen',     label: 'JAZ Kühlen',        unit: '',        gruppe: 'waermepumpe', decimals: 1, aggregation: 'none', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: true },
+  { key: 'wp_jaz_heizen',      label: 'WP Arbeitszahl Heizen', unit: '',        gruppe: 'waermepumpe', decimals: 1, aggregation: 'none', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: true },
+  { key: 'wp_jaz_warmwasser',  label: 'WP Arbeitszahl WW', unit: '',        gruppe: 'waermepumpe', decimals: 1, aggregation: 'none', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: true },
+  { key: 'wp_jaz_kuehlen',     label: 'Arbeitszahl Kühlen', unit: '',        gruppe: 'waermepumpe', decimals: 1, aggregation: 'none', defaultVisible: false, granular: NUR_MONAT, higherIsBetter: true },
   // Betriebsart-Strom: Teilmengen von „WP Strom", nur mit Aufteilung (Betriebsart-Zähler oder Modus-Signal).
   // ⚠ Heiz-/Warmwasserbetrieb (nur Tag, #446) sind Teilmengen aus den Betriebsart-Stunden — NICHT mit „WP Strom
   // Heizen/WW" (Monat, getrennte Zähler = Summanden des Gesamtstroms) addieren, das zählte doppelt.

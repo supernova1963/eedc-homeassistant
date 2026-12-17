@@ -500,3 +500,31 @@ async def test_e4b_ueberschreiben_laesst_eine_handeingabe_stehen(db, monkeypatch
     assert await _modulwerte(db, invs) == {"Ost": (70.0, None), "West": (None, None)}
     assert await _aufgeloest(db, a.id, invs) == {"Ost": (70.0, "gemessen"), "West": (30.0, "verteilt")}
     assert await _monat_pv(db, a.id) == 100.0
+
+
+# ── N-881: Vorschau = Import bei einer 0 (Grundregel Quellentreue, 17.12.2026) ─────────────────────────────────────
+
+
+async def test_n881_vorschau_meldet_was_der_import_tut(db, monkeypatch):
+    """N-881: die Vorschau folgt der Regel des Imports. Ost trägt eine gespeicherte 0, HA meldet 50 ⇒ Abweichung
+    («Konflikt»), und der Import ohne «überschreiben» lässt die 0 stehen. West ist leer, HA meldet 0 ⇒ «fehlt lokal», und
+    der Import schreibt die 0. Bis 17.12.2026 zählte die Vorschau ein leeres Feld als 0 (West «stimmt überein») und der
+    Import eine gespeicherte 0 als leer (Ost wurde 50, obwohl die Vorschau «Konflikt» meldete)."""
+    a, invs = await _anlage(db, module=[("Ost", 6.0, "sensor.pv_ost"), ("West", 4.0, "sensor.pv_west")])
+    await _frank_monat(db, a.id)
+    ost, west = invs
+    db.add(InvestitionMonatsdaten(investition_id=ost.id, jahr=JAHR, monat=MONAT, verbrauch_daten={"pv_erzeugung_kwh": 0.0}))
+    await db.flush()
+    _patch_stats(monkeypatch, {"sensor.einsp": 1.2, "sensor.netz": 345.1, "sensor.pv_ost": 50.0, "sensor.pv_west": 0.0})
+
+    m = (await get_import_vorschau(a.id, db)).monate[0]
+    assert m.aktion == "konflikt", m.grund
+    assert "Komponenten-Werte weichen ab" in m.grund and "fehlt lokal: West" in m.grund, m.grund
+    assert {i.bezeichnung: i.hat_abweichung for i in m.investitionen} == {"Ost": True, "West": False}
+
+    await import_ha_statistics(a.id, ImportRequest(monate=[{"jahr": JAHR, "monat": MONAT}]), db)
+    assert {k: v[0] for k, v in (await _modulwerte(db, invs)).items()} == {"Ost": 0.0, "West": 0.0}
+
+    # Gegenprobe in derselben Welt: nach dem Import meldet die Vorschau für West nichts mehr, Ost bleibt der Konflikt.
+    m = (await get_import_vorschau(a.id, db)).monate[0]
+    assert m.aktion == "konflikt" and "West" not in m.grund, m.grund

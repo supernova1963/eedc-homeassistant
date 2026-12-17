@@ -2,7 +2,7 @@
 
 Aus ``__init__.py`` wortgleich herausgelöst (Serie „Funktion vor Datei", RF-12 — die Datei lag über 900 netto): der
 gespeicherte Zweig (``_collect_saved_data``, ADR-002/P10), die Kanal-Leser des Kalendermonats (HA-Bauform E4a-2/E4c/E4d),
-die Regeln der gemessenen 0 (N-585, E4d) und die Wandlungsverluste (N-588). Hier steht nur, was kein Test am Paketmodul
+die Regeln der gemessenen 0 (N-585, E4d, N-881) und die Wandlungsverluste (N-588). Hier steht nur, was kein Test am Paketmodul
 tauscht und was weder die Uhr noch einen Sammler liest; Sammler, Endpunkt, Orchestrator und seine Phasen bleiben in
 ``__init__.py`` (Modul-Docstring dort), das diese Namen importiert und ruft.
 """
@@ -13,37 +13,32 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.routes.aktueller_monat.schemas import DatenquelleInfo
+from backend.core.field_definitions import basis_feld_key, ist_zaehler_differenz_feld
 from backend.models.anlage import Anlage
 from backend.services.monats_fakten import NETZFELDER, MonatsFakt, netzfeld_ist_erfasst
 
 
-#: N-585 — Felder, deren **gemessene 0** ein Monatswert ist (``KONZEPT-UNVOLLSTAENDIGE-WERTE.md`` §3): die
-#: Basis-Zähler (Einspeisung, Netzbezug, Anlagen-PV-Zähler) …
+#: N-585 — die Basis-Zähler (Einspeisung, Netzbezug, Anlagen-PV-Zähler), deren **gemessene 0** ein Monatswert ist.
 _NULL_IST_MESSWERT_BASIS = frozenset({"einspeisung_kwh", "netzbezug_kwh", "pv_erzeugung_kwh"})
-#: … und die Gerätefelder dieser Typen. ⛔ **Nicht** Wärmepumpe und PV-String (Bauplan N-585, „Nicht in diesem
-#: Bau"): für eine WP-0 fehlt eine Darstellungsregel für „kein Betrieb" — die Grund-Texte sagten „kein
-#: Stromverbrauch erfasst", die Ergebnis-Leiter „WP-Ersparnis fehlt" (Betriebsart-Kanäle der HA-Bauform). Vor N-609
-#: (Teil B) hätte eine durchgelassene WP-0 über den damaligen Aggregat-Zweig zusätzlich eine Phantom-Ersparnis
-#: erzeugt (gemessen 8,64 / 86,40 €). Eine String-0 neben dem Anlagenzähler nähme dem String dessen Rest — eine
-#: sichtbare Änderung der PV-Achse ohne Matrix-Form. Für beide bleibt es bei „über 0".
-_NULL_IST_MESSWERT_TYPEN = frozenset({"speicher", "balkonkraftwerk", "wallbox", "e-auto", "waermepumpe"})
-#: ⭐ **Seit HA-Bauform E4d auch die Wärmepumpe** (Bauplan §8a, Rest N-585): die Darstellungsregel steht — eine gemessene
-#: 0 beim Strom ist erfasst (F-5); Strom 0 und Wärme 0 sind Stufe 3 der Grund-Kette („kein Heizbetrieb in diesem
-#: Zeitraum" bzw. „keine Warmwasserbereitung …", Klasse Zeitraum), Mengen 0, Ersparnis 0 €, die Ergebnis-Leiter führt
-#: die Zeile nicht als „fehlt". Der Absatz oben beschreibt den Stand davor.
 
 
-def _null_ist_messwert(feld_name: str, typ_je_inv: dict[str, str]) -> bool:
-    """Gilt eine gemessene 0 dieses Felds als Wert? Basisfelder immer, Gerätefelder je Typ (N-585).
+def _null_ist_messwert(feld_name: str) -> bool:
+    """Gilt eine gemessene 0 dieses Felds als Wert? Basis-Zähler und **jedes Gerätefeld, das ein Zählerfeld ist**
+    (``ist_zaehler_differenz_feld``, Innengeräte-Keys über ``basis_feld_key``), für jeden Gerätetyp.
 
-    ``typ_je_inv`` kommt aus den geladenen Investitionen der Anlage; sind sie nicht geladen, ist es leer und es
-    gelten nur die Basisfelder.
+    ⭐ **N-881 (Grundregel Quellentreue, 17.12.2026):** eine 0 der Quelle ist eine 0 — auch an einem PV-String, einem
+    Wechselrichter und einem Sonstiges-Gerät. Steht der Zähler eines Strings, während der Anlagenzähler läuft, zeigt
+    Cockpit → Monat die Summe der Strings (der stehende mit 0), nicht einen Anteil am Anlagenwert. Ein eingefrorener
+    Sensor ist ein Fehler der Quelle; ihn benennt der Daten-Checker. Bis 17.12.2026 galt die 0 nur für die Typen
+    Speicher, Balkonkraftwerk, Wallbox, E-Auto und (seit HA-Bauform E4d) Wärmepumpe (Bauplan N-585 «Nicht in diesem
+    Bau»: «eine String-0 neben dem Anlagenzähler nähme dem String dessen Rest»). Ein Feld, das kein Zählerfeld ist (eine
+    Preis-Spreizung, eine Temperatur), kommt weiter nur mit Werten über 0.
     """
     if feld_name in _NULL_IST_MESSWERT_BASIS:
         return True
     if feld_name.startswith("inv_"):
-        inv_id = feld_name[len("inv_"):].split("_", 1)[0]
-        return typ_je_inv.get(inv_id) in _NULL_IST_MESSWERT_TYPEN
+        teile = feld_name[len("inv_"):].split("_", 1)
+        return len(teile) == 2 and ist_zaehler_differenz_feld(basis_feld_key(teile[1]))
     return False
 
 
@@ -151,7 +146,7 @@ async def _ha_statistik_aus_kanaelen_mit_marke(
         feld = sensor_to_feld.get(sid)
         if not feld:
             continue
-        if w.differenz > 0 or (w.differenz == 0 and w.intervalle >= 1 and _null_ist_messwert(feld, typ_je_inv)):
+        if w.differenz > 0 or (w.differenz == 0 and w.intervalle >= 1 and _null_ist_messwert(feld)):
             out[feld] = (w.differenz, quelle)
         else:
             out.pop(feld, None)
@@ -243,7 +238,7 @@ def _emob_aus_kanaelen(g, emob_zeile: bool, out: dict, typ_je_inv: dict[str, str
             for feld, wert in zeile.items():
                 key = f"inv_{inv_id}_{feld}"
                 wert = round(wert, 2)
-                if wert > 0 or (wert == 0 and _null_ist_messwert(key, typ_je_inv)):
+                if wert > 0 or (wert == 0 and _null_ist_messwert(key)):
                     out[key] = (wert, quelle)
                 else:
                     out.pop(key, None)
@@ -348,14 +343,13 @@ async def _wp_aus_kanaelen(
         return ha_stats, None, {}
     abgeleitet = set(MODUS_STROM_FELD.values()) | {MODUS_ABDECKUNG_FELD}
     out = dict(ha_stats)
-    typ_je_inv = {str(i.id): i.typ for i in investitionen}
     for inv_id, zeile in z.zeilen.items():
         for feld, wert in zeile.items():
             if feld in abgeleitet:
                 continue                      # Teilmengen und Abdeckung sind keine Felder der Quellen-Kaskade
             key = f"inv_{inv_id}_{feld}"
             wert = round(wert, 2)
-            if wert > 0 or (wert == 0 and _null_ist_messwert(key, typ_je_inv)):
+            if wert > 0 or (wert == 0 and _null_ist_messwert(key)):
                 out[key] = (wert, quelle)
             else:
                 out.pop(key, None)

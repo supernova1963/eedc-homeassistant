@@ -33,6 +33,9 @@ export interface KpiStripItem {
   /** Element-Park-id (IA-V4 SLICE 1). Nur gesetzt → Kachel wird parkbar umhüllt;
    *  ohne ParkProvider (Produktion/v3) bleibt {@link Parkbar} inert. */
   parkId?: string
+  /** Grundlage der Park-ID, wenn sie nicht dem Titel folgen soll (N-882: die Arbeitszahl heißt je Zeitraum anders,
+   *  ihre Park-ID bleibt). Default = `title`. */
+  parkSchluessel?: string
   /** Park-Chip-Beschriftung, falls sie sich vom Kachel-`title` unterscheiden soll
    *  (z. B. Geräte-Präfix „Heizstab · Verbrauch" bei mehreren Sonstiges-Geräten,
    *  damit die Parkplatz-Chips eindeutig bleiben). Default = `title`. */

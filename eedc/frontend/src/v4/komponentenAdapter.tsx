@@ -43,6 +43,7 @@ import { wandlungsverlusteVerlaufZeile, type Unterzeile } from '../lib/wandlungs
 import { monatsdatenApi, type AggregierteMonatsdaten } from '../api/monatsdaten'
 import {
   PV_ANLAGE_KPI, SPEICHER_KPI, WP_KPI, EAUTO_KPI, WALLBOX_KPI, BKW_KPI,
+  ARBEITSZAHL_TITEL, ARBEITSZAHL_JE_FUNKTION, ARBEITSZAHL_PARK_SCHLUESSEL,
   SONSTIGES_ERZEUGER_KPI, SONSTIGES_VERBRAUCHER_KPI, SONSTIGES_SPEICHER_KPI,
   SONSTIGES_ZAEHLER_KPI, SONSTIGES_ABGABE_KPI,
   type KpiStyle, type KomponentenColor,
@@ -749,7 +750,7 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
       // Gesamt-Arbeitszahl in `KomponentenSektionen`.
       const jazJeFunktion = (
         wert: number | null | undefined, grund: string | null | undefined,
-        label: string, farbe: KomponentenColor, icon: typeof Flame, formel: string,
+        label: string, parkSchluessel: string, farbe: KomponentenColor, icon: typeof Flame, formel: string,
         zaehler?: number | null, nenner?: number | null,
       ) => {
         if (wert != null) {
@@ -758,39 +759,46 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
           const berechnung = (zaehler != null && nenner != null)
             ? `${n1(zaehler)} kWh ÷ ${n1(nenner)} kWh`
             : undefined
-          sek.push(k(label, formatEffizienz(wert).wert, undefined, farbe, icon, { formel, berechnung }))
+          sek.push({ ...k(label, formatEffizienz(wert).wert, undefined, farbe, icon, { formel, berechnung }), parkSchluessel })
         } else if (grund) {
           // `color` wird von `unbewertet` auf 'gray' überschrieben — die
           // Farbrolle der Kennzahl gilt nur, wo es eine Zahl gibt.
-          sek.push(unbewertet({ title: label, icon, color: farbe }, grund))
+          sek.push({ ...unbewertet({ title: label, icon, color: farbe }, grund), parkSchluessel })
         }
       }
-      // P-433-3 S2 (#432, E-P3-5): «AZ ohne Zusatzheizung» — die Ausweis-Zahl NEBEN der JAZ, nur mit Heizstab-Zähler
+      // P-433-3 S2 (#432, E-P3-5): «Arbeitszahl ohne Zusatzheizung» (bis N-882 «AZ …») — die Ausweis-Zahl NEBEN der
+      // Arbeitszahl, nur mit Heizstab-Zähler
       // (B2). Wert ODER Grund, Zähler/Nenner und der Herkunfts-Satz kommen fertig aus dem Layer (H-B bleibt die
       // Hauptzahl, Ersparnis und CO₂ lesen sie nicht).
       if (z.gesamt_heizstab_kwh != null) {
         if (z.jaz_ohne_zusatzheizung != null) {
-          sek.push(k('AZ ohne Zusatzheizung', formatEffizienz(z.jaz_ohne_zusatzheizung).wert, undefined, 'orange', WP_KPI.jaz.icon, {
+          sek.push({ ...k(ARBEITSZAHL_JE_FUNKTION.ohneZusatzheizung, formatEffizienz(z.jaz_ohne_zusatzheizung).wert, undefined, 'orange', WP_KPI.jaz.icon, {
             subtitle: z.jaz_ohne_zusatzheizung_hinweis ?? undefined,
             formel: '(Wärme − Heizstab-Strom) ÷ (Strom − Heizstab-Strom)',
             // P-433-3 S3-9: dieselbe Herleitung wie am Tag («Je Funktion»), eine Formatierungsstelle.
             berechnung: herleitungMengen(z.jaz_ohne_zusatzheizung_zaehler_kwh, z.jaz_ohne_zusatzheizung_nenner_kwh)
               ?? undefined,
-          }))
+          }), parkSchluessel: ARBEITSZAHL_PARK_SCHLUESSEL.ohneZusatzheizung })
         } else if (z.jaz_ohne_zusatzheizung_grund) {
-          sek.push(unbewertet({ title: 'AZ ohne Zusatzheizung', icon: WP_KPI.jaz.icon, color: 'orange' }, z.jaz_ohne_zusatzheizung_grund))
+          sek.push({
+            ...unbewertet({ title: ARBEITSZAHL_JE_FUNKTION.ohneZusatzheizung, icon: WP_KPI.jaz.icon, color: 'orange' }, z.jaz_ohne_zusatzheizung_grund),
+            parkSchluessel: ARBEITSZAHL_PARK_SCHLUESSEL.ohneZusatzheizung,
+          })
         }
       }
-      jazJeFunktion(z.jaz_heizen, z.jaz_heizen_grund, 'JAZ Heizen', 'orange', Flame, 'Heizwärme ÷ Strom Heizen',
+      jazJeFunktion(z.jaz_heizen, z.jaz_heizen_grund, ARBEITSZAHL_JE_FUNKTION.heizen, ARBEITSZAHL_PARK_SCHLUESSEL.heizen,
+        'orange', Flame, 'Heizwärme ÷ Strom Heizen',
         z.jaz_heizen_zaehler_kwh, z.jaz_heizen_nenner_kwh)
-      jazJeFunktion(z.jaz_warmwasser, z.jaz_warmwasser_grund, 'JAZ Warmwasser', 'cyan', Droplet, 'Warmwasser ÷ Strom Warmwasser',
+      jazJeFunktion(z.jaz_warmwasser, z.jaz_warmwasser_grund, ARBEITSZAHL_JE_FUNKTION.warmwasser,
+        ARBEITSZAHL_PARK_SCHLUESSEL.warmwasser, 'cyan', Droplet, 'Warmwasser ÷ Strom Warmwasser',
         z.jaz_warmwasser_zaehler_kwh, z.jaz_warmwasser_nenner_kwh)
-      // W-5: „JAZ Kühlen", nicht „SEER" — dieselbe Bauform, andere Größe.
+      // W-5: „Arbeitszahl Kühlen" (bis N-882 „JAZ Kühlen"), nicht „SEER" — dieselbe Bauform, andere Größe.
       // Farbe `blue`: Die KPI-Palette kennt kein `sky` (die Rollenfarbe der
       // Kühlung in `ROLLEN_BG`), und `cyan` trägt hier schon das Warmwasser.
       // `blue` ist von beiden Nachbarn unterscheidbar — keine neue Farbe für
       // eine Achse, die es in der Palette nicht gibt.
-      jazJeFunktion(z.jaz_kuehlen, z.jaz_kuehlen_grund, 'JAZ Kühlen', 'blue', Snowflake, 'Kältemenge ÷ Strom Kühlen',
+      jazJeFunktion(z.jaz_kuehlen, z.jaz_kuehlen_grund, ARBEITSZAHL_JE_FUNKTION.kuehlen, ARBEITSZAHL_PARK_SCHLUESSEL.kuehlen,
+        'blue', Snowflake, 'Kältemenge ÷ Strom Kühlen',
         z.jaz_kuehlen_zaehler_kwh, z.jaz_kuehlen_nenner_kwh)
       if (z.kompressor_starts_summe_erfasst != null) sek.push(k('Kompressor-Starts', n0(z.kompressor_starts_summe_erfasst), undefined, 'purple', Power, {
         subtitle: z.kompressor_starts_max_tag != null ? `Max/Tag: ${n0(z.kompressor_starts_max_tag)}` : undefined,
@@ -813,10 +821,13 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
           // 26.08. aus dem Layer; der Endpoint rechnete vorher selbst und konnte
           // deshalb keines von beidem liefern. ⭐ Genau diesen Satz sagt die
           // Melder-Antwort an dietmar1968 für **diese** Fläche zu.
+          // N-882: «Arbeitszahl» (Gesamt, `ARBEITSZAHL_TITEL.gesamt`); die Park-ID bleibt `kpi:status-jaz`.
           z.durchschnitt_cop == null && z.durchschnitt_cop_grund
-            ? unbewertet(WP_KPI.jaz, z.durchschnitt_cop_grund)
+            ? { ...unbewertet({ ...WP_KPI.jaz, title: ARBEITSZAHL_TITEL.gesamt }, z.durchschnitt_cop_grund),
+                parkSchluessel: ARBEITSZAHL_PARK_SCHLUESSEL.gesamt }
             : {
-                ...kpi(WP_KPI.jaz, formatEffizienz(z.durchschnitt_cop).wert),
+                ...kpi({ ...WP_KPI.jaz, title: ARBEITSZAHL_TITEL.gesamt }, formatEffizienz(z.durchschnitt_cop).wert),
+                parkSchluessel: ARBEITSZAHL_PARK_SCHLUESSEL.gesamt,
                 ...(z.durchschnitt_cop_hinweis
                   ? { subtitle: z.durchschnitt_cop_hinweis } : {}),
               },
@@ -838,7 +849,7 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
             ...(z.ersparnis_vorbehalt ? { subtitle: z.ersparnis_vorbehalt } : {}),
           },
         ],
-        sekundaer: sek.length ? { titel: 'Betrieb & getrennte JAZ', kpis: sek } : undefined,
+        sekundaer: sek.length ? { titel: 'Betrieb & getrennte Arbeitszahlen', kpis: sek } : undefined,
         // ① CO₂-Ersparnis gegenüber fossiler Heizung (IST-getreu, eigene Kennzahl).
         kennzahlen: z.co2_ersparnis_kg != null ? {
           titel: 'Umwelt', kpis: [k('CO₂-Ersparnis', n0(z.co2_ersparnis_kg), 'kg', 'green', Leaf, {

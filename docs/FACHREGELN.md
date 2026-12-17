@@ -677,6 +677,27 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   `feedback_waerme_klima_gernot_hat_keine_anlage.md` (Lesart der Sitzung)
 - **Gelesen an:** Memory wie Quelle
 
+#### WK-12 · Die Bezeichnung der Arbeitszahl nennt ihren Zeitraum
+
+- **Regel:** Sichtbare Texte nennen die Arbeitszahl (Wärme ÷ Strom) nach dem Zeitraum, über den sie gerechnet ist:
+  «Arbeitszahl» an einem Tag, einem Monat, über die ganze Laufzeit (Gesamt) und je Funktion («Arbeitszahl Heizen /
+  Warmwasser / Kühlen», «Arbeitszahl ohne Zusatzheizung»), «Saison-Arbeitszahl» über ein Saison-Fenster, «Arbeitszahl
+  heute» nur an der Live-Zahl des laufenden Tages; «JAZ» (Jahresarbeitszahl) nur an einer Zahl für ein Jahr und am Planwert
+  der Stammdaten «Jahresarbeitszahl (JAZ)», der ein Jahreswert ist. Nie «AZ». COP und SCOP sind Datenblatt-Werte
+  (Eingabefelder). Grund: dieselbe Zahl unter demselben Namen für verschiedene Zeiträume lädt zum Vergleich von Dingen ein,
+  die nicht vergleichbar sind — eine Monatszahl ist keine Jahresarbeitszahl. Technische Namen (Feld- und Schlüsselnamen,
+  Park-IDs, API-Felder, IDs und Anzeigenamen der HA-Sensoren, «COP Durchschnitt») und die Community-Seiten bleiben.
+- **Status:** gemeinsam entschieden (17.12.2026)
+- **Entscheid:** Gernot 17.12.2026 im Forum simon42 T89667 #543: «… da wird genauso “Arbeitszahl” dranstehen, wie bei
+  anderen Tagen, Monaten und bei Komponenten (Gesamt). Dein Problem war ja die Abkürzung “AZ”. Nur bei Jahr bleibt JAZ als
+  einvernehmlich gängige Abkürzung.» · in der Master-Sitzung: «Nimm die Dokumentation bitte im versprochenen Sinne mit»
+  (Fund N-882, `~/.claude/plans/fundregister.yaml`; Auftrag `~/.claude/plans/auftrag-n882-bezeichnung-arbeitszahl-2026-12-17.md`)
+- **Quelle:** `docs/KONZEPT-WAERME-KLIMA.md` §5 «Der Name der Kennzahl nennt ihren Zeitraum» (Z. 605–608 vor N-882)
+- **Gelesen an:** `eedc/frontend/src/lib/komponentenStyle.ts::ARBEITSZAHL_TITEL` (die eine Stelle der Titel je Zeitraum),
+  `eedc/frontend/src/v4/KomponentenSektionen.tsx::baueKomponentenBloecke` (Tag/Monat/Jahr),
+  `eedc/frontend/src/v4/komponentenAdapter.tsx` (Hub, Gesamt),
+  `eedc/frontend/src/components/komponenten/ueberblick/UeberblickKarte.tsx` («Arbeitszahl heute»)
+
 ### Verbotene Wendungen
 
 (keine)

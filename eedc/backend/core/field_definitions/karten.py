@@ -459,8 +459,8 @@ _SNAPSHOT_OHNE_KOMPONENTEN_BEITRAG: dict[tuple[str, str], str] = {
     ("speicher", "ladung_netz_kwh"):
         "Teilmenge von ladung_kwh — sonst Doppelzählung für Arbitrage-Anwender",
     ("waermepumpe", "heizenergie_kwh"):
-        "THERMISCH (~ Strom × COP), nicht elektrisch — gehört nicht in die "
-        "Energiebilanz, nur in die JAZ-Rechnung",
+        "THERMISCH (~ Strom × Arbeitszahl), nicht elektrisch — gehört nicht in die "
+        "Energiebilanz, nur in die Arbeitszahl",
     ("waermepumpe", "warmwasser_kwh"): "thermisch, s. heizenergie_kwh",
     # N-391: der gemeinsame Wärmemengenzähler — thermisch wie seine beiden
     # Achsen. Er ist zusätzlich der Gesamtwert ÜBER ihnen (D1); stünde er in der

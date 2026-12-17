@@ -31,12 +31,22 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   eingetragen, rechnet die ROI-Prognose mit dem PV-Anteil der bisherigen Heimladung. Ein Monat ohne PV-Wert zählte dort als
   0 % Sonnenstrom; die Ersparnis des E-Autos fiel dadurch zu niedrig aus. Jetzt zählen nur die Monate mit Wert; gibt es
   keinen, gilt wie bisher die Vorgabe 60 %. Ein eingetragener PV-Ladeanteil am E-Auto geht weiter vor.
-- **Monatsabschluss: eine 0 aus Home Assistant an „Ladung PV“ wird vorgeschlagen.** Lieferte Home Assistant (oder die
-  MQTT-Zählerreihe) für „Ladung PV“ der Wallbox im Monat 0, schlug der Monatsabschluss nichts vor, während der
-  Statistik-Import und „Aus HA laden“ die 0 übernahmen. Jetzt steht sie auch im Monatsabschluss als „0 — kein Zuwachs“, und
-  eine gespeicherte 0 an „Ladung PV“ ersetzt der Statistik-Import nur noch mit „Vorhandene überschreiben“ – wie bei
-  „Ladung“. Steht der PV-Zähler, obwohl mit Sonnenstrom geladen wurde, zeigt eedc 0 % wie Home Assistant; soll eedc den
-  Anteil aus den Stundenwerten berechnen, leere das Feld „Ladung PV“ des Monats.
+- **Eine 0 aus Home Assistant ist 0 – an jedem Zähler.** Lieferte Home Assistant (oder die MQTT-Zählerreihe) für einen
+  Zähler im Monat 0, galt das nur bei einigen Feldern als Wert. Der Monatsabschluss schlug an „Ladung PV“ der Wallbox und
+  an der PV-Erzeugung eines Strings, Wechselrichters oder Balkonkraftwerks nichts vor, der
+  Wechselrichter-Connector schlug nie eine 0 vor, *Cockpit → Monat* zählte im laufenden Monat eine 0 aus der MQTT-Reihe
+  bei keinem Feld und eine 0 aus Home Assistant nicht bei einzelnen Strings, und der Statistik-Import überschrieb eine
+  gespeicherte 0 außer an „Ladung“ der Wallbox auch ohne „Vorhandene überschreiben“ (Einspeisung, Netzbezug und den
+  PV-Gesamtwert sogar bis 0,1 kWh). Jetzt gilt überall dieselbe Regel: hat der Zähler im Monat Daten und zählt 0, ist der
+  Wert 0 – im Monatsabschluss als „0 — kein Zuwachs“, in *Cockpit → Monat*, in der Vorschau und im Statistik-Import; eine
+  gespeicherte 0 ersetzt der Import nur noch mit „Vorhandene überschreiben“. Die Import-Vorschau sagt, was der Import tut:
+  eine gespeicherte 0 gegen einen anderen Wert ist ein Konflikt, ein leeres Feld gegen eine 0 aus Home Assistant „fehlt
+  lokal“. **Sichtbare Folge:** steht der Zähler eines Strings, während der PV-Gesamtzähler läuft, zeigt eedc als
+  PV-Erzeugung die Summe der Strings – im laufenden Monat sofort, im abgeschlossenen, sobald die 0 im Abschluss steht;
+  bisher bekam der stehende String den Rest des Gesamtzählers. Autarkie, Eigenverbrauch und Ertrag je kWp folgen dieser
+  Zahl. Ein Sensor, der hängt, während die Sonne scheint, ist ein Fehler an der Quelle: den richtigen Wert eintragen oder
+  das Feld leeren, damit der Gesamtzähler es füllt. Steht der PV-Zähler der Wallbox, obwohl mit Sonnenstrom geladen wurde,
+  zeigt eedc 0 % wie Home Assistant; soll eedc den Anteil aus den Stundenwerten berechnen, leere das Feld „Ladung PV“.
 - **Auswertungen → Prognose: NoxCast am Stand „Abend“ mit seiner Vorhersage.** Am Stand „Abend“ ging NoxCast mit
   „Erwartung heute“ in Prognosegüte und Quellen-Vergleich ein – am Abend ist das der Ertrag, den NoxCast selbst gezählt hat,
   keine Vorhersage. NoxCast stand dort deshalb fast fehlerfrei da und alle anderen Quellen deutlich schlechter. Jetzt zählt
@@ -54,6 +64,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **Auswertungen → Prognose: Zeitraum und Stand im Vollbild des Quellen-Vergleichs.** Im Vollbild des Blocks
   „Quellen-Vergleich“ stehen Zeitraum und Stand jetzt oben im Kopf. Hat der gewählte Stand keine Zahlen für den Block,
   bleibt die Wahl stehen, und du kannst zurückschalten.
+- **Wärmepumpe: die Arbeitszahl heißt nach ihrem Zeitraum.** An einem Tag, einem Monat und in der Gesamtsicht stand
+  dieselbe Zahl als „JAZ“ (Jahresarbeitszahl) oder „AZ“, obwohl sie nur über diesen Zeitraum gerechnet ist. Jetzt heißt
+  sie in *Cockpit → Tag* und *Cockpit → Monat*, im Wärmepumpen-Hub und in *Cockpit → Aussichten* „Arbeitszahl“, je
+  Funktion „Arbeitszahl Heizen“, „Arbeitszahl Warmwasser“, „Arbeitszahl Kühlen“ und „Arbeitszahl ohne Zusatzheizung“;
+  die Live-Zahl in *Komponenten → Wärmepumpe → Überblick* heißt „Arbeitszahl heute“, die Zahl über ein Saison-Fenster im
+  Wärmepumpen-Vergleich „Saison-Arbeitszahl“. „JAZ“ steht nur noch an der Zahl eines Jahres (*Cockpit → Jahr*,
+  PDF-Jahresbericht) und am Planwert „Jahresarbeitszahl (JAZ)“ in den Stammdaten. Die Zahlen selbst sind unverändert;
+  geparkte Kacheln bleiben geparkt, die Sensoren in Home Assistant behalten ihre Namen.
 
 ## [4.4.2] - 2026-12-16
 

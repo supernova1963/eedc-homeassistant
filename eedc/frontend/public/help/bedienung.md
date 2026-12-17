@@ -354,7 +354,8 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
   ihrem Leistungsverlauf — gezählt werden deine privaten Geräte wie im Monat (die Karten „Heute" im E-Mobilitäts-Hub zeigen
   dagegen jedes Gerät einzeln, auch einen Dienstwagen). Mit einem Kilometer-Sensor am E-Auto steht dort auch die Strecke des
   Tages; den Verbrauch je 100 km gibt es nur im Monat
-- Im Block **Wärme/Klima** heißt die Arbeitszahl-Kachel am Tag **„AZ heute"**; mit zugeordnetem Vorlauf/Rücklauf
+- Im Block **Wärme/Klima** heißt die Kachel der Arbeitszahl am Tag **„Arbeitszahl"** — an jedem gewählten Tag, auch einem
+  vergangenen (wie im Monat; nur in *Cockpit → Jahr* heißt sie „JAZ", [§3.4 Kennzahlen](#kennzahlen)); mit zugeordnetem Vorlauf/Rücklauf
   steht dort das Element **„Temperaturen"** (Vorlauf, Rücklauf, Spreizung und Warmwasser je Stunde, darüber Ø Vorlauf
   und Ø Spreizung der Betriebsstunden, Gerätewahl ab zwei Wärmepumpen) — einzeln parkbar wie jedes Element
   ([§1.3](#13-das-block-modell-klappen-fokussieren-umsortieren-parken)); geparkt bleibt es auch, wenn du den Tag wechselst.
@@ -656,7 +657,7 @@ Aus dem feingranularen Stunden-Bestand des Monats zeigt die Sicht zusätzlich:
 > 3. **− Betriebskosten** der Komponenten, die in diesem Monat schon (und noch) in Betrieb waren.
 > 4. = **Monatsergebnis**. Fehlt die Stromrechnung eines Monats, steht dort „—" mit dem Grund im Tooltip — eedc rechnet sie nicht als 0.
 >
-> **Gemessen 0 ist 0.** Hat dein Zähler im Monat gemessen, aber keinen Zuwachs — etwa der Netzbezug in einem autarken Monat oder die Einspeisung bei Nulleinspeisung —, steht dort 0 kWh, und Autarkie, Stromrechnung und Ergebnis werden gerechnet (Autarkie 100 %, Stromrechnung 0,00 €). „—" mit dem Rat, einen Zähler zuzuordnen, erscheint nur, wenn wirklich keine Messung da ist. Das gilt im laufenden Monat und in einem vergangenen Monat ohne Abschluss (in einem abgeschlossenen Monat auch dort, wo der Abschluss bei Balkonkraftwerk, Speicher oder PV-Gesamtzähler 0 gespeichert hat) für Einspeisung, Netzbezug, den PV-Gesamtzähler, Speicher, Balkonkraftwerk, Wallbox und E-Auto; für Wärmepumpe und einzelne Strings noch nicht.
+> **Gemessen 0 ist 0.** Hat dein Zähler im Monat gemessen, aber keinen Zuwachs — etwa der Netzbezug in einem autarken Monat oder die Einspeisung bei Nulleinspeisung —, steht dort 0 kWh, und Autarkie, Stromrechnung und Ergebnis werden gerechnet (Autarkie 100 %, Stromrechnung 0,00 €). „—" mit dem Rat, einen Zähler zuzuordnen, erscheint nur, wenn wirklich keine Messung da ist. Das gilt im laufenden Monat und in einem vergangenen Monat ohne Abschluss (in einem abgeschlossenen Monat auch dort, wo der Abschluss bei Balkonkraftwerk, Speicher oder PV-Gesamtzähler 0 gespeichert hat) für Einspeisung, Netzbezug, den PV-Gesamtzähler und — aus Home Assistant und MQTT — jeden Zähler jedes Geräts, auch die Wärmepumpe und einzelne Strings. Steht der Zähler eines Strings, während dein PV-Gesamtzähler läuft, zeigt eedc als PV-Erzeugung die Summe der Strings; der Gesamtzähler füllt nur Strings ohne eigenen Wert (bis 4.4.2 bekam der stehende String den Rest des Gesamtzählers). Den Unterschied nennt der Daten-Checker.
 >
 > Der **Finanz-Block-Saldo** darunter (Komponenten-Tabelle) verteilt dieselben Posten auf die Komponenten. ⚑ **Hast du einen Erzeuger unter *Sonstiges*** (BHKW, Windrad, Wasserkraft), **zählt sein Strom im Netto-Ertrag mit** — er speist hinter denselben Hauszähler. Bewertet wird dabei das **Gerät** nicht (siehe [§3.8](#38-sonstiges)). Die volle Herleitung steht in [Berechnungen §3.2](BERECHNUNGEN.md#32-finanzen-cockpit).
 
@@ -1006,7 +1007,7 @@ Ganz oben steht der Block **„Überblick"**: links ein Bild einer Wärme/Klima-
 - **Kacheln aller Geräte, Karte des gewählten:** Hast du mehrere Wärmepumpen, stehen alle im Bild — zwei Geräte derselben Art am selben Bildobjekt als Gruppe „Wärmepumpen (2)" mit der Summe der Leistung; die Karte rechts gehört zum Gerät, das du im Geräte-Selektor gewählt hast.
 - **„Auf einen Blick"** besteht aus bis zu vier Karten für das gewählte Gerät:
   - **Gerätekarte:** Name und Modus, die **Leistung jetzt** groß und daneben der Ring **„Eigenverbrauch (Anlage)"** — die Eigenverbrauchsquote der ganzen Anlage inklusive Speicher-Entladung, dieselbe Zahl wie in *Cockpit → Live*, **kein Wert der Wärmepumpe**. Darunter Warmwasser, Zusatzheizung, Vorlauf, Rücklauf, Spreizung (Vorlauf − Rücklauf, nur mit beiden) und Außentemperatur. Fehlen Vorlauf und Rücklauf, sagt eine graue Zeile „Vorlauf und Rücklauf erscheinen hier, sobald zugeordnet". Meldet die Zusatzheizung mehr als 0 W, steht neben dem Modus der gedämpfte Hinweis „Zusatzheizung aktiv".
-  - **„AZ heute":** die Arbeitszahl des Tages groß, darunter, womit sie gerechnet ist („23,0 kWh Wärme ÷ 3,3 kWh Strom") und je Funktion die Arbeitszahl („Heizen 7,20 · Warmwasser 5,90", nur mit Zahl); dazu Strom und Wärme heute. Gibt es heute keine Arbeitszahl, heißt die Karte „Heute" und nennt nur Strom und Wärme; der Grund steht im Tooltip der Überschrift.
+  - **„Arbeitszahl heute":** die Arbeitszahl des laufenden Tages groß, darunter, womit sie gerechnet ist („23,0 kWh Wärme ÷ 3,3 kWh Strom") und je Funktion die Arbeitszahl („Heizen 7,20 · Warmwasser 5,90", nur mit Zahl); dazu Strom und Wärme heute. Gibt es heute keine Arbeitszahl, heißt die Karte „Heute" und nennt nur Strom und Wärme; der Grund steht im Tooltip der Überschrift.
   - **„Betrieb heute":** wie viele Stunden das Gerät heute geheizt, Warmwasser bereitet, gekühlt, gelüftet oder entfeuchtet hat — aus der Mitschrift des Betriebsmodus-Sensors. Nur Betriebsarten mit Stunden; ein passiv kühlendes Gerät nennt „Kühlen passiv"; stand das Gerät den ganzen Tag, steht dort „Heute kein Betrieb".
   - **„Themen":** je Thema des Geräts eine Zwischenüberschrift und je Eintrag mit Wert eine Zeile; der Tooltip einer Zeile nennt die Entität bzw. das MQTT-Topic und den Stand („lock.carport · Stand 11:27").
   Eine Zeile oder Karte ohne Wert entfällt; Kosten und CO₂ stehen in den Blöcken darunter.
@@ -1022,18 +1023,25 @@ Ganz oben steht der Block **„Überblick"**: links ein Bild einer Wärme/Klima-
 
 Kennzahl-Reihenfolge (durchgängig gleich über Cockpit, diesen Reiter und die Auswertungen):
 
-1. **JAZ** (Jahresarbeitszahl) — Wärme ÷ Strom über den Zeitraum (orange)
+1. **Arbeitszahl** — Wärme ÷ Strom über den gezeigten Zeitraum (orange); in *Cockpit → Jahr* heißt sie **JAZ** (Jahresarbeitszahl)
 2. **Wärme** (kWh) — erzeugte Heizwärme + Warmwasser (rot)
 3. **Strom** (kWh) — verbrauchter Strom der Wärmepumpe (gelb)
 4. **Ersparnis** (€) — gegenüber der Alternative (Gas/Öl) (grün)
 
-Zusätzlich: **JAZ Heizen / JAZ Warmwasser getrennt** (nur wenn du Strom je Funktion getrennt misst — sonst steht dort der Grund statt einer Zahl), Saison-/Monatsvergleich, Detailtabellen mit JAZ pro Monat sowie — optional pro Wärmepumpe — die **Kompressor-Starts** (über einen kumulativen Zähler-Sensor). Mit einem Heizstab-Zähler (*Strom Zusatzheizung*) kommt die Kennzahl **AZ ohne Zusatzheizung** dazu — gerechnet, mit der Herleitung beim Überfahren — und in der Monatstabelle eine gleichnamige Spalte ([Wärme & Klima, Schritt 6a](HANDBUCH_WAERME_KLIMA.md#schritt-6a--strom-zusatzheizung-optional)).
+Zusätzlich: **Arbeitszahl Heizen / Arbeitszahl Warmwasser getrennt** (Block „Betrieb & getrennte Arbeitszahlen"; nur wenn du Strom je Funktion getrennt misst — sonst steht dort der Grund statt einer Zahl), Saison-/Monatsvergleich (je Monat „Arbeitszahl", über ein Saison-Fenster „Saison-Arbeitszahl"), Detailtabellen mit der Arbeitszahl pro Monat sowie — optional pro Wärmepumpe — die **Kompressor-Starts** (über einen kumulativen Zähler-Sensor). Mit einem Heizstab-Zähler (*Strom Zusatzheizung*) kommt die Kennzahl **Arbeitszahl ohne Zusatzheizung** dazu — gerechnet, mit der Herleitung beim Überfahren — und in der Monatstabelle eine gleichnamige Spalte ([Wärme & Klima, Schritt 6a](HANDBUCH_WAERME_KLIMA.md#schritt-6a--strom-zusatzheizung-optional)).
 
 **Verlauf und Monatstabelle zeigen dieselbe Rechnung wie die Kennzahlen oben:** Strom, Heizung, Warmwasser und Wärme je Monat ergeben zusammen die Kacheln. Misst das Gerät kein Warmwasser für sich, heißt die Fläche „Wärme" und trägt die ganze Wärme — auch bei einem gemeinsamen Wärmezähler für Heizung und Warmwasser. Die erwartete Heizsaison in *Cockpit → Aussicht* entsteht aus denselben Monatswerten.
 
-> **JAZ vs. COP:** Für Perioden-Kennzahlen nutzt eedc durchgängig **JAZ** (ggf. periodenanteilig). **COP** bleibt technischen Backend-Berechnungen vorbehalten.
+> **Arbeitszahl, JAZ, COP:** Die **Arbeitszahl** ist Wärme ÷ Strom über den Zeitraum, den die Sicht zeigt — der Name nennt
+> diesen Zeitraum. An einem Tag, einem Monat, einem Saison-Fenster („Saison-Arbeitszahl") und über die ganze Laufzeit
+> (Komponenten → Wärmepumpe, Aussicht) steht **„Arbeitszahl"**, an der Live-Zahl des laufenden Tages im Überblick
+> **„Arbeitszahl heute"**. **JAZ** (Jahresarbeitszahl) steht nur an einer Zahl für ein Jahr (*Cockpit → Jahr*,
+> PDF-Jahresbericht) und am Planwert der Stammdaten „Jahresarbeitszahl (JAZ)", der ein Jahreswert ist. **COP** und
+> **SCOP** sind Werte aus dem Datenblatt — du trägst sie als Eingabefelder ein; eedc misst sie nicht. Der Sensor, den eedc
+> an Home Assistant meldet, heißt weiter **„COP Durchschnitt"** (Arbeitszahl über die ganze Laufzeit). *(Bis v4.4.2 stand
+> an Monats- und Gesamtzahlen „JAZ" und am Tag „AZ heute".)*
 
-> **Anschaffungsdatum-Filter:** Aggregate (JAZ, Wärme, Strom, Ersparnis) ignorieren Monatsdaten **vor** dem Anschaffungsdatum. Wechselst du z. B. von der WP-eigenen Strommessung auf einen Shelly-Zähler, bleiben alte Werte historisch erhalten, verfälschen aber die aktuelle JAZ nicht.
+> **Anschaffungsdatum-Filter:** Aggregate (Arbeitszahl, Wärme, Strom, Ersparnis) ignorieren Monatsdaten **vor** dem Anschaffungsdatum. Wechselst du z. B. von der WP-eigenen Strommessung auf einen Shelly-Zähler, bleiben alte Werte historisch erhalten, verfälschen aber die aktuelle Arbeitszahl nicht.
 
 ### 3.5 E-Auto
 
@@ -1655,7 +1663,7 @@ Der interaktive Überblick über alle Monatswerte in einer sortierbaren Tabelle 
 > | Gruppe | Monatsansicht | Tagesansicht |
 > | --- | --- | --- |
 > | **E-Auto** | Gefahren (km), **Fahrverbrauch**, **Verbrauch (kWh/100 km)**, E-Auto-Ladung, **Ladung extern** (kWh und €), **V2H-Entladung**, **Ladevorgänge**, Wallbox-Ladung, Wallbox-PV-Ladung, Wallbox-PV-Anteil | Gefahren (km), **Fahrverbrauch**, **V2H-Entladung**, **Ladevorgänge**, **Wallbox-Ladung** |
-> | **Wärmepumpe** | Strom, Strom Heizen/WW, Wärme (gesamt/Heizen/WW), JAZ, **JAZ Heizen**, **JAZ WW**, **JAZ Kühlen**, **Strom Kühlen/Lüften/Entfeuchten**, **Strom nicht aufgeteilt**, **Kälte**, **Zusatzheizung** | Strom, **Wärme**, **Strom Heizbetrieb**, **Strom Warmwasserbetrieb**, **Strom Kühlen/Lüften/Entfeuchten**, **Strom nicht aufgeteilt**, **Kälte**, **Zusatzheizung**, **Starts**, **Betriebszeit (min)** |
+> | **Wärmepumpe** | Strom, Strom Heizen/WW, Wärme (gesamt/Heizen/WW), Arbeitszahl, **Arbeitszahl Heizen**, **Arbeitszahl WW**, **Arbeitszahl Kühlen**, **Strom Kühlen/Lüften/Entfeuchten**, **Strom nicht aufgeteilt**, **Kälte**, **Zusatzheizung** | Strom, **Wärme**, **Strom Heizbetrieb**, **Strom Warmwasserbetrieb**, **Strom Kühlen/Lüften/Entfeuchten**, **Strom nicht aufgeteilt**, **Kälte**, **Zusatzheizung**, **Starts**, **Betriebszeit (min)** |
 > | **Speicher** | Ladung, Entladung, Effizienz, **Netzladung** | Ladung, Entladung, Effizienz, **Vollzyklen (Entladung)** |
 > | Weitere | **Ø Außentemperatur**, **Dienstliche Ladekosten** (Finanzen), Abgabe an Dritte | **Temperatur min**, **Börsenpreis min**, **Abgabe an Dritte** |
 >
@@ -1668,7 +1676,7 @@ Der interaktive Überblick über alle Monatswerte in einer sortierbaren Tabelle 
 >   *Cockpit → Monat*: ein Monat mit 0 zeigt „—". Der Betriebsart-Strom (Kühlen, Lüften, Entfeuchten, nicht
 >   aufgeteilt) steht nur, wenn deine Wärmepumpe ihn aufteilt (Betriebsart-Zähler oder Betriebsmodus-Signal), die
 >   **Zusatzheizung** nur mit einem Heizstab-Zähler. Die Arbeitszahlen je Funktion sind dieselben wie in
->   *Cockpit → Monat*; wie bei der JAZ gibt es darunter **keine Summenzeile** — ein Quotient wird nicht gemittelt.
+>   *Cockpit → Monat*; wie bei der Arbeitszahl gibt es darunter **keine Summenzeile** — ein Quotient wird nicht gemittelt.
 > - **Am Tag zählen nur private Geräte** — ein Dienstwagen und eine dienstliche Wallbox stehen nicht in der Summe,
 >   genau wie im Monat. Die Tageswerte von E-Auto und Wallbox kommen aus der Mitschrift (Kilometerstand,
 >   Fahrverbrauch, Ladezustand); ohne sie steht „—". ⚠ **Nach einer Lücke im Kilometerstand** trägt der Tag der

@@ -21,7 +21,7 @@ import { Table, TableHead, TableBody, TableFoot } from '../ui/Table'
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
 import { Parkbar } from '../park'
 import { fmtCalc, ChartLegende } from '../ui'
-import { CHART_COLORS, SOLAR_INTENSITAET, SOLL_IST_COLORS, CHART_HOVER_CURSOR, HILFSLINIE_DASH, KONFIDENZ_BAND_OPACITY, STATUS_ICONS, DATENROLLE, TREND_TEXT_CLASS, AMPEL_TEXT_CLASS, achsenEinheit, achsenTick, yAchse, ACHSEN_MARGIN_TOP, fmtZahl, pvErtragKwh, pvVormittagKwh, pvNachmittagKwh } from '../../lib'
+import { ARBEITSZAHL_TITEL, CHART_COLORS, SOLAR_INTENSITAET, SOLL_IST_COLORS, CHART_HOVER_CURSOR, HILFSLINIE_DASH, KONFIDENZ_BAND_OPACITY, STATUS_ICONS, DATENROLLE, TREND_TEXT_CLASS, AMPEL_TEXT_CLASS, achsenEinheit, achsenTick, yAchse, ACHSEN_MARGIN_TOP, fmtZahl, pvErtragKwh, pvVormittagKwh, pvNachmittagKwh } from '../../lib'
 import { useChartTheme } from '../../context/ThemeContext'
 import { useLegendenToggle } from '../../hooks'
 import type { SolarPrognoseTag } from '../../api/wetter'
@@ -498,7 +498,7 @@ export function WpAussicht({ wpDashboards }: { wpDashboards: WaermepumpeDashboar
             <p className="font-medium text-gray-900 dark:text-white">{wp.investition.bezeichnung}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
               <div>
-                <p className="text-gray-500 dark:text-gray-400">Effizienz-Ausblick (JAZ)</p>
+                <p className="text-gray-500 dark:text-gray-400">Effizienz-Ausblick ({ARBEITSZAHL_TITEL.gesamt})</p>
                 <p className="flex items-center gap-1.5">
                   <span className="font-semibold tabular-nums">{fmtCalc(z.durchschnitt_cop, 2)}</span>
                   <span className={`inline-flex items-center gap-0.5 text-xs ${trendFarbe}`}>

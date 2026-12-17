@@ -234,11 +234,13 @@ trägt ein Feld, für das eine Quelle **gemessen** hat, auch eine 0 — gemessen
 mindestens ein Intervall (`SensorMonatswert.intervalle ≥ 1`; eine einzelne Zeile misst nichts), bei der
 Tagesebene mindestens eine Stunde mit Wert (`TagesMonatsSumme.*_erfasst`). Umgesetzt für Einspeisung,
 Netzbezug, den Anlagen-PV-Zähler und die Gerätefelder von Speicher, Balkonkraftwerk, Wallbox und E-Auto aus
-der HA-Statistik, auf der Tagesebene für Einspeisung und Netzbezug. Auch im abgeschlossenen Monat mit Abschluss wirkt sie, wenn die gespeicherte Zeile für das Feld 0 trägt (Balkonkraftwerk, Speicher, Anlagen-PV-Zähler): das Feld zeigt dann 0,0 mit Herkunft Home Assistant statt „kein Wert“; eine gespeicherte Zahl über 0 wird nie verdrängt. **Offen, mit Grund:** Wärmepumpe (eine
-WP-0 braucht erst eine Darstellungsregel für „kein Betrieb" — Betriebsart-Kanäle der HA-Bauform), einzelne
-PV-Strings (eine String-0 neben dem Anlagenzähler nähme dem String seinen Rest), die MQTT-Sammler, der
-Monatsabschluss-Vorschlag, die Gerätefelder der Tagesebene und die `> 0`-Schranke der gespeicherten Zeile
-(dort ist „0" von „fehlt" nicht unterscheidbar). Probe: `test_n585_gemessene_null.py`.
+der HA-Statistik, auf der Tagesebene für Einspeisung und Netzbezug. Auch im abgeschlossenen Monat mit Abschluss wirkt sie, wenn die gespeicherte Zeile für das Feld 0 trägt (Balkonkraftwerk, Speicher, Anlagen-PV-Zähler): das Feld zeigt dann 0,0 mit Herkunft Home Assistant statt „kein Wert“; eine gespeicherte Zahl über 0 wird nie verdrängt. **Nachgezogen:** die Wärmepumpe (HA-Bauform E4d, mit der Darstellungsregel „kein Betrieb"); am 17.12.2026
+(N-881, Grundregel Quellentreue) jedes übrige Zählerfeld jedes Geräts aus HA-Statistik und MQTT, darunter die
+einzelnen PV-Strings — eine String-0 gilt, der Anlagenzähler füllt nur Quellen ohne Wert (bis dahin hier
+„offen", weil die String-0 dem String seinen Rest nahm) —, und der Monatsabschluss-Vorschlag (HA, MQTT,
+Connector). **Offen:** die Gerätefelder der Tagesebene und die `> 0`-Schranke der gespeicherten Zeile
+(dort ist „0" von „fehlt" nicht unterscheidbar). Proben: `test_n585_gemessene_null.py`,
+`test_mqtt_zaehlerstand_ist_keine_monatsmenge.py`.
 
 **Entschieden für die PV-Summe eines Monats (Gernot, 04.10.2026):** *„Ein möglicher
 Modul-Ausfall kann ja auch korrekt sein. Ich habe an sich immer darauf bestanden, dass

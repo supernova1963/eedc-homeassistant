@@ -6,7 +6,7 @@
  * Bestand der heutigen Dashboards. Konsumenten spreaden die Records direkt:
  *
  *   <KPICard {...WP_KPI.jaz} value={...} />
- *   <KPICard {...WP_KPI.jaz} title="JAZ Heizen" value={...} />  // Variante per Override
+ *   <KPICard {...WP_KPI.jaz} title={ARBEITSZAHL_JE_FUNKTION.heizen} value={...} />  // Variante per Override
  *
  * COLOR_CLASSES ist die EINZIGE Definition der KPI-Farbklassen —
  * `ui/KPICard.tsx` importiert sie (keine Parallel-Pflege, §9-Klasse 7).
@@ -112,9 +112,51 @@ export const SPEICHER_KPI = {
   ladezustand:  { title: 'Ladezustand',    icon: BatteryMedium, color: 'orange' as const },
 } as const satisfies Record<string, KpiStyle>
 
-/** Wärme/Klima: JAZ · Wärme erzeugt · Strom verbraucht · Ersparnis vs. Alternative */
+/**
+ * N-882 (Fachregel WK-12, Gernot 17.12.2026): **Der Name der Arbeitszahl nennt ihren Zeitraum.** «Arbeitszahl» an Tag,
+ * Monat und Gesamt, «Arbeitszahl heute» nur an der Live-Zahl des laufenden Tages, «Saison-Arbeitszahl» am Saison-Fenster,
+ * «JAZ» nur an einer Jahreszahl (und am Planwert der Stammdaten «Jahresarbeitszahl (JAZ)», der ein Jahreswert ist). Die
+ * EINE Stelle für diese Titel — Sichten wählen den Zeitraum, sie schreiben keinen eigenen Namen. Technische Namen
+ * (`jaz`, `wp_cop`, Park-IDs) bleiben; deshalb trägt eine umbenannte Kachel ihren alten Park-Schlüssel
+ * ({@link ARBEITSZAHL_PARK_SCHLUESSEL}).
+ */
+export const ARBEITSZAHL_TITEL = {
+  tag: 'Arbeitszahl',
+  heute: 'Arbeitszahl heute',
+  monat: 'Arbeitszahl',
+  saison: 'Saison-Arbeitszahl',
+  gesamt: 'Arbeitszahl',
+  jahr: 'JAZ',
+} as const
+export type ArbeitszahlZeitraum = keyof typeof ARBEITSZAHL_TITEL
+
+/** Die Arbeitszahl je Funktion und die Ausweis-Zahl ohne Zusatzheizung — jeder Zeitraum, nie «AZ» (N-882). */
+export const ARBEITSZAHL_JE_FUNKTION = {
+  heizen: 'Arbeitszahl Heizen',
+  warmwasser: 'Arbeitszahl Warmwasser',
+  kuehlen: 'Arbeitszahl Kühlen',
+  ohneZusatzheizung: 'Arbeitszahl ohne Zusatzheizung',
+} as const
+
+/** Die Park-Schlüssel der Kacheln aus der Zeit vor N-882 — die Park-ID folgt ihnen, nicht dem neuen Titel, damit eine
+ *  geparkte Kachel geparkt bleibt (`kpi:wp-jaz`, `kpi:status-jaz`, `kpi:status-sekundaer-jaz-heizen` …). */
+export const ARBEITSZAHL_PARK_SCHLUESSEL = {
+  gesamt: 'JAZ',
+  heizen: 'JAZ Heizen',
+  warmwasser: 'JAZ Warmwasser',
+  kuehlen: 'JAZ Kühlen',
+  ohneZusatzheizung: 'AZ ohne Zusatzheizung',
+} as const
+
+/** Die Formel im Tooltip nennt den Namen der Sicht: «Arbeitszahl = Wärme ÷ Strom», am Jahr «JAZ = Wärme ÷ Strom». */
+export function arbeitszahlFormel(zeitraum: ArbeitszahlZeitraum): string {
+  return `${ARBEITSZAHL_TITEL[zeitraum]} = Wärme ÷ Strom`
+}
+
+/** Wärme/Klima: Arbeitszahl · Wärme erzeugt · Strom verbraucht · Ersparnis vs. Alternative. Der Titel der Arbeitszahl
+ *  ist der von Monat und Gesamt; Tag und Jahr setzen ihn aus {@link ARBEITSZAHL_TITEL}. */
 export const WP_KPI = {
-  jaz:       { title: 'JAZ',              icon: Thermometer, color: 'orange' as const },
+  jaz:       { title: ARBEITSZAHL_TITEL.monat, icon: Thermometer, color: 'orange' as const },
   waerme:    { title: 'Wärme erzeugt',    icon: Flame,       color: 'red'    as const },
   strom:     { title: 'Strom verbraucht', icon: Zap,         color: 'yellow' as const },
   // #411: „Alternative" statt „Gas" — der ersetzte Energieträger ist

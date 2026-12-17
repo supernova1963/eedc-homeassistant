@@ -74,15 +74,34 @@ async def test_ha_import_neuanlage_stempelt_nur_das_gelieferte_feld(db):
     assert not netzfeld_ist_erfasst(md, "einspeisung_kwh")
     assert await _netz_meldungen(db, a.id) == ["error|07/2025: Einspeisung nicht erfasst"], "vorher []"
 
+    # N-881: ein zweiter Import ohne «überschreiben» füllt die NICHT erfasste 0 (Einspeisung) und den leeren Anlagenwert
+    # (``None``); der erfasste Netzbezug bleibt. Die Gegenrichtung (erfasste 0 bleibt) steht im Test darunter.
+    await _importiere_basis(db, a.id, J, M, _BasisWerte(True, True, 200.0, 300.0, 900.0), False)
+    await db.commit()
+    md = await _md(db, a.id)
+    assert (md.einspeisung_kwh, md.netzbezug_kwh, md.pv_erzeugung_kwh) == (200.0, 250.0, 900.0)
+
 
 async def test_ha_import_neuanlage_gelieferte_null_bleibt_erfasst(db):
     a = await _anlage(db)
-    await _importiere_basis(db, a.id, J, M, _BasisWerte(True, True, 0.0, 250.0, None), False)
+    await _importiere_basis(db, a.id, J, M, _BasisWerte(True, True, 0.0, 250.0, 0.0), False)
     await db.commit()
     md = await _md(db, a.id)
 
     assert _netz_prov(md) == {"einspeisung_kwh": "external:ha_statistics", "netzbezug_kwh": "external:ha_statistics"}
     assert await _netz_meldungen(db, a.id) == []
+
+    # N-881 (Grundregel Quellentreue): die gelieferte 0 ist Vorbestand — ein zweiter Import ohne «überschreiben» lässt die
+    # erfasste Einspeisung 0 und den Anlagenwert 0 stehen (bis 17.12.2026 galt jeder Wert bis 0,1 kWh als leer: 200 und
+    # 1000 wären geschrieben worden); mit «überschreiben» kommen die HA-Werte.
+    await _importiere_basis(db, a.id, J, M, _BasisWerte(True, True, 200.0, 250.0, 1000.0), False)
+    await db.commit()
+    md = await _md(db, a.id)
+    assert (md.einspeisung_kwh, md.pv_erzeugung_kwh) == (0.0, 0.0)
+    await _importiere_basis(db, a.id, J, M, _BasisWerte(True, True, 200.0, 250.0, 1000.0), True)
+    await db.commit()
+    md = await _md(db, a.id)
+    assert (md.einspeisung_kwh, md.pv_erzeugung_kwh) == (200.0, 1000.0)
 
 
 # ── CSV-Backup-Restore ──────────────────────────────────────────────────────────────────────────────────────────

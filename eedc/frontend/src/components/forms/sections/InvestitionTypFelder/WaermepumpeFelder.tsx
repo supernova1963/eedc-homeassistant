@@ -173,7 +173,7 @@ export function WaermepumpeFelder({ paramData, onInputChange, setParam, zeige, m
           {istLuftLuft(paramData) && (
             <Alert type="info" title="Split-Klimaanlage">
               Es genügt der Stromverbrauchs-Sensor. Heizenergie und Warmwasser sind bei Klimas meist
-              nicht gemessen — die JAZ-Kachel bleibt dann leer („—"), die Stromauswertung funktioniert
+              nicht gemessen — die Arbeitszahl bleibt dann leer („—"), die Stromauswertung funktioniert
               trotzdem. <strong>Heizt du mit dem Gerät</strong>, trag unten den Heizwärmebedarf ein;
               dann rechnet eedc die Wirtschaftlichkeit gegenüber der Vergleichsheizung wie bei jeder
               anderen Wärmepumpe. <strong>Kühlst du nur</strong>, wähle beim Energieträger der
@@ -395,7 +395,7 @@ export function WaermepumpeFelder({ paramData, onInputChange, setParam, zeige, m
             checked={paramData.getrennte_strommessung === 'true'}
             onChange={(an) => setParam('getrennte_strommessung', an ? 'true' : 'false')}
             label="Getrennte Strommessung (Heizen / Warmwasser)"
-            hint="Aktivieren wenn separate Stromzähler für Heizung und Warmwasser vorhanden sind. Ermöglicht getrennte COP-Berechnung."
+            hint="Aktivieren wenn separate Stromzähler für Heizung und Warmwasser vorhanden sind. Ermöglicht getrennte Arbeitszahlen für Heizung und Warmwasser."
           />
           </div>
         </div>

@@ -139,11 +139,12 @@ describe('P-433-2c Gestalt nach Mockup', () => {
     }
   })
 
-  it('Karte «AZ heute»: Zahl groß, Herleitung über `herleitungMengen` (Text-Gleichheit), je Funktion nur mit Wert', () => {
+  it('Karte «Arbeitszahl heute» (N-882, bis dahin «AZ heute»): Zahl groß, Herleitung über `herleitungMengen` (Text-Gleichheit), je Funktion nur mit Wert', () => {
     const { container } = render(
       <UeberblickKarte inv={wpInv(7)} live={live({ heute_kwh_pro_komponente: { waermepumpe_7: 3.3 } })} wetter={null} tag={MIT_ZEILE()} mehrereGeraete={false} />)
     const az = karte(container, 'az-heute')!
-    expect(az.textContent).toContain('AZ heute')
+    expect(az.textContent).toContain('Arbeitszahl heute')
+    expect(az.textContent).not.toContain('AZ heute')
     expect(az.querySelector('[data-zeile="az-heute"]')!.textContent).toBe('6,97')
     expect(az.querySelector('[data-zeile="az-heute"]')!.className).toContain(KPI_WERT_SCHRIFT)
     expect(az.querySelector('[data-herleitung]')!.textContent).toBe(
@@ -160,7 +161,7 @@ describe('P-433-2c Gestalt nach Mockup', () => {
       tag={MIT_ZEILE({ jaz: null, jaz_grund: 'kein Wärmemengenzähler zugeordnet', jaz_zaehler_kwh: null, jaz_nenner_kwh: null,
         jaz_heizen: null, jaz_warmwasser: null, waerme_kwh: null })} mehrereGeraete={false} />)
     const k = karte(ohneAz.container, 'az-heute')!
-    expect(k.textContent).not.toContain('AZ heute')
+    expect(k.textContent).not.toContain('Arbeitszahl heute')
     expect(k.querySelector('[data-zeile="az-heute"]')).toBeNull()
     expect(k.querySelector('[title="kein Wärmemengenzähler zugeordnet"]')!.textContent).toBe('Heute')
     expect(zeilen(k as HTMLElement)).toEqual(['strom-heute'])

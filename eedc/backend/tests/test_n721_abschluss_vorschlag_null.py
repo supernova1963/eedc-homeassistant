@@ -13,10 +13,12 @@ liefert für alle vier eine 0):
   Einspeisung 55, Ladung 45, Entladung 40, Heizenergie 900 — Abzeichen «geschätzt» statt der gemessenen 0;
 * MQTT, Stand am Monatsanfang = Stand am Monatsende: `mqtt_monats_deltas` ⇒ `{}`, kein Vorschlag.
 
-Soll: die gemessene 0 ist der Vorschlag (HA Konfidenz 92, MQTT 91, Wortlaut «0 — kein Zuwachs»). **Ausnahme bleibt**
-die PV-Erzeugung (`pv_erzeugung_kwh`): eine eingefrorene Integration ergäbe dort ebenfalls 0 und verdrängte die
-Verteilung des Anlagenwerts. «Ladung PV» der Wallbox war bis 17.12.2026 mit ausgenommen; seit 17.12.2026 (Grundregel Quellentreue; Gernot:
-«Wenn HA als Ergebnis der Abfrage 0 für den Vorschlag ausgibt ist es 0.») wird ihre 0 vorgeschlagen.
+Soll: die gemessene 0 ist der Vorschlag (HA Konfidenz 92, MQTT 91, Wortlaut «0 — kein Zuwachs»). **Seit 17.12.2026 ohne
+Ausnahme** (N-881, Grundregel Quellentreue; Gernot: «Wenn HA als Ergebnis der Abfrage 0 für den Vorschlag ausgibt ist es
+0.»): auch an «Ladung PV» der Wallbox (bis 17.12.2026 ausgenommen, N-879) und an der PV-Erzeugung von PV-Modul und
+Balkonkraftwerk (bis dahin ausgenommen: «eine eingefrorene Integration ergäbe dort ebenfalls 0»; gemessen N-881: das
+leere Feld bekam neben einem Anlagenzähler 1200 und Modulen mit 500 und 300 einen Anteil von 375 kWh, den Home Assistant
+dort nicht führt). Ohne Daten im Monat (keine Statistik-Zeile, kein Rand der Standreihe) bleibt es ohne Vorschlag.
 
 Schwesterdateien: test_n555_fahrverbrauch_bleibt_fahrverbrauch.py (Regel 4, Heimladung), test_396_mqtt_stand_zaehler_reihe.py
 (MQTT-Monatsmengen aus der Standreihe), test_n707_import_pv_null_ist_messwert.py (dieselbe Regel am Import).
@@ -120,25 +122,34 @@ async def test_ha_null_ist_der_vorschlag_statt_des_vormonats(db, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_ha_null_an_ladung_pv_ist_vorschlag_an_pv_erzeugung_nicht(db, monkeypatch):
-    """Grundregel Quellentreue (17.12.2026): eine HA-0 an «Ladung PV» der Wallbox ist der Vorschlag. Gegenprobe im selben Abschluss: eine HA-0 an der
-    PV-Erzeugung verdrängt nichts (eingefrorene Integration, N-721)."""
+async def test_ha_null_an_ladung_pv_und_pv_erzeugung_ist_der_vorschlag(db, monkeypatch):
+    """N-881 (Grundregel Quellentreue, 17.12.2026): eine HA-0 an «Ladung PV» der Wallbox, an der PV-Erzeugung eines
+    PV-Moduls und eines Balkonkraftwerks ist der Vorschlag «0 — kein Zuwachs» — vor dem Vormonat (400). Gegenprobe im
+    selben Abschluss: ein zweites Modul, dessen Sensor im Monat keine Statistik-Zeile hat (fehlt in ``ha_stats_werte``),
+    bekommt keinen HA-Vorschlag."""
     from backend.api.routes.monatsabschluss import views
 
     a, _sp, _wp, pv = await _anlage(db)
     wb = await factories.investition(db, a.id, "wallbox", bezeichnung="Wallbox")
+    bkw = await factories.investition(db, a.id, "balkonkraftwerk", bezeichnung="Balkon", leistung_kwp=0.8)
+    pv2 = await factories.investition(db, a.id, "pv-module", bezeichnung="Garage", leistung_kwp=3.0)
     a.sensor_mapping["investitionen"][str(wb.id)] = {"felder": {"ladung_pv_kwh": _sensor("sensor.wb_pv")}}
+    a.sensor_mapping["investitionen"][str(bkw.id)] = {"felder": {"pv_erzeugung_kwh": _sensor("sensor.bkw")}}
+    a.sensor_mapping["investitionen"][str(pv2.id)] = {"felder": {"pv_erzeugung_kwh": _sensor("sensor.pv2")}}
     flag_modified(a, "sensor_mapping")
     await db.commit()
 
     async def _ha(*_a, **_k):
-        return {"sensor.pv": 0.0, "sensor.wb_pv": 0.0}
+        return {"sensor.pv": 0.0, "sensor.wb_pv": 0.0, "sensor.bkw": 0.0}
 
     monkeypatch.setattr(views, "lade_ha_statistik_werte", _ha)
     resp = await views.get_monatsabschluss(a.id, JAHR, MONAT, db=db)
-    assert not [v for v in _vorschlaege_inv(resp, pv.id, "pv_erzeugung_kwh") if v["quelle"] == "ha_statistics"]
-    best = _bester(_vorschlaege_inv(resp, wb.id, "ladung_pv_kwh"))
-    assert (best["quelle"], best["wert"], best["beschreibung"]) == ("ha_statistics", 0.0, views.NULL_VORSCHLAG_BESCHREIBUNG)
+    for name, inv_id, feld in (("Ladung PV", wb.id, "ladung_pv_kwh"), ("PV-Modul", pv.id, "pv_erzeugung_kwh"),
+                               ("Balkonkraftwerk", bkw.id, "pv_erzeugung_kwh")):
+        best = _bester(_vorschlaege_inv(resp, inv_id, feld))
+        assert (best["quelle"], best["wert"], best["beschreibung"]) == (
+            "ha_statistics", 0.0, views.NULL_VORSCHLAG_BESCHREIBUNG), name
+    assert not [v for v in _vorschlaege_inv(resp, pv2.id, "pv_erzeugung_kwh") if v["quelle"] == "ha_statistics"]
 
 
 @pytest.mark.asyncio
@@ -195,8 +206,9 @@ async def test_mqtt_monatsmenge_null_mit_beiden_raendern_ist_ein_wert(db):
 
 @pytest.mark.asyncio
 async def test_mqtt_null_wird_im_abschluss_vorgeschlagen(db, monkeypatch):
-    """Die N-555-Ausnahme (Heimlade-0) wirkt auf dem MQTT-Weg — und die Einspeisung-0 ebenso; seit 17.12.2026 (Grundregel Quellentreue) auch die 0 an
-    «Ladung PV». Gegenprobe im selben Abschluss: die 0 an der PV-Erzeugung bleibt ohne Vorschlag (N-721)."""
+    """Die 0 mit beiden Rändern ist auf dem MQTT-Weg der Vorschlag — Heimladung, Einspeisung, seit 17.12.2026 (Grundregel
+    Quellentreue, N-881) auch «Ladung PV» und die PV-Erzeugung eines Moduls (bis dahin ohne Vorschlag, N-721). Die
+    Gegenprobe ohne Rand steht in ``test_mqtt_ohne_rand_bleibt_ohne_menge``."""
     from backend.api.routes.monatsabschluss import views
 
     anlage, wb, keys, pv = await _mqtt_anlage(db, {
@@ -218,7 +230,8 @@ async def test_mqtt_null_wird_im_abschluss_vorgeschlagen(db, monkeypatch):
     assert [v["wert"] for v in mq] == [0.0]
     mq = [v for v in _vorschlaege_inv(resp, wb.id, "ladung_pv_kwh") if v["quelle"] == "mqtt_inbound"]
     assert [(v["wert"], v["beschreibung"]) for v in mq] == [(0.0, "0 — kein Zuwachs")]
-    assert not [v for v in _vorschlaege_inv(resp, pv.id, "pv_erzeugung_kwh") if v["quelle"] == "mqtt_inbound"]
+    mq = [v for v in _vorschlaege_inv(resp, pv.id, "pv_erzeugung_kwh") if v["quelle"] == "mqtt_inbound"]
+    assert [(v["wert"], v["beschreibung"]) for v in mq] == [(0.0, "0 — kein Zuwachs")]
 
 
 @pytest.mark.asyncio

@@ -40,6 +40,7 @@ from backend.core.berechnungen.erzeuger_traeger import erzeuger_traeger
 from backend.core.berechnungen.pv_verteilung import QUELLE_GEMESSEN
 from backend.core.field_definitions import get_pv_erzeugung_kwh
 from backend.core.zahlenformat import fmt_zahl
+from backend.services.monats_fakten import netzfeld_ist_erfasst
 from backend.services.pv_monatswerte import (
     bkw_ohne_eigenen_wert,
     eigene_bkw_erzeugung_kwh,
@@ -781,10 +782,19 @@ def _ha_inv_werte(sensor_mapping: dict, ha_monat) -> dict[str, dict]:
     }
 
 
-def _vergleiche_investitionen(ktx: _VorschauKontext, ha_inv_werte: dict, jahr: int, monat: int) -> tuple[list, bool]:
-    # Investitionen-Vergleich erstellen
+def _vergleiche_investitionen(
+    ktx: _VorschauKontext, ha_inv_werte: dict, jahr: int, monat: int,
+) -> tuple[list, bool, list[str]]:
+    """Gerätewerte gegen HA — nach derselben Regel wie der Import (`ha_statistics_import._schreibe_geraetewerte`).
+
+    N-881: ein gespeicherter Wert (auch 0) ist Vorbestand; weicht HA davon um ≥ 1 ab, ist es eine Abweichung (der Import
+    ersetzt ihn nur mit „überschreiben"). Ein fehlender Wert gegen einen HA-Wert (auch 0) ist „fehlt lokal" — der Import
+    schreibt ihn. Bis 17.12.2026 zählte ein fehlender Wert hier als 0: gegen HA ≠ 0 stand „Konflikt", gegen HA 0
+    „stimmt überein", und der Import schrieb in beiden Fällen. Rückgabe ``(Liste, Abweichung?, fehlt lokal)``.
+    """
     inv_status_liste: list[InvestitionImportStatus] = []
     inv_hat_abweichung = False
+    fehlende: list[str] = []
 
     for inv_id_str, ha_felder in ha_inv_werte.items():
         if not ha_felder:
@@ -807,11 +817,14 @@ def _vergleiche_investitionen(ktx: _VorschauKontext, ha_inv_werte: dict, jahr: i
 
         hat_abw = False
         for feld, ha_wert in ha_felder.items():
-            vorh_wert = vorh_felder.get(feld, 0) or 0
-            if abs(ha_wert - vorh_wert) >= 1:
+            vorh_wert = vorh_felder.get(feld)
+            if ha_wert is None:
+                continue
+            if vorh_wert is None:
+                fehlende.append(f"{inv.bezeichnung} {FELD_LABELS.get(feld, feld)}")
+            elif abs(ha_wert - vorh_wert) >= 1:
                 hat_abw = True
-                inv_hat_abweichung = True
-                break
+        inv_hat_abweichung = inv_hat_abweichung or hat_abw
 
         inv_status_liste.append(InvestitionImportStatus(
             investition_id=inv.id,
@@ -821,7 +834,7 @@ def _vergleiche_investitionen(ktx: _VorschauKontext, ha_inv_werte: dict, jahr: i
             vorhandene_werte=vorh_mit_labels,
             hat_abweichung=hat_abw
         ))
-    return inv_status_liste, inv_hat_abweichung
+    return inv_status_liste, inv_hat_abweichung, fehlende
 
 
 def _bkw_eigene_werte_kwh(ktx: _VorschauKontext, aktive: list, jahr: int, monat: int) -> float:
@@ -899,7 +912,7 @@ def _vorschau_monat(ktx: _VorschauKontext, ha_monat) -> MonatImportStatus:
     # Prüfen ob Monatsdaten existieren
     md = ktx.vorhandene_md.get((jahr, monat))
 
-    inv_status_liste, inv_hat_abweichung = _vergleiche_investitionen(ktx, ha_inv_werte, jahr, monat)
+    inv_status_liste, inv_hat_abweichung, inv_fehlende = _vergleiche_investitionen(ktx, ha_inv_werte, jahr, monat)
     investitionen_status = inv_status_liste if inv_status_liste else None
 
     # Anzeige-Versionen mit Labels (detLAN #187/1: Roh-Keys "einspeisung"
@@ -919,23 +932,21 @@ def _vorschau_monat(ktx: _VorschauKontext, ha_monat) -> MonatImportStatus:
             investitionen=investitionen_status
         )
 
-    # Daten existieren - prüfen ob leer oder mit Werten
+    # Daten existieren - prüfen ob leer oder mit Werten. N-881: Einspeisung und Netzbezug nach derselben Regel wie der
+    # Import (`_schreibe_zaehlerzeile`) — eine 0 ohne Herkunft ist nicht erfasst (N-734, ``None`` wie im
+    # Monatsabschluss, `views.baue_basis_feld`), eine erfasste 0 ist ein Wert.
     vorhandene_werte = {
-        "einspeisung": md.einspeisung_kwh,
-        "netzbezug": md.netzbezug_kwh,
+        feld: (getattr(md, spalte) if netzfeld_ist_erfasst(md, spalte) else None)
+        for feld, spalte in (("einspeisung", "einspeisung_kwh"), ("netzbezug", "netzbezug_kwh"))
     }
     if "pv_gesamt" in ha_basis_werte:
         # N-533: sonst stünde „Vorhanden –“ neben einem HA-Wert, ohne jede Folge.
         vorhandene_werte["pv_gesamt"] = ktx.pv_summen.get((jahr, monat))
     vorhandene_anzeige = {FELD_LABELS.get(k, k): v for k, v in vorhandene_werte.items()}
 
-    # Sind die Basis-Werte leer (0 oder sehr klein)?
-    basis_leer = (
-        (md.einspeisung_kwh or 0) < 0.1 and
-        (md.netzbezug_kwh or 0) < 0.1
-    )
-
-    if basis_leer:
+    # Sind die Basis-Werte leer? N-881: keiner der beiden erfasst (bis 17.12.2026: beide unter 0,1 kWh — auch eine
+    # gelieferte 0, die der Import nicht mehr ersetzt).
+    if vorhandene_werte["einspeisung"] is None and vorhandene_werte["netzbezug"] is None:
         # Daten existieren aber sind leer → Importieren
         return MonatImportStatus(
             jahr=jahr,
@@ -949,6 +960,7 @@ def _vorschau_monat(ktx: _VorschauKontext, ha_monat) -> MonatImportStatus:
         )
 
     fehlende, abweichende, wandlungsverluste = _bewerte_basis(ktx, ha_basis_werte, vorhandene_werte, jahr, monat)
+    fehlende += inv_fehlende
     # N-658: eine Differenz, die Wandlungsverluste IST, ist kein Konflikt — sie steht als Hinweis daneben.
     verluste_hinweis = (
         f"Wandlungsverluste {fmt_zahl(wandlungsverluste, 1)} kWh (Anlagenzähler nach dem Wechselrichter)"

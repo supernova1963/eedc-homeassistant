@@ -201,7 +201,7 @@ export function WaermepumpeModusSplit({ zusammenfassung: z }: { zusammenfassung:
           Heizwärme {fmt(z.gesamt_heizenergie_kwh)} kWh — <strong>abgeleitet</strong> aus
           dem Heiz-Strom
           {z.waerme_abgeleitet_faktor != null && <> × {fmtCalc(z.waerme_abgeleitet_faktor, 2, '—')}</>}
-          , nicht gemessen. Deshalb steht bei der JAZ „—": aus einer gerechneten
+          , nicht gemessen. Deshalb steht bei der Arbeitszahl „—": aus einer gerechneten
           Wärme kommt wieder genau der Faktor heraus, mit dem sie gerechnet wurde.
         </p>
       )}

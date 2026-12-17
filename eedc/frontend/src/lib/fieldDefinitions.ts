@@ -174,7 +174,7 @@ const WAERMEPUMPE_FELDER: FeldDefinition[] = [
     bedingung: ['getrennte_strommessung', '!luft_luft'],
     hint: 'Stromaufnahme nur für Warmwasser (elektrisch)' },
   { feld: 'heizenergie_kwh',      label: 'Heizwärme',        einheit: 'kWh',
-    hint: 'Abgegebene Heizwärme (thermisch) — COP = Heizwärme / Strom' },
+    hint: 'Abgegebene Heizwärme (thermisch) — Arbeitszahl = Heizwärme / Strom' },
   // #120-Schärfung, zweite Hälfte (01.09.2026) — Spiegel von
   // `field_definitions.py::warmwasser_kwh`. Das Label muss die Größe selbst
   // tragen: es ist die einzige Beschriftung, die die Custom-Import-Zuordnung

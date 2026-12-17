@@ -14,10 +14,11 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.field_definitions import FELD_LABELS
-from backend.core.field_definitions import basis_feld_key, ist_heimlade_mengen_feld, ist_zaehler_differenz_feld
+from backend.core.field_definitions import basis_feld_key, ist_zaehler_differenz_feld
 from backend.models.monatsdaten import Monatsdaten
 from backend.models.investition import Investition, InvestitionMonatsdaten
 from backend.services.emob_netz_rest import ziehe_wallbox_netz_nach
+from backend.services.monats_fakten import netzfeld_ist_erfasst
 from backend.services.provenance import ABGELEITET_KWP_ANTEIL
 from backend.services.provenance import (
     remove_json_subkey_with_provenance,
@@ -121,8 +122,12 @@ def _hat_anlagenwert(vorbestand: Monatsdaten) -> bool:
 
     Liest die Rohspalte ``Monatsdaten.pv_erzeugung_kwh`` bewusst: die Frage handelt VOM gespeicherten Feld („steht
     dort schon etwas, das ohne ‚überschreiben' bleiben muss?"), nicht von der Anlagen-PV — ein aufgelöster Wert
-    (P7) beantwortete sie nicht. Dieselbe Schwelle wie bei Einspeisung und Netzbezug (0,1 kWh)."""
-    return (vorbestand.pv_erzeugung_kwh or 0) > 0.1
+    (P7) beantwortete sie nicht.
+
+    N-881 (Grundregel Quellentreue): jeder gespeicherte Wert ist Vorbestand, auch eine 0 — die Spalte ist nullable
+    und ohne Default, «nicht erfasst» ist dort ``None``. Bis 17.12.2026 galt ein Wert bis 0,1 kWh als leer und wurde
+    ohne „überschreiben" ersetzt."""
+    return vorbestand.pv_erzeugung_kwh is not None
 
 
 # =============================================================================
@@ -243,8 +248,11 @@ async def _schreibe_zaehlerzeile(db: AsyncSession, md: Monatsdaten, basis: _Basi
     # Das `ueberschreiben`-Flag steuert nur die Same-Source-Logik
     # bei bereits importierten HA-Stats-Werten.
     basis_importiert = False
-    hat_einspeisung = (md.einspeisung_kwh or 0) > 0.1
-    hat_netzbezug = (md.netzbezug_kwh or 0) > 0.1
+    # N-881: Vorbestand ist ein ERFASSTER Wert, auch eine 0 (Grundregel Quellentreue). Die Spalten sind NOT NULL mit
+    # Default 0 — eine 0 ohne Herkunftseintrag ist nicht erfasst und wird gefüllt (N-734, `netzfeld_ist_erfasst`).
+    # Bis 17.12.2026 galt jeder Wert bis 0,1 kWh als leer, auch eine gelieferte 0.
+    hat_einspeisung = netzfeld_ist_erfasst(md, "einspeisung_kwh")
+    hat_netzbezug = netzfeld_ist_erfasst(md, "netzbezug_kwh")
 
     if basis.import_einspeisung and basis.einspeisung is not None:
         if await _schreibe_basisfeld(db, md, "einspeisung_kwh", basis.einspeisung,
@@ -256,8 +264,7 @@ async def _schreibe_zaehlerzeile(db: AsyncSession, md: Monatsdaten, basis: _Basi
                                      vorbestand=hat_netzbezug, ueberschreiben=ueberschreiben):
             basis_importiert = True
 
-    # E4b Teil A: ein gespeicherter Anlagenwert bleibt ohne „überschreiben" stehen — dieselbe
-    # Vorbestands-Regel wie Einspeisung und Netzbezug darüber (Schwelle 0,1 kWh).
+    # E4b Teil A: ein gespeicherter Anlagenwert bleibt ohne „überschreiben" stehen — auch eine 0 (N-881).
     if basis.pv_gesamt is not None:
         if await _schreibe_basisfeld(db, md, "pv_erzeugung_kwh", basis.pv_gesamt,
                                      vorbestand=_hat_anlagenwert(md), ueberschreiben=ueberschreiben):
@@ -360,16 +367,11 @@ async def _schreibe_geraetewerte(db: AsyncSession, inv_id: int, inv_typ: Optiona
 
     geschrieben: list[str] = []
     for feld, wert in inv_werte.items():
-        vorhandener_wert = imd.verbrauch_daten.get(feld)
-        # N-555 Regel 4 (E1 eng): bei einem Heimlade-Mengenfeld ist
-        # eine gespeicherte 0 ein Wert („die Wallbox hat nicht
-        # geladen") und wird — wie jeder andere Wert — nur mit
-        # „überschreiben" ersetzt. Überall sonst gilt die 0 weiter
-        # als leer (PV-Module: eine eingefrorene Quelle ergäbe 0).
-        leer = vorhandener_wert is None or (
-            vorhandener_wert == 0
-            and not ist_heimlade_mengen_feld(inv_typ, feld)
-        )
+        # N-881 (Grundregel Quellentreue): eine gespeicherte 0 ist ein Wert und wird — wie jeder andere — nur mit
+        # „überschreiben" ersetzt; leer ist nur ein fehlender Wert. Dieselbe Regel wie CSV-, Portal- und
+        # Custom-Import (`import_writer.py`). Bis 17.12.2026 galt das nur für die Heimlade-Mengenfelder (N-555
+        # Regel 4); überall sonst wurde eine gespeicherte 0 ohne „überschreiben" ersetzt.
+        leer = imd.verbrauch_daten.get(feld) is None
         if not (leer or ueberschreiben):
             continue
         result = await write_json_subkey_with_provenance(
@@ -395,7 +397,7 @@ async def _importiere_geraete(db: AsyncSession, anlage_id: int, jahr: int, monat
     inv_result = await db.execute(
         select(Investition.id, Investition.typ).where(Investition.anlage_id == anlage_id)
     )
-    # N-555: der Typ je Investition für die Heimlade-Regel unten (Regel 4).
+    # Der Typ je Investition für die Netz-Ladung der Wallbox (N8, `ziehe_wallbox_netz_nach`).
     inv_typ_je_id = {str(r[0]): r[1] for r in inv_result.all()}
     gueltige_inv_ids = set(inv_typ_je_id)
 

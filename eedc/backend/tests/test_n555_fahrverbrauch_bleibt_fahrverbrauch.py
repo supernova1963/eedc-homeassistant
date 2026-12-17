@@ -36,7 +36,6 @@ from backend.api.routes.aktueller_monat.aggregation import (
 from backend.api.routes.aktueller_monat.schemas import DatenquelleInfo
 from backend.core.field_definitions import (
     HEIMLADE_FELDER,
-    HEIMLADE_MENGEN_FELDER,
     get_eauto_ladung_kwh,
     get_emob_pv_netz_kwh,
 )
@@ -205,17 +204,17 @@ def test_lese_hilfen_setzen_keinen_fahrverbrauch_mehr_ein():
     assert get_eauto_ladung_kwh({"ladung_kwh": 50.0, "verbrauch_kwh": 216.0}) == 50.0
 
 
-def test_die_zwei_feldlisten_folgen_dem_konzept():
-    """Regel 1 / Regel 4 (E1 eng): Heimlade-Felder und Mengenfelder — an der Wallbox seit 17.12.2026 (Grundregel Quellentreue) auch
-    «Ladung PV» («Heim: PV» am E-Auto nicht), kein Wallbox-`ladung_netz_kwh` (das Feld gibt es in der Registry nicht)."""
+def test_die_feldliste_folgt_dem_konzept():
+    """Regel 1: die Heimlade-Felder — kein Wallbox-`ladung_netz_kwh` (das Feld gibt es in der Registry nicht). Die Liste
+    der Mengenfelder für Regel 4 (`HEIMLADE_MENGEN_FELDER`) ist seit N-881 (17.12.2026, Grundregel Quellentreue) entfallen:
+    eine 0 ist an jedem Zählerfeld ein Wert (Monatsabschluss, Statistik-Import)."""
+    import backend.core.field_definitions as fd
+
     assert HEIMLADE_FELDER == {
         "wallbox": ("ladung_kwh", "ladung_pv_kwh"),
         "e-auto": ("ladung_pv_kwh", "ladung_netz_kwh", "ladung_kwh"),
     }
-    assert HEIMLADE_MENGEN_FELDER == {
-        "wallbox": ("ladung_kwh", "ladung_pv_kwh"),
-        "e-auto": ("ladung_netz_kwh", "ladung_kwh"),
-    }
+    assert not hasattr(fd, "HEIMLADE_MENGEN_FELDER") and not hasattr(fd, "ist_heimlade_mengen_feld")
 
 
 # ─── Regel 1 im laufenden Monat: was „Quelle zugeordnet" heißt ───────────────
@@ -443,7 +442,7 @@ async def test_community_traegt_keine_geschaetzte_eauto_ladung(db):
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# Regel 4 — 0 ist ein Wert bei der Heimladung (Monatsabschluss, Statistik-Import)
+# Regel 4 — 0 ist ein Wert bei der Heimladung (Monatsabschluss, Statistik-Import); seit N-881 an jedem Feld
 # ═════════════════════════════════════════════════════════════════════════════
 
 
@@ -597,29 +596,45 @@ async def test_statistik_import_laesst_eine_gespeicherte_0_stehen(db, monkeypatc
     assert imd.verbrauch_daten["ladung_kwh"] == erwartet
 
 
-async def test_statistik_import_fuellt_eine_0_ausserhalb_der_heimladung_wie_bisher(db, monkeypatch):
-    """E1 eng: bei allen anderen Feldern gilt die gespeicherte 0 weiter als leer."""
+async def test_statistik_import_laesst_eine_0_an_jedem_feld_stehen(db, monkeypatch):
+    """N-881 (Grundregel Quellentreue, 17.12.2026): eine gespeicherte 0 ist an JEDEM Feld ein Wert — am Speicher und an der
+    PV-Erzeugung eines Moduls bleibt sie gegen HA 70 bzw. 30 ohne «überschreiben» stehen (Monat 9). Gegenprobe in derselben
+    Welt: mit «überschreiben» kommt der HA-Wert (Monat 10), und ein fehlender Wert (Monat 11) wird ohne «überschreiben»
+    gefüllt. Bis 17.12.2026 galt die 0 außerhalb der Heimlade-Mengenfelder als leer und wurde ohne «überschreiben» ersetzt."""
     from backend.api.routes.ha_statistics import ImportRequest, import_ha_statistics
 
     a, _wb, _ea = await _abschluss_anlage(db, mapping_wb={})
     sp = Investition(anlage_id=a.id, typ="speicher", bezeichnung="Akku",
                      anschaffungsdatum=date(2024, 1, 1), aktiv=True)
-    db.add(sp)
+    pv = Investition(anlage_id=a.id, typ="pv-module", bezeichnung="Dach", leistung_kwp=5.0,
+                     anschaffungsdatum=date(2024, 1, 1), aktiv=True)
+    db.add_all([sp, pv])
     await db.flush()
     a.sensor_mapping["investitionen"][str(sp.id)] = {"felder": {"ladung_kwh": _sensor("sensor.sp")}}
+    a.sensor_mapping["investitionen"][str(pv.id)] = {"felder": {"pv_erzeugung_kwh": _sensor("sensor.pv")}}
     flag_modified(a, "sensor_mapping")
-    db.add(InvestitionMonatsdaten(investition_id=sp.id, jahr=2025, monat=9,
-                                  verbrauch_daten={"ladung_kwh": 0.0}))
+    for monat in (9, 10):
+        db.add(InvestitionMonatsdaten(investition_id=sp.id, jahr=2025, monat=monat, verbrauch_daten={"ladung_kwh": 0.0}))
+        db.add(InvestitionMonatsdaten(investition_id=pv.id, jahr=2025, monat=monat,
+                                      verbrauch_daten={"pv_erzeugung_kwh": 0.0}))
     await db.commit()
     monkeypatch.setattr(
         "backend.api.routes.ha_statistics.get_ha_statistics_service",
-        lambda: _FakeStats({"sensor.sp": 70.0}),
+        lambda: _FakeStats({"sensor.sp": 70.0, "sensor.pv": 30.0}),
     )
-    await import_ha_statistics(a.id, ImportRequest(monate=[{"jahr": 2025, "monat": 9}]), db)
-    imd = (await db.execute(select(InvestitionMonatsdaten).where(
-        InvestitionMonatsdaten.investition_id == sp.id))).scalar_one()
-    await db.refresh(imd)
-    assert imd.verbrauch_daten["ladung_kwh"] == 70.0
+    for monat, ueb in ((9, False), (10, True), (11, False)):
+        await import_ha_statistics(
+            a.id, ImportRequest(monate=[{"jahr": 2025, "monat": monat}], ueberschreiben=ueb), db,
+        )
+
+    async def _wert(inv_id, monat, feld):
+        imd = (await db.execute(select(InvestitionMonatsdaten).where(
+            InvestitionMonatsdaten.investition_id == inv_id, InvestitionMonatsdaten.monat == monat))).scalar_one()
+        await db.refresh(imd)
+        return imd.verbrauch_daten[feld]
+
+    assert [await _wert(sp.id, m, "ladung_kwh") for m in (9, 10, 11)] == [0.0, 70.0, 70.0]
+    assert [await _wert(pv.id, m, "pv_erzeugung_kwh") for m in (9, 10, 11)] == [0.0, 30.0, 30.0]
 
 
 class _FakeStatsJeMonat:
@@ -642,7 +657,8 @@ async def test_ha_null_an_ladung_pv_ist_ein_wert(db, monkeypatch):
     «Ladung PV» schreibt der Import in eine neue Zeile (9) und ins leere Feld (10), mit «überschreiben» über 40 (11);
     Vorschau und «Aus HA laden» liefern sie. Eine gespeicherte 0 an «Ladung PV» ist ein Wert (Regel 4): ohne
     «überschreiben» bleibt sie gegen HA 30 stehen (8). Gegenprobe (12): steigt der Zähler, wird PV geschrieben, und eine 0
-    an «Ladung» der Wallbox bleibt ein Wert. Bis 17.12.2026 zählte eine gespeicherte 0 an «Ladung PV» im Import als leer."""
+    an «Ladung» der Wallbox bleibt ein Wert. Bis 17.12.2026 zählte eine gespeicherte 0 an «Ladung PV» im Import als leer.
+    Dieselbe Regel an jedem anderen Feld (N-881): ``test_statistik_import_laesst_eine_0_an_jedem_feld_stehen``."""
     from backend.api.routes.ha_statistics import ImportRequest, _ha_inv_werte, get_monatswerte, import_ha_statistics
 
     a, wb, _ea = await _abschluss_anlage(db, mapping_wb={

@@ -3,7 +3,7 @@
  * `WaermepumpeDashboard` ist mit dem V4-Flip entfallen — F-WK10-B3, 18.09.2026):
  * - {@link WaermepumpeMonatsverlauf}: Wärmeerzeugung/Monat (Heizung+Warmwasser, Area)
  * - {@link WaermepumpeKostenvergleich}: WP vs. Gas/Öl (Bar) + Ersparnis
- * - {@link WaermepumpeMonatsTabelle}: Strom · Heizung · Warmwasser · JAZ je Monat
+ * - {@link WaermepumpeMonatsTabelle}: Strom · Heizung · Warmwasser · Arbeitszahl je Monat
  * Eine Code-Wahrheit für alle Leser dieser Charts.
  */
 import {
@@ -12,7 +12,7 @@ import {
 import ChartTooltip from '../ui/ChartTooltip'
 import { ChartLegende, Table, TableHead, TableBody } from '../ui'
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
-import { MONAT_KURZ, CHART_COLORS, GELD_COLORS, GELD_TEXT_CLASS, CHART_HOVER_CURSOR, xAchse, yAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, fmtZahl } from '../../lib'
+import { ARBEITSZAHL_TITEL, ARBEITSZAHL_JE_FUNKTION, MONAT_KURZ, CHART_COLORS, GELD_COLORS, GELD_TEXT_CLASS, CHART_HOVER_CURSOR, xAchse, yAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, fmtZahl } from '../../lib'
 import { useLegendenToggle, useSchmaleAchse } from '../../hooks'
 import type { WaermepumpeDashboardResponse, WpMonatsWert } from '../../api/investitionen'
 
@@ -200,7 +200,7 @@ function ohneZusatzheizungZelle(jaz: JazMonat | undefined): { text: string; tite
  * hier neben drei ganzzahligen Spalten. */
 const rundKwh = (x: number) => Math.round(x)
 
-/** Monatsdaten-Tabelle: Strom · Heizung · Warmwasser · JAZ je Monat.
+/** Monatsdaten-Tabelle: Strom · Heizung · Warmwasser · Arbeitszahl je Monat (Spaltenkopf seit N-882 «Arbeitszahl», vorher «JAZ»).
  *
  * ⛔ **Die JAZ-Spalte rechnet NICHT selbst** (N-369, 02.09.2026). Bis dahin stand
  * hier `(heiz + ww) / strom` — eine rohe Division auf den Rohfeldern, und damit
@@ -306,9 +306,9 @@ export function WaermepumpeMonatsTabelle(
           {hatWarmwasserAchse && (
             <th className={`${KOPF_ZELLE} text-right`}>Warmwasser (kWh)</th>
           )}
-          <th className={`${KOPF_ZELLE} text-right`}>JAZ</th>
+          <th className={`${KOPF_ZELLE} text-right`}>{ARBEITSZAHL_TITEL.monat}</th>
           {zeigtOhneZusatzheizung && (
-            <th className={`${KOPF_ZELLE} text-right`}>AZ ohne Zusatzheizung</th>
+            <th className={`${KOPF_ZELLE} text-right`}>{ARBEITSZAHL_JE_FUNKTION.ohneZusatzheizung}</th>
           )}
         </tr>
       </TableHead>

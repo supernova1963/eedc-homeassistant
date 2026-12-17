@@ -561,8 +561,8 @@ async def mqtt_monats_mengen(
             continue
         # N-721: eine 0 mit beiden Rändern ist gemessen („Daten da, kein Zuwachs") und kommt an — bis 12.10.2026
         # stand hier `> 0`, und die N-555-Ausnahme „Heimlade-0 wird vorgeschlagen" war auf dem MQTT-Weg toter Code.
-        # Ob eine 0 zählt, entscheidet der Leser (Monatsabschluss: `views.null_ist_vorschlag`; Cockpit → Monat
-        # filtert weiter selbst `> 0`).
+        # Seit N-881 (17.12.2026, Grundregel Quellentreue) ist sie an jedem Zählerfeld ein Wert: Vorschlag im
+        # Monatsabschluss (`views.lade_mqtt_monatsmengen`), Wert in Cockpit → Monat (`aktueller_monat._mqtt_menge_zaehlt`).
         if menge is not None:
             ergebnis[mqtt_key] = replace(menge, menge_kwh=round(menge.menge_kwh, 1))
     return ergebnis

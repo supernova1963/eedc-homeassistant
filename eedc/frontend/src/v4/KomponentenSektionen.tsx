@@ -43,6 +43,7 @@ import type { AchsenName } from './waermeKlimaSicht'
 import {
   KOMPONENTEN_IDENTITAET, INVESTITION_TYP_ORDER, SONSTIGES_ERZEUGER_FARBE, ROLLEN_BG,
   SPEICHER_KPI, WP_KPI, EAUTO_KPI, BKW_KPI,
+  ARBEITSZAHL_TITEL, ARBEITSZAHL_JE_FUNKTION, ARBEITSZAHL_PARK_SCHLUESSEL, arbeitszahlFormel,
   SONSTIGES_ERZEUGER_KPI, SONSTIGES_VERBRAUCHER_KPI, NETZLADUNG_AUS_TAGEN,
   ersparnisAnzeige, fmtStundenDauer,
 } from '../lib'
@@ -125,7 +126,7 @@ function Sektion({ kpis, elemente }: { kpis: KpiStripItem[]; elemente?: SektionE
 /** view-weit eindeutige parkId je Block-KPI (block-präfixiert gegen Kollisionen
  *  über mehrere Komponenten-Blöcke derselben Sicht). */
 function mitParkId(prefix: string, kpis: KpiStripItem[]): KpiStripItem[] {
-  return kpis.map((k) => ({ ...k, parkId: `kpi:${prefix}-${slug(k.title)}` }))
+  return kpis.map((k) => ({ ...k, parkId: `kpi:${prefix}-${slug(k.parkSchluessel ?? k.title)}` }))
 }
 
 /** Pro-Gerät parkId + eindeutiger Chip-Titel (Geräte-Präfix). Doktrin „jede Anzeige
@@ -198,13 +199,13 @@ function DetailListe({ rows }: { rows: DetailZeile[] }) {
 /** Bauschnitt 8 — die Detail-Liste je Funktion. Überschrift in der Bauform von
  *  `GeraeteSektionen`, darunter dieselbe `DetailListe` (Regel 0a: keine zweite
  *  Listen-Komponente). Funktionen ohne Menge folgen als Einzelzeilen. */
-/** P-433-3 S2: «davon Zusatzheizung 0,4 kWh · AZ ohne Zusatzheizung 4,57 (gerechnet)» — Zahl, Zähler und Nenner
+/** P-433-3 S2: «davon Zusatzheizung 0,4 kWh · Arbeitszahl ohne Zusatzheizung 4,57 (gerechnet)» (bis N-882 «AZ …») — Zahl, Zähler und Nenner
  *  kommen aus dem Layer; der Satz zur Herkunft und die Herleitung stehen beim Überfahren, ein Sperrgrund ebenso. */
 function zusatzheizungDetail(z: NonNullable<FunktionsGruppen['zusatzheizung']>): DetailZeile {
   const herleitung = herleitungMengen(z.zaehlerKwh, z.nennerKwh)
   return {
     label: 'davon Zusatzheizung',
-    wert: `${fmt(z.kwh, 1)} kWh · AZ ohne Zusatzheizung ${fmtCalc(z.az, 2, '—')}${z.az != null ? ' (gerechnet)' : ''}`,
+    wert: `${fmt(z.kwh, 1)} kWh · ${ARBEITSZAHL_JE_FUNKTION.ohneZusatzheizung} ${fmtCalc(z.az, 2, '—')}${z.az != null ? ' (gerechnet)' : ''}`,
     titel: z.az != null ? [z.hinweis, herleitung].filter(Boolean).join(' · ') : (z.grund ?? undefined),
   }
 }
@@ -834,12 +835,15 @@ export function baueKomponentenBloecke(
       ? (d.wp_jaz_grund ?? undefined) : undefined
     const waermeEntfaellt = !hat(d.wp_waerme_kwh) && imKasten(moeglich, GROESSE.waerme)
     const kpis: KpiStripItem[] = [
-      ...(jazEntfaellt ? [] : [{ ...WP_KPI.jaz,
+      // N-882 (Fachregel WK-12): der Titel nennt den Zeitraum der Sicht — «Arbeitszahl» an Tag und Monat, «JAZ» am
+      // Jahr (`ARBEITSZAHL_TITEL`); die Park-ID bleibt `kpi:wp-jaz` (`parkSchluessel`), eine geparkte Kachel bleibt geparkt.
+      ...(jazEntfaellt ? [] : [{ ...WP_KPI.jaz, title: ARBEITSZAHL_TITEL[periode],
+        parkSchluessel: ARBEITSZAHL_PARK_SCHLUESSEL.gesamt,
         // E1b: „≥ 3,25" — die Zahl ist eine untere **Schranke**, weil im Nenner
         // Strom ohne gemessene Wärme steht. Das Zeichen kommt aus einem Flag
         // des Layers; der Client rechnet keine Arbeitszahl (`check:cop-roh`).
         value: jazAnzeige(jaz, d.wp_jaz_ist_schranke, fmtCalc(jaz, 2, '—')),
-        formel: jaz != null ? 'JAZ = Wärme ÷ Strom' : undefined,
+        formel: jaz != null ? arbeitszahlFormel(periode) : undefined,
         // ⭐ Die Herleitung mit den Zahlen, die der Layer BENUTZT hat.
         //
         // Die symbolische Formel darüber sagt, WAS gerechnet wird; erst die
@@ -872,7 +876,7 @@ export function baueKomponentenBloecke(
         // gibt es nichts zu tun.
         hinweis: jazZeitraumGrund ?? ((jaz == null && d.wp_waerme_grund)
           ? undefined
-          : tagHinweis(jaz != null, 'Tages-JAZ = Wärme ÷ Strom — ' + wmz)) }]),
+          : tagHinweis(jaz != null, `${arbeitszahlFormel('tag')} — ${wmz}`)) }]),
       // W-18: Der Grund steht SICHTBAR unter der Zahl — dieselbe Regel, die
       // die JAZ-Kachel darüber seit S3 befolgt. Er kommt **fertig formuliert**
       // aus dem Backend, weil nur dort bekannt ist, welcher der drei Zustände
@@ -964,11 +968,11 @@ export function baueKomponentenBloecke(
     // Zahlenwand. Seit Bauschnitt 8 je Funktion gruppiert: Strom · Nutzenergie ·
     // Arbeitszahl (`wpFunktionsGruppen.ts`, dort die Regeln).
     const wpFunktionen = wpFunktionsGruppen(d)
-    // P-433-3 S3 (B4/A3a): eine Sicht zeigt eine Periode — am Tag heißt die Kachel «AZ heute» (Override auf den SoT
-    // `WP_KPI.jaz`, wie `komponentenStyle.ts` es vorsieht); Monat und Jahr behalten «JAZ». ⚠ Erst NACH `mitParkId`:
-    // die Park-ID bleibt `kpi:wp-jaz` — eine am Tag geparkte Kachel bleibt geparkt.
-    const jazTitel = istTag ? 'AZ heute' : WP_KPI.jaz.title
-    const wpKpis = mitParkId('wp', kpis).map((k) => (k.title === WP_KPI.jaz.title ? { ...k, title: jazTitel } : k))
+    // P-433-3 S3 (B4/A3a): eine Sicht zeigt eine Periode. Seit N-882 (17.12.2026, Fachregel WK-12) nennt der Titel den
+    // Zeitraum der Sicht aus `ARBEITSZAHL_TITEL`: «Arbeitszahl» am Tag — auch an einem vergangenen, bis dahin stand dort
+    // «AZ heute» — und am Monat, «JAZ» nur am Jahr. Die Park-ID bleibt `kpi:wp-jaz` (`parkSchluessel` an der Kachel).
+    const jazTitel = ARBEITSZAHL_TITEL[periode]
+    const wpKpis = mitParkId('wp', kpis)
     // Verlauf + Liste je Funktion + Betriebsart-Balken + Geräte-Hinweis — je ein
     // parkbares Element.
     const wpEls: SektionElement[] = []
@@ -1168,11 +1172,11 @@ export function baueKomponentenBloecke(
     })
     if (!alleGeparkt(park, wpKpis, wpEls)) bloecke.push({
       id: 'k-waermepumpe', title: KOMPONENTEN_IDENTITAET['waermepumpe'].label, ...ident('waermepumpe'), defaultOpen: false,
-      // Summary aus den vorhandenen Werten (Wärme/JAZ wenn da — Monat/Jahr/Tag-mit-WMZ;
+      // Summary aus den vorhandenen Werten (Wärme/Arbeitszahl wenn da — Monat/Jahr/Tag-mit-WMZ;
       // sonst Strom — Tag ohne WMZ). Period-agnostisch, kein Sonderpfad.
       summary: hat(d.wp_waerme_kwh)
         // W-10, zweite Stelle: dieselbe Klasse wie in der Kachel, ohne Melder.
-        // P-433-3 S3: derselbe Name wie die Kachel («AZ heute» am Tag).
+        // P-433-3 S3 / N-882: derselbe Name wie die Kachel («Arbeitszahl» an Tag und Monat, «JAZ» am Jahr).
         ? `${jaz != null ? `${jazTitel} ${fmtCalc(jaz, 2)} · ` : ''}${fmt(d.wp_waerme_kwh)} kWh Wärme${wpSummaryErsparnis ? ` · ${wpSummaryErsparnis.betrag} € vs. Alternative` : ''}`
         : `${fmt(d.wp_strom_kwh)} kWh Strom${hat(d.wp_starts_summe_monat) ? ` · ${d.wp_starts_summe_monat!.toLocaleString('de-DE')} Starts` : ''}`,
       render: () => <Sektion kpis={wpKpis} elemente={wpEls} />,

@@ -11,13 +11,13 @@
  *    Live, **kein Wert je Gerät**), beschriftet «Eigenverbrauch (Anlage)», nur wenn die Live-Antwort sie liefert;
  *    darunter Warmwasser · Zusatzheizung · Vorlauf · Rücklauf · Spreizung · Außentemperatur, zweispaltig ab `sm`.
  *    Fußzeile nur, wenn Vorlauf **und** Rücklauf fehlen.
- * 2. **«AZ heute»** (`data-karte="az-heute"`): die Arbeitszahl des Geräts aus dem Tag-Detail (`wp_geraete`,
+ * 2. **«Arbeitszahl heute»** (`data-karte="az-heute"`; bis N-882 «AZ heute»): die Arbeitszahl des Geräts aus dem Tag-Detail (`wp_geraete`,
  *    Rechenstelle des Wärme/Klima-Blocks) groß, darunter die Herleitung aus Zähler/Nenner des Backends
  *    (`herleitungMengen`, eine Formatierungsstelle) und je Funktion die Arbeitszahl; dazu die Zeilen Strom heute
  *    (`heute_kwh_pro_komponente` der Live-Antwort, derselbe Tageswert wie der Energiefluss-Tooltip) und Wärme heute.
  *    Ohne Arbeitszahl heißt die Karte «Heute» und trägt nur die Mengen (der Grund steht als Tooltip am Kopf);
  *    ohne jeden Heute-Wert entfällt sie. **Benannte Grenze:** ein Gerät ohne Strom-Beitrag heute hat im Tag-Detail
- *    keine Zeile — dann fehlen Wärme und AZ heute.
+ *    keine Zeile — dann fehlen Wärme und Arbeitszahl heute.
  * 3. **«Betrieb heute»** (`data-karte="betrieb-heute"`): Stunden je Betriebsart aus `betrieb_stunden` (Backend, aus der
  *    Mitschrift des Modus-Sensors, nur HA), Lese-Reihenfolge Heizen · Warmwasser · Kühlen · Lüften · Entfeuchten,
  *    nur Betriebsarten > 0; ein passiv kühlendes Gerät (Stammdatum) nennt «Kühlen passiv». Ohne Feld entfällt sie.
@@ -38,7 +38,7 @@ import { Parkbar, usePark } from '../../park'
 import RingGauge from '../../charts/RingGauge'
 import { Card } from '../../ui'
 import { KPI_WERT_SCHRIFT } from '../../ui/KPICard'
-import { CHART_COLORS, fmtStundenDauer, fmtZahl } from '../../../lib'
+import { ARBEITSZAHL_TITEL, CHART_COLORS, fmtStundenDauer, fmtZahl } from '../../../lib'
 import { funktionsFarbe } from '../../../lib/funktionsFarben'
 import { formatPower } from '../../live/EnergieFluss'
 import { betriebsartTitel } from '../../live/datenquellenBetriebsart'
@@ -229,7 +229,7 @@ function HeuteKarte({ strom, zeile }: { strom: number | null; zeile: WpGeraetZei
     <Karte name="az-heute">
       {jaz != null ? (
         <div>
-          <KartenKopf text="AZ heute" />
+          <KartenKopf text={ARBEITSZAHL_TITEL.heute} />
           <div className={`${KPI_WERT_SCHRIFT} font-bold text-gray-900 dark:text-white`} data-zeile="az-heute">{fmtZahl(jaz, 2)}</div>
           {(herleitung || azJe.length > 0) && (
             <div className="text-xs text-gray-500 dark:text-gray-400" data-herleitung>

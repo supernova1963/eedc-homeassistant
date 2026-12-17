@@ -1,33 +1,26 @@
-"""Heimlade-Felder — die eine Liste für „Wert oder Quelle" und für „0 ist ein Wert".
+"""Heimlade-Felder — die eine Liste für „Wert oder Quelle".
 
-SoT der Feldmengen aus dem Konzept Heimladung/Fahrverbrauch (Fassung 7.1, Stufe 1,
-Regel 1 und Regel 4). Sie steht hier bei der Feld-Registry, weil beide Fragen **Feldfragen**
-sind und von Schichten gestellt werden, die einander nicht importieren dürfen: der
-Aufbereitungs-Service (die eine Funktion, ``services/eauto_wirtschaftlichkeit.py``), der
-Monatsabschluss (Vorschlag „0 — kein Zuwachs"), der Statistik-Import (eine gespeicherte 0 bleibt
-stehen) und der laufende Monat (Quelle zugeordnet?). Eine Liste je Aufrufer wäre die F-56-Klasse.
-
-**Zwei Mengen, weil es zwei Fragen sind:**
+SoT der Feldmenge aus dem Konzept Heimladung/Fahrverbrauch (Fassung 7.1, Stufe 1, Regel 1). Sie steht
+hier bei der Feld-Registry, weil die Frage eine **Feldfrage** ist und von Schichten gestellt wird, die
+einander nicht importieren dürfen: der Aufbereitungs-Service (die eine Funktion,
+``services/eauto_wirtschaftlichkeit.py``) und der laufende Monat (Quelle zugeordnet?). Eine Liste je
+Aufrufer wäre die F-56-Klasse.
 
 * ``HEIMLADE_FELDER`` — *Ist über die Heimladung etwas bekannt?* (Regel 1). Trägt eines dieser
   Felder einen Wert (auch 0) oder, im laufenden Monat, eine Quelle, springt der Fahrverbrauch
   **nicht** ein. Am E-Auto gehört der alte Gesamtwert ``ladung_kwh`` dazu: der
   Zuordnungs-Assistent bis 04.04.2026 bot ihn als „Ladung Gesamt" an, ein MQTT-Topic bildet
   ihn ab, „Aus HA laden" schreibt ihn — er ist eine lebende Quelle (Fable-Runde 6, A1).
-* ``HEIMLADE_MENGEN_FELDER`` — *Darf eine 0 vorgeschlagen und stehen gelassen werden?*
-  (Regel 4, E1 eng). Gelesen vom Monatsabschluss (eine HA-0 wird als „0 — kein Zuwachs"
-  vorgeschlagen) und vom Statistik-Import (eine gespeicherte 0 ist ein Wert und wird nur mit
-  „überschreiben" ersetzt). An der Wallbox gehört **„Ladung PV"** dazu (Grundregel Quellentreue,
-  CLAUDE.md; Entscheid Gernot 17.12.2026: «Wenn HA als Ergebnis der Abfrage 0 für den Vorschlag ausgibt
-  ist es 0.»): liefert Home Assistant im Monat 0, ist der Wert 0, auch wenn der PV-Zähler nur
-  stand — eedc zeigt dann 0 %, wie Home Assistant den Zähler führt, statt den Anteil aus der
-  Tagesebene abzuleiten (Phase 5, ``services/emob_ladeanteil.py``, nur bei leerem Feld). Wer die
-  Ableitung will, leert das Feld. Bis 17.12.2026 stand hier „keine PV-Felder" (N-721, N-879);
-  für ``pv_erzeugung_kwh`` gilt die Ausnahme weiter (``monatsabschluss/views.py::
-  NULL_KEIN_VORSCHLAG_FELDER``). «Heim: PV» am E-Auto (Restant, E-2) gehört nicht dazu. Die
-  Wallbox hat **kein** ``ladung_netz_kwh``-Feld in der Registry (``registry.py``:
-  ``ladung_kwh``, ``ladung_pv_kwh``, ``ladevorgaenge``) — deshalb steht es hier nicht
-  (Fable-Runde 6, C1).
+
+**Regel 4 («eine 0 ist ein Wert») braucht keine Liste mehr** (N-881, 17.12.2026, Grundregel
+Quellentreue): der Monatsabschluss schlägt eine 0 aus Home Assistant, MQTT und Geräte-Connector an
+**jedem** Zählerfeld als „0 — kein Zuwachs" vor (``monatsabschluss/views.py``), und der
+Statistik-Import ersetzt eine gespeicherte 0 an jedem Feld nur mit „überschreiben"
+(``ha_statistics_import.py``). Bis 17.12.2026 galt das nur für die Heimlade-Mengenfelder
+(``HEIMLADE_MENGEN_FELDER``: Wallbox „Ladung gesamt" und „Ladung PV", E-Auto „Heim: Netz" und
+der alte Gesamtwert; N-555 Regel 4 «E1 eng», N-721, N-879). Die Wallbox hat **kein**
+``ladung_netz_kwh``-Feld in der Registry (``registry.py``: ``ladung_kwh``, ``ladung_pv_kwh``,
+``ladevorgaenge``) — deshalb steht es auch in ``HEIMLADE_FELDER`` nicht (Fable-Runde 6, C1).
 """
 
 from __future__ import annotations
@@ -40,13 +33,6 @@ from backend.core.investition_parameter import ist_dienstlich
 HEIMLADE_FELDER: dict[str, tuple[str, ...]] = {
     "wallbox": ("ladung_kwh", "ladung_pv_kwh"),
     "e-auto": ("ladung_pv_kwh", "ladung_netz_kwh", "ladung_kwh"),
-}
-
-#: Regel 4 (E1 eng): Mengenfelder der Heimladung, bei denen eine gemessene 0 ein Wert ist — an der Wallbox auch
-#: «Ladung PV» (Grundregel Quellentreue, 17.12.2026).
-HEIMLADE_MENGEN_FELDER: dict[str, tuple[str, ...]] = {
-    "wallbox": ("ladung_kwh", "ladung_pv_kwh"),
-    "e-auto": ("ladung_netz_kwh", "ladung_kwh"),
 }
 
 
@@ -86,11 +72,6 @@ def pv_netz_ohne_eingabe(typ: Optional[str], parameter, feld: str, anlage_invest
 def ist_heimlade_feld(typ: Optional[str], feld: str) -> bool:
     """Gehört ``feld`` am Gerätetyp ``typ`` zu den Heimlade-Feldern (Regel 1)?"""
     return feld in HEIMLADE_FELDER.get(typ or "", ())
-
-
-def ist_heimlade_mengen_feld(typ: Optional[str], feld: str) -> bool:
-    """Ist ``feld`` am Gerätetyp ``typ`` ein Heimlade-Mengenfeld, bei dem 0 zählt (Regel 4)?"""
-    return feld in HEIMLADE_MENGEN_FELDER.get(typ or "", ())
 
 
 def traegt_heimlade_wert(typ: Optional[str], daten: Optional[Mapping]) -> bool:

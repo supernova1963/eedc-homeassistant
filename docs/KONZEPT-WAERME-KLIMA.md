@@ -595,7 +595,7 @@ Kältemengenzähler zugeordnet* (Kälte fehlt).
 | **Heizen** | Arbeitszahl Heizen | Q_heiz / E_heiz | beide Größen für **dieselbe** Funktion |
 | **Warmwasser** | Arbeitszahl Warmwasser | Q_ww / E_ww | typisch **niedriger** als Heizen (höhere Zieltemperatur) — das ist kein Mangel |
 | **Kühlen** | Arbeitszahl Kühlen | Q_kälte / E_kühl | **Kälte**menge, nicht Wärmemenge |
-| **gesamt** | Arbeitszahl gesamt (JAZ) | Σ Q / Σ E | nur bei gleicher Abgrenzung aller Anteile |
+| **gesamt** | Arbeitszahl (über ein Jahr: JAZ) | Σ Q / Σ E | nur bei gleicher Abgrenzung aller Anteile |
 
 ⛔ **Die Kühlzahl heißt nicht „SEER".** SEER ist eine genormte, saisonal gewichtete
 Prüfstandsgröße. Was eedc bilden kann, ist der schlichte Quotient zweier Zähler über einen
@@ -605,7 +605,10 @@ nicht hat.
 ⚠ **Der Name der Kennzahl nennt ihren Zeitraum.** „JAZ" heißt Jahresarbeitszahl; über einen Monat
 gerechnet ist es die Monats-Arbeitszahl, über einen Tag eine Tageszahl mit sehr begrenzter
 Aussage. Dieselbe Zahl unter demselben Namen für drei Zeiträume auszuweisen lädt zum Vergleichen
-von Dingen ein, die nicht vergleichbar sind.
+von Dingen ein, die nicht vergleichbar sind. **Umgesetzt mit N-882 (17.12.2026, Fachregel WK-12):** «Arbeitszahl» an
+Tag, Monat, Gesamt und je Funktion, «Saison-Arbeitszahl» am Saison-Fenster, «Arbeitszahl heute» an der Live-Zahl des
+laufenden Tages, «JAZ» nur an einer Jahreszahl und am Planwert der Stammdaten; eine Stelle für die Titel
+(`lib/komponentenStyle.ts::ARBEITSZAHL_TITEL`).
 
 ⚠ **Eine Kennzahl entsteht nur im Layer** (ADR-002/**P12**): Ein Quotient aus einer Wärme- und
 einer Stromgröße wird ausschließlich in `waermepumpe_kennzahl.py::arbeitszahl` gebildet; jede Sicht
@@ -1150,8 +1153,9 @@ dort kein Eingang ([5.6](#56-wetternormierung--kwh-je-heizgradtag)).
   sie reicht); ein zugeordneter HA-Sensor ohne sie (`state_class` fehlt) steht unter dem Diagramm als «keine
   Stundenwerte», der Daten-Checker nennt ihn («Sensor ohne Langzeitstatistik»). Über MQTT kommen die Stundenmittel seit
   Standalone-Gleichstand S2 aus der eigenen 5-Minuten-Mitschrift (ab der Zuordnung, nicht rückwirkend; §2.1-Nachtrag).
-* **«AZ heute»** heißt die Arbeitszahl-Kachel am Tag (A3a: eine Sicht, eine Periode); je Funktion steht die Herleitung
-  aus Zähler und Nenner des Layers beim Überfahren.
+* **«Arbeitszahl»** heißt die Kachel am Tag (A3a: eine Sicht, eine Periode; bis N-882, 17.12.2026, «AZ heute» — auch an
+  einem vergangenen Tag); «Arbeitszahl heute» trägt nur die Live-Karte des laufenden Tages im Hub-Überblick. Je Funktion
+  steht die Herleitung aus Zähler und Nenner des Layers beim Überfahren.
 
 ### 6.2b Die Verteilung — wohin der Strom gegangen ist (WK-16c, 14.09.2026)
 
@@ -1795,7 +1799,7 @@ Alle Entscheide sind von Gernot getroffen; das Datum ist das der Entscheidung, n
 | --- | --- | --- | --- |
 | **E1** | Werden Geräte verschiedener Bauart im Block getrennt dargestellt? | **ja** — Mengen bleiben summiert, **Kennzahlen** werden getrennt. Genauer: Die Trennlinie ist die **Abgrenzung** (R2), nicht die Bauart | 26.08.2026 |
 | ~~E2~~ | Bekommt „Kühlen" eine Wirtschaftlichkeit? | **entfällt** — durch **E-B** bereits entschieden (18.08.) und gebaut (19.08.) | — |
-| **E3** | Heißt die Kennzahl weiterhin überall „JAZ"? | **nachrangig, kein Fehlerbefund.** Die Vereinheitlichung COP → JAZ bleibt; offen ist allein, dass „Jahres"arbeitszahl über einen Tag irreführend klingt | 26.08.2026 |
+| **E3** | Heißt die Kennzahl weiterhin überall „JAZ"? | **nachrangig, kein Fehlerbefund.** Die Vereinheitlichung COP → JAZ bleibt; offen ist allein, dass „Jahres"arbeitszahl über einen Tag irreführend klingt. **Nachtrag 17.12.2026 (N-882, Fachregel WK-12):** nein — «Arbeitszahl» für jeden Zeitraum, «JAZ» nur für das Jahr (siehe «Der Name der Kennzahl nennt ihren Zeitraum») | 26.08.2026 · 17.12.2026 |
 | **E4** | Werden Lüften und Entfeuchten bewertet? | **nein** — erfassen ja, bewerten nein. Die Erfassung hängt seit R1 nicht mehr an der Bauart | 26.08.2026 |
 | **E5** | Wird die Fläche unter **ein** Konzept gestellt (mit #263 als Kapitel)? | **ja** — die Fehler saßen an der Naht zwischen den Papieren. **Dieses Dokument ist die Ausführung** | 26.08.2026 |
 | **E6** | Woran erkennt eedc, dass ein Gerät kühlen (heizen, entfeuchten …) kann? | **am zugeordneten Zähler** — beantwortet durch **R1**. Der Gegenvorschlag „Kennzeichen am Gerät" ist verworfen: exakt die Bauform, an der K3 gescheitert ist | 26.08.2026 |

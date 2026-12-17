@@ -285,7 +285,7 @@ Felder erfasst.
 >   PV-Achse (Monat) = Σ gemessene Quellen + max(0, Anlagenzähler − Σ gemessene Quellen)   (Rest nach kWp auf die Quellen ohne Wert)
 >   ```
 >
-> - **Gemessene 0 (Cockpit → Monat, laufend und ohne Abschluss):** hat eine Quelle im Monat **gemessen**, gilt ihr Wert auch, wenn er 0 ist — für Einspeisung, Netzbezug und den Anlagen-PV-Zähler sowie die Gerätefelder von Speicher, Balkonkraftwerk, Wallbox und E-Auto. Gemessen heißt bei der HA-Statistik mindestens **ein Intervall** (`SensorMonatswert.intervalle ≥ 1`: Anker + eine Zeile oder zwei Zeilen — eine einzelne Zeile misst nichts), bei der Tagesebene mindestens eine Stunde mit Wert (`TagesMonatsSumme.einspeisung_erfasst`/`netzbezug_erfasst`, nur diese zwei Felder). Ein nicht zugeordneter Zähler und einer ohne Zeilen im Monat bleiben `None` mit Grund. Auch im abgeschlossenen Monat mit Abschluss wirkt sie, wenn die gespeicherte Zeile für das Feld 0 trägt (Balkonkraftwerk, Speicher, Anlagen-PV-Zähler): das Feld zeigt dann 0,0 mit Herkunft Home Assistant statt „kein Wert"; eine gespeicherte Zahl über 0 wird nie verdrängt. ⛔ **Nicht** für Wärmepumpe und einzelne Strings: eine WP-0 bräuchte eine Darstellungsregel für „kein Betrieb", eine String-0 neben dem Anlagenzähler nähme dem String seinen Rest — beide bleiben bei „über 0". Das gilt nur, wo die Tage den Monat **nicht** tragen (Tagesspur beginnt nach dem Monatsersten): trägt sie ihn, ist der Monat die Summe der Tage, und am Tag nimmt ein String mit gemessener 0 dem Anlagenzähler den Rest (Entscheid H-N5-3, Weg (B); Prüfwelt F02: 63 → 27, gleich *Energieprofil → Monat*); den Fall nennt der Daten-Checker (`messpunkt_zaehler_mehr_als_strings`, seit N6 auch im laufenden Monat — seit N7 dort nur über die abgeschlossenen Tage bis gestern, am Ersten des Monats nicht). Benannt: ein eingefrorener Sensor mit weiterlaufenden Zeilen ist 0 (wie HA ihn zeigt); im laufenden Monat schlägt eine HA-0 den gespeicherten Zwischenstand wie jeder HA-Wert. Proben: `test_n585_gemessene_null.py`.
+> - **Gemessene 0 (Cockpit → Monat, laufend und ohne Abschluss):** hat eine Quelle im Monat **gemessen**, gilt ihr Wert auch, wenn er 0 ist — für Einspeisung, Netzbezug und den Anlagen-PV-Zähler und, bei HA-Statistik und MQTT, für **jedes Zählerfeld jedes Geräts** (`quellen_leser._null_ist_messwert`: `ist_zaehler_differenz_feld`, jeder Typ — PV-String, Wechselrichter, Balkonkraftwerk, Speicher, Wärmepumpe, Wallbox, E-Auto, Sonstiges; Grundregel Quellentreue, N-881, 17.12.2026). Ein Feld, das kein Zählerfeld ist (eine Preis-Spreizung), kommt nur mit einem Wert über 0. Gemessen heißt bei der HA-Statistik mindestens **ein Intervall** (`SensorMonatswert.intervalle ≥ 1`: Anker + eine Zeile oder zwei Zeilen — eine einzelne Zeile misst nichts), bei MQTT beide Ränder der Standreihe (`mqtt_monats_mengen`; beim Rückfall auf den ersten Stand des Monats trägt auch die 0 den Teilzeitraum), bei der Tagesebene mindestens eine Stunde mit Wert (`TagesMonatsSumme.einspeisung_erfasst`/`netzbezug_erfasst`, nur diese zwei Felder, dazu Strom und Wärme der Wärmepumpe). Ein nicht zugeordneter Zähler und einer ohne Zeilen im Monat bleiben `None` mit Grund. Auch im abgeschlossenen Monat mit Abschluss wirkt sie, wenn die gespeicherte Zeile für das Feld 0 trägt: das Feld zeigt dann 0,0 mit Herkunft Home Assistant statt „kein Wert“. **Folge an der PV-Achse:** steht der Zähler eines Strings, während der Anlagenzähler läuft, trägt der String 0, und die PV-Erzeugung ist die Summe der Strings — der Anlagenzähler füllt nur Quellen **ohne** Wert (Prüfwelt F02: 27 kWh, gleich *Energieprofil → Monat* und dem Weg, auf dem die Tage den Monat tragen; bis 17.12.2026 63 kWh — die String-0 galt als „kein Wert", der Anlagenzähler gab dem String seinen Rest). Den Fall nennt der Daten-Checker (`messpunkt_zaehler_mehr_als_strings`, wo der Kanal den Monat trägt, seit N6 auch im laufenden Monat — seit N7 dort nur über die abgeschlossenen Tage bis gestern, am Ersten des Monats nicht). Bis 17.12.2026 galt die gemessene 0 nur für Speicher, Balkonkraftwerk, Wallbox, E-Auto und (seit HA-Bauform E4d) Wärmepumpe; über MQTT galt sie für kein Feld. Benannt: ein eingefrorener Sensor mit weiterlaufenden Zeilen ist 0 (wie HA ihn zeigt); im laufenden Monat schlägt eine HA-0 den gespeicherten Zwischenstand wie jeder HA-Wert. Steht die einzige PV-Quelle ohne Anlagenzähler und ohne Einspeisung (Nulleinspeisung), erkennt eedc einen eingefrorenen Sensor nicht — es fehlt eine Gegengröße. Dieselbe Regel gilt im Monatsabschluss-Vorschlag und im Statistik-Import (Absatz «Eine 0 aus Home Assistant ist 0» im Abschnitt zum PV-Anteil der Heimladung). Proben: `test_n585_gemessene_null.py`, `test_mqtt_zaehlerstand_ist_keine_monatsmenge.py::test_n881_gemessene_null_eines_strings_ist_ein_wert`.
 > - **Balkonkraftwerk mit Modul-Kindern:** der Monat tritt ab, in jeder Form — laufend, ohne Abschluss, abgeschlossen und im Tageswert-Rückfall der Monats-Fakten (`pv_verteilung.bkw_kinder_luecken_kwh`, Stufe 2 von P7; N-627). Gezählt werden nur Kinder, die im Monat aktiv sind (ADR-002/P11); der BKW-Wert füllt ihre Lücken (`max(0, BKW − Σ gemessene Kinder)` nach kWp), gemessene Kinder gewinnen, und das BKW trägt danach weder die PV-Achse noch eine eigene Zeile. Code-Ort `aktueller_monat/aggregation.py::_bkw_abtretung`. Der Tag bleibt bei E4.
 > - **Modul ohne Wert, kein Gesamtwert:** die **Anzeige-Summe** nimmt die vorhandenen Werte (`pv_monatswerte.pv_teilsumme_je_monat`, `pv_vollstaendig=False`, Hinweis „Teilsumme"; der Daten-Checker nennt den Monat). Die **Prüf-Summe** `pv_summe_je_monat` bleibt `None` — Daten-Checker-PV-Map, Import-Vorschau und `gesamt_pv_kwh` prüfen nur vollständige Monate (N42 gilt nur für die Prüf-Leser).
 > - **Tageswert-Rückfall der Monats-Fakten** (`services/monats_fakten/bau.py`, Phasen von `_baue_fakt`; N-121/N-627/N-626/N-725): ergibt die P7-Auflösung für einen Monat **nichts** (`None` — kein Modulwert, kein Anlagenwert) und ist die Tagesebene geladen (mit `inkl_nur_tageswerte` oder für den Ladeanteil, `laden.py::_tagesebene`), trägt die **Modulsumme der Tage**: die Tages-Keys der Module plus die Tages-Keys der Balkonkraftwerke, die im Monat an aktive Modul-Kinder abgetreten haben (`abgetretene_bkw_ids` über die aktiven `pv-module`/`balkonkraftwerk`; N-627 — eine Umbuchung zwischen den beiden Gruppen, die Summe bleibt). Ein aufgelöster Wert, auch ein teilweise geschätzter, wird nie überschrieben; erst danach nimmt der Monat die Teilsumme der vorhandenen Modulwerte (N-626). Reihenfolge: **vollständige Summe → Tageswert → Teilsumme**. `pv_vollstaendig` folgt den Modulen auch im Rückfall (N-725): wahr nur, wenn die P7-Summe vollständig war oder der Monat gar keinen Modulwert trägt (der laufende Monat) — ein Monat mit Modul-Lücke bleibt „Teilsumme", auch wenn die Tagesebene die Zahl liefert. Code-Ort `_pv_aus_tagen`.
@@ -353,7 +353,7 @@ Die **Sicht** (Spalte „Wo in v4") folgt der Achsen-Navigation (Cockpit = Zeit-
 | [Cockpit → Monat/Jahr](HANDBUCH_BEDIENUNG.md#2-cockpit--die-zeit-achse) | `GET /api/cockpit/uebersicht/{id}?jahr=` | Autarkie, EV-Quote, Netto-Ertrag, Rendite, CO2 |
 | [Auswertungen → Prognose](HANDBUCH_BEDIENUNG.md#43-prognose-genauigkeit-gegen-ist) | `GET /api/cockpit/prognose-vs-ist/{id}?jahr=` | Performance Ratio pro Monat |
 | [Cockpit → Jahr/Gesamt](HANDBUCH_BEDIENUNG.md#24-jahrgesamt) · [Auswertungen → CO₂](HANDBUCH_BEDIENUNG.md#4-auswertungen--die-wie-achse) (§4.4) | `GET /api/cockpit/nachhaltigkeit/{id}` | CO2-Zeitreihe (Block „CO₂-Bilanz"), Äquivalente, Amortisation — **die eine CO₂-Quelle beider Sichten** ([§3.8](#38-co2-bilanz)) |
-| [Komponenten](HANDBUCH_BEDIENUNG.md#3-komponenten--die-was-achse) (je Typ) | `GET /api/cockpit/komponenten-zeitreihe/{id}` | Speicher-Effizienz, WP-JAZ, E-Auto PV-Anteil |
+| [Komponenten](HANDBUCH_BEDIENUNG.md#3-komponenten--die-was-achse) (je Typ) | `GET /api/cockpit/komponenten-zeitreihe/{id}` | Speicher-Effizienz, WP-Arbeitszahl, E-Auto PV-Anteil |
 | [Komponenten → PV-Anlage](HANDBUCH_BEDIENUNG.md#32-pv-anlage) | `GET /api/cockpit/pv-strings/{id}?jahr=` | SOLL vs IST pro String |
 | [Auswertungen → ROI](HANDBUCH_BEDIENUNG.md#42-roi) | `GET /api/investitionen/roi/{id}` | ROI%, Amortisation pro System |
 | [Auswertungen → Tabelle](HANDBUCH_BEDIENUNG.md#45-tabelle-werte-werkbank) | `GET /api/monatsdaten/aggregiert/{id}` | Spalten-Explorer, Vorjahres-Delta |
@@ -2261,20 +2261,32 @@ E-Auto-Hub und im HA-Sensor weiter jeden Monat. Die Community-Sendung trägt «L
 nur mit Wert — eine erfasste 0 geht als 0 mit, «kein Wert» fehlt (E-12). Bis 4.4.2 zählte ein Monat ohne Wert mit 0 im Zähler
 und seiner Ladung im Nenner (Beispiel: August 40 von 100, September 100 ohne Wert ⇒ 20 % statt 40 %).
 
-**Eine 0 aus Home Assistant an «Ladung PV» ist 0 (Grundregel Quellentreue, 17.12.2026).** Liefert die HA-Statistik bzw. die
-MQTT-Standreihe im Monat 0, ist das ein erfasster Wert (Punkt 1): der Monatsabschluss schlägt ihn als «0 — kein Zuwachs»
-vor, Statistik-Import, Import-Vorschau und «Aus HA laden» übernehmen ihn, und eine gespeicherte 0 ersetzt der Import nur mit
-«überschreiben» — wie bei «Ladung» (N-555 Regel 4; die eine Liste `core/field_definitions/heimladung.py::
-HEIMLADE_MENGEN_FELDER`). Ein Monatsabschluss, importiert oder von Hand erfasst, hat Vorrang. **Folge:** steht der PV-Zähler
-der Wallbox im Monat, obwohl mit PV geladen wurde, zeigt eedc 0 % statt des abgeleiteten Anteils (Punkt 2) — so, wie Home
-Assistant den Zähler führt; abgeleitet wird erst, wenn der Anwender das Feld leert. Entscheid Gernot 17.12.2026: «HA -
-Kompatibel soll es sein. […] Ein Monatsabschluss, ob importiert oder sogar manuell erfaßt gilt als vorrangig. Wenn HA als
-Ergebnis der Abfrage 0 für den Vorschlag ausgibt ist es 0.» Bis 17.12.2026 schlug der
-Monatsabschluss die 0 an «Ladung PV» nicht vor (Ausnahme N-721), und der Statistik-Import zählte eine gespeicherte 0 dort als
-leer. Für die PV-Erzeugung (`pv_erzeugung_kwh`) bleibt die Ausnahme N-721: eine HA-0 wird im Monatsabschluss nicht
-vorgeschlagen (`monatsabschluss/views.py::NULL_KEIN_VORSCHLAG_FELDER`). Proben:
-`test_n555_fahrverbrauch_bleibt_fahrverbrauch.py::test_ha_null_an_ladung_pv_ist_ein_wert`,
-`test_n721_abschluss_vorschlag_null.py` (HA und MQTT, Gegenprobe PV-Erzeugung).
+**Eine 0 aus Home Assistant ist 0 — an «Ladung PV» und an jedem anderen Zählerfeld (Grundregel Quellentreue, 17.12.2026).**
+Liefert die HA-Statistik, die MQTT-Standreihe oder der Geräte-Connector im Monat 0, ist das ein erfasster Wert (Punkt 1):
+der Monatsabschluss schlägt ihn als «0 — kein Zuwachs» vor (`monatsabschluss/views.py`, Kasten an
+`NULL_VORSCHLAG_BESCHREIBUNG`; ein auf mehrere Geräte zerlegter Connector-Gesamtwert 0 trägt wie jeder zerlegte Wert den
+Hinweis «Vom Wechselrichter — Gesamtwert, …», die Konfidenz «verteilt» und die Marke — gemessen ist der Gesamtwert, nicht
+das Gerät), Statistik-Import, Import-Vorschau und «Aus HA laden» übernehmen ihn, und eine gespeicherte 0
+ersetzt der Import nur mit «überschreiben» (`ha_statistics_import.py::_schreibe_geraetewerte`; Einspeisung und Netzbezug
+zählen als Vorbestand, wenn sie erfasst sind — `netzfeld_ist_erfasst`, N-734; der Anlagenwert, wenn er nicht `None` ist).
+Die Import-Vorschau meldet dasselbe: eine gespeicherte 0 gegen einen HA-Wert ist eine Abweichung («Konflikt», der Import
+ersetzt sie nur mit «überschreiben»), ein leeres Feld gegen einen HA-Wert, auch 0, ist «fehlt lokal» (der Import schreibt
+ihn). Ohne Daten im Monat (keine Statistik-Zeile, kein Rand der Standreihe, nur ein Snapshot des Connectors) gibt es keinen
+Vorschlag. Ein Monatsabschluss, importiert oder von Hand erfasst, hat Vorrang. **Folge:** steht der PV-Zähler der Wallbox
+im Monat, obwohl mit PV geladen wurde, zeigt eedc 0 % statt des abgeleiteten Anteils (Punkt 2) — so, wie Home Assistant den
+Zähler führt; abgeleitet wird erst, wenn der Anwender das Feld leert. Steht der Zähler eines PV-Strings, schlägt der
+Monatsabschluss 0 vor; steht die 0 im Abschluss, ist die PV-Erzeugung die Summe der Strings, und der Anlagenwert füllt nur
+Quellen ohne Wert. Entscheid Gernot 17.12.2026: «HA - Kompatibel soll es sein. […] Ein Monatsabschluss, ob importiert oder
+sogar manuell erfaßt gilt als vorrangig. Wenn HA als Ergebnis der Abfrage 0 für den Vorschlag ausgibt ist es 0.» Bis
+17.12.2026 schlug der Monatsabschluss die 0 an «Ladung PV» und an der PV-Erzeugung (PV-Modul, Wechselrichter,
+Balkonkraftwerk) nicht vor (Ausnahme N-721, «eine eingefrorene Integration ergäbe dort ebenfalls 0»), der Connector keine
+0 überhaupt; der Statistik-Import zählte eine gespeicherte 0 außerhalb der Heimlade-Mengenfelder (N-555 Regel 4, Liste
+`HEIMLADE_MENGEN_FELDER`, entfallen) als leer, Einspeisung, Netzbezug und Anlagenwert bis 0,1 kWh ebenso; die Vorschau
+zählte ein leeres Gerätefeld als 0 (N-881). Proben: `test_n555_fahrverbrauch_bleibt_fahrverbrauch.py`
+(`::test_ha_null_an_ladung_pv_ist_ein_wert`, `::test_statistik_import_laesst_eine_0_an_jedem_feld_stehen`),
+`test_n721_abschluss_vorschlag_null.py` (HA und MQTT, Gegenprobe ohne Statistik-Zeile bzw. ohne Rand),
+`test_monatsabschluss_connector_verteilt_label.py::test_delta_null_ist_der_vorschlag_je_geraet_und_am_basisfeld`,
+`test_n740_stempel_nur_bei_lieferung.py`, `test_n533_ha_import_anlagen_pv_zaehler.py::test_n881_vorschau_meldet_was_der_import_tut`.
 
 > **E-Mobilität und Sonstiges aus Zeitraum-Differenzen (HA-Bauform E4c).** Mit Home Assistant (bzw.
 > der eigenen Summe aus MQTT) führt eedc die Aufteilung der Heimladung als **abgeleiteten Kanal** je Gerät:
@@ -2954,8 +2966,8 @@ Wer den Heizstab-Strom als kumulativen Zähler erfasst (*Strom Zusatzheizung*, `
 Heizstab hinter dem WP-Zähler), bekommt neben der Arbeitszahl eine zweite, gerechnete Zahl:
 
 ```text
-AZ ohne Zusatzheizung = (Zähler der Hauptzahl − Heizstab-Strom)
-                      ÷ (Nenner der Hauptzahl − Heizstab-Strom)      Heizstab mit Wirkungsgrad 1
+Arbeitszahl ohne Zusatzheizung = (Zähler der Hauptzahl − Heizstab-Strom)
+                               ÷ (Nenner der Hauptzahl − Heizstab-Strom)      Heizstab mit Wirkungsgrad 1
 ```
 
 SoT: `core/berechnungen/waermepumpe_kennzahl.py::arbeitszahl_ohne_zusatzheizung(system, heizstab_kwh)`. Eingang ist

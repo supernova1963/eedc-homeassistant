@@ -208,9 +208,7 @@ from backend.core.field_definitions.reader import (  # noqa: F401 — Re-Export
 )
 from backend.core.field_definitions.heimladung import (  # noqa: F401 — Re-Export
     HEIMLADE_FELDER,
-    HEIMLADE_MENGEN_FELDER,
     ist_heimlade_feld,
-    ist_heimlade_mengen_feld,
     traegt_heimlade_wert,
     ALTWERT_HERKUNFT,
     HERKUNFT_LADUNG_KWH,
@@ -348,9 +346,7 @@ __all__ = [
     'get_emob_pv_netz_kwh',
     'netzladung_des_zaehlers',
     'HEIMLADE_FELDER',
-    'HEIMLADE_MENGEN_FELDER',
     'ist_heimlade_feld',
-    'ist_heimlade_mengen_feld',
     'traegt_heimlade_wert',
     'ALTWERT_HERKUNFT',
     'HERKUNFT_LADUNG_KWH',

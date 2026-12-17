@@ -151,7 +151,10 @@ describe('D-Sicht — Kacheln und Zeilen nur mit Zahl', () => {
       }],
     })
 
-    // Die JAZ-Kachel ist weg — ihr Titel steht nirgends mehr.
+    // Die Kachel der Arbeitszahl ist weg — ihr Titel (seit N-882 «Arbeitszahl», vorher «JAZ») steht nur noch einmal:
+    // als Größe der Kasten-Zeile «Was noch möglich wäre», nicht als Kachel.
+    expect(screen.getAllByText('Arbeitszahl')).toHaveLength(1)
+    expect(screen.getByText('Was noch möglich wäre')).toBeInTheDocument()
     expect(screen.queryByText('JAZ')).toBeNull()
     // Die Mengen bleiben: gesperrt wird eine Kennzahl, nie eine Messung (K1).
     expect(screen.getByText('1.000')).toBeInTheDocument()
@@ -168,7 +171,7 @@ describe('D-Sicht — Kacheln und Zeilen nur mit Zahl', () => {
       wp_moeglich: [],
     })
 
-    expect(screen.getByText('JAZ')).toBeInTheDocument()
+    expect(screen.getByText('Arbeitszahl')).toBeInTheDocument()
     expect(screen.queryByText('kein Heizbetrieb in diesem Zeitraum')).toBeNull()
   })
 
@@ -252,7 +255,7 @@ describe('D-Sicht 2 — der Strich nennt seinen Zeitraum-Grund beim Überfahren'
     expect(dd).not.toHaveAttribute('title')
   })
 
-  it('die JAZ-Kachel nennt ihren Zeitraum-Grund beim Überfahren', () => {
+  it('die Kachel der Arbeitszahl nennt ihren Zeitraum-Grund beim Überfahren', () => {
     rendere({
       wp_strom_kwh: 1000, wp_waerme_kwh: null,
       wp_jaz: null, wp_jaz_grund: ZEITRAUM,

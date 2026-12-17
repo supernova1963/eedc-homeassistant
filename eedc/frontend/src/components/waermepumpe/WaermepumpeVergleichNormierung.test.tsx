@@ -85,10 +85,10 @@ const saison = (over: Partial<Parameters<typeof baueSaisonDaten>[0]> = {}) =>
 // ═══ F1 — K-3: der Modus gehört auf die Saison-Achse ════════════════════════
 
 describe('F1 — auf der Monatsachse gibt es „kWh/Kd" nicht (K-3)', () => {
-  it('Monate: nur Strom und JAZ; Saison: die dritte Schaltfläche kommt dazu', () => {
+  it('Monate: nur Strom und Arbeitszahl; Saison: die dritte Schaltfläche kommt dazu', () => {
     render(<WaermepumpeVergleich {...DEMO} heizgrenzeC={15} />)
     expect(screen.getByRole('button', { name: 'Strom' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'JAZ' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Arbeitszahl' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'kWh/Kd' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Saison' }))
@@ -341,10 +341,10 @@ describe('N-452 — die Fußzeile sagt je Modus, was der Balken zählt', () => {
     expect(screen.queryByText(/nur Heizung/)).toBeNull()
   })
 
-  it('JAZ-Modus mit getrennter Messung: „nur Heizung"', () => {
+  it('Arbeitszahl-Modus mit getrennter Messung: „nur Heizung" — der Fuß heißt «Saison-Arbeitszahl» (N-882)', () => {
     zurSaison()
-    fireEvent.click(screen.getByRole('button', { name: 'JAZ' }))
-    const fuss = screen.getByText(/Saison-JAZ/)
+    fireEvent.click(screen.getByRole('button', { name: 'Arbeitszahl' }))
+    const fuss = screen.getByText(/Saison-Arbeitszahl/)
     expect(fuss).toHaveTextContent('nur Heizung')
     expect(fuss).toHaveTextContent('Warmwasser ausgeklammert')
     expect(fuss).not.toHaveTextContent('Gesamtstrom')
@@ -363,15 +363,15 @@ describe('N-452 — die Fußzeile sagt je Modus, was der Balken zählt', () => {
     expect(fuss).not.toHaveTextContent('Gesamtstrom des Geräts')
   })
 
-  it('ohne getrennte Messung sagt auch die JAZ, was sie zusammenfasst', () => {
+  it('ohne getrennte Messung sagt auch die Saison-Arbeitszahl, was sie zusammenfasst', () => {
     zurSaison({
       jazJeMonat: DEMO.jazJeMonat.map((z) => ({
         ...z, heizen_nenner_kwh: null, heizen_zaehler_kwh: null,
       })),
       hatGetrennteStrom: false,
     })
-    fireEvent.click(screen.getByRole('button', { name: 'JAZ' }))
-    const fuss = screen.getByText(/Saison-JAZ/)
+    fireEvent.click(screen.getByRole('button', { name: 'Arbeitszahl' }))
+    const fuss = screen.getByText(/Saison-Arbeitszahl/)
     expect(fuss).toHaveTextContent('alle Funktionen zusammen')
     expect(fuss).not.toHaveTextContent('nur Heizung')
   })
