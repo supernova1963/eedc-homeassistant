@@ -10,7 +10,7 @@
 
 **eedc** (Energie Effizienz Data Center) — PV-Analyse als HA-Add-on und Standalone. FastAPI + React + SQLite.
 Detail: [Architektur](docs/ARCHITEKTUR.md) · [Entwicklung](docs/DEVELOPMENT.md) (mit **Bereichs-Karte**: Bereich → Module → Tests → GM → Handbuch) · [Berechnungen](docs/BERECHNUNGEN.md) ·
-[ADR-001 Layer](docs/ADR-001-BERECHNUNGS-LAYER.md) · [ADR-002 Invarianten](docs/ADR-002-WURZELMUSTER.md) · [Style-Guide](docs/KONZEPT-STYLE-GUIDE.md).
+[HA-Parität](docs/HA-PARITAET.md) · [ADR-001 Layer](docs/ADR-001-BERECHNUNGS-LAYER.md) · [ADR-002 Invarianten](docs/ADR-002-WURZELMUSTER.md) · [Style-Guide](docs/KONZEPT-STYLE-GUIDE.md).
 Version: [CHANGELOG.md](CHANGELOG.md) (oberster Abschnitt) bzw. `eedc/backend/core/config.py::APP_VERSION`.
 
 | Repo | Rolle |
@@ -113,9 +113,47 @@ Ausnahmen Daten-Checker-Seite und erster Aufruf des Tages.
 Danach `gh run list` in **beiden** Repos prüfen. Galerie-Screenshots nur auf Nachfrage (`scripts/galerie-screenshots.mjs`).
 Produktiv-Box `10.100.1.13:8099` **nur lesen**; `eedc/data/eedc.db` nie anfassen; kein Serverstart gegen die Demo-DB mit Broker.
 
+## Harte Regel – Zähler und HA-Parität (nicht verhandelbar; freigegeben von Gernot 18.12.2026)
+
+Gilt für jede Plan-, Bau-, Mess- und Erhebungs-Sitzung in jedem Effort: keine Empfehlung, kein Bau, kein Nebenfund gegen
+diese Regel. Eine Abweichung gibt es nur im absoluten Ausnahmefall, als «Abweichung von der Harten Regel» benannt, mit Grund
+und mit Gernots Entscheid in [docs/HA-PARITAET.md](docs/HA-PARITAET.md). Dort stehen auch die Messungen an HA und die
+entschiedenen Fälle.
+
+1. **Maßstab.** Für jeden zugeordneten Zähler und jeden Zeitraum (Stunde, Tag, Monat in der Zeitzone von HA) ist die Menge in
+   eedc die Menge, die Home Assistant für denselben Zeitraum führt (Differenz über `sum`). Quellen ohne HA (MQTT,
+   Geräte-Connector) rechnen nach derselben Logik: Differenz der Zählerstände, Reset-Erkennung wie HA.
+2. **Drei Zustände, nie vermischen.** (a) Kein Zähler zugeordnet: es gibt keinen Zählerwert; ein Ersatz ist nur erlaubt, wo er
+   in docs/HA-PARITAET.md als «bewusst so» steht. (b) Zähler zugeordnet, die Quelle führt im Zeitraum keine Zeile: der Wert
+   fehlt. (c) Die Quelle führt eine Zeile: der Wert gilt, auch 0 — eine 0 ist nie «—».
+3. **Ausfall.** Zwischen zwei gültigen Zählerständen steht nichts. Die ganze Menge bis zum nächsten gültigen Stand steht an
+   diesem Messpunkt, wie in HA. Die Summe über einen Zeitraum, der Ausfall und Rückkehr enthält, bleibt unverändert.
+4. **Verboten:** Interpolieren, Glätten, Verteilen einer Menge auf leere Stunden oder Tage, Ersetzen fehlender Stände oder
+   fehlender Zeilen durch 0, Füllen der Lücke oder der 0 eines Zählers aus einem anderen Pfad (Leistung, Prognose, Vormonat,
+   Vorjahr, Anteil), stilles Einmischen solcher Werte in IST-Reihen.
+5. **Randpunkte.** Die Menge eines Zeitraums ist der letzte Stand im Zeitraum minus der letzte Stand vor seinem Beginn —
+   dieselbe Regel für HA-Statistik (SQLite, MariaDB/MySQL), MQTT-Inbound und Geräte-Connector.
+6. **Abgeleitete Größen.** Ein fehlender Wert geht nie als 0 in eine Rechnung. Summen zählen die vorhandenen Werte und sind
+   als unvollständig beschriftet; Differenzen und Quoten mit fehlendem Eingang zeigen «—»
+   ([docs/KONZEPT-UNVOLLSTAENDIGE-WERTE.md](docs/KONZEPT-UNVOLLSTAENDIGE-WERTE.md) §3). Den Ausfall nennt der Daten-Checker
+   mit Lösungsweg an der Quelle.
+7. **Der Monatsabschluss geht vor** (Eingabe oder Import): Monat und Jahr zeigen den gespeicherten Wert, eine Tabelle mit
+   Summe zeigt die Summe ihrer Zeilen, die Abweichung zu HA nennt der Daten-Checker — damit Ungereimtheiten zwischen HA und
+   Wirklichkeit ausgeglichen werden können und der Anwender prüft, was richtig ist.
+8. **Wenn HA sich nicht einig ist (Datenbank ≠ Anzeige):** es gilt nicht pauschal eine Seite. Der Fall wird in HA gemessen,
+   analysiert — was ist für die Anzeige in eedc richtig, und warum — und mit Gernots Entscheid in die Liste
+   «HA: Datenbank ≠ Anzeige» in docs/HA-PARITAET.md eingetragen. Das gilt nur für solche Fälle; im Regelfall sagen beide
+   dasselbe.
+9. **Entschieden bleibt entschieden.** Ein Fall, der in docs/HA-PARITAET.md steht, ist kein Nebenfund und wird nicht
+   zurückgedreht; die Code-Stelle trägt die Kennung des Falls. Wer ihn ändern will, bringt eine neue Messung in HA mit und
+   legt sie Gernot vor.
+10. **Beleg.** Eine Aussage über das Verhalten von HA braucht eine Messung in HA oder die Lesung des HA-Quelltexts, mit Datum.
+    Bestandscode, Tests und ältere Doku von eedc sind kein Beleg und kein Konzept gegen diese Regel; eine Bestandsstelle,
+    die der Regel widerspricht, wird dem Master gemeldet — nicht als Muster kopiert, nicht still umgebaut.
+
 ## Code-Regeln, die bleiben (kurz; Begründung im Archiv)
 
-- **Quellentreue (Grundregel, Gernot 19.11.2026):** eedc zeigt und rechnet nur mit Werten, die in Home Assistant bzw. der Quelle
+- **Quellentreue (Grundregel; Ziel seit Juli 2026, Datenbank im September 2026 darauf umgestellt, Wortlaut Gernot 19.11.2026):** eedc zeigt und rechnet nur mit Werten, die in Home Assistant bzw. der Quelle
   nachvollziehbar sind. Quellwerte werden nicht überbrückt, verteilt, geschätzt oder berichtigt; ein Fehler der Quelle ist ein
   Befund im Daten-Checker mit Lösungsweg an der Quelle. Vor jedem Konzept wird zuerst gemessen, was Home Assistant bzw. die
   Quelle kann.
