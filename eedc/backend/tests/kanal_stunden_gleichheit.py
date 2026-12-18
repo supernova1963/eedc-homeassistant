@@ -335,9 +335,10 @@ def _summe(werte: Iterable[Optional[float]]) -> Optional[float]:
 
 
 def _vergleiche_summe(s: Summen, d: date, ebene: str, key: str, stunden, tag, ausnahme: Optional[str]) -> None:
-    """Σ Stunden gegen Tag; eine leere Stundenmenge ist 0 kWh (ein Tag ganz in einer Lücke trägt 0, wie HA)."""
+    """Σ Stunden gegen Tag. Ohne Zeile hat beides keinen Wert (HP-1, docs/HA-PARITAET.md: ein Tag ganz in einer Lücke hat
+    keinen Wert, bis 18.12.2026: 0) — ``None`` gegen ``None`` ist gleich, ``None`` gegen eine Zahl (auch 0) nicht."""
     s.verglichen[ebene] += 1
-    if abs(float(stunden or 0.0) - float(tag or 0.0)) <= TOL_SUMME:
+    if (stunden is None) == (tag is None) and abs(float(stunden or 0.0) - float(tag or 0.0)) <= TOL_SUMME:
         return
     eintrag = (d, ebene, key, stunden, tag)
     if ausnahme is None:

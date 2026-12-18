@@ -71,12 +71,15 @@ class BilanzZeitraum:
 
 def komponiere_bilanz_zeitraum(
     eingaenge: Sequence[Eingang], traeger: Sequence[PvTraeger], *, dc_grund: Optional[str] = None,
+    leer_ist_zeitraum: bool = False,
 ) -> Optional[BilanzZeitraum]:
     """W2 auf den Δ EINES Zeitraums. ``traeger``: die im Zeitraum aktiven PV-Erzeuger. ``None``, wenn kein Eingang
     einen Wert hat (keine Aussage — wie ein Tag ohne Tageszeile). ``dc_grund``: Messpunkt-Vertrag (iii) der
-    Wandlungsverluste (N-588) — ein im Zeitraum aktiver DC-gekoppelter Speicher, vom Kanal-Leser bestimmt."""
+    Wandlungsverluste (N-588) — ein im Zeitraum aktiver DC-gekoppelter Speicher, vom Kanal-Leser bestimmt.
+    ``leer_ist_zeitraum`` (HP-1, docs/HA-PARITAET.md): die Zähler decken den Zeitraum, die Quelle führt darin aber
+    keine Zeile — statt ``None`` eine leere Komposition (keine Komponente, jede Achse der Bilanz ohne Wert)."""
     mit = [e for e in eingaenge if e.delta is not None]
-    if not mit:
+    if not mit and not leer_ist_zeitraum:
         return None
     komponenten: dict[str, float] = {}
     kat_summe: dict[str, float] = {}

@@ -479,9 +479,9 @@ async def _tageszeile(kx: _TageKontext, anlage: Anlage, tag: date) -> TagWerteRe
     # Gerät (s. `erzeuger_kwh_je_investition`).
     erzeuger_kwh = erzeuger_kwh_je_investition(komp_tag)
     if not erzeuger_kwh:
-        erzeuger_kwh = erzeuger_kwh_je_investition(
+        erzeuger_kwh = await _nur_ohne_zaehler(kx, tag, erzeuger_kwh_je_investition(
             aggregiere_tep_komponenten(stunden_rows)
-        )
+        ), pv=True)
 
     # Sonstiges je Richtung — dieselbe Quellen-Präzedenz wie eine Zeile
     # darüber: erst der Boundary-Rollup, sonst die Σ der Stunden. Die
@@ -504,7 +504,7 @@ async def _tageszeile(kx: _TageKontext, anlage: Anlage, tag: date) -> TagWerteRe
         and sonstiges.abgabe_kwh is None
     ):
         sonstiges = sonstiges_kwh_je_richtung(
-            aggregiere_tep_komponenten(stunden_rows), sonstiges_kategorien
+            aggregiere_tep_komponenten(stunden_rows), await _nur_ohne_zaehler(kx, tag, sonstiges_kategorien)
         )
     abgabe_tag, ev_tag, autarkie_tag, evq_tag = _abgabe_und_quoten(bilanz, sonstiges)
     # ── Speicher-η: derselbe Maßstab wie im Monat (Melder Knallfrosch,
@@ -566,6 +566,40 @@ async def _tageszeile(kx: _TageKontext, anlage: Anlage, tag: date) -> TagWerteRe
     )
     zeile._sonstige_erzeugung_zaehler_kwh = sonstige_zaehler_kwh   # N-854: die Weiche von tag-detail (nicht in der Antwort)
     return zeile
+
+
+#: Marke des Anlagenzählers in ``geraete_mit_zaehler`` (der Kanal-Schlüssel ``basis:pv_gesamt``).
+ANLAGENZAEHLER = "basis:pv_gesamt"
+
+
+async def geraete_mit_zaehler(db: AsyncSession, anlage_id: int, tag: date) -> frozenset[str]:
+    """HP-1 (docs/HA-PARITAET.md, Regel Nr. 2/4): die Geräte (Investitions-ID als Text), denen am Tag ein Zähler zugeordnet
+    ist — dieselbe Auswahl wie der Kanal-Leser (``bilanz_adapter.zaehler_eintraege``: HA-Spiegel und MQTT-Mitschrift);
+    dazu ``ANLAGENZAEHLER``, wenn der PV-Anlagenzähler zugeordnet ist (er misst jeden PV-Erzeuger, ihr Wert ist sein
+    Anteil). Leser: der Rückfall auf den Leistungspfad in ``tage-werte`` (``_nur_ohne_zaehler``) und die Marke
+    ``SerieInfo.zaehler`` der Stunden-Sicht (der Rückfall in ``TagKomponenten``)."""
+    from backend.services.kanal.bilanz_adapter import zaehler_eintraege
+    from backend.services.kanal.bilanz_leser import bilanz_stamm
+
+    stamm = await bilanz_stamm(db, anlage_id)
+    aktiv = {str(i.id): i for i in stamm.invs if i.ist_aktiv_an(tag)}
+    eintraege = await zaehler_eintraege(db, stamm.anlage, aktiv, tag)
+    return frozenset({e.sensor_key.split(":", 2)[1] for e in eintraege if e.sensor_key.startswith("inv:")}
+                     | {ANLAGENZAEHLER for e in eintraege if e.sensor_key == ANLAGENZAEHLER})
+
+
+async def _nur_ohne_zaehler(kx: _TageKontext, tag: date, je_geraet: dict, *, pv: bool = False) -> dict:
+    """HP-1 (docs/HA-PARITAET.md, Regel Nr. 4): der Rückfall auf den Leistungspfad (Σ der Stunden-Komponenten) gilt an
+    einem Kanal-Tag nur für Geräte OHNE zugeordneten Zähler (``geraete_mit_zaehler``) — ein Gerät mit Zähler, dessen
+    Quelle am Tag keine Zeile führt, bleibt ohne Wert, statt aus der Leistung gefüllt zu werden. An einem Tag des
+    Bestands unverändert. ``je_geraet``: ``{inv_id (Text): …}``. ``pv``: die PV-Erzeuger — ist der Anlagenzähler
+    zugeordnet, fällt keiner von ihnen zurück."""
+    if not je_geraet or tag not in kx.kanal_je_tag:
+        return je_geraet
+    mit = await geraete_mit_zaehler(kx.db, kx.anlage_id, tag)
+    if pv and ANLAGENZAEHLER in mit:
+        return {}
+    return {k: v for k, v in je_geraet.items() if str(k) not in mit}
 
 
 def _tagesbilanz(kx: _TageKontext, tag: date, stunden_rows: list, tz: Optional[TagesZusammenfassung]):
@@ -714,13 +748,15 @@ async def _geld_spalten(kx: _TageKontext, tag: date, bilanz, abgabe_tag, neg_pre
     ev_ersparnis = (
         finanz.ev_ersparnis_euro if bilanz.eigenverbrauch_kwh is not None else None
     )
+    # HP-1 (docs/HA-PARITAET.md, Regel Nr. 6): ohne Einspeise-Menge kein Erlös — kein «0,00 €» neben «— kWh».
+    einspeise_erloes = finanz.einspeise_erloes_euro if bilanz.einspeisung_erfasst else None
     # Beide Summen erben die Lücke ihres Summanden. Ohne das wanderte der
     # Widerspruch nur eine Kachel weiter: „Netto-Ertrag 1,28 €" über einer
     # Bilanz-Tabelle, in der die EV-Ersparnis mit „—" dasteht.
     # Stufe 1 der Ergebnis-Leiter (03.10.2026) — ohne USt-Anteil: ein Tag kennt keine Jahresgröße, Σ Tage ≠ Monat
     # bleibt dokumentiert (BERECHNUNGEN §Tag). Pflichtposten wie im Monat: ohne EV-Ersparnis kein Netto-Ertrag.
     netto_ertrag = berechne_ergebnis(ErgebnisEingang(
-        einspeise_erloes=finanz.einspeise_erloes_euro, ev_ersparnis=ev_ersparnis,
+        einspeise_erloes=einspeise_erloes, ev_ersparnis=ev_ersparnis,
         bkw_rest_ersparnis=finanz.bkw_ersparnis_euro, erzeuger_erloes=finanz.erzeuger_erloes_euro,
         sonstige_netto=finanz.sonstige_netto_euro,
     )).netto_ertrag
@@ -743,7 +779,7 @@ async def _geld_spalten(kx: _TageKontext, tag: date, bilanz, abgabe_tag, neg_pre
         #     während dieselbe Seite mit ~29,5 ct rechnete.
         # Gerundet wird jetzt erst bei der Anzeige (Client, 2 Stellen); die
         # Σ-Zeile der Werte-Tabelle summiert dadurch ebenfalls exakt.
-        einspeise_erloes=finanz.einspeise_erloes_euro,
+        einspeise_erloes=einspeise_erloes,
         ev_ersparnis=ev_ersparnis,
         netzbezug_kosten=netzbezug_kosten,
         netto_ertrag=netto_ertrag,

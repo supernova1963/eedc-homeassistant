@@ -11,6 +11,18 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Ein Tag ohne Daten in Home Assistant zeigt „—“, nicht 0.** Hatte ein zugeordneter Zähler für einen ganzen Tag keine
+  Zeile in Home Assistant bzw. keine Zählerstände über MQTT (etwa weil das Gerät offline war), zeigte eedc für diesen Tag
+  0 kWh — als wäre nichts geflossen. Jetzt steht dort „—“: in *Cockpit → Tag*, in der Tagesleiste, im Energieprofil und in
+  der Tagestabelle, an Netz, PV, Speicher, Wallbox, Wärmepumpe und Sonstigem, für Home Assistant und MQTT gleich. Die Menge
+  des Ausfalls geht nicht verloren: sie steht wie in Home Assistant an der ersten Stunde, für die der Zähler wieder eine
+  Zeile führt, und der Monat bleibt vollständig. Ohne Einspeisung zeigt auch der Einspeiseerlös des Tages „—“ statt
+  0,00 €. Ein Gerät mit Zähler wird an einem solchen Tag nicht mehr aus seiner Leistung gefüllt — auch die Ladung des
+  Tages im Block „E-Mobilität“ nicht, wenn der Ladezähler der Wallbox keinen Wert liefert —, und ein PV-Gerät mit Zähler
+  bekommt keinen Anteil am Anlagenzähler. Ein vergangener Monat, für den keine Quelle eine Menge führt, nennt *Cockpit →
+  Jahr* im Hinweis über dem Vergleich („… ohne Wert“); *Cockpit → Monat* nennt in einem solchen Monat bei einem Feld mit
+  zugeordnetem Zähler, dass der Zähler zugeordnet ist und der Monatswert fehlt. Die Prognosegüte zählt einen solchen Tag nicht mehr als Tag mit
+  0 kWh Ertrag.
 - **Community: „Ertrag je kWp“ mit derselben Leistung wie das Cockpit.** Die Community teilte den Ertrag jedes Monats durch
   die eingetragene Anlagenleistung aus den Stammdaten. Passte sie nicht zur Summe der PV-Module oder fehlte ein
   Balkonkraftwerk darin, stand auf energy.raunet.eu ein anderer Ertrag je kWp als in *Cockpit → Monat*. eedc sendet jetzt

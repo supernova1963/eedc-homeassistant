@@ -5,8 +5,11 @@ Zeile (Spanne länger als der Tag), fiel seine Gruppe (E-Mobilität, Sonstiges, 
 (``kanal/geraete_leser.waehle_gruppe`` streng ``voll``), während die Bilanz den Lückentag aus dem Kanal zählt
 (``bilanz_leser._gedeckt``, «Lückentag wie HA»). An der Naht Bestandstag ↔ Kanal-Tag zählte die Stunde 23–24 Uhr in keinem
 bzw. in beiden Tagen — gemessen an der Produktiv-Kopie (Wallbox März 2025 184,65 statt 188,12 kWh = HA). Seit E1 wählen die
-Tages-Leser der Gerätegruppen mit derselben Regel am selben Ort (``bilanz_leser._gedeckt``, ``lueckentag=True``): der Tag in der
-Lücke trägt 0, die Menge der Lücke steht in der ersten Stunde danach, wie in Home Assistant.
+Tages-Leser der Gerätegruppen mit derselben Regel am selben Ort (``bilanz_leser._gedeckt``, ``lueckentag=True``): die Menge der
+Lücke steht in der ersten Stunde danach, wie in Home Assistant. **Seit HP-1** (docs/HA-PARITAET.md, Entscheid Gernot 18.12.2026)
+hat ein Tag ganz in der Lücke keinen Wert («—», ``None``) statt 0: Home Assistant führt für eine Stunde ohne gültigen Stand keine
+Zeile (HA-PARITAET §1) und für einen Zeitraum ganz ohne Zeile keinen Eintrag. Die Wahl bleibt ``kanal`` (kein Bestand), die
+Monatssumme über Ausfall und Rückkehr bleibt gleich.
 
 Welt: ``test_sensorwechsel_wegb_loeschen_proben`` (HA-Attrappe, stehende Uhr, echte Stundenläufe); die Lücke entsteht, indem die
 HA-Attrappe die Zeilen eines Zeitraums nicht führt (wie ``test_funde_d::test_rd1_zaehlerluecke_mitten_in_der_quelle_wie_bisher``).
@@ -63,10 +66,9 @@ async def _welt_wb(db, monkeypatch, luecke: tuple[datetime, datetime] | None, *,
 
 
 def _ha_tag(w, eid: str, d: date):
-    """HAs Kalendertag (Σ ``change`` der Zeilen mit Beginn im Tag); ein Tag ohne Zeile mitten in einer laufenden Statistik
-    zeigt in HA 0 (keine Änderung) — ``ha_summe`` nennt dort ``None``."""
-    wert = w.ha_summe(eid, _tagesbeginn(d), _tagesbeginn(d + timedelta(days=1)))
-    return 0.0 if wert is None else wert
+    """HAs Kalendertag (Σ ``change`` der Zeilen mit Beginn im Tag). Ein Tag ohne Zeile hat in HA keinen Eintrag
+    (docs/HA-PARITAET.md §1, HP-1) — ``ha_summe`` nennt dort ``None``, eedc zeigt «—»."""
+    return w.ha_summe(eid, _tagesbeginn(d), _tagesbeginn(d + timedelta(days=1)))
 
 
 def _ha_monat(w, eid: str, jm: tuple[int, int]):
@@ -95,11 +97,12 @@ async def _pruefe_wb_wie_ha(w, tage: list[date], monate: list[tuple[int, int]]) 
 
 async def test_e1_lueckentag_wallbox_mitten_im_monat_tag_und_monat_wie_ha(db, monkeypatch, stehende_uhr):
     """HA führt für die Wallbox vom 28.10. 06:00 bis 30.10. 05:00 keine Zeile: der 29.10. liegt ganz in der Lücke. Tage und
-    Monat = HA-Kalendertag bzw. -monat; der Tag in der Lücke trägt 0, die Menge der Lücke steht am 30.10."""
+    Monat = HA-Kalendertag bzw. -monat; der Tag in der Lücke hat keinen Wert (HP-1), die Menge der Lücke steht am 30.10., der
+    Monat mit Ausfall und Rückkehr bleibt der Monat von HA (Regel Nr. 3)."""
     w = await _welt_wb(db, monkeypatch, (datetime(2026, 10, 28, 6), datetime(2026, 10, 30, 5)))
     tage = [date(2026, 10, 27) + timedelta(days=i) for i in range(6)]
     bild = await _pruefe_wb_wie_ha(w, tage, [OKT])
-    assert bild[OKT]["tage"][date(2026, 10, 29)] == 0.0
+    assert bild[OKT]["tage"][date(2026, 10, 29)] is None
     assert await P.kanal_deckung(w, tage[0], tage[-1]) == []
 
 
@@ -113,11 +116,12 @@ async def test_e1_lueckentag_am_monatsrand(db, monkeypatch, stehende_uhr):
 
 
 async def test_e1_luecke_ueber_mehrere_tage(db, monkeypatch, stehende_uhr):
-    """Lücke vom 28.10. 06:00 bis 31.10. 05:00: zwei ganze Tage in der Lücke (29./30.10. je 0), die Menge am 31.10."""
+    """Lücke vom 28.10. 06:00 bis 31.10. 05:00: zwei ganze Tage in der Lücke (29./30.10. je ohne Wert, HP-1), die Menge am
+    31.10."""
     w = await _welt_wb(db, monkeypatch, (datetime(2026, 10, 28, 6), datetime(2026, 10, 31, 5)))
     tage = [date(2026, 10, 27) + timedelta(days=i) for i in range(6)]
     bild = await _pruefe_wb_wie_ha(w, tage, [OKT])
-    assert [bild[OKT]["tage"][date(2026, 10, d)] for d in (29, 30)] == [0.0, 0.0]
+    assert [bild[OKT]["tage"][date(2026, 10, d)] for d in (29, 30)] == [None, None]
 
 
 async def test_e1_gegenprobe_bilanz_und_geraet_ohne_luecke_unveraendert(db, monkeypatch, stehende_uhr):
@@ -141,7 +145,7 @@ WPS, WPH = "sensor.wp_strom", "sensor.wp_waerme"
 
 async def test_e1_lueckentag_waermepumpe_tag_wie_ha_auch_ohne_zeile(db, monkeypatch, stehende_uhr):
     """Wärmepumpe (Strom 0,8, Wärme 2,4 kWh/h), HA führt den Strom vom 28.10. 06:00 bis 30.10. 05:00 nicht: die WP-Gruppe
-    kommt an allen Tagen aus den Kanälen; der Tag in der Lücke zeigt 0 (Σ Stunden ohne Zeile, wie die Bilanz), nicht «—»."""
+    kommt an allen Tagen aus den Kanälen; der Tag in der Lücke hat keinen Wert (HP-1, wie die Bilanz) — kein Bestand, keine 0."""
     import json
 
     from sqlalchemy.orm.attributes import flag_modified
@@ -173,15 +177,16 @@ async def test_e1_lueckentag_waermepumpe_tag_wie_ha_auch_ohne_zeile(db, monkeypa
     gruppen = await kanal_gruppen_der_tage(w.db, w.a.id, tage[0], tage[-1])
     await w.db.commit()
     assert all("wp" in gruppen[d] for d in tage), gruppen
-    assert {d: P.r3(komp[d]["waermepumpe_4"]) for d in tage} == {d: _ha_tag(w, WPS, d) for d in tage}
-    assert P.r3(komp[date(2026, 10, 29)]["waermepumpe_4"]) == 0.0
+    assert {d: P.r3(komp[d].get("waermepumpe_4")) for d in tage} == {d: _ha_tag(w, WPS, d) for d in tage}
+    assert "waermepumpe_4" not in komp[date(2026, 10, 29)]
 
 
 async def test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle(db, monkeypatch, stehende_uhr):
     """MQTT-Wallbox (eigene Summe aus den Rohständen, 1,32 kWh/h ab 26.10. 19:00), keine Rohstände vom 28.10. 06:00 bis 30.10.
     05:59. Gemessen am HEAD ``819a6fc92``: 28.–30.10. «—» (E-Mob-Gruppe Bestand, der Bestand kennt das MQTT-Feld an diesen Tagen
-    nicht). Seit E1 derselbe Weg wie an HA: der Tag in der Lücke 0, die Menge der Lücke im ersten Stand danach — nichts
-    erfunden, nichts verworfen (Σ der drei Tage = Zuwachs der Rohstände 28.10. 00:00 … 31.10. 00:00)."""
+    nicht). Seit E1 derselbe Weg wie an HA: die Menge der Lücke im ersten Stand danach — nichts erfunden, nichts verworfen
+    (Σ der Tage = Zuwachs der Rohstände 28.10. 00:00 … 31.10. 00:00, der Monat = Zuwachs des Monats). Seit HP-1 hat der Tag
+    in der Lücke keinen Wert (wie an HA, Regel Nr. 1: Quellen ohne HA rechnen nach derselben Logik)."""
     import json
 
     from sqlalchemy.orm.attributes import flag_modified
@@ -219,9 +224,91 @@ async def test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle(db, monkeypatch,
     P.UHR.stelle(bis + timedelta(minutes=20))
     tage = [date(2026, 10, d) for d in range(28, 32)]
     s = await P.sichten(w, "wb", tage, OKT)
-    assert [s["tage"][d] for d in tage] == [7.92, 0.0, 87.12, 31.68], s["tage"]
+    assert [s["tage"][d] for d in tage] == [7.92, None, 87.12, 31.68], s["tage"]
     zuwachs = stand(datetime(2026, 10, 31)) - stand(datetime(2026, 10, 28))
-    assert sum(s["tage"][d] for d in tage[:3]) == pytest.approx(zuwachs, abs=1e-6)
+    assert sum(s["tage"][d] for d in tage[:3] if s["tage"][d] is not None) == pytest.approx(zuwachs, abs=1e-6)
+    # Monat mit Ausfall und Rückkehr (Regel Nr. 3): der Zuwachs der Rohstände über die Kanal-Tage der Welt (ab 27.10.)
+    assert s["monatssicht"] == pytest.approx(stand(datetime(2026, 11, 1)) - stand(datetime(2026, 10, 27)), abs=1e-3)
+
+
+async def test_hp1_tag_ohne_zeile_ohne_einspeisung_und_ohne_erloes(db, monkeypatch, stehende_uhr):
+    """HP-1 (docs/HA-PARITAET.md, Etappe 1 Lauf 1): HA führt für Wallbox und Einspeisung (eigener Zähler, 1 kWh/h) am 01.11.
+    keine Zeile, ab 02.11. 00:00 wieder. Der 01.11. hat an beiden keinen Wert, dazu keinen Einspeiseerlös, keinen
+    Netto-Ertrag und keine Netto-Bilanz (Regel Nr. 6; bis 18.12.2026: 0 kWh und 0,00 €); die Menge der Lücke steht am 02.11.
+    Gegenprobe 31.10. mit Zeile: 24 kWh und 24 × 8 ct. Die Ladung des Tages im Tag-Detail füllt die Lücke der Wallbox mit
+    Zähler nicht aus einer Leistungs-Serie (Regel Nr. 4); Gegenprobe: ohne Zähler bleibt der Rückfall auf die Leistung."""
+    import json
+
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.models.strompreis import Strompreis
+    from backend.services.energie_profil.tage_werte import baue_tage_werte
+    from backend.services.kanal import merken
+
+    v = P.ep(P.START) - 5 * P.STUNDE
+    serien = {P.ALT: (v, lambda _e: 0.6), P.PVC: (v, lambda _e: 2.0), P.WB: (v, _wb_rate), "sensor.einsp": (v, lambda _e: 1.0)}
+    w = await P.mach_welt(db, monkeypatch, serien, {"pv": P.ALT, "pvk": P.PVC, "wb": P.WB}, mqtt=False)
+    a = await P.anlage(w)
+    m = json.loads(json.dumps(a.sensor_mapping))
+    m["basis"]["einspeisung"] = {"strategie": "sensor", "sensor_id": "sensor.einsp"}
+    a.sensor_mapping = m
+    flag_modified(a, "sensor_mapping")
+    db.add(Strompreis(anlage_id=a.id, verwendung="allgemein", gueltig_ab=date(2024, 1, 1),
+                      netzbezug_arbeitspreis_cent_kwh=30.0, einspeiseverguetung_cent_kwh=8.0))
+    await db.commit()
+    P.frisch(w)
+    for eid in (P.WB, "sensor.einsp"):
+        _ha_luecke(w, eid, datetime(2026, 11, 1), datetime(2026, 11, 1, 23))
+    bis = datetime(2026, 11, 3, 3)
+    await P.betrieb_bis(w, P.START, bis)
+    P.UHR.stelle(bis + timedelta(minutes=20))
+    okt, nov, nov2 = date(2026, 10, 31), date(2026, 11, 1), date(2026, 11, 2)
+    s = await P.sichten(w, "wb", [nov, nov2], NOV)
+    assert (s["tage"][nov], s["tage"][nov2]) == (None, _ha_tag(w, P.WB, nov2)), s
+    merken.invalidiere(w.a.id)
+    P.frisch(w)
+    z = {x.datum: x for x in await baue_tage_werte(w.db, await P.anlage(w), okt, nov2)}
+    await w.db.commit()
+    assert (z[okt].einspeisung, round(z[okt].einspeise_erloes, 2)) == (24.0, 1.92)
+    assert (z[nov].einspeisung, z[nov].einspeise_erloes, z[nov].netto_ertrag, z[nov].netto_bilanz) == (None, None, None, None)
+    assert z[nov2].einspeisung == 48.0                                   # die Menge der Lücke am ersten Tag mit Zeile
+    # Ladung des Tages im Tag-Detail (Harte Regel Nr. 4): die Stundenzeilen des 01.11. tragen eine Leistungs-Serie der
+    # Wallbox und eines E-Autos ohne Zähler (dieselbe Ladung, je 1,5 kWh je Stunde). Die Wallbox hat einen Zähler ⇒ keine
+    # Füllung aus der Leistung, auch nicht über die Serie des Autos (Fachregel E-1) — der Tag bleibt «—».
+    from sqlalchemy import select
+
+    from backend.api.routes.energie_profil import tag as tag_route
+    from backend.models.investition import Investition
+    from backend.models.tages_energie_profil import TagesEnergieProfil
+
+    w.db.add(Investition(id=9, anlage_id=w.a.id, typ="e-auto", bezeichnung="Auto", anschaffungsdatum=date(2024, 1, 1)))
+    for r in (await w.db.execute(select(TagesEnergieProfil).where(
+            TagesEnergieProfil.anlage_id == w.a.id, TagesEnergieProfil.datum == nov))).scalars().all():
+        r.komponenten = {**(r.komponenten or {}), "wallbox_2": 1.5, "eauto_9": 1.5}
+        flag_modified(r, "komponenten")
+    await w.db.commit()
+    merken.invalidiere(w.a.id)
+    P.frisch(w)
+    td = {d: await tag_route.get_tag_detail(w.a.id, datum=d, db=w.db) for d in (okt, nov, nov2)}
+    assert [(td[d].emob_ladung_kwh is not None, td[d].emob_ladung_quelle) for d in (okt, nov2)] == [(True, "zaehler")] * 2
+    assert (td[nov].emob_ladung_kwh, td[nov].emob_ladung_quelle, td[nov].emob_pv_anteil_prozent) == (None, None, None)
+    # Deckt die Wallbox die Ladung am Tag nicht ab (Lab-Kopie 27.10.2026), verdrängt ihre Serie die des Autos trotzdem —
+    # die Serie des Autos trägt dieselbe Ladung und füllt die Lücke nicht.
+    echt_deckung = tag_route._emob_komp_und_deckung
+
+    async def _deckt_nicht(*a):
+        return (await echt_deckung(*a))[0], False
+    monkeypatch.setattr(tag_route, "_emob_komp_und_deckung", _deckt_nicht)
+    t = await tag_route.get_tag_detail(w.a.id, datum=nov, db=w.db)
+    assert (t.emob_ladung_kwh, t.emob_ladung_quelle) == (None, None)
+
+    # Gegenprobe: dieselbe Wallbox ohne Zähler (keine Zuordnung am Tag) fällt wie bisher auf die Leistung zurück (die
+    # Wallbox-Serie verdrängt die des Autos, N-555).
+    async def _ohne_zaehler(*_a):
+        return frozenset()
+    monkeypatch.setattr("backend.api.routes.energie_profil.serien._geraete_mit_zaehler_am_kanal_tag", _ohne_zaehler)
+    t = await tag_route.get_tag_detail(w.a.id, datum=nov, db=w.db)
+    assert (t.emob_ladung_kwh, t.emob_ladung_quelle) == (pytest.approx(34.5), "leistung")      # 23 Zeilen × 1,5, einmal
 
 
 # ── E2 (N-815): Drift-Vergleich am Kalendertag ──────────────────────────────────────────────────────────────────────

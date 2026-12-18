@@ -234,9 +234,11 @@ Felder erfasst.
 >
 > **Kein Deckel, kein Rücksprung-Verwurf:** eedc nimmt je Sensor seine Messung wie das HA-Energie-Dashboard. Ein
 > Zählersprung aus HA steht deshalb in Tag und Monat; der Daten-Checker benennt ihn (Kategorie „Zählerstände – Sprung
-> in Home Assistant", Muster Reset und Rückkehr auf den alten Stand). **Lückentag wie HA:** fehlen einem Zähler mehr
-> als 24 Stunden, trägt der erste beendete Tag danach die ganze Lückenmenge; ein Tag ganz in der Lücke trägt 0 (er kommt trotzdem
-> aus den Kanälen, nicht aus dem Bestand). Dieselbe Regel an derselben Stelle (`kanal/bilanz_leser._gedeckt`) gilt seit
+> in Home Assistant", Muster Reset und Rückkehr auf den alten Stand). **Lückentag wie HA (HP-1, docs/HA-PARITAET.md):** führt die Quelle
+> für einen Tag keine Zeile, hat der Tag an dieser Achse keinen Wert («—», HP-1). Die Menge steht an der ersten Stunde mit Zeile
+> danach; der Monat bleibt vollständig. Der Tag kommt trotzdem aus den Kanälen, nicht aus dem Bestand, und kein anderer Pfad
+> (Leistung, Bestandszeile) füllt ihn; ein PV-Gerät mit Zähler ohne Zeile trägt an diesem Tag keinen Anteil des Anlagenzählers
+> (`kanal/bilanz_leser._traeger_mit_zeile`). Dieselbe Regel an derselben Stelle (`kanal/bilanz_leser._gedeckt`) gilt seit
 > Fund-Päckchen E (N-818) auch für die Tageswahl der Gerätegruppen E-Mobilität, Sonstiges und Wärmepumpe
 > (`geraete_leser.gedeckt_delta`, `waehle_gruppe`/`waehle_wp` mit `lueckentag=True`); Monate wählen ohne sie.
 > **Quellenwahl:** je Tag und je Monat EINE Wahl für alle Eingänge der Gruppe — die Kanäle nur, wenn jeder benötigte
@@ -1052,7 +1054,8 @@ Netzbezug des Monats nicht erfasst, bleibt das Feld leer wie die Geldfelder der 
 und Netzbezug des Monats»). **Tag** (`services/energie_profil/tage_werte.py::_geld_spalten`, Feld `netto_bilanz`): Netto-Ertrag ohne USt-Anteil und ohne
 Dienstliche Ladekosten, Netzbezugskosten = Σ der Slot-Kosten des Tages (`strompreis_aggregator.slot_kosten_aus_zeilen` über
 `tage_werte.py::_slot_kosten_der_bestandstage`/`_slot_kosten_der_kanal_tage`, ohne Grundgebühr) — Σ Tage ≠ Monat. Fehlt eine Seite (Netzbezug nicht erfasst, keine Stundenzeilen, kein Eigenverbrauch), ist der Wert
-leer statt 0 (T89667 #162); gerundet wird erst in der Anzeige. Die Spalte summiert über die gezeigten Monate bzw. Tage.
+leer statt 0 (T89667 #162); gerundet wird erst in der Anzeige. Ohne erfasste Einspeisung hat auch der Einspeiseerlös des
+Tages keinen Wert (Feld `einspeise_erloes`, «—» statt 0,00 €; HP-1/A1), Netto-Ertrag und Netto-Bilanz folgen. Die Spalte summiert über die gezeigten Monate bzw. Tage.
 
 > **`BKW_Rest_Eigenverbrauch` entsteht in der Faltung der Monats-Fakten** (`monats_fakten/roh.py::_RohMonat._falte_bkw`,
 > ADR-002/P9): je BKW-Zeile entscheidet `bkw_finanz_beitrag`, welcher Wert die Finanz-Zeile trägt — mit erfasster
@@ -5061,13 +5064,16 @@ keinen PV-Schlüssel (`pv_…`, `bkw_…`) mit Zahl tragen (etwa nur `waermepump
 ein Tag ohne Komponenten (`core/berechnungen/energie.py::pv_ist_gemessen_kwh`). Ein Tag mit PV-Schlüssel und Wert 0 bleibt
 ein gemessenes Ist von 0 — an einem Kanal-Tag trägt die Bilanz jeden PV-Träger mit gedecktem Δ, an einem Tag der älteren
 Tagesart schreibt der Tagesabschluss den Schlüssel. **Zählerlücken wie Home Assistant:** gezählt wird der Ertrag, den
-Home Assistant führt — an den Tagen einer Lücke des PV-Zählers sind das 0 kWh; kein Baustein lässt solche Tage aus,
-markiert sie oder ersetzt die 0. Den Ausfall nennt der Daten-Checker: «PV-Zähler liefert keine Stundenwerte»
+Home Assistant führt — führt die Quelle für einen Tag keine Zeile, hat der Tag an dieser Achse keinen Wert («—», HP-1),
+die Menge steht an der ersten Stunde mit Zeile danach; der Monat bleibt vollständig. Ein solcher Tag hat kein Ist und
+zählt nicht; kein Baustein ersetzt ihn durch 0. Das gilt auch, wenn nur der PV-Zähler keine Zeile führt und andere Zähler
+der Bilanz Zeilen führen: das Gerät trägt dann keinen PV-Schlüssel (`bilanz_leser._traeger_mit_zeile`). Den Ausfall nennt der Daten-Checker: «PV-Zähler liefert keine Stundenwerte»
 (`pv_zaehler_ohne_stundenwerte`, `services/daten_checker/pv_zaehler_luecke.py`) für jeden ganzen Tag der letzten 90 Tage,
 an dem der Zähler für keine Stunde mit Sonne einen Wert hatte. «Kein Ist» gilt nur für den Tag ohne PV-Schlüssel.
 Dasselbe gilt für das Ist des Vortags («wie gestern»), den Nutzen der
 Korrektur und die Spanne (§4.1g). Der Lernfaktor, der Daten-Checker und die Reparatur lesen weiter
-`pv_ist_je_tag` (dort ist ein solcher Tag 0,0 und fällt an der Mindestmenge 0,5 kWh heraus).
+`pv_ist_je_tag` (dort hat ein Tag ganz ohne Zeile keinen Wert; führen andere Zähler der Bilanz Zeilen, ist er 0,0 —
+in beiden Fällen fällt er an der Mindestmenge 0,5 kWh heraus).
 
 **Vergleichsgrößen ohne Prognosequelle** (Zeilen mit `art = "vergleich"`): «wie gestern» `P_d = I_{d−1}` (nur mit
 gültigem Ist des Vortags — vorhanden und mit Tagesvergleich; für den ersten Tag des Zeitraums liest eedc den Tag davor) ·
@@ -5152,7 +5158,7 @@ Breite auf die Prognose von heute bzw. morgen. Eine Aussage, dass der Ertrag des
 liegt, macht sie nicht. **Benannte Grenze:** am Tag selbst trifft die Spanne seltener — an der Mess-Anlage (Produktiv-Kopie
 vom 6.12.2026, eedc heute, Spanne je Tag aus den 90 Tagen davor) lag der Ertrag an 85 von 118 Tagen in der Spanne
 (72,0 %), im Herbstfenster 11.9.–5.12.2026 an 54 von 82 (65,9 %). Gezählt wird der Ertrag, den Home Assistant führt:
-Tage in einer Lücke des PV-Zählers gehen mit 0 kWh ein (§4.1f).
+ein Tag, für den die Quelle keine Zeile führt, hat keinen Wert und zählt nicht (HP-1, §4.1f).
 
 Eine fremde Spanne mit unten über oben zeigt eedc nicht. **Kappung je Stunde** (gesetzt nach Empfehlung, Stufen-Blatt
 C3): wo das Profil der Prognose an der Wechselrichter-Grenze gekappt ist (Slot mit Abregelung > 0), steht das Band dieser
@@ -5240,7 +5246,7 @@ rechnen nichts Neues, sie lesen die Größen der Abschnitte §4.1c–§4.1h und 
 nennt ihre Grundmenge (Feld `grundmenge`).
 
 **Eine Lesart für Ist und Tage.** Die Güte-Routen und «staende» lesen das Tages-Ist nur über
-`pv_ist_heute.pv_ist_gemessen_je_tag` und die Tage über `tage_ohne_tagesvergleich` (§4.1f). Ein Tag in einer Lücke des PV-Zählers bleibt Ertrag 0 wie in Home Assistant; «kein Ist» heißt nur: der Tag trägt
+`pv_ist_heute.pv_ist_gemessen_je_tag` und die Tage über `tage_ohne_tagesvergleich` (§4.1f). Ein Tag, für den die Quelle keine Zeile führt, hat kein Ist (HP-1); sonst heißt «kein Ist»: der Tag trägt
 keinen PV-Schlüssel. Jede Quelle des Home Assistant folgt der Regel F-21 (§4.1f): eine nicht gezählte Quelle steht mit
 Grund in `quellen_nicht_gezaehlt`, nie als Zeile, Kachel, Stand oder Linie.
 
@@ -6024,8 +6030,9 @@ nach denselben Regeln wie die Tagessummen:
   Stunden aus den Kanälen, ein Bestandstag aus den Stundenzeilen; kein Tag halb und halb. ⚑ Die Bilanz-Gruppe hält einen
   Tag mit einer Lücke über die Tagesgrenze als Kanal-Tag (Lückentag wie HA); seit Fund-Päckchen E (N-818, Entscheid Master
   22.11.2026 zu H-D1) mit derselben Regel an derselben Stelle auch die Geräte- und die WP-Gruppe (`bilanz_leser._gedeckt`
-  über `geraete_leser.gedeckt_delta`). Der Tag in der Lücke trägt 0 — auch als Σ seiner Stunden ohne Zeile
-  (`kanal_stunden._tages_delta`), nicht «—» —, die Menge der Lücke die erste Stunde danach. Bis dahin («so belassen») las eine
+  über `geraete_leser.gedeckt_delta`). Führt die Quelle für einen Tag keine Zeile, hat der Tag an dieser Achse keinen
+  Wert («—», HP-1; auch als Σ seiner Stunden ohne Zeile, `kanal_stunden._tages_delta`). Die Menge steht an der ersten Stunde
+  mit Zeile danach; der Monat bleibt vollständig. Bis dahin («so belassen») las eine
   Gerätegruppe solche Tage aus dem Bestand; seit R-D1 (Päckchen D) grenzten sie damit an Kanal-Tage der Gruppe und die
   Stunde 23–24 Uhr fehlte oder zählte doppelt (Produktiv-Kopie: Wallbox März 2025 184,65 statt 188,12 kWh = HA).
 * **Kalendertag, Stunde = Beginn (seit HA-Bauform S4, R-3):** ein Kanal-Tag ist der Kalendertag `[D 00:00, D+1 00:00)`
@@ -6043,8 +6050,8 @@ nach denselben Regeln wie die Tagessummen:
   zählt jede Stunde genau einmal — vor einem Kanal-Tag nimmt der Bestandstag die Stunde D 23–24 aus dem Kanal dazu (25 Zeilen in
   seiner Stundentabelle), nach einem Kanal-Tag zählt sein Slot 0 nicht; beim Lesen, ohne den Tag neu zu bilden. Nicht erfasst: eine
   Geräte-Gruppe, die nur am Folgetag aus dem Kanal liest (ihre Randstunde fehlt dort weiter). Ein Tag in
-  einer Zählerlücke ist seit Fund-Päckchen E in jeder Gruppe ein Kanal-Tag (Lückentag wie HA) — dort entsteht die Naht nicht
-  mehr; bis 4.3.2 blieb sie an den Grenzen echter Bestandstage einer Gruppe: vor ihrem ersten Kanal-Stand, nach dem letzten Stand einer
+  einer Zählerlücke ist seit Fund-Päckchen E in jeder Gruppe ein Kanal-Tag (Lückentag wie HA, ohne Wert nach HP-1) — dort
+  entsteht die Naht nicht mehr; bis 4.3.2 blieb sie an den Grenzen echter Bestandstage einer Gruppe: vor ihrem ersten Kanal-Stand, nach dem letzten Stand einer
   Quelle (`endet_vor_bis`); am ersten Tag eines abgeleiteten Kanals ohne Anfangsstand (Weltrand, Grenze 4 des Sensorwechsels) bis
   4.3.2 — seit 4.3.3 beginnt der abgeleitete Anteil mit dem Ladezähler (Nachtrag N10, A1). Fehlt eine Stunde, trägt die nächste belegte ihren Zuwachs und ihre Spanne (`spannen`, „enthält n Stunden"); eine
   Stunde ohne Zeile ist **keine 0**. HA-Kanäle wörtlich: kein Deckel, keine Reset-Regel, keine Lückenfüllung.
@@ -7807,17 +7814,22 @@ Anzeige, keine Menge der Monats-Fakten: die Monatskilometer kommen weiter aus de
 ```
 Zählerpfad  = Σ |wallbox_<id>| der privaten, am Tag aktiven Wallboxen aus komponenten_der_tage
               + Σ |eauto_<id>| der privaten E-Autos, nur ohne deckende Wallbox (N-555)
-Leistungspfad (nur, wenn der Zählerpfad keinen Schlüssel trägt)
-            = Σ über die Serien wallbox/eauto derselben Geräte | Σ Stunden komponenten[key] |
-              (Zeilen wie /stunden; N-555 beim Lesen: steht eine Wallbox-Serie, fällt die E-Auto-Serie)
+Leistungspfad (nur, wenn der Zählerpfad keinen Schlüssel trägt; nur Geräte ohne zugeordneten Zähler — HP-1)
+            = Σ über die Serien wallbox/eauto dieser Geräte | Σ Stunden komponenten[key] |
+              (Zeilen wie /stunden; N-555 beim Lesen: steht eine Wallbox-Serie, fällt die E-Auto-Serie;
+               die Serie einer Wallbox mit Zähler zählt nicht, verdrängt aber die E-Auto-Serie wie bisher;
+               deckt eine Wallbox mit Zähler die Ladung ab, fällt jede E-Auto-Serie)
 emob_ladung_kwh        = der gewählte Pfad, nur > 0 (sonst kein Wert — der Tag ohne Ladung zeigt keinen Block)
 emob_ladung_quelle     = zaehler | leistung
 emob_pv_anteil_prozent = min(emob_ladung_pv_kwh, emob_ladung_kwh) ÷ emob_ladung_kwh × 100   (pv_anteil_prozent, ungerundet, gedeckelt)
 emob_km                = Σ km_heute der privaten E-Autos (Fahrt heute)
 ```
 
-**Zählerpfad hat Vorrang, der Leistungspfad ist der Rückfall** — «Zählerlücken wie HA», dieselbe Regel wie Balkonkraftwerk und
-Sonstiges am Tag. Bis dahin summierte der Client nur die Stunden-Serien (`TagKomponenten.tsx::baueTagAlsMonat`): an einem Tag mit
+**Zählerpfad hat Vorrang, der Leistungspfad ist der Rückfall nur für Geräte ohne zugeordneten Zähler** (HP-1,
+[HA-PARITAET](HA-PARITAET.md), Harte Regel Nr. 4; seit Etappe 1 Lauf 1, 18.12.2026): führt die Quelle eines zugeordneten
+Ladezählers am Tag keine Zeile, hat der Tag keine Ladung («—»), auch wenn eine Leistungs-Serie vorliegt — die Menge steht am
+ersten Tag mit Zeile danach. Quelle der Heimladung ist die Ladeseite (Wallbox); die Serie eines E-Autos steht nicht für die
+Wallbox ein (`tag.py::_emob_ohne_rueckfall`). Ein Gerät ohne Zähler und ein Tag des Bestands behalten den Rückfall. Bis dahin summierte der Client nur die Stunden-Serien (`TagKomponenten.tsx::baueTagAlsMonat`): an einem Tag mit
 Wallbox-Zähler, aber ohne Leistungspfad-Komponente, fehlte der Block (Produktiv-Box 108 von 130 Ladetagen). **Gerätemenge privat**
 (`ist_dienstlich` nein) wie *Cockpit → Monat* (Heimladung) und `tage-werte.wallbox_ladung`; die Karten «Heute» (`emob_heute`,
 *PV-Anteil heute*, *Fahrt heute*) bleiben **je Gerät** und zeigen auch Dienstgeräte. Phase `tag.py::_emob_ladung_tag`, Zeilen über

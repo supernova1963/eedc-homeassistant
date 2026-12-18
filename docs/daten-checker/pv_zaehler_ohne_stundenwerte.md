@@ -20,12 +20,11 @@ Daten-Checkers die Prüfung als «nicht ausführbar» mit dem Grund.
    oder die Integration neu laden.
 3. Bei einem Zähler über MQTT: die Publisher-Automation prüfen — läuft sie noch, liefert ihre Quelle?
 4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — liefert der Zähler wieder Stundenwerte, nennt die Meldung keinen
-   laufenden Ausfall mehr. Ein abgeschlossener Zeitraum bleibt in der Zeile, bis er 90 Tage zurückliegt: so lange zählen ihn
-   auch die Prognosegüte und die Spanne.
+   laufenden Ausfall mehr. Ein abgeschlossener Zeitraum bleibt in der Zeile, bis er 90 Tage zurückliegt.
 
 ## Was ohne Handlung gilt
 eedc schätzt die fehlenden Stunden nicht und verteilt keine Menge: wie in Home Assistant steht die Menge einer Lücke in der
-ersten Stunde, die der Zähler wieder liefert, und die Tage der Lücke tragen für ihn 0 kWh. So gehen sie auch in die
-Prognosegüte, den Nutzen der Korrektur und die Spanne der Prognose ein. Solange der Zähler nichts liefert, zählt eedc für
-ihn 0 kWh, wie Home Assistant; ist er der einzige PV-Zähler der Anlage, steht der Export-Sensor «Prognose-Abweichung heute»
-ab der ersten Sonnenstunde auf −100 %.
+ersten Stunde, die der Zähler wieder liefert. Ein abgeschlossener Tag, für den der Zähler keine Zeile führt, hat für ihn
+keinen Wert («—») und zählt in der Prognosegüte, im Nutzen der Korrektur und in der Spanne der Prognose nicht. Am laufenden
+Tag rechnet eedc für einen PV-Zähler ohne Stundenwert bisher mit 0 kWh: ist er der einzige PV-Zähler der Anlage, steht
+der Export-Sensor «Prognose-Abweichung heute» ab der ersten Sonnenstunde auf −100 %.

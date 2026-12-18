@@ -498,17 +498,18 @@ async def _bilanz_gemischt(db: AsyncSession, anlage_id: int, von: date, bis: dat
     if not kanal:
         return {}
     ziele = await bilanz_ziele(db, anlage_id, kanal)
-    return {d: _MitZielen(mische_komponenten(komponenten_je_tag.get(d), k, ziele[d]), frozenset(ziele[d]))
-            for d, k in kanal.items()}
+    return {d: _MitZielen(mische_komponenten(komponenten_je_tag.get(d), k, ziele[d]), frozenset(ziele[d]),
+                          bool(k.komponenten_kwh) or k.bilanz.pv_erfasst) for d, k in kanal.items()}
 
 
 class _MitZielen(dict):
     """Die gemischten Tageskomponenten eines Kanal-Tags samt den Ziel-Schlüsseln der Bilanz (``bilanz_ziele``) — die
-    Schlüssel, die die Bilanz-Komposition trägt (``ist_bilanz_schluessel``)."""
+    Schlüssel, die die Bilanz-Komposition trägt (``ist_bilanz_schluessel``). ``mit_wert``: die Komposition trägt einen
+    Wert — ``False`` an einem Tag, an dem kein Zähler der Bilanz eine Zeile führt (HP-1, leere Komposition)."""
 
-    def __init__(self, werte: dict, ziele: frozenset):
+    def __init__(self, werte: dict, ziele: frozenset, mit_wert: bool = True):
         super().__init__(werte)
-        self.ziele = ziele
+        self.ziele, self.mit_wert = ziele, mit_wert
 
 
 async def pv_ist_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: Sequence[Any], *,
@@ -520,13 +521,14 @@ async def pv_ist_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: Sequence[
     (``datum``, ``komponenten_kwh``); die Prognose-Felder liest der Aufrufer weiter aus ihnen. ``summe``: die Tagessumme
     über die gemischten Komponenten — ohne Angabe ``summe_pv_bkw_kwh`` (jeder bestehende Leser); die Prognosegüte der
     Stufe C3 und die Spanne rufen über ``pv_ist_heute.pv_ist_gemessen_je_tag`` mit ``pv_ist_gemessen_kwh`` (ein Tag ohne
-    PV-Schlüssel ist dort kein Ist) — derselbe Rumpf, keine zweite Mischung."""
+    PV-Schlüssel ist dort kein Ist) — derselbe Rumpf, keine zweite Mischung. HP-1 (docs/HA-PARITAET.md): ein Kanal-Tag, an
+    dem kein Zähler der Bilanz eine Zeile führt, hat kein Ist (``None``, nicht 0)."""
     if not tageszeilen:
         return {}
     komp = {z.datum: z.komponenten_kwh for z in tageszeilen}
     gemischt = await _bilanz_gemischt(db, anlage_id, min(komp), max(komp), komp)
     komp = await tagesnaht.mit_naht_komponenten(db, anlage_id, komp, gemischt)   # 2t-N: Bestandstag an der Naht
-    return {d: (summe(gemischt[d]) if d in gemischt else (summe(k) if k else None))
+    return {d: ((summe(gemischt[d]) if gemischt[d].mit_wert else None) if d in gemischt else (summe(k) if k else None))
             for d, k in komp.items()}
 
 
@@ -848,9 +850,10 @@ def _summe_stunden(werte) -> float:
     return sum(v for v in werte if v is not None)
 
 
-def _tages_delta(gs) -> dict[str, float]:
-    """Je Kanal der Gruppe das Tages-Δ als Σ seiner Stunden (S3-R4: Σ Stunden ≡ Tag) — ohne Zeile am Lückentag 0 (N-818)."""
-    return {k: sum(v for v in m if v is not None) for k, m in gs.mengen.items()}
+def _tages_delta(gs) -> dict[str, Optional[float]]:
+    """Je Kanal der Gruppe das Tages-Δ als Σ seiner Stunden (S3-R4: Σ Stunden ≡ Tag) — ein Tag ohne Zeile ``None`` (HP-1,
+    docs/HA-PARITAET.md; der Schlüssel bleibt: die Weiche leert ihn in der Tageszeile, N-757). Leser überspringen ``None``."""
+    return {k: (sum(v for v in m if v is not None) if any(v is not None for v in m) else None) for k, m in gs.mengen.items()}
 
 
 def kanal_werte_je_inv(delta: Mapping[str, float], invs_by_id: Mapping[str, Any], datum: date, typen: frozenset[str],
@@ -877,7 +880,7 @@ def kanal_werte_je_inv(delta: Mapping[str, float], invs_by_id: Mapping[str, Any]
             if t != typ:
                 continue
             werte_geraet = {k: delta[praefix + k] for k in (feld, *innengeraet_felder(feld, kandidaten))
-                            if praefix + k in delta}
+                            if delta.get(praefix + k) is not None}
             d = geraetefeld_oder_innengeraete(werte_geraet, feld)
             if d is None:
                 continue
@@ -907,7 +910,7 @@ def _wp_komponenten(wp, delta: Mapping[str, float]) -> dict[str, float]:
     """Die ``waermepumpe_<id>``-Schlüssel der Tageszeile aus den Zählern der WP-Gruppe (Vorzeichen der Beitragsschicht)."""
     out: dict[str, float] = {}
     for e in wp.eintraege:
-        if e.schluessel in delta:
+        if delta.get(e.schluessel) is not None:
             out[e.target_key] = out.get(e.target_key, 0.0) + e.vorzeichen * delta[e.schluessel]
     return out
 
@@ -970,7 +973,7 @@ def _gemessen_aus_delta(delta: Mapping[str, float]) -> dict[str, dict[str, float
     gemessen: dict[str, dict[str, float]] = {}
     for key, wert in delta.items():
         teile = key.split(":", 2)
-        if len(teile) == 3 and teile[0] == "inv" and ist_betriebsart_strom_feld(teile[2]):
+        if len(teile) == 3 and teile[0] == "inv" and ist_betriebsart_strom_feld(teile[2]) and wert is not None:
             gemessen.setdefault(teile[1], {})[teile[2]] = wert
     return gemessen
 

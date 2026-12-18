@@ -1492,10 +1492,11 @@ def _uebersicht_des_monats(
     # Die Regel und der Wortlaut stehen in `core/monatswert_grund.py`; hier wird
     # nur die Fragen beantwortet, die diese Route beantworten kann: Hat für
     # diesen Monat überhaupt irgendeine Quelle irgendetwas geliefert — und (N-838)
-    # ist dem Zähler dieses Felds eine Quelle zugeordnet (``zugeordnet``)?
+    # ist dem Zähler dieses Felds eine Quelle zugeordnet (``zugeordnet``)? HP-1: ein zugeordneter Zähler, dessen Quelle im
+    # Monat keine Zeile führt, ist kein «keine Quelle» — er nennt den Zustand «zugeordnet, ohne Monatswert».
     datenlage_gruende: dict[str, str] = {
-        feld: g for feld in _GRUND_FELDER if get_val(feld) is None
-        and (g := monatswert_grund_text(monatswert_grund(bool(resolved), feld in zugeordnet, ist_aktueller_monat)))
+        feld: g for feld in _GRUND_FELDER if get_val(feld) is None and (g := monatswert_grund_text(
+            monatswert_grund(bool(resolved) or feld in zugeordnet, feld in zugeordnet, ist_aktueller_monat)))
     }
 
     # ── Feld-Quellen extrahieren ──

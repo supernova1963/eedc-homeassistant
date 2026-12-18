@@ -108,10 +108,28 @@ async def test_rd1_im_zweifel_gilt_die_regel_nicht_und_der_befund_spricht(db, mo
 
 async def test_rd1_zaehlerluecke_mitten_in_der_quelle_wie_bisher(db, monkeypatch, stehende_uhr):
     """Gegenprobe: HA führt für die PV-Kontrolle am 29.10. keine Zeile (Lücke mitten in einer laufenden Quelle). Das bleibt eine
-    Zählerlücke wie HA: der Tag ist gedeckt und trägt 0, die Menge steht in der ersten Stunde danach (30.10. 00:00)."""
+    Zählerlücke wie HA: der Tag ist gedeckt (Wahl ``kanal``), hat an diesem Zähler aber keinen Wert (HP-1, docs/HA-PARITAET.md;
+    bis 18.12.2026: 0), die Menge steht in der ersten Stunde danach (30.10. 00:00).
+
+    **H-1 (Etappe 1, Lauf 1):** die Anlage hat dazu einen PV-Anlagenzähler (3,0 kWh/h, ohne Lücke). Sein Rest über die
+    gemessenen Module geht nur an Träger ohne eigenen Zähler — die PV-Kontrolle mit Zähler ohne Zeile ist kein Träger und
+    bekommt am 29.10. keinen kWp-Anteil (ohne H-1: 57,6 kWh mit Marke ``kwp_anteil``). Gegenprobe: das Modul mit Zeile zeigt
+    an jedem Tag seine Messung (14,4)."""
+    import json
+
+    from sqlalchemy.orm.attributes import flag_modified
+
     v = P.ep(P.START) - 5 * P.STUNDE
-    w = await P.mach_welt(db, monkeypatch, {P.ALT: (v, lambda _e: 0.6), P.PVC: (v, lambda _e: 2.0)},
+    w = await P.mach_welt(db, monkeypatch, {P.ALT: (v, lambda _e: 0.6), P.PVC: (v, lambda _e: 2.0),
+                                            "sensor.pv_gesamt": (v, lambda _e: 3.0)},
                           {"pv": P.ALT, "pvk": P.PVC}, mqtt=False)
+    a = await P.anlage(w)
+    m = json.loads(json.dumps(a.sensor_mapping))
+    m["basis"]["pv_gesamt"] = {"strategie": "sensor", "sensor_id": "sensor.pv_gesamt"}
+    a.sensor_mapping = m
+    flag_modified(a, "sensor_mapping")
+    await db.commit()
+    P.frisch(w)
     echt = w.ha_bis
     luecke = (P.ep(datetime(2026, 10, 29)), P.ep(datetime(2026, 10, 29, 23)))
 
@@ -126,7 +144,7 @@ async def test_rd1_zaehlerluecke_mitten_in_der_quelle_wie_bisher(db, monkeypatch
     tage = [date(2026, 10, 28), date(2026, 10, 29), date(2026, 10, 30)]
     assert await P.kanal_deckung(w, tage[0], tage[-1]) == []
     s = await P.sichten(w, "pvk", tage, (2026, 10))
-    assert [s["tage"][d] for d in tage] == [48.0, 0.0, 96.0]
+    assert [s["tage"][d] for d in tage] == [48.0, None, 96.0]
     assert (await P.sichten(w, "pv", tage, (2026, 10)))["tage"] == {d: 14.4 for d in tage}
 
 

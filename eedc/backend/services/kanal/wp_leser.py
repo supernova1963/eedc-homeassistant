@@ -172,8 +172,9 @@ async def _am_tag_leer(db: AsyncSession, anlage_id: int, fenster: Optional[tuple
 
 def waehle_wp(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckentag: bool = False) -> WpZeitraum:
     """Die Wahl der WP-Gruppe in EINEM Zeitraum und bei ``kanal`` die Zeilen. Reine Funktion. ``lueckentag``: der Zeitraum
-    ist ein Tag — die Lückentag-Regel der Bilanz gilt (``geraete_leser.gedeckt_delta``, Fund-Päckchen E, N-818)."""
-    from backend.services.kanal.geraete_leser import gedeckt_delta
+    ist ein Tag — die Lückentag-Regel der Bilanz gilt (``geraete_leser.gedeckt_delta``, Fund-Päckchen E, N-818). HP-1
+    (docs/HA-PARITAET.md): ein gedeckter Kanal ohne Zeile hält die Wahl ``kanal``, sein Feld bleibt ohne Wert."""
+    from backend.services.kanal.geraete_leser import gedeckt_delta, ist_gedeckt
     from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
 
     if bedarf.leer:
@@ -183,10 +184,10 @@ def waehle_wp(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckentag: b
 
     def _nimm(inv_id: int, feld: str, key: str) -> None:
         z = ergebnisse.get(key)
-        if (d := gedeckt_delta(z, lueckentag)) is not None:
-            zeilen.setdefault(inv_id, {})[feld] = d
-        else:
+        if not ist_gedeckt(z, lueckentag):
             gruende[key] = GRUND_KEIN_KANAL if z is None else (z.grund or "nicht_voll")
+        elif (d := gedeckt_delta(z, lueckentag)) is not None:
+            zeilen.setdefault(inv_id, {})[feld] = d
 
     for inv_id, felder in bedarf.direkt.items():
         for f in felder:
@@ -205,17 +206,20 @@ def waehle_wp(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckentag: b
 def _wahlweise_gedeckt(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], zeilen: dict[int, dict[str, float]],
                        lueckentag: bool) -> frozenset[int]:
     """N-845 (F8): die Geräte mit Betriebsart-Zähler, deren abgeleiteter Kanal den Zeitraum ganz deckt — ihre Felder
-    kommen in die Zeile (``zeilen``, an Ort und Stelle); ein nicht deckender bleibt draußen und ist kein Grund."""
-    from backend.services.kanal.geraete_leser import gedeckt_delta
+    kommen in die Zeile (``zeilen``, an Ort und Stelle); ein nicht deckender bleibt draußen und ist kein Grund. HP-1: ein
+    gedeckter Kanal ohne Zeile bringt kein Feld mit (ohne Wert), das Gerät bleibt gedeckt."""
+    from backend.services.kanal.geraete_leser import gedeckt_delta, ist_gedeckt
     from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
 
     gedeckt: set[int] = set()
     for inv_id in sorted(bedarf.abgeleitet_wahlweise):
         felder = {**{feld: modus_strom_key(inv_id, modus) for feld, modus in ABGELEITETE_FELDER.items()},
                   MODUS_ABDECKUNG_FELD: abdeckung_key(inv_id)}
-        deltas = {feld: gedeckt_delta(ergebnisse.get(key), lueckentag) for feld, key in felder.items()}
-        if all(d is not None for d in deltas.values()):
-            zeilen.setdefault(inv_id, {}).update(deltas)
+        if all(ist_gedeckt(ergebnisse.get(key), lueckentag) for key in felder.values()):
+            werte = {feld: d for feld, key in felder.items() if (d := gedeckt_delta(ergebnisse.get(key), lueckentag))
+                     is not None}
+            if werte:
+                zeilen.setdefault(inv_id, {}).update(werte)
             gedeckt.add(inv_id)
     return frozenset(gedeckt)
 

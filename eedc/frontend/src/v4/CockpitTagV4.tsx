@@ -164,7 +164,8 @@ function CockpitTagInner({ anlageId }: { anlageId: number | undefined }) {
       const g = gemeinsamesFenster(heute)!
       const roh = await holeFenster(anlageId!, g.von, g.bis)
       const tw = ohneTag(roh, g.von)
-      const entries: TagRailEintrag[] = tw.map((r) => ({ datum: r.datum, pv_kwh: r.erzeugung ?? 0, heute: r.datum === heute }))
+      // HP-1: ein Tag ohne Wert bleibt «—» (`null`), keine 0.
+      const entries: TagRailEintrag[] = tw.map((r) => ({ datum: r.datum, pv_kwh: r.erzeugung, heute: r.datum === heute }))
       if (!entries.some((e) => e.datum === heute)) entries.push({ datum: heute, pv_kwh: 0, heute: true })
       // Die Regel steht in `sichtAuswahl.ts` — das Backend hält denselben Tag nach jedem Start bereit (N-834 Nachtrag).
       const neuesterMitDaten = neuesterTagDerLeiste(roh, heute)

@@ -60,6 +60,8 @@ export function baueTagAlsMonat(
   tag: TagWerte, stunden: StundenWert[], serien: SerieInfo[], tagDetail?: TagDetail | null,
 ): AktuellerMonatResponse {
   const tagessumme = (key: string) => stunden.reduce((a, s) => a + (s.komponenten?.[key] ?? 0), 0)
+  // HP-1 (Regel Nr. 4): `sonstErz`/`sonstVerb` sind der Rückfall auf die Stunden-Σ — nur aus Geräten OHNE Zähler
+  // (`SerieInfo.zaehler`).
   let bkw = 0, sonstErz = 0, sonstVerb = 0, sonstAbg = 0
   // Pro-Gerät-Liste (Tag): je Serie ein Gerät — Tag kennt nur Erzeugung/Verbrauch
   // (kein Eigenverbrauch-/Bezug-Split auf Stundenebene).
@@ -69,14 +71,16 @@ export function baueTagAlsMonat(
     if (s.typ === 'balkonkraftwerk') bkw += Math.max(0, v)
     else if (s.kategorie === 'sonstige') {
       if (s.seite === 'quelle') {
-        const e = Math.max(0, v); sonstErz += e
+        const e = Math.max(0, v)
+        if (!s.zaehler) sonstErz += e
         if (e > 0) sonstigesGeraete.push({ bezeichnung: s.label, kategorie: 'erzeuger', erzeugung_kwh: e })
       } else if (s.seite === 'abgabe') {
         // §9.2: Abgabe an Dritte — weder Erzeugung noch Verbrauch des Hauses.
         const a = Math.abs(v); sonstAbg += a
         if (a > 0) sonstigesGeraete.push({ bezeichnung: s.label, kategorie: 'abgabe', abgabe_kwh: a })
       } else if (s.seite === 'senke') {
-        const c = Math.abs(v); sonstVerb += c
+        const c = Math.abs(v)
+        if (!s.zaehler) sonstVerb += c
         if (c > 0) sonstigesGeraete.push({ bezeichnung: s.label, kategorie: 'verbraucher', verbrauch_kwh: c })
       }
     }
@@ -88,7 +92,8 @@ export function baueTagAlsMonat(
   // nicht — die Σ über `komponenten` bliebe dann zu niedrig und wiche von der
   // Tagesbilanz ab. Der Leistungspfad bleibt der Rückfall für Tage ohne Zähler
   // (Rollup leer: `tag.bkw` = 0, `tag.sonstiges_*` = null — der Server fällt
-  // selbst schon auf die Stunden zurück, `tage_werte.py`).
+  // selbst schon auf die Stunden zurück, `tage_werte.py`). HP-1 (docs/HA-PARITAET.md): ein Gerät MIT Zähler, dessen
+  // Quelle am Tag keine Zeile führt, bleibt ohne Wert — der Rückfall nimmt nur die Geräte ohne Zähler.
   bkw = tag.bkw > 0 ? tag.bkw : bkw
   sonstErz = tag.sonstiges_erzeugung ?? sonstErz
   sonstVerb = tag.sonstiges_verbrauch ?? sonstVerb

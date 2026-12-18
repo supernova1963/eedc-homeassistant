@@ -125,6 +125,17 @@ def hinweis_ohne_abschluss(
             f"Übersicht und Jahresbericht zählen {pronomen} nicht mit.")
 
 
+def hinweis_ohne_wert(monate: Sequence[int], jahr: int) -> Optional[str]:
+    """HP-1 (docs/HA-PARITAET.md, Regel Nr. 6): abgeschlossene Monate, für die keine Quelle eine Menge führt — sie fallen
+    nicht still aus den Summen des Jahres, der Hinweis nennt sie. ``None`` ohne solchen Monat. Wortlaut: Vorschlag der
+    Bau-Sitzung (Etappe 1, Lauf 1), Abnahme beim Durchklick."""
+    if not monate:
+        return None
+    return (f"{_monate_text(monate)} {jahr} ohne Wert — für "
+            + ("diesen Monat liegt" if len(monate) == 1 else "diese Monate liegt")
+            + " keine Menge vor; die Summen des Jahres sind unvollständig.")
+
+
 async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optional[date] = None) -> dict[str, Any]:
     """Die Jahresantwort: zwölf Monatsantworten (in derselben Sitzung, sequenziell), Kopf, Vergleich, Vorjahr, Ø-Jahr."""
     from backend.api.routes.aktueller_monat import _berechne_monat
@@ -149,6 +160,7 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
     kontext = await lade_monats_kontext(db, anlage, jahr)
     antworten: list[dict[str, Any]] = []
     fehlgeschlagen: list[int] = []
+    ohne_wert: list[int] = []
     for m in zu_ladende_monate(zeilen, jahr, heute):
         try:
             # N-610: das Jahr braucht keinen Vorjahresmonat je Monat (sein Vergleich läuft über `jahr_vergleich_aus`).
@@ -162,6 +174,8 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
         d = antwort.model_dump()
         if monat_hat_daten(d):
             antworten.append(d)
+        else:
+            ohne_wert.append(m)
     try:
         kennzahlen = (await get_cockpit_uebersicht(anlage_id=anlage_id, jahr=jahr, db=db)).model_dump()
     except Exception:  # pragma: no cover - ohne Kennzahlen bleibt der Zustand vor B4 (wie der Client)
@@ -179,6 +193,8 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
     zusatz: list[str] = []
     satz = hinweis_ohne_abschluss(zeilen, antworten, jahr, vergleichs_monate)
     if satz:
+        zusatz.append(satz)
+    if satz := hinweis_ohne_wert(abgeschlossene_monate(ohne_wert, jahr, heute), jahr):   # HP-1
         zusatz.append(satz)
     if fehlgeschlagen:
         einer = len(fehlgeschlagen) == 1

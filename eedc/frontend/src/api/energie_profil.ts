@@ -8,6 +8,9 @@ export interface SerieInfo {
   typ: string       // z.B. "sonstiges", "pv-module", "virtual"
   kategorie: string // z.B. "sonstige", "pv", "netz"
   seite: string     // "quelle" | "senke" | "bidirektional"
+  /** HP-1: an einem Kanal-Tag ist dem Gerät ein Zähler zugeordnet (HA oder MQTT) — fehlt sein Tageswert, bleibt er «—»
+   *  (kein Rückfall auf die Stunden-Σ der Leistung). Nur `/stunden`. */
+  zaehler?: boolean
 }
 
 export interface StundenWert {
@@ -163,7 +166,8 @@ export interface TagWerte {
   sonstiges_erzeugung: number | null
   sonstiges_verbrauch: number | null
   // Finanzen (€)
-  einspeise_erloes: number
+  /** `null` ohne erfasste Einspeisung (HP-1, Regel Nr. 6 — kein «0,00 €» neben «— kWh»). */
+  einspeise_erloes: number | null
   // `null`, wenn die zugrunde liegende Menge nicht erfasst ist — ein Betrag auf
   // einer Menge, die es nicht gibt, ist keine 0. Die beiden Summen erben die
   // Lücke ihres Summanden.

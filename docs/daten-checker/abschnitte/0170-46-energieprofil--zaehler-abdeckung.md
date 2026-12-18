@@ -67,6 +67,7 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > geliefert hat, an einem ganzen Tag der letzten 90 Tage für keine Stunde mit Sonne einen Wert, steht der Hinweis «PV-Zähler
 > «…» liefert seit … keine Stundenwerte» (bzw. «… hat an … Tagen keine Stundenwerte geliefert») mit dem Knopf **«Zur
 > Zuordnung»**. Nachtstunden ohne Wert und gemessene 0 kWh sind kein Ausfall. eedc füllt die Lücke nicht: wie in Home
-> Assistant steht ihre Menge in der ersten Stunde danach, die Tage der Lücke tragen 0 kWh — auch in der Prognosegüte.
+> Assistant steht ihre Menge in der ersten Stunde danach; ein Tag ganz ohne Zeile hat für den Zähler keinen Wert («—»)
+> und zählt in der Prognosegüte nicht.
 
 ---

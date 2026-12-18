@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.berechnungen.pv_anteil_ladung import pv_anteil_prozent
 from backend.models.kanal import ART_SUM
 from backend.services.kanal.abgeleitet import EMOB_TYPEN, abgeleitet_key, lade_auswahl, verfuegbarkeit
-from backend.services.kanal.bilanz_leser import _gedeckt
+from backend.services.kanal.bilanz_leser import gedeckt_mit_wert
 from backend.services.kanal.fenster import kalendermonatsfenster, monate, monatsgrenzen
 from backend.services.kanal.lesen import GRUND_KEIN_KANAL, Zeitraum, kanaele_laden, reihe_stapel, soll_ende
 from backend.services.kanal.quellenwahl import GRUND_KEINE_EINGAENGE, QUELLE_BESTAND, QUELLE_KANAL, Quellenwahl
@@ -64,6 +64,9 @@ class GruppeZeitraum:
     #: Nachtrag N10: dieselben Summen je Gerät ``{inv_id: (PV-Teil, Ladung)}`` — der Monat des Beginns setzt sie mit einer
     #: gemessenen Aufteilung desselben Geräts zusammen (``_mit_abgeleitetem_anteil``).
     abgeleitet_je_inv: dict = field(default_factory=dict)
+    #: HP-1 (docs/HA-PARITAET.md): die Kanäle der Gruppe, die den Zeitraum decken, darin aber keine Zeile führen — ihr Feld
+    #: fehlt in ``zeilen`` (ohne Wert), der Kanal gehört trotzdem zur Gruppe (die Weiche leert den Schlüssel der Tageszeile).
+    ohne_wert: frozenset = frozenset()
 
     @property
     def kanal(self) -> bool:
@@ -482,12 +485,17 @@ async def _monat_aus_tagen(db, stamm: _Stamm, fenster: tuple[int, int], jetzt: i
 
 
 def gedeckt_delta(z: Optional[Zeitraum], lueckentag: bool) -> Optional[float]:
-    """Das Δ eines Kanals, der den Zeitraum deckt — sonst ``None``. Die Regel steht EINMAL, in der Bilanz
-    (``bilanz_leser._gedeckt``, «Lückentag wie HA»): voll gedeckt, oder an einem beendeten Tag (``lueckentag``) ein Rand in
-    einer Spanne > Tag mit ``teil_delta`` (der Tag in der Lücke trägt 0, die Menge der Lücke die erste Stunde danach).
-    Fund-Päckchen E (N-818): die Gerätegruppen (E-Mobilität, Sonstiges, Wärmepumpe) wählen ihren Tag mit derselben Regel."""
-    ok, delta = _gedeckt(z, lueckentag)
-    return delta if ok else None
+    """Das Δ eines Kanals, der den Zeitraum deckt und darin eine Zeile führt — sonst ``None``. Die Regel steht EINMAL, in
+    der Bilanz (``bilanz_leser.gedeckt_mit_wert``): voll gedeckt, oder an einem beendeten Tag (``lueckentag``) ein Rand in
+    einer Spanne > Tag mit ``teil_delta`` (die Menge der Lücke steht an der ersten Stunde danach). Ein Tag ganz in der Lücke
+    hat keinen Wert (HP-1, docs/HA-PARITAET.md), bleibt aber gedeckt (``ist_gedeckt``). Fund-Päckchen E (N-818): die
+    Gerätegruppen (E-Mobilität, Sonstiges, Wärmepumpe) wählen ihren Tag mit derselben Regel."""
+    return gedeckt_mit_wert(z, lueckentag)[1]
+
+
+def ist_gedeckt(z: Optional[Zeitraum], lueckentag: bool) -> bool:
+    """Deckt der Kanal den Zeitraum (die Wahl ``kanal``)? — auch ohne Zeile darin (HP-1: dann ohne Wert)."""
+    return gedeckt_mit_wert(z, lueckentag)[0]
 
 
 def waehle_gruppe(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckentag: bool = False) -> GruppeZeitraum:
@@ -500,38 +508,52 @@ def waehle_gruppe(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckenta
     def _delta(key: str) -> Optional[float]:
         return gedeckt_delta(ergebnisse.get(key), lueckentag)
 
+    def _gedeckt(key: str) -> bool:
+        return ist_gedeckt(ergebnisse.get(key), lueckentag)
+
     def _grund(key: str) -> None:
         z = ergebnisse.get(key)
         gruende[key] = GRUND_KEIN_KANAL if z is None else (z.grund or "nicht_voll")
 
+    # HP-1 (docs/HA-PARITAET.md): ein gedeckter Kanal ohne Zeile hält die Wahl ``kanal``, sein Feld bleibt ohne Wert
+    # (es fehlt in ``zeilen``) — kein Rückfall auf den Bestand, kein Füllen aus einem anderen Feld der Ersatzgruppe.
     zeilen: dict[int, dict[str, float]] = {}
+    ohne_wert: set[str] = set()
+
+    def _nimm(inv_id: int, f: str) -> None:
+        if (d := _delta(f"inv:{inv_id}:{f}")) is not None:
+            zeilen.setdefault(inv_id, {})[f] = d
+        else:
+            ohne_wert.add(f"inv:{inv_id}:{f}")
+
     for inv_id, felder in bedarf.direkt.items():
         for f in felder:
-            key = f"inv:{inv_id}:{f}"
-            if (d := _delta(key)) is not None:
-                zeilen.setdefault(inv_id, {})[f] = d
+            if _gedeckt(f"inv:{inv_id}:{f}"):
+                _nimm(inv_id, f)
             else:
-                _grund(key)
+                _grund(f"inv:{inv_id}:{f}")
     for inv_id, gruppen in bedarf.ersatz.items():
         for gruppe in gruppen:
-            gewaehlt = next((f for f in gruppe if _delta(f"inv:{inv_id}:{f}") is not None), None)
+            gewaehlt = next((f for f in gruppe if _gedeckt(f"inv:{inv_id}:{f}")), None)
             if gewaehlt is None:
                 _grund(f"inv:{inv_id}:{gruppe[0]}")
             else:
-                zeilen.setdefault(inv_id, {})[gewaehlt] = _delta(f"inv:{inv_id}:{gewaehlt}")
+                _nimm(inv_id, gewaehlt)
     pv = ladung = 0.0
     je_inv: dict[int, tuple[float, float]] = {}
     for inv_id, ladekeys in bedarf.abgeleitet.items():
         ak = abgeleitet_key(inv_id)
-        if _delta(ak) is None:
+        if not _gedeckt(ak):
             if inv_id not in bedarf.ohne_aufteilung:      # Teil 2s (H59 = B): in gelöschter Zeit ohne Aufteilung
                 _grund(ak)
             continue
-        if any(_delta(k) is None for k in ladekeys):
+        if not all(_gedeckt(k) for k in ladekeys):
             for k in ladekeys:
-                if _delta(k) is None:
+                if not _gedeckt(k):
                     _grund(k)
             continue
+        if _delta(ak) is None or any(_delta(k) is None for k in ladekeys):
+            continue                                      # HP-1: ohne Zeile kein Anteil
         pv += _delta(ak)
         ladung += sum(_delta(k) for k in ladekeys)
         je_inv[inv_id] = (_delta(ak), sum(_delta(k) for k in ladekeys))
@@ -539,7 +561,7 @@ def waehle_gruppe(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckenta
     if gruende:
         return GruppeZeitraum(Quellenwahl(QUELLE_BESTAND, gruende, vorhanden))
     return GruppeZeitraum(Quellenwahl(QUELLE_KANAL, {}, vorhanden), zeilen, abgeleitet_pv_kwh=pv,
-                          abgeleitet_ladung_kwh=ladung, abgeleitet_je_inv=je_inv)
+                          abgeleitet_ladung_kwh=ladung, abgeleitet_je_inv=je_inv, ohne_wert=frozenset(ohne_wert))
 
 
 # ── Zeiträume ───────────────────────────────────────────────────────────────
@@ -702,6 +724,6 @@ async def emob_quoten(
 
 __all__ = [
     "GeraeteZeitraum", "GruppeZeitraum", "HERKUNFT_KANAL", "emob_quoten", "gedeckt_delta", "geraete_kalendermonate",
-    "geraete_monate", "geraete_sensorwerte_kalendermonate",
+    "geraete_monate", "ist_gedeckt", "geraete_sensorwerte_kalendermonate",
     "herkunft_der_zeile", "uhr", "waehle_gruppe",
 ]

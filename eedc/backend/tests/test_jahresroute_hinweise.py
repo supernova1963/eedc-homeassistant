@@ -45,6 +45,10 @@ async def test_e11_monat_ohne_abschluss_wird_genannt(db, monkeypatch):
     hinweise = jahr["kopf"]["hinweise"]
     assert any(h.startswith("1 Monat ohne Monatsabschluss (Sep), Werte aus Home Assistant") for h in hinweise), hinweise
     assert 9 in jahr["monate_nr"], "der Monat bleibt in der Kopfzahl (N-65) — er wird beschriftet, nicht entfernt"
+    # HP-1 (A5, Regel Nr. 6): die Monate ganz ohne Wert fallen nicht still aus dem Jahr — der Hinweis nennt sie; der
+    # September trägt Werte aus Home Assistant und steht nicht darin.
+    assert ("Okt, Nov, Dez 2025 ohne Wert — für diese Monate liegt keine Menge vor; die Summen des Jahres sind "
+            "unvollständig.") in hinweise, hinweise
 
 
 @pytest.mark.asyncio
@@ -52,6 +56,9 @@ async def test_e11_ohne_solchen_monat_kein_hinweis(db):
     aid = await _anlage(db)
     jahr = await get_cockpit_jahr(anlage_id=aid, jahr=JAHR, db=db)
     assert not any("ohne Monatsabschluss" in h for h in jahr["kopf"]["hinweise"])
+    # HP-1 (A5): September bis Dezember tragen keinen Wert (kein Abschluss, keine Quelle) — genannt, nicht still weg.
+    assert ("Sep, Okt, Nov, Dez 2025 ohne Wert — für diese Monate liegt keine Menge vor; die Summen des Jahres sind "
+            "unvollständig.") in jahr["kopf"]["hinweise"]
 
 
 @pytest.mark.asyncio

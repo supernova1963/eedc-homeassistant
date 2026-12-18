@@ -157,6 +157,9 @@ class SerieInfo(BaseModel):
     typ: str        # z.B. "sonstiges", "pv-module", "virtual"
     kategorie: str  # z.B. "sonstige", "pv", "netz"
     seite: str      # "quelle" | "senke" | "bidirektional"
+    #: HP-1 (docs/HA-PARITAET.md, Regel Nr. 4): an einem Kanal-Tag ist dem Gerät ein Zähler zugeordnet (HA oder MQTT) —
+    #: fehlt sein Tageswert, füllt ihn die Stunden-Σ der Leistung nicht (``v4/TagKomponenten.tsx``). Nur ``/stunden``.
+    zaehler: bool = False
 
 
 class StundenWertResponse(BaseModel):
@@ -713,9 +716,10 @@ class TagWerteResponse(BaseModel):
     # Finanzen (€) — einfaches lineares Modell wie createMonatsZeitreihe.
     # `None`, wenn die Menge fehlt, auf der der Betrag steht: `ev_ersparnis`
     # ohne erfassten Eigenverbrauch, `netzbezug_kosten` ohne erfassten
-    # Netzbezug, und die beiden Summen erben die Lücke ihres Summanden. Der
-    # Einspeise-Erlös steht dagegen auf einer gemessenen Menge und bleibt.
-    einspeise_erloes: float = 0.0
+    # Netzbezug, und die beiden Summen erben die Lücke ihres Summanden. Seit
+    # HP-1 (docs/HA-PARITAET.md, Regel Nr. 6) gilt das auch für den
+    # Einspeise-Erlös: ohne erfasste Einspeisung kein Betrag (bis 18.12.2026: 0,00 €).
+    einspeise_erloes: Optional[float] = None
     ev_ersparnis: Optional[float] = None
     netzbezug_kosten: Optional[float] = None
     netto_ertrag: Optional[float] = None

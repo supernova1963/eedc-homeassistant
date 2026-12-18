@@ -159,6 +159,9 @@ class Zeitraum:
     #: Kanalwert am Anfangs-/Endstand (``sum``: ``sum + offset``; ``stand``: ``state`` roh).
     wert_von: Optional[float] = None
     wert_bis: Optional[float] = None
+    #: HP-1 (docs/HA-PARITAET.md): die Quelle führt im Zeitraum mindestens eine Zeile (Beginn in ``[von, bis)``).
+    #: Ein Zeitraum ganz in einer Lücke hat keine — dort hat der Zeitraum keinen Wert, auch wenn ``teil_delta`` 0 ist.
+    traegt_zeile: bool = True
 
 
 @dataclass(frozen=True)
@@ -593,6 +596,7 @@ def _zeitraum_aus(k: Kanal, von: int, bis: int, a: Optional[_Stand], f: Optional
         rand_spanne=rand, voll=voll, grund=grund, laufend=laufend,
         wert_von=_kanalwert(k.art, anfang) if rechenbar else None,
         wert_bis=_kanalwert(k.art, b) if rechenbar else None,
+        traegt_zeile=b is not None and b.start_ts >= von,
     )
 
 

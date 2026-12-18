@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { TagStepper } from './TagStepper'
-import type { TagRailEintrag } from './TagesRail'
+import { tagPvText, type TagRailEintrag } from './TagesRail'
 
 // Die Datumsauswahl als Platzhalter, damit der Test ihre Grenzen (`min`/`max`) lesen kann.
 const pickerProps = vi.hoisted(() => [] as { min?: string; max?: string }[])
@@ -17,6 +17,15 @@ const entries: TagRailEintrag[] = [
   { datum: '2026-06-22', pv_kwh: 8, heute: false },
   { datum: '2026-06-25', pv_kwh: 0, heute: true }, // heute, ohne Ertrag
 ]
+
+describe('TagStepper — ein Tag ohne Wert zeigt «—» (HP-1)', () => {
+  it('`pv_kwh: null` ⇒ «—», eine 0 bleibt «0 kWh»', () => {
+    render(<TagStepper entries={[{ datum: '2026-06-20', pv_kwh: null }, { datum: '2026-06-21', pv_kwh: 0 },
+      { datum: '2026-06-25', pv_kwh: 0, heute: true }]} datum="2026-06-21" onSelect={vi.fn()} immerSichtbar />)
+    expect(tagPvText({ datum: '2026-06-20', pv_kwh: null })).toBe('—')
+    expect(tagPvText({ datum: '2026-06-21', pv_kwh: 0 })).toBe('0 kWh')
+  })
+})
 
 describe('TagStepper — Pfeile überspringen Lücken (B)', () => {
   it('„voriger Tag mit Daten" springt über die Lücke (21.) auf den 20.', () => {

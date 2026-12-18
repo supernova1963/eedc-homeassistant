@@ -405,7 +405,7 @@ async def _tages_deltas(db: AsyncSession, anlage_id: int, keys: set[str], von: i
 
 def _gewaehlte_keys(gruppe: geraete_leser.GruppeZeitraum, bedarf) -> set[str]:
     """Die Kanäle, die eine Geräte-Gruppe am Tag trägt: die gewählten Felder je Gerät und den abgeleiteten Anteil."""
-    keys = {f"inv:{i}:{f}" for i, zeile in gruppe.zeilen.items() for f in zeile}
+    keys = {f"inv:{i}:{f}" for i, zeile in gruppe.zeilen.items() for f in zeile} | gruppe.ohne_wert   # HP-1
     keys |= {k for k in bedarf.keys() if k.startswith("abgeleitet:")}
     keys |= {k for ks in bedarf.abgeleitet.values() for k in ks}
     return keys

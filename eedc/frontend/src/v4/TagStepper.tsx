@@ -8,10 +8,10 @@
  */
 import { useMemo } from 'react'
 import { ChevronFirst, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, ChevronLast } from 'lucide-react'
-import type { TagRailEintrag } from './TagesRail'
+import { tagPvText, type TagRailEintrag } from './TagesRail'
 import { ZeitStepper, type ZeitStepperEintrag } from './ZeitStepper'
 import { DatumPicker } from '../components/ui/DatumPicker'
-import { fmtZahl, WT_KURZ, verschiebeIsoTage } from '../lib'
+import { WT_KURZ, verschiebeIsoTage } from '../lib'
 
 interface TagStepperProps {
   entries: TagRailEintrag[]
@@ -72,7 +72,7 @@ export function TagStepper({ entries, datum, onSelect, alleTage, immerSichtbar }
   const eintraege: ZeitStepperEintrag[] = desc.map((e) => ({
     key: e.datum,
     label: label(e.datum),
-    wert: e.heute ? 'heute' : `${fmtZahl(e.pv_kwh, 0)} kWh`,
+    wert: e.heute ? 'heute' : tagPvText(e),
     aktiv: !!e.heute,
     gewaehlt: e.datum === datum,
     onClick: () => onSelect(e.datum),

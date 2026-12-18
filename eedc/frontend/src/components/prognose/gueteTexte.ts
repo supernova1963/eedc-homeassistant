@@ -172,8 +172,8 @@ export function nichtGezaehltSatz(grund: string, quellen: readonly string[], ort
 // ─── Tage des Zeitraums (Tages-Ist neben der Güte) ──────────────────────────────
 
 export const TAGE_EINLEITUNG = 'Jeder Tag des Zeitraums mit dem gemessenen Ertrag und der Prognose jeder Zeile. «—» beim'
-  + ' Ertrag heißt: für den Tag gibt es keinen PV-Messwert. Ein Tag mit 0 kWh zählt wie jeder andere — auch ein Tag, an'
-  + ' dem der PV-Zähler nichts geliefert hat (0 kWh wie in Home Assistant; den Ausfall nennt der Daten-Checker).'
+  + ' Ertrag heißt: für den Tag gibt es keinen PV-Messwert. Ein Tag mit 0 kWh zählt wie jeder andere. Ein Tag, für den'
+  + ' der PV-Zähler keine Zeile führt, hat keinen PV-Messwert und zählt nicht; den Ausfall nennt der Daten-Checker.'
 export const SPALTE_IST = 'Ertrag gemessen'
 export const SPALTE_ZAEHLT = 'gezählt'
 

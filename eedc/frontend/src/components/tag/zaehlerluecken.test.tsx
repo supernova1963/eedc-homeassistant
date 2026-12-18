@@ -231,6 +231,19 @@ describe('Tages-Komponenten — Zählerpfad vor Leistungspfad (§2)', () => {
     expect(d.sonstiges_erzeugung_kwh).toBe(5.5)
     expect(d.sonstiges_verbrauch_kwh).toBe(2.0)
   })
+  // HP-1 (docs/HA-PARITAET.md, Regel Nr. 4): ein Gerät MIT Zähler, dessen Quelle am Tag keine Zeile führt, wird nicht aus der
+  // Leistung gefüllt — es bleibt «—»; ein Gerät OHNE Zähler behält den Rückfall auf die Stunden (diese Etappe unverändert).
+  const SONST: SerieInfo[] = [
+    { key: 'sonstiges_8', label: 'BHKW', typ: 'sonstiges', kategorie: 'sonstige', seite: 'quelle', zaehler: true },
+    { key: 'sonstiges_9', label: 'Pool', typ: 'sonstiges', kategorie: 'sonstige', seite: 'senke' },
+  ]
+  const stundenSonst = [stunde(12, { komponenten: { sonstiges_8: 2.5, sonstiges_9: -1.5 } })]
+  it('Sonstiges ohne Tageswert: Gerät mit Zähler bleibt «—», Gerät ohne Zähler aus den Stunden', () => {
+    const d = baueTagAlsMonat(tagWerte('2025-11-06', { sonstiges_erzeugung: null, sonstiges_verbrauch: null }),
+      stundenSonst, SONST)
+    expect(d.sonstiges_erzeugung_kwh).toBeNull()
+    expect(d.sonstiges_verbrauch_kwh).toBe(1.5)
+  })
 })
 
 describe('Kompressor-Starts und Betriebsstunden am Tag — der Tageswert der Antwort (Nachtrag F, N1)', () => {

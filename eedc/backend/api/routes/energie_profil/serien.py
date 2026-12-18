@@ -7,6 +7,7 @@ GET /api/energie-profil/{anlage_id}/stunden            — 24 Stundenwerte eines
 # Dateien): Code 1:1 uebernommen, kein Verhaltenswechsel. Die Fassade `views.py` haengt den Router ein und
 # exportiert die Endpunkt-Namen weiter, die Aufrufer und Tests bisher von dort importierten.
 
+import re
 from datetime import date, timedelta
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select, and_
@@ -109,6 +110,28 @@ async def zeilen_der_stunden_sicht(db: AsyncSession, anlage_id: int, datum: date
     return vortag, rows
 
 
+async def _geraete_mit_zaehler_am_kanal_tag(db: AsyncSession, anlage_id: int, datum: date) -> frozenset[str]:
+    """HP-1 (A6): an einem Kanal-Tag der Bilanz die Geräte mit zugeordnetem Zähler (``tage_werte.geraete_mit_zaehler`` —
+    dieselbe Auswahl wie der Rückfall in ``tage-werte``); an einem Tag des Bestands keine (dort bleibt der Rückfall)."""
+    from backend.services.energie_profil.tage_werte import geraete_mit_zaehler
+    from backend.services.kanal.bilanz_leser import kanal_tage
+
+    if datum not in await kanal_tage(db, anlage_id, datum, datum):
+        return frozenset()
+    return await geraete_mit_zaehler(db, anlage_id, datum)
+
+
+def _serie_hat_zaehler(key: str, mit_zaehler: frozenset[str]) -> bool:
+    """Hat das Gerät der Serie am Tag einen Zähler? Eine PV-Serie (``pv_…``, ``bkw_…``) auch über den Anlagenzähler."""
+    from backend.core.berechnungen.energie import PV_KOMPONENTEN_PREFIXE
+    from backend.services.energie_profil.tage_werte import ANLAGENZAEHLER
+
+    m = re.match(r"^[a-z]+_(\d+)", key)
+    if m is None:
+        return False
+    return m.group(1) in mit_zaehler or (key.startswith(PV_KOMPONENTEN_PREFIXE) and ANLAGENZAEHLER in mit_zaehler)
+
+
 @router.get("/{anlage_id}/stunden", response_model=StundenAntwort)
 async def get_stundenwerte(
     anlage_id: int,
@@ -163,12 +186,13 @@ async def get_stundenwerte(
     # Keys zu SerieInfo auflösen (nur einmal pro Key, geordnet)
     serien: list[SerieInfo] = []
     seen: set[str] = set()
+    mit_zaehler = await _geraete_mit_zaehler_am_kanal_tag(db, anlage_id, datum) if alle_keys else frozenset()
     for key in sorted(alle_keys):
         if key in seen:
             continue
         info = _key_to_serie_info(key, inv_map)
         if info:
-            serien.append(SerieInfo(**info))
+            serien.append(SerieInfo(**info, zaehler=_serie_hat_zaehler(key, mit_zaehler)))
             seen.add(key)
 
     # #263/T1 — die Geräte-Sammelspalten kennen BEIDE Pfade.

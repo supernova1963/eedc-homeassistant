@@ -7,14 +7,21 @@
  * (gruppiert nach Monat statt Jahr).
  */
 import { useMemo } from 'react'
-import { MONAT_KURZ, WT_KURZ, DATENROLLE, fmtZahl, LAUFEND_ZUSTAND, heuteIso } from '../lib'
+import { MONAT_KURZ, WT_KURZ, DATENROLLE, fmtZahl, LAUFEND_ZUSTAND, LEER_TOKEN, heuteIso } from '../lib'
 import ScrollSchatten from '../components/ui/ScrollSchatten'
 import { DatumPicker } from '../components/ui/DatumPicker'
 
 export interface TagRailEintrag {
   datum: string   // YYYY-MM-DD
-  pv_kwh: number
+  /** PV-Erzeugung des Tages; `null` = kein Wert (HP-1: die Quelle führt für den Tag keine Zeile — Anzeige
+   *  {@link LEER_TOKEN}, kein Balken). Eine 0 bleibt eine gemessene 0. */
+  pv_kwh: number | null
   heute?: boolean
+}
+
+/** „12 kWh" bzw. „—" ohne Wert — EINE Stelle für Rail und Stepper (wie `railPvText` der Monate). */
+export function tagPvText(e: TagRailEintrag): string {
+  return e.pv_kwh == null ? LEER_TOKEN : `${fmtZahl(e.pv_kwh, 0)} kWh`
 }
 
 interface TagesRailProps {
@@ -45,7 +52,7 @@ export function TagesRail({ entries, datum, onSelect, aeltesterTag }: TagesRailP
 
   const maxPvByMonat = useMemo(() => {
     const m = new Map<string, number>()
-    byMonat.forEach((es, k) => m.set(k, Math.max(...es.map((e) => e.pv_kwh), 1)))
+    byMonat.forEach((es, k) => m.set(k, Math.max(...es.map((e) => e.pv_kwh ?? 0), 1)))
     return m
   }, [byMonat])
 
@@ -58,7 +65,7 @@ export function TagesRail({ entries, datum, onSelect, aeltesterTag }: TagesRailP
   // Liste liegen → alle Tage erreichbar), Fallback = ältester Listen-Tag.
   const aeltester = aeltesterTag && (!aeltesterListe || aeltesterTag < aeltesterListe) ? aeltesterTag : aeltesterListe
   const titel = (e: TagRailEintrag) =>
-    e.heute ? `${wochentag(e.datum)} ${tagNr(e.datum)}. — heute` : `${wochentag(e.datum)} ${tagNr(e.datum)}.: ${fmtZahl(e.pv_kwh, 0)} kWh`
+    e.heute ? `${wochentag(e.datum)} ${tagNr(e.datum)}. — heute` : `${wochentag(e.datum)} ${tagNr(e.datum)}.: ${tagPvText(e)}`
 
   return (
     <ScrollSchatten achse="vertikal" aussenClassName="hidden lg:block lg:sticky lg:top-0" className="max-h-[calc(100vh-8rem)] space-y-3 pr-1">
@@ -81,7 +88,7 @@ export function TagesRail({ entries, datum, onSelect, aeltesterTag }: TagesRailP
             {byMonat.get(mk)!.map((e) => {
               const sel = e.datum === datum
               const maxPv = maxPvByMonat.get(mk) ?? 1
-              const barW = Math.max(6, Math.round((e.pv_kwh / maxPv) * 100))
+              const barW = Math.max(6, Math.round(((e.pv_kwh ?? 0) / maxPv) * 100))
               return (
                 <button
                   key={e.datum}
@@ -107,10 +114,10 @@ export function TagesRail({ entries, datum, onSelect, aeltesterTag }: TagesRailP
                       <span className={`text-xs tabular-nums ${
                         e.heute ? LAUFEND_ZUSTAND.text : sel ? 'text-blue-500 dark:text-blue-400' : 'text-gray-400 dark:text-gray-500'
                       }`}>
-                        {e.heute ? 'heute' : `${fmtZahl(e.pv_kwh, 0)} kWh`}
+                        {e.heute ? 'heute' : tagPvText(e)}
                       </span>
                     </div>
-                    {!e.heute && (
+                    {!e.heute && e.pv_kwh != null && (
                       <svg className="mt-0.5 w-full h-1" aria-hidden="true">
                         <rect width="100%" height="4" rx="1" className="fill-gray-100 dark:fill-gray-700" />
                         <rect width={`${barW}%`} height="4" rx="1" className={sel ? 'fill-blue-500' : DATENROLLE.pv.fill} />

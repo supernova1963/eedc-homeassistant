@@ -420,7 +420,8 @@ async def guete_tabellen(db, anlage_id: int, tageszeilen: Sequence, ist_je_tag: 
     Ein Tag zählt mit Tagesvergleich (nicht in ``ohne_vergleich``) und Ist; eine Zeile entsteht, wenn sie an mindestens
     einem solchen Tag einen Wert hat. ``quellen``: das Ergebnis von :func:`quellen_der_anlage` — eine nicht gezählte
     Quelle (Grund gesetzt) wird **vor** der Bildung der gemeinsamen Tage verworfen (F-21) und ändert weder «Tage» noch einen
-    Tagesfehler. Ein Tag in einer Lücke des PV-Zählers bleibt Ertrag 0 wie in Home Assistant (F-23).
+    Tagesfehler. Ein Tag, für den der PV-Zähler keine Zeile führt, hat kein Ist und zählt nicht (HP-1, docs/HA-PARITAET.md;
+    bis 18.12.2026 Ertrag 0, F-23); die Menge der Lücke steht am ersten Tag mit Zeile.
     """
     from backend.services.prognose_staende import quellen_mit_staenden
 
@@ -472,8 +473,8 @@ def korrektur_nutzen_je_monat(tageszeilen: Sequence, ist_je_tag: dict, ohne_verg
 # Eine Lesart (Auftrag Sitzung 6, Punkt 0): das Tages-Ist nur über ``pv_ist_gemessen_je_tag``, die Tage über
 # ``tage_ohne_tagesvergleich``; Kalender und Lagen zählen über die gemeinsamen Tage der Güte-Tabellen desselben Stands und
 # Zeitraums (Kalender und erste Gruppierung: Tabelle «Prognosegüte»; zweite Gruppierung: «Quellen-Vergleich») — nie über
-# ``tage[]`` der alten Felder. Ein Tag in einer Lücke des PV-Zählers bleibt Ertrag 0 wie in Home
-# Assistant (F-23); «kein Ist» heißt nur: kein PV-Schlüssel.
+# ``tage[]`` der alten Felder. Ein Tag, für den der PV-Zähler keine Zeile führt, hat kein Ist (HP-1, docs/HA-PARITAET.md;
+# bis 18.12.2026 Ertrag 0, F-23); «kein Ist» heißt: kein PV-Schlüssel bzw. kein Zähler der Bilanz mit Zeile.
 
 #: Gründe, aus denen ein Kalendertag keine Abweichung trägt (O-7).
 GRUND_KEIN_IST = "kein_ist"                          # keine Tageszeile oder kein PV-Schlüssel (Punkt 0)

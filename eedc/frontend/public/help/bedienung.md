@@ -338,6 +338,13 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 > die Liste der letzten 90 Tage, darüber die Datumsauswahl und „↺ Zurücksetzen (neuester Tag)". Die Datumsauswahl
 > (Desktop wie Smartphone) erreicht jeden Tag ab dem ältesten Tag mit Tageswerten.
 
+> **Tag ohne Zeile in der Quelle.** Hat ein zugeordneter Zähler für einen ganzen Tag keine Zeile in Home Assistant bzw.
+> keine Zählerstände über MQTT (etwa weil das Gerät offline war), zeigt eedc für diesen Tag an diesem Zähler „—", nicht
+> 0 — auch in der Tagesleiste, beim Einspeiseerlös (ohne Einspeisung kein Erlös) und bei einem Gerät unter „Sonstiges",
+> das einen Zähler hat. eedc füllt den Tag nicht aus der Leistung oder aus einem anderen Weg. Die Menge des Ausfalls
+> steht wie in Home Assistant an der ersten Stunde, für die der Zähler wieder eine Zeile führt; der Monat bleibt
+> vollständig.
+
 - **Stunden-Verlauf** von Erzeugung, Verbrauch und Speicher — die graue Fläche **Restverbrauch** ist der Verbrauch, den
   kein einzeln erfasstes Gerät erklärt
 - **Stundenwerte-Tabelle** mit den Spalten **Gesamtverbrauch** (= PV + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung, je Stunde nicht unter 0) und **Restverbrauch**
@@ -351,7 +358,8 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
   „Spez. Ertrag" der Tageswerte in *Auswertungen → Tabelle*
 - Detail-Sektionen je nach vorhandenen Komponenten
 - Der Block **E-Mobilität** zeigt die Ladung des Tages, sobald sie gemessen ist: aus dem Ladezähler der Wallbox, sonst aus
-  ihrem Leistungsverlauf — gezählt werden deine privaten Geräte wie im Monat (die Karten „Heute" im E-Mobilitäts-Hub zeigen
+  ihrem Leistungsverlauf. Ist der Wallbox ein Ladezähler zugeordnet und liefert die Quelle (Home Assistant oder MQTT) für den Tag keinen Wert,
+  bleibt die Ladung leer, statt aus dem Leistungsverlauf gefüllt zu werden — die Menge steht am nächsten Tag mit Wert. Gezählt werden deine privaten Geräte wie im Monat (die Karten „Heute" im E-Mobilitäts-Hub zeigen
   dagegen jedes Gerät einzeln, auch einen Dienstwagen). Mit einem Kilometer-Sensor am E-Auto steht dort auch die Strecke des
   Tages; den Verbrauch je 100 km gibt es nur im Monat
 - Im Block **Wärme/Klima** heißt die Kachel der Arbeitszahl am Tag **„Arbeitszahl"** — an jedem gewählten Tag, auch einem
@@ -728,6 +736,10 @@ Die **Jahr/Gesamt**-Sicht fasst die Anlage über ein ganzes Jahr zusammen — vo
 > Erzeugung. Kann ein Monat gar nicht berechnet
 > werden, nennt die Zeile ihn ebenfalls; das Jahresergebnis bleibt dann — wie bei einer fehlenden Stromrechnung — leer
 > („—“) und nennt den Monat als fehlenden Posten.
+> **Monat ohne Wert.** Führt für einen vergangenen Monat keine Quelle eine Menge (kein Monatsabschluss, und Home
+> Assistant bzw. MQTT haben für den Monat keine Zeile), fällt er nicht still aus dem Jahr: der Hinweis über dem Vergleich
+> nennt ihn („Feb 2026 ohne Wert — für diesen Monat liegt keine Menge vor; die Summen des Jahres sind unvollständig.“).
+> eedc setzt für ihn keine 0 ein.
 > **Ohne Home Assistant** (oder wenn Home Assistant gerade nicht antwortet) zeigt *Cockpit → Monat* einen solchen Monat
 > auch vor dem Abschluss, wenn die Kanäle ihn decken — die Zähler der Bilanz (Netz, PV, Speicher …) führen den ganzen
 > Kalendermonat lückenlos in den gespeicherten Stundenwerten aus Home Assistant oder in der eigenen Summe aus MQTT-Zählerständen; dann nennt er dieselben Zahlen
