@@ -241,6 +241,23 @@ Felder erfasst.
 > (`kanal/bilanz_leser._traeger_mit_zeile`). Dieselbe Regel an derselben Stelle (`kanal/bilanz_leser._gedeckt`) gilt seit
 > Fund-Päckchen E (N-818) auch für die Tageswahl der Gerätegruppen E-Mobilität, Sonstiges und Wärmepumpe
 > (`geraete_leser.gedeckt_delta`, `waehle_gruppe`/`waehle_wp` mit `lueckentag=True`); Monate wählen ohne sie.
+> Seit Etappe 1, Lauf 2 füllt auch keine Lesestelle hinter der Tageswahl den Schlüssel eines Zählers ohne Zeile:
+> die Tageszeile des Bestands nicht für einen Sonstiges- oder Wärmepumpen-Schlüssel (`kanal_stunden.mische_sonstiges`
+> mit der Marke `stunden_leser.GeraeteTageswerte.ohne_wert`; Leser `komponenten_der_tage`, `waerme_verlauf`,
+> `modus_split_monat`, `tages_eingaenge` der Wärmepumpe), die eigenen Zählerstände des Tagesdetails nicht
+> (`kanal_tagesdetail.detail_aus_kanaelen`: der Schlüssel entfällt, Grund «keine Zählerstände»), am laufenden Tag die
+> Live-Ladung nicht in der Karte «Heute» der E-Mobilität (`EmobHeuteZeile.zaehler_ohne_zeile`).
+> **Zeile mit 0 ⇒ 0 (Harte Regel Nr. 2 c, Etappe 1, Lauf 2):** führt der Zähler am Tag eine Zeile, gilt ihr Wert, auch 0
+> — am Speicher (`TagesBilanz.speicher_ladung_erfasst`/`speicher_entladung_erfasst`, gesetzt in
+> `bilanz_zeitraum` aus den Kategorien der Komposition; `tage-werte` zeigt mit Marke den Wert, ohne Marke am Tag des
+> Bestands wie bisher Σ 0 ⇒ kein Wert), an PV-Modulen und Balkonkraftwerk (`energie.pv_anlage_gemessen_kwh`,
+> `bkw_gemessen_summe_kwh`: ohne Schlüssel kein Wert, mit Schlüssel 0 ⇒ 0) und je Erzeuger (`erzeuger_kwh_je_investition`
+> behält die 0; der Rückfall auf die Leistung greift dann nicht). Der Monat aus Tagen trägt die Marken weiter
+> (`TagesMonatsSumme.pv_erfasst`, `bkw_erfasst_ids`, `speicher_ladung_erfasst`/`speicher_entladung_erfasst`):
+> *Cockpit → Monat* zeigt einen Monat, dessen Tage nur 0 tragen, als 0 (`aktueller_monat._collect_tagesebene_data`), die
+> Monats-Fakten setzen `mengen_mit_wert` (`monats_fakten/bau._marken_aus_tagen`); trägt ein Modul im Monat einen
+> gespeicherten Wert (Teilsumme), geht er der 0 der Tage vor (Nr. 7, `bau._pv_aus_tagen`). Monatssummen ändern sich
+> dadurch nicht.
 > **Quellenwahl:** je Tag und je Monat EINE Wahl für alle Eingänge der Gruppe — die Kanäle nur, wenn jeder benötigte
 > Kanal den Zeitraum voll deckt; sonst rechnet der bisherige Leser den ganzen Zeitraum aus Tages- und Stundenzeilen
 > mit den unten beschriebenen Regeln (**Bestandspfad**, Lesart 1 — für die Mengen nur Tage und Monate ohne volle Kanal-Deckung).
@@ -4114,6 +4131,7 @@ Die Präzedenz gilt auch auf der Tagesebene (#406, Abschnitt *Der Anlagen-Zähle
 ```
 erzeuger_kwh[inv_id] = Σ komponenten_kwh[pv_<id> | bkw_<id>]      (Boundary-Rollup)
                      ∨ Σ TagesEnergieProfil.komponenten je Stunde  (Fallback, kein Rollup)
+eigener Zähler, Zeile mit 0                   ⇒ 0 (Harte Regel Nr. 2 c; kein Rückfall auf die Leistung)
 kein eigener Sensor, kein Anlagen-Zählerstand ⇒ kein Eintrag (kein 0, kein kWp-Anteil)
 kein eigener Sensor, Anlagen-Zählerstand da    ⇒ kWp-Anteil am Rest, als abgeleitet markiert
 ```
@@ -5072,8 +5090,8 @@ der Bilanz Zeilen führen: das Gerät trägt dann keinen PV-Schlüssel (`bilanz_
 an dem der Zähler für keine Stunde mit Sonne einen Wert hatte. «Kein Ist» gilt nur für den Tag ohne PV-Schlüssel.
 Dasselbe gilt für das Ist des Vortags («wie gestern»), den Nutzen der
 Korrektur und die Spanne (§4.1g). Der Lernfaktor, der Daten-Checker und die Reparatur lesen weiter
-`pv_ist_je_tag` (dort hat ein Tag ganz ohne Zeile keinen Wert; führen andere Zähler der Bilanz Zeilen, ist er 0,0 —
-in beiden Fällen fällt er an der Mindestmenge 0,5 kWh heraus).
+`pv_ist_je_tag` (dort hat ein Tag ohne PV-Schlüssel an einem Kanal-Tag keinen Wert, auch wenn andere Zähler der Bilanz
+Zeilen führen — `_MitZielen.pv_mit_wert`, Etappe 1, Lauf 2; bis dahin 0,0 — und fällt an der Mindestmenge 0,5 kWh heraus).
 
 **Vergleichsgrößen ohne Prognosequelle** (Zeilen mit `art = "vergleich"`): «wie gestern» `P_d = I_{d−1}` (nur mit
 gültigem Ist des Vortags — vorhanden und mit Tagesvergleich; für den ersten Tag des Zeitraums liest eedc den Tag davor) ·

@@ -220,9 +220,16 @@ describe('Tages-Komponenten — Zählerpfad vor Leistungspfad (§2)', () => {
     const d = baueTagAlsMonat(tagWerte('2025-11-06', { bkw: 3.4 }), stundenBkw, BKW)
     expect(d.bkw_erzeugung_kwh).toBe(3.4)
   })
-  it('Rückfall auf die Stunden, wenn der Tageswert leer ist', () => {
-    const d = baueTagAlsMonat(tagWerte('2025-11-06', { bkw: 0 }), stundenBkw, BKW)
+  it('Rückfall auf die Stunden, wenn der Tag keinen Wert trägt (Gerät ohne Zähler)', () => {
+    const d = baueTagAlsMonat(tagWerte('2025-11-06', { bkw: null }), stundenBkw, BKW)
     expect(d.bkw_erzeugung_kwh).toBe(1.2)
+  })
+  // Harte Regel «Zähler und HA-Parität» Nr. 2 c / Nr. 4: eine 0 des Zählers bleibt 0 (kein Rückfall auf die Leistung);
+  // ein Balkonkraftwerk mit Zähler ohne Zeile bleibt «—» (Gegenprobe: ohne Zähler der Rückfall oben).
+  it('BKW-Zähler mit 0 bleibt 0, BKW mit Zähler ohne Zeile bleibt «—»', () => {
+    expect(baueTagAlsMonat(tagWerte('2025-11-06', { bkw: 0 }), stundenBkw, BKW).bkw_erzeugung_kwh).toBe(0)
+    const mitZaehler: SerieInfo[] = [{ ...BKW[0], zaehler: true }]
+    expect(baueTagAlsMonat(tagWerte('2025-11-06', { bkw: null }), stundenBkw, mitZaehler).bkw_erzeugung_kwh).toBeNull()
   })
   it('Sonstiges aus dem Tageswert', () => {
     const d = baueTagAlsMonat(
@@ -243,6 +250,15 @@ describe('Tages-Komponenten — Zählerpfad vor Leistungspfad (§2)', () => {
       stundenSonst, SONST)
     expect(d.sonstiges_erzeugung_kwh).toBeNull()
     expect(d.sonstiges_verbrauch_kwh).toBe(1.5)
+  })
+  // Harte Regel Nr. 2 c: in der Geräteliste steht ein Gerät mit Zähler auch mit 0, wenn eine Stunde seinen Schlüssel
+  // trägt; ohne jeden Wert fehlt es. Ein Gerät ohne Zähler nur mit Menge (wie bisher).
+  it('Geräteliste: Gerät mit Zähler und 0 steht da, ohne Wert nicht; ohne Zähler nur mit Menge', () => {
+    const null0 = [stunde(12, { komponenten: { sonstiges_8: 0, sonstiges_9: 0 } })]
+    const liste = baueTagAlsMonat(tagWerte('2025-11-06'), null0, SONST).sonstiges_geraete ?? []
+    expect(liste.map((g) => [g.bezeichnung, g.erzeugung_kwh ?? g.verbrauch_kwh])).toEqual([['BHKW', 0]])
+    expect(baueTagAlsMonat(tagWerte('2025-11-06'), [stunde(12, { komponenten: {} })], SONST).sonstiges_geraete)
+      .toEqual([])
   })
 })
 

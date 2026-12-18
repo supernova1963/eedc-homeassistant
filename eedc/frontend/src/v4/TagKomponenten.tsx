@@ -60,7 +60,10 @@ export function baueTagAlsMonat(
   tag: TagWerte, stunden: StundenWert[], serien: SerieInfo[], tagDetail?: TagDetail | null,
 ): AktuellerMonatResponse {
   const tagessumme = (key: string) => stunden.reduce((a, s) => a + (s.komponenten?.[key] ?? 0), 0)
-  // HP-1 (Regel Nr. 4): `sonstErz`/`sonstVerb` sind der Rückfall auf die Stunden-Σ — nur aus Geräten OHNE Zähler
+  // Harte Regel Nr. 2 c: ein Gerät mit Zähler steht auch mit 0 in der Liste, wenn eine Stunde seinen Schlüssel trägt;
+  // ohne jeden Wert (keine Zeile) steht es nicht da.
+  const mitWert = (s: SerieInfo, v: number) => v > 0 || (!!s.zaehler && stunden.some((h) => h.komponenten?.[s.key] != null))
+  // HP-1 (Regel Nr. 4): `bkw`, `sonstErz`/`sonstVerb` sind der Rückfall auf die Stunden-Σ — nur aus Geräten OHNE Zähler
   // (`SerieInfo.zaehler`).
   let bkw = 0, sonstErz = 0, sonstVerb = 0, sonstAbg = 0
   // Pro-Gerät-Liste (Tag): je Serie ein Gerät — Tag kennt nur Erzeugung/Verbrauch
@@ -68,20 +71,20 @@ export function baueTagAlsMonat(
   const sonstigesGeraete: SonstigesGeraet[] = []
   for (const s of serien) {
     const v = tagessumme(s.key)
-    if (s.typ === 'balkonkraftwerk') bkw += Math.max(0, v)
+    if (s.typ === 'balkonkraftwerk') { if (!s.zaehler) bkw += Math.max(0, v) }
     else if (s.kategorie === 'sonstige') {
       if (s.seite === 'quelle') {
         const e = Math.max(0, v)
         if (!s.zaehler) sonstErz += e
-        if (e > 0) sonstigesGeraete.push({ bezeichnung: s.label, kategorie: 'erzeuger', erzeugung_kwh: e })
+        if (mitWert(s, e)) sonstigesGeraete.push({ bezeichnung: s.label, kategorie: 'erzeuger', erzeugung_kwh: e })
       } else if (s.seite === 'abgabe') {
         // §9.2: Abgabe an Dritte — weder Erzeugung noch Verbrauch des Hauses.
         const a = Math.abs(v); sonstAbg += a
-        if (a > 0) sonstigesGeraete.push({ bezeichnung: s.label, kategorie: 'abgabe', abgabe_kwh: a })
+        if (mitWert(s, a)) sonstigesGeraete.push({ bezeichnung: s.label, kategorie: 'abgabe', abgabe_kwh: a })
       } else if (s.seite === 'senke') {
         const c = Math.abs(v)
         if (!s.zaehler) sonstVerb += c
-        if (c > 0) sonstigesGeraete.push({ bezeichnung: s.label, kategorie: 'verbraucher', verbrauch_kwh: c })
+        if (mitWert(s, c)) sonstigesGeraete.push({ bezeichnung: s.label, kategorie: 'verbraucher', verbrauch_kwh: c })
       }
     }
   }
@@ -91,10 +94,12 @@ export function baueTagAlsMonat(
   // Lücke in der Folgestunde, der Leistungspfad kennt die Lückenstunden gar
   // nicht — die Σ über `komponenten` bliebe dann zu niedrig und wiche von der
   // Tagesbilanz ab. Der Leistungspfad bleibt der Rückfall für Tage ohne Zähler
-  // (Rollup leer: `tag.bkw` = 0, `tag.sonstiges_*` = null — der Server fällt
+  // (Rollup leer: `tag.bkw` = null, `tag.sonstiges_*` = null — der Server fällt
   // selbst schon auf die Stunden zurück, `tage_werte.py`). HP-1 (docs/HA-PARITAET.md): ein Gerät MIT Zähler, dessen
-  // Quelle am Tag keine Zeile führt, bleibt ohne Wert — der Rückfall nimmt nur die Geräte ohne Zähler.
-  bkw = tag.bkw > 0 ? tag.bkw : bkw
+  // Quelle am Tag keine Zeile führt, bleibt ohne Wert — der Rückfall nimmt nur die Geräte ohne Zähler. Harte Regel
+  // Nr. 2 c: eine 0 des Zählers (`tag.bkw` = 0) bleibt 0, `null` (kein Schlüssel) nimmt den Rückfall.
+  const bkwVomZaehler = tag.bkw != null
+  bkw = tag.bkw ?? bkw
   sonstErz = tag.sonstiges_erzeugung ?? sonstErz
   sonstVerb = tag.sonstiges_verbrauch ?? sonstVerb
   return {
@@ -228,7 +233,7 @@ export function baueTagAlsMonat(
     emob_km: tagDetail?.emob_km ?? null,
     emob_ladung_pv_kwh: tagDetail?.emob_ladung_pv_kwh ?? null,
     emob_ladung_netz_kwh: tagDetail?.emob_ladung_netz_kwh ?? null,
-    bkw_erzeugung_kwh: pos(bkw),
+    bkw_erzeugung_kwh: bkwVomZaehler ? bkw : pos(bkw),
     sonstiges_erzeugung_kwh: pos(sonstErz),
     sonstiges_verbrauch_kwh: pos(sonstVerb),
     abgabe_dritte_kwh: pos(sonstAbg),

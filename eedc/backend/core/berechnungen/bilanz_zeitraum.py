@@ -26,6 +26,7 @@ ADR-001: keine Session, kein Sensor, keine Zuordnung — nur Zahlen.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional, Sequence
@@ -127,7 +128,11 @@ def komponiere_bilanz_zeitraum(
     if ladung is not None:
         zeilen.append(SimpleNamespace(pv_kw=None, verbrauch_kw=None, einspeisung_kw=None, netzbezug_kw=None,
                                       batterie_kw=-ladung, waermepumpe_kw=None))
-    return BilanzZeitraum(komponenten, marken, kat_summe, pv, bilanz_aus_stundenrows(zeilen, verworfen={}), mit)
+    # Harte Regel Nr. 2 c (Etappe 1 «HA-Parität»): führt der Speicher-Zähler der Richtung eine Zeile, ist auch Σ 0 ein Wert.
+    bilanz = dataclasses.replace(bilanz_aus_stundenrows(zeilen, verworfen={}),
+                                 speicher_ladung_erfasst="ladung_batterie" in kat_summe,
+                                 speicher_entladung_erfasst="entladung_batterie" in kat_summe)
+    return BilanzZeitraum(komponenten, marken, kat_summe, pv, bilanz, mit)
 
 
 __all__ = ["BilanzZeitraum", "Eingang", "KWP_ANTEIL", "PV_SCHLUESSEL_PRAEFIX", "komponiere_bilanz_zeitraum"]

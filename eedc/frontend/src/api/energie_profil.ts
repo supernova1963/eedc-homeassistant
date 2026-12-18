@@ -113,9 +113,10 @@ export interface TagWerte {
   // „nichts erzeugt" statt „nicht gemessen", und beim Eigenverbrauch entstand
   // aus der Differenz zur gemessenen Einspeisung sogar ein negativer Wert.
   erzeugung: number | null
-  // R17/Verlauf-Vergleich: PV-Anlage vs. BKW getrennt (Σ == PV+BKW-Anteil).
-  pv_anlage: number
-  bkw: number
+  // R17/Verlauf-Vergleich: PV-Anlage vs. BKW getrennt (Σ == PV+BKW-Anteil). `null` ohne Schlüssel am Tag (kein
+  // Zähler oder keine Zeile der Quelle); eine 0 mit Zeile bleibt 0.
+  pv_anlage: number | null
+  bkw: number | null
   eigenverbrauch: number | null
   // Ebenso `null`, wenn die Achse an keiner Stunde des Tages einen Wert trug.
   // Vorher standen hier `0`-Werte neben einem korrekten „—" der PV-Spalte
@@ -312,6 +313,8 @@ export interface EmobHeuteZeile {
   km?: number | null
   /** E-Auto: Fahrverbrauch heute (kWh). */
   fahrverbrauch_kwh?: number | null
+  /** Der Ladezähler ist zugeordnet, führt für den Tag aber keine Zeile: «Ladung heute» zeigt «—», keinen Live-Wert. */
+  zaehler_ohne_zeile?: boolean | null
 }
 
 export interface TagDetail {

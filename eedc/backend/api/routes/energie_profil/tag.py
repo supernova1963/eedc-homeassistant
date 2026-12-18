@@ -185,7 +185,17 @@ def _emob_heute_wallbox(inv_id: str, komp: dict, pv_je_inv: dict) -> EmobHeuteZe
     pv = pv_je_inv.get(inv_id)
     return EmobHeuteZeile(
         investition_id=int(inv_id), typ="wallbox", ladung_kwh=_gerundet(ladung), ladung_pv_kwh=_gerundet(pv),
-        pv_anteil_prozent=pv_anteil_prozent(pv, ladung, stellen=0, gedeckelt=True))
+        pv_anteil_prozent=pv_anteil_prozent(pv, ladung, stellen=0, gedeckelt=True),
+        zaehler_ohne_zeile=_zaehler_ohne_zeile(komp, f"wallbox_{inv_id}"))
+
+
+def _zaehler_ohne_zeile(komp: dict, key: str) -> Optional[bool]:
+    """HP-1 (docs/HA-PARITAET.md), Harte Regel Nr. 4: ``True``, wenn der Ladezähler hinter ``key`` am Tag gewählt ist, aber
+    keine Zeile führt (``kanal_stunden.ohne_wert_der``) — die Karte «Heute» zeigt dann «—» statt der Live-Ladung aus der
+    Leistung. Sonst ``None`` (ein Gerät ohne Zähler behält den Live-Wert)."""
+    from backend.services.energie_profil.kanal_stunden import ohne_wert_der
+
+    return True if key in ohne_wert_der(komp) else None
 
 
 def _emob_heute_eauto(inv, inv_id: str, komp: dict, fahrt: dict, wallbox_deckt: bool, datum: date) -> EmobHeuteZeile:
@@ -198,14 +208,16 @@ def _emob_heute_eauto(inv, inv_id: str, komp: dict, fahrt: dict, wallbox_deckt: 
     return EmobHeuteZeile(
         investition_id=int(inv_id), typ="e-auto", km=_gerundet(km_des_tages(inv, werte.get("km"), datum)),
         fahrverbrauch_kwh=_gerundet(werte.get("verbrauch_kwh")),
-        ladung_kwh=None if wallbox_deckt else _gerundet(_betrag(komp.get(f"eauto_{inv_id}"))))
+        ladung_kwh=None if wallbox_deckt else _gerundet(_betrag(komp.get(f"eauto_{inv_id}"))),
+        zaehler_ohne_zeile=None if wallbox_deckt else _zaehler_ohne_zeile(komp, f"eauto_{inv_id}"))
 
 
 async def _mit_emob_heute(db, anlage, investitionen_by_id, datum, tagesdetail) -> list:
     """P-433-2b K4 (K4-5, Karten «Heute» E-Mobilität): je aktiver Wallbox/E-Auto die Tagesmengen — Wallbox-Ladung aus
     ``komponenten_der_tage`` (die eine Mischung, E-Mob-Gruppe), gemessene PV-Ladung aus ``werte_je_inv`` (nur, wenn
     ``grund_je_feld`` für ``emob_ladung_pv_kwh`` leer ist: «nur gemessen», P2), Fahrt aus ``fahrt_je_tag``. Eigene
-    Phase wie ``_mit_emob_betrieb``; eine Zeile nur mit mindestens einem Wert."""
+    Phase wie ``_mit_emob_betrieb``; eine Zeile nur mit mindestens einem Wert — oder mit der Marke
+    ``zaehler_ohne_zeile`` (HP-1: der Ladezähler führt für den Tag keine Zeile, die Karte zeigt «—»)."""
     from backend.services.energie_profil.kanal_stunden import fahrt_je_tag
 
     geraete = _emob_geraete(investitionen_by_id, datum)
@@ -244,7 +256,8 @@ async def _emob_komp_und_deckung(db, anlage, investitionen_by_id: dict, datum: d
 
     from backend.services.snapshot.feld_bis_grenze import mapping_des_tags
 
-    komp = (await komponenten_der_tage(db, anlage.id, datum, datum, gruppen=(GRUPPE_EMOB,))).get(datum) or {}
+    komp = (await komponenten_der_tage(db, anlage.id, datum, datum, gruppen=(GRUPPE_EMOB,))).get(datum)
+    komp = komp if komp is not None else {}     # HP-1: eine leere Mischung trägt ihre Schlüssel «gewählt, ohne Wert»
     mapping = await mapping_des_tags(db, anlage, datum)     # K1 «Keine», Abschnitt 2i: die Wallbox-Regel gilt je Tag
     deckt = wallbox_deckt_ladung_ab(
         investitionen_by_id.values(), mapping, datum=datum,

@@ -75,6 +75,8 @@ export const PV_LADUNG_TOOLTIP = 'PV-Anteil aller Ladungen der Anlage heute (Tag
 export const LADUNG_TOOLTIP = 'Tageswert dieses Geräts (HA-Langzeitstatistik bzw. Tageszähler), derselbe wie im Energiefluss'
 /** P-433-2b K4 (K4-6): Tooltip der Ladung heute, wenn die Zahl aus dem Tag-Detail kommt (Vorrang vor dem Live-Pfad). */
 export const LADUNG_TAG_TOOLTIP = 'Tageswert aus Zähler'
+/** Ladezähler zugeordnet, für heute keine Zeile der Quelle: «—» statt der Live-Ladung (kein Füllen aus der Leistung). */
+export const LADUNG_OHNE_ZEILE_TOOLTIP = 'Ladezähler zugeordnet, für heute liegt kein Zählerwert vor'
 /** P-433-2b K4: Tooltip der Kopfzahl — nur gemessen, beide Mengen aus dem Tag-Detail (Blatt P2). */
 export const PV_ANTEIL_TOOLTIP = 'Gemessener PV-Ladezähler ÷ Ladezähler dieser Wallbox heute (nur abgeschlossene Zählerstände)'
 
@@ -262,7 +264,7 @@ function heuteDaten({ inv, live, tag, mehrereGeraete }: UeberblickKarteEmobProps
 /** Hat die Karte «Heute» einen Wert? */
 function heuteDa({ ladung, pvLadung, zeile }: HeuteDaten): boolean {
   return zeile?.ladung_kwh != null || ladung != null || pvLadung != null || zeile?.pv_anteil_prozent != null
-    || zeile?.km != null || zeile?.fahrverbrauch_kwh != null
+    || zeile?.km != null || zeile?.fahrverbrauch_kwh != null || zeile?.zaehler_ohne_zeile === true
 }
 
 /** Welche datenabhängigen Karten erscheinen? (S1c: dieselbe Antwort für die Hüllen und die Meldung des Blocks.) */
@@ -275,9 +277,11 @@ export function emobKartenTeile(props: UeberblickKarteEmobProps): UeberblickKart
 }
 
 function HeuteKarte({ ladung, pvLadung, zeile, kmLabel }: HeuteDaten) {
-  // K4-6 (D-K4-2): trägt das Tag-Detail die Ladung, zeigt die Karte diese Zahl; der Live-Wert ist nur Rückfall.
+  // K4-6 (D-K4-2): trägt das Tag-Detail die Ladung, zeigt die Karte diese Zahl; der Live-Wert ist nur Rückfall —
+  // nicht für einen Ladezähler, der für heute keine Zeile führt: dann «—» (kein Füllen aus der Leistung).
   const ausTag = zeile?.ladung_kwh != null
-  const ladungAnzeige = ausTag ? zeile!.ladung_kwh! : ladung
+  const ohneZeile = !ausTag && zeile?.zaehler_ohne_zeile === true
+  const ladungAnzeige = ausTag ? zeile!.ladung_kwh! : (ohneZeile ? null : ladung)
   const anteil = zeile?.pv_anteil_prozent ?? null
   const km = zeile?.km ?? null
   const fahrverbrauch = zeile?.fahrverbrauch_kwh ?? null
@@ -295,9 +299,9 @@ function HeuteKarte({ ladung, pvLadung, zeile, kmLabel }: HeuteDaten) {
         <KartenKopf text="Heute" />
       )}
       <div className="space-y-1">
-        {ladungAnzeige != null && (
-          <div title={ausTag ? LADUNG_TAG_TOOLTIP : LADUNG_TOOLTIP} className="cursor-help">
-            <Zeile label="Ladung heute" data="ladung-heute">{fmtZahl(ladungAnzeige, 1)} kWh</Zeile>
+        {(ladungAnzeige != null || ohneZeile) && (
+          <div title={ausTag ? LADUNG_TAG_TOOLTIP : ohneZeile ? LADUNG_OHNE_ZEILE_TOOLTIP : LADUNG_TOOLTIP} className="cursor-help">
+            <Zeile label="Ladung heute" data="ladung-heute">{ladungAnzeige != null ? `${fmtZahl(ladungAnzeige, 1)} kWh` : '—'}</Zeile>
           </div>
         )}
         {pvLadung != null && (

@@ -157,6 +157,8 @@ class _FaktKontext:
     tages_module: float = 0.0
     tages_bkw: float = 0.0
     tages_bkw_gemessen: float = 0.0
+    #: Harte Regel Nr. 2 c: ein nicht abgetretenes Balkonkraftwerk trägt an einem Tag einen gemessenen Schlüssel (auch 0).
+    tages_bkw_erfasst: bool = False
     pv_vollstaendig: bool = True
     pv_aus_tagen: bool = False
     bkw_anteil: dict[int, float] = field(default_factory=dict)
@@ -196,6 +198,7 @@ def _pv_aus_tagen(ctx: _FaktKontext) -> None:
         ctx.tages_bkw = max(0.0, tages_summe.bkw_kwh - _abgetreten_tag)
         # N-640: davon die eigene MESSUNG der Balkonkraftwerke (Tages-Keys ohne Marke `kwp_anteil`, N-628) — der Rest
         # der BKW-Tageswerte ist ein kWp-Anteil am Anlagenzähler des Tages, keine zweite Quelle.
+        ctx.tages_bkw_erfasst = any(not (k.isdigit() and int(k) in _abgetreten) for k in tages_summe.bkw_erfasst_ids)
         ctx.tages_bkw_gemessen = min(ctx.tages_bkw, sum(
             v for k, v in (tages_summe.bkw_gemessen_je_inv or {}).items()
             if not (k.isdigit() and int(k) in _abgetreten)
@@ -212,7 +215,13 @@ def _pv_aus_tagen(ctx: _FaktKontext) -> None:
     # gegen sie. Ohne Modulwert im Monat (`pv_je_modul` leer, der laufende Monat) bleibt es True wie bisher.
     ctx.pv_vollstaendig = ctx.pv_modul_summe is not None or not ctx.pv_je_modul
     ctx.pv_aus_tagen = False
-    if ctx.pv_modul_summe is None and tages_summe is not None and ctx.tages_module > 0:
+    # Harte Regel Nr. 2 c (Etappe 1, Lauf 2): ein Modul-Schlüssel mit Σ 0 ist ein Wert (Marke ``pv_erfasst``), wenn im
+    # Monat ein Modul aktiv ist — dann 0 statt «kein Wert»; ohne Zeile bleibt es ohne Wert. Nr. 7: trägt ein Modul im
+    # Monat einen gespeicherten Wert (Teilsumme), geht er der 0 der Tage vor (gemessen an einer Lab-Kopie: ein Tag mit
+    # `pv_2: 0.0` hätte 761,48 kWh des Abschlusses durch 0 ersetzt).
+    if ctx.pv_modul_summe is None and tages_summe is not None and (ctx.tages_module > 0 or (
+            tages_summe.pv_erfasst and ctx.pv_modul_teilsumme is None
+            and any(i.typ == PV_MODUL_TYP and ctx.aktiv(i) for i in ctx.investitionen))):
         ctx.pv_modul_summe = ctx.tages_module
         ctx.pv_aus_tagen = True
         ctx.tageswert_gruppen.add(TAGESWERT_PV)
@@ -253,14 +262,14 @@ def _bkw_rest(ctx: _FaktKontext) -> None:
         "balkonkraftwerk" not in ctx.roh.typen_mit_zeile
         and not ctx.bkw_anteil
         and ctx.tages_summe is not None
-        and ctx.tages_bkw > 0
+        and (ctx.tages_bkw > 0 or ctx.tages_bkw_erfasst)       # Harte Regel Nr. 2 c: gemessene 0 ist ein Wert
     ):
         bkw_tag = ctx.tages_bkw
         if (ctx.tages_bkw > ctx.tages_bkw_gemessen and not ctx.pv_aus_tagen and ctx.pv_modul_summe is not None
                 and ctx.pv_vollstaendig):
             bkw_tag = ctx.tages_bkw_gemessen + max(
                 0.0, ctx.tages_module + ctx.tages_bkw - ctx.pv_modul_summe - ctx.tages_bkw_gemessen)
-        if bkw_tag > 0:
+        if bkw_tag > 0 or ctx.tages_bkw_erfasst:
             ctx.bkw_erzeugung = bkw_tag
             ctx.tageswert_gruppen.add(TAGESWERT_BKW)
 
@@ -557,7 +566,9 @@ def _speicher_aus_tagen(ctx: _FaktKontext) -> SpeicherFakten:
     if (
         "speicher" not in roh.typen_mit_zeile
         and tages_summe is not None
-        and (tages_summe.speicher_ladung_kwh > 0 or tages_summe.speicher_entladung_kwh > 0)
+        # Harte Regel Nr. 2 c: ein Speicher-Zähler mit Zeile und Σ 0 ist ein Wert (Marken der Tage).
+        and (tages_summe.speicher_ladung_kwh > 0 or tages_summe.speicher_entladung_kwh > 0
+             or tages_summe.speicher_ladung_erfasst or tages_summe.speicher_entladung_erfasst)
     ):
         speicher = SpeicherFakten(
             ladung_kwh=tages_summe.speicher_ladung_kwh,
@@ -674,10 +685,26 @@ def _mengen_mit_wert(ctx: _FaktKontext, erzeugung: ErzeugungFakten) -> frozenset
         mengen.add("eauto_km")
     # Ein gespeicherter Anlagenwert zeigt sich über die Auflösung (P7, ohne die Rohspalte zu lesen): ein Modul ohne
     # eigenen Wert trägt «verteilt», ein Balkonkraftwerk ohne eigenen Wert einen Anteil (auch 0).
+    mengen |= _marken_aus_tagen(ctx)
     if ("bkw_erzeugung" in mengen or erzeugung.bkw_aus_anlagenwert_je_investition
             or any(w.quelle != QUELLE_FEHLT for w in erzeugung.pv_je_modul.values())):
         mengen.add("pv")
     return frozenset(mengen)
+
+
+def _marken_aus_tagen(ctx: _FaktKontext) -> set[str]:
+    """Harte Regel «Zähler und HA-Parität» Nr. 2 c (Etappe 1, Lauf 2): die Marken «hat Wert» der Gruppen, die der Monat aus
+    den Tagen nimmt (``tageswert_gruppen``) — mit Zeile auch bei Σ 0 (``TagesMonatsSumme.*_erfasst``). Ein Monat mit
+    Monatsabschluss nimmt sie nicht aus den Tagen (Nr. 7)."""
+    t, g = ctx.tages_summe, ctx.tageswert_gruppen
+    if t is None:
+        return set()
+    marken = {"pv"} if TAGESWERT_PV in g else set()
+    marken |= {"bkw_erzeugung"} if TAGESWERT_BKW in g else set()
+    if TAGESWERT_SPEICHER in g:
+        marken |= ({"speicher_ladung"} if t.speicher_ladung_erfasst or t.speicher_ladung_kwh > 0 else set())
+        marken |= ({"speicher_entladung"} if t.speicher_entladung_erfasst or t.speicher_entladung_kwh > 0 else set())
+    return marken
 
 
 def _zaehler_fakten(

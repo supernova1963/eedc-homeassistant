@@ -343,7 +343,14 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 > 0 — auch in der Tagesleiste, beim Einspeiseerlös (ohne Einspeisung kein Erlös) und bei einem Gerät unter „Sonstiges",
 > das einen Zähler hat. eedc füllt den Tag nicht aus der Leistung oder aus einem anderen Weg. Die Menge des Ausfalls
 > steht wie in Home Assistant an der ersten Stunde, für die der Zähler wieder eine Zeile führt; der Monat bleibt
-> vollständig.
+> vollständig. Das gilt auch für die eigenen Zählerstände im Tagesdetail, für Sonstiges und Wärmepumpe im Wärme-Verlauf
+> und für die Karte „Heute“ der E-Mobilität: liefert der Ladezähler der Wallbox für heute keinen Wert, steht dort „—“,
+> nicht die Ladung aus der Leistung.
+>
+> **Tag mit 0 in der Quelle.** Führt der Zähler eine Zeile und zählt 0 – der Speicher hat nicht geladen, ein PV-Modul
+> oder Balkonkraftwerk hat nichts erzeugt –, zeigt eedc 0, nicht „—“, auch in der Tagestabelle, in der Spalte je
+> Erzeuger und in der Speicher-Tabelle von *Cockpit → Jahr*. An einem PV-Gerät mit Zähler steht dann die 0 des
+> Zählers, nicht eine Menge aus seiner Leistung.
 
 - **Stunden-Verlauf** von Erzeugung, Verbrauch und Speicher — die graue Fläche **Restverbrauch** ist der Verbrauch, den
   kein einzeln erfasstes Gerät erklärt

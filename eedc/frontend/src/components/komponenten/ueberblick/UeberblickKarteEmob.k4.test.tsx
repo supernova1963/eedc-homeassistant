@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/react'
 import UeberblickKarteEmob, {
-  LADUNG_TAG_TOOLTIP, LADUNG_TOOLTIP, herleitungPvAnteil, heuteZeile,
+  LADUNG_OHNE_ZEILE_TOOLTIP, LADUNG_TAG_TOOLTIP, LADUNG_TOOLTIP, herleitungPvAnteil, heuteZeile,
 } from './UeberblickKarteEmob'
 import type { EmobHeuteZeile, TagDetail } from '../../../api/energie_profil'
 import type { LiveDashboardResponse } from '../../../api/liveDashboard'
@@ -62,6 +62,19 @@ describe('Karte «Heute» Wallbox (K4)', () => {
     // Ohne Backend-Anteil keine Kopfzahl, auch wenn beide Mengen da sind.
     const ohne = heute(zeichne(WB, live(), tag([{ ...WB_ZEILE, pv_anteil_prozent: null }])))!
     expect(ohne.querySelector('[data-zeile="pv-anteil-heute"]')).toBeNull()
+  })
+
+  // HP-1 (docs/HA-PARITAET.md), Harte Regel Nr. 4: führt der Ladezähler für heute keine Zeile, zeigt die Karte «—» statt
+  // der Live-Ladung aus der Leistung. Gegenprobe: ein Gerät ohne Zähler (keine Marke) behält den Live-Rückfall.
+  it('Ladezähler ohne Zeile: «Ladung heute» «—», kein Live-Wert; ohne Zähler bleibt der Live-Rückfall', () => {
+    const ohneZeile = { investition_id: 4, typ: 'wallbox', zaehler_ohne_zeile: true } as EmobHeuteZeile
+    const k = heute(zeichne(WB, live(), tag([ohneZeile], null)))!
+    const ladung = k.querySelector('[data-zeile="ladung-heute"]')!
+    expect(ladung.textContent).toBe('Ladung heute—')
+    expect(ladung.textContent).not.toContain('3,3')
+    expect(ladung.parentElement?.getAttribute('title')).toBe(LADUNG_OHNE_ZEILE_TOOLTIP)
+    const ohneZaehler = heute(zeichne(WB, live(), tag([], null)))!
+    expect(ohneZaehler.querySelector('[data-zeile="ladung-heute"]')?.textContent).toContain('3,3 kWh')
   })
 
   it('heuteZeile wählt das Gerät; herleitungPvAnteil nur mit beiden Zahlen', () => {

@@ -648,9 +648,10 @@ class TagWerteResponse(BaseModel):
     # `docs/KONZEPT-UNVOLLSTAENDIGE-WERTE.md`, Träger `TagesBilanz.pv_erfasst`.
     erzeugung: Optional[float] = None
     # R17/Verlauf-Vergleich: PV-Anlage vs. BKW getrennt (Σ == PV+BKW-Anteil der
-    # Erzeugung; ein evtl. sonstiger Erzeuger/BHKW steckt zusätzlich in `erzeugung`).
-    pv_anlage: float = 0.0
-    bkw: float = 0.0
+    # Erzeugung; ein evtl. sonstiger Erzeuger/BHKW steckt zusätzlich in `erzeugung`). Harte Regel Nr. 2 (Etappe 1,
+    # Lauf 2): `None` ohne Schlüssel am Tag (kein Zähler, oder der Zähler führt keine Zeile — HP-1), eine 0 ist 0.
+    pv_anlage: Optional[float] = None
+    bkw: Optional[float] = None
     eigenverbrauch: Optional[float] = None
     # Ebenfalls `None`, wenn die jeweilige Achse an keiner Stunde des Tages
     # einen Wert trug (Träger `TagesBilanz.einspeisung_erfasst` /
@@ -879,6 +880,9 @@ class EmobHeuteZeile(BaseModel):
     pv_anteil_prozent: Optional[int] = None
     km: Optional[float] = None
     fahrverbrauch_kwh: Optional[float] = None
+    #: HP-1 (docs/HA-PARITAET.md): ``True``, wenn der Ladezähler des Geräts für den Tag gewählt ist, aber keine Zeile führt
+    #: (``ladung_kwh`` bleibt leer) — die Karte zeigt «—», nicht die Live-Ladung aus der Leistung (Harte Regel Nr. 4).
+    zaehler_ohne_zeile: Optional[bool] = None
 
 
 class TagDetailResponse(BaseModel):

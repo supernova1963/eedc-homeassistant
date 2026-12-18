@@ -138,6 +138,12 @@ class TagesBilanz:
     # `waermepumpe_kw is not None` trug einen Wert, auch 0. Eine gemessene 0 ist erfasst (F-5): „kein Betrieb", nicht
     # „keine Wärmepumpe" — die Anzeige liest dieses Feld, nicht `wp_strom_kwh > 0`.
     wp_erfasst: bool = False
+    #: Etappe 1 «HA-Parität» (Harte Regel Nr. 2 c): der Speicher-Zähler der Richtung führt am Tag eine Zeile — eine 0 ist
+    #: dann eine 0, nicht «—». Gesetzt nur von der Kanal-Komposition (``bilanz_zeitraum.komponiere_bilanz_zeitraum``); die
+    #: Stundenzeilen tragen keine Marke (eine Anlage ohne Speicher führt dort je Stunde 0,0) — ohne Marke bleibt die alte
+    #: Lesart des Lesers (Σ 0 ⇒ «—»).
+    speicher_ladung_erfasst: bool = False
+    speicher_entladung_erfasst: bool = False
     # **Abdeckung je Achse in Stunden** (N-92, 2026-08-22). `stunden` oben zählt
     # **Rows**, nicht Feld-Abdeckung — und beantwortet damit die Frage nicht, die
     # eine Differenz stellt: *haben beide Summanden dieselbe Grundlage?* Die
@@ -861,6 +867,9 @@ class MonatsBilanz:
     einspeisung_erfasst: bool
     netzbezug_erfasst: bool
     tage: int
+    #: Harte Regel Nr. 2 c: mindestens ein Tag trägt die Speicher-Marke der Richtung (``TagesBilanz``) — auch mit Σ 0.
+    speicher_ladung_erfasst: bool = False
+    speicher_entladung_erfasst: bool = False
     #: N-799 E-5: Tage, deren Direktverbrauch/Überschuss/Defizit eine Fenster-Rechnung enthält (in den Summen) …
     tage_mit_fenster_rechnung: int = 0
     #: … und Tage, deren drei Größen nicht rechenbar sind (``PAARUNG_NICHT_RECHENBAR`` — NICHT in den drei Summen).
@@ -970,6 +979,8 @@ def monatsbilanz_aus_tagen(tage: Iterable[TagesBilanz]) -> MonatsBilanz:
         einspeisung_erfasst=einsp_erfasst,
         netzbezug_erfasst=netz_erfasst,
         tage=len(tage),
+        speicher_ladung_erfasst=any(t.speicher_ladung_erfasst for t in alle_tage),
+        speicher_entladung_erfasst=any(t.speicher_entladung_erfasst for t in alle_tage),
         tage_mit_fenster_rechnung=sum(1 for t in alle_tage if t.stundenpaarung == PAARUNG_FENSTER),
         tage_ohne_stundenpaarung=len(alle_tage) - len(gepaart),
         speicher_netzladung_kwh=netzladung,

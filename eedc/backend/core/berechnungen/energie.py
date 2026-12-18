@@ -126,10 +126,29 @@ def summe_bkw_kwh(komponenten_kwh: Optional[dict]) -> float:
     return _summe_prefix(komponenten_kwh, ("bkw_",), nur_positiv=True)
 
 
+def _traegt_schluessel(komponenten_kwh: Optional[dict], prefixe: tuple[str, ...]) -> bool:
+    """Trägt das Komponenten-JSON einen Schlüssel mit einem der Präfixe und einem Zahlenwert (auch 0)?"""
+    return bool(komponenten_kwh) and any(
+        str(k).startswith(prefixe) and isinstance(v, (int, float)) and not isinstance(v, bool)
+        for k, v in komponenten_kwh.items())
+
+
+def pv_anlage_gemessen_kwh(komponenten_kwh: Optional[dict]) -> Optional[float]:
+    """:func:`summe_pv_anlage_kwh`, aber ``None`` ohne ``pv_``-Schlüssel (Harte Regel «Zähler und HA-Parität» Nr. 2:
+    keine Zeile ⇒ kein Wert; eine Zeile mit 0 ⇒ 0). Leser: die Spalte ``pv_anlage`` von ``tage-werte``."""
+    return summe_pv_anlage_kwh(komponenten_kwh) if _traegt_schluessel(komponenten_kwh, ("pv_",)) else None
+
+
+def bkw_gemessen_summe_kwh(komponenten_kwh: Optional[dict]) -> Optional[float]:
+    """:func:`summe_bkw_kwh`, aber ``None`` ohne ``bkw_``-Schlüssel (Nr. 2 wie :func:`pv_anlage_gemessen_kwh`). Leser: die
+    Spalte ``bkw`` von ``tage-werte``."""
+    return summe_bkw_kwh(komponenten_kwh) if _traegt_schluessel(komponenten_kwh, ("bkw_",)) else None
+
+
 def pv_erzeugung_ohne_sonstige_kwh(
     erzeugung_kwh: Optional[float],
-    pv_anlage_kwh: float,
-    bkw_kwh: float,
+    pv_anlage_kwh: Optional[float],
+    bkw_kwh: Optional[float],
     sonstige_erzeugung_kwh: Optional[float],
 ) -> Optional[float]:
     """Die PV-Erzeugung eines Tages für die Kennzahlen, die nur die PV kennen — SOLL-Erreichung und spezifischer
@@ -143,12 +162,16 @@ def pv_erzeugung_ohne_sonstige_kwh(
     (``summe_pv_anlage_kwh`` + ``summe_bkw_kwh`` = ``summe_pv_bkw_kwh``); sonst bleibt ``erzeugung_kwh`` — ohne
     sonstigen Erzeuger bewegt sich keine Zahl, auch nicht durch die andere Rundung der Komponenten (dieselbe Regel wie
     N-852 am Bestandstag, ``services/energie_profil/pv_ist_heute.py``). ``None`` (keine PV erfasst) bleibt ``None``.
+    ``pv_anlage_kwh``/``bkw_kwh`` ``None`` (kein Schlüssel am Tag): die Summe zählt die vorhandenen Werte (Harte Regel
+    Nr. 6); fehlen beide, ``None``.
     """
     if erzeugung_kwh is None:
         return None
     if sonstige_erzeugung_kwh is None or sonstige_erzeugung_kwh == 0:
         return erzeugung_kwh
-    return pv_anlage_kwh + bkw_kwh
+    if pv_anlage_kwh is None and bkw_kwh is None:
+        return None
+    return (pv_anlage_kwh or 0.0) + (bkw_kwh or 0.0)
 
 
 #: Die Herkunftsmarke eines verteilten Tageswerts (`services/provenance.py::ABGELEITET_KWP_ANTEIL`
@@ -159,6 +182,8 @@ _MARKE_KWP_ANTEIL = "kwp_anteil"
 def bkw_gemessen_kwh_je_investition(
     komponenten_kwh: Optional[dict],
     source_provenance: Optional[dict],
+    *,
+    mit_null: bool = False,
 ) -> dict[str, float]:
     """Σ der **gemessenen** `bkw_<id>`-Tageswerte je Balkonkraftwerk (N-628).
 
@@ -171,14 +196,15 @@ def bkw_gemessen_kwh_je_investition(
     bleibt (`monats_fakten/fakten.py`, IST-Quelle je Typ). Die PV-Summe ist davon
     unberührt; sie zählt jeden Key ({@link summe_pv_bkw_kwh}).
 
-    Schlüssel ist die Investitions-ID als String; nur positive Werte.
+    Schlüssel ist die Investitions-ID als String; nur positive Werte — mit ``mit_null`` auch eine 0 (Harte Regel
+    «Zähler und HA-Parität» Nr. 2 c: der Zähler führt eine Zeile; Leser: die Marke ``TagesMonatsSumme.bkw_erfasst``).
     """
     if not komponenten_kwh:
         return {}
     prov = source_provenance or {}
     je_inv: dict[str, float] = {}
     for key, wert in komponenten_kwh.items():
-        if not isinstance(wert, (int, float)) or wert <= 0:
+        if not isinstance(wert, (int, float)) or isinstance(wert, bool) or wert < 0 or (wert == 0 and not mit_null):
             continue
         praefix, _, rest = str(key).rpartition("_")
         if praefix != "bkw" or not rest.isdigit():
@@ -205,16 +231,17 @@ def erzeuger_kwh_je_investition(komponenten_kwh: Optional[dict]) -> dict[str, fl
     der BKW-Doppelzählungs-Bug vom 2026-05-19 entstand (s. Kommentar an
     {@link PV_KOMPONENTEN_PREFIXE}).
 
-    Werte werden je ID summiert und wie in {@link summe_pv_bkw_kwh} auf positive
-    Beiträge beschränkt. Keys ohne numerische ID (`pv_gesamt`) fallen heraus:
-    sie benennen keine Investition und wären in einer Spalte je Gerät eine
-    Summe neben ihren eigenen Summanden.
+    Werte werden je ID summiert; negative Beiträge fallen heraus (Verbraucher-Sub-Keys). Eine 0 mit Schlüssel bleibt
+    ein Wert (Harte Regel «Zähler und HA-Parität» Nr. 2 c: der Zähler führt eine Zeile, der Tag hat 0 kWh — Etappe 1,
+    Lauf 2; bis dahin fiel sie heraus, und ``tage-werte`` fiel auf die Leistung zurück). Keys ohne numerische ID
+    (`pv_gesamt`) fallen heraus: sie benennen keine Investition und wären in einer Spalte je Gerät eine Summe neben
+    ihren eigenen Summanden.
     """
     if not komponenten_kwh:
         return {}
     je_inv: dict[str, float] = {}
     for key, wert in komponenten_kwh.items():
-        if not isinstance(wert, (int, float)) or wert <= 0:
+        if not isinstance(wert, (int, float)) or isinstance(wert, bool) or wert < 0:
             continue
         praefix, _, rest = str(key).rpartition("_")
         if f"{praefix}_" not in PV_KOMPONENTEN_PREFIXE or not rest.isdigit():

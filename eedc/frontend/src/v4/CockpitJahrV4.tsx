@@ -499,7 +499,7 @@ function CockpitJahrInner({ anlageId }: { anlageId: number | undefined }) {
       ...(speicherZeilen.length > 0
           && !jahrSpeicherParkIds(jahrAntworten).every((id) => park.istGeparkt(id)) ? [{
         id: 'speicher-verlauf', title: 'Speicher im Jahr', ...BLOCK_IDENTITAET.werte,
-        summary: `${mitAnzahl(speicherZeilen.length, 'Monat', 'Monate')} mit Speicher-Bewegung`,
+        summary: `${mitAnzahl(speicherZeilen.length, 'Monat', 'Monate')} mit Speicher-Werten`,
         defaultOpen: false,
         render: () => <JahrSpeicherTabelle monate={jahrAntworten} kopf={jahrData} />,
       }] : []),

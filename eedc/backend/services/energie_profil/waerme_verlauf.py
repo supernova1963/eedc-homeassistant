@@ -606,7 +606,7 @@ async def _zaehlerstrom_je_tag(
     Returns:
         ``(je_tag, rueckwaerts_tage)``.
     """
-    from backend.services.energie_profil.kanal_stunden import wp_komponenten_der_kanal_tage
+    from backend.services.energie_profil.kanal_stunden import mische_sonstiges, wp_komponenten_der_kanal_tage
     from backend.services.kanal.bilanz_leser import bilanz_ziele, kanal_tage, mische_komponenten
     from backend.services.snapshot.boundary_range import tageszeile_ist_rueckwaerts
 
@@ -636,7 +636,9 @@ async def _zaehlerstrom_je_tag(
         if datum in kanal_je_tag:
             komponenten = mische_komponenten(komponenten, kanal_je_tag[datum], ziele_je_tag[datum])
         if datum in wp_je_tag:
-            komponenten = {**(komponenten or {}), **wp_je_tag[datum]}
+            # HP-1 (docs/HA-PARITAET.md), Harte Regel Nr. 4: ein WP-Zähler ohne Zeile am Tag hat keinen Wert, auch nicht den
+            # der Tageszeile (``mische_sonstiges`` nimmt die Schlüssel «gewählt, ohne Wert» heraus).
+            komponenten = mische_sonstiges(komponenten, wp_je_tag[datum])
         if datum not in kanal_je_tag and datum not in wp_je_tag and tageszeile_ist_rueckwaerts(provenance, verworfen):
             rueckwaerts_tage.add(datum)
         if komponenten:

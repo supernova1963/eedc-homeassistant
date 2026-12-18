@@ -44,9 +44,17 @@ describe('baueChartDaten', () => {
     expect(d[0].speicherEntladung).toBe(3)
   })
 
-  it('speicher_entladung null → 0', () => {
-    const d = baueChartDaten([tw('2026-05-10')])
-    expect(d[0].speicherEntladung).toBe(0)
+  // Harte Regel «Zähler und HA-Parität» Nr. 2: `null` (keine Zeile der Quelle) bleibt eine Lücke, eine 0 mit Zeile bleibt 0.
+  it('speicher, PV-Anlage, Balkonkraftwerk, §51: null bleibt Lücke, 0 bleibt 0', () => {
+    const [ohne] = baueChartDaten([tw('2026-05-10', {
+      speicher_entladung: null, speicher_ladung: null, pv_anlage: null, bkw: null, einspeisung_neg_preis_kwh: null,
+    })])
+    expect([ohne.speicherEntladung, ohne.speicherLadung, ohne.pvAnlage, ohne.bkw, ohne.neg51])
+      .toEqual([null, null, null, null, null])
+    const [mit] = baueChartDaten([tw('2026-05-10', {
+      speicher_entladung: 0, speicher_ladung: 0, pv_anlage: 0, bkw: 0, einspeisung_neg_preis_kwh: 0,
+    })])
+    expect([mit.speicherEntladung, mit.speicherLadung, mit.pvAnlage, mit.bkw, mit.neg51]).toEqual([0, 0, 0, 0, 0])
   })
 
   it('trägt das ISO-Datum je Punkt (Drill-in-Ziel, B3)', () => {

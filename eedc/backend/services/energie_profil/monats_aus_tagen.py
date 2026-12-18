@@ -67,6 +67,7 @@ from backend.core.berechnungen import (
     summe_bkw_kwh,
     summe_pv_anlage_kwh,
 )
+from backend.core.berechnungen.energie import pv_anlage_gemessen_kwh
 from backend.models.tages_energie_profil import TagesEnergieProfil, TagesZusammenfassung
 
 #: ``(jahr, monat)`` — dieselbe Achse wie die Monats-Fakten-Schicht.
@@ -106,6 +107,15 @@ class TagesMonatsSumme:
     #: trennt „gemessen 0" (flacher Zähler) von „nicht zugeordnet" (alle Stunden ohne Wert).
     einspeisung_erfasst: bool = False
     netzbezug_erfasst: bool = False
+    #: Harte Regel «Zähler und HA-Parität» Nr. 2 c (Etappe 1, Lauf 2): mindestens ein Tag trägt einen ``pv_``-Schlüssel
+    #: (Module) bzw. einen gemessenen ``bkw_``-Schlüssel (ohne Marke ``kwp_anteil``) mit Zahl — auch 0 —, und die
+    #: Speicher-Marken der Tage (``MonatsBilanz.speicher_*_erfasst``). Sie trennen «Zeile mit Σ 0» (0) von «keine Zeile»
+    #: (kein Wert); die Mengen sind in beiden Fällen 0,0.
+    pv_erfasst: bool = False
+    #: … je Balkonkraftwerk (Investitions-ID als Text), damit ein im Monat abgetretenes (N-627) keine eigene Zeile macht.
+    bkw_erfasst_ids: frozenset = frozenset()
+    speicher_ladung_erfasst: bool = False
+    speicher_entladung_erfasst: bool = False
     #: Abgeleiteter PV-/Netz-Anteil der Heimladung (N-141 Weg c). ⚠ **Das ist
     #: die einzige E-Mob-Größe hier, und sie ist mit Bedacht keine Ladungs-
     #: MENGE**, sondern eine Aufteilung: die Menge bleibt Sache der
@@ -154,6 +164,16 @@ class TagesMonatsSumme:
     def pv_kwh(self) -> float:
         """Module + Balkonkraftwerk — die PV-Achse der Monats-Fakten."""
         return self.pv_module_kwh + self.bkw_kwh
+
+    @property
+    def bkw_erfasst(self) -> bool:
+        """Marke der eigenen BKW-Zeile (``bkw_gemessen_je_inv``): ein Balkonkraftwerk mit Zeile (Nr. 2 c)."""
+        return bool(self.bkw_erfasst_ids)
+
+    @property
+    def pv_erzeugung_erfasst(self) -> bool:
+        """Marke der PV-Achse (``pv_kwh``): Module oder Balkonkraftwerk mit Zeile (Nr. 2 c)."""
+        return self.pv_erfasst or self.bkw_erfasst
 
     @property
     def abgeleiteter_pv_anteil(self) -> Optional[float]:
@@ -398,9 +418,14 @@ def falte_monat(
     lade_speicher: Optional[float] = None
     bkw_gemessen: dict[str, float] = {}
     bkw_alle: dict[str, float] = {}
+    pv_erfasst = False
+    bkw_erfasst: set[str] = set()
     for tz in tageszeilen:
         pv += summe_pv_anlage_kwh(tz.komponenten_kwh)
         bkw += summe_bkw_kwh(tz.komponenten_kwh)
+        # Harte Regel Nr. 2 c: ein Schlüssel mit 0 ist eine Zeile — die Marke trennt ihn vom Tag ohne Schlüssel.
+        pv_erfasst = pv_erfasst or pv_anlage_gemessen_kwh(tz.komponenten_kwh) is not None
+        bkw_erfasst |= set(bkw_gemessen_kwh_je_investition(tz.komponenten_kwh, tz.source_provenance, mit_null=True))
         for inv_id, wert in bkw_gemessen_kwh_je_investition(
             tz.komponenten_kwh, tz.source_provenance,
         ).items():
@@ -439,6 +464,10 @@ def falte_monat(
         speicher_entladung_kwh=bilanz.speicher_entladung_kwh,
         einspeisung_erfasst=bilanz.einspeisung_erfasst,
         netzbezug_erfasst=bilanz.netzbezug_erfasst,
+        pv_erfasst=pv_erfasst,
+        bkw_erfasst_ids=frozenset(bkw_erfasst),
+        speicher_ladung_erfasst=bilanz.speicher_ladung_erfasst,
+        speicher_entladung_erfasst=bilanz.speicher_entladung_erfasst,
         emob_ladung_pv_abgeleitet_kwh=lade_pv,
         emob_ladung_netz_abgeleitet_kwh=lade_netz,
         emob_ladung_speicher_abgeleitet_kwh=lade_speicher,

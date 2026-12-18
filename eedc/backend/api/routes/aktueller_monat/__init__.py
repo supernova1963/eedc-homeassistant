@@ -536,11 +536,11 @@ async def _collect_tagesebene_data(
     ):
         # N-585: Einspeisung und Netzbezug tragen auch eine gemessene 0 — gemessen heißt hier: mindestens eine
         # Stunde des Monats mit Wert (`*_erfasst`). Ohne das Flag wäre ein nicht zugeordneter Zähler 0,0 kWh und
-        # Autarkie 100 % (alle Stunden ohne Wert summieren sich zu 0,0). Die übrigen Größen bleiben bei „über 0".
-        if wert > 0 or (
-            feld in ("einspeisung_kwh", "netzbezug_kwh")
-            and bool(getattr(summe, feld.replace("_kwh", "_erfasst"), False))
-        ):
+        # Autarkie 100 % (alle Stunden ohne Wert summieren sich zu 0,0). Seit Etappe 1, Lauf 2 (Harte Regel Nr. 2 c)
+        # ebenso PV, Balkonkraftwerk und Speicher: mit Marke der Tage (`TagesMonatsSumme.*_erfasst`) ist Σ 0 ein Wert.
+        # N-627: ein im Monat abgetretenes Balkonkraftwerk macht auch mit Marke keine eigene Zeile.
+        if wert > 0 or summe is not None and getattr(summe, _MARKE_DER_TAGE[feld]) and not (
+                feld == "bkw_erzeugung_kwh" and summe.bkw_erfasst_ids <= {str(i) for i in abgetretene_bkw}):
             resolved[feld] = (wert, _feld_quelle_tagesebene(summe, feld, quelle))
 
     # ── Wärme/Klima je Gerät (A-5) ──
@@ -570,6 +570,11 @@ async def _collect_tagesebene_data(
     if _kuehl > 0:
         resolved["wp_modus_kuehlen_kwh"] = (_kuehl, quelle)
     return resolved
+
+#: Marke der Tage je Feld (``TagesMonatsSumme``, Harte Regel Nr. 2 c) — ausdrücklich, ohne Vorgabe: ein falscher Name fällt auf.
+_MARKE_DER_TAGE = {"einspeisung_kwh": "einspeisung_erfasst", "netzbezug_kwh": "netzbezug_erfasst",
+                   "pv_erzeugung_kwh": "pv_erzeugung_erfasst", "bkw_erzeugung_kwh": "bkw_erfasst",
+                   "speicher_ladung_kwh": "speicher_ladung_erfasst", "speicher_entladung_kwh": "speicher_entladung_erfasst"}
 
 #: Die Felder der Tagesebene (``WaermeMonatsMengenJeGeraet``) zu den Registry-Feldern der Quellen-Kaskade.
 _TAGES_WP_FELD = {"stromverbrauch_kwh": "strom_kwh", "waerme_kwh": "waerme_kwh"}

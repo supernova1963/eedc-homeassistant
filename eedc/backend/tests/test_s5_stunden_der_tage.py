@@ -357,7 +357,10 @@ async def test_kanal_tag_tagesmengen_wie_cockpit_tag(uhr):
         komp_bestand = await ks.komponenten_der_tage(ds.db, ds.aid, VON, BIS, {z.datum: z.komponenten_kwh for z in tz})
     assert TAG in kanal
     assert ist[TAG] == pytest.approx(summe_pv_bkw_kwh(kanal[TAG].komponenten_kwh))
-    assert ist[TAG] == pytest.approx(zeile.pv_anlage + zeile.bkw, abs=0.01)
+    # Etappe 1 «HA-Parität», Lauf 2 (R7, Harte Regel Nr. 2 a): M01 hat kein Balkonkraftwerk — die Spalte `bkw` hat keinen
+    # Wert (bis 18.12.2026: 0,0), die PV des Tags steht ganz in `pv_anlage`.
+    assert zeile.bkw is None
+    assert ist[TAG] == pytest.approx(zeile.pv_anlage, abs=0.01)
     assert nacht == [float(r.verbrauch_kw) for r in misch if r.stunde < 5 and (r.verbrauch_kw or 0) > 0]
     assert set(kanal[TAG].komponenten_kwh) <= set(komp[TAG])
     assert ist_bestand == {z.datum: (summe_pv_bkw_kwh(z.komponenten_kwh) if z.komponenten_kwh else None) for z in tz}

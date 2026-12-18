@@ -25,6 +25,17 @@ describe('baueSpeicherZeilen', () => {
     ])
     expect(zeilen.map((z) => z.monat)).toEqual([3, 1])  // absteigend, Regel 0a
   })
+  // Harte Regel «Zähler und HA-Parität» Nr. 2 c: ein Monat mit Wert 0/0 bleibt in der Tabelle (0, nicht «—»); eine
+  // Richtung ohne Wert bleibt `null` («—»), ein Monat ganz ohne Wert fehlt.
+  it('ein Monat mit 0/0 bleibt, eine Richtung ohne Wert ist null', () => {
+    const zeilen = baueSpeicherZeilen([
+      monat(4, { speicher_ladung_kwh: 0, speicher_entladung_kwh: 0 }),
+      monat(5, { speicher_ladung_kwh: 12 }),
+      monat(6),
+    ])
+    expect(zeilen.map((z) => [z.monat, z.ladung, z.entladung])).toEqual([[5, 12, null], [4, 0, 0]])
+    expect(summiereSpeicher(zeilen)).toMatchObject({ ladung: 12, entladung: 0, monate: 2 })
+  })
 })
 
 describe('Auslastung', () => {

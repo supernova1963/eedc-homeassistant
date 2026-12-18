@@ -29,8 +29,9 @@ export interface SpeicherZeile {
   jahr: number
   monat: number
   label: string
-  ladung: number
-  entladung: number
+  /** `null` = der Monat hat für die Richtung keinen Wert («—»); eine 0 mit Wert bleibt 0. */
+  ladung: number | null
+  entladung: number | null
   netzladung: number | null
   vollzyklen: number | null
   auslastungsBasis: number | null
@@ -50,16 +51,17 @@ export interface SpeicherSumme {
   monate: number
 }
 
-/** Monate mit Speicher-Bewegung, neueste zuerst. */
+/** Monate mit Speicher-Wert, neueste zuerst — auch ein Monat mit 0/0 (der Zähler führt Werte, Harte Regel
+ *  «Zähler und HA-Parität» Nr. 2 c); ein Monat ohne Wert in beiden Richtungen fehlt, eine Richtung ohne Wert zeigt «—». */
 export function baueSpeicherZeilen(monate: AktuellerMonatResponse[]): SpeicherZeile[] {
   return monate
-    .filter((m) => (m.speicher_ladung_kwh ?? 0) > 0 || (m.speicher_entladung_kwh ?? 0) > 0)
+    .filter((m) => m.speicher_ladung_kwh != null || m.speicher_entladung_kwh != null)
     .map((m) => ({
       jahr: m.jahr,
       monat: m.monat,
       label: `${MONAT_KURZ[m.monat]} ${m.jahr}`,
-      ladung: m.speicher_ladung_kwh ?? 0,
-      entladung: m.speicher_entladung_kwh ?? 0,
+      ladung: m.speicher_ladung_kwh ?? null,
+      entladung: m.speicher_entladung_kwh ?? null,
       netzladung: m.speicher_ladung_netz_kwh,
       vollzyklen: m.speicher_vollzyklen,
       auslastungsBasis: m.speicher_auslastungs_basis_kwh,
@@ -82,8 +84,9 @@ export function summiereSpeicher(zeilen: SpeicherZeile[]): SpeicherSumme {
   const mitZyklen = zeilen.filter((z) => z.vollzyklen != null)
   const mitErsparnis = zeilen.filter((z) => z.ersparnis != null)
   return {
-    ladung: zeilen.reduce((s, z) => s + z.ladung, 0),
-    entladung: zeilen.reduce((s, z) => s + z.entladung, 0),
+    // Summen über die vorhandenen Werte (Harte Regel Nr. 6) — ein Monat ohne Wert trägt nichts bei.
+    ladung: zeilen.reduce((s, z) => s + (z.ladung ?? 0), 0),
+    entladung: zeilen.reduce((s, z) => s + (z.entladung ?? 0), 0),
     netzladung: zeilen.reduce((s, z) => s + (z.netzladung ?? 0), 0),
     vollzyklen: mitZyklen.length
       ? mitZyklen.reduce((s, z) => s + (z.vollzyklen ?? 0), 0) : null,
@@ -187,7 +190,7 @@ export function JahrSpeicherTabelle({ monate, kopf }: { monate: AktuellerMonatRe
                   {pct(z.solaranteil)}
                 </td>
                 <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                  {pct(auslastungAus({ entladung: z.entladung, auslastungsBasis: z.auslastungsBasis ?? 0 }), 1)}
+                  {pct(auslastungAus({ entladung: z.entladung ?? 0, auslastungsBasis: z.auslastungsBasis ?? 0 }), 1)}
                 </td>
                 <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
                   {z.ersparnis == null ? LEER : formatGeld(z.ersparnis).text}

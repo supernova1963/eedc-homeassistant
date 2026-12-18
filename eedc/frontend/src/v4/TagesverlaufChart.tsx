@@ -46,13 +46,15 @@ interface ChartPunkt {
   einspeisung: number | null
   netzbezug: number | null
   direktverbrauch: number | null
-  speicherEntladung: number
+  /** Speicher, PV-Anlage, Balkonkraftwerk, §51: `null` = für den Tag kein Wert (keine Zeile der Quelle) — Lücke wie
+   *  bei den Achsen oben; eine 0 mit Zeile bleibt 0. */
+  speicherEntladung: number | null
   autarkie: number | null
   // R17/Vergleich-Modus (ungestackt) — Serien-Keys aus verlaufVergleich.
-  pvAnlage: number
-  bkw: number
-  neg51: number
-  speicherLadung: number
+  pvAnlage: number | null
+  bkw: number | null
+  neg51: number | null
+  speicherLadung: number | null
 }
 
 /** Pro Tag des Monats die Bilanz-Werte (aufsteigend nach Datum). */
@@ -68,12 +70,12 @@ export function baueChartDaten(tage: TagWerte[]): ChartPunkt[] {
       einspeisung: t.einspeisung != null ? round1(t.einspeisung) : null,
       netzbezug: t.netzbezug != null ? round1(t.netzbezug) : null,
       direktverbrauch: t.direktverbrauch != null ? round1(t.direktverbrauch) : null,
-      speicherEntladung: round1(t.speicher_entladung ?? 0),
+      speicherEntladung: t.speicher_entladung != null ? round1(t.speicher_entladung) : null,
       autarkie: t.autarkie != null ? round1(t.autarkie) : null,
-      pvAnlage: round1(t.pv_anlage),
-      bkw: round1(t.bkw),
-      neg51: round1(t.einspeisung_neg_preis_kwh ?? 0),
-      speicherLadung: round1(t.speicher_ladung ?? 0),
+      pvAnlage: t.pv_anlage != null ? round1(t.pv_anlage) : null,
+      bkw: t.bkw != null ? round1(t.bkw) : null,
+      neg51: t.einspeisung_neg_preis_kwh != null ? round1(t.einspeisung_neg_preis_kwh) : null,
+      speicherLadung: t.speicher_ladung != null ? round1(t.speicher_ladung) : null,
     }))
 }
 
@@ -89,7 +91,7 @@ export function TagesverlaufChart({ tage }: { tage: TagWerte[] }) {
   const daten = useMemo(() => baueChartDaten(tage), [tage])
   // Ohne Speicher-Ladung im Monat kein Segment — sonst stünde in Legende und
   // Tooltip eine Reihe, die es an dieser Anlage nicht gibt.
-  const hatSpeicherLadung = daten.some((d) => d.speicherLadung > 0)
+  const hatSpeicherLadung = daten.some((d) => (d.speicherLadung ?? 0) > 0)
   const presets = verfuegbarePresets(false)
   const aktPreset = presets.find((p) => p.key === presetKey) ?? presets[0]
 

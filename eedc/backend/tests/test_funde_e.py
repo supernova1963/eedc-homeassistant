@@ -179,6 +179,24 @@ async def test_e1_lueckentag_waermepumpe_tag_wie_ha_auch_ohne_zeile(db, monkeypa
     assert all("wp" in gruppen[d] for d in tage), gruppen
     assert {d: P.r3(komp[d].get("waermepumpe_4")) for d in tage} == {d: _ha_tag(w, WPS, d) for d in tage}
     assert "waermepumpe_4" not in komp[date(2026, 10, 29)]
+    # Etappe 1, Lauf 2 (HP-1, Harte Regel Nr. 4): trägt die Tageszeile des Bestands am Tag ohne Zeile einen WP-Wert (etwa aus
+    # der Leistung), füllt er die Lücke nicht — der Schlüssel ist «gewählt, ohne Wert» (bis 18.12.2026 stand dort 9,9).
+    # Gegenprobe im selben Tag: ein Schlüssel ohne Zähler (Sonstiges 77) bleibt aus der Tageszeile stehen.
+    from sqlalchemy import select
+
+    from backend.models.tages_energie_profil import TagesZusammenfassung
+    from backend.services.energie_profil.kanal_stunden import ohne_wert_der
+
+    tz = (await w.db.execute(select(TagesZusammenfassung).where(
+        TagesZusammenfassung.anlage_id == w.a.id, TagesZusammenfassung.datum == date(2026, 10, 29)))).scalar_one()
+    tz.komponenten_kwh = {**(tz.komponenten_kwh or {}), "waermepumpe_4": 9.9, "sonstiges_77": 1.5}
+    flag_modified(tz, "komponenten_kwh")
+    await w.db.commit()
+    merken.invalidiere(w.a.id)
+    P.frisch(w)
+    k29 = (await komponenten_der_tage(w.db, w.a.id, date(2026, 10, 29), date(2026, 10, 29)))[date(2026, 10, 29)]
+    await w.db.commit()
+    assert ("waermepumpe_4" in k29, "waermepumpe_4" in ohne_wert_der(k29), k29.get("sonstiges_77")) == (False, True, 1.5)
 
 
 async def test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle(db, monkeypatch, stehende_uhr):
@@ -259,6 +277,8 @@ async def test_hp1_tag_ohne_zeile_ohne_einspeisung_und_ohne_erloes(db, monkeypat
     P.frisch(w)
     for eid in (P.WB, "sensor.einsp"):
         _ha_luecke(w, eid, datetime(2026, 11, 1), datetime(2026, 11, 1, 23))
+    for eid in (P.ALT, P.PVC):                   # Lauf 2: beide PV-Zähler am 31.10. ohne Zeile, Einspeisung mit Zeile
+        _ha_luecke(w, eid, datetime(2026, 10, 31), datetime(2026, 10, 31, 23))
     bis = datetime(2026, 11, 3, 3)
     await P.betrieb_bis(w, P.START, bis)
     P.UHR.stelle(bis + timedelta(minutes=20))
@@ -272,6 +292,17 @@ async def test_hp1_tag_ohne_zeile_ohne_einspeisung_und_ohne_erloes(db, monkeypat
     assert (z[okt].einspeisung, round(z[okt].einspeise_erloes, 2)) == (24.0, 1.92)
     assert (z[nov].einspeisung, z[nov].einspeise_erloes, z[nov].netto_ertrag, z[nov].netto_bilanz) == (None, None, None, None)
     assert z[nov2].einspeisung == 48.0                                   # die Menge der Lücke am ersten Tag mit Zeile
+    # Lauf 2 (HP-1): die PV-Zähler führen am 31.10. keine Zeile, die Einspeisung schon — der Tag hat kein PV-Ist (Lernfaktor,
+    # Daten-Checker, Reparatur; bis 18.12.2026: 0,0) und keine PV-Module-Spalte; Gegenprobe 01.11. mit Zeile.
+    from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag
+    from backend.models.tages_energie_profil import TagesZusammenfassung as _TZ
+    from sqlalchemy import select as _select
+
+    tzs = list((await w.db.execute(_select(_TZ).where(_TZ.anlage_id == w.a.id, _TZ.datum.in_([okt, nov])))).scalars())
+    ist = await pv_ist_je_tag(w.db, w.a.id, tzs)
+    await w.db.commit()
+    assert (ist[okt], z[okt].pv_anlage) == (None, None), (ist, z[okt].pv_anlage)
+    assert ist[nov] > 0 and z[nov].pv_anlage == pytest.approx(ist[nov], abs=1e-3)
     # Ladung des Tages im Tag-Detail (Harte Regel Nr. 4): die Stundenzeilen des 01.11. tragen eine Leistungs-Serie der
     # Wallbox und eines E-Autos ohne Zähler (dieselbe Ladung, je 1,5 kWh je Stunde). Die Wallbox hat einen Zähler ⇒ keine
     # Füllung aus der Leistung, auch nicht über die Serie des Autos (Fachregel E-1) — der Tag bleibt «—».
@@ -292,6 +323,13 @@ async def test_hp1_tag_ohne_zeile_ohne_einspeisung_und_ohne_erloes(db, monkeypat
     td = {d: await tag_route.get_tag_detail(w.a.id, datum=d, db=w.db) for d in (okt, nov, nov2)}
     assert [(td[d].emob_ladung_kwh is not None, td[d].emob_ladung_quelle) for d in (okt, nov2)] == [(True, "zaehler")] * 2
     assert (td[nov].emob_ladung_kwh, td[nov].emob_ladung_quelle, td[nov].emob_pv_anteil_prozent) == (None, None, None)
+    # Karte «Heute» der E-Mobilität (Etappe 1, Lauf 2; HP-1, Nr. 4): die Wallbox-Zeile des Tags ohne Zeile trägt die Marke
+    # «Ladezähler ohne Zeile» und keine Ladung — die Karte zeigt «—» statt der Live-Ladung (bis 18.12.2026 fiel die Zeile
+    # ohne Wert weg, und die Karte zeigte die Ladung aus der Leistung). Gegenprobe: Tage mit Zeile tragen Ladung, keine Marke.
+    wb = {d: next(z for z in td[d].emob_heute if z.typ == "wallbox") if any(z.typ == "wallbox" for z in td[d].emob_heute)
+          else None for d in (okt, nov, nov2)}
+    assert (wb[nov].ladung_kwh, wb[nov].zaehler_ohne_zeile) == (None, True), td[nov].emob_heute
+    assert [(wb[d].ladung_kwh is not None, wb[d].zaehler_ohne_zeile) for d in (okt, nov2)] == [(True, None)] * 2
     # Deckt die Wallbox die Ladung am Tag nicht ab (Lab-Kopie 27.10.2026), verdrängt ihre Serie die des Autos trotzdem —
     # die Serie des Autos trägt dieselbe Ladung und füllt die Lücke nicht.
     echt_deckung = tag_route._emob_komp_und_deckung

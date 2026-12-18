@@ -671,12 +671,34 @@ async def _wp_bereich(db: AsyncSession, anlage_id: int, tage: Sequence[date], je
         await _wp_bauen(db, anlage_id, d, wahl, await bereich.tag(bedarfe[d].keys(), d), tags[d])
 
 
+class GeraeteTageswerte(dict):
+    """Die Tageswerte einer Geräte-Gruppe je Ziel-Schlüssel (``komponenten_kwh``-Form) — dazu ``ohne_wert``: die
+    Ziel-Schlüssel, deren Zähler am Tag gewählt sind, aber keine Zeile führen (HP-1, docs/HA-PARITAET.md). Ein Leser, der
+    die Tageszeile des Bestands mit diesen Werten mischt, nimmt die Schlüssel ``ohne_wert`` aus ihr heraus (Harte Regel
+    Nr. 4: die Lücke eines Zählers wird nicht aus einem anderen Pfad gefüllt); jeder andere Leser sieht ein ``dict``."""
+
+    ohne_wert: frozenset = frozenset()
+
+    @classmethod
+    def mit(cls, werte: dict, gewaehlt: set) -> "GeraeteTageswerte":
+        w = cls(werte)
+        w.ohne_wert = frozenset(gewaehlt - set(werte))
+        return w
+
+
+def ohne_wert_der(werte: Optional[dict]) -> frozenset:
+    """Die Schlüssel «gewählt, ohne Wert» eines Tageswerts (``GeraeteTageswerte.ohne_wert``; sonst leer)."""
+    return getattr(werte, "ohne_wert", frozenset())
+
+
 async def geraete_tageswerte(db: AsyncSession, anlage_id: int, tage: Sequence[date], *, gruppe: str,
                              jetzt: Optional[int] = None) -> dict[date, dict[str, float]]:
     """Je Tag, an dem die Geräte-Gruppe ``gruppe`` (E-Mob oder Sonstiges) Wahl ``kanal`` hat, die Tages-Δ ihrer Zähler je
     Ziel-Schlüssel (``komponenten_kwh``-Form, Vorzeichen der Beitragsschicht) — dieselbe Tageswahl wie
     ``_geraete_bereich`` (``_geraete_bedarf`` + ``_geraete_wahl``), EIN ``reihe_stapel`` über die Tagesgrenzen, **keine
-    Stunden** (HA-Bauform S4 E-S4-1, Bauplan §10a (4): ``tage-werte`` Sonstiges/Abgabe an Kanal-Tagen; L-1b A bleibt)."""
+    Stunden** (HA-Bauform S4 E-S4-1, Bauplan §10a (4): ``tage-werte`` Sonstiges/Abgabe an Kanal-Tagen; L-1b A bleibt).
+    Je Tag ein ``GeraeteTageswerte``: ein Ziel-Schlüssel, dessen Zähler alle keine Zeile führen, steht in ``ohne_wert``
+    (HP-1)."""
     jetzt = bilanz_leser.uhr() if jetzt is None else int(jetzt)
     tage = sorted(tage)
     if not tage:
@@ -710,13 +732,15 @@ async def geraete_tageswerte(db: AsyncSession, anlage_id: int, tage: Sequence[da
         if satz not in zaehler_je_satz:
             zaehler_je_satz[satz] = await zaehler_eintraege(db, stamm.anlage, aktiv, d)
         werte: dict[str, float] = {}
+        gewaehlt: set[str] = set()
         for e in _zaehler_der_gruppe(zaehler_je_satz[satz], keys[gruppe]):
+            gewaehlt.add(e.target_key)
             delta = geraete_leser.gedeckt_delta(z[d].get(e.schluessel), True)      # dieselbe Regel wie die Wahl (N-818)
             if delta is not None and e.zaehlt_in:          # Abschnitt 2l: das E-Auto am Tag der Grenze nur in seinen Stunden
                 delta = await _delta_im_fenster(db, anlage_id, e, d, jetzt)
             if delta is not None:
                 werte[e.target_key] = werte.get(e.target_key, 0.0) + e.vorzeichen * delta
-        out[d] = werte
+        out[d] = GeraeteTageswerte.mit(werte, gewaehlt)                            # HP-1: Ziel ohne Zeile ⇒ ``ohne_wert``
     return out
 
 
@@ -812,7 +836,8 @@ async def _kanal_stundentage(db: AsyncSession, anlage_id: int, von: date, bis: d
 
 __all__ = [
     "Ausschnitt", "BilanzStunden", "GRUPPEN", "GRUPPE_BILANZ", "GRUPPE_EMOB", "GRUPPE_SONSTIGES", "GRUPPE_WP",
-    "GruppenStunden", "KanalStundentag", "SLOTS", "ausschnitt", "geraete_tageswerte", "kanal_stundentag",
+    "GeraeteTageswerte", "GruppenStunden", "KanalStundentag", "SLOTS", "ausschnitt", "geraete_tageswerte",
+    "kanal_stundentag", "ohne_wert_der",
     "kanal_stundentage",
     "klemm_der_stunde", "modus_strom_stunden", "slots_der_stunden", "stunde_des_beginns",
 ]

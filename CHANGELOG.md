@@ -23,6 +23,17 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Jahr* im Hinweis über dem Vergleich („… ohne Wert“); *Cockpit → Monat* nennt in einem solchen Monat bei einem Feld mit
   zugeordnetem Zähler, dass der Zähler zugeordnet ist und der Monatswert fehlt. Die Prognosegüte zählt einen solchen Tag nicht mehr als Tag mit
   0 kWh Ertrag.
+- **Ein Tag mit 0 in Home Assistant zeigt 0, nicht „—“.** Führte Home Assistant bzw. die MQTT-Zählerreihe für einen Tag
+  eine Zeile mit 0 – der Speicher hat nicht geladen oder nicht entladen, ein PV-Modul oder Balkonkraftwerk hat nichts
+  erzeugt –, zeigte eedc an diesem Tag „—“; an einem PV-Gerät mit Zähler stand statt der 0 sogar die Menge aus seiner
+  Leistung. Jetzt steht dort 0: in *Cockpit → Tag*, im Energieprofil, in der Tagestabelle samt der Spalten je Erzeuger und
+  in der Speicher-Tabelle von *Cockpit → Jahr*; ein Monat, dessen Tage an einem solchen Zähler nur 0 tragen, zeigt in
+  *Cockpit → Monat* 0 statt „—“. „—“ bleibt für einen Tag, an dem der Zähler keine Zeile hat. An einem solchen Tag füllt
+  eedc den Wert eines zugeordneten Zählers auch nicht mehr aus einem anderen Weg: nicht aus der gespeicherten Tageszeile
+  (Sonstiges und Wärmepumpe – in *Cockpit → Tag*, im Wärme-Verlauf und in der Aufteilung nach Betriebsart), nicht aus den
+  eigenen Zählerständen im Tagesdetail, und die Karte „Heute“ der E-Mobilität zeigt „—“ statt der Ladung aus der Leistung,
+  wenn der Ladezähler der Wallbox für heute keinen Wert liefert. Die Prognosegüte zählt einen Tag, an dem kein PV-Zähler
+  eine Zeile hat, auch dann nicht mehr mit 0 kWh Ertrag, wenn andere Zähler an diesem Tag Werte führen.
 - **Community: „Ertrag je kWp“ mit derselben Leistung wie das Cockpit.** Die Community teilte den Ertrag jedes Monats durch
   die eingetragene Anlagenleistung aus den Stammdaten. Passte sie nicht zur Summe der PV-Module oder fehlte ein
   Balkonkraftwerk darin, stand auf energy.raunet.eu ein anderer Ertrag je kWp als in *Cockpit → Monat*. eedc sendet jetzt

@@ -107,6 +107,15 @@ async def test_zwei_geraete_summe_beider_und_fremder_abschnitt(db, monkeypatch):
     # Sprengsatz 1: die Ausgabe-Summe nur aus den Kanälen (die Form von `detail_aus_kanaelen`) verliert Gerät 3
     nur_kanal = detail_aus_kanaelen(det, {"inv:2:ladung_pv_kwh": 24.0}, invs, D, frozenset({"wallbox"}), False)
     assert nur_kanal.werte["emob_ladung_pv_kwh"] == pytest.approx(24.0)
+    # HP-1 (docs/HA-PARITAET.md, Harte Regel Nr. 4; Etappe 1, Lauf 2): führt der Kanal von Gerät 2 am Tag keine Zeile (Δ
+    # ``None``), füllen die eigenen Zählerstände des Bestands den Schlüssel nicht — er entfällt mit dem Grund «keine
+    # Zählerstände» (bis 18.12.2026 blieb der Bestandswert 72,0 stehen). Gegenprobe: ohne Kanal im Δ bleibt der Bestand.
+    from backend.core.tageswert_grund import GRUND_KEINE_ZAEHLERSTAENDE
+
+    ohne = detail_aus_kanaelen(det, {"inv:2:ladung_pv_kwh": None}, invs, D, frozenset({"wallbox"}), False)
+    assert ("emob_ladung_pv_kwh" in ohne.werte, "emob_ladung_pv_kwh" in ohne.werte_je_inv) == (False, False)
+    assert ohne.grund_je_feld["emob_ladung_pv_kwh"] == GRUND_KEINE_ZAEHLERSTAENDE
+    assert detail_aus_kanaelen(det, {}, invs, D, frozenset({"wallbox"}), False) is det
     # Sprengsatz 2: ohne Feld-Auskunft liest Gerät 2 die Reihe mit dem fremden Abschnitt
     _feld_leer(monkeypatch)
     det, _ = await _detail(db, a)

@@ -71,6 +71,7 @@ from backend.core.berechnungen import (
     summe_v2h_kwh,
     vollzyklen as berechne_vollzyklen,
 )
+from backend.core.berechnungen.energie import bkw_gemessen_summe_kwh, pv_anlage_gemessen_kwh
 from backend.core.calculations import berechne_co2_bilanz
 from backend.core.investition_kennwerte import (
     get_speicher_kapazitaet_kwh,
@@ -477,11 +478,13 @@ async def _tageszeile(kx: _TageKontext, anlage: Anlage, tag: date) -> TagWerteRe
     # dasselbe Balkonkraftwerk in den beiden Keyspaces `bkw_<id>` bzw.
     # `pv_<id>` heißt — je Roh-Key gruppiert ergäbe das zwei Spalten für ein
     # Gerät (s. `erzeuger_kwh_je_investition`).
+    # Harte Regel Nr. 2 c (Etappe 1, Lauf 2): eine 0 mit Schlüssel ist ein Wert — der Rückfall greift dann nicht. Der
+    # Rückfall selbst (Leistungspfad) nimmt wie bisher nur Beiträge über 0 (Rückfall an Tagen des Bestands: HA-PARITAET §5).
     erzeuger_kwh = erzeuger_kwh_je_investition(komp_tag)
     if not erzeuger_kwh:
-        erzeuger_kwh = await _nur_ohne_zaehler(kx, tag, erzeuger_kwh_je_investition(
+        erzeuger_kwh = await _nur_ohne_zaehler(kx, tag, {i: v for i, v in erzeuger_kwh_je_investition(
             aggregiere_tep_komponenten(stunden_rows)
-        ), pv=True)
+        ).items() if v > 0}, pv=True)
 
     # Sonstiges je Richtung — dieselbe Quellen-Präzedenz wie eine Zeile
     # darüber: erst der Boundary-Rollup, sonst die Σ der Stunden. Die
@@ -819,9 +822,10 @@ def _energie_spalten(
         # Anlagen, deren PV nur als Anlagen-Aggregat gepflegt ist: das
         # versorgt den Monat, nicht die Tagesebene.
         erzeugung=(round(bilanz.erzeugung_kwh, 3) if bilanz.pv_erfasst else None),
-        # PV/BKW-Split (R17/Verlauf) aus dem Tages-komponenten_kwh-JSON.
-        pv_anlage=round(summe_pv_anlage_kwh(komp_tag) if komp_tag is not None else 0.0, 3),
-        bkw=round(summe_bkw_kwh(komp_tag) if komp_tag is not None else 0.0, 3),
+        # PV/BKW-Split (R17/Verlauf) aus dem Tages-komponenten_kwh-JSON — nach Schlüssel (Harte Regel Nr. 2): ein Tag mit
+        # Schlüssel 0 zeigt 0, ein Tag ohne Schlüssel (kein Zähler oder keine Zeile, HP-1) keinen Wert.
+        pv_anlage=_r(pv_anlage_gemessen_kwh(komp_tag), 3),
+        bkw=_r(bkw_gemessen_summe_kwh(komp_tag), 3),
         eigenverbrauch=_r(ev_tag, 3),
         # Dieselbe Regel wie bei `erzeugung` darüber, jetzt auf allen vier
         # Achsen: eine Achse, die an KEINER Stunde des Tages einen Wert
@@ -852,9 +856,10 @@ def _energie_spalten(
                 sonstige_zaehler_kwh), kwp_tag), 2)
             if kwp_tag > 0 and bilanz.pv_erfasst else None
         ),
-        # Speicher (None wenn kein Lade-/Entlade-Geschehen)
-        speicher_ladung=_nz(bilanz.speicher_ladung_kwh),
-        speicher_entladung=_nz(bilanz.speicher_entladung_kwh),
+        # Speicher: führt der Zähler der Richtung am Tag eine Zeile (Marke der Kanal-Komposition), gilt der Wert, auch 0
+        # (Harte Regel Nr. 2 c); ohne Marke (Tag des Bestands) wie bisher: Σ 0 ⇒ kein Wert.
+        speicher_ladung=_mit_marke(bilanz.speicher_ladung_kwh, getattr(bilanz, "speicher_ladung_erfasst", False)),
+        speicher_entladung=_mit_marke(bilanz.speicher_entladung_kwh, getattr(bilanz, "speicher_entladung_erfasst", False)),
         # #110: `None` ohne V2H-Schlüssel im Rollup; nur mit Regelmarke in der Bilanz (Altbestand: keiner).
         v2h_entladung=(_r(v2h_tag, 3) if bilanz.regelmarke else None),
         # Teil 2u: nur mit Netzlade-Zähler; der Netz-Anteil nur, wo der Tag einen Eigenverbrauch trägt.
@@ -965,6 +970,11 @@ def _r(v: float | None, dec: int) -> float | None:
 def _nz(v: float) -> float | None:
     """0-Σ → None (keine aktive Komponente an dem Tag)."""
     return round(v, 3) if abs(v) > 1e-9 else None
+
+
+def _mit_marke(v: float, erfasst: bool) -> float | None:
+    """Mit Marke «Zeile der Quelle» der gerundete Wert, auch 0 (Harte Regel Nr. 2 c); ohne Marke ``_nz``."""
+    return round(v, 3) if erfasst else _nz(v)
 
 
 async def _netzstrom_kette(db, anlage, speicher_invs, von: date, bis: date):
