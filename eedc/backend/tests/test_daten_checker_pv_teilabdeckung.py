@@ -188,3 +188,48 @@ async def test_einzel_endpoint_kennzahlen_unabhaengig_von_der_erfassungsform(db)
         r_gem.kennzahlen.eigenverbrauchsquote_prozent
         == r_agg.kennzahlen.eigenverbrauchsquote_prozent
     )
+
+
+async def test_n881_anlagenwert_ueber_den_geraeten_ist_ein_befund(db):
+    """N-881 Teil 2 (Befund ``md_anlagenwert_ueber_geraeten``): eine 0 der Quelle ist 0 — der Anlagenwert füllt sie
+    nicht mehr. Steht er dann über der Summe der Geräte, sagt der Checker es mit Sprung an das Feld der Quelle mit 0.
+
+    Gegenproben auf derselben Welt: der Ost-String ohne Wert (der Anlagenwert füllt ihn) und Ost 400 (Summe = Anlagenwert)
+    melden nichts.
+    """
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.services.daten_checker import DatenChecker
+
+    anlage, _ = await _seed_zwei_strings(db, aggregat=900.0, ost_wert=0.0)
+    anlage_id = anlage.id
+    ost_id = next(i.id for i in anlage.investitionen if i.bezeichnung == "Ost")
+
+    async def _befunde() -> list:
+        db.expire_all()
+        frische = list((await db.execute(
+            select(Anlage)
+            .options(selectinload(Anlage.investitionen).selectinload(Investition.monatsdaten))
+            .where(Anlage.id == anlage_id)
+        )).scalars())[0]
+        zeilen = list((await db.execute(select(Monatsdaten).where(Monatsdaten.anlage_id == frische.id))).scalars())
+        ergebnisse = await DatenChecker(db)._check_monatsdaten_plausibilitaet(frische, zeilen)
+        return [e for e in ergebnisse if e.code == "md_anlagenwert_ueber_geraeten"]
+
+    befunde = await _befunde()
+    assert len(befunde) == 1, befunde
+    assert "900" in befunde[0].meldung and "500" in befunde[0].meldung, befunde[0].meldung
+    ziel = befunde[0].ziel
+    assert ziel is not None and ziel.params.get("geraet") == ost_id, ziel
+    assert ziel.params.get("feld") == "pv_erzeugung_kwh", ziel
+
+    ost_imd = (await db.execute(select(InvestitionMonatsdaten).where(
+        InvestitionMonatsdaten.investition_id == ost_id))).scalar_one()
+    ost_imd.verbrauch_daten = {"pv_erzeugung_kwh": 400.0}
+    flag_modified(ost_imd, "verbrauch_daten")
+    await db.commit()
+    assert await _befunde() == [], "Summe der Geräte = Anlagenwert"
+
+    await db.delete(ost_imd)
+    await db.commit()
+    assert await _befunde() == [], "Ost ohne Wert: der Anlagenwert füllt ihn (P7), kein Befund"

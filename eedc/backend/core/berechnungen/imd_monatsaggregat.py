@@ -53,6 +53,7 @@ from backend.core.betriebsmodus import MODUS_ABDECKUNG_FELD, MODUS_STROM_FELD
 from backend.core.betriebsmodus import HEIZEN as _HEIZEN
 from backend.core.betriebsmodus import KUEHLEN as _KUEHLEN
 from backend.core.field_definitions import (
+    SONSTIGES_VERBRAUCH_FELDER,
     get_pv_erzeugung_kwh,
     get_sonstiges_verbrauch_kwh,
     get_wp_warmwasser_kwh,
@@ -77,6 +78,13 @@ class ImdTypBeitrag:
     """
 
     typ: str | None = None
+    #: **N-881 Teil 2 — «hat Wert» je Menge.** Die Namen der Mengen dieser Zeile (Feldnamen dieser Klasse:
+    #: ``bkw_erzeugung``, ``bkw_eigenverbrauch``, ``speicher_ladung``, ``speicher_entladung``, ``eauto_km``,
+    #: ``eauto_verbrauch``, ``eauto_v2h`` (Teil 3), ``sonstiges_erzeugung``, ``sonstiges_abgabe``), für die die Zeile einen
+    #: Wert trägt — auch 0 (``_hat``). Die Mengen selbst sind ``float`` mit 0-Default und können «0 erfasst» und «nichts
+    #: erfasst» nicht trennen; dieselbe Frage wie ``wp_strom_gemessen`` für die übrigen Typen des gespeicherten Zweigs von
+    #: *Cockpit → Monat* (Grundregel Quellentreue: eine 0 des Monatsabschlusses ist 0).
+    mengen_mit_wert: frozenset = frozenset()
 
     # PV-Module
     pv_erzeugung: float = 0.0
@@ -310,6 +318,24 @@ def _hat(data: dict, key: str) -> bool:
     return data.get(key) is not None
 
 
+def _mengen_mit_wert(data: dict, felder: dict[str, tuple[str, ...]]) -> frozenset:
+    """N-881 Teil 2: die Mengen (Schlüssel von ``felder``), für die eines ihrer Felder einen Wert trägt — auch 0."""
+    return frozenset(menge for menge, keys in felder.items() if any(_hat(data, k) for k in keys))
+
+
+def _sonstiges_mengen_mit_wert(data: dict, kategorie: str) -> frozenset:
+    """N-881 Teil 2: «hat Wert» der Erzeugung bzw. Abgabe eines sonstigen Geräts — dieselbe Kategorie-Weiche wie die
+    Mengen in ``imd_typ_beitrag``: Erzeuger mit Ersatzfeld (N-667), Gerät ohne Kategorie nur ``erzeugung_kwh``, Abgabe
+    nur ``abgabe_kwh``; Zähler und Verbraucher tragen keine Erzeugung."""
+    if ist_abgabe_kategorie(kategorie):
+        return _mengen_mit_wert(data, {"sonstiges_abgabe": ("abgabe_kwh",)})
+    if kategorie == "erzeuger":
+        return _mengen_mit_wert(data, {"sonstiges_erzeugung": ("erzeugung_kwh", *SONSTIGES_VERBRAUCH_FELDER)})
+    if not kategorie:
+        return _mengen_mit_wert(data, {"sonstiges_erzeugung": ("erzeugung_kwh",)})
+    return frozenset()
+
+
 def imd_typ_beitrag(
     inv, data: dict | None, source_provenance: dict | None = None
 ) -> ImdTypBeitrag:
@@ -337,6 +363,10 @@ def imd_typ_beitrag(
             bkw_eigenverbrauch=_f(data, "eigenverbrauch_kwh"),
             bkw_speicher_ladung=_f(data, "speicher_ladung_kwh"),
             bkw_speicher_entladung=_f(data, "speicher_entladung_kwh"),
+            mengen_mit_wert=_mengen_mit_wert(data, {
+                "bkw_erzeugung": ("pv_erzeugung_kwh", "erzeugung_kwh"),
+                "bkw_eigenverbrauch": ("eigenverbrauch_kwh",),
+            }),
         )
 
     if typ == "speicher":
@@ -346,6 +376,9 @@ def imd_typ_beitrag(
             speicher_entladung=_f(data, "entladung_kwh"),
             speicher_arbitrage=get_speicher_netzladung_kwh(data),
             speicher_ladepreis_cent=_f(data, "speicher_ladepreis_cent"),
+            mengen_mit_wert=_mengen_mit_wert(data, {
+                "speicher_ladung": ("ladung_kwh",), "speicher_entladung": ("entladung_kwh",),
+            }),
         )
 
     if typ == "waermepumpe":
@@ -508,6 +541,9 @@ def imd_typ_beitrag(
             eauto_verbrauch=_f(data, "verbrauch_kwh"),
             eauto_v2h=_f(data, "v2h_entladung_kwh"),
             eauto_ladung_pv_netz=_f(data, "ladung_pv_kwh") + _f(data, "ladung_netz_kwh"),
+            # N-881 Teil 3: auch V2H — eine gespeicherte 0 ist 0 (Tabelle, Cockpit → Monat/Jahr im abgeschlossenen Monat).
+            mengen_mit_wert=_mengen_mit_wert(data, {"eauto_km": ("km_gefahren",), "eauto_verbrauch": ("verbrauch_kwh",),
+                                                    "eauto_v2h": ("v2h_entladung_kwh",)}),
         )
 
     if typ == "wallbox":
@@ -593,6 +629,7 @@ def imd_typ_beitrag(
             sonstiges_einspeise_erloes_euro=erloes_euro,
             hat_einspeise_erloes=hat_erloes,
             sonstiges_abgabe=abgabe,
+            mengen_mit_wert=_sonstiges_mengen_mit_wert(data, kategorie),
         )
 
     return ImdTypBeitrag(typ=typ)

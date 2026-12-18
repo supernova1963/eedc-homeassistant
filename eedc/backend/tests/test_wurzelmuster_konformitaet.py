@@ -2283,7 +2283,9 @@ P10_SCHREIBEN_IMPORT_CHECKER: frozenset[str] = frozenset({
     # bewusst nur Mengen trägt.
     "backend/services/import_writer.py::zaehle_manuelle_werte",
     # Import / Export / Migration.
-    "backend/api/routes/ha_statistics.py::get_import_vorschau",
+    # N-881 Teil 3 (18.12.2026): der Lader der Vorschau steht in `_vorschau_kontext`, den Vorschau und Daten-Checker
+    # (`md_weicht_von_ha_ab`) teilen; bis dahin `::get_import_vorschau` (Gernots Wort 18.12.2026).
+    "backend/api/routes/ha_statistics.py::_vorschau_kontext",
     # RF-5: der Sammelimport lädt die Gerätezeile in der Phase, die sie anlegt bzw. einbucht (Schreibweg).
     "backend/api/routes/ha_statistics_import.py::_schreibe_geraetewerte",
     # HA-Bauform E4b Teil A (06.10.2026, Entscheid H-A2): LÖSCHPFAD. Entfernt die Modulwerte eines Monats, die der
@@ -2596,11 +2598,15 @@ P10_PER_INVESTITION_PHASE: dict[str, str] = {
     # RF-5 (Serie „Funktion vor Datei"): Phasen der HA-Import-Vorschau. Sie vergleichen die vorhandenen
     # Gerätewerte mit HA (Import-Pfad, `P10_SCHREIBEN_IMPORT_CHECKER`); die Zeilen lädt die Route selbst.
     "backend/api/routes/ha_statistics.py::_lokale_pv_summen":
-        "backend/api/routes/ha_statistics.py::get_import_vorschau",
+        "backend/api/routes/ha_statistics.py::_vorschau_kontext",
     "backend/api/routes/ha_statistics.py::_vergleiche_investitionen":
-        "backend/api/routes/ha_statistics.py::get_import_vorschau",
+        "backend/api/routes/ha_statistics.py::_vorschau_kontext",
     "backend/api/routes/ha_statistics.py::_bkw_eigene_werte_kwh":
-        "backend/api/routes/ha_statistics.py::get_import_vorschau",
+        "backend/api/routes/ha_statistics.py::_vorschau_kontext",
+    # N-881 Teil 3: Paare «gespeichert gegen HA» für den Befund `md_weicht_von_ha_ab` — dieselbe Phase wie
+    # `_vergleiche_investitionen` (Checker-Pfad, vergleicht die gespeicherte Gerätezahl mit HA, bildet keine Monatsgröße).
+    "backend/api/routes/ha_statistics.py::_paare_des_monats":
+        "backend/api/routes/ha_statistics.py::_vorschau_kontext",
     # RF-42 (3.11.2026): Phasen der Einmal-Migration Phase 2a (Heimladung E-Auto → Wallbox; Boot über
     # `_apply_once("phase_2a_emob_canonical_source")`, seit v3.36.0). Lader ist der Orchestrator
     # `migrate_emob_canonical_source` (`P10_SCHREIBEN_IMPORT_CHECKER`, «Import / Export / Migration»), die beiden

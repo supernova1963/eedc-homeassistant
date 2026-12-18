@@ -519,6 +519,24 @@ def _spez_ertrag_nenner(fakt: MonatsFakt, investitionen: Sequence, referenz_kwp:
     return {"spez_ertrag_nenner_kwp": nenner_kwp} if nenner_kwp > 0 else {}
 
 
+def _speicher_felder(fakt) -> dict:
+    """Die Speicher-Felder des Monatswerts. N-881 Teil 2 (Grundregel Quellentreue): ein Monat, dessen Speicher-Zeile
+    Ladung oder Entladung mit Wert trägt (``MetaFakten.mengen_mit_wert``), geht auch mit 0 hinaus — «kein Zyklus» ist
+    eine Aussage; ohne Wert (keine Zeile, kein Feld) fehlen die Felder wie bisher. Ein Tageswert ohne Zeile setzt keine
+    Marke und geht nur über 0 hinaus. Die Netzladung bleibt bei «über 0»."""
+    speicher = fakt.speicher
+    mit_wert = {"speicher_ladung", "speicher_entladung"} & fakt.meta.mengen_mit_wert
+    if not (speicher.ladung_kwh > 0 or speicher.entladung_kwh > 0 or mit_wert):
+        return {}
+    felder = {
+        "speicher_ladung_kwh": round(speicher.ladung_kwh, 1),
+        "speicher_entladung_kwh": round(speicher.entladung_kwh, 1),
+    }
+    if speicher.netzladung_kwh > 0:
+        felder["speicher_ladung_netz_kwh"] = round(speicher.netzladung_kwh, 1)
+    return felder
+
+
 def _monatswert(
     fakt: MonatsFakt,
     *,
@@ -629,12 +647,7 @@ def _monatswert(
     if co2.co2_gesamt_kg > 0:
         monatswert_data["co2_vermieden_kg"] = round(co2.co2_gesamt_kg, 1)
 
-    speicher = fakt.speicher
-    if speicher.ladung_kwh > 0 or speicher.entladung_kwh > 0:
-        monatswert_data["speicher_ladung_kwh"] = round(speicher.ladung_kwh, 1)
-        monatswert_data["speicher_entladung_kwh"] = round(speicher.entladung_kwh, 1)
-        if speicher.netzladung_kwh > 0:
-            monatswert_data["speicher_ladung_netz_kwh"] = round(speicher.netzladung_kwh, 1)
+    monatswert_data.update(_speicher_felder(fakt))
 
     wp = fakt.wp
     # HA-Bauform E4d (Bauplan §8a, Rest N-585): ein GEMESSENER Strom von 0 ist ein Wert (`strom_gemessen`) — der Monat

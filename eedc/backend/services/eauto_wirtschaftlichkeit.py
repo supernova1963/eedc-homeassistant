@@ -1022,6 +1022,20 @@ class EmobLadungPool:
     #: Aufteilung hat PV 0 als «kein Wert». Der PV-Anteil ist ``pv_kwh ÷ ladung_mit_pv_wert_kwh`` (Layer
     #: ``pv_anteil_prozent``); 0 ⇒ keine Aussage («—»). Trägt jede Ladung einen Wert, ist er bitgleich ``ladung_kwh``.
     ladung_mit_pv_wert_kwh: float = 0.0
+    #: N-881 Teil 3 (Entscheid Gernot 17.12.2026: «Wenn der Monatsabschluss (manuell oder Import) = 0 ist, dann zeigt Monat
+    #: und Jahr 0»): die Pool-Mengen, für die eine gelesene Zeile einen Wert trägt — auch 0. Namen ``emob_extern_kwh``,
+    #: ``emob_extern_euro``, ``emob_ladevorgaenge`` (``POOL_MENGEN``); gesetzt beim Lesen der Zeilen
+    #: (``summiere_emob_quelle``) und im Topf für die gewählte Extern-Seite (``emob_heimladung_phasen._topf_des_monats``).
+    #: Die Monats-Fakten führen sie in ``MetaFakten.mengen_mit_wert``.
+    mengen_mit_wert: frozenset = frozenset()
+
+
+#: N-881 Teil 3: die Pool-Mengen mit Marke «hat Wert» und ihr Feld an der Zeile.
+POOL_MENGEN: dict[str, str] = {
+    "emob_extern_kwh": "ladung_extern_kwh",
+    "emob_extern_euro": "ladung_extern_euro",
+    "emob_ladevorgaenge": "ladevorgaenge",
+}
 
 
 def summiere_emob_quelle(imd_data: Iterable[dict]) -> EmobLadungPool:
@@ -1039,8 +1053,10 @@ def summiere_emob_quelle(imd_data: Iterable[dict]) -> EmobLadungPool:
     pv = netz = extern_kwh = extern_euro = ladevorgaenge = 0.0
     mit_wert = 0.0
     ohne_wert = False
+    marken: set[str] = set()
     for d in imd_data:
         d = d or {}
+        marken.update(menge for menge, feld in POOL_MENGEN.items() if d.get(feld) is not None)
         p, n = get_emob_pv_netz_kwh(d, total_kwh=get_eauto_ladung_kwh(d))
         pv += p
         netz += n
@@ -1054,7 +1070,7 @@ def summiere_emob_quelle(imd_data: Iterable[dict]) -> EmobLadungPool:
         ladevorgaenge += d.get("ladevorgaenge", 0) or 0
     # Trägt jede Ladung einen Wert, ist die Basis genau `pv + netz` (bitgleich `ladung_kwh`, kein Rundungsunterschied).
     return EmobLadungPool(pv + netz, pv, netz, extern_kwh, extern_euro,
-                          ladevorgaenge, "", mit_wert if ohne_wert else pv + netz)
+                          ladevorgaenge, "", mit_wert if ohne_wert else pv + netz, frozenset(marken))
 
 
 def waehle_extern_paar(

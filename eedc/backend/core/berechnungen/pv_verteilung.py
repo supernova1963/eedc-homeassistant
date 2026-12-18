@@ -409,6 +409,31 @@ def wandlungsverluste_prozent(verluste_kwh: Optional[float], strings_kwh: Option
     return verluste_kwh / strings_kwh * 100
 
 
+def anlagenwert_ueber_geraeten_kwh(
+    anlagenwert_kwh: Optional[float], geraete_kwh: Optional[float], *, schwelle_prozent: float,
+) -> Optional[float]:
+    """N-881 Teil 2: um wie viel der gespeicherte Anlagenwert eines Monats (``Monatsdaten.pv_erzeugung_kwh``) über der
+    Summe der eigenen Werte aller PV-Quellen liegt — ``Anlagenwert − Σ Geräte``, wenn die Differenz mehr als
+    ``schwelle_prozent`` der Summe beträgt; sonst ``None``. Beispiel: Anlagenwert 1200, Strings 0 + 500 + 300 ⇒ 400.
+    Eine Summe von 0 macht jeden Anlagenwert über 0 zur Differenz (alle Zähler standen, der Anlagenwert nicht).
+
+    Gelesen vom Daten-Checker (``monatsdaten_plausibilitaet._anlagenwert_ueber_geraeten``): eedc rechnet in diesem
+    Monat mit der Summe der Geräte (P7: ein eigener Wert schlägt den Anlagenwert), die Differenz fällt ohne Satz weg."""
+    if anlagenwert_kwh is None or geraete_kwh is None:
+        return None
+    differenz = anlagenwert_kwh - geraete_kwh
+    return differenz if differenz > geraete_kwh * schwelle_prozent / 100 else None
+
+
+def gemessene_module_mit_null(pv_je_modul: dict[int, "PvModulWert"]) -> Optional[list[int]]:
+    """N-881 Teil 2: trägt jedes Modul des Monats einen eigenen Wert (``QUELLE_GEMESSEN``), die Modul-IDs mit 0 kWh
+    (aufsteigend, auch leer); sonst ``None`` — dann füllt der Anlagenwert eine Lücke, und der Monat ist kein Fall für
+    ``anlagenwert_ueber_geraeten_kwh``. Gelesen vom Daten-Checker (``_anlagenwert_ueber_geraeten``: Sprungziel)."""
+    if any(w.quelle != QUELLE_GEMESSEN for w in pv_je_modul.values()):
+        return None
+    return sorted(i for i, w in pv_je_modul.items() if w.pv_erzeugung_kwh == 0)
+
+
 #: N-732: unter dieser Abnahme ist ein negatives Δ Rundungsrauschen der Gleitkomma-Summe — derselbe Wert wie
 #: `daten_checker/datenquelle/ha_rueckgang.TOLERANZ_KWH` (dort benannt, hier aus der Verteilung genommen).
 RUECKGANG_TOLERANZ_KWH = 1e-6

@@ -91,6 +91,10 @@ class _RohMonat:
         #: Verwechslung, die `hat_sonstigen_erzeuger` auf der anderen Seite
         #: verhindert (P4).
         self.hat_sonstigen_verbraucher = False
+        #: N-881 Teil 2: die Mengen des Monats, die eine sichtbare Zeile mit Wert trägt — auch 0
+        #: (``ImdTypBeitrag.mengen_mit_wert``; ohne abtretende BKW, Dienstwagen, Gastfahrzeuge und die km der Hybride,
+        #: deren Erfassung ``bau._emob_km_der_hybride`` entscheidet).
+        self.mengen_mit_wert: set[str] = set()
         self.bkw_je_investition: dict[int, float] = {}
         self.bkw_erzeugung = 0.0
         self.bkw_eigenverbrauch = 0.0
@@ -444,6 +448,7 @@ class _RohMonat:
         # (`_erz_gewichte` + `_bkw_gewichte`).
         # Dort wäre es die Doppelzählung ein zweites Mal, auf der Geldachse.
         if not hat_abgetreten:
+            self.mengen_mit_wert |= b.mengen_mit_wert
             self.bkw_je_investition[inv.id] = (
                 self.bkw_je_investition.get(inv.id, 0.0) + b.bkw_erzeugung
             )
@@ -457,6 +462,7 @@ class _RohMonat:
         ``Preis × kWh`` und Gewicht ``kWh`` — RF-62, Phase von ``falte``; je Speicher Entladung und Netzladung (N2)."""
         self.speicher_ladung += b.speicher_ladung
         self.speicher_entladung += b.speicher_entladung
+        self.mengen_mit_wert |= b.mengen_mit_wert
         self.speicher_netzladung += b.speicher_arbitrage
         if inv is not None:
             je = self.speicher_je.setdefault(str(inv.id), [0.0, 0.0])
@@ -637,8 +643,10 @@ class _RohMonat:
                 # das entscheidet `bau._emob_km_der_hybride` mit dem Monat.
                 self.hybrid_km_zeilen[inv.id] = (inv, data)
                 km = 0.0
+                self.mengen_mit_wert |= b.mengen_mit_wert - {"eauto_km"}
             else:
                 km = b.eauto_km
+                self.mengen_mit_wert |= b.mengen_mit_wert
             self.eauto_km += km
             self.eauto_fahrverbrauch += b.eauto_verbrauch
             self.eauto_v2h += b.eauto_v2h
@@ -666,6 +674,7 @@ class _RohMonat:
         self.sonstiges_bezug_netz += b.sonstiges_bezug_netz
         self.sonstiges_einspeise_erloes_euro += b.sonstiges_einspeise_erloes_euro
         self.sonstiges_abgabe += b.sonstiges_abgabe
+        self.mengen_mit_wert |= b.mengen_mit_wert
         g = self.sonstiges_je_geraet.setdefault(
             inv.id,
             {"erzeugung": 0.0, "verbrauch": 0.0, "eigenverbrauch": 0.0,

@@ -475,7 +475,9 @@ async def test_c8_nenner_wie_cockpit_und_n878_erfasste_null_geht_mit(db):
     C-8 (N-877): jeder Monatswert trägt den Nenner von Cockpit → Monat — im Juni 10,0 (das Balkonkraftwerk ist am
     Monatsende noch nicht da), im Juli 10,8; der Kopf behält die Anlagenleistung (Größenklasse, Kennung).
     N-878 (E-12): «Ladung PV» = 0 an der Wallbox (Juni) geht als 0,0 mit; ohne erfassten Wert (Juli) fehlt das Feld —
-    die Gegenprobe in derselben Welt."""
+    die Gegenprobe in derselben Welt.
+    N-881 Teil 2: ein Speicher mit 0/0 im Monatsabschluss (Juni) geht als 0,0 mit — der Server nimmt 0 an
+    (``MonatswertInput.speicher_*_kwh``: ``ge=0``); ohne Speicherzeile (Juli) fehlen beide Felder."""
     from backend.api.routes.aktueller_monat import get_aktueller_monat
 
     anlage = Anlage(anlagenname="C8", leistung_kwp=10.0)
@@ -487,8 +489,12 @@ async def test_c8_nenner_wie_cockpit_und_n878_erfasste_null_geht_mit(db):
                       anschaffungsdatum=date(2026, 7, 10), parameter={"leistung_wp": 200, "anzahl": 4})
     wallbox = Investition(anlage_id=anlage.id, typ="wallbox", bezeichnung="WB",
                           anschaffungsdatum=date(2024, 1, 1), parameter={})
-    db.add_all([pv, bkw, wallbox])
+    akku = Investition(anlage_id=anlage.id, typ="speicher", bezeichnung="Akku",
+                       anschaffungsdatum=date(2024, 1, 1), parameter={"kapazitaet_kwh": 10.0})
+    db.add_all([pv, bkw, wallbox, akku])
     await db.flush()
+    db.add(InvestitionMonatsdaten(investition_id=akku.id, jahr=2026, monat=6,
+                                  verbrauch_daten={"ladung_kwh": 0.0, "entladung_kwh": 0.0}))
     for monat, wb_daten in ((6, {"ladung_kwh": 100.0, "ladung_pv_kwh": 0.0}), (7, {"ladung_kwh": 100.0})):
         db.add(Monatsdaten(anlage_id=anlage.id, jahr=2026, monat=monat, einspeisung_kwh=400.0, netzbezug_kwh=100.0))
         db.add(InvestitionMonatsdaten(investition_id=pv.id, jahr=2026, monat=monat,
@@ -507,3 +513,5 @@ async def test_c8_nenner_wie_cockpit_und_n878_erfasste_null_geht_mit(db):
     assert je_monat[6]["wallbox_ladung_pv_kwh"] == 0.0, "die erfasste 0 an «Ladung PV» fehlt in der Sendung"
     assert "wallbox_ladung_pv_kwh" not in je_monat[7], "ohne erfassten Wert ging ein PV-Wert hinaus"
     assert je_monat[7]["wallbox_ladung_kwh"] == pytest.approx(100.0)
+    assert (je_monat[6]["speicher_ladung_kwh"], je_monat[6]["speicher_entladung_kwh"]) == (0.0, 0.0), je_monat[6]
+    assert not {"speicher_ladung_kwh", "speicher_entladung_kwh"} & set(je_monat[7]), je_monat[7]

@@ -343,14 +343,16 @@ def _zeile_bilanz_und_geld(
 
 # ── Tabellen-Spalten (Auftrag 28.10.2026): E-Mobilität und Wärme/Klima für *Auswertungen → Tabellen* ────────────────
 # Keine neue Formel: Mengen kommen aus den Monats-Fakten, Kennzahlen aus den Funktionen, die sie heute schon für eine
-# andere Sicht liefern. Die Mengen ohne Gemessen-Marke in den Fakten folgen der Regel von *Cockpit → Monat*
-# (`aktueller_monat/komponenten.py`: «nur mit Wert», `> 0`, sonst «—»), der Betriebsart-Split nur mit Aufteilung
+# andere Sicht liefern. Die Mengen folgen der Regel von *Cockpit → Monat* (`aktueller_monat/komponenten.py`: «nur mit
+# Wert» — über 0 oder mit Marke `MetaFakten.mengen_mit_wert`, N-881 Teil 3; sonst «—»), der Betriebsart-Split nur mit Aufteilung
 # (`hat_modus_split`), die Zusatzheizung nur gemessen (`heizstab_kwh` ist `None` ohne Zähler).
 
 
-def _mit_wert(wert: float, stellen: int = 1):
-    """Eine Menge «nur mit Wert» wie in *Cockpit → Monat* — 0 ⇒ ``None`` (die Fakten führen keine Gemessen-Marke)."""
-    return round(wert, stellen) if wert > 0 else None
+def _mit_wert(wert: float, stellen: int = 1, *, hat_wert: bool = False):
+    """Eine Menge «nur mit Wert» wie in *Cockpit → Monat* — ohne Wert ``None``. N-881 Teil 3: trägt der Monat für die
+    Menge eine Marke «hat Wert» (``MetaFakten.mengen_mit_wert``, eine gespeicherte 0 des Monatsabschlusses), ist auch
+    0 ein Wert; ohne Marke bleibt 0 ⇒ ``None`` (so weiter die Kälte, ``test_bs8_funktions_gruppen.py``)."""
+    return round(wert, stellen) if wert > 0 or hat_wert else None
 
 
 async def wp_funktionen_des_monats(kx: _TabellenKontext, f, typen) -> tuple:
@@ -383,14 +385,15 @@ def _zeile_emob_zusatz(f, typen) -> dict[str, Any]:
     hat_auto = "e-auto" in typen
     hat_emob = hat_auto or "wallbox" in typen
     eff = eauto_effizienz_des_fakts(emob)
+    mit = f.meta.mengen_mit_wert  # N-881 Teil 3: eine gespeicherte 0 ist 0
     return dict(
-        eauto_fahrverbrauch_kwh=_mit_wert(emob.fahrverbrauch_kwh) if hat_auto else None,
+        eauto_fahrverbrauch_kwh=_mit_wert(emob.fahrverbrauch_kwh, hat_wert="eauto_verbrauch" in mit) if hat_auto else None,
         eauto_verbrauch_kwh_100km=round(eff.wert, 2) if hat_auto and eff.wert is not None else None,
         eauto_verbrauch_basis_km=round(eff.km, 2) if hat_auto and eff.wert is not None else None,
-        eauto_v2h_entladung_kwh=_mit_wert(emob.v2h_entladung_kwh) if hat_auto else None,
-        emob_ladung_extern_kwh=_mit_wert(emob.extern_kwh) if hat_emob else None,
-        emob_ladung_extern_euro=_mit_wert(emob.extern_euro, 2) if hat_emob else None,
-        emob_ladevorgaenge=_mit_wert(emob.ladevorgaenge, 0) if hat_emob else None,
+        eauto_v2h_entladung_kwh=_mit_wert(emob.v2h_entladung_kwh, hat_wert="eauto_v2h" in mit) if hat_auto else None,
+        emob_ladung_extern_kwh=_mit_wert(emob.extern_kwh, hat_wert="emob_extern_kwh" in mit) if hat_emob else None,
+        emob_ladung_extern_euro=_mit_wert(emob.extern_euro, 2, hat_wert="emob_extern_euro" in mit) if hat_emob else None,
+        emob_ladevorgaenge=_mit_wert(emob.ladevorgaenge, 0, hat_wert="emob_ladevorgaenge" in mit) if hat_emob else None,
     )
 
 

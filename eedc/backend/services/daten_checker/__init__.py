@@ -193,6 +193,9 @@ class DatenChecker(
         # Sensorwechsel U3 a (G2): gespeicherter Monatswert eines vom Wechsel berührten Monats, der nicht mehr zur Quelle passt
         # — «Monat öffnen».
         ergebnisse.extend(await self._check_monatswert_ueberholt(anlage))
+        # N-881 Teil 3: gespeicherter Monatsabschluss gegen den Monatswert in Home Assistant — ohne die Monate der beiden davor.
+        from .datenquelle.monatswert_ha import genannte_monate
+        ergebnisse.extend(await self._check_md_weicht_von_ha_ab(anlage, genannte_monate(ergebnisse)))
         ergebnisse.extend(await self._check_sensor_mapping_lts(anlage))
         ergebnisse.extend(await self._check_sensor_mapping_einheit(anlage))
         # P-433-3 S1: Vorlauf/Rücklauf/Zusatzheizung ohne `state_class: measurement` — Live ja, Tagesverlauf nein.

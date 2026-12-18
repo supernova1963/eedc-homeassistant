@@ -480,7 +480,8 @@ def _topf_des_monats(
     )
     # N-873: welche Seite das Paar trägt — das Extern der Auto-Seite gehört je Auto zu seiner Zeile (dieselben Zeilen,
     # dieselbe Summe wie ``ea``), das der Wallbox-Zeile (Altbestand) zu keinem Auto. Nichts wird verteilt.
-    if extern_von_der_autoseite(wb.extern_kwh, wb.extern_euro, ea.extern_kwh, ea.extern_euro):
+    autoseite = extern_von_der_autoseite(wb.extern_kwh, wb.extern_euro, ea.extern_kwh, ea.extern_euro)
+    if autoseite:
         extern_je_auto = {
             i: float(z.get("ladung_extern_kwh") or 0) for i, z in zeilen.items() if (z.get("ladung_extern_kwh") or 0) > 0
         }
@@ -497,7 +498,19 @@ def _topf_des_monats(
         ladevorgaenge=max(wb.ladevorgaenge, ea.ladevorgaenge),
         quelle=name,
         ladung_mit_pv_wert_kwh=mit_pv_wert,
+        mengen_mit_wert=_marken_des_topfs(wb, ea, autoseite),
     ), extern_je_auto, extern_ohne_auto_kwh
+
+
+def _marken_des_topfs(wb: EmobLadungPool, ea: EmobLadungPool, autoseite: bool) -> frozenset:
+    """N-881 Teil 3: «hat Wert» der Pool-Mengen des Topfs (``EmobLadungPool.mengen_mit_wert``). Das Extern-Paar trägt die
+    Marken der Seite, von der es kommt (``waehle_extern_paar``); sind beide Paare gleich, ist die Seite nicht zu
+    unterscheiden — dann gilt die Marke einer der beiden. Die Ladevorgänge sind das Maximum beider Seiten: eine Marke
+    einer Seite genügt."""
+    extern = {"emob_extern_kwh", "emob_extern_euro"}
+    gleich = (wb.extern_kwh, wb.extern_euro) == (ea.extern_kwh, ea.extern_euro)
+    seite = (wb.mengen_mit_wert | ea.mengen_mit_wert) if gleich else (ea if autoseite else wb).mengen_mit_wert
+    return frozenset((seite & extern) | ((wb.mengen_mit_wert | ea.mengen_mit_wert) - extern))
 
 
 def _ladung_mit_pv_wert(autos: _AutosDesMonats, w1: bool, wb_pv_hat_wert: bool, rest_kwh: float, topf_kwh: float) -> float:

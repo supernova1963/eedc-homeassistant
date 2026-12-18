@@ -47,6 +47,20 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Zahl. Ein Sensor, der hängt, während die Sonne scheint, ist ein Fehler an der Quelle: den richtigen Wert eintragen oder
   das Feld leeren, damit der Gesamtzähler es füllt. Steht der PV-Zähler der Wallbox, obwohl mit Sonnenstrom geladen wurde,
   zeigt eedc 0 % wie Home Assistant; soll eedc den Anteil aus den Stundenwerten berechnen, leere das Feld „Ladung PV“.
+  **Auch eine 0 im Monatsabschluss ist 0.** Trägt der Abschluss eines vergangenen Monats eine 0 – eingetragen oder
+  importiert –, zeigen *Cockpit → Monat* und *Cockpit → Jahr* jetzt 0; bisher füllte Home Assistant die 0 mit seinem
+  Wert (etwa Speicher 0/0 im Abschluss, angezeigt 100/90 kWh aus Home Assistant). Das gilt für PV, Speicher,
+  Balkonkraftwerk, Wärmepumpe, Kilometer und Verbrauch des E-Autos und sonstige Erzeuger; im laufenden Monat gewinnt
+  weiter der frischere Wert. Liegt dein PV-Gesamtwert der Anlage über der Summe der
+  Werte deiner PV-Quellen, sagt es der Daten-Checker („Anlagenwert über der Summe der Geräte“, Knopf „Monat öffnen“) –
+  eedc rechnet mit der Summe der Geräte. Die Community bekommt eine 0 am Speicher als 0.
+  Dasselbe gilt jetzt für V2H-Rückspeisung und externe Ladung des E-Autos in *Cockpit → Monat* (abgeschlossener Monat)
+  und *Cockpit → Jahr* und in *Auswertungen → Tabelle* zusätzlich für externe Ladung in €, Ladevorgänge und
+  Fahrverbrauch: eine 0 im Abschluss steht als 0, „—“ nur bei leerem Feld. **Neu im Daten-Checker:** „Monatsabschluss
+  weicht vom Monatswert in Home Assistant ab“ (Hinweis, Knopf „Monat öffnen“). Weicht ein gespeicherter Monatswert an
+  einem Zähler um mindestens 2 kWh und 5 % von dem ab, was Home Assistant heute für den Monat führt, nennt der
+  Daten-Checker das Feld, die Zahl der Monate und den Monat mit der größten Abweichung. eedc zeigt weiter den
+  gespeicherten Wert; stimmt er nicht, berichtigst du ihn im Monat oder übernimmst den Wert mit dem Statistik-Import.
 - **Auswertungen → Prognose: NoxCast am Stand „Abend“ mit seiner Vorhersage.** Am Stand „Abend“ ging NoxCast mit
   „Erwartung heute“ in Prognosegüte und Quellen-Vergleich ein – am Abend ist das der Ertrag, den NoxCast selbst gezählt hat,
   keine Vorhersage. NoxCast stand dort deshalb fast fehlerfrei da und alle anderen Quellen deutlich schlechter. Jetzt zählt

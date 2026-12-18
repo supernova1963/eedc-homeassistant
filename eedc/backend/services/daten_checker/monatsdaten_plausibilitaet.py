@@ -10,6 +10,7 @@ jeder Zeile sind Anwender-Verträge; die Reihenfolge der Meldungen ergibt sich a
 
 from typing import NamedTuple, Optional
 
+from backend.core.berechnungen.pv_verteilung import anlagenwert_ueber_geraeten_kwh, gemessene_module_mit_null
 from backend.core.field_definitions import get_speicher_netzladung_kwh
 from backend.core.zahlenformat import fmt_zahl
 from backend.models.anlage import Anlage
@@ -488,6 +489,50 @@ def _energiebilanz_negativ(
             # Bilanz rechnerisch positiv, aber Batterie-Daten fehlen → Warnung dass Wert unzuverlässig
             pass  # bereits durch Check 0 abgedeckt
     return ergebnisse
+
+
+def _anlagenwert_ueber_geraeten(kat, prefix: str, anlagenzeile: Monatsdaten, fakt) -> list[CheckErgebnis]:
+    """Prüfung 7 (N-881 Teil 2): der gespeicherte Anlagenwert liegt über der Summe der eigenen Werte aller PV-Quellen.
+
+    Nur in einem Monat mit gespeichertem Anlagenwert, in dem jede PV-Quelle einen eigenen Wert trägt (alle Module
+    «gemessen», kein Balkonkraftwerk mit Anteil am Anlagenwert) — dann rechnet eedc mit der Summe der Geräte (P7), und die
+    Differenz fiele ohne Satz weg. Ein Monat, den die Kanäle mit Anlagenzähler decken
+    (``erzeugung.wandlungsverluste_bezug_kwh``), gehört zur Regel (b) der Kategorie Messpunkt
+    (``messpunkt_zaehler_mehr_als_strings``) — kein Monat in beiden. Schwelle wie dort (``MEHR_ALS_STRINGS_PROZENT``).
+    Die Frage handelt VOM gespeicherten Feld (Empfängername ``anlagenzeile`` wie ``pv_sprung``)."""
+    from backend.services.daten_checker.datenquelle.messpunkt import MEHR_ALS_STRINGS_PROZENT
+
+    if fakt is None or anlagenzeile.pv_erzeugung_kwh is None:
+        return []
+    erz = fakt.erzeugung
+    module = erz.pv_je_modul
+    bkw = fakt.bkw.erzeugung_je_investition
+    if erz.wandlungsverluste_bezug_kwh is not None or erz.bkw_aus_anlagenwert_je_investition or not (module or bkw):
+        return []
+    null_module = gemessene_module_mit_null(module)
+    if null_module is None:
+        return []
+    differenz = anlagenwert_ueber_geraeten_kwh(
+        anlagenzeile.pv_erzeugung_kwh, erz.pv_kwh, schwelle_prozent=MEHR_ALS_STRINGS_PROZENT)
+    if differenz is None:
+        return []
+    null_bkw = sorted(i for i, kwh in bkw.items() if kwh == 0)
+    sprung = (null_module or null_bkw or sorted(module) or sorted(bkw))[0]
+    return [CheckErgebnis(
+        kategorie=kat, schwere=CheckSeverity.INFO, code="md_anlagenwert_ueber_geraeten",
+        meldung=(f"{prefix}: Anlagenwert über der Summe der Geräte ({fmt_zahl(anlagenzeile.pv_erzeugung_kwh, 0)} "
+                 f"gegen {fmt_zahl(erz.pv_kwh, 0)} kWh)"),
+        details=(
+            f"Im Monatsabschluss steht als PV-Gesamtwert der Anlage {fmt_zahl(anlagenzeile.pv_erzeugung_kwh, 1)} kWh, "
+            f"die PV-Quellen tragen zusammen {fmt_zahl(erz.pv_kwh, 1)} kWh — {fmt_zahl(differenz, 1)} kWh weniger"
+            + (f"; {len(null_module) + len(null_bkw)} Quelle(n) mit 0 kWh" if null_module or null_bkw else "")
+            + ". eedc rechnet mit der Summe der Geräte: jede Quelle mit eigenem Wert behält ihn, auch eine 0. Hat eine "
+            "Quelle wirklich nichts erzeugt, ist nichts zu tun. Stand ihr Zähler in Home Assistant still, das Feld «PV-Erzeugung» "
+            "(Balkonkraftwerk: «Erzeugung») dieser Quelle im Monat leeren (dann füllt der Anlagenwert ihren Anteil) oder den "
+            "richtigen Wert eintragen."
+        ),
+        ziel=ziel_monat_label(prefix, geraet=sprung, feld="pv_erzeugung_kwh"),
+    )]
 
 
 class MonatsdatenPlausibilitaetChecks:

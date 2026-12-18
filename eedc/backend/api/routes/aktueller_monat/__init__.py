@@ -697,10 +697,14 @@ async def _berechne_monat(
     zugeordneten HA-Sensor hier also **nicht** verdrängt — die Zuordnung
     stehen zu lassen kostet ihn nichts.
 
-    Was „fehlend" heißt, entscheiden die `> 0`-Gates in `_collect_saved_data`:
-    eine gespeicherte 0,0 gilt der Kaskade nicht als Wert und darf gefüllt
-    werden — bei Einspeisung und Netzbezug nur, wenn die 0 nicht geliefert
-    ist (`netzfeld_ist_erfasst`, N-734: ohne Herkunftseintrag). Begründung im
+    Was „fehlend" heißt, entscheidet `_collect_saved_data`: ⭐ im **abgeschlossenen**
+    Monat ist seit N-881 Teil 2 (Entscheid Gernot 17.12.2026) eine gespeicherte 0
+    ein Wert, wenn die Zeile das Feld trägt (Marken der Monats-Fakten,
+    ``MetaFakten.mengen_mit_wert``, ``WpFakten.strom_gemessen``/``waerme_gemessen``)
+    — Cockpit → Monat und → Jahr zeigen dann 0, keine andere Quelle füllt; ein Feld
+    ohne Wert in der Zeile bleibt frei. Im **laufenden** Monat bleibt das `> 0`-Gate
+    (Zwischenstand). Einspeisung und Netzbezug zählen, wenn sie erfasst sind
+    (`netzfeld_ist_erfasst`, N-734: Herkunftseintrag oder Wert ≠ 0). Begründung im
     Docstring dort.
 
     ⭐ **Eine gemessene 0 der Quellen HA-Statistik, MQTT und Tagesebene ist ein Wert**
@@ -922,7 +926,7 @@ async def _berechne_monat(
     wp_strom_warmwasser = _out["wp_strom_warmwasser"]
     wp_warmwasser = _out["wp_warmwasser"]
     # ── geraete_sicht (Vorlage 2: Abschnitt in komponenten.py, Schnittstelle 13 ein / 15 aus) ──
-    _out = geraete_sicht(_wp_kennzahlen_je_geraet=_wp_kennzahlen_je_geraet, emob_entscheid=emob_entscheid, get_val=get_val, investitionen=investitionen, mf_bkw=mf_bkw, mf_emob=mf_emob, mf_sonstiges=mf_sonstiges, netzbezug_preis_effektiv_cent=netzbezug_preis_effektiv_cent, speicher_eff_ladepreis=speicher_eff_ladepreis, speicher_imd_ladepreis=speicher_imd_ladepreis, speicher_ladung_netz=speicher_ladung_netz, wp_arbeitszahl=wp_arbeitszahl, wp_az_funktion=wp_az_funktion, wp_az_kuehlen=wp_az_kuehlen)
+    _out = geraete_sicht(_wp_kennzahlen_je_geraet=_wp_kennzahlen_je_geraet, emob_entscheid=emob_entscheid, emob_mit_wert=(monats_fakt.meta.mengen_mit_wert if monats_fakt is not None and not ist_aktueller_monat else frozenset()), get_val=get_val, investitionen=investitionen, mf_bkw=mf_bkw, mf_emob=mf_emob, mf_sonstiges=mf_sonstiges, netzbezug_preis_effektiv_cent=netzbezug_preis_effektiv_cent, speicher_eff_ladepreis=speicher_eff_ladepreis, speicher_imd_ladepreis=speicher_imd_ladepreis, speicher_ladung_netz=speicher_ladung_netz, wp_arbeitszahl=wp_arbeitszahl, wp_az_funktion=wp_az_funktion, wp_az_kuehlen=wp_az_kuehlen)
     bkw_eigenverbrauch = _out["bkw_eigenverbrauch"]
     emob_ladung_extern = _out["emob_ladung_extern"]
     emob_ladung_netz = _out["emob_ladung_netz"]
@@ -1334,7 +1338,7 @@ async def _quellen_des_monats(
         kontext = await lade_monats_kontext(db, anlage, jahr)
     monats_fakt = kontext.fakten.get((jahr, monat))
 
-    saved = _collect_saved_data(monats_fakt)
+    saved = _collect_saved_data(monats_fakt, null_ist_wert=not ist_aktueller_monat)  # N-881 Teil 2
     connector = await _collect_connector_data(anlage, jahr, monat)
     mqtt_energy = (
         await _collect_mqtt_inbound_data(db, anlage, investitionen, jahr, monat)

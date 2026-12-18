@@ -47,6 +47,7 @@ from .ziele import (
 from backend.core.zahlenformat import fmt_zahl
 from .monatsdaten_plausibilitaet import (
     MonatsdatenPlausibilitaetChecks,
+    _anlagenwert_ueber_geraeten,
     _batterie_legacy_fehlt,
     _beide_kernfelder_null,
     _energiebilanz_negativ,
@@ -509,9 +510,10 @@ class MonatsdatenChecks(MonatsdatenPlausibilitaetChecks):
         # einen Monatsabschluss macht (Balkonkraftwerk ohne Netz-Zähler), hat keine Zeile.
         from backend.services.monats_fakten import lade_monats_fakten
 
+        fakten = await lade_monats_fakten(self.db, anlage.id, inkl_nur_tageswerte=True)
         ergebnisse: list[CheckErgebnis] = _netzfelder_nicht_erfasst_ohne_zeile(
-            kat, await lade_monats_fakten(self.db, anlage.id, inkl_nur_tageswerte=True),
-            await self._monate_mit_stunden(anlage.id))
+            kat, fakten, await self._monate_mit_stunden(anlage.id))
+        fakt_je_monat = {f.schluessel: f for f in fakten}
 
         if not monatsdaten:
             return ergebnisse
@@ -596,6 +598,8 @@ class MonatsdatenChecks(MonatsdatenPlausibilitaetChecks):
                 kat, prefix, md, pv_erzeugung=pv_erzeugung,
                 speicher_imd_bat=speicher_imd_bat, hat_speicher=hat_speicher,
             )
+            # N-881 Teil 2: der gespeicherte Anlagenwert über der Summe der Geräte (Monat aus dem Abschluss).
+            ergebnisse += _anlagenwert_ueber_geraeten(kat, prefix, md, fakt_je_monat.get((md.jahr, md.monat)))
 
         if not ergebnisse:
             ergebnisse.append(CheckErgebnis(

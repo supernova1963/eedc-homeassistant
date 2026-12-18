@@ -13,6 +13,7 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.services.strompreis_aggregator import PreisMessung
 from backend.core.berechnungen import (
+    QUELLE_FEHLT,
     PvModulWert,
     berechne_verbrauchs_kennzahlen,
     erzeugung_hinter_zaehler_kwh,
@@ -166,6 +167,8 @@ class _FaktKontext:
     eauto_ladedaten: list = field(default_factory=list)
     wallbox_ladedaten: list = field(default_factory=list)
     anteil_abgeleitet: bool = False
+    #: N-881 Teil 3: die Marken «hat Wert» des Topfs (``EmobLadungPool.mengen_mit_wert``), gesetzt von ``_emob_heimladung``.
+    emob_mengen_mit_wert: frozenset = frozenset()
 
     def aktiv(self, i: Investition) -> bool:
         """Ist die Investition in diesem Monat aktiv (aktiv · Anschaffung · Stilllegung)?"""
@@ -295,6 +298,7 @@ def _emob_heimladung(ctx: _FaktKontext) -> EmobFakten:
     dienstlichen Ladekosten (N-633) setzt ``_dienstliche_ladekosten`` nach dem Tarif."""
     _emob_anreicherung(ctx)
     entscheid = _emob_entscheid(ctx)
+    ctx.emob_mengen_mit_wert = entscheid.pool.mengen_mit_wert
     return _emob_fakten(ctx, entscheid)
 
 
@@ -652,7 +656,28 @@ def _meta_fakten(
         ),
         typen_mit_zeile=frozenset(ctx.roh.typen_mit_zeile),
         tageswert_gruppen=frozenset(ctx.tageswert_gruppen),
+        mengen_mit_wert=_mengen_mit_wert(ctx, erzeugung),
     )
+
+
+def _mengen_mit_wert(ctx: _FaktKontext, erzeugung: ErzeugungFakten) -> frozenset[str]:
+    """N-881 Teil 2: ``MetaFakten.mengen_mit_wert`` — die Marken der Zeilen (``_RohMonat.mengen_mit_wert``), seit Teil 3
+    die des Topfs der Heimladung (externe Ladung kWh und €, Ladevorgänge; ``EmobLadungPool.mengen_mit_wert``), die km der
+    Plug-in-Hybride mit Erfassung (``km_des_monats``) und ``pv``: ein Modul mit Wert (``pv_je_modul`` mit einer Quelle
+    außer «fehlt» — eigener Wert oder Anteil am Anlagenwert), ein Balkonkraftwerk mit eigener Erzeugung oder mit Anteil
+    am Anlagenwert (``bkw_aus_anlagenwert_je_investition``). Ein Anlagenwert ohne PV-Quelle im Monat trägt keine Marke —
+    die Auflösung gibt ihm keinen Träger (``lade_pv_je_monat``)."""
+    mengen = set(ctx.roh.mengen_mit_wert) | ctx.emob_mengen_mit_wert  # Teil 3: externe Ladung, Ladevorgänge (Topf)
+    if any(ist_privates_eauto(i) and ist_plug_in_hybrid(i) and ctx.aktiv(i)
+           and km_des_monats(i, ctx.roh.hybrid_km_zeilen.get(i.id, (i, {}))[1], ctx.jahr, ctx.monat) is not None
+           for i in ctx.investitionen):
+        mengen.add("eauto_km")
+    # Ein gespeicherter Anlagenwert zeigt sich über die Auflösung (P7, ohne die Rohspalte zu lesen): ein Modul ohne
+    # eigenen Wert trägt «verteilt», ein Balkonkraftwerk ohne eigenen Wert einen Anteil (auch 0).
+    if ("bkw_erzeugung" in mengen or erzeugung.bkw_aus_anlagenwert_je_investition
+            or any(w.quelle != QUELLE_FEHLT for w in erzeugung.pv_je_modul.values())):
+        mengen.add("pv")
+    return frozenset(mengen)
 
 
 def _zaehler_fakten(

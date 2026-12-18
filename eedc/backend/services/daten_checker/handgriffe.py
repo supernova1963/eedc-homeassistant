@@ -41,7 +41,11 @@ Anlage, Sprung in den Monat ans fehlende Feld; Sprung 129). **Seit E-14 204** (`
 am E-Auto, E-15/E-19): `eauto_hybrid_km_bestaetigen` «Gerät bearbeiten» (Kilometer eines bestehenden Plug-in-Hybrids zählen
 erst nach «Kilometer bestätigen») · `eauto_ladung_bei_anderem_auto` «Zuordnung prüfen» (die Ladung eines Hybrids ohne km
 steht beim Auto mit km) · `eauto_gast_ohne_zahl` «Zuordnung prüfen» (Gastfahrzeug ohne Zahl an «Heim: gesamt») ·
-`eauto_gast_mit_kosten` «Gerät bearbeiten» (Gastfahrzeug trägt Kosten); Sprung 133.
+`eauto_gast_mit_kosten` «Gerät bearbeiten» (Gastfahrzeug trägt Kosten); Sprung 133. **Seit N-881 Teil 2 208**
+(`md_anlagenwert_ueber_geraeten` «Monat öffnen»: der gespeicherte PV-Gesamtwert der Anlage liegt über der Summe der eigenen Werte
+aller PV-Quellen, eedc rechnet mit der Summe der Geräte; Sprung in den Monat an das Feld der Quelle; Sprung 134). **Seit N-881
+Teil 3 209** (`md_weicht_von_ha_ab` «Monat öffnen»: der gespeicherte Monatsabschluss weicht vom Monatswert ab, den Home Assistant
+heute führt; eedc zeigt den gespeicherten Wert; Sprung in den Monat der größten Abweichung; Sprung 135).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -199,6 +203,8 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'md_einspeisung_groesser_pv': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # Nr 108
     'md_mehr_pv_verwendet_als_erzeugt': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # Nr 109
     'md_feld_dreifach_vorjahr': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # Nr 110
+    'md_anlagenwert_ueber_geraeten': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # N-881 Teil 2: Anlagenwert über Σ Geräte
+    'md_weicht_von_ha_ab': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # N-881 Teil 3: Abschluss ≠ HA-Monatswert
     'sensor_ohne_langzeitstatistik': Handgriff(AUSKUNFT, 'Was gilt', '415a-sensor-ohne-langzeitstatistik'),  # Nr 111
     'mqtt_subscriber_laeuft_nicht': Handgriff(SPRUNG, 'Zur Verbindung', '48-mqtt-topic-abdeckung'),  # Nr 112
     'mqtt_topics_nie_empfangen': Handgriff(SPRUNG, 'Topics prüfen', '48-mqtt-topic-abdeckung'),  # Nr 113

@@ -374,20 +374,29 @@ def _wp_sicht(monats_fakt, wp):
 
 
 def _collect_saved_data(
-    fakt: Optional[MonatsFakt],
+    fakt: Optional[MonatsFakt], *, null_ist_wert: bool = False,
 ) -> dict[str, tuple[float, DatenquelleInfo]]:
     """Der **gespeicherte** Zweig der Quellen-Kaskade (Konfidenz 85 %).
 
     Faltet nichts mehr selbst: die Mengen kommen aus den Monats-Fakten
     (ADR-002/**P10**), wo Zeitfilter (``aktiv`` · Anschaffung · Stilllegung),
     Dienstwagen-Filter, P7-Auflösung der PV und der Monatstarif genau einmal
-    gelten. Übrig bleibt hier die **Merge-Semantik** — und die ist bewusst
-    unverändert:
+    gelten. Übrig bleibt hier die **Merge-Semantik**:
 
-    - Die ``> 0``-Gates sind keine Rechenregel, sondern die Präzedenz-Regel der
-      Kaskade: ein Feld, das ``saved`` nicht setzt, darf von einer stärkeren
-      Quelle (Connector · MQTT · HA-Statistics) kommen. ``is not None`` daraus
-      zu machen wäre eine andere Route, nicht dieselbe mit anderer Herkunft.
+    - ⭐ **N-881 Teil 2 (Entscheid Gernot 17.12.2026): im abgeschlossenen Monat ist eine 0 des Monatsabschlusses 0**
+      («Wenn der Monatsabschluss (manuell oder Import) = 0 ist, dann zeigt Monat und Jahr 0»). Mit ``null_ist_wert``
+      (der Aufrufer setzt es für jeden Monat außer dem laufenden) steht ein Feld auch mit 0 im Zweig, wenn seine Zeile
+      einen Wert trägt — die Marken der Fakten (``MetaFakten.mengen_mit_wert``, ``WpFakten.strom_gemessen``/
+      ``waerme_gemessen``); ohne Marke (kein Feld in der Zeile) bleibt es frei, und HA-Statistik, Connector oder Kanal
+      füllen es wie bisher. Im **laufenden** Monat bleibt das ``> 0``-Gate: dort ist der gespeicherte Wert ein
+      Zwischenstand, und ein gespeichertes Feld sperrt die Geräte-Werte der stärkeren Quellen (``direct_fields`` in
+      ``aggregation.aggregiere_typen``) — eine 0 würde den laufenden Zähler verdecken.
+    - Die ``> 0``-Gates ohne Marke sind keine Rechenregel, sondern die Präzedenz-Regel der Kaskade: ein Feld, das
+      ``saved`` nicht setzt, darf von einer stärkeren Quelle (Connector · MQTT · HA-Statistics) kommen. Ohne Marke
+      stehen hier der Kühlanteil, die Heimladung und die Kosten der externen Ladung: die Heimladung entscheidet der
+      Pool (``aggregation.emob_heimladung_pool``, dort gilt die gespeicherte 0 im abgeschlossenen Monat); Kühlanteil
+      und externe Kosten eines abgeschlossenen Monats füllt keine andere Quelle (gemessen 17.12.2026, Nacharbeit
+      N-881 Teil 2).
     - Einspeisung/Netzbezug kommen weiter direkt von der ``Monatsdaten``-Zeile
       und **nur, wenn sie dort erfasst sind** (``netzfeld_ist_erfasst``, N-734):
       die Spalten sind ``NOT NULL`` mit Default 0, eine Zeile ohne gelieferte
@@ -419,33 +428,34 @@ def _collect_saved_data(
             if netzfeld_ist_erfasst(md, feld):
                 resolved[feld] = (getattr(md, feld), quelle)
 
-    for feld, wert in (
+    mit_wert = fakt.meta.mengen_mit_wert if null_ist_wert else frozenset()
+    for feld, wert, hat_wert in (
         # Module (P7-aufgelöst) + BKW — die PV-Achse der Anlage.
-        ("pv_erzeugung_kwh", fakt.erzeugung.pv_kwh),
-        ("speicher_ladung_kwh", fakt.speicher.ladung_kwh),
-        ("speicher_entladung_kwh", fakt.speicher.entladung_kwh),
+        ("pv_erzeugung_kwh", fakt.erzeugung.pv_kwh, "pv" in mit_wert),
+        ("speicher_ladung_kwh", fakt.speicher.ladung_kwh, "speicher_ladung" in mit_wert),
+        ("speicher_entladung_kwh", fakt.speicher.entladung_kwh, "speicher_entladung" in mit_wert),
         # #183: bei getrennter Strommessung ist der Gesamt-Strom bereits im
         # Resolver summiert; `waerme` = waerme_kwh oder Heiz+WW.
-        ("wp_strom_kwh", fakt.wp.strom_kwh),
-        ("wp_waerme_kwh", fakt.wp.waerme_kwh),
+        ("wp_strom_kwh", fakt.wp.strom_kwh, null_ist_wert and fakt.wp.strom_gemessen),
+        ("wp_waerme_kwh", fakt.wp.waerme_kwh, null_ist_wert and fakt.wp.waerme_gemessen),
         # #263 K-2 (E-B): der Kühlanteil — Teilmenge von `wp_strom_kwh`, hier
         # nur mitgeführt, damit die Ersparnis-Rechnung ihn herausnehmen kann.
-        ("wp_modus_kuehlen_kwh", fakt.wp.modus_strom_kuehlen_kwh),
+        ("wp_modus_kuehlen_kwh", fakt.wp.modus_strom_kuehlen_kwh, False),
         # Heimladungs-Trias aus EINER Quelle (#262) — Dienstwagen sind in der
         # Schicht bereits heraus ([[feedback_dienstwagen_alle_checks]]).
-        ("emob_ladung_kwh", fakt.emob.ladung_kwh),
-        ("emob_km", fakt.emob.km),
-        ("emob_verbrauch_kwh", fakt.emob.fahrverbrauch_kwh),
-        ("emob_pv_ladung_kwh", fakt.emob.ladung_pv_kwh),
-        ("emob_ladung_extern_euro", fakt.emob.extern_euro),
-        ("bkw_erzeugung_kwh", fakt.bkw.erzeugung_kwh),
-        ("bkw_eigenverbrauch_kwh", fakt.bkw.eigenverbrauch_gemessen_kwh),
+        ("emob_ladung_kwh", fakt.emob.ladung_kwh, False),
+        ("emob_km", fakt.emob.km, "eauto_km" in mit_wert),
+        ("emob_verbrauch_kwh", fakt.emob.fahrverbrauch_kwh, "eauto_verbrauch" in mit_wert),
+        ("emob_pv_ladung_kwh", fakt.emob.ladung_pv_kwh, False),
+        ("emob_ladung_extern_euro", fakt.emob.extern_euro, False),
+        ("bkw_erzeugung_kwh", fakt.bkw.erzeugung_kwh, "bkw_erzeugung" in mit_wert),
+        ("bkw_eigenverbrauch_kwh", fakt.bkw.eigenverbrauch_gemessen_kwh, "bkw_eigenverbrauch" in mit_wert),
         # Sonstiger Erzeuger (BHKW) speist hinter den Hauszähler.
-        ("sonstiges_erzeugung_kwh", fakt.sonstiges.erzeugung_kwh),
+        ("sonstiges_erzeugung_kwh", fakt.sonstiges.erzeugung_kwh, "sonstiges_erzeugung" in mit_wert),
         # §9.2: Abgabe an Dritte — wird in der Bilanz unten vom Eigenverbrauch abgezogen.
-        ("sonstiges_abgabe_kwh", fakt.sonstiges.abgabe_kwh),
+        ("sonstiges_abgabe_kwh", fakt.sonstiges.abgabe_kwh, "sonstiges_abgabe" in mit_wert),
     ):
-        if wert > 0:
+        if wert > 0 or hat_wert:
             resolved[feld] = (wert, quelle)
     # N-878 (E-11b): ein PV-Teil mit Wert ist auch als 0 ein Wert («0 %»); ohne Wert bleibt das Feld leer («—»).
     if fakt.emob.ladung_mit_pv_wert_kwh > 0 and "emob_pv_ladung_kwh" not in resolved:
@@ -457,10 +467,11 @@ def _wp_gemessene_null_aus_fakt(resolved: dict, fakt: Optional[MonatsFakt]) -> N
     """HA-Bauform E4d (Bauplan §8a, Rest N-585): die GEMESSENE 0 der Wärmepumpe aus der Monatszeile — als LETZTE Quelle.
 
     Die Zeile trägt Strom bzw. Wärme mit 0 (``WpFakten.strom_gemessen``/``waerme_gemessen``): „kein Betrieb im
-    Zeitraum", kein fehlender Zähler. ⚠ **Nicht in ``_collect_saved_data``** — dort sind die ``> 0``-Gates die
-    Präzedenz der Kaskade (eine gespeicherte 0 darf eine stärkere Quelle nicht sperren, Docstring dort). Deshalb erst
-    NACH der Kaskade und NACH der Aggregation der Gerätefelder: nur ein Feld, das keine Quelle gefüllt hat, bekommt die
-    gemessene 0 der Zeile. Ändert ``resolved`` an Ort und Stelle."""
+    Zeitraum", kein fehlender Zähler. Im **abgeschlossenen** Monat steht diese 0 seit N-881 Teil 2 schon im
+    gespeicherten Zweig (``_collect_saved_data(null_ist_wert=True)``) und gewinnt dort; diese Funktion ändert dann
+    nichts mehr. Sie bleibt für den **laufenden** Monat, in dem der gespeicherte Wert ein Zwischenstand ist: dort erst
+    NACH der Kaskade und NACH der Aggregation der Gerätefelder — nur ein Feld, das keine Quelle gefüllt hat, bekommt
+    die gemessene 0 der Zeile. Ändert ``resolved`` an Ort und Stelle."""
     if fakt is None:
         return
     md = fakt.meta.monatsdaten

@@ -514,7 +514,7 @@ def _wp_detail(ctx: _DetailKontext) -> dict:
     }
 
 
-def geraete_sicht(*, _wp_kennzahlen_je_geraet, get_val, emob_entscheid=None, investitionen, mf_bkw, mf_emob, mf_sonstiges, netzbezug_preis_effektiv_cent, speicher_eff_ladepreis, speicher_imd_ladepreis, speicher_ladung_netz, wp_arbeitszahl, wp_az_funktion, wp_az_kuehlen):
+def geraete_sicht(*, _wp_kennzahlen_je_geraet, get_val, emob_entscheid=None, emob_mit_wert=frozenset(), investitionen, mf_bkw, mf_emob, mf_sonstiges, netzbezug_preis_effektiv_cent, speicher_eff_ladepreis, speicher_imd_ladepreis, speicher_ladung_netz, wp_arbeitszahl, wp_az_funktion, wp_az_kuehlen):
     """D-Sicht: die Tabelle je Geraet und der EINE Kasten; Sonstiges-Geraete, E-Mob-Mengen, BKW-Eigenverbrauch.
 
     Aus `get_aktueller_monat` Zeilen 1151-1278 (Stand vor dem Umzug) byte-identisch herausgeloest — Vorlage 2.
@@ -542,7 +542,7 @@ def geraete_sicht(*, _wp_kennzahlen_je_geraet, get_val, emob_entscheid=None, inv
 
     # E-Mobilität: PV/Netz/Extern-Split + V2H; N-878: die Ladung mit PV-Wert (Nenner des PV-Anteils)
     emob_pv, emob_ladung_netz, emob_ladung_extern, emob_v2h, emob_ladung_mit_pv_wert = _emob_mengen(
-        get_val, mf_emob, emob_entscheid)
+        get_val, mf_emob, emob_entscheid, emob_mit_wert)
 
     # BKW: Eigenverbrauch
     bkw_eigenverbrauch = None
@@ -572,10 +572,13 @@ def geraete_sicht(*, _wp_kennzahlen_je_geraet, get_val, emob_entscheid=None, inv
     return {k: _loc[k] for k in ("bkw_eigenverbrauch", "emob_ladung_extern", "emob_ladung_mit_pv_wert", "emob_ladung_netz", "emob_pv", "emob_v2h", "netzladung_kosten", "sonstiges_bezug_netz", "sonstiges_bezug_pv", "sonstiges_eigenverbrauch", "sonstiges_einspeisung", "sonstiges_erzeugung", "sonstiges_geraete", "sonstiges_verbrauch", "wp_block_geraete", "wp_block_moeglich",) if k in _loc}
 
 
-def _emob_mengen(get_val, mf_emob, emob_entscheid):
+def _emob_mengen(get_val, mf_emob, emob_entscheid, mit_wert=frozenset()):
     """E-Mobilität (RF-68): PV/Netz/Extern-Split + V2H — Rückgabe ``(emob_pv, emob_ladung_netz, emob_ladung_extern,
     emob_v2h, emob_ladung_mit_pv_wert)``, je ``None`` ohne Menge über 0. N-878: ``emob_pv`` ist auch als 0 ein Wert, wenn
-    der PV-Teil einen trägt; ``emob_ladung_mit_pv_wert`` ist der Nenner des PV-Anteils (``None`` ⇒ «kein Wert»)."""
+    der PV-Teil einen trägt; ``emob_ladung_mit_pv_wert`` ist der Nenner des PV-Anteils (``None`` ⇒ «kein Wert»).
+    N-881 Teil 3: ``mit_wert`` sind die Marken «hat Wert» des **abgeschlossenen** Monats (``MetaFakten.mengen_mit_wert``;
+    im laufenden Monat leer — dort bleibt die gespeicherte Zahl ein Zwischenstand); mit Marke ist eine gespeicherte 0
+    an V2H und externer Ladung 0."""
     emob_pv = get_val("emob_pv_ladung_kwh")
     emob_ladung_mit_pv_wert = None
     emob_ladung_netz = None
@@ -594,9 +597,9 @@ def _emob_mengen(get_val, mf_emob, emob_entscheid):
                                    if mf_emob.ladung_mit_pv_wert_kwh > 0 else None)
         if mf_emob.ladung_netz_kwh > 0:
             emob_ladung_netz = round(mf_emob.ladung_netz_kwh, 2)
-        if mf_emob.extern_kwh > 0:
+        if mf_emob.extern_kwh > 0 or "emob_extern_kwh" in mit_wert:
             emob_ladung_extern = round(mf_emob.extern_kwh, 2)
-        if mf_emob.v2h_entladung_kwh > 0:
+        if mf_emob.v2h_entladung_kwh > 0 or "eauto_v2h" in mit_wert:
             emob_v2h = round(mf_emob.v2h_entladung_kwh, 2)
     # N-555/N-557: hat die Route den Monat selbst entschieden (laufender Monat,
     # Monat ohne gemessene gespeicherte Heimladung), gehören Netz und Extern zu

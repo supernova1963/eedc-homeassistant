@@ -243,6 +243,12 @@ def test_c1d_emob_split_aus_dem_monats_fakt():
     assert (out["emob_pv"], out["emob_ladung_netz"], out["emob_ladung_extern"], out["emob_v2h"]) == (40.0, 12.35, 7.0, 3.0)
     leer = _sicht(mf_emob=_emob())
     assert (leer["emob_ladung_netz"], leer["emob_ladung_extern"], leer["emob_v2h"]) == (None, None, None)
+    # N-881 Teil 3: im abgeschlossenen Monat mit Marke «hat Wert» ist eine gespeicherte 0 an V2H und Extern 0;
+    # Gegenproben: ohne Marke (oben) und mit nur einer der beiden Marken.
+    null = _sicht(mf_emob=_emob(), emob_mit_wert=frozenset({"eauto_v2h", "emob_extern_kwh"}))
+    assert (null["emob_ladung_netz"], null["emob_ladung_extern"], null["emob_v2h"]) == (None, 0.0, 0.0)
+    nur_v2h = _sicht(mf_emob=_emob(), emob_mit_wert=frozenset({"eauto_v2h"}))
+    assert (nur_v2h["emob_ladung_extern"], nur_v2h["emob_v2h"]) == (None, 0.0)
 
 
 def test_n555_entscheid_der_route_schliesst_die_trias():

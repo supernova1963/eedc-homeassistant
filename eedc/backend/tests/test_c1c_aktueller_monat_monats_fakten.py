@@ -40,15 +40,15 @@ async def _anlage(db: AsyncSession, name: str) -> int:
     return (await factories.anlage(db, anlagenname=name)).id
 
 
-async def _saved(db: AsyncSession, anlage_id: int, jahr: int, monat: int) -> dict:
-    """Der `saved`-Zweig der Quellen-Kaskade, so wie die Route ihn baut."""
+async def _saved(db: AsyncSession, anlage_id: int, jahr: int, monat: int, *, null_ist_wert: bool = False) -> dict:
+    """Der `saved`-Zweig der Quellen-Kaskade, so wie die Route ihn baut (``null_ist_wert``: abgeschlossener Monat)."""
     from backend.api.routes.aktueller_monat import _collect_saved_data
     from backend.services.monats_fakten import lade_monats_fakten
 
     fakten = await lade_monats_fakten(
         db, anlage_id, von=(jahr, monat), bis=(jahr, monat)
     )
-    return _collect_saved_data(fakten[0] if fakten else None)
+    return _collect_saved_data(fakten[0] if fakten else None, null_ist_wert=null_ist_wert)
 
 
 async def _vorjahr(db: AsyncSession, anlage_id: int, jahr: int, monat: int):
@@ -64,12 +64,16 @@ async def _vorjahr(db: AsyncSession, anlage_id: int, jahr: int, monat: int):
 # ── 1. Merge-Semantik bleibt: die `> 0`-Gates sind Präzedenz, keine Rechnung ──
 
 async def test_nullwerte_setzen_kein_feld_und_geben_die_kaskade_frei(db):
-    """Ein Feld mit 0 kWh bleibt **ungesetzt** — sonst blockiert es die Kaskade.
+    """Im **laufenden** Monat bleibt ein Feld mit 0 kWh **ungesetzt** — sonst blockiert es die Kaskade.
 
     ``saved`` ist die schwächste Quelle (Konfidenz 85). Ein Feld, das sie nicht
     setzt, darf von Connector/MQTT/HA-Statistics kommen. Würde die Migration die
     Gates zu ``is not None`` machen, käme aus einer gepflegten 0 eine Aussage,
     die eine stärkere Quelle nicht mehr korrigieren kann.
+
+    Seit N-881 Teil 2 (Gernot 17.12.2026: «Wenn der Monatsabschluss (manuell oder Import) = 0 ist, dann zeigt Monat
+    und Jahr 0») gilt das nur noch im laufenden Monat: im **abgeschlossenen** Monat ist die gespeicherte 0 ein Wert
+    (``null_ist_wert=True``, Marken ``WpFakten.strom_gemessen``/``waerme_gemessen``) — dieselbe Welt, zweiter Aufruf.
     """
     anlage_id = await _anlage(db, "C1cGates")
     wp = Investition(
@@ -87,6 +91,10 @@ async def test_nullwerte_setzen_kein_feld_und_geben_die_kaskade_frei(db):
     saved = await _saved(db, anlage_id, 2025, 5)
     assert "wp_strom_kwh" not in saved
     assert "wp_waerme_kwh" not in saved
+
+    abgeschlossen = await _saved(db, anlage_id, 2025, 5, null_ist_wert=True)
+    assert abgeschlossen["wp_strom_kwh"][0] == 0.0
+    assert abgeschlossen["wp_waerme_kwh"][0] == 0.0
 
 
 async def test_ohne_zaehlerzeile_kein_zaehlerfeld_trotz_komponentendaten(db):
@@ -115,6 +123,73 @@ async def test_ohne_zaehlerzeile_kein_zaehlerfeld_trotz_komponentendaten(db):
     assert "netzbezug_kwh" not in saved
     # ... und ohne jede Spur bleibt der Zweig ganz leer.
     assert await _saved(db, anlage_id, 2025, 9) == {}
+
+
+async def test_n881_gespeicherte_null_im_abgeschlossenen_monat_ist_null(db, monkeypatch):
+    """N-881 Teil 2: der Monatsabschluss trägt Speicher 0/0, Home Assistant meldet 100/90 ⇒ *Cockpit → Monat* zeigt im
+    abgeschlossenen Monat 0/0 (bis dahin 100/90: die gespeicherte 0 galt als leer, die HA-Statistik füllte sie).
+
+    Gegenproben über die Route in derselben Welt: ohne Speicherzeile im Abschluss füllt Home Assistant (100/90); im
+    laufenden Monat bleibt die gespeicherte 0 durchlässig, die frischere Quelle gewinnt (100/90). Der laufende Monat ist
+    der Juli 2026 über eine stehende Uhr (``datetime``-Subklasse wie ``test_n472_laufender_monat_quellen._FesteUhr``).
+    """
+    from datetime import datetime
+
+    import backend.api.routes.aktueller_monat as am
+
+    class _FesteUhr(datetime):
+        @classmethod
+        def now(cls, tz=None):  # noqa: D102 — stehende Uhr, laufender Monat Juli 2026
+            return datetime(2026, 7, 14, 12, 0, 0)
+
+    monkeypatch.setattr(am, "datetime", _FesteUhr)
+
+    anlage_id = await _anlage(db, "C1cNull")
+    akku = Investition(anlage_id=anlage_id, typ="speicher", bezeichnung="Akku",
+                       parameter={"kapazitaet_kwh": 10.0}, anschaffungsdatum=date(2024, 1, 1))
+    auto = Investition(anlage_id=anlage_id, typ="e-auto", bezeichnung="Auto", parameter={"v2h_faehig": True},
+                       anschaffungsdatum=date(2024, 1, 1))
+    db.add_all([akku, auto])
+    await db.flush()
+    for jahr, monat in ((2025, 5), (2026, 7)):
+        db.add(Monatsdaten(anlage_id=anlage_id, jahr=jahr, monat=monat, einspeisung_kwh=300.0, netzbezug_kwh=80.0))
+        db.add(InvestitionMonatsdaten(investition_id=akku.id, jahr=jahr, monat=monat,
+                                      verbrauch_daten={"ladung_kwh": 0.0, "entladung_kwh": 0.0}))
+        # N-881 Teil 3: V2H und externe Ladung mit gespeicherter 0.
+        db.add(InvestitionMonatsdaten(investition_id=auto.id, jahr=jahr, monat=monat,
+                                      verbrauch_daten={"km_gefahren": 500.0, "v2h_entladung_kwh": 0.0,
+                                                       "ladung_extern_kwh": 0.0}))
+    await db.commit()
+    info = am.DatenquelleInfo(quelle="ha_statistics", konfidenz=92)
+
+    async def _leer(*_a, **_k):
+        return {}
+
+    async def _ha(anlage, j, m):
+        return {f"inv_{akku.id}_ladung_kwh": (100.0, info), f"inv_{akku.id}_entladung_kwh": (90.0, info)}
+
+    monkeypatch.setattr(am, "_collect_connector_data", _leer)
+    monkeypatch.setattr(am, "_collect_mqtt_inbound_data", _leer)
+    monkeypatch.setattr(am, "_collect_ha_statistics_data", _ha)
+
+    async def _speicher(jahr, monat):
+        r = await am.get_aktueller_monat(anlage_id=anlage_id, jahr=jahr, monat=monat, db=db)
+        return r.speicher_ladung_kwh, r.speicher_entladung_kwh
+
+    assert await _speicher(2025, 5) == (0.0, 0.0)
+    assert await _speicher(2026, 7) == (100.0, 90.0)
+    # N-881 Teil 3: im abgeschlossenen Monat zeigen V2H und externe Ladung die gespeicherte 0; im laufenden Monat bleibt
+    # die gespeicherte Zahl ein Zwischenstand («—» wie bisher, Gegenprobe in derselben Welt).
+    mai = await am.get_aktueller_monat(anlage_id=anlage_id, jahr=2025, monat=5, db=db)
+    juli = await am.get_aktueller_monat(anlage_id=anlage_id, jahr=2026, monat=7, db=db)
+    assert (mai.emob_v2h_kwh, mai.emob_ladung_extern_kwh) == (0.0, 0.0)
+    assert (juli.emob_v2h_kwh, juli.emob_ladung_extern_kwh) == (None, None)
+
+    from sqlalchemy import delete
+    await db.execute(delete(InvestitionMonatsdaten).where(
+        InvestitionMonatsdaten.investition_id == akku.id, InvestitionMonatsdaten.jahr == 2025))
+    await db.commit()
+    assert await _speicher(2025, 5) == (100.0, 90.0)
 
 
 # ── 2. Die PV des Monatsberichts ist P7-aufgelöst ───────────────────────────

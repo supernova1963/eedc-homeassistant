@@ -234,13 +234,31 @@ trägt ein Feld, für das eine Quelle **gemessen** hat, auch eine 0 — gemessen
 mindestens ein Intervall (`SensorMonatswert.intervalle ≥ 1`; eine einzelne Zeile misst nichts), bei der
 Tagesebene mindestens eine Stunde mit Wert (`TagesMonatsSumme.*_erfasst`). Umgesetzt für Einspeisung,
 Netzbezug, den Anlagen-PV-Zähler und die Gerätefelder von Speicher, Balkonkraftwerk, Wallbox und E-Auto aus
-der HA-Statistik, auf der Tagesebene für Einspeisung und Netzbezug. Auch im abgeschlossenen Monat mit Abschluss wirkt sie, wenn die gespeicherte Zeile für das Feld 0 trägt (Balkonkraftwerk, Speicher, Anlagen-PV-Zähler): das Feld zeigt dann 0,0 mit Herkunft Home Assistant statt „kein Wert“; eine gespeicherte Zahl über 0 wird nie verdrängt. **Nachgezogen:** die Wärmepumpe (HA-Bauform E4d, mit der Darstellungsregel „kein Betrieb"); am 17.12.2026
+der HA-Statistik, auf der Tagesebene für Einspeisung und Netzbezug. Bis 17.12.2026 wirkte sie im abgeschlossenen Monat mit Abschluss nur über die HA-Statistik: trug die gespeicherte Zeile für das Feld 0, zeigte das Feld 0,0 mit Herkunft Home Assistant — oder, wenn HA mehr meldete, den HA-Wert; eine gespeicherte Zahl über 0 wurde nie verdrängt. **Nachgezogen:** die Wärmepumpe (HA-Bauform E4d, mit der Darstellungsregel „kein Betrieb"); am 17.12.2026
 (N-881, Grundregel Quellentreue) jedes übrige Zählerfeld jedes Geräts aus HA-Statistik und MQTT, darunter die
 einzelnen PV-Strings — eine String-0 gilt, der Anlagenzähler füllt nur Quellen ohne Wert (bis dahin hier
 „offen", weil die String-0 dem String seinen Rest nahm) —, und der Monatsabschluss-Vorschlag (HA, MQTT,
-Connector). **Offen:** die Gerätefelder der Tagesebene und die `> 0`-Schranke der gespeicherten Zeile
-(dort ist „0" von „fehlt" nicht unterscheidbar). Proben: `test_n585_gemessene_null.py`,
-`test_mqtt_zaehlerstand_ist_keine_monatsmenge.py`.
+Connector). **Nachgezogen am 17.12.2026 (N-881 Teil 2, Gernot: «Wenn der Monatsabschluss (manuell oder Import) = 0
+ist, dann zeigt Monat und Jahr 0»):** (1) die `> 0`-Schranke der gespeicherten Zeile — im **abgeschlossenen** Monat
+trägt eine gespeicherte 0 den Wert 0 mit Herkunft «gespeichert», keine andere Quelle füllt sie; «0» und «fehlt»
+trennt die Marke `MetaFakten.mengen_mit_wert` (PV, Speicher, Balkonkraftwerk, E-Auto-Kilometer und -Verbrauch,
+Sonstiges), bei der Wärmepumpe `WpFakten.strom_gemessen`/`waerme_gemessen` (Leser
+`quellen_leser._collect_saved_data(…, null_ist_wert=True)`). Im **laufenden** Monat bleibt die gespeicherte 0
+durchlässig — dort ist die Zeile ein Zwischenstand, die frischere Quelle gewinnt. Ohne Marke, aber mit derselben Folge:
+die Heimladung (Wallbox, «Heim: gesamt/PV/Netz» am E-Auto, «Ladung PV») entscheidet der Pool
+(`aggregation.emob_heimladung_pool`), und dort gilt die gespeicherte 0 im abgeschlossenen Monat (gemessen: Wallbox 0 im
+Abschluss bei 100 kWh aus Home Assistant zeigt 0); Kühlanteil und Kosten externer Ladung eines abgeschlossenen Monats
+kommen nur aus dem Abschluss (gemessen: 80 kWh bzw. 50 € aus Home Assistant erscheinen in keiner Zahl, der Kühlanteil
+zeigt die gespeicherte 0). **Nachgezogen am 18.12.2026 (N-881 Teil 3):** die Marken `eauto_v2h` und aus dem Topf der
+Heimladung `emob_extern_kwh`, `emob_extern_euro`, `emob_ladevorgaenge` — *Cockpit → Monat* (abgeschlossener Monat: V2H,
+externe Ladung kWh), *Cockpit → Jahr* und *Auswertungen → Tabelle* (auch externe Ladung €, Ladevorgänge, Fahrverbrauch)
+zeigen eine gespeicherte 0 als 0, ein leeres Feld als «—». Weicht der Abschluss vom Monatswert in Home Assistant ab, gilt
+der Abschluss, und der Daten-Checker nennt es (`md_weicht_von_ha_ab`). **Offen:** die
+Gerätefelder der Tagesebene (PV, Speicher, Balkonkraftwerk bleiben bei «über 0») — die Marke «eine Stunde mit Wert»
+trägt dort keine Messung: eine Anlage ohne Speicher führt `batterie_kw = 0` in jeder Stunde, und ein Kanal-Monat ohne
+Statistik-Zeilen meldet jede Achse als erfasst (gemessen an Arbeitskopien, 17.12.2026). Proben: `test_n585_gemessene_null.py`,
+`test_mqtt_zaehlerstand_ist_keine_monatsmenge.py`, `test_c1c_aktueller_monat_monats_fakten.py`,
+`test_monats_fakten_schicht.py`.
 
 **Entschieden für die PV-Summe eines Monats (Gernot, 04.10.2026):** *„Ein möglicher
 Modul-Ausfall kann ja auch korrekt sein. Ich habe an sich immer darauf bestanden, dass

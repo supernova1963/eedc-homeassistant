@@ -118,6 +118,52 @@ async def test_zaehlerwerte_und_fehlende_zaehlerzeile(db):
     assert feb.erzeugung.pv_kwh == pytest.approx(900.0)
 
 
+@pytest.mark.asyncio
+async def test_n881_mengen_mit_wert_trennt_die_gespeicherte_null_vom_leeren_feld(db):
+    """N-881 Teil 2: ``meta.mengen_mit_wert`` nennt die Mengen, die der Monat **gespeichert** trägt — auch als 0.
+
+    Die Summen der Gruppen sind ohne Zeile wie mit gespeicherter 0 0,0; erst die Marke trennt beides. Leser:
+    *Cockpit → Monat* (``aktueller_monat._collect_saved_data``) im abgeschlossenen Monat. Juli: jede Quelle mit 0;
+    August: nur die Zählerzeile (keine Marke); September: nur der Anlagenwert 0 (``pv``, Gerätefelder leer).
+    """
+    anlage = await _anlage(db)
+    pv = await _inv(db, anlage, "pv-module", "Dach", leistung_kwp=10.0)
+    sp = await _inv(db, anlage, "speicher", "Akku", leistung_kwp=10.0)
+    bkw = await _inv(db, anlage, "balkonkraftwerk", "BKW", leistung_kwp=0.8)
+    erz = await _inv(db, anlage, "sonstiges", "BHKW", parameter={"kategorie": "erzeuger"})
+    auto = await _inv(db, anlage, "e-auto", "Auto")
+    wb = await _inv(db, anlage, "wallbox", "Wallbox")
+    for monat, pv_anlage in ((7, None), (8, None), (9, 0.0), (10, None)):
+        db.add(Monatsdaten(anlage_id=anlage.id, jahr=2025, monat=monat,
+                           einspeisung_kwh=10.0, netzbezug_kwh=100.0, pv_erzeugung_kwh=pv_anlage))
+    db.add(_imd(pv, 2025, 7, {"pv_erzeugung_kwh": 0.0}))
+    db.add(_imd(sp, 2025, 7, {"ladung_kwh": 0.0, "entladung_kwh": 0.0}))
+    db.add(_imd(bkw, 2025, 7, {"pv_erzeugung_kwh": 0.0, "eigenverbrauch_kwh": 0.0}))
+    db.add(_imd(erz, 2025, 7, {"erzeugung_kwh": 0.0}))
+    # N-881 Teil 3: V2H, Fahrverbrauch, externe Ladung (kWh, €) und Ladevorgänge mit gespeicherter 0.
+    db.add(_imd(auto, 2025, 7, {"v2h_entladung_kwh": 0.0, "verbrauch_kwh": 0.0, "ladung_extern_kwh": 0.0,
+                                "ladung_extern_euro": 0.0, "ladevorgaenge": 0}))
+    # Oktober: das Extern-Paar kommt von der Seite mit den höheren Kosten (Wallbox-Altbestand 10 €) — nur deren Marken
+    # zählen; die 0 kWh am Auto (anderes Paar) setzt keine Marke «extern kWh». Die Ladevorgänge der Wallbox schon.
+    db.add(_imd(wb, 2025, 10, {"ladung_kwh": 50.0, "ladung_extern_euro": 10.0, "ladevorgaenge": 4}))
+    db.add(_imd(auto, 2025, 10, {"ladung_extern_kwh": 0.0}))
+    await db.commit()
+
+    fakten = await lade_monats_fakten(db, anlage.id)
+
+    juli = _fakt(fakten, 2025, 7)
+    assert juli.meta.mengen_mit_wert == {
+        "pv", "speicher_ladung", "speicher_entladung", "bkw_erzeugung", "bkw_eigenverbrauch", "sonstiges_erzeugung",
+        "eauto_v2h", "eauto_verbrauch", "emob_extern_kwh", "emob_extern_euro", "emob_ladevorgaenge"}
+    assert juli.speicher.ladung_kwh == 0.0 and juli.erzeugung.pv_kwh == 0.0
+    assert (juli.emob.v2h_entladung_kwh, juli.emob.extern_kwh, juli.emob.extern_euro, juli.emob.ladevorgaenge) == (0, 0, 0, 0)
+    assert _fakt(fakten, 2025, 8).meta.mengen_mit_wert == frozenset()
+    assert _fakt(fakten, 2025, 9).meta.mengen_mit_wert == {"pv"}
+    okt = _fakt(fakten, 2025, 10)
+    assert (okt.emob.extern_kwh, okt.emob.extern_euro, okt.emob.ladevorgaenge) == (0.0, 10.0, 4)
+    assert okt.meta.mengen_mit_wert == {"emob_extern_euro", "emob_ladevorgaenge"}
+
+
 # ═══════════════════════════════════════════════════════════════════════
 # Gruppe `erzeugung` — F-5 und der Erzeuger hinter dem Zähler
 # ═══════════════════════════════════════════════════════════════════════

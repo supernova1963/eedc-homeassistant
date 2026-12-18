@@ -1593,7 +1593,14 @@ Der interaktive Überblick über alle Monatswerte in einer sortierbaren Tabelle 
 
 > **Monat ohne PV-Wert.** Trägt ein abgeschlossener Monat keine PV-Erzeugung (weder Modul- noch Balkonkraftwerk-Wert noch
 > Tageswerte), stehen **„PV-Erzeugung"** und **„Spez. Ertrag"** als „—", nicht als 0 — wie Einspeisung und Eigenverbrauch
-> daneben. Eine gemessene 0 bleibt 0. Den spezifischen Ertrag liefert eedc fertig: PV-Erzeugung des Monats ÷ kWp der am
+> daneben. Eine gemessene 0 bleibt 0 — auch eine 0 im Monatsabschluss, eingetragen oder importiert: dann zeigen Monat und
+> Jahr 0, auch wenn Home Assistant mehr meldet (PV, Speicher, Balkonkraftwerk, Wärmepumpe, Kilometer und Verbrauch des
+> E-Autos, V2H-Rückspeisung und externe Ladung, sonstige Erzeuger; im laufenden Monat gewinnt der frischere Wert). In dieser Tabelle stehen V2H-Rückspeisung, externe Ladung (kWh und €), Ladevorgänge und Fahrverbrauch des
+> E-Autos als 0, wenn der Abschluss eine 0 trägt, und als „—“ nur, wenn das Feld leer ist. Liegt dein «PV-Gesamtwert der Anlage» über der
+> Summe deiner PV-Quellen, rechnet eedc mit der Summe der Quellen, und der Daten-Checker nennt den Monat
+> ([Anlagenwert über der Summe der Geräte](HANDBUCH_DATEN_CHECKER.md#md_anlagenwert_ueber_geraeten)). Weicht ein gespeicherter
+> Monatsabschluss von dem Monatswert ab, den Home Assistant heute führt, zeigt eedc den gespeicherten Wert und der
+> Daten-Checker nennt das Feld ([Monatsabschluss weicht vom Monatswert in Home Assistant ab](HANDBUCH_DATEN_CHECKER.md#md_weicht_von_ha_ab)). Den spezifischen Ertrag liefert eedc fertig: PV-Erzeugung des Monats ÷ kWp der am
 > Monatsende aktiven PV-Module und Balkonkraftwerke (ohne gepflegte Leistung: die kWp der Anlage), **nicht** aufs Jahr hochgerechnet.
 
 > **Womit sich eine Zeile vergleicht.** Jede Monatszeile steht ihrem **eigenen** Vorjahresmonat gegenüber — Dezember 2025 dem Dezember 2024, auch wenn der Zeitraum „Alle Jahre" umfasst. Gibt es diesen Vorjahresmonat nicht (weil deine Aufzeichnung später beginnt), bleibt die Vergleichsspalte **leer („—")**; es wird kein Ersatzwert eingesetzt und kein Δ von 0,0 % angezeigt. Dasselbe gilt für Tageszeilen.
