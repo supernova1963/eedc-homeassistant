@@ -181,6 +181,8 @@ entschiedenen Fälle.
 - **Schreibrouten:** `Depends(get_db, scope="function")` (N-530). **`log_activity(..., db=db)`** in Funktionen mit Sitzung (N-532).
 - **Design:** keine Hex-Farben außerhalb `lib/colors.ts` (`npm run check:design` = 0); eine Komponenten-Klasse = eine SoT-Komponente;
   Typ-Reihenfolge `INVESTITION_TYP_ORDER`; „eedc" klein; „% " mit Leerzeichen.
+  Hinweis zur Datenlage auf Cockpit, Komponenten, Auswertungen und Community-Reitern: Symbol «siehe Daten-Checker» am Wert
+  (Style-Guide A7), kein Satz auf der Seite; nur wo ein Befund den Fall deckt (Gernot 18.12.2026).
 - **Zeitzone:** eedc folgt HA, kein Pin. **Legacy `ha_sensor_*`-Spalten** bleiben im Model.
 - **Rechenstellen (seit Päckchen Z, 9.11.2026):** in Routen, Services und Sichten entsteht keine neue Formel der Gestalten Quote, Differenz oder Produkt
   zweier Fach-Größen, Menge × Preis, Menge × Zahl — sie gehört in `core/berechnungen/` (Backend) bzw. als Feld in die Antwort (Client zeigt). Wächter
