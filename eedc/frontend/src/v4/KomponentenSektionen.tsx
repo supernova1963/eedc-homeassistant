@@ -944,16 +944,16 @@ export function baueKomponentenBloecke(
     // Max/Tag im Untertitel. Tag: Tagessumme prominent, kein Max/Tag (period-korrekt,
     // Gernot 2026-06-23). Für Tag liefert der Aufrufer den Tageswert (Kalendertag, aus der Antwort) in
     // `wp_starts_summe_monat`/`wp_betriebsstunden_summe_monat` (period-neutraler Slot).
-    const startsZeigen = istTag ? (d.wp_starts_summe_monat != null && d.wp_starts_summe_monat > 0)
-                                : (d.wp_starts_max_tag != null && d.wp_starts_max_tag > 0)
+    // Harte Regel «Zähler und HA-Parität» Nr. 2: führt der Zähler 0 Starts bzw. 0 Stunden, steht die Kachel mit 0 —
+    // nur ohne Wert (kein Zähler, keine Zeile) entfällt sie.
+    const startsZeigen = istTag ? d.wp_starts_summe_monat != null : d.wp_starts_max_tag != null
     if (startsZeigen) kpis.push({
       title: 'Kompressor-Starts', color: 'gray', icon: Power,
       value: d.wp_starts_summe_monat != null ? d.wp_starts_summe_monat.toLocaleString('de-DE') : String(d.wp_starts_max_tag),
       formel: istTag ? 'Kompressor-Starts an diesem Tag' : 'Σ aller Tagessummen im Monat',
       subtitle: istTag ? undefined : `Max/Tag: ${d.wp_starts_max_tag}`,
     })
-    const betriebZeigen = istTag ? (d.wp_betriebsstunden_summe_monat != null && d.wp_betriebsstunden_summe_monat > 0)
-                                 : (d.wp_betriebsstunden_max_tag != null && d.wp_betriebsstunden_max_tag > 0)
+    const betriebZeigen = istTag ? d.wp_betriebsstunden_summe_monat != null : d.wp_betriebsstunden_max_tag != null
     if (betriebZeigen) kpis.push({
       // Lab rc13 (Gernot 28.10.2026): eine Dauer am Tag als «h min», die Monatssumme in ganzen Stunden — nie dezimal.
       title: 'Betriebsstunden', color: 'gray', icon: Clock, unit: istTag ? undefined : 'h',

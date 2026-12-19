@@ -498,14 +498,16 @@ async def flags_und_wp_counter(*, anlage_id, db, investitionen, jahr, monat):
         # Die Tagessumme steht seit 28.10.2026 an EINER Stelle — die Tages-Tabelle liest sie je Tag (Tabellen-Spalten).
         from backend.services.energie_profil.tage_werte_zusatz import wp_zaehler_tagessumme
 
+        # Harte Regel «Zähler und HA-Parität» Nr. 2: ein Tag mit Schlüssel 0 zählt mit (0 Starts), ein Tag ohne Schlüssel
+        # nicht; ein Monat, dessen Tage nur 0 tragen, zeigt 0 statt «—».
         starts_tagessummen: list[int] = []
         stunden_tagessummen: list[float] = []
         for (komp_starts,) in tz_result.all():
             s = wp_zaehler_tagessumme(komp_starts, "wp_starts_anzahl", wp_inv_id_strs)
-            if s > 0:
+            if s is not None:
                 starts_tagessummen.append(int(s))
             h = wp_zaehler_tagessumme(komp_starts, "wp_betriebsstunden", wp_inv_id_strs)
-            if h > 0:
+            if h is not None:
                 stunden_tagessummen.append(h)
         if starts_tagessummen:
             wp_starts_max_tag = max(starts_tagessummen)

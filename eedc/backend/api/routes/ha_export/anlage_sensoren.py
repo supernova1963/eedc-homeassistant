@@ -354,10 +354,11 @@ async def calculate_anlage_sensors(
         wp_posten=w["wp_posten"],
     )
     _entpacke(w, _out, "amortisation_jahre", "ersparnis_posten", "jahres_ersparnis", "kapitaleinsatz", "roi_prozent")
-    # ── speicher_kpis (Vorlage 8b: Phase in anlage_komponenten.py, Schnittstelle 3 ein / 3 aus) ──
+    # ── speicher_kpis (Vorlage 8b: Phase in anlage_komponenten.py, Schnittstelle 4 ein / 3 aus) ──
     _out = speicher_kpis(
         batterie_entladung=w["batterie_entladung"],
         batterie_ladung=w["batterie_ladung"],
+        fakten=w["fakten"],
         investitionen=investitionen,
     )
     _entpacke(w, _out, "speicher_effizienz", "speicher_kapazitaet", "speicher_zyklen")

@@ -20,7 +20,7 @@ from backend.core.berechnungen import (
     vollzyklen as berechne_vollzyklen,
 )
 from backend.api.routes.strompreise import resolve_strompreis_for_komponente
-from backend.services.monats_fakten import tarife_der_monate
+from backend.services.monats_fakten import speicher_entladung_der_fakten, tarife_der_monate
 from backend.core.berechnungen.kapitalrechnung import (
     ErsparnisPosten,
     jahres_ersparnis_euro,
@@ -435,7 +435,7 @@ def ertrag_und_amortisation(
     return {k: _loc[k] for k in ("amortisation_jahre", "ersparnis_posten", "jahres_ersparnis", "kapitaleinsatz", "roi_prozent",) if k in _loc}
 
 
-def speicher_kpis(*, batterie_entladung, batterie_ladung, investitionen):
+def speicher_kpis(*, batterie_entladung, batterie_ladung, fakten, investitionen):
     """Speicher-Kapazität aus den Investitionen, Wirkungsgrad über den Layer-SoT (N-252) und Zyklen.
 
     Aus `calculate_anlage_sensors` Zeilen 816-863 (Stand vor dem Umzug) byte-identisch herausgeloest — Vorlage 8b.
@@ -485,8 +485,11 @@ def speicher_kpis(*, batterie_entladung, batterie_ladung, investitionen):
         batterie_ladung, batterie_entladung, None, langes_fenster_quelle="fenster_lang"
     )
     speicher_effizienz = _eta_ha.prozent
-    # Layer-SoT statt eigener Division — dieselbe Zahl wie Hub/Monat/PDF.
-    speicher_zyklen = berechne_vollzyklen(batterie_entladung, speicher_kapazitaet)
+    # Layer-SoT statt eigener Division — dieselbe Zahl wie Hub/Monat/PDF. Eine Entladung mit Wert, auch 0, ergibt einen
+    # Sensorwert (0 Zyklen, Harte Regel «Zähler und HA-Parität» Nr. 2 c); ohne einen Monat mit Wert bleibt er leer.
+    speicher_zyklen = berechne_vollzyklen(
+        batterie_entladung if batterie_entladung > 0 or speicher_entladung_der_fakten(fakten) is not None else None,
+        speicher_kapazitaet)
     _loc = locals()  # nur gebundene Namen zurueckgeben — ein bedingt gesetzter Name bleibt sonst UnboundLocal
     return {k: _loc[k] for k in ("speicher_effizienz", "speicher_kapazitaet", "speicher_zyklen",) if k in _loc}
 

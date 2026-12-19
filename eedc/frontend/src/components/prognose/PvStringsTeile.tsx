@@ -48,6 +48,7 @@ export function laufzeitAlsJahr(r: PVStringsGesamtlaufzeitResponse): PVStringsRe
     spezifischer_ertrag_kwh_kwp: r.spezifischer_ertrag_zeitraum_kwh_kwp ?? null,
     bester_string: r.bester_string, schlechtester_string: r.schlechtester_string,
     ist_quelle: r.ist_quelle, vergleich_hinweis: r.vergleich_hinweis, vergleich_grund: r.vergleich_grund,
+    monatsverlauf: r.monatsverlauf,
     strings: r.strings.map((s) => ({
       investition_id: s.investition_id, bezeichnung: s.bezeichnung, leistung_kwp: s.leistung_kwp,
       ausrichtung: s.ausrichtung, neigung_grad: s.neigung_grad, wechselrichter_id: null,
@@ -251,12 +252,12 @@ export function PvStringSollIstBar({ data }: { data: PVStringsResponse }) {
 
 export function PvStringMonatsverlauf({ data, selectedYear }: { data: PVStringsResponse; selectedYear: number | 'all' }) {
   const legende = useLegendenToggle()
-  const chartData = (data.strings[0]?.monatswerte.map((m, mIdx) => {
-    const soll = data.strings.reduce((sum, s) => sum + (s.monatswerte[mIdx]?.prognose_kwh || 0), 0)
-    const ist = data.strings.reduce((sum, s) => sum + (s.monatswerte[mIdx]?.ist_kwh || 0), 0)
-    return { name: m.monat_name, SOLL: soll, IST: ist, Abweichung: ist - soll }
-  }) || [])
-  const maxKwh = Math.max(0, ...chartData.flatMap(d => [d.SOLL, d.IST]))
+  // Σ SOLL/IST der Strings und die Abweichung kommen aus dem Backend (`monatsverlauf`): ein Monat ohne Wert bleibt
+  // Lücke («—»), eine 0 bleibt 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 und Nr. 6) — der Client rechnet nicht.
+  const chartData = (data.monatsverlauf ?? []).map((m) => ({
+    name: m.monat_name, SOLL: m.prognose_kwh, IST: m.ist_kwh, Abweichung: m.abweichung_kwh,
+  }))
+  const maxKwh = Math.max(0, ...chartData.flatMap(d => [d.SOLL, d.IST ?? 0]))
   const eAchse = energieAchse(maxKwh)
   return (
     <Card>

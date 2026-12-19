@@ -193,7 +193,8 @@ async def test_nachhaltigkeit_ohne_pv_co2_und_ohne_autarkie(db):
     monat, nh = await _nachhaltigkeit(db, a.id)
     assert monat.co2_pv_kg == pytest.approx(0.0)                    # vorher 456,0 (= 1200 × 0,38)
     assert monat.autarkie_prozent is None                           # vorher 100,0
-    assert nh.autarkie_durchschnitt_prozent == pytest.approx(0.0)   # der Monat zählt nicht in den Ø
+    # Der Monat zählt nicht in den Ø; ohne einen Monat mit Autarkie kein Ø — «—», nicht 0 % (Harte Regel Nr. 6).
+    assert nh.autarkie_durchschnitt_prozent is None
 
 
 async def test_tabelle_zeile_bleibt_mit_leeren_netz_und_geldfeldern(db):

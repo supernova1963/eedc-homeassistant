@@ -175,8 +175,9 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
     return quelle.map(s => ({
       name: s.monat_name.slice(0, 3),
       SOLL: Math.round(s.prognose_kwh),
-      'IST Ø': Math.round(s.ist_durchschnitt_kwh),
-      'IST Summe': Math.round(s.ist_summe_kwh),
+      // Ohne ein Jahr mit Wert im Monat `null` (Lücke, Harte Regel «Zähler und HA-Parität» Nr. 6), keine 0.
+      'IST Ø': s.ist_durchschnitt_kwh != null ? Math.round(s.ist_durchschnitt_kwh) : null,
+      'IST Summe': s.ist_summe_kwh != null ? Math.round(s.ist_summe_kwh) : null,
     }))
   }, [data, saisonModul])
 
@@ -199,7 +200,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
 
   const saisonalAchse = useMemo(() => {
     const maxVal = saisonalChartData.length > 0
-      ? Math.max(...saisonalChartData.flatMap(d => [d.SOLL, d['IST Ø']]))
+      ? Math.max(...saisonalChartData.flatMap(d => [d.SOLL, d['IST Ø'] ?? 0]))
       : 0
     const mwh = maxVal >= 5000
     return {

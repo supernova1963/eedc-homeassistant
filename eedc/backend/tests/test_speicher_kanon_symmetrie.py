@@ -212,3 +212,6 @@ def test_auslastung_ohne_kapazitaet_ist_unbekannt_nicht_null():
     assert auslastungs_basis_kwh(None, 31) is None
     assert auslastungs_basis_kwh(0, 31) is None
     assert auslastung_prozent(100.0, None) is None
+    # Harte Regel «Zähler und HA-Parität» Nr. 2: Entladung 0 mit Wert ⇒ 0 %, ohne Wert ⇒ None.
+    assert auslastung_prozent(0.0, 310.0) == 0.0
+    assert auslastung_prozent(None, 310.0) is None

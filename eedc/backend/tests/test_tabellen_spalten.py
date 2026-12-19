@@ -161,16 +161,22 @@ async def test_tage_werte_wp_starts_und_betriebszeit_in_ganzen_minuten(db):
     zeilen = {z.datum: z for z in await baue_tage_werte(db, a, D1, D2)}
     assert zeilen[D1].wp_starts == 7, "die stillgelegte Wärmepumpe zählt nicht (Cockpit → Monat)"
     assert zeilen[D1].wp_betriebszeit_min == 196, "3,26 h = 195,6 min ⇒ ganze Minuten"
-    # Dieselbe Tagessumme wie Cockpit → Monat: ein Tag ohne Wert > 0 hat keinen Tageswert.
-    assert zeilen[D2].wp_starts is None and zeilen[D2].wp_betriebszeit_min is None
+    # Dieselbe Tagessumme wie Cockpit → Monat (Harte Regel «Zähler und HA-Parität» Nr. 2): ein Schlüssel mit 0 ist 0,
+    # ein Feld ohne Schlüssel der Wärmepumpe hat keinen Tageswert.
+    assert zeilen[D2].wp_starts == 0, "der Zähler führt 0 Starts ⇒ 0, nicht «—»"
+    assert zeilen[D2].wp_betriebszeit_min is None, "ohne Schlüssel kein Wert — keine 0"
 
 
 def test_wp_zaehler_tagessumme_nur_aktive_und_positive():
     from backend.services.energie_profil.tage_werte_zusatz import wp_zaehler_tagessumme
 
-    komp = {"wp_starts_anzahl": {"1": 4, "2": 3, "3": -1, "4": "x"}}
+    komp = {"wp_starts_anzahl": {"1": 4, "2": 3, "3": -1, "4": "x", "5": 0}}
     assert wp_zaehler_tagessumme(komp, "wp_starts_anzahl", {"1", "3", "4"}) == 4.0
-    assert wp_zaehler_tagessumme(None, "wp_starts_anzahl", {"1"}) == 0.0
+    # Harte Regel Nr. 2: ein Schlüssel mit 0 ist 0; ohne gültigen Schlüssel der aktiven Geräte kein Wert.
+    assert wp_zaehler_tagessumme(komp, "wp_starts_anzahl", {"5"}) == 0.0
+    assert wp_zaehler_tagessumme(komp, "wp_starts_anzahl", {"3", "4"}) is None, "negativ und keine Zahl ⇒ kein Wert"
+    assert wp_zaehler_tagessumme(komp, "wp_starts_anzahl", {"9"}) is None, "fremde Wärmepumpe ⇒ kein Wert"
+    assert wp_zaehler_tagessumme(None, "wp_starts_anzahl", {"1"}) is None
 
 
 # ═══ 3 · Monats-Tabelle ════════════════════════════════════════════════════════

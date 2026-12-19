@@ -141,11 +141,13 @@ _PRESERVE_WRITER = "aggregator-preserve"
 #
 # In der Stundenzeile ist 0 ein Messwert: nachts liefert die PV 0 kW, und das ist keine
 # Lücke — genau die Projektregel „`is not None`, nicht `if val`". In der Tageszeile heißt 0
-# dagegen *keine Aussage*: ein Überschuss von 0 kWh, ein Peak von 0 kW oder eine
+# bei Peaks und Strahlungssummen dagegen *keine Aussage*: ein Peak von 0 kW oder eine
 # Strahlungssumme von 0 Wh/m² entsteht nur, wenn nie etwas gemessen wurde — dort wäre eine
-# gespeicherte 0 eine Behauptung, NULL ist die Lücke. Die Helfer benennen den Unterschied,
-# statt ihn 25-mal als wortgleiches Ternär zu wiederholen (18 × `rund`/`ganz` in der
-# Stundenzeile, 7 × `nur_positiv` in der Tageszeile).
+# gespeicherte 0 eine Behauptung, NULL ist die Lücke. Überschuss und Defizit des Tages sind
+# seit Etappe 1 Lauf 3 (Harte Regel «Zähler und HA-Parität» Nr. 2 c) eine Summe mit Wert, sobald
+# eine Stunde PV und Verbrauch trägt — auch 0 (`rund`). Die Helfer benennen den Unterschied,
+# statt ihn als wortgleiches Ternär zu wiederholen (`rund`/`ganz` in der Stundenzeile und für
+# Überschuss/Defizit, 5 × `nur_positiv` in der Tageszeile).
 
 
 def rund(wert, stellen: int):
@@ -216,8 +218,10 @@ class TagesAkkumulator:
     Rechenaenderung haelt. Die Reihenfolge Schleife -> Tagesgesamt -> Peak-Override ist
     tragend, nicht zufaellig.
     """
-    tages_ueberschuss: float = 0.0
-    tages_defizit: float = 0.0
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 c/Nr. 6: ``None`` bis zur ersten Stunde mit PV und Verbrauch, dann die
+    # Summe — auch 0 (eine gerechnete 0 ist ein Wert; bis Etappe 1 Lauf 3 schrieb ``nur_positiv`` sie als leer).
+    tages_ueberschuss: Optional[float] = None
+    tages_defizit: Optional[float] = None
     peak_pv: float = 0.0
     peak_bezug: float = 0.0
     peak_einspeisung: float = 0.0
@@ -383,8 +387,8 @@ def verrechne_stunde(
     if zaehler.pv_kw is not None and zaehler.verbrauch_kw is not None:
         ueberschuss = max(0.0, zaehler.pv_kw - zaehler.verbrauch_kw)
         defizit = max(0.0, zaehler.verbrauch_kw - zaehler.pv_kw)
-        akku.tages_ueberschuss += ueberschuss
-        akku.tages_defizit += defizit
+        akku.tages_ueberschuss = (akku.tages_ueberschuss or 0.0) + ueberschuss
+        akku.tages_defizit = (akku.tages_defizit or 0.0) + defizit
     else:
         ueberschuss = None
         defizit = None
@@ -1770,8 +1774,8 @@ def baue_zusammenfassung(
     zusammenfassung = TagesZusammenfassung(
         anlage_id=anlage.id,
         datum=datum,
-        ueberschuss_kwh=nur_positiv(akku.tages_ueberschuss, 2),
-        defizit_kwh=nur_positiv(akku.tages_defizit, 2),
+        ueberschuss_kwh=rund(akku.tages_ueberschuss, 2),
+        defizit_kwh=rund(akku.tages_defizit, 2),
         peak_pv_kw=nur_positiv(akku.peak_pv, 2),
         peak_netzbezug_kw=nur_positiv(akku.peak_bezug, 2),
         peak_einspeisung_kw=nur_positiv(akku.peak_einspeisung, 2),
@@ -2253,7 +2257,7 @@ async def aggregate_day(
 
     logger.info(
         f"Anlage {anlage.id}, {datum}: {akku.stunden_count}h aggregiert, "
-        f"Überschuss={akku.tages_ueberschuss:.1f}kWh, Defizit={akku.tages_defizit:.1f}kWh, "
+        f"Überschuss={akku.tages_ueberschuss}kWh, Defizit={akku.tages_defizit}kWh, "
         f"PR={zusammenfassung.performance_ratio or '-'}, Mengen aus den Kanälen: {weiche.gruppen}"
     )
 

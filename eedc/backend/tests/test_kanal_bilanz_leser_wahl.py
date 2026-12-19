@@ -123,6 +123,23 @@ def test_lauf2_zeile_mit_null_ist_null_am_speicher_pv_und_bkw_ohne_zeile_kein_we
     g = waehle_und_komponiere([E, lad, ent], {E.schluessel: _z(E.schluessel, 4.0), lad.schluessel: null,
                                               ent.schluessel: ohne}, [], lueckentag=True).komposition.bilanz
     assert (g.speicher_ladung_erfasst, g.speicher_entladung_erfasst) == (True, False)
+    # Lauf 3 (Folge-Leser): die Vollzyklen des Tages rechnen mit derselben Entladung — Zeile mit 0 ⇒ 0 Vollzyklen,
+    # Richtung ohne Zeile ⇒ kein Wert (vorher «—» auch bei der Zeile mit 0).
+    from types import SimpleNamespace as _NS
+
+    from backend.models.investition import Investition as _Inv
+    from backend.services.energie_profil.tage_werte import _energie_spalten
+
+    _akku = _Inv(id=5, anlage_id=1, typ="speicher", bezeichnung="Akku", anschaffungsdatum=date(2024, 1, 1), aktiv=True,
+                 parameter={"kapazitaet_kwh": 10.0})
+
+    def _spalten(bilanz):
+        return _energie_spalten(bilanz=bilanz, komp_tag={}, ev_tag=None, autarkie_tag=None, evq_tag=None, kwp_tag=0,
+                                v2h_tag=None, eta=_NS(prozent=None, quelle=None), speicher_invs=[_akku],
+                                tag=date(2026, 11, 1), sonstiges=_NS(erzeugung_kwh=None, verbrauch_kwh=None,
+                                                                     abgabe_kwh=None))
+    assert (_spalten(b)["speicher_entladung"], _spalten(b)["speicher_vollzyklen"]) == (0.0, 0.0)
+    assert (_spalten(g)["speicher_entladung"], _spalten(g)["speicher_vollzyklen"]) == (None, None)
     s = falte_monat(stunden_tage=[(date(2026, 11, 1), b, 0), (date(2026, 11, 2), g, 0)], tageszeilen=[])
     assert (s.speicher_ladung_erfasst, s.speicher_entladung_erfasst, s.speicher_entladung_kwh) == (True, True, 0.0)
     assert falte_monat(stunden_tage=[(date(2026, 11, 2), g, 0)], tageszeilen=[]).speicher_entladung_erfasst is False

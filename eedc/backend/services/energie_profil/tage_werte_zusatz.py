@@ -9,7 +9,8 @@ Je Tag eines Fensters die Spalten E-Mobilität und Wärmepumpen-Zähler, die die
 * **Ladevorgänge** — ``kanal_stunden.zustand_wechsel_der_tage`` (Bereichs-Variante von ``zustand_wechsel_je_tag``,
   Übergänge nach «lädt» an der Wallbox, ``zustands_kanon.WECHSEL_FELDER``).
 * **WP-Starts / Betriebszeit** — ``TagesZusammenfassung.komponenten_starts`` mit der Tagessumme von *Cockpit → Monat*
-  (``wp_zaehler_tagessumme``: aktive Wärmepumpen des Monats, nur Werte > 0); die Betriebszeit in ganzen Minuten
+  (``wp_zaehler_tagessumme``: aktive Wärmepumpen des Monats; ein Schlüssel mit 0 ist 0, ohne Schlüssel kein Wert —
+  Harte Regel «Zähler und HA-Parität» Nr. 2); die Betriebszeit in ganzen Minuten
   (Style-Guide C3: Dauern nie dezimal).
 * **WP-Wärme, Kälte, Strom Heizbetrieb/Warmwasserbetrieb/Kühlen/Lüften/Entfeuchten/nicht aufgeteilt** (Auftrag
   29.10.2026, Heiz-/Warmwasserbetrieb seit 3.11.2026, nur auf Anfrage
@@ -34,16 +35,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.models.investition import Investition
 
 
-def wp_zaehler_tagessumme(komp: Optional[dict], feld: str, inv_ids: set[str]) -> float:
+def wp_zaehler_tagessumme(komp: Optional[dict], feld: str, inv_ids: set[str]) -> Optional[float]:
     """Summe eines Zähler-Felds (``wp_starts_anzahl``/``wp_betriebsstunden``) über die gegebenen Wärmepumpen an einem
-    Tag — nur Zahlen > 0 (Issue #169/#238). Die eine Stelle für *Cockpit → Monat* (``aktueller_monat/waerme.py``) und
-    die Tages-Tabelle; bis 28.10.2026 stand sie als Hilfsfunktion in der Monatsroute."""
+    Tag (Issue #169/#238). Die eine Stelle für *Cockpit → Monat* (``aktueller_monat/waerme.py``) und die Tages-Tabelle;
+    bis 28.10.2026 stand sie als Hilfsfunktion in der Monatsroute.
+
+    Harte Regel «Zähler und HA-Parität» Nr. 2 (Etappe 1, Lauf 3): trägt der Tag für eine der Wärmepumpen einen Schlüssel
+    mit Zahl (auch 0), ist die Summe ein Wert — 0 Starts sind 0, nicht «—»; ohne einen solchen Schlüssel ``None``. Ein
+    negativer Wert zählt nicht (wie bisher; Reset und Rückgang sind nicht Teil dieser Regel). Die Betriebsstunden
+    mehrerer Wärmepumpen werden summiert — Fachregel WK-7 (Vorschlag) sieht über Geräte das Maximum vor; offen."""
     feld_map = (komp or {}).get(feld) or {}
-    tag_sum = 0.0
-    for inv_id_str, wert in feld_map.items():
-        if inv_id_str in inv_ids and isinstance(wert, (int, float)) and wert > 0:
-            tag_sum += float(wert)
-    return tag_sum
+    werte = [float(wert) for inv_id_str, wert in feld_map.items()
+             if inv_id_str in inv_ids and isinstance(wert, (int, float)) and wert >= 0]
+    return sum(werte) if werte else None
 
 
 def _summe(werte: list[float], stellen: int) -> Optional[float]:
@@ -51,7 +55,8 @@ def _summe(werte: list[float], stellen: int) -> Optional[float]:
 
 
 def _wp_zaehler(tz_pro_tag: Mapping[date, Any], invs: list) -> dict[date, dict]:
-    """Starts und Betriebszeit je Tag aus der Tageszeile — Tagessumme wie *Cockpit → Monat*, ``None`` ohne Wert > 0."""
+    """Starts und Betriebszeit je Tag aus der Tageszeile — Tagessumme wie *Cockpit → Monat*: ein Schlüssel mit 0 ist 0,
+    ``None`` ohne Schlüssel (Harte Regel Nr. 2)."""
     wps = [i for i in invs if i.typ == "waermepumpe"]
     out: dict[date, dict] = {}
     if not wps:
@@ -64,8 +69,8 @@ def _wp_zaehler(tz_pro_tag: Mapping[date, Any], invs: list) -> dict[date, dict]:
         starts = wp_zaehler_tagessumme(komp, "wp_starts_anzahl", ids)
         stunden = wp_zaehler_tagessumme(komp, "wp_betriebsstunden", ids)
         out[tag] = {
-            "wp_starts": int(starts) if starts > 0 else None,
-            "wp_betriebszeit_min": int(round(stunden * 60)) if stunden > 0 else None,
+            "wp_starts": int(starts) if starts is not None else None,
+            "wp_betriebszeit_min": int(round(stunden * 60)) if stunden is not None else None,
         }
     return out
 

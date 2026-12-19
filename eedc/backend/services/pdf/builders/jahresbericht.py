@@ -38,7 +38,7 @@ from backend.core.berechnungen.dienstliche_ladekosten import DIENSTLICHE_LADEKOS
 from backend.core.investition_kennwerte import get_speicher_kapazitaet_kwh
 from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
 from backend.services.waermepumpe_jahreskennzahlen import waermepumpe_jahreskennzahlen
-from backend.services.monats_fakten import finanz_zeile_eingabe, lade_monats_fakten
+from backend.services.monats_fakten import finanz_zeile_eingabe, lade_monats_fakten, speicher_entladung_der_fakten
 from backend.services.monats_co2 import co2_bilanz_aus_fakt
 from backend.core.calculations import co2_wp_ersparnis_kg
 from backend.core.berechnungen.pv_verteilung import verluste_grund_zeitraum
@@ -977,8 +977,9 @@ def _geraete_kennzahlen(investitionen, fakten, b: _Bestand, s: _FaktenSummen) ->
     speicher_ladung, speicher_entladung = s.speicher_ladung, s.speicher_entladung
     speicher_kapazitaet = b.speicher_kapazitaet
     emob_pv, emob_ladung = s.emob_pv, s.emob_ladung
-    # Vollzyklen = ENTLADUNG ÷ Kapazität über den Layer-SoT (Kanon 2026-07-28).
-    speicher_zyklen = berechne_vollzyklen(speicher_entladung, speicher_kapazitaet)
+    # Vollzyklen = ENTLADUNG ÷ Kapazität über den Layer-SoT (Kanon 2026-07-28) — Eingang die Entladung der Monate mit
+    # Wert, auch 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 c); ohne einen Monat mit Wert keine Zahl.
+    speicher_zyklen = berechne_vollzyklen(speicher_entladung_der_fakten(fakten), speicher_kapazitaet)
     # N-700: η über den Layer-SoT (N-252) wie Cockpit → Übersicht — ein Berichtszeitraum ist lang genug, dass sich
     # der SoC-Übertrag ausmittelt (`fenster_lang`), die Obergrenze gilt trotzdem: über 100 % kann kein Speicher, der
     # Bericht druckt dann „–" statt der Zahl. Hier stand `_safe_div(entladung, ladung) × 100` — der Bericht zeigte
@@ -1061,11 +1062,11 @@ async def _wp_zaehler_summen(db: AsyncSession, anlage_id: int, jahr: Optional[in
         if not aktive_ids:
             continue
         for inv_id_str, c in ((komp or {}).get("wp_starts_anzahl") or {}).items():
-            if inv_id_str in aktive_ids and isinstance(c, (int, float)) and c > 0:
+            if inv_id_str in aktive_ids and isinstance(c, (int, float)) and c >= 0:
                 starts_total += int(c)
                 hat_starts = True
         for inv_id_str, h in ((komp or {}).get("wp_betriebsstunden") or {}).items():
-            if inv_id_str in aktive_ids and isinstance(h, (int, float)) and h > 0:
+            if inv_id_str in aktive_ids and isinstance(h, (int, float)) and h >= 0:
                 stunden_total += float(h)
                 hat_stunden = True
     if hat_starts:

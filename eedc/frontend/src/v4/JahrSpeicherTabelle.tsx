@@ -42,9 +42,10 @@ export interface SpeicherZeile {
 
 /** Σ über eine Zeilenmenge — die Grundlage von Fuß- und Saisonzeile. */
 export interface SpeicherSumme {
-  ladung: number
-  entladung: number
-  netzladung: number
+  /** `null`, wenn keine Zeile für die Richtung einen Wert trägt («—», Harte Regel Nr. 6); eine 0 mit Wert bleibt 0. */
+  ladung: number | null
+  entladung: number | null
+  netzladung: number | null
   vollzyklen: number | null
   auslastungsBasis: number
   ersparnis: number | null
@@ -80,14 +81,19 @@ export function baueSpeicherZeilen(monate: AktuellerMonatResponse[]): SpeicherZe
  * `null` bleibt `null`, wo nichts vorliegt — keine 0, die „nichts erreicht"
  * behauptet, wo „nicht gepflegt" gemeint ist (P4).
  */
+const summeDerWerte = (werte: (number | null)[]): number | null => {
+  const mit = werte.filter((w): w is number => w != null)
+  return mit.length ? mit.reduce((s, w) => s + w, 0) : null
+}
+
 export function summiereSpeicher(zeilen: SpeicherZeile[]): SpeicherSumme {
   const mitZyklen = zeilen.filter((z) => z.vollzyklen != null)
   const mitErsparnis = zeilen.filter((z) => z.ersparnis != null)
   return {
-    // Summen über die vorhandenen Werte (Harte Regel Nr. 6) — ein Monat ohne Wert trägt nichts bei.
-    ladung: zeilen.reduce((s, z) => s + (z.ladung ?? 0), 0),
-    entladung: zeilen.reduce((s, z) => s + (z.entladung ?? 0), 0),
-    netzladung: zeilen.reduce((s, z) => s + (z.netzladung ?? 0), 0),
+    // Summen über die vorhandenen Werte (Harte Regel Nr. 6) — ein Monat ohne Wert trägt nichts bei, ohne einen Wert «—».
+    ladung: summeDerWerte(zeilen.map((z) => z.ladung)),
+    entladung: summeDerWerte(zeilen.map((z) => z.entladung)),
+    netzladung: summeDerWerte(zeilen.map((z) => z.netzladung)),
     vollzyklen: mitZyklen.length
       ? mitZyklen.reduce((s, z) => s + (z.vollzyklen ?? 0), 0) : null,
     auslastungsBasis: zeilen.reduce((s, z) => s + (z.auslastungsBasis ?? 0), 0),
@@ -97,10 +103,11 @@ export function summiereSpeicher(zeilen: SpeicherZeile[]): SpeicherSumme {
   }
 }
 
-/** Auslastung in % aus Summen — nie aus gemittelten Prozentwerten. */
+/** Auslastung in % aus Summen — nie aus gemittelten Prozentwerten. Eine Entladung 0 mit Wert ergibt 0 %, ohne Wert
+ *  «—» (Harte Regel «Zähler und HA-Parität» Nr. 2 c und Nr. 6; wie `core/berechnungen/speicher.py::auslastung_prozent`). */
 export function auslastungAus(s: Pick<SpeicherSumme, 'entladung' | 'auslastungsBasis'>): number | null {
   if (!s.auslastungsBasis || s.auslastungsBasis <= 0) return null
-  if (!s.entladung) return null
+  if (s.entladung == null) return null
   return s.entladung / s.auslastungsBasis * 100
 }
 
@@ -190,7 +197,7 @@ export function JahrSpeicherTabelle({ monate, kopf }: { monate: AktuellerMonatRe
                   {pct(z.solaranteil)}
                 </td>
                 <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                  {pct(auslastungAus({ entladung: z.entladung ?? 0, auslastungsBasis: z.auslastungsBasis ?? 0 }), 1)}
+                  {pct(auslastungAus({ entladung: z.entladung, auslastungsBasis: z.auslastungsBasis ?? 0 }), 1)}
                 </td>
                 <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
                   {z.ersparnis == null ? LEER : formatGeld(z.ersparnis).text}

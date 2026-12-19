@@ -833,11 +833,11 @@ async def _wp_zaehler(db: AsyncSession, investition: Investition, s: _WpSummen) 
         if not investition.ist_aktiv_im_monat(datum_.year, datum_.month):
             continue
         c = ((komp or {}).get("wp_starts_anzahl") or {}).get(inv_id_str)
-        if isinstance(c, (int, float)) and c > 0:
+        if isinstance(c, (int, float)) and c >= 0:
             s.wp_starts_total += int(c)
             s.hat_starts = True
         h = ((komp or {}).get("wp_betriebsstunden") or {}).get(inv_id_str)
-        if isinstance(h, (int, float)) and h > 0:
+        if isinstance(h, (int, float)) and h >= 0:
             s.wp_stunden_total += float(h)
             s.hat_stunden = True
 

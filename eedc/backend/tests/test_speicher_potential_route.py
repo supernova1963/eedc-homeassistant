@@ -189,6 +189,18 @@ async def test_vollzyklen_kommen_aus_den_monats_fakten_mit_brutto_kapazitaet(db)
     assert antwort.kapazitaet_kwh == 9.2, "die Potentialzahl bleibt netto"
     assert antwort.monate[0].vollzyklen == 2.5
 
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 c auf derselben Welt: der Monatsabschluss trägt Entladung 0 ⇒ 0
+    # Vollzyklen (vorher «—»); Gegenprobe: ohne Speicher-Werte im Monat kein Wert.
+    from sqlalchemy.orm.attributes import flag_modified
+
+    imd = (await db.execute(select(InvestitionMonatsdaten))).scalar_one()
+    for daten, erwartet in (({"entladung_kwh": 0.0, "ladung_kwh": 0.0}, 0.0), ({}, None)):
+        imd.verbrauch_daten = daten
+        flag_modified(imd, "verbrauch_daten")
+        await db.commit()
+        antwort = await get_speicher_potential(anlage_id, von=None, bis=None, db=db)
+        assert antwort.monate[0].vollzyklen == erwartet, daten
+
 
 async def test_vollzyklen_bleiben_leer_ohne_gepflegte_kapazitaet(db):
     """Ohne Kapazität kein Durchsatz-Wert — `None` statt 0 (kein 0-Ersatz)."""

@@ -107,9 +107,9 @@ async def test_sa_vergangener_monat_aus_den_kanaelen(fid, tmp_path):
     for sicht in ("monat", "verlauf", "jahr"):
         assert (mai[sicht]["einsp"], mai[sicht]["netz"]) == (0.0, 2.4), (sicht, mai[sicht])
     assert mai["quellen"]["tagesebene"] is True
-    # Benannte Grenze N-585: Cockpit → Monat übernimmt aus der fünften Quelle PV nur über 0 (Einspeisung/Netz auch als
-    # gemessene 0, Flag ``*_erfasst``) — PV 0,0 der Fakten steht dort als «—» (Kandidat ohne ID, Bericht Fund-Päckchen E).
-    assert mai["fakten_tw"]["pv"] == 0.0 and mai["monat"]["pv"] is None
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 c: die Quelle führt im Mai eine Zeile mit 0 — Cockpit → Monat zeigt 0,
+    # nicht «—» (bis 18.12.2026 benannte Grenze N-585: PV aus der fünften Quelle nur über 0).
+    assert mai["fakten_tw"]["pv"] == 0.0 and mai["monat"]["pv"] == 0.0
     # Echte Gegenprobe: der April liegt ganz vor dem ersten Stand — in keiner Sicht ein Wert.
     assert april_zaehler is None and april["fakten_tw"] is None
     assert all(april["monat"][g] is None for g in ("pv", "einsp", "netz", "ev", "autarkie")), april["monat"]

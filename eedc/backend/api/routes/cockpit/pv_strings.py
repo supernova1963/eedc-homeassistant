@@ -49,7 +49,7 @@ from backend.models.anlage import Anlage
 from backend.models.investition import Investition
 from backend.services.prognose_auswahl import lade_aktive_prognose
 from backend.services.pv_monatswerte import lade_pv_je_monat
-from backend.core.berechnungen import soll_im_laufmonat
+from backend.core.berechnungen import soll_im_laufmonat, soll_ist_monat
 from backend.core.berechnungen.kennzahlen import spezifischer_ertrag_kwh_kwp
 from backend.api.routes.cockpit._shared import MONATSNAMEN
 
@@ -264,16 +264,48 @@ def _pruefe_prognose_plausibilitaet(prognose, gesamt_kwp: float) -> Optional[str
     )
 
 
+def _rund(wert: Optional[float], stellen: int) -> Optional[float]:
+    return round(wert, stellen) if wert is not None else None
+
+
 class PVStringMonat(BaseModel):
     monat: int
     monat_name: str
     prognose_kwh: float
-    ist_kwh: float
-    abweichung_kwh: float
+    #: Harte Regel «Zähler und HA-Parität» Nr. 2 b: ``None`` = der Monat hat keinen Wert («—»), eine 0 bleibt 0;
+    #: ohne IST sind Abweichung, Prozent und Performance Ratio ``None`` (Nr. 6).
+    ist_kwh: Optional[float]
+    abweichung_kwh: Optional[float]
     abweichung_prozent: Optional[float]
     performance_ratio: Optional[float]
     # Herkunft des IST-Werts: gemessen | verteilt | fehlt (pv_verteilung-SoT).
     ist_quelle: str = PV_QUELLE_FEHLT
+
+
+class PVStringVerlaufMonat(BaseModel):
+    """Ein Monat des Monatsverlaufs SOLL/IST der Anlage (Σ der Strings) — Etappe «HA-Parität»: die Abweichung kommt
+    aus dem Backend (vorher rechnete der Client sie und nahm einen Monat ohne Wert als 0). ``ist_kwh`` ``None``, wenn
+    kein String im Monat einen Wert hat; die Summe zählt die Strings mit Wert (Harte Regel Nr. 6)."""
+    monat: int
+    monat_name: str
+    prognose_kwh: float
+    ist_kwh: Optional[float]
+    abweichung_kwh: Optional[float]
+
+
+def _monatsverlauf(zeilen: list[list[tuple[float, Optional[float]]]]) -> list[PVStringVerlaufMonat]:
+    """Σ SOLL und Σ IST je Kalendermonat über die Strings; ``zeilen`` je String die zwölf ``(soll, ist)``."""
+    verlauf = []
+    for m in range(1, 13):
+        monat = [z[m - 1] for z in zeilen if len(z) >= m]
+        soll = round(sum(w[0] for w in monat), 1)
+        mit_wert = [w[1] for w in monat if w[1] is not None]
+        ist = round(sum(mit_wert), 1) if mit_wert else None
+        verlauf.append(PVStringVerlaufMonat(
+            monat=m, monat_name=MONATSNAMEN[m], prognose_kwh=soll, ist_kwh=ist,
+            abweichung_kwh=_rund(soll_ist_monat(ist, soll)[0], 1),
+        ))
+    return verlauf
 
 
 class PVStringDaten(BaseModel):
@@ -315,6 +347,8 @@ class PVStringsResponse(BaseModel):
     vergleich_hinweis: Optional[str] = None
     #: Päckchen CC: der Fall hinter `vergleich_hinweis` — ``verteilt`` · ``teilweise_verteilt`` · ``nicht_alle_werte``.
     vergleich_grund: Optional[str] = None
+    #: Monatsverlauf SOLL/IST der Anlage (Σ der Strings) samt Abweichung (`_monatsverlauf`).
+    monatsverlauf: list[PVStringVerlaufMonat] = []
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -338,8 +372,9 @@ class PVStringSaisonalwert(BaseModel):
     monat: int
     monat_name: str
     prognose_kwh: float
-    ist_durchschnitt_kwh: float
-    ist_summe_kwh: float
+    #: Harte Regel Nr. 6: Mittel und Summe über die Jahre mit Wert; ohne ein Jahr mit Wert ``None`` («—»).
+    ist_durchschnitt_kwh: Optional[float]
+    ist_summe_kwh: Optional[float]
     anzahl_jahre: int
 
 
@@ -350,7 +385,8 @@ class PVStringMonatSumme(BaseModel):
     monat: int
     monat_name: str
     prognose_summe_kwh: float
-    ist_summe_kwh: float
+    #: ``None``, wenn der String den Kalendermonat in keinem Jahr mit Wert führt (Harte Regel Nr. 6).
+    ist_summe_kwh: Optional[float]
 
 
 class PVStringGesamtlaufzeit(BaseModel):
@@ -405,6 +441,8 @@ class PVStringsGesamtlaufzeitResponse(BaseModel):
     vergleich_hinweis: Optional[str] = None
     #: Päckchen CC: der Fall hinter `vergleich_hinweis` — ``verteilt`` · ``teilweise_verteilt`` · ``nicht_alle_werte``.
     vergleich_grund: Optional[str] = None
+    #: Monatsverlauf «Summe aller Jahre» der Anlage (Σ der Strings) samt Abweichung (`_monatsverlauf`).
+    monatsverlauf: list[PVStringVerlaufMonat] = []
 
 
 # RF-70 (5.11.2026, Bauform RF-1): die Route ist ein Orchestrator — Kopf (Anlage, Erzeuger ohne aktiv-Filter #123 mit
@@ -531,6 +569,8 @@ async def get_pv_strings(
         strings=strings_data, bester_string=bester_string, schlechtester_string=schlechtester_string,
         ist_quelle=_rollup_quelle([s.ist_quelle for s in strings_data]),
         vergleich_hinweis=vergleich_hinweis, vergleich_grund=vergleich_grund,
+        monatsverlauf=_monatsverlauf(
+            [[(w.prognose_kwh, w.ist_kwh) for w in s.monatswerte] for s in strings_data]),
     )
 
 
@@ -562,20 +602,20 @@ def _string_im_jahr(modul, *, jahr, md_by_inv, prognose_per_modul, prognose_mona
             prog_monat = soll_im_laufmonat(prog_monat, modul, jahr, monat)
         else:
             prog_monat = 0.0
-        ist_monat = md_by_inv.get(modul.id, {}).get(monat, 0)
-        abweichung = ist_monat - prog_monat
-        abweichung_pct = (abweichung / prog_monat * 100) if prog_monat > 0 else None
-        perf_ratio = (ist_monat / prog_monat) if prog_monat > 0 else None
+        # Harte Regel «Zähler und HA-Parität» Nr. 2 b und Nr. 6: ein Monat ohne Wert hat kein IST — Abweichung, Prozent
+        # und Performance Ratio «—»; ein Monat mit 0 bleibt 0 (Layer `soll_ist_monat`).
+        ist_monat = md_by_inv.get(modul.id, {}).get(monat)
+        abweichung, abweichung_pct, perf_ratio = soll_ist_monat(ist_monat, prog_monat)
         monatswerte.append(PVStringMonat(
             monat=monat, monat_name=MONATSNAMEN[monat],
-            prognose_kwh=round(prog_monat, 1), ist_kwh=round(ist_monat, 1),
-            abweichung_kwh=round(abweichung, 1),
-            abweichung_prozent=round(abweichung_pct, 1) if abweichung_pct is not None else None,
-            performance_ratio=round(perf_ratio, 3) if perf_ratio is not None else None,
+            prognose_kwh=round(prog_monat, 1), ist_kwh=_rund(ist_monat, 1),
+            abweichung_kwh=_rund(abweichung, 1), abweichung_prozent=_rund(abweichung_pct, 1),
+            performance_ratio=_rund(perf_ratio, 3),
             ist_quelle=ist_quellen.get((modul.id, jahr, monat), PV_QUELLE_FEHLT),
         ))
         prognose_jahr += prog_monat
-        ist_jahr += ist_monat
+        if ist_monat is not None:
+            ist_jahr += ist_monat
 
     modul_quelle = _rollup_quelle(
         ist_quellen[(modul.id, jahr, m)]
@@ -730,6 +770,8 @@ async def get_pv_strings_gesamtlaufzeit(
         bester_string=bester_string, schlechtester_string=schlechtester_string,
         ist_quelle=_rollup_quelle([s.ist_quelle for s in strings_data]),
         vergleich_hinweis=vergleich_hinweis, vergleich_grund=vergleich_grund,
+        monatsverlauf=_monatsverlauf(
+            [[(w.prognose_summe_kwh, w.ist_summe_kwh) for w in s.monatswerte_summe] for s in strings_data]),
     )
 
 
@@ -876,7 +918,8 @@ def _string_gesamtlaufzeit(ctx: _LaufzeitKontext, sammler: _SaisonalSammler, mod
         monatswerte_summe=[
             PVStringMonatSumme(
                 monat=m, monat_name=MONATSNAMEN[m], prognose_summe_kwh=round(soll_summe_je_monat[m], 1),
-                ist_summe_kwh=round(string_saisonal[m]["ist_summe"], 1),
+                # Harte Regel Nr. 6: ohne ein Jahr mit Wert im Kalendermonat kein IST.
+                ist_summe_kwh=round(string_saisonal[m]["ist_summe"], 1) if string_saisonal[m]["anzahl"] else None,
             )
             for m in range(1, 13)
         ],
@@ -973,12 +1016,13 @@ def _string_saisonalwerte(ctx: _LaufzeitKontext, sammler: _SaisonalSammler, modu
             sammler.saisonal_soll_je_jahr[monat][j] = sammler.saisonal_soll_je_jahr[monat].get(j, 0.0) + wert
         ist_summe = string_saisonal[monat]["ist_summe"]
         anzahl = string_saisonal[monat]["anzahl"]
-        ist_durchschnitt = ist_summe / anzahl if anzahl > 0 else 0
+        # Harte Regel Nr. 6: Mittel über die Jahre mit Wert; ohne ein solches Jahr «—», nicht 0.
+        ist_durchschnitt = ist_summe / anzahl if anzahl > 0 else None
         saisonalwerte.append(PVStringSaisonalwert(
             monat=monat, monat_name=MONATSNAMEN[monat],
             prognose_kwh=round(prognose_monat, 1),
-            ist_durchschnitt_kwh=round(ist_durchschnitt, 1),
-            ist_summe_kwh=round(ist_summe, 1), anzahl_jahre=anzahl,
+            ist_durchschnitt_kwh=_rund(ist_durchschnitt, 1),
+            ist_summe_kwh=round(ist_summe, 1) if anzahl > 0 else None, anzahl_jahre=anzahl,
         ))
         # Das Anlagen-SOLL des typischen Monats steht in `saisonal_soll_je_jahr`
         # (N-683): je Jahr die in diesem Monat aktiven Träger — ein BKW zählt in
@@ -1000,11 +1044,12 @@ def _saisonal_aggregiert(sammler: _SaisonalSammler) -> list[PVStringSaisonalwert
         # Jahre je Erzeuger-Familie, davon das Maximum — ohne abtretendes BKW ist
         # jede Familie eine Zeile und die Zahl dieselbe wie bisher (max der Zeilen).
         anzahl = max((len(j) for j in sammler.saisonal_jahre[monat].values()), default=0)
-        ist_durchschnitt = ist_summe / anzahl if anzahl > 0 else 0
+        # Harte Regel Nr. 6: ohne ein Jahr mit Wert «—», nicht 0.
+        ist_durchschnitt = ist_summe / anzahl if anzahl > 0 else None
         saisonal_aggregiert.append(PVStringSaisonalwert(
             monat=monat, monat_name=MONATSNAMEN[monat],
             prognose_kwh=round(prognose_s, 1),
-            ist_durchschnitt_kwh=round(ist_durchschnitt, 1),
-            ist_summe_kwh=round(ist_summe, 1), anzahl_jahre=anzahl,
+            ist_durchschnitt_kwh=_rund(ist_durchschnitt, 1),
+            ist_summe_kwh=round(ist_summe, 1) if anzahl > 0 else None, anzahl_jahre=anzahl,
         ))
     return saisonal_aggregiert

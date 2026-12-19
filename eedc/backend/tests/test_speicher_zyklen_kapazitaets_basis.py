@@ -89,7 +89,9 @@ def test_helper_rechnet_gegen_die_entladung():
     # nicht wie „nie zyklisiert" aussehen.
     assert vollzyklen(_ENTLADUNG_KWH, 0) is None
     assert vollzyklen(None, _BRUTTO_KWH) is None
-    assert vollzyklen(0, _BRUTTO_KWH) is None
+    # Harte Regel «Zähler und HA-Parität» Nr. 2: eine gemessene Entladung 0 ist 0 Vollzyklen, nicht «—».
+    assert vollzyklen(0, _BRUTTO_KWH) == 0.0
+    assert vollzyklen(-1.0, _BRUTTO_KWH) is None
 
 
 async def test_speicher_dashboard_folgt_dem_kanon(db):
@@ -149,6 +151,34 @@ async def test_alle_pfade_liefern_dieselbe_zahl(db):
     ][0].value
 
     assert dash == monat == sensor == _KANON, f"{dash} / {monat} / {sensor}"
+
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 c und Nr. 7 auf derselben Welt: der Monatsabschluss trägt Ladung und
+    # Entladung 0 ⇒ jede Sicht zeigt 0 Vollzyklen (vorher «—» an Cockpit → Monat, → Jahr, PDF und HA-Sensor); die
+    # Auslastung des Monats 0 %. Gegenprobe: ohne Speicher-Werte im Monat kein Wert, nicht 0.
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.api.routes.cockpit.uebersicht import get_cockpit_uebersicht
+    from backend.services.pdf.builders.jahresbericht import build_jahresbericht_context
+
+    imd = (await db.execute(select(InvestitionMonatsdaten))).scalar_one()
+
+    async def _alle_pfade():
+        monat = await get_aktueller_monat(anlage_id=anlage.id, jahr=2026, monat=4, db=db)
+        sensor = [s.value for s in await calculate_anlage_sensors(db, await _lade(db, anlage.id))
+                  if s.definition.key == "speicher_zyklen"]
+        return (monat.speicher_vollzyklen, monat.speicher_auslastung_prozent,
+                (await get_cockpit_uebersicht(anlage_id=anlage.id, jahr=2026, db=db)).speicher_vollzyklen,
+                (await build_jahresbericht_context(db, anlage.id, jahr=2026))["speicher"]["vollzyklen"],
+                sensor[0] if sensor else None)
+
+    imd.verbrauch_daten = {"ladung_kwh": 0.0, "entladung_kwh": 0.0}
+    flag_modified(imd, "verbrauch_daten")
+    await db.commit()
+    assert await _alle_pfade() == (0.0, 0.0, 0.0, 0.0, 0.0)
+    imd.verbrauch_daten = {}
+    flag_modified(imd, "verbrauch_daten")
+    await db.commit()
+    assert await _alle_pfade() == (None, None, None, None, None)
 
 
 async def test_ohne_bruttowert_faellt_der_export_auf_die_nutzbare_kapazitaet_zurueck(db):

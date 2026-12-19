@@ -135,6 +135,29 @@ async def test_zweiter_lauf_am_selben_tag_erzeugt_keinen_drift(
     # Die gemessene Abdeckung wandert mit (beide Snapshots von heute).
     assert delta.abdeckung_von <= delta.abdeckung_bis
 
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 auf derselben Welt: die Differenz 0 ist ein Wert — der Monatswert der
+    # Route gibt dem Modul 0 kWh; Gegenprobe: ohne Speicher-Stände (das Gerät meldet sie nicht) kein Speicher-Eintrag.
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.api.routes.connector import get_connector_monatswerte
+    from backend.models import Investition
+
+    for typ, bez in (("pv-module", "Dach"), ("speicher", "Akku")):
+        db.add(Investition(anlage_id=anlage.id, typ=typ, bezeichnung=bez, anschaffungsdatum=datetime(2024, 1, 1).date(),
+                           leistung_kwp=10.0 if typ == "pv-module" else None, parameter={"kapazitaet_kwh": 10.0}))
+    await db.commit()
+
+    def _felder(antwort):
+        return {(i["typ"], f["feld"]): f["wert"] for i in antwort["investitionen"] for f in i["felder"]}
+    werte = _felder(await get_connector_monatswerte(anlage.id, now.year, now.month, db=db))
+    assert werte == {("pv-module", "pv_erzeugung_kwh"): 0.0}, "Differenz 0 ⇒ 0 kWh, kein Speicher ohne Stände"
+    for snap in snaps.values():
+        snap.update(batterie_ladung_kwh=50.0, batterie_entladung_kwh=40.0)
+    flag_modified(anlage, "connector_config")
+    await db.commit()
+    werte = _felder(await get_connector_monatswerte(anlage.id, now.year, now.month, db=db))
+    assert werte[("speicher", "ladung_kwh")] == 0.0 and werte[("speicher", "entladung_kwh")] == 0.0
+
 
 async def test_fetch_service_ohne_config_wirft_connector_not_configured(
     db: AsyncSession,

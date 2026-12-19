@@ -260,7 +260,7 @@ def _starts_des_tages(komp_starts, tz_datum, wp_by_id: dict, starts_by_inv: dict
         wp = wp_by_id.get(inv_id)
         if wp is None or not wp.ist_aktiv_im_zeitraum(tz_datum, tz_datum):
             continue
-        if isinstance(count, (int, float)) and count > 0:
+        if isinstance(count, (int, float)) and count >= 0:
             starts_by_inv[inv_id].append(int(count))
 
 
@@ -275,7 +275,7 @@ def _stunden_des_tages(komp_starts, tz_datum, wp_by_id: dict, stunden_by_inv: di
         wp = wp_by_id.get(inv_id)
         if wp is None or not wp.ist_aktiv_im_zeitraum(tz_datum, tz_datum):
             continue
-        if isinstance(hours, (int, float)) and hours > 0:
+        if isinstance(hours, (int, float)) and hours >= 0:
             stunden_by_inv[inv_id].append(float(hours))
 
 

@@ -45,7 +45,7 @@ from backend.core.berechnungen.speicher_potential import (
     ist_voll,
 )
 from backend.models.tages_energie_profil import TagesEnergieProfil
-from backend.services.monats_fakten import lade_monats_fakten
+from backend.services.monats_fakten import lade_monats_fakten, speicher_entladung_mit_wert
 
 
 @dataclass
@@ -187,10 +187,12 @@ async def _entladung_je_monat(
         bis=(bis.year, bis.month),
         inkl_nur_tageswerte=True,
     )
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 c: ein Monat mit Entladung 0 und Wert (Marke der Fakten) trägt 0 — und
+    # damit 0 Vollzyklen —, ein Monat ohne Wert fehlt (`speicher_entladung_mit_wert`; der Monatsabschluss geht vor).
     return {
-        (f.jahr, f.monat): f.speicher.entladung_kwh
+        (f.jahr, f.monat): e
         for f in fakten
-        if f.speicher.entladung_kwh > 0
+        if (e := speicher_entladung_mit_wert(f)) is not None
     }
 
 

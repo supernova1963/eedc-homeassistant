@@ -174,6 +174,15 @@ async def test_nur_stunden_kein_starts_kpis_bleiben_none(db):
     assert z["kompressor_starts_gesamt"] is None
     assert z["oe_laufzeit_pro_start_h"] is None
     assert z["starts_pro_betriebsstunde"] is None
+    assert z["betriebsstunden_summe_erfasst"] is None, "ohne Tageszeile kein Wert"
+
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 auf derselben Welt: der Zähler führt einen Tag mit 0 h ⇒ 0, nicht «—».
+    db.add(TagesZusammenfassung(anlage_id=anlage.id, datum=date(2026, 4, 1),
+                                komponenten_starts={"wp_betriebsstunden": {str(wp.id): 0.0}}))
+    await db.commit()
+    z = (await get_waermepumpe_dashboard(anlage_id=anlage.id, db=db))[0].zusammenfassung
+    assert (z["betriebsstunden_summe_erfasst"], z["betriebsstunden_max_tag"]) == (0.0, 0.0)
+    assert z["kompressor_starts_summe_erfasst"] is None and z["oe_laufzeit_pro_start_h"] is None
 
 
 async def test_counter_summe_respektiert_anschaffungs_und_stilllegungsdatum(db):

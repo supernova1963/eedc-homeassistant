@@ -60,6 +60,20 @@ describe('Auslastung', () => {
     ])
     expect(auslastungAus(summiereSpeicher(zeilen))).toBeNull()
   })
+
+  // Harte Regel «Zähler und HA-Parität» Nr. 2 c: Entladung 0 mit Wert ⇒ 0 %; Gegenprobe ohne Entladungswert ⇒ «—».
+  it('Entladung 0 mit Wert ⇒ 0 %, ohne Wert ⇒ null', () => {
+    const zeilen = baueSpeicherZeilen([
+      monat(1, { speicher_entladung_kwh: 0, speicher_ladung_kwh: 0, speicher_auslastungs_basis_kwh: 310 }),
+    ])
+    expect(auslastungAus(summiereSpeicher(zeilen))).toBe(0)
+    expect(auslastungAus({ entladung: zeilen[0].entladung, auslastungsBasis: 310 })).toBe(0)
+    const ohne = baueSpeicherZeilen([monat(2, { speicher_ladung_kwh: 12, speicher_auslastungs_basis_kwh: 280 })])
+    const summe = summiereSpeicher(ohne)
+    expect(summe.entladung).toBeNull()
+    expect(auslastungAus(summe)).toBeNull()
+    expect(summe.ladung).toBe(12)
+  })
 })
 
 describe('Solar-Anteil (Päckchen BB: aus dem Backend)', () => {

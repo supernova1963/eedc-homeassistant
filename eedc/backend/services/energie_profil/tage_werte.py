@@ -815,6 +815,10 @@ def _energie_spalten(
     sonstige_zaehler_kwh=None,
 ) -> dict:
     """Energie-, Quoten-, Speicher-, WP- und Sonstiges-Spalten der Antwortzeile."""
+    # Speicher: führt der Zähler der Richtung am Tag eine Zeile (Marke der Kanal-Komposition), gilt der Wert, auch 0
+    # (Harte Regel Nr. 2 c); ohne Marke (Tag des Bestands) wie bisher: Σ 0 ⇒ kein Wert. Die Vollzyklen rechnen mit
+    # derselben Entladung (0 ⇒ 0 Vollzyklen, ohne Wert keine).
+    entladung = _mit_marke(bilanz.speicher_entladung_kwh, bilanz.speicher_entladung_erfasst)
     return dict(
         # Energie. `erzeugung` ist None, solange keine Stunde einen PV-Wert
         # trug — eine 0 wäre hier nicht „nichts erzeugt", sondern „nicht
@@ -856,10 +860,8 @@ def _energie_spalten(
                 sonstige_zaehler_kwh), kwp_tag), 2)
             if kwp_tag > 0 and bilanz.pv_erfasst else None
         ),
-        # Speicher: führt der Zähler der Richtung am Tag eine Zeile (Marke der Kanal-Komposition), gilt der Wert, auch 0
-        # (Harte Regel Nr. 2 c); ohne Marke (Tag des Bestands) wie bisher: Σ 0 ⇒ kein Wert.
         speicher_ladung=_mit_marke(bilanz.speicher_ladung_kwh, getattr(bilanz, "speicher_ladung_erfasst", False)),
-        speicher_entladung=_mit_marke(bilanz.speicher_entladung_kwh, getattr(bilanz, "speicher_entladung_erfasst", False)),
+        speicher_entladung=entladung,
         # #110: `None` ohne V2H-Schlüssel im Rollup; nur mit Regelmarke in der Bilanz (Altbestand: keiner).
         v2h_entladung=(_r(v2h_tag, 3) if bilanz.regelmarke else None),
         # Teil 2u: nur mit Netzlade-Zähler; der Netz-Anteil nur, wo der Tag einen Eigenverbrauch trägt.
@@ -874,7 +876,7 @@ def _energie_spalten(
         speicher_effizienz=_r(eta.prozent, 1),
         speicher_effizienz_quelle=eta.quelle,
         speicher_vollzyklen=_r(berechne_vollzyklen(
-            bilanz.speicher_entladung_kwh,
+            bilanz.speicher_entladung_kwh if entladung is not None else None,
             sum(
                 get_speicher_kapazitaet_kwh(i) or 0
                 for i in speicher_invs if i.ist_aktiv_an(tag)

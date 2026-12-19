@@ -1544,8 +1544,9 @@ UEBERSCHUSS_FELDER = ("pv_kw", "verbrauch_kw", "einspeisung_kw", "netzbezug_kw",
 
 def _ueberschuss_defizit(zeilen: Sequence[Any], tageszeilen_form: bool) -> tuple[Optional[float], Optional[float]]:
     """Überschuss und Defizit eines Kanal-Tags aus seinen Mischzeilen (``bilanz_aus_stundenrows``, Σ max(0, PV − Verbrauch)
-    je Stunde) — ``(None, None)`` ohne PV oder Verbrauch (wie ``tage-werte``). ``tageszeilen_form``: wie ``aggregate_day``
-    sie in die Tageszeile schrieb (zwei Stellen, 0 ⇒ ``None``, ``aggregator.nur_positiv``).
+    je Stunde) — ``(None, None)`` ohne PV oder Verbrauch (wie ``tage-werte``). ``tageszeilen_form``: auf zwei Stellen wie
+    die Tageszeile; eine gerechnete 0 bleibt 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 c, Nr. 6 — bis Etappe 1 Lauf 3
+    0 ⇒ ``None`` wie ``aggregator.nur_positiv``).
 
     N-799 E-5: ein Tag mit Fenster-Rechnung liefert ihre Werte (Monats-Rollup, ``/tage`` und der HA-Sensor zählen ihn
     mit); ein Tag «nicht rechenbar» (``PAARUNG_NICHT_RECHENBAR``) liefert ``(None, None)`` — wie ``tage-werte``."""
@@ -1556,7 +1557,7 @@ def _ueberschuss_defizit(zeilen: Sequence[Any], tageszeilen_form: bool) -> tuple
         return None, None
     if not tageszeilen_form:
         return b.ueberschuss_kwh, b.defizit_kwh
-    return tuple(round(v, 2) if v > 0 else None for v in (b.ueberschuss_kwh, b.defizit_kwh))
+    return round(b.ueberschuss_kwh, 2), round(b.defizit_kwh, 2)
 
 
 async def ueberschuss_defizit_der_tage(
@@ -1571,7 +1572,8 @@ async def ueberschuss_defizit_der_tage(
 
     ``felder``: Lade-Hinweis für ``stunden_der_tage`` (mindestens ``UEBERSCHUSS_FELDER``) — ein Aufrufer, der die Stunden
     des Tages schon mit einem anderen Hinweis geladen hat, gibt seinen mit und liest sie aus dem Lade-Kontext.
-    ``tageszeilen_form``: Kanal-Tage in der Form der Tageszeile (zwei Stellen, 0 ⇒ ``None``); sonst ungerundet."""
+    ``tageszeilen_form``: Kanal-Tage in der Form der Tageszeile (zwei Stellen); sonst ungerundet. Ein Tag des Bestands
+    zeigt seine Tageszeile, wie sie gespeichert ist (auch leer)."""
     from collections import defaultdict
 
     from sqlalchemy import select

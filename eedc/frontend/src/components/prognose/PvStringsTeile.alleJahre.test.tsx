@@ -68,6 +68,8 @@ describe('usePvStrings — „alle Jahre" mit einer Zeile, die nicht in jedem Ja
       strings: [lzZeile(1, 'Balkon', 0.8, 1000, 70), lzZeile(2, 'Kind 1', 0.4, 500, 35), lzZeile(3, 'Kind 2', 0.4, 500, 35)],
       saisonal_aggregiert: [], bester_string: null, schlechtester_string: null, ist_quelle: 'gemessen',
       vergleich_hinweis: null,
+      monatsverlauf: [{ monat: 5, monat_name: 'Mai', prognose_kwh: 2000, ist_kwh: 140, abweichung_kwh: -1860 },
+                      { monat: 6, monat_name: 'Juni', prognose_kwh: 0, ist_kwh: null, abweichung_kwh: null }],
     })
     const { result } = renderHook(() => usePvStrings(1, 'all', JAHRE))
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -80,6 +82,8 @@ describe('usePvStrings — „alle Jahre" mit einer Zeile, die nicht in jedem Ja
     expect([balkon?.ist_jahr_kwh, balkon?.prognose_jahr_kwh, balkon?.abweichung_jahr_kwh]).toEqual([70, 1000, -930])
     expect(balkon?.monatswerte).toEqual([{ monat: 5, monat_name: 'Mai', prognose_kwh: 1000, ist_kwh: 70,
       abweichung_kwh: null, abweichung_prozent: null, performance_ratio: null, ist_quelle: 'gemessen' }])
+    // Der Monatsverlauf der Anlage kommt unverändert aus dem Backend — ein Monat ohne Wert bleibt null, keine 0.
+    expect(data?.monatsverlauf?.map((m) => [m.monat, m.ist_kwh, m.abweichung_kwh])).toEqual([[5, 140, -1860], [6, null, null]])
     // Der Mehrjahres-Chart (Block ③) liest weiter die Jahres-Antworten selbst.
     expect(getPVStrings).toHaveBeenCalledTimes(2)
     expect(result.current.jahresvergleichData.map((e) => e.jahr)).toEqual([2025, 2026])

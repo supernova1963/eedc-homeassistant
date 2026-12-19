@@ -34,6 +34,24 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   eigenen Zählerständen im Tagesdetail, und die Karte „Heute“ der E-Mobilität zeigt „—“ statt der Ladung aus der Leistung,
   wenn der Ladezähler der Wallbox für heute keinen Wert liefert. Die Prognosegüte zählt einen Tag, an dem kein PV-Zähler
   eine Zeile hat, auch dann nicht mehr mit 0 kWh Ertrag, wenn andere Zähler an diesem Tag Werte führen.
+- **Was aus einer 0 folgt, ist auch 0 — und was aus keinem Wert folgt, „—“.** Mehrere abgeleitete Zahlen zeigten bei einer
+  gemessenen 0 „—“ oder bei fehlenden Daten 0. Jetzt gilt: Hat der Speicher in einem Monat oder an einem Tag 0 kWh entladen,
+  zeigen *Cockpit → Tag*, *Cockpit → Monat*, *Cockpit → Jahr*, PDF-Monats- und -Jahresbericht, „Monat teilen“, der Block
+  „Hätte mehr Kapazität geholfen?“ im Speicher-Hub und der Home-Assistant-Sensor „Vollzyklen“ 0 Vollzyklen statt „—“, die Auslastung 0 % – auch in der
+  Speicher-Tabelle von *Cockpit → Jahr*; ohne Entladungswert bleibt „—“. Liegt an einem Tag die Erzeugung in keiner
+  Stunde über dem Verbrauch, ist der Überschuss 0 statt leer (ebenso das Defizit, wenn der Verbrauch in keiner Stunde über
+  der Erzeugung liegt) – in der Tagesliste, im Energieprofil und in der Monatssumme;
+  ein Tag, den eedc vor dem Update gespeichert hat, bleibt, wie er gespeichert ist. Zählt die Wärmepumpe an einem Tag 0 Kompressor-Starts oder 0 Betriebsstunden, zeigen *Cockpit → Tag*,
+  *Cockpit → Monat*, die Tagestabelle, der Wärmepumpen-Hub, der PDF-Jahresbericht und die Home-Assistant-Sensoren 0, und
+  die Kacheln „Kompressor-Starts“ und „Betriebsstunden“ bleiben stehen; ohne Zählerwert entfallen sie wie bisher. Die
+  Monatswerte des Wechselrichter-Connectors (Schnittstelle `/connectors/monatswerte`) führen eine Erzeugung bzw.
+  Speicher-Ladung und -Entladung von 0 kWh als 0, statt das Gerät wegzulassen. Im Block „SOLL/IST pro PV-String“ unter
+  *Auswertungen → Prognose* hat ein Monat, für den ein String keinen Wert hat, kein IST, keine Abweichung und keine
+  Performance Ratio („—“ statt 0 kWh und −100 %); der Monatsverlauf SOLL vs IST lässt einen solchen Monat als Lücke stehen,
+  ein Monat mit 0 bleibt 0, und die Abweichung des Verlaufs rechnet eedc im Backend. Der saisonale Vergleich im
+  Komponenten-Hub der PV-Anlage zeigt „IST Ø“ und „IST Summe“ eines Kalendermonats ohne ein Jahr mit Wert als Lücke statt
+  0. Die Schnittstelle `/cockpit/nachhaltigkeit` liefert die mittlere Autarkie leer statt 0 %, wenn kein Monat eine
+  Autarkie hat.
 - **Community: „Ertrag je kWp“ mit derselben Leistung wie das Cockpit.** Die Community teilte den Ertrag jedes Monats durch
   die eingetragene Anlagenleistung aus den Stammdaten. Passte sie nicht zur Summe der PV-Module oder fehlte ein
   Balkonkraftwerk darin, stand auf energy.raunet.eu ein anderer Ertrag je kWp als in *Cockpit → Monat*. eedc sendet jetzt

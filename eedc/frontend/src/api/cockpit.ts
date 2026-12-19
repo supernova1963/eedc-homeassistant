@@ -227,7 +227,8 @@ export interface Nachhaltigkeit {
   aequivalent_fluege_km: number
   co2_faktoren: Co2Faktoren
   monatswerte: NachhaltigkeitMonat[]
-  autarkie_durchschnitt_prozent: number
+  /** `null` ohne einen Monat mit Autarkie («—», Harte Regel «Zähler und HA-Parität» Nr. 6). */
+  autarkie_durchschnitt_prozent: number | null
   /** B6/Y-4: Vorbehalt an der WP-CO₂ (Wärme geschätzt · zweiter Erzeuger) — dieselben Worte wie unter der Ersparnis. */
   co2_wp_vorbehalt?: string | null
 }
@@ -326,8 +327,9 @@ export interface PVStringMonat {
   monat: number
   monat_name: string
   prognose_kwh: number
-  ist_kwh: number
-  /** `null` im Verlauf «Summe aller Jahre» (Päckchen BB4: dort nur SOLL und IST je Monat). */
+  /** `null` = der Monat hat keinen Wert («—», Harte Regel «Zähler und HA-Parität» Nr. 2 b); eine 0 bleibt 0. */
+  ist_kwh: number | null
+  /** `null` ohne IST und im Verlauf «Summe aller Jahre» (Päckchen BB4: dort nur SOLL und IST je Monat). */
   abweichung_kwh: number | null
   abweichung_prozent: number | null
   performance_ratio: number | null
@@ -386,6 +388,17 @@ export interface PVStringsResponse {
   /** Päckchen BB4: spezifischer Ertrag des Zeitraums = IST gesamt ÷ Anlagen-kWp (Backend, Layer
    *  `kennzahlen.spezifischer_ertrag_kwh_kwp`); `null` ohne kWp. */
   spezifischer_ertrag_kwh_kwp?: number | null
+  /** Monatsverlauf SOLL/IST der Anlage (Σ der Strings) samt Abweichung aus dem Backend. Fehlt bei älteren Backends. */
+  monatsverlauf?: PVStringVerlaufMonat[]
+}
+
+/** Ein Monat des Monatsverlaufs der Anlage — `ist_kwh`/`abweichung_kwh` `null`, wenn kein String einen Wert hat. */
+export interface PVStringVerlaufMonat {
+  monat: number
+  monat_name: string
+  prognose_kwh: number
+  ist_kwh: number | null
+  abweichung_kwh: number | null
 }
 
 // =============================================================================
@@ -405,8 +418,9 @@ export interface PVStringSaisonalwert {
   monat: number
   monat_name: string
   prognose_kwh: number
-  ist_durchschnitt_kwh: number
-  ist_summe_kwh: number
+  /** `null` ohne ein Jahr mit Wert im Kalendermonat («—», Harte Regel Nr. 6). */
+  ist_durchschnitt_kwh: number | null
+  ist_summe_kwh: number | null
   anzahl_jahre: number
 }
 
@@ -415,7 +429,8 @@ export interface PVStringMonatSumme {
   monat: number
   monat_name: string
   prognose_summe_kwh: number
-  ist_summe_kwh: number
+  /** `null` ohne ein Jahr mit Wert im Kalendermonat. */
+  ist_summe_kwh: number | null
 }
 
 export interface PVStringGesamtlaufzeit {
@@ -484,6 +499,8 @@ export interface PVStringsGesamtlaufzeitResponse {
   vergleich_hinweis: string | null
   // Päckchen CC: der Fall hinter `vergleich_hinweis` (Backend) — 'verteilt' · 'teilweise_verteilt' · 'nicht_alle_werte'
   vergleich_grund?: string | null
+  /** Monatsverlauf «Summe aller Jahre» der Anlage samt Abweichung (Backend). Fehlt bei älteren Backends. */
+  monatsverlauf?: PVStringVerlaufMonat[]
 }
 
 // =============================================================================

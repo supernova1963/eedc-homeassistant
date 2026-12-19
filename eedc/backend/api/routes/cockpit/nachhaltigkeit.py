@@ -88,7 +88,9 @@ class NachhaltigkeitResponse(BaseModel):
     aequivalent_fluege_km: int
     co2_faktoren: Co2FaktorenAntwort
     monatswerte: list[NachhaltigkeitMonat]
-    autarkie_durchschnitt_prozent: float
+    #: Harte Regel «Zähler und HA-Parität» Nr. 6: Mittel über die Monate mit Autarkie; ohne einen solchen ``None``
+    #: («—»), nicht 0 %.
+    autarkie_durchschnitt_prozent: Optional[float]
     # B6/Y-4 (05.09.2026, SOLL §6 Präzisierung): die WP-CO₂ aus geschätzter Wärme
     # oder mit einem zweiten Erzeuger am Wärmezähler trägt ihren Vorbehalt —
     # dieselben Worte wie unter der Ersparnis in Hub und Cockpit. Bis dahin war
@@ -231,7 +233,7 @@ async def get_nachhaltigkeit(
             (f.wp.abgrenzung_stoerung for f in fakten if f.wp.abgrenzung_stoerung), None,
         ),
     ) if co2_wp_total > 0 else None
-    autarkie_avg = autarkie_summe / autarkie_count if autarkie_count > 0 else 0
+    autarkie_avg = autarkie_summe / autarkie_count if autarkie_count > 0 else None
     aeq = co2_aequivalente(co2_gesamt)
 
     return NachhaltigkeitResponse(
@@ -246,6 +248,6 @@ async def get_nachhaltigkeit(
         aequivalent_fluege_km=int(aeq.fluege_km),
         co2_faktoren=Co2FaktorenAntwort(**vars(CO2_FAKTOREN)),
         monatswerte=monatswerte,
-        autarkie_durchschnitt_prozent=round(autarkie_avg, 1),
+        autarkie_durchschnitt_prozent=round(autarkie_avg, 1) if autarkie_avg is not None else None,
         co2_wp_vorbehalt=co2_wp_vorbehalt,
     )

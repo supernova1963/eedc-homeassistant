@@ -245,11 +245,22 @@ describe('Komponenten-Detail (E-Gegencheck)', () => {
     expect(tag.wp_modus_herkunft).toEqual(herkunft)
   })
 
-  it('WP ohne Counter-Daten: keine #238-Kacheln', () => {
+  it('WP ohne Counter-Daten: keine #238-Kacheln; Zähler mit 0 ⇒ Kachel mit 0 (Harte Regel Nr. 2)', () => {
     const bloecke = baueKomponentenBloecke(d({ wp_strom_kwh: 330, wp_waerme_kwh: 1254 }))
-    renderBlock(bloecke, 'k-waermepumpe')
+    const { unmount } = renderBlock(bloecke, 'k-waermepumpe')
     expect(screen.queryByText('Kompressor-Starts')).not.toBeInTheDocument()
     expect(screen.queryByText('Betriebsstunden')).not.toBeInTheDocument()
+    unmount()
+    // Gegenprobe: der Zähler führt im Monat nur Tage mit 0 — die Kacheln stehen mit 0, nicht ausgeblendet.
+    const mitNull = baueKomponentenBloecke(d({
+      wp_strom_kwh: 330, wp_waerme_kwh: 1254,
+      wp_starts_max_tag: 0, wp_starts_summe_monat: 0,
+      wp_betriebsstunden_max_tag: 0, wp_betriebsstunden_summe_monat: 0,
+    }))
+    renderBlock(mitNull, 'k-waermepumpe')
+    expect(screen.getByText('Kompressor-Starts')).toBeInTheDocument()
+    expect(screen.getByText('Max/Tag: 0')).toBeInTheDocument()
+    expect(screen.getByText('Betriebsstunden')).toBeInTheDocument()
   })
 
   it('E-Mobilität: Netz-Anteil + extern + V2H-Rückspeisung', () => {

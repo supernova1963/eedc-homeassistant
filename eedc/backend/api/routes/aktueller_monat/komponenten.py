@@ -323,8 +323,9 @@ async def _speicher_detail(ctx: _DetailKontext) -> dict:
                     "(anlage=%s, %s/%s): %s", anlage_id, jahr, monat, e,
                 )
         # Vollzyklen = ENTLADUNG ÷ Kapazität über den Layer-SoT (Kanon seit
-        # 2026-07-28; vorher stand hier die Ladung `sl`).
-        _vz = berechne_vollzyklen(se, speicher_kapazitaet)
+        # 2026-07-28; vorher stand hier die Ladung `sl`). Die Entladung so, wie die Antwort sie zeigt: ohne Wert `None`,
+        # mit Wert auch 0 ⇒ 0 Vollzyklen (Harte Regel «Zähler und HA-Parität» Nr. 2 c, Nr. 6) — nicht `se` (`or 0`).
+        _vz = berechne_vollzyklen(speicher_entladung, speicher_kapazitaet)
         if _vz is not None:
             speicher_vollzyklen = round(_vz, 2)
 
@@ -339,7 +340,7 @@ async def _speicher_detail(ctx: _DetailKontext) -> dict:
         _basis = auslastungs_basis_kwh(speicher_kapazitaet, fenster.tage)
         if _basis is not None:
             speicher_auslastungs_basis = round(_basis, 1)
-            _au = auslastung_prozent(se, _basis)
+            _au = auslastung_prozent(speicher_entladung, _basis)
             if _au is not None:
                 speicher_auslastung = round(_au, 1)
 

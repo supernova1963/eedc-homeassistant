@@ -1609,6 +1609,19 @@ Gewächtert von `backend/tests/test_speicher_zyklen_kapazitaets_basis.py` (inkl.
 > ⚠ **Eine Liste von Aufrufern ist eine Behauptung über den Code** — sie ist am baumweiten Grep (`vollzyklen(`)
 > belegt, sonst dokumentiert sie den Soll- statt den Ist-Zustand.
 
+**0 und «kein Wert» (Harte Regel «Zähler und HA-Parität» Nr. 2 c und Nr. 6, seit 18.12.2026):** eine Entladung von 0 mit
+Wert ergibt 0 Vollzyklen, eine Entladung ohne Wert (`None`) keine Zahl; eine negative Entladung keine Zahl. Bis dahin gab
+der Layer für 0 `None` zurück, und mehrere Aufrufer gaben ihm `entladung or 0`. Jetzt reicht jeder Aufrufer «kein Wert»
+als `None` durch: Cockpit → Monat die Entladung, die die Antwort zeigt (`speicher_entladung_kwh`); Cockpit → Tag die
+Entladung mit Marke der Kanal-Komposition (`_mit_marke`, Bestandstag ohne Marke wie bisher Σ 0 ⇒ kein Wert); die
+Cockpit-Übersicht, der PDF-Jahresbericht, der HA-Sensor und die Speicher-Potential-Monate die Entladung der Monate mit Wert
+(`services/monats_fakten/ableitungen.py::speicher_entladung_mit_wert` bzw. `speicher_entladung_der_fakten`: Marke
+`MetaFakten.mengen_mit_wert` «speicher_entladung» oder Entladung über 0 — der Monatsabschluss geht vor, Nr. 7, weil die
+Marke mit dem gespeicherten Wert entsteht); ohne einen Monat mit Wert keine Zahl. Der HA-Sensor rechnet mit der Summe über
+die Laufzeit (`anlage_energie`) und zeigt 0, sobald ein Monat eine Entladung mit Wert trägt. Der Komponenten-Hub gibt dem
+Layer seine Monatsreihe unverändert (ohne `or 0`); ohne gepflegte Kapazität bleibt es «—» (N127). Die Monatsreihe des Hubs
+trägt für einen Monat ohne Entladungswert selbst 0 kWh (`dashboard_speicher`, offen, HA-PARITAET §5).
+
 **Warum die Entladung:** Ein Vollzyklus meint die einmal *entnommene* Kapazität — die Größe, auf die
 sich Hersteller-Garantien beziehen, und unabhängig von den Wandlungsverlusten des Ladepfads. Sie ist
 außerdem ein Energiedurchsatz und damit über Tag → Monat → Jahr additiv.
@@ -1642,7 +1655,10 @@ Nenner gegen einen angefangenen Zähler, genau der Fall aus
 [KONZEPT-UNVOLLSTAENDIGE-WERTE](KONZEPT-UNVOLLSTAENDIGE-WERTE.md) §3.
 
 **Kein Deckel bei 100 %:** zwei Zyklen an einem Tag sind real, und die Zahl soll das sagen dürfen.
-Ohne gepflegte Kapazität liefern beide Funktionen `None` — „unbekannt", nicht 0.
+Ohne gepflegte Kapazität liefern beide Funktionen `None` — „unbekannt", nicht 0. Eine Entladung von 0 mit Wert ergibt
+0 %, eine Entladung ohne Wert `None` (Harte Regel «Zähler und HA-Parität» Nr. 2 c, Nr. 6; bis 18.12.2026 0 ⇒ `None`).
+Die Speicher-Tabelle von *Cockpit → Jahr* (`v4/JahrSpeicherTabelle.tsx::auslastungAus`) folgt derselben Regel für Zeile,
+Gesamtzeile und Saison-Fenster; ihre Summen über Ladung, Entladung und Netzladung sind ohne einen Monat mit Wert leer.
 
 #### Der Nutzen in Euro — Spread, nicht Voll-Strompreis
 
@@ -1758,8 +1774,8 @@ Attribut `defizit_heute_kwh`) ist die Zahl von *Cockpit → Tag* — `services/e
 ueberschuss_defizit_der_tage_werte` bildet dieselbe Tagesbilanz wie `baue_tage_werte` (ohne Tarife, Geld- und
 Zusatzspalten, die Überschuss und Defizit nicht berühren) und wendet dieselbe Spalten-Regel an
 (`ueberschuss_defizit_der_bilanz`: nur mit PV **und** Verbrauch und rechenbarer Stundenpaarung). Bis 11.12.2026 las der
-Sensor vor dem Kanal-Tag die Tageszeile (`kanal_stunden.ueberschuss_defizit_der_tage`), und die speichert einen
-Tagesüberschuss von 0 als leer (`aggregator.nur_positiv`): nachts fehlte der Sensor bis 02:10 (70 Minuten Schreibverzug),
+Sensor vor dem Kanal-Tag die Tageszeile (`kanal_stunden.ueberschuss_defizit_der_tage`), und die speicherte bis 18.12.2026 einen
+Tagesüberschuss von 0 als leer (`aggregator.nur_positiv`; seitdem 0, Abschnitt «Eine gerechnete 0 ist 0» bei den Tageswerten): nachts fehlte der Sensor bis 02:10 (70 Minuten Schreibverzug),
 an einem Tag, der den ganzen Tag nach der älteren Tagesart gelesen wird, den ganzen Tag (Kopie r28: fehlte bei 58,2 kWh in
 der Sicht). Die Regel der HA-Bauform S5 «an einem Bestandstag die Tageszeile» gilt für den Sensor nicht mehr; wo eine
 Tageszeile einen anderen Überschuss trägt als die Summe der Stunden, zeigt der Sensor die Summe wie die Sicht.
@@ -3831,7 +3847,8 @@ Veranschaulichen, keine Bilanzgrößen.
 `GET /api/cockpit/nachhaltigkeit` liefert je Monat `co2_aequivalente` (`baeume`, `auto_km`, `fluege`, `fluege_km`, ungerundet,
 aus dem angezeigten Monatswert `co2_gesamt_kg`), gesamt `aequivalent_baeume`, `aequivalent_auto_km`, `aequivalent_fluege_km`
 (ganzzahlig abgeschnitten) und `aequivalent_fluege` (eine Stelle) sowie einmal `co2_faktoren` (die fünf Faktoren für
-Methodik-Texte). *Auswertungen → CO₂* summiert die Monats-Äquivalente des gewählten Zeitraums — alle vier Größen sind
+Methodik-Texte). Das Feld `autarkie_durchschnitt_prozent` (Ø der Monats-Autarkie) ist ohne einen Monat mit Autarkie-Wert
+`None`, nicht 0 (Harte Regel «Zähler und HA-Parität» Nr. 6, seit 18.12.2026); keine Sicht zeigt es heute. *Auswertungen → CO₂* summiert die Monats-Äquivalente des gewählten Zeitraums — alle vier Größen sind
 linear, die Summe der Monate ist das Äquivalent der Summe — und nimmt die Zahlen der Methodik-Texte aus `co2_faktoren`.
 Bis Päckchen Y rechnete die Sicht mit eigenen Konstanten im Client und die Route mit ÷ 20 (Bäume) und ÷ 0,25 (Flug-km) —
 zwei Faktorensätze; `aequivalent_baeume` und `aequivalent_fluege_km` rechnen seitdem mit den Faktoren der Auswertung. Gewächtert: `npm run check:co2-roh` Regel 2 (keine
@@ -3956,8 +3973,14 @@ kein SOLL (0 wie sein IST-Mittel). Der Hinweis über der Sicht, die gespeicherte
 Prognose-kWp mit den **heute aktiven** Strings (N-684). Der PDF-Jahresbericht nutzt denselben Weg (Pro-Modul-Werte vor kWp-Verteilung).
 
 **Faire Vergleichsbasis:** SOLL wird NUR für Monate gezählt, die auch IST-Daten haben (kein aufgeblähtes SOLL bei Teil-Jahren). In
-*Komponenten → PV-Strings* (Jahressicht) trägt ein Monat ohne IST-Wert die Zeile mit SOLL **0** (keine Abweichung, keine Performance
-Ratio) und geht nicht in das Jahres-SOLL des Strings ein (`api/routes/cockpit/pv_strings.py::_string_im_jahr`). Dasselbe gilt im
+*Komponenten → PV-Strings* (Jahressicht) trägt ein Monat ohne IST-Wert die Zeile mit SOLL **0**, IST, Abweichung, Prozent und
+Performance Ratio ohne Wert («—», `None`), und geht nicht in das Jahres-SOLL des Strings ein
+(`api/routes/cockpit/pv_strings.py::_string_im_jahr`, Quote im Layer `core/berechnungen/monatsfenster.py::soll_ist_monat`). Ein Monat
+mit IST 0 bleibt 0 mit voller Abweichung (Harte Regel «Zähler und HA-Parität» Nr. 2 c und Nr. 6, seit 18.12.2026; vorher trug der
+Monat ohne Wert IST 0 und Abweichung 0). Den Monatsverlauf der Anlage (Σ SOLL, Σ IST über die Strings mit Wert, Abweichung) liefert die
+Route als Feld `monatsverlauf` (`_monatsverlauf`, Jahr und «alle Jahre»); der Client rechnet ihn nicht. Im saisonalen Mittel ist das
+IST-Mittel und die IST-Summe eines Monats ohne einen Jahrgang mit Wert `None`, nicht 0 (`_string_saisonalwerte`,
+`_saisonal_aggregiert`). Das Jahres-IST eines Strings ohne einen Monat mit Wert bleibt 0 (offen, HA-PARITAET §5). Dasselbe gilt im
 Abschnitt „String-Vergleich" des Jahresbericht-PDF (N-616): beide Sichten nehmen „Monat mit Wert" aus derselben Auflösung
 (`lade_pv_je_monat`, Quelle gemessen oder verteilt) und kürzen den Anschaffungs-/Stilllegungsmonat mit derselben Funktion
 (`core/berechnungen/monatsfenster.py::soll_im_laufmonat`). Das PDF nennt an der Zeile „n von N Monaten", wenn es weniger als der
@@ -7669,13 +7692,20 @@ TagesZusammenfassung.komponenten_starts  = {"wp_starts_anzahl":   {"<inv_id>": <
 Invariante                          = Σ_h wp_starts_anzahl[h] gegen die Menge im Fenster der Stunden [Vortag 23:00, 23:00)
                                       (CounterStunden.fenster; pruefe_counter_konsistent, Warnung im Protokoll)
 
-Kennwert wp_starts (Tag)            = Σ komponenten_starts.wp_starts_anzahl   der am Tag aktiven WPs, nur Werte > 0
+Kennwert wp_starts (Tag)            = Σ komponenten_starts.wp_starts_anzahl   der am Tag aktiven WPs, Werte ≥ 0
 Kennwert wp_betriebszeit_min (Tag)  = Σ komponenten_starts.wp_betriebsstunden der am Tag aktiven WPs × 60, ganze Minuten
-                                      (tage_werte_zusatz.py::_wp_zaehler; beide None ohne Wert > 0)
-Sensor wp_kompressor_starts (je WP) = Σ der Tageswerte > 0 dieser WP über alle Tage in Monaten, in denen sie aktiv ist
+                                      (tage_werte_zusatz.py::wp_zaehler_tagessumme, _wp_zaehler; beide None ohne Schlüssel)
+Sensor wp_kompressor_starts (je WP) = Σ der Tageswerte ≥ 0 dieser WP über alle Tage in Monaten, in denen sie aktiv ist
 Sensor wp_betriebsstunden (je WP)   = dasselbe für die Betriebsstunden; ohne einen Wert kein Sensor (#238,
                                       ha_export/investition_sensoren.py::_wp_zaehler)
 ```
+
+**Eine 0 des Zählers ist 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 c, seit 18.12.2026; vorher nur Werte > 0).** Trägt
+der Tag den Schlüssel der Wärmepumpe mit 0 Starts bzw. 0 h, ist der Tageswert 0, und die Kachel steht mit 0; ohne Schlüssel
+bleibt er `None`. Dieselbe Regel lesen *Cockpit → Monat* (`aktueller_monat/waerme.py`: Summe der Tage, Max/Tag), der
+Komponenten-Hub der Wärmepumpe (`dashboard_waermepumpe._starts_des_tages`/`_stunden_des_tages`), der PDF-Jahresbericht
+(`jahresbericht._wp_zaehler_summen`) und die Sensoren. Bei mehreren Wärmepumpen summiert der Tageswert der Betriebsstunden
+über die Geräte (Fachregel WK-7 nennt nur die Bezeichnung; ob «Summe» oder «längste Laufzeit» gilt, ist offen).
 
 **Fund-Päckchen F (F6, Entscheid Master 23.11.2026):** bis dahin reskalierte `verteile_counter_auf_stunden` die Stunden auf
 den Tageswert — an Lückentagen verteilt (gemessen, Welt `golden-master/funde-f-2026-11-23/test_mess_f6_counter_welt.py`: 5
@@ -7876,7 +7906,18 @@ Aggregiert alle `TagesZusammenfassung` eines Monats in `Monatsdaten`-Felder:
 
 **Überschuss und Defizit an Kanal-Tagen (S5b, E-S5-3):** die Tageszeile trägt sie dort nicht; `rollup_month` liest
 sie je Tag über `kanal_stunden.ueberschuss_defizit_der_tage` (Kanal-Tag: Σ der Mischzeilen in der Form der Tageszeile —
-zwei Stellen, 0 ⇒ leer; sonst die Tageszeile).
+zwei Stellen; sonst die Tageszeile).
+
+**Eine gerechnete 0 ist 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 c, seit 18.12.2026).** Überschuss und Defizit des
+Tages entstehen stundenweise aus PV **und** Verbrauch; trägt mindestens eine Stunde beide, ist die Summe ein Wert, auch 0.
+Der Schreiber (`aggregator.TagesAkkumulator.tages_ueberschuss`/`tages_defizit`, `None` bis zur ersten solchen Stunde)
+schreibt die 0 in die Tageszeile (`rund`, vorher `nur_positiv` ⇒ leer), die Lesestelle für Kanal-Tage
+(`kanal_stunden._ueberschuss_defizit`) liefert sie in der Form der Tageszeile ebenso. **Alte Tageszeilen:** ein Tag des
+Bestands zeigt seine Tageszeile, wie sie gespeichert ist — eine Zeile aus der Zeit davor trägt eine gerechnete 0 als leer
+und bleibt leer, bis der Tag neu gebildet wird. Eine Ableitung «leer und Stunden mit PV und Verbrauch ⇒ 0» trägt nicht:
+leer heißt in Bestandszeilen auch «nicht gerechnet», obwohl die Stunden einen Überschuss führen (HA-PARITAET §5). Die
+Spitzen (`peak_*`) und Strahlungssummen bleiben bei `nur_positiv` (eine 0 entsteht dort nur ohne Messung). Ein zweiter
+Schreiber der Tageszeile, `services/kanal/umgelegte_tage_bilden.py::_summe`, schreibt eine 0 weiter als leer.
 
 > **Was der Monatsabschluss nachrechnet (HA-Bauform E4f).** Der Nachlauf nach dem Speichern eines Monats
 > (`services/monatsabschluss_aggregator.py`) rechnet nur **Tage ohne Tageszeile**, und nur, solange Home Assistant

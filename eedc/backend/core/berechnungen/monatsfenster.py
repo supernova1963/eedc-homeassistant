@@ -184,3 +184,25 @@ def soll_im_laufmonat(
     if not fenster.ist_angefangen:
         return soll_kwh
     return anteilig(soll_kwh, fenster) or 0.0
+
+
+def soll_ist_monat(
+    ist_kwh: Optional[float],
+    soll_kwh: float,
+) -> tuple[Optional[float], Optional[float], Optional[float]]:
+    """IST gegen SOLL einer Monatszeile — ``(abweichung_kwh, abweichung_prozent, performance_ratio)``.
+
+    Harte Regel «Zähler und HA-Parität» Nr. 2 b und Nr. 6: hat der Monat kein IST (die Quelle führt für ihn keinen
+    Wert), ist jede der drei Größen ``None`` («—»), nie «IST 0 gegen SOLL». Ein IST von 0 ist ein Wert: Abweichung
+    ``−SOLL``, Performance Ratio 0. Prozent und Performance Ratio brauchen ein SOLL über 0.
+
+    Aufrufer: Komponenten → PV-Strings (`api/routes/cockpit/pv_strings.py`) — die Monatszeile je String und der
+    Monatsverlauf der Anlage (Σ der Strings, `monatsverlauf`); bis dahin rechnete der Client die Abweichung des
+    Monatsverlaufs selbst und nahm einen Monat ohne Wert als 0.
+    """
+    if ist_kwh is None:
+        return None, None, None
+    abweichung = ist_kwh - soll_kwh
+    if soll_kwh <= 0:
+        return abweichung, None, None
+    return abweichung, abweichung / soll_kwh * 100, ist_kwh / soll_kwh

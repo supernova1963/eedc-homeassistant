@@ -92,11 +92,10 @@ async def _fakten_je_monat(db, anlage_id) -> dict[tuple[int, int], float]:
 
 
 def _summe_je_monat(resp) -> dict[int, float]:
-    return {
-        m: round(sum(s.monatswerte[m - 1].ist_kwh for s in resp.strings), 1)
-        for m in range(1, 13)
-        if any(s.monatswerte[m - 1].ist_kwh for s in resp.strings)
-    }
+    """Σ IST je Monat über die Strings mit Wert — ein Monat ohne Wert trägt ``ist_kwh is None`` (Harte Regel Nr. 2 b)."""
+    def _werte(m):
+        return [w for w in (s.monatswerte[m - 1].ist_kwh for s in resp.strings) if w is not None]
+    return {m: round(sum(_werte(m)), 1) for m in range(1, 13) if any(_werte(m))}
 
 
 def _zeilen(resp) -> dict[str, tuple]:
@@ -174,6 +173,38 @@ async def test_k3m_das_bkw_steht_nur_in_dem_jahr_in_dem_es_selbst_traegt(db):
     # Monats-SOLL des Mai: Süd + West + Balkon tragen 1000 (gerundet je Zeile).
     mai_soll = sum(s.monatswerte[4].prognose_kwh for s in j25.strings)
     assert mai_soll == pytest.approx(1000.0, abs=0.2)
+
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 und Nr. 6 auf derselben Welt: Süd führt im Juli 2025 eine 0 — der Monat
+    # bleibt 0 mit Abweichung −SOLL und PR 0; ein Monat ohne Wert (Januar, Kind 1 im Mai) hat kein IST, keine Abweichung,
+    # keinen Prozentwert und keine Performance Ratio (vorher 0, −SOLL bzw. 0).
+    sued = next(s for s in j25.strings if s.bezeichnung == "Süd")
+    db.add(Monatsdaten(anlage_id=anlage_id, jahr=2025, monat=7, einspeisung_kwh=400.0, netzbezug_kwh=200.0))
+    db.add(InvestitionMonatsdaten(investition_id=sued.investition_id, jahr=2025, monat=7,
+                                  verbrauch_daten={"pv_erzeugung_kwh": 0.0}))
+    await db.commit()
+    j25 = await get_pv_strings(anlage_id=anlage_id, jahr=2025, db=db)
+    zeile = {s.bezeichnung: s for s in j25.strings}
+    juli = zeile["Süd"].monatswerte[6]
+    assert (juli.ist_kwh, juli.abweichung_kwh, juli.abweichung_prozent, juli.performance_ratio) == (
+        0.0, -555.6, -100.0, 0.0)
+    for leer in (zeile["Süd"].monatswerte[0], zeile["Kind 1"].monatswerte[4]):
+        assert (leer.ist_kwh, leer.abweichung_kwh, leer.abweichung_prozent, leer.performance_ratio) == (
+            None, None, None, None)
+    assert _zeilen(j25)["Balkon"] == (74.1, 70.0), "die Jahressumme zählt die Monate mit Wert"
+    verlauf = {m.monat: (m.prognose_kwh, m.ist_kwh, m.abweichung_kwh) for m in j25.monatsverlauf}
+    assert verlauf[1] == (0.0, None, None), "kein String mit Wert ⇒ «—»"
+    assert verlauf[7] == (555.6, 0.0, -555.6), "nur Süd mit 0 ⇒ 0, nicht «—»"
+    assert verlauf[5][1] == pytest.approx(1000.0) and verlauf[5][2] == pytest.approx(verlauf[5][1] - verlauf[5][0])
+    # Gesamtlaufzeit: der Januar hat in keinem Jahr einen Wert ⇒ Mittel und Summe «—»; der Juli mit 0 ⇒ 0.
+    gesamt = await get_pv_strings_gesamtlaufzeit(anlage_id=anlage_id, db=db)
+    jan, jul = gesamt.saisonal_aggregiert[0], gesamt.saisonal_aggregiert[6]
+    assert (jan.ist_durchschnitt_kwh, jan.ist_summe_kwh, jan.anzahl_jahre) == (None, None, 0)
+    assert (jul.ist_durchschnitt_kwh, jul.ist_summe_kwh) == (0.0, 0.0)
+    g_sued = next(s for s in gesamt.strings if s.bezeichnung == "Süd")
+    assert g_sued.saisonalwerte[0].ist_durchschnitt_kwh is None and g_sued.saisonalwerte[6].ist_durchschnitt_kwh == 0.0
+    assert g_sued.monatswerte_summe[0].ist_summe_kwh is None and g_sued.monatswerte_summe[6].ist_summe_kwh == 0.0
+    g_verlauf = {m.monat: (m.ist_kwh, m.abweichung_kwh) for m in gesamt.monatsverlauf}
+    assert g_verlauf[1] == (None, None) and g_verlauf[7][0] == 0.0
 
 
 @pytest.mark.parametrize("fall, erwartet", [

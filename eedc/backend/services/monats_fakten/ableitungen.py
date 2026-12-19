@@ -348,6 +348,21 @@ def bewertbare_wandlungsverluste_aus_fakten(fakten: Iterable[MonatsFakt]) -> flo
     )
 
 
+def speicher_entladung_mit_wert(fakt: MonatsFakt) -> Optional[float]:
+    """Die Entladung des Monats, wenn sie einen Wert hat — auch 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 c): die
+    Marke ``speicher_entladung`` in ``meta.mengen_mit_wert`` (Monatsabschluss oder Zeile der Tage, der Monatsabschluss
+    geht vor, ``bau._marken_aus_tagen``) oder eine Menge über 0; sonst ``None`` (Nr. 2 b). Eingang von ``vollzyklen``."""
+    e = fakt.speicher.entladung_kwh
+    return e if "speicher_entladung" in fakt.meta.mengen_mit_wert or e > 0 else None
+
+
+def speicher_entladung_der_fakten(fakten: Iterable[MonatsFakt]) -> Optional[float]:
+    """Σ der Entladung über die Monate mit Wert (``speicher_entladung_mit_wert``); ``None``, wenn kein Monat einen Wert
+    trägt — eine Summe zählt die vorhandenen Werte (Nr. 6), ohne einen davon ist sie kein Wert."""
+    werte = [w for w in (speicher_entladung_mit_wert(f) for f in fakten) if w is not None]
+    return sum(werte) if werte else None
+
+
 def pv_erzeugungs_monate(fakten: Iterable[MonatsFakt]) -> set[MonatsSchluessel]:
     """Die Monate, in denen die Anlage PV erzeugt hat — der Nenner des spezifischen Ertrags.
 

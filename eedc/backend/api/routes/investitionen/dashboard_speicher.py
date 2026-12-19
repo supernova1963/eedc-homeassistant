@@ -319,14 +319,11 @@ async def _speicher_dashboard(ctx: _SpeicherKontext, speicher) -> SpeicherDashbo
     # `.get(…, 10)` — ein Speicher ohne gepflegte Kapazität bekam still
     # 10 kWh und daraus eine Zyklenzahl, die es nie gab. Ohne Kapazität
     # gibt es keine Zyklenzahl: `None` („unbekannt"), nicht 0 („nie
-    # zyklisiert"). Bei gepflegter Kapazität bleibt der bisherige
-    # 0-Ersatz für „keine Entladung" unverändert.
+    # zyklisiert"). Bei gepflegter Kapazität ergibt eine Entladung 0 den Wert 0
+    # aus dem Layer selbst (Harte Regel «Zähler und HA-Parität» Nr. 2 c) — kein `or 0` mehr.
     kapazitaet = get_speicher_kapazitaet_kwh(speicher)
     arbitrage_faehig = params.get(PARAM_SPEICHER["ARBITRAGE_FAEHIG"], PARAM_SPEICHER_DEFAULTS["arbitrage_faehig"])
-    vollzyklen = (
-        (berechne_vollzyklen(s.gesamt_entladung, kapazitaet) or 0)
-        if kapazitaet is not None else None
-    )
+    vollzyklen = berechne_vollzyklen(s.gesamt_entladung, kapazitaet) if kapazitaet is not None else None
 
     eta_ist = await _eta_ist(ctx, speicher, monatsdaten)
 
@@ -622,7 +619,7 @@ def _monatsreihe(
     """Die Monatsreihe aus denselben Werten, die die Kopfzahlen summieren (N-641, N-642).
 
     Die Vollzyklen je Monat folgen der Kopf-Regel wörtlich: ``berechne_vollzyklen`` (Entladung ÷ Kapazität, Layer-SoT)
-    und ``0`` für einen Monat ohne Entladung, aber ``None``, wenn keine Kapazität gepflegt ist (N127 — „unbekannt",
+    und ``0`` für einen Monat mit Entladung 0 (die Zeile des Monats trägt den Wert), aber ``None``, wenn keine Kapazität gepflegt ist (N127 — „unbekannt",
     nicht „nie zyklisiert"). Der Layer ist linear in der Entladung, Σ Monate = Kopf ``vollzyklen``.
     """
     return [
@@ -633,10 +630,7 @@ def _monatsreihe(
             entladung_kwh=entladung,
             netzladung_kwh=netz,
             pv_ladung_kwh=max(0.0, ladung - netz),
-            vollzyklen=(
-                (berechne_vollzyklen(entladung, kapazitaet) or 0.0)
-                if kapazitaet is not None else None
-            ),
+            vollzyklen=berechne_vollzyklen(entladung, kapazitaet) if kapazitaet is not None else None,
         )
         for jahr, monat, ladung, entladung, netz in hub_reihe
     ]

@@ -97,13 +97,17 @@ def vollzyklen(
     damit nicht additiv über Tage; sie heißt deshalb „SoC-Hübe" und ist
     bewusst KEIN Ersatz für diesen Wert.
 
-    Gibt `None` zurück, wenn keine Kapazität gepflegt ist oder keine Entladung
-    vorliegt — bewusst kein 0-Ersatz, sonst sähe „nicht gepflegt" wie „nie
-    zyklisiert" aus. Ungerundet; die Anzeige rundet.
+    Gibt `None` zurück, wenn keine Kapazität gepflegt ist oder die Entladung
+    keinen Wert hat (`None`) — bewusst kein 0-Ersatz, sonst sähe „nicht
+    gepflegt" wie „nie zyklisiert" aus. Eine Entladung **mit Wert 0** ergibt 0
+    Vollzyklen (Harte Regel «Zähler und HA-Parität» Nr. 2 c und Nr. 6: führt
+    die Quelle eine Zeile mit 0, wird mit der 0 gerechnet); der Aufrufer
+    übergibt `None`, wo die Entladung keinen Wert hat, nie `or 0`. Ungerundet;
+    die Anzeige rundet.
     """
     if not kapazitaet_kwh or kapazitaet_kwh <= 0:
         return None
-    if not entladung_kwh or entladung_kwh <= 0:
+    if entladung_kwh is None or entladung_kwh < 0:
         return None
     return entladung_kwh / kapazitaet_kwh
 
@@ -148,12 +152,13 @@ def auslastung_prozent(
     Kapazität durchsetzt (zwei Zyklen), ist real — die Zahl darf über 100
     gehen und sagt dann genau das.
 
-    Gibt `None`, wenn die Basis fehlt (keine Kapazität gepflegt) oder nichts
-    entladen wurde.
+    Gibt `None`, wenn die Basis fehlt (keine Kapazität gepflegt) oder die
+    Entladung keinen Wert hat; eine Entladung mit Wert 0 ergibt 0 % (Harte
+    Regel Nr. 2 c, Nr. 6 — wie `vollzyklen`).
     """
     if not basis_kwh or basis_kwh <= 0:
         return None
-    if entladung_kwh is None or entladung_kwh <= 0:
+    if entladung_kwh is None or entladung_kwh < 0:
         return None
     return entladung_kwh / basis_kwh * 100
 

@@ -62,6 +62,7 @@ from backend.services.monats_fakten import (
     stromrechnung_euro,
     bewertbare_wandlungsverluste_aus_fakten,
     finanz_zeile_eingabe,
+    speicher_entladung_der_fakten,
     lade_monats_fakten,
     netzladung_der_fakten,
     pv_unvollstaendig_hinweis,
@@ -631,7 +632,7 @@ async def get_cockpit_uebersicht(
         # eine Messung (geladen, nichts entnommen), keine fehlende Angabe.
         speicher_effizienz_prozent=round(speicher_effizienz, 1) if speicher_effizienz is not None else None,
         speicher_effizienz_quelle=_eta_speicher.quelle,
-        speicher_vollzyklen=round(speicher_vollzyklen, 1) if speicher_vollzyklen else None,
+        speicher_vollzyklen=round(speicher_vollzyklen, 1) if speicher_vollzyklen is not None else None,
         speicher_kapazitaet_kwh=round(speicher_kapazitaet, 1),
         hat_speicher=hat_speicher,
         **wp_felder,
@@ -910,8 +911,9 @@ def _speicher_kennzahlen(k: _Kontext, speicher_ladung: float, speicher_entladung
     # liegen genau um den Speicher-Wirkungsgrad auseinander; die Begründung
     # („ein Vollzyklus ist die einmal entnommene Kapazität") steht im Docstring
     # von `vollzyklen`. Der Wert hatte hier keinen Client-Leser — mit dem
-    # Speicher-Block in Cockpit → Jahr (#358 Phase 1) bekommt er einen.
-    speicher_vollzyklen = berechne_vollzyklen(speicher_entladung, speicher_kapazitaet)
+    # Speicher-Block in Cockpit → Jahr (#358 Phase 1) bekommt er einen. Eingang: die Entladung der Monate mit Wert, auch
+    # 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 c) — ohne einen Monat mit Wert keine Zahl statt 0.
+    speicher_vollzyklen = berechne_vollzyklen(speicher_entladung_der_fakten(k.fakten), speicher_kapazitaet)
     return hat_speicher, speicher_kapazitaet, _eta_speicher, speicher_effizienz, speicher_vollzyklen
 
 

@@ -527,9 +527,10 @@ async def get_connector_monatswerte(
                 "einheit": "kWh",
             })
 
-    # PV-Erzeugung auf Module verteilen
+    # PV-Erzeugung auf Module verteilen. Harte Regel «Zähler und HA-Parität» Nr. 2: eine Differenz 0 ist ein Wert (0 kWh),
+    # nicht «kein Wert»; eine negative Differenz (Zählerwechsel, Reset) bleibt wie bisher draußen.
     pv_kwh = diff.get("pv_erzeugung_kwh")
-    if pv_kwh is not None and pv_kwh > 0:
+    if pv_kwh is not None and pv_kwh >= 0:
         pv_module = [i for i in anlage.investitionen if i.typ == "pv-module"]
         if pv_module:
             verteilung = _mapped_or_distribute(
@@ -546,17 +547,17 @@ async def get_connector_monatswerte(
     # Batterie auf Speicher verteilen
     bat_ladung = diff.get("batterie_ladung_kwh")
     bat_entladung = diff.get("batterie_entladung_kwh")
-    if (bat_ladung is not None and bat_ladung > 0) or (bat_entladung is not None and bat_entladung > 0):
+    if (bat_ladung is not None and bat_ladung >= 0) or (bat_entladung is not None and bat_entladung >= 0):
         speicher = [i for i in anlage.investitionen if i.typ == "speicher"]
         if speicher:
             felder_per_speicher: dict[int, list] = {}
-            if bat_ladung is not None and bat_ladung > 0:
+            if bat_ladung is not None and bat_ladung >= 0:
                 for inv, anteil in _mapped_or_distribute(field_inv_map, "speicher", speicher, bat_ladung, "kapazitaet_kwh"):
                     felder_per_speicher.setdefault(inv.id, {"inv": inv, "felder": []})
                     felder_per_speicher[inv.id]["felder"].append(
                         {"feld": "ladung_kwh", "label": "Ladung", "wert": anteil, "einheit": "kWh"}
                     )
-            if bat_entladung is not None and bat_entladung > 0:
+            if bat_entladung is not None and bat_entladung >= 0:
                 for inv, anteil in _mapped_or_distribute(field_inv_map, "speicher", speicher, bat_entladung, "kapazitaet_kwh"):
                     felder_per_speicher.setdefault(inv.id, {"inv": inv, "felder": []})
                     felder_per_speicher[inv.id]["felder"].append(

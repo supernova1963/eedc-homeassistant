@@ -333,6 +333,25 @@ async def test_ueberschuss_defizit_der_tage_wie_tage_werte_bestand_tageszeile(uh
     assert bestand[TAG] == (tz.ueberschuss_kwh, tz.defizit_kwh)
 
 
+def test_ueberschuss_defizit_gerechnete_null_bleibt_null():
+    """Harte Regel «Zähler und HA-Parität» Nr. 2 c: ein Kanal-Tag, an dem PV und Verbrauch sich je Stunde decken, hat
+    Überschuss und Defizit 0 — auch in der Form der Tageszeile (bis dahin 0 ⇒ leer); ohne Verbrauch kein Wert. Dazu der
+    Tages-Akkumulator des Schreibers: ohne eine Stunde mit PV und Verbrauch kein Wert, nicht 0."""
+    from types import SimpleNamespace
+
+    from backend.services.energie_profil.aggregator import TagesAkkumulator
+    from backend.services.energie_profil.kanal_stunden import _ueberschuss_defizit
+
+    stunden = [SimpleNamespace(stunde=h, pv_kw=1.0, verbrauch_kw=1.0, einspeisung_kw=0.0, netzbezug_kw=0.0,
+                               batterie_kw=None) for h in range(24)]
+    assert _ueberschuss_defizit(stunden, True) == (0.0, 0.0)
+    assert _ueberschuss_defizit(stunden, False) == (0.0, 0.0)
+    ohne = [SimpleNamespace(**{**vars(z), "verbrauch_kw": None}) for z in stunden]
+    assert _ueberschuss_defizit(ohne, True) == (None, None)
+    akku = TagesAkkumulator()
+    assert (akku.tages_ueberschuss, akku.tages_defizit) == (None, None)
+
+
 async def test_rollup_monat_liest_kanal_tage_aus_der_lesestelle(uhr):
     from backend.models.monatsdaten import Monatsdaten
     from backend.services.energie_profil.kanal_stunden import ueberschuss_defizit_der_tage

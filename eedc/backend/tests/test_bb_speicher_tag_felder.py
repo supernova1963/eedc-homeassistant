@@ -304,7 +304,9 @@ async def test_bb4_laufzeit_traegt_monatssummen_und_abweichung_wie_die_jahressic
             je_jahr = [next(x for x in r.strings if x.investition_id == s.investition_id).monatswerte[m.monat - 1]
                        for r in jahre.values()]
             assert m.prognose_summe_kwh == pytest.approx(sum(x.prognose_kwh for x in je_jahr))
-            assert m.ist_summe_kwh == pytest.approx(sum(x.ist_kwh for x in je_jahr))
+            # Harte Regel Nr. 6: Σ über die Jahre mit Wert, ohne ein solches Jahr kein Wert (``None``).
+            mit_wert = [x.ist_kwh for x in je_jahr if x.ist_kwh is not None]
+            assert m.ist_summe_kwh == (pytest.approx(sum(mit_wert)) if mit_wert else None)
         assert sum(m.prognose_summe_kwh for m in s.monatswerte_summe) == pytest.approx(s.prognose_gesamt_kwh)
     r = jahre[2025]
     assert r.spezifischer_ertrag_kwh_kwp == r.ist_gesamt_kwh / r.anlagen_leistung_kwp

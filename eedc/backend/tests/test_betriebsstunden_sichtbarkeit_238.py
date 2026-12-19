@@ -61,12 +61,25 @@ async def _seed_wp(db: AsyncSession) -> tuple[int, Investition]:
 
 
 async def test_monatsbericht_zeigt_betriebsstunden(db):
-    anlage_id, _ = await _seed_wp(db)
+    anlage_id, wp = await _seed_wp(db)
     result = await get_aktueller_monat(anlage_id=anlage_id, jahr=2026, monat=4, db=db)
     assert result.wp_starts_summe_monat == 20
     assert result.wp_starts_max_tag == 10
     assert result.wp_betriebsstunden_summe_monat == 50.0
     assert result.wp_betriebsstunden_max_tag == 25.0
+
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 auf derselben Welt: ein Monat, dessen Tage nur 0 tragen, zeigt 0;
+    # Gegenprobe ein Monat, dessen Tag keinen Schlüssel der Wärmepumpe trägt, hat keinen Wert.
+    db.add(TagesZusammenfassung(anlage_id=anlage_id, datum=date(2026, 5, 3), komponenten_starts={
+        "wp_starts_anzahl": {str(wp.id): 0}, "wp_betriebsstunden": {str(wp.id): 0.0}}))
+    db.add(TagesZusammenfassung(anlage_id=anlage_id, datum=date(2026, 6, 3), komponenten_starts={
+        "wp_starts_anzahl": {}, "wp_betriebsstunden": {}}))
+    await db.commit()
+    mai = await get_aktueller_monat(anlage_id=anlage_id, jahr=2026, monat=5, db=db)
+    assert (mai.wp_starts_summe_monat, mai.wp_starts_max_tag) == (0, 0), "0 Starts ⇒ 0, nicht «—»"
+    assert (mai.wp_betriebsstunden_summe_monat, mai.wp_betriebsstunden_max_tag) == (0.0, 0.0)
+    juni = await get_aktueller_monat(anlage_id=anlage_id, jahr=2026, monat=6, db=db)
+    assert juni.wp_starts_summe_monat is None and juni.wp_betriebsstunden_summe_monat is None
 
 
 async def test_monatsbericht_spuktag_vor_anschaffung_zaehlt_nicht(db):
@@ -80,13 +93,24 @@ async def test_monatsbericht_spuktag_vor_anschaffung_zaehlt_nicht(db):
 
 
 async def test_pdf_jahresbericht_counter_kpis(db):
-    anlage_id, _ = await _seed_wp(db)
+    anlage_id, wp_inv = await _seed_wp(db)
     ctx = await build_jahresbericht_context(db, anlage_id, jahr=2026)
     wp = ctx["waermepumpe"]
     assert wp["starts_summe"] == 20
     assert wp["betriebsstunden_summe"] == 50.0
     # Ø Laufzeit pro Start = 50 h / 20 Starts = 2.5 h.
     assert wp["laufzeit_pro_start_h"] == 2.5
+
+    # Harte Regel «Zähler und HA-Parität» Nr. 2: ein Jahr, dessen Tage nur 0 tragen, zeigt 0 Starts und 0 h (keine
+    # Laufzeit je Start — Division durch 0); Gegenprobe ein Jahr ohne Tageszeile: kein Wert.
+    db.add(TagesZusammenfassung(anlage_id=anlage_id, datum=date(2025, 3, 1), komponenten_starts={
+        "wp_starts_anzahl": {str(wp_inv.id): 0}, "wp_betriebsstunden": {str(wp_inv.id): 0.0}}))
+    await db.commit()
+    null_jahr = (await build_jahresbericht_context(db, anlage_id, jahr=2025))["waermepumpe"]
+    assert (null_jahr["starts_summe"], null_jahr["betriebsstunden_summe"]) == (0, 0.0), "0 ⇒ 0, nicht «—»"
+    assert null_jahr["laufzeit_pro_start_h"] is None
+    leer = (await build_jahresbericht_context(db, anlage_id, jahr=2024))["waermepumpe"]
+    assert leer["starts_summe"] is None and leer["betriebsstunden_summe"] is None
 
 
 async def test_pdf_gesamtzeitraum_summiert_nur_laufzeit(db):
@@ -123,3 +147,10 @@ async def test_ha_export_ohne_counter_keine_sensoren(db):
     keys = {s.definition.key for s in sensors}
     assert "wp_kompressor_starts" not in keys
     assert "wp_betriebsstunden" not in keys
+
+    # Gegenprobe (Harte Regel «Zähler und HA-Parität» Nr. 2): der Zähler führt nur Tage mit 0 ⇒ beide Sensoren mit 0.
+    db.add(TagesZusammenfassung(anlage_id=anlage.id, datum=date(2025, 3, 1), komponenten_starts={
+        "wp_starts_anzahl": {str(wp.id): 0}, "wp_betriebsstunden": {str(wp.id): 0.0}}))
+    await db.commit()
+    by_key = {s.definition.key: s.value for s in await calculate_investition_sensors(db, wp, None)}
+    assert by_key.get("wp_kompressor_starts") == 0 and by_key.get("wp_betriebsstunden") == 0.0
