@@ -8,6 +8,7 @@
 import { describe, it, expect } from 'vitest'
 import { screen } from '@testing-library/react'
 import { baueTagKpis, tagesPreisFormel, TagBilanz } from './TagBilanz'
+import { KpiStrip } from '../components/blocks'
 import { renderMitProvidern, stubMatchMedia } from '../test/render'
 import type { TagWerte } from '../api/energie_profil'
 import { tagWerte } from '../test/factories'
@@ -292,5 +293,44 @@ describe('Cockpit → Tag — Herkunft der drei stundengepaarten Größen (N-799
     stubMatchMedia()
     renderMitProvidern(<TagBilanz t={tag()} vt={null} wtStats={null} wochentagName="Donnerstag" />)
     expect(screen.queryByRole('link', { name: 'Im Daten-Checker nachlesen' })).toBeNull()
+  })
+})
+
+// Symbol «siehe Daten-Checker» am «—» (Harte Regel «Zähler und HA-Parität» Nr. 2 b und Nr. 6): steht nur, wenn die Antwort
+// für den Wert einen Befund nennt — Code, Schwere und Zeile kommen aus `tage-werte`, der Client bildet nichts davon.
+describe('Cockpit → Tag — Symbol «siehe Daten-Checker» am fehlenden Wert', () => {
+  const ZL = 'Der Zähler hat an diesem Tag keine Werte geliefert — siehe Daten-Checker.'
+  const PV = 'Der PV-Zähler hat an diesem Tag keine Stundenwerte geliefert — siehe Daten-Checker.'
+  const zeichneStrip = (t: TagWerte) => {
+    stubMatchMedia()
+    renderMitProvidern(<KpiStrip kpis={baueTagKpis(t, null)} />)
+  }
+
+  it('mit Befund: das Symbol steht neben dem «—» der Werte, die der Befund nennt, und springt zu ihm', () => {
+    const t = tag({
+      erzeugung: null, einspeisung: null, netzbezug: 0,
+      verweise: {
+        erzeugung: { code: 'pv_zaehler_ohne_stundenwerte', schwere: 'info', zeile: PV },
+        einspeisung: { code: 'zaehler_ohne_tageswerte', schwere: 'info', zeile: ZL },
+      },
+    })
+    const kpis = baueTagKpis(t, null)
+    expect(kachel(kpis, 'PV-Erzeugung')!.verweis?.code).toBe('pv_zaehler_ohne_stundenwerte')
+    expect(kachel(kpis, 'Einspeisung')!.verweis?.code).toBe('zaehler_ohne_tageswerte')
+    expect(kachel(kpis, 'Netzbezug')!.verweis).toBeUndefined()
+    zeichneStrip(t)
+    const pv = screen.getByRole('link', { name: `Daten-Checker: ${PV}` })
+    expect(pv.getAttribute('href')).toBe('/einstellungen/daten?block=datenchecker&befund=pv_zaehler_ohne_stundenwerte')
+    expect(screen.getByRole('link', { name: `Daten-Checker: ${ZL}` }).getAttribute('href'))
+      .toBe('/einstellungen/daten?block=datenchecker&befund=zaehler_ohne_tageswerte')
+    // Neben dem Wert in derselben Zeile: Wert und Symbol teilen sich die Wertzeile der Kachel.
+    expect(pv.closest('div')!.textContent).toContain('—')
+    expect(screen.getAllByRole('link', { name: /^Daten-Checker:/ })).toHaveLength(2)
+  })
+
+  it('ohne Befund kein Symbol — auch nicht am «—» (Tag außerhalb des Fensters) und nicht an einer 0', () => {
+    zeichneStrip(tag({ erzeugung: null, einspeisung: null, netzbezug: 0, verweise: null }))
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: /^Daten-Checker:/ })).toBeNull()
   })
 })

@@ -370,8 +370,9 @@ export interface PVStringsResponse {
 
   // Gesamt-Summen
   prognose_gesamt_kwh: number
-  ist_gesamt_kwh: number
-  abweichung_gesamt_kwh: number
+  /** `null`: kein String trägt im Jahr einen Wert — dann auch keine Abweichung (Harte Regel Nr. 6) */
+  ist_gesamt_kwh: number | null
+  abweichung_gesamt_kwh: number | null
   abweichung_gesamt_prozent: number | null
 
   // Einzelne Strings

@@ -86,6 +86,22 @@ def test_gleitende_effizienz_glaettet_carryover():
     assert verlauf[1].effizienz_prozent <= 100
 
 
+def test_gleitende_effizienz_fenster_mit_fehlendem_eingang_ohne_wert():
+    """Harte Regel «Zähler und HA-Parität» Nr. 6, Fall HP-2: ein Fenster, in dem einem Monat Ladung oder Entladung
+    fehlt (``None``), hat keinen Wirkungsgrad — die Quote aus ungleichen Teilsummen wäre keiner. Gegenprobe im selben
+    Test: eine gespeicherte 0 ist ein Wert, und das Fenster nach dem fehlenden Monat rechnet wieder."""
+    reihe = [
+        (2026, 1, 100.0, 90.0),
+        (2026, 2, None, 80.0),
+        (2026, 3, 100.0, None),
+        (2026, 4, 0.0, 0.0),
+        (2026, 5, 100.0, 90.0),
+    ]
+    verlauf = gleitende_effizienz(reihe, fenster=2)
+    assert [v.effizienz_prozent for v in verlauf][:4] == [pytest.approx(90.0), None, None, None]
+    assert verlauf[4].effizienz_prozent == pytest.approx(90.0)
+
+
 # ─── Durchsatz-Invariante ───────────────────────────────────────────────────
 
 

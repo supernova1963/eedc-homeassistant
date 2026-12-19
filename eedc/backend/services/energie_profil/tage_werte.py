@@ -883,7 +883,7 @@ def _energie_spalten(
             ),
         ), 2),
         # E4d (Bauplan §8a, Rest N-585): eine gemessene 0 ist erfasst — 0 statt „—" (`wp_erfasst`).
-        wp_strom=(round(bilanz.wp_strom_kwh, 3) if getattr(bilanz, "wp_erfasst", False) else None),
+        wp_strom=(round(bilanz.wp_strom_kwh, 3) if bilanz.wp_erfasst else None),
         sonstiges_erzeugung=_r(sonstiges.erzeugung_kwh, 3),
         sonstiges_verbrauch=_r(sonstiges.verbrauch_kwh, 3),
         sonstiges_abgabe=_r(sonstiges.abgabe_kwh, 3),

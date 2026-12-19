@@ -134,6 +134,10 @@ async def get_tage_werte(
 
     # Lazy-Import: Service importiert das Routes-Schema (`_shared`) → Top-Level-
     # Import hier ergäbe einen Zyklus (routes-Package ↔ Service).
+    from backend.services.daten_checker.verweis import setze_tages_verweise
     from backend.services.energie_profil.tage_werte import baue_tage_werte
 
-    return await baue_tage_werte(db, anlage, von, bis, mit_waerme=mit_waerme)
+    zeilen = await baue_tage_werte(db, anlage, von, bis, mit_waerme=mit_waerme)
+    # Symbol «siehe Daten-Checker» am «—» eines Zähler-Werts, den ein Befund nennt (Harte Regel Nr. 6).
+    await setze_tages_verweise(db, anlage, zeilen)
+    return zeilen

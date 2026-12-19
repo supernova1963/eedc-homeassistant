@@ -204,7 +204,9 @@ async def test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle(db, monkeypatch,
     05:59. Gemessen am HEAD ``819a6fc92``: 28.–30.10. «—» (E-Mob-Gruppe Bestand, der Bestand kennt das MQTT-Feld an diesen Tagen
     nicht). Seit E1 derselbe Weg wie an HA: die Menge der Lücke im ersten Stand danach — nichts erfunden, nichts verworfen
     (Σ der Tage = Zuwachs der Rohstände 28.10. 00:00 … 31.10. 00:00, der Monat = Zuwachs des Monats). Seit HP-1 hat der Tag
-    in der Lücke keinen Wert (wie an HA, Regel Nr. 1: Quellen ohne HA rechnen nach derselben Logik)."""
+    in der Lücke keinen Wert (wie an HA, Regel Nr. 1: Quellen ohne HA rechnen nach derselben Logik). Seit Lauf 5 kommt am
+    Ende der Lücke ein nachgeholter Stand an (Zeitstempel seines Eingangs): er steht in der Stunde seines Eingangs und trägt
+    die Menge der Lücke (Regel Nr. 3), Tage und Monat bleiben gleich."""
     import json
 
     from sqlalchemy.orm.attributes import flag_modified
@@ -212,6 +214,9 @@ async def test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle(db, monkeypatch,
     from backend.models.mqtt_energy_snapshot import MqttEnergySnapshot
 
     beginn, luecke = datetime(2026, 10, 26, 19), (datetime(2026, 10, 28, 6), datetime(2026, 10, 30, 5, 59))
+    # Lauf 5 (0e): ein nachgeholter Stand — der Snapshot schreibt einen gültigen Stand vor einer Nicht-Zahl einmal, zum
+    # Zeitpunkt seines Eingangs (test_p433_2b_k3_mitschrift.py::test_energie_snapshot_nur_gueltige_staende_wie_ha).
+    nachgeholt = datetime(2026, 10, 30, 5, 20)
 
     def stand(t: datetime) -> float:
         return round(500.0 + 1.32 * (t - beginn).total_seconds() / 3600, 6)
@@ -234,6 +239,9 @@ async def test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle(db, monkeypatch,
             if t >= beginn and not luecke[0] <= t <= luecke[1]:
                 w_.db.add(MqttEnergySnapshot(anlage_id=w_.a.id, timestamp=t, energy_key="inv/2/ladung_kwh",
                                              value_kwh=stand(t)))
+        if h - timedelta(hours=1) <= nachgeholt < h:
+            w_.db.add(MqttEnergySnapshot(anlage_id=w_.a.id, timestamp=nachgeholt, energy_key="inv/2/ladung_kwh",
+                                         value_kwh=stand(nachgeholt)))
         await w_.db.commit()
         await echt(w_, h)
     monkeypatch.setattr(P, "lauf_05", lauf)
@@ -247,6 +255,19 @@ async def test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle(db, monkeypatch,
     assert sum(s["tage"][d] for d in tage[:3] if s["tage"][d] is not None) == pytest.approx(zuwachs, abs=1e-6)
     # Monat mit Ausfall und Rückkehr (Regel Nr. 3): der Zuwachs der Rohstände über die Kanal-Tage der Welt (ab 27.10.)
     assert s["monatssicht"] == pytest.approx(stand(datetime(2026, 11, 1)) - stand(datetime(2026, 10, 27)), abs=1e-3)
+    # 0e · Snapshot → Kanal-Stunde: der nachgeholte Stand steht in der Stunde seines Eingangs (30.10. 05:00) und trägt die
+    # Menge der Lücke seit dem letzten Stand davor (28.10. 05:45); die Stunde danach nur den Rest bis zu ihrem letzten Stand.
+    # Gegenprobe im selben Lauf: keine Stunde der Lücke davor trägt eine Zeile (nichts verteilt), Tage und Monat oben gleich.
+    rows = (await db.execute(text(
+        "select start_ts, sum from kanal_statistik where kanal_id = (select id from kanal where key = :k and anlage_id = :a)"
+        " and start_ts >= :v and start_ts < :b order by start_ts"),
+        {"k": P.FELDER["wb"][2], "a": w.a.id, "v": P.ep(datetime(2026, 10, 28, 5)), "b": P.ep(datetime(2026, 10, 30, 7))}
+    )).all()
+    stunden = [datetime.fromtimestamp(ts) for ts, _s in rows]
+    assert stunden == [datetime(2026, 10, 28, 5), datetime(2026, 10, 30, 5), datetime(2026, 10, 30, 6)], stunden
+    menge = [b[1] - a_[1] for a_, b in zip(rows, rows[1:])]
+    assert menge == pytest.approx([stand(nachgeholt) - stand(datetime(2026, 10, 28, 5, 45)),
+                                   stand(datetime(2026, 10, 30, 6, 45)) - stand(nachgeholt)], abs=1e-6)
 
 
 async def test_hp1_tag_ohne_zeile_ohne_einspeisung_und_ohne_erloes(db, monkeypatch, stehende_uhr):

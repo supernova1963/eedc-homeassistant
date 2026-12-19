@@ -308,6 +308,16 @@ ein Bündel mit PV ≤ 0,1 kWh stellen keinen Tag auf «—» (Korrekturrunde S2
 2. **Ein Provenance-Flag ohne Leser ist kein Provenance.** Wer eines einführt,
    liefert es im selben Schritt aus.
 
+**Wie „beschriftet" aussieht, wenn die Quelle keine Zeile führt (Gernot 18.12.2026).** Ein Wert, der fehlt, weil der
+zugeordnete Zähler im Zeitraum keine Zeile führt, steht als «—»; die Beschriftung ist das Symbol «siehe Daten-Checker» am
+Wert mit einer Zeile beim Überfahren bzw. Antippen und dem Sprung auf den Befund — kein Satz auf der Seite
+([KONZEPT-STYLE-GUIDE.md](KONZEPT-STYLE-GUIDE.md) A7, [HA-PARITAET.md](HA-PARITAET.md) HP-2 «Beschriftung»). Das Symbol
+steht nur, wo ein Befund den Fall deckt; dieselbe Funktion entscheidet, ob der Befund den Tag nennt und ob das Symbol am
+Wert steht (`services/daten_checker/verweis.py`). Gebaut in *Cockpit → Tag* an PV-Erzeugung, Einspeisung und Netzbezug
+(19.12.2026); *Cockpit → Monat* und *Cockpit → Jahr* tragen weiter ihren Satz, bis ein Befund den Monat ohne Menge deckt.
+Derselbe Abschnitt gilt am Speicher-Hub: trägt eine Monatszeile keine Ladung oder keine Entladung, zählen die Summen die
+vorhandenen Werte, Wirkungsgrad, Verlust und Zyklen je Monat zeigen «—» (Regel 1 oben).
+
 ### §3a Zählerlücken wie HA — wann eine Zähler-Stunde gar keine Teilsumme ist (26.09.2026)
 
 §3 setzt voraus, dass eine fehlende Stunde **Energie verliert**. Für Mengen aus **kumulativen

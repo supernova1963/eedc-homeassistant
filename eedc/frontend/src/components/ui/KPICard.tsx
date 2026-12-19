@@ -25,6 +25,8 @@
 
 import Card from './Card'
 import FormelTooltip, { SimpleTooltip } from './FormelTooltip'
+import BefundVerweis from './BefundVerweis'
+import type { BefundVerweis as BefundVerweisDaten } from '../../api/energie_profil'
 import { LEER_TOKEN } from '../../lib/einheiten'
 import { COLOR_CLASSES, type KomponentenColor } from '../../lib/komponentenStyle'
 
@@ -59,6 +61,10 @@ export interface KPICardProps {
   titelZusatz?: React.ReactNode
   /** Die Unterzeile darf umbrechen statt zu kürzen (eine Unterzeile mit mehreren Angaben). Nur md/lg. */
   subtitleUmbruch?: boolean
+  /** Symbol «siehe Daten-Checker» neben dem Wert (`BefundVerweis`), wenn ein Befund den fehlenden Wert erklärt — aus der
+   *  Antwort, der Client bildet ihn nicht. Neben dem Wert in derselben Zeile; die Kachel wird nicht höher. Nicht mit
+   *  `onClick`. */
+  verweis?: BefundVerweisDaten | null
 }
 
 export function KPICard({
@@ -79,6 +85,7 @@ export function KPICard({
   hinweis,
   titelZusatz,
   subtitleUmbruch = false,
+  verweis,
 }: KPICardProps) {
   const formattedValue = typeof value === 'number' ? value.toLocaleString('de-DE') : value
 
@@ -115,7 +122,7 @@ export function KPICard({
           {Icon && <Icon className={`h-3.5 w-3.5 ${iconColor} flex-shrink-0`} />}
           <span className="truncate">{title}</span>
         </div>
-        <div>
+        <div className={verweis ? 'flex items-center' : undefined}>
           {formel ? (
             <FormelTooltip formel={formel} berechnung={zeigeBerechnung} ergebnis={zeigeErgebnis} sicht={sicht}>
               {valueContent}
@@ -127,6 +134,7 @@ export function KPICard({
           ) : (
             valueContent
           )}
+          {verweis && <BefundVerweis verweis={verweis} />}
         </div>
         {/* D11-1: Zeile immer rendern (Platzhalter wenn leer) → einheitliche Kartenhöhe,
             auch ohne 3. Zeile (detLAN R11: „ggf. einfach ein Leerzeichen einsetzen"). */}
@@ -161,7 +169,7 @@ export function KPICard({
         ) : (
           <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 truncate">{title}</p>
         )}
-        <div className="mt-1">
+        <div className={`mt-1${verweis ? ' flex items-center' : ''}`}>
           {formel ? (
             <FormelTooltip formel={formel} berechnung={zeigeBerechnung} ergebnis={zeigeErgebnis} sicht={sicht}>
               {valueContent}
@@ -173,6 +181,7 @@ export function KPICard({
           ) : (
             valueContent
           )}
+          {verweis && <BefundVerweis verweis={verweis} />}
         </div>
         {/* D11-1: Zeile immer rendern (Platzhalter wenn leer) → einheitliche Kartenhöhe. */}
         <p className={`text-xs text-gray-400 dark:text-gray-500 mt-1 ${subtitleUmbruch ? 'break-words' : 'truncate'}`}>{subtitle || ' '}</p>

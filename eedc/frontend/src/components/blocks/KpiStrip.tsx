@@ -9,6 +9,7 @@ import type { LucideIcon } from 'lucide-react'
 import { KPICard } from '../ui'
 import { Parkbar } from '../park'
 import type { KomponentenColor } from '../../lib/komponentenStyle'
+import type { BefundVerweis } from '../../api/energie_profil'
 
 export interface KpiStripItem {
   title: string
@@ -46,6 +47,8 @@ export interface KpiStripItem {
   subtitleUmbruch?: boolean
   /** Ein eigenes Bild statt des Icons (z. B. das Wetter-Symbol), trägt seine Farbe selbst. */
   symbol?: ReactNode
+  /** Durchgereicht an KPICard: Symbol «siehe Daten-Checker» neben dem Wert (aus der Antwort). */
+  verweis?: BefundVerweis | null
 }
 
 export function KpiStrip({ kpis }: { kpis: KpiStripItem[] }) {
@@ -74,6 +77,7 @@ export function KpiStrip({ kpis }: { kpis: KpiStripItem[] }) {
             titelZusatz={k.titelZusatz}
             subtitleUmbruch={k.subtitleUmbruch}
             symbol={k.symbol}
+            verweis={k.verweis}
           />
         )
         // parkId gesetzt → parkbar umhüllen (inert ohne ParkProvider). Ohne parkId

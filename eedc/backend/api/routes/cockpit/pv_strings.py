@@ -337,8 +337,10 @@ class PVStringsResponse(BaseModel):
     prognose_warnung: Optional[str] = None
     anlagen_leistung_kwp: float
     prognose_gesamt_kwh: float
-    ist_gesamt_kwh: float
-    abweichung_gesamt_kwh: float
+    #: Σ der Strings mit Jahreswert; ``None``, wenn kein String einen trägt (Harte Regel «Zähler und HA-Parität» Nr. 2 b
+    #: und Nr. 6 — bis Etappe 1 Lauf 5 0 kWh); dann auch keine Abweichung, kein Prozentwert, kein spezifischer Ertrag
+    ist_gesamt_kwh: Optional[float]
+    abweichung_gesamt_kwh: Optional[float]
     abweichung_gesamt_prozent: Optional[float]
     strings: list[PVStringDaten]
     bester_string: Optional[str]
@@ -497,7 +499,7 @@ async def get_pv_strings(
         return PVStringsResponse(
             anlage_id=anlage_id, jahr=jahr, hat_prognose=False,
             anlagen_leistung_kwp=anlage.leistung_kwp or 0,
-            prognose_gesamt_kwh=0, ist_gesamt_kwh=0, abweichung_gesamt_kwh=0,
+            prognose_gesamt_kwh=0, ist_gesamt_kwh=None, abweichung_gesamt_kwh=None,
             abweichung_gesamt_prozent=None, strings=[],
             bester_string=None, schlechtester_string=None,
         )
@@ -542,7 +544,7 @@ async def get_pv_strings(
 
     strings_data = []
     prognose_gesamt = 0
-    ist_gesamt = 0
+    ist_gesamt: Optional[float] = None
 
     for modul in pv_module:
         daten, prognose_jahr, ist_jahr = _string_im_jahr(
@@ -552,10 +554,11 @@ async def get_pv_strings(
         )
         strings_data.append(daten)
         prognose_gesamt += prognose_jahr
-        ist_gesamt += ist_jahr or 0     # Σ der Strings mit Wert (Harte Regel Nr. 6)
+        if ist_jahr is not None:        # Σ der Strings mit Wert; ohne einen davon kein Wert (Harte Regel Nr. 6)
+            ist_gesamt = (ist_gesamt or 0) + ist_jahr
 
-    abweichung_gesamt = ist_gesamt - prognose_gesamt
-    abweichung_gesamt_pct = (abweichung_gesamt / prognose_gesamt * 100) if prognose_gesamt > 0 else None
+    # Layer `soll_ist_monat`: ohne IST keine Abweichung und kein Prozentwert (bis Lauf 5 «IST 0 gegen SOLL»)
+    abweichung_gesamt, abweichung_gesamt_pct, _ = soll_ist_monat(ist_gesamt, prognose_gesamt)
     bester_string, schlechtester_string, vergleich_hinweis, vergleich_grund = _ranking(
         [(s.bezeichnung, s.performance_ratio_jahr, s.ist_quelle) for s in strings_data]
     )
@@ -565,9 +568,9 @@ async def get_pv_strings(
         prognose_warnung=_pruefe_prognose_plausibilitaet(prognose, _heute_aktive_kwp(alle, anlage.leistung_kwp)),
         anlagen_leistung_kwp=gesamt_kwp,
         prognose_gesamt_kwh=round(prognose_gesamt, 1),
-        ist_gesamt_kwh=round(ist_gesamt, 1),
-        abweichung_gesamt_kwh=round(abweichung_gesamt, 1),
-        abweichung_gesamt_prozent=round(abweichung_gesamt_pct, 1) if abweichung_gesamt_pct is not None else None,
+        ist_gesamt_kwh=_rund(ist_gesamt, 1),
+        abweichung_gesamt_kwh=_rund(abweichung_gesamt, 1),
+        abweichung_gesamt_prozent=_rund(abweichung_gesamt_pct, 1),
         strings=strings_data, bester_string=bester_string, schlechtester_string=schlechtester_string,
         ist_quelle=_rollup_quelle([s.ist_quelle for s in strings_data]),
         vergleich_hinweis=vergleich_hinweis, vergleich_grund=vergleich_grund,

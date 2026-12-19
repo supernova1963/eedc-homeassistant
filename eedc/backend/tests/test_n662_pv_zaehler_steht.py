@@ -295,12 +295,44 @@ async def test_pv_zaehler_ohne_stundenwerte(db, monkeypatch):
     einer = zl._befund({"basis:einspeisung": "Einspeisung"}, zl.ZaehlerDeckung(deckung.zaehler[:1]))
     assert einer.meldung == ("Zähler «Einspeisung» hat an 6 Tagen keine Werte geliefert "
                              "(von 05.01.2026 bis 19.01.2026, dauert an)")
+    # Symbol «siehe Daten-Checker» in Cockpit → Tag (Lauf 5): dieselbe Deckung entscheidet, ob am «—» ein Verweis steht.
+    # Dazu ein Netzbezug-Zähler, der an jedem Tag Zeilen mit 0 führt. Am 5.–7.1. fehlen PV und Einspeisung und beide
+    # Befunde nennen den Tag; der 8.1. (Bündel), der 10.1. (Zeilen ab 12 Uhr) und der 4.1. tragen Werte; der Netzbezug
+    # zeigt 0 ohne Symbol. Die Lücke ab dem 17.1. dauert an: die Route liefert für diese Tage keine Zeile (Cockpit → Tag
+    # zeigt «keine Daten für diesen Tag» mit Grund, wie bisher). Steht die Uhr der Befunde so, dass der 5.–7.1. vor ihrem
+    # Fenster liegt, bleibt das «—» ohne Symbol; ohne laufende Quelle (Lage 2) ebenso (Gegenproben im selben Test).
+    from backend.api.routes.energie_profil.tage import get_tage_werte
+
+    a.sensor_mapping = {**a.sensor_mapping, "basis": {
+        **a.sensor_mapping["basis"], "netzbezug": {"strategie": "sensor", "sensor_id": "sensor.netz"}}}
+    await _kanal(db, a.id, "basis:netzbezug", _null, entitaet="sensor.netz")
+    await db.commit()
+
+    async def tage():
+        z_ = {z.datum.day: z for z in await get_tage_werte(a.id, datetime(2026, 1, 4).date(), JETZT.date(), db)}
+        return z_, {d: {f: (v.code, v.schwere, v.zeile) for f, v in (z.verweise or {}).items()} for d, z in z_.items()}
+    zeilen, verweise = await tage()
+    pv_v = ("pv_zaehler_ohne_stundenwerte", "info", "Der PV-Zähler hat an diesem Tag keine Stundenwerte geliefert — "
+            "siehe Daten-Checker.")
+    zl_v = ("zaehler_ohne_tageswerte", "info", "Der Zähler hat an diesem Tag keine Werte geliefert — siehe Daten-Checker.")
+    assert {d: v for d, v in verweise.items() if v} == {
+        d: {"erzeugung": pv_v, "einspeisung": zl_v} for d in (5, 6, 7)}, verweise
+    assert sorted(zeilen) == list(range(4, 17)) and all(z.netzbezug == 0 for z in zeilen.values())
+    assert zeilen[10].einspeisung is not None and zeilen[8].erzeugung is not None
+    spaeter = datetime(2026, 4, 7, 12, 0)    # der 7.1. ist der 91. Tag zurück: eben vor dem Fenster
+    monkeypatch.setattr(zl, "uhr", lambda: spaeter)
+    monkeypatch.setattr("backend.services.daten_checker.pv_zaehler_luecke.uhr", lambda: spaeter)
+    zeilen, verweise = await tage()
+    assert zeilen[7].erzeugung is None and zeilen[7].einspeisung is None and not any(verweise.values())
+    monkeypatch.setattr(zl, "uhr", lambda: JETZT)
 
     # Lage 2 — dieselben Zeilen, Home Assistant nicht erreichbar ⇒ kein Befund, die Prüfung ist «nicht ausführbar».
     befunde, nicht = await _luecken_befunde(db, monkeypatch, a.id, ha=False)
     assert befunde == [] and [n["grund"] for n in nicht] == ["Home Assistant nicht erreichbar"]
     zaehler_befunde, nicht = await _zaehler_tage_befunde(db, a.id)
     assert zaehler_befunde == [] and [n["grund"] for n in nicht] == ["Home Assistant nicht erreichbar"]
+    zeilen, verweise = await tage()
+    assert sorted(zeilen) == list(range(4, 17)) and not any(verweise.values()) and zeilen[6].erzeugung is None
 
     # Lage 3 — kein Ausfall: gemessene 0 kWh (Schnee ab 15.1.), Wechselrichter nachts ohne Zeilen, ein Zähler, der nur
     # einmal am Abend meldet. Und eine Anlage ohne PV-Zähler. Je ⇒ kein Befund, nichts «nicht ausführbar».

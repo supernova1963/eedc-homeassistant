@@ -69,6 +69,8 @@ Deine Klapp-Zustände, die Reihenfolge und die geparkten Elemente werden **pro S
 
   Die Farbe eines Symbols folgt der Schwere (grün = ok, blau = Info, amber = Warnung, rot = Fehler, grau = kein Zustand).
 
+- **Symbol «siehe Daten-Checker» am Wert:** Das Zeichen des Daten-Checkers aus der Status-Fußzeile steht auch direkt neben einem Wert, der fehlt («—»), wenn der Daten-Checker den Grund kennt — etwa in *Cockpit → Tag* an **PV-Erzeugung**, **Einspeisung** oder **Netzbezug**, wenn der zugeordnete Zähler an diesem Tag keine Werte geliefert hat. Fährst du mit der Maus darüber, erscheint eine Zeile mit dem Grund; ein Klick öffnet den passenden Befund im Daten-Checker mit seinem Lösungsweg. Auf dem Handy zeigt das erste Antippen die Zeile, das zweite öffnet den Befund. Die Farbe folgt der Schwere des Befunds. Der Daten-Checker nennt solche Tage für die letzten 90 Tage.
+
 - **Ladezeit und „Stand HH:MM“:** Die aufwendigen Zahlen (Monat, Jahr, Finanzen, ROI, Aussichten, Daten-Checker u. a.) rechnet
   eedc im Hintergrund vorab und hält sie bereit — die Sicht erscheint dann ohne Wartezeit. Im Kopf von *Cockpit → Tag*,
   *Monat* und *Jahr* steht klein **„Stand HH:MM“**: die Uhrzeit, zu der eedc die ältesten Zahlen der Ansicht gerechnet hat.

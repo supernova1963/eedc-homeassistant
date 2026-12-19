@@ -28,6 +28,8 @@ Sobald etwas mit Darstellung erstellt oder geändert wird — Seite, Komponente,
 2. **Keine, aber sinnvoll?** (Faustfrage: kann das Element wiederkehren oder hat es Geschwister?) → **Regel definieren + die Zentrale erweitern, als Teil derselben Arbeit** — nicht „später".
 3. **Echter Einzelfall / bewusste Abweichung?** → **Maintainer-Freigabe**, doppelt dokumentiert: Code-Kommentar (warum + Referenz) **und** Ausnahmen-Liste (Startbestand: `EnergieFlussBackground.tsx` szenische Gradienten; CommunityShare Orange-Section-CTA; AktuellerMonat `text-5xl`-Hero-Zahlen; **R3b E4** (Gernot 2026-07-05): flexibler Ø-Netzbezugspreis BLAU hervorgehoben statt Strompreis-Purple — Hinweis „dynamischer Tarif aktiv", genau 2 Stellen: `v4/MonatRahmen.tsx` + `finanzen/TKonto.tsx`; **R3b E2**: WerteTabelle-`URTEIL_KLASSE` als eigenes 2-stufiges Delta-Urteil-Vokabular, bewusst ≠ AMPEL-Skala).
 
+**Symbol «siehe Daten-Checker» (Gernot 18.12.2026):** ein Hinweis zur Datenlage am Wert ist **ein** Baustein, `components/ui/BefundVerweis.tsx` (A5, A7, B1, B17) — kein zweites Markup daneben, kein eigener Tooltip.
+
 Die Default-Antwort auf „brauche ich hier eine Regel?" ist **ja, prüfen**. Reichweite der Regel ≠ Reichweite des Wächters — der automatische Check (`npm run check:design`) deckt nur die grep-bare Teilmenge (Inline-Hex) ab; die Prüf-Pflicht gilt universell.
 
 > **Durchsetzung:** (1) **Wächter** `npm run check:design` (Inline-Hex außerhalb `lib/colors.ts` + Allowlist) — Allowlist-Eintrag = bewusstes Freigabe-Artefakt. (2) **Prozess:** Regel 0a steht zusätzlich als Arbeitsregel in `CLAUDE.md` und bindet jede Session.
@@ -224,6 +226,7 @@ Daraus die drei Klauseln:
 > **A5 in zwei Schritten (2026-05-31, durch P1 erledigt — s. Update unten):** die vorhandenen `WP_KPI`/`SPEICHER_*`-Konstanten wurden **damals nirgends real konsumiert** (Dashboards hardcodeten title/icon/color) — also (a) zuerst WaermepumpeDashboard/SpeicherDashboard auf den SoT umstellen (SoT erstmals einziehen), (b) dann die fünf fehlenden Typen ergänzen. „PV-Anlage" ist dabei ein UI-Aggregat (pv-module/wechselrichter/balkonkraftwerk), kein eigener `InvestitionTyp`.
 > **✅ Update 2026-06-12 (P1):** D2-Kanon **komplett** in `komponentenStyle.ts` — alle 7 Typen + 3 Sonstiges-Varianten als KPI-Records angelegt; Schritt (a) erledigt: **WP- + Speicher-Dashboard konsumieren die Records real**. Offen nur die Übernahme in die übrigen 5 Dashboards (B9/E1-P2). `COLOR_CLASSES` = einzige Definition, `ui/KPICard.tsx` leitet ab (keine Parallel-Pflege).
 > **Status-Icons:** konsistent (Check/Warning/Error/Info).
+> **Symbol «siehe Daten-Checker» (Gernot 18.12.2026):** das Zeichen der Status-Fußzeile (`ListChecks`) am Wert, Farbe nach der Schwere des Befunds (B17), Sprung auf den Befund im Daten-Checker. Baustein `ui/BefundVerweis.tsx` (Regel 0a).
 > **Dekorative Icons** in Headern/Bannern vermeiden (Forum #206 P2-Linie).
 
 **Betroffene Issues:** #210 (Komponenten-Icons in Finanzen), #258 P3 (Box-Icon-Position), #244 (Cockpit-Banner-Icon).
@@ -311,7 +314,15 @@ Daraus die drei Klauseln:
 > - **Im Anzeige-Kontext bewusst leiser als im Erfassungs-Kontext:** `iconOnly` + Erklärsatz statt
 >   voller Pille. In der Monatsabschluss-Erfassung ist „geschätzt" ein Handlungsauftrag, in einer
 >   Auswertung nur eine Eigenschaft der Anzeige — ein halb gelber Block wäre dort ein Fehlsignal.
-> - **Sichtbar, nicht nur Hover:** der Erklärsatz steht im Fluss, damit er auf Touch lesbar ist.
+> - **Hinweis zur Datenlage = Symbol am Wert, kein Satz (Gernot 18.12.2026):** auf Cockpit, Komponenten, Auswertungen
+>   und Community-Reitern steht ein Hinweis zur Datenlage (ein Wert fehlt, weil die Quelle keine Zeile führt) als Symbol
+>   «siehe Daten-Checker» am Wert (`ui/BefundVerweis.tsx`) — **nur dort, wo ein Befund den Fall deckt**, und mit einer
+>   Zeile beim Überfahren bzw. Antippen (`SimpleTooltip`, auf Touch: erstes Antippen zeigt die Zeile, zweites springt).
+>   Das Symbol mit der Zeile gilt als «beschriftet» im Sinne der Harten Regel Nr. 6 ([HA-PARITAET.md](HA-PARITAET.md)
+>   HP-2). Ob das Symbol steht, entscheidet dieselbe Funktion, die den Tag im Befund nennt; die Antwort trägt Code,
+>   Schwere und Zeile, der Client rät nicht. Bestehende Erklärsätze zur Datenlage sind Bestand und werden in einem eigenen
+>   Vorhaben umgestellt; für alles andere (Herkunft, Aufteilung, gerechnete Werte) gilt weiter: der Erklärsatz steht im
+>   Fluss, damit er auf Touch lesbar ist.
 > - **Wortlaut kommt aus einer Quelle:** `lib/pvHerkunft.ts` (kWp-Verteilung, Wortlaut-SoT =
 >   Daten-Checker) bzw. `lib/prognoseHinweise.ts` (Unvollständigkeit aus den Backend-`hinweise`).
 >   Ein `hinweise`-Feld, das keine Sicht rendert, wäre dasselbe Schweigen mit mehr Code.
@@ -387,6 +398,7 @@ Daraus die drei Klauseln:
 > **Einheits-Position einheitlich:** entweder rechts vom Wert ODER eigene Zeile darunter — nicht gemischt (#258 P1).
 > **Inhalts-Ausrichtung horizontal:** Werte aller Karten einer Reihe auf gleicher Baseline (#258 P2).
 > **Icon-Position:** alle Karten einer Sektion gleich, oder konsistent „ohne Icon" (#258 P3).
+> **Symbol «siehe Daten-Checker» (A7):** steht in derselben Zeile **neben dem Wert** («—»), die Kachel wird nicht höher; die Zeile beim Überfahren schwebt über der Seite, nicht in der Kachel. `ui/KPICard` nimmt es über `verweis` an. Nicht in einer Kachel mit eigenem `onClick` (zwei Ziele in einer Fläche).
 >
 > **Überlauf-Regel (#243, 2026-06-17):** Wert + Einheit **einzeilig**. Die **Zahl ist unantastbar** (`flex-shrink-0 whitespace-nowrap`, nie gekürzt/verkleinert); reicht der Platz nicht, kürzt **nur die Einheit** mit `…` (`min-w-0 truncate`) — **kein** Umbruch und **kein** Hover-Tooltip als Krücke (greift auf Touch/mobil nicht, wo das Problem entsteht). Umgesetzt im SoT `ui/KPICard.tsx`.
 > **KPI-Grids inhaltsabhängig (#243, 2026-06-17):** Kachel-Raster nutzen **`grid-cols-[repeat(auto-fit,minmax(<min>,1fr))]`** statt fixer `cols-N`-Breakpoints — die Spaltenzahl sinkt stufenlos, sobald eine Kachel zu schmal für „Zahl + Icon + Einheit" würde (keine Engstelle kurz *vor* einem festen Breakpoint, wo Kacheln am schmalsten sind). Mindestbreite so wählen, dass Zahl (bis ~7 Stellen) + Icon inline passen (Vorschau-Skelett: 248 px). Lieber eine Spalte weniger als gequetschte Werte (mobile-first).
@@ -555,6 +567,7 @@ Daraus die drei Klauseln:
 > | info | `#3b82f6` blau | `Info` |
 >
 > **Badges/Chips/Pills** (QuelleBadge, „ohne Statistik", beta …): Form `rounded-full` oder `rounded-lg`(control), `text-xs`, dezente Tönung (`bg-{c}-50 dark:bg-{c}-900/20` + `text-{c}-700 dark:text-{c}-300`); Casing wie Fließtext (kein ALL-CAPS).
+> **Symbol «siehe Daten-Checker»:** Farbe nach der Schwere des Befunds über die Status-Achse (`STATUS_TEXT_CLASS`: Fehler → kritisch, Warnung → warnung, Info → info); Zeichen `ListChecks` wie die Status-Fußzeile (A5). Neben einem Zustands-Badge (`ErfassungZustandBadge`) steht es nicht an dessen Stelle.
 > **Alerts/Hinweis-Boxen:** Typ = Status-Achse; Icon-Satz fix aus `STATUS_ICONS`, kein Ad-hoc-Icon je Alert. Daten-Checker, Badges und Alerts konsumieren dieselbe Quelle.
 
 **Betroffene Issues:** F3 (Status-Achse), #247 P1 (Icon-Zurückhaltung).

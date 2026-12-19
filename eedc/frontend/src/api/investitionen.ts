@@ -597,10 +597,12 @@ export interface SpeicherSizingResponse {
 export interface SpeicherMonatsWert {
   jahr: number
   monat: number
-  ladung_kwh: number
+  /** `null`: die Zeile des Monats trägt keine Ladung (kein Wert); eine gespeicherte 0 bleibt 0 */
+  ladung_kwh: number | null
   entladung_kwh: number | null
   netzladung_kwh: number
-  pv_ladung_kwh: number
+  /** `null` ohne Ladungswert */
+  pv_ladung_kwh: number | null
   vollzyklen: number | null
 }
 
@@ -608,11 +610,14 @@ export interface SpeicherMonatsWert {
  *  im Backend gefaltet (Layer `speicher_bilanz`), der Client zeigt. */
 export interface SpeicherJahresWert {
   jahr: number
-  pv_ladung_kwh: number
+  /** `null`, wenn kein Monat des Jahres eine Ladung trägt */
+  pv_ladung_kwh: number | null
   netzladung_kwh: number
   /** `null`, wenn kein Monat des Jahres eine Entladung trägt (dann auch kein Verlust) */
   entladung_kwh: number | null
-  ladung_gesamt_kwh: number
+  /** `null`, wenn kein Monat des Jahres eine Ladung trägt */
+  ladung_gesamt_kwh: number | null
+  /** `null`, wenn ein Monat des Jahres keine Ladung oder keine Entladung trägt (Differenz mit fehlendem Eingang) */
   verlust_kwh: number | null
 }
 
@@ -624,10 +629,12 @@ export interface SpeicherDashboardResponse {
   /** Päckchen BB: die Jahresbilanz (Block «Vergleich»), aufsteigend nach Jahr. */
   jahresbilanz: SpeicherJahresWert[]
   zusammenfassung: {
-    gesamt_ladung_kwh: number
+    /** Σ der Monate mit Ladungswert; `null`, wenn keiner einen trägt */
+    gesamt_ladung_kwh: number | null
     /** Σ der Monate mit Entladungswert; `null`, wenn keiner einen trägt */
     gesamt_entladung_kwh: number | null
-    effizienz_prozent: number
+    /** `null` auch, wenn ein Monat keine Ladung oder keine Entladung trägt (Quote mit fehlendem Eingang) */
+    effizienz_prozent: number | null
     // N127: alle drei sind `null`, wenn keine Kapazität gepflegt ist — ohne sie
     // gibt es keine Zyklenzahl. Vorher rechnete das Backend still mit 10 kWh.
     vollzyklen: number | null
@@ -661,9 +668,10 @@ export interface SpeicherDashboardResponse {
     // Päckchen BB (Layer `speicher_bilanz`, aus den gerundeten Feldern darüber): Kachel «Verlust» (Ladung − Entladung,
     // ungeklemmt; ohne Entladungswert null), «Netzladung-Kosten» (Netzladung × Ø-Ladepreis, ohne Preis null),
     // Segment «PV-Ladung».
+    // Seit 19.12.2026 auch `null`, wenn ein Monat keine Ladung (PV-Ladung) bzw. keine Ladung oder Entladung (Verlust) trägt.
     verlust_kwh: number | null
     netzladung_kosten_euro: number | null
-    pv_ladung_kwh: number
+    pv_ladung_kwh: number | null
   }
   // Gleitende 12-Monats-Effizienz (carry-over-immun) — siehe SpeicherBlock.
   effizienz_verlauf: { jahr: number; monat: number; effizienz_prozent: number | null; fenster_monate: number }[]

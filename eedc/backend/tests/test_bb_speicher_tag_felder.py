@@ -118,19 +118,28 @@ def test_monat_ohne_netzladung_kein_solaranteil_und_tarif_als_preisfrage():
 def test_hub_kacheln_aus_den_gerundeten_feldern():
     z = {"gesamt_ladung_kwh": 1234.5, "gesamt_entladung_kwh": 1100.1, "arbitrage_kwh": 200.3,
          "arbitrage_avg_preis_cent": 15.2, "effektiver_ladepreis_cent": None}
-    _hub_kacheln(z)
+    _hub_kacheln(z, ladung_vollstaendig=True, vollstaendig=True)
     assert z["verlust_kwh"] == 1234.5 - 1100.1
     assert z["pv_ladung_kwh"] == 1234.5 - 200.3
     # `effektiver_ladepreis_cent ?? arbitrage_avg_preis_cent` wie der Client.
     assert z["netzladung_kosten_euro"] == (200.3 * 15.2) / 100
     z2 = {"gesamt_ladung_kwh": 10.0, "gesamt_entladung_kwh": 12.0, "arbitrage_kwh": 0.0,
           "arbitrage_avg_preis_cent": None, "effektiver_ladepreis_cent": 9.87}
-    _hub_kacheln(z2)
+    _hub_kacheln(z2, ladung_vollstaendig=True, vollstaendig=True)
     assert z2["verlust_kwh"] == -2.0  # ungeklemmt, wie die Kachel (Durchsatz-Hinweis daneben)
     assert z2["netzladung_kosten_euro"] == 0.0
     z3 = {"gesamt_ladung_kwh": 10.0, "gesamt_entladung_kwh": 8.0, "arbitrage_kwh": 3.0, "arbitrage_avg_preis_cent": None}
-    _hub_kacheln(z3)
+    _hub_kacheln(z3, ladung_vollstaendig=True, vollstaendig=True)
     assert z3["netzladung_kosten_euro"] is None
+    # Fall HP-2: trägt eine Zeile keine Ladung (bzw. keine Entladung), sind PV-Ladung und Verlust Differenzen ungleicher
+    # Teilsummen — kein Wert; die Netzladung-Kosten bleiben (Menge × Preis der vorhandenen Netzladung).
+    z4 = dict(z)
+    _hub_kacheln(z4, ladung_vollstaendig=False, vollstaendig=False)
+    assert z4["verlust_kwh"] is None and z4["pv_ladung_kwh"] is None
+    assert z4["netzladung_kosten_euro"] == (200.3 * 15.2) / 100
+    z5 = dict(z)
+    _hub_kacheln(z5, ladung_vollstaendig=True, vollstaendig=False)
+    assert z5["verlust_kwh"] is None and z5["pv_ladung_kwh"] == 1234.5 - 200.3
 
 
 def test_jahresbilanz_summiert_die_reihe_je_jahr():

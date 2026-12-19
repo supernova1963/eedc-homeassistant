@@ -198,7 +198,8 @@ def soll_ist_monat(
 
     Aufrufer: Komponenten → PV-Strings (`api/routes/cockpit/pv_strings.py`) — die Monatszeile je String und der
     Monatsverlauf der Anlage (Σ der Strings, `monatsverlauf`); bis dahin rechnete der Client die Abweichung des
-    Monatsverlaufs selbst und nahm einen Monat ohne Wert als 0.
+    Monatsverlaufs selbst und nahm einen Monat ohne Wert als 0. Dazu die Anlagen-Summe des Jahres
+    (`ist_gesamt_kwh`/`abweichung_gesamt_kwh`): ohne einen String mit Jahreswert kein IST, keine Abweichung.
     """
     if ist_kwh is None:
         return None, None, None

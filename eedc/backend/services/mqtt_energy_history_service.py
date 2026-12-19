@@ -85,7 +85,7 @@ async def snapshot_energy_cache() -> int:
         Anzahl geschriebener Snapshot-Einträge.
     """
     mqtt_svc = get_mqtt_inbound_service()
-    if not mqtt_svc or not getattr(mqtt_svc.cache, "verbunden", False):
+    if not mqtt_svc or not mqtt_svc.cache.verbunden:
         return 0
 
     all_energy = mqtt_svc.cache.energie_staende_fuer_snapshot()

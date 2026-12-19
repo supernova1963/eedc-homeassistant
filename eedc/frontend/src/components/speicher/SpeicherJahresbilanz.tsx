@@ -25,12 +25,14 @@ const BILANZ_IDS = ['info:speicher-bilanz', 'chart:speicher-jahresbilanz', 'tabe
 
 interface JahrBilanz {
   jahr: number
-  pvLadung: number
+  /** `null`: kein Monat des Jahres trägt eine Ladung */
+  pvLadung: number | null
   netzLadung: number
   /** `null`: kein Monat des Jahres trägt eine Entladung — «—», kein Balken (dann auch kein Verlust) */
   entladung: number | null
+  /** `null` auch, wenn ein Monat des Jahres keine Ladung oder keine Entladung trägt */
   verlust: number | null
-  ladungGesamt: number
+  ladungGesamt: number | null
 }
 
 const SERIEN = [
@@ -58,7 +60,7 @@ export function prepSpeicherJahresbilanz(jahresbilanz: SpeicherJahresWert[]): Ja
 }
 
 const fmt = (v: number | null) => (v === null ? '—' : Math.round(v).toLocaleString('de-DE'))
-const pct = (v: number | null, ganz: number) => (v !== null && ganz > 0 ? `${fmtZahl((v / ganz) * 100, 0)} %` : '—')
+const pct = (v: number | null, ganz: number | null) => (v !== null && ganz !== null && ganz > 0 ? `${fmtZahl((v / ganz) * 100, 0)} %` : '—')
 
 export function SpeicherJahresbilanz({ jahresbilanz, embed = false, melde }: { jahresbilanz: SpeicherJahresWert[]; embed?: boolean; melde?: (ids: string[]) => void }) {
   const daten = prepSpeicherJahresbilanz(jahresbilanz)

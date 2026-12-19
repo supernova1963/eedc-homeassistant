@@ -66,9 +66,21 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   vollständig. Ein Gerät, das verbunden ist und nur nichts Neues meldet, gilt weiter mit seinem letzten Stand. Die
   Live-Ansicht „Heute“ und „Gestern“ zeigt bei MQTT eine PV-Erzeugung von 0 kWh als 0, wenn deine PV-Module oder dein
   Balkonkraftwerk eigene Zählerstände schicken, wie bei Home Assistant.
+- **Speicher-Hub und PV-Strings: ohne vollständige Werte keine Quote.** Fehlt im Speicher-Hub einem Monat der Wert für die
+  Ladung, zeigt die Monatsreihe dort jetzt „—“ statt 0 kWh, wie schon bei der Entladung; „Ladung gesamt“ ist die Summe der
+  Monate mit Wert. Fehlt einem Monat Ladung oder Entladung, zeigen Wirkungsgrad, Verlust und Zyklen je Monat im Kopf „—“
+  statt einer Zahl aus ungleichen Teilsummen, ebenso die PV-Ladung, wenn eine Ladung fehlt, und der Verlust des Jahres in
+  der Jahresbilanz; der Wirkungsgrad-Verlauf lässt einen Zeitraum mit einem solchen Monat als Lücke. Die Ersparnis in Euro
+  rechnet wie bisher. Im Block „SOLL/IST pro PV-String“ unter *Auswertungen → Prognose* zeigt die Summe der Anlage „—“ statt
+  0 kWh, wenn im Jahr kein String einen Wert hat.
 
 ### Added
 
+- **Symbol „siehe Daten-Checker“ am fehlenden Wert.** Fehlt in *Cockpit → Tag* der Wert für PV-Erzeugung, Einspeisung
+  oder Netzbezug, weil der zugeordnete Zähler an diesem Tag keine Werte geliefert hat, steht neben dem „—“ das Zeichen des
+  Daten-Checkers. Mit der Maus (auf dem Handy: einmal antippen) zeigt es den Grund in einer Zeile, ein Klick (zweites
+  Antippen) öffnet den Befund im Daten-Checker mit seinem Lösungsweg. Das Zeichen steht nur, wenn der Daten-Checker den Tag
+  nennt (für die letzten 90 Tage), und ist nach der Schwere des Befunds gefärbt.
 - **Daten-Checker: „Zähler liefert an ganzen Tagen keine Werte“.** Hatte ein zugeordneter Zähler – Netzbezug,
   Einspeisung, Speicher, Wallbox, Wärmepumpe, Sonstiges – an einem ganzen Tag der letzten 90 Tage keinen einzigen
   Stundenwert, nachdem er vorher schon geliefert hat, nennt der Daten-Checker ihn unter „Energieprofil — Zähler-Abdeckung“

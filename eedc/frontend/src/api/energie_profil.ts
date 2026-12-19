@@ -86,6 +86,14 @@ export interface TagesZusammenfassung {
   einspeisung_neg_preis_kwh: number | null
 }
 
+/** Befund des Daten-Checkers, der einen fehlenden Wert erklärt (Symbol «siehe Daten-Checker»): Code für den Sprung,
+ *  Schwere für die Farbe, eine Zeile Text — alles aus dem Backend, der Client bildet nichts davon. */
+export interface BefundVerweis {
+  code: string
+  schwere: 'error' | 'warning' | 'info' | 'ok'
+  zeile: string
+}
+
 /**
  * Tageszeile für die Werte/Tabelle-Embed-Sicht in Tagesgranularität
  * (IA v4 E3, Cockpit/Monat). Feldnamen sind deckungsgleich mit den
@@ -106,6 +114,10 @@ export interface TagWerte {
    *  (Nachtrag nach Nullstunden). In den Summen enthalten — eedc folgt HA; keine Anzeigeregel,
    *  der Daten-Checker nennt die Tage. `null` = kein Nachtrag. */
   nachtrag?: Record<string, number> | null
+  /** Symbol «siehe Daten-Checker» am «—» eines Werts: `{feld: Befund}` für die Werte `erzeugung`, `einspeisung`,
+   *  `netzbezug`, deren Zähler am Tag keine Zeile führt und deren Tag ein Befund des Daten-Checkers nennt.
+   *  Das Backend entscheidet mit der Regel des Befunds; `null` = kein Symbol. */
+  verweise?: Record<string, BefundVerweis> | null
   // Energie (kWh).
   // `erzeugung`/`eigenverbrauch` sind `null`, wenn für den Tag keine Stunde
   // einen PV-Wert trug — etwa wenn die PV nur als Anlagen-Aggregat gepflegt

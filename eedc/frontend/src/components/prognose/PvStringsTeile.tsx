@@ -117,7 +117,10 @@ export function usePvStrings(anlageId: number, selectedYear: number | 'all', ver
       yearData.strings.forEach((s) => {
         entry[s.bezeichnung] = s.performance_ratio_jahr ? Math.round(s.performance_ratio_jahr * 100) : 0
       })
-      entry['Gesamt'] = yearData.abweichung_gesamt_prozent ? 100 + yearData.abweichung_gesamt_prozent : 100
+      // Ein Jahr ohne IST der Anlage hat keinen Punkt «Gesamt» (Lücke statt 100 %, Harte Regel Nr. 6)
+      if (yearData.ist_gesamt_kwh != null) {
+        entry['Gesamt'] = yearData.abweichung_gesamt_prozent ? 100 + yearData.abweichung_gesamt_prozent : 100
+      }
       return entry
     }).filter((e): e is Record<string, number | string> => e !== null).reverse()
   }, [selectedYear, multiYearData, verfuegbareJahre])
@@ -138,11 +141,14 @@ export function exportPvStringsCsv(data: PVStringsResponse, selectedYear: number
 
 /** R2: gemeinsame Energie-Einheit über SOLL/IST-KPIs (größter Wert = Referenz). */
 export function pvStringsKpiItems(data: PVStringsResponse, zeitraumLabel?: string): KpiStripItem[] {
-  const ref = Math.max(data.prognose_gesamt_kwh, data.ist_gesamt_kwh)
-  const e = (v: number) => formatEnergie(v, ref)
+  const ref = Math.max(data.prognose_gesamt_kwh, data.ist_gesamt_kwh ?? 0)
+  const e = (v: number | null) => formatEnergie(v, ref)
+  // Trägt kein String einen Jahreswert, kommt `ist_gesamt_kwh` als `null`: kein IST, keine Abweichung, kein
+  // spezifischer Ertrag — «—» statt «+0 %» und 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 b und Nr. 6).
+  const ohneIst = data.ist_gesamt_kwh == null
   const abwProz = data.abweichung_gesamt_prozent || 0
   // Päckchen BB4: IST ÷ Anlagen-kWp kommt fertig aus dem Backend (Jahr: `computed_field`, alle Jahre: Laufzeit-Route).
-  const spez = data.spezifischer_ertrag_kwh_kwp ?? 0
+  const spez = ohneIst ? null : (data.spezifischer_ertrag_kwh_kwp ?? 0)
   return [
     {
       title: 'SOLL (Prognose)', value: e(data.prognose_gesamt_kwh).wert, unit: e(data.prognose_gesamt_kwh).einheit,
@@ -154,10 +160,14 @@ export function pvStringsKpiItems(data: PVStringsResponse, zeitraumLabel?: strin
       color: 'yellow', icon: TrendingUp, subtitle: zeitraumLabel, parkId: 'kpi:ist',
       formel: 'Σ Erzeugung aller Strings', ergebnis: `= ${e(data.ist_gesamt_kwh).text}`,
     },
-    {
+    ohneIst ? {
+      title: 'Abweichung', value: formatProzent(null).wert, unit: '%',
+      color: 'gray', icon: TrendingUp, parkId: 'kpi:abweichung',
+      formel: '(IST − SOLL) ÷ SOLL', ergebnis: `= ${formatProzent(null).text}`,
+    } : {
       title: 'Abweichung', value: `${abwProz >= 0 ? '+' : ''}${formatProzent(abwProz).wert}`, unit: '%',
       color: abwProz >= 0 ? 'green' : 'red', icon: abwProz >= 0 ? TrendingUp : TrendingDown,
-      subtitle: `${data.abweichung_gesamt_kwh >= 0 ? '+' : ''}${e(data.abweichung_gesamt_kwh).text}`, parkId: 'kpi:abweichung',
+      subtitle: `${(data.abweichung_gesamt_kwh ?? 0) >= 0 ? '+' : ''}${e(data.abweichung_gesamt_kwh).text}`, parkId: 'kpi:abweichung',
       formel: '(IST − SOLL) ÷ SOLL', ergebnis: `= ${formatProzent(abwProz).text}`,
     },
     {
@@ -333,10 +343,11 @@ export function PvStringTabelle({ data }: { data: PVStringsResponse }) {
                 <td className={ZELLE}>-</td>
                 <td className={`${ZELLE} text-right text-blue-600`}>{e(data.prognose_gesamt_kwh)}</td>
                 <td className={`${ZELLE} text-right text-amber-600`}>{e(data.ist_gesamt_kwh)}</td>
-                <td className={`${ZELLE} text-right ${(data.abweichung_gesamt_prozent || 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                  {(data.abweichung_gesamt_prozent || 0) >= 0 ? '+' : ''}{data.abweichung_gesamt_prozent != null ? formatProzent(data.abweichung_gesamt_prozent).text : '0 %'}
+                {/* Ohne Jahreswert eines Strings kein IST der Anlage: «—» statt «+0 %» und 0 (Harte Regel Nr. 6) */}
+                <td className={`${ZELLE} text-right ${data.ist_gesamt_kwh == null ? 'text-gray-500 dark:text-gray-400' : (data.abweichung_gesamt_prozent || 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  {data.ist_gesamt_kwh == null ? '—' : <>{(data.abweichung_gesamt_prozent || 0) >= 0 ? '+' : ''}{data.abweichung_gesamt_prozent != null ? formatProzent(data.abweichung_gesamt_prozent).text : '0 %'}</>}
                 </td>
-                <td className={`${ZELLE} text-right text-purple-600`}>{fmtZahl(data.spezifischer_ertrag_kwh_kwp ?? 0, 0)}</td>
+                <td className={`${ZELLE} text-right text-purple-600`}>{data.ist_gesamt_kwh == null ? '—' : fmtZahl(data.spezifischer_ertrag_kwh_kwp ?? 0, 0)}</td>
               </tr>
             </TableFoot>
           )}

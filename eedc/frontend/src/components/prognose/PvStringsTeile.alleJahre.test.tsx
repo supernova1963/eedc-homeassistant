@@ -21,7 +21,7 @@ vi.mock('../../api/cockpit', () => ({ cockpitApi: {
   getPVStringsGesamtlaufzeit: (...a: unknown[]) => getPVStringsGesamtlaufzeit(...a),
 } }))
 
-import { usePvStrings } from './PvStringsTeile'
+import { usePvStrings, pvStringsKpiItems } from './PvStringsTeile'
 import type { PVStringsResponse, PVStringGesamtlaufzeit } from '../../api/cockpit'
 
 const zeile = (id: number, bezeichnung: string, kwp: number, soll: number, ist: number) => ({
@@ -87,5 +87,37 @@ describe('usePvStrings — „alle Jahre" mit einer Zeile, die nicht in jedem Ja
     // Der Mehrjahres-Chart (Block ③) liest weiter die Jahres-Antworten selbst.
     expect(getPVStrings).toHaveBeenCalledTimes(2)
     expect(result.current.jahresvergleichData.map((e) => e.jahr)).toEqual([2025, 2026])
+  })
+})
+
+describe('Anlagen-Summe eines Jahres ohne String mit Wert (Harte Regel «Zähler und HA-Parität» Nr. 2 b und Nr. 6)', () => {
+  it('kein IST, keine Abweichung, kein spezifischer Ertrag — «—» statt 0 und «+0 %»; Gegenprobe IST 0 bleibt 0', () => {
+    const ohne = { ...antwort(2026, []), prognose_gesamt_kwh: 0, ist_gesamt_kwh: null, abweichung_gesamt_kwh: null,
+      spezifischer_ertrag_kwh_kwp: null }
+    const [, ist, abw, spez] = pvStringsKpiItems(ohne)
+    expect([ist.value, abw.value, spez.value]).toEqual(['—', '—', '—'])
+    expect(abw.color).toBe('gray')
+    const mitNull = { ...antwort(2026, []), prognose_gesamt_kwh: 500, ist_gesamt_kwh: 0, abweichung_gesamt_kwh: -500,
+      abweichung_gesamt_prozent: -100, spezifischer_ertrag_kwh_kwp: 0 }
+    const [, ist0, abw0, spez0] = pvStringsKpiItems(mitNull)
+    expect([ist0.value, abw0.value, spez0.value]).toEqual(['0', '-100,0', '0'])
+  })
+
+  it('der Mehrjahres-Chart hat für ein Jahr ohne IST keinen Punkt «Gesamt» (Lücke statt 100 %)', async () => {
+    getPVStrings.mockImplementation((_id: number, jahr: number) => Promise.resolve(jahr === 2025
+      ? { ...antwort(2025, [zeile(1, 'Süd', 1, 1000, 900)]), abweichung_gesamt_prozent: -10 }
+      : { ...antwort(2026, []), ist_gesamt_kwh: null, abweichung_gesamt_kwh: null }))
+    getPVStringsGesamtlaufzeit.mockResolvedValue({
+      anlage_id: 1, hat_prognose: true, prognose_warnung: null, anlagen_leistung_kwp: 1, erstes_jahr: 2025,
+      letztes_jahr: 2025, anzahl_jahre: 1, anzahl_monate: 1, prognose_gesamt_kwh: 1000, ist_gesamt_kwh: 900,
+      abweichung_gesamt_kwh: -100, abweichung_gesamt_prozent: -10, spezifischer_ertrag_zeitraum_kwh_kwp: 900,
+      strings: [lzZeile(1, 'Süd', 1, 1000, 900)], saisonal_aggregiert: [], bester_string: null,
+      schlechtester_string: null, ist_quelle: 'gemessen', vergleich_hinweis: null, monatsverlauf: [],
+    })
+    const { result } = renderHook(() => usePvStrings(1, 'all', JAHRE))
+    await waitFor(() => expect(result.current.jahresvergleichData.length).toBe(2))
+    const [j2025, j2026] = result.current.jahresvergleichData
+    expect(j2025.Gesamt).toBe(90)
+    expect('Gesamt' in j2026).toBe(false)
   })
 })

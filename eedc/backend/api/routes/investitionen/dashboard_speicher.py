@@ -70,14 +70,15 @@ class SpeicherMonatsWert(BaseModel):
     """
     jahr: int
     monat: int
-    ladung_kwh: float
+    #: ``None``: die Zeile des Monats trägt keine Ladung (kein Wert, Nr. 2 b); eine gespeicherte 0 bleibt 0 (Nr. 2 c)
+    ladung_kwh: Optional[float]
     #: ``None``: die Zeile des Monats trägt keine Entladung (kein Wert, Harte Regel «Zähler und HA-Parität» Nr. 2 b);
     #: eine gespeicherte 0 bleibt 0 (Nr. 2 c)
     entladung_kwh: Optional[float]
     #: Lesetür ``get_speicher_netzladung_kwh`` (Kanon zuerst, Legacy als Rückfall) — wie ``arbitrage_kwh``
     netzladung_kwh: float
-    #: Ladung − Netzladung, nie < 0
-    pv_ladung_kwh: float
+    #: Ladung − Netzladung, nie < 0; ``None`` ohne Ladungswert
+    pv_ladung_kwh: Optional[float]
     #: ``berechne_vollzyklen`` (Entladung ÷ Brutto-Kapazität), 0 bei Entladung 0; ``None`` ohne Kapazität (N127) oder
     #: ohne Entladungswert — wie der Kopf ``vollzyklen``
     vollzyklen: Optional[float]
@@ -88,11 +89,15 @@ class SpeicherJahresWert(BaseModel):
     nie < 0 (Layer ``speicher_bilanz.speicher_verlust_kwh``) — «Ladung = Entladung + Verlust». Bis dahin faltete der
     Client (``SpeicherJahresbilanz.tsx``)."""
     jahr: int
-    pv_ladung_kwh: float
+    #: Σ der Monate mit Ladungswert; ``None``, wenn kein Monat des Jahres einen trägt
+    pv_ladung_kwh: Optional[float]
     netzladung_kwh: float
     #: Σ der Monate mit Entladungswert; ``None``, wenn kein Monat des Jahres einen trägt (dann auch kein Verlust)
     entladung_kwh: Optional[float]
-    ladung_gesamt_kwh: float
+    #: Σ der Monate mit Ladungswert; ``None``, wenn kein Monat des Jahres einen trägt
+    ladung_gesamt_kwh: Optional[float]
+    #: Ladung − Entladung, nie < 0; ``None``, wenn eine Zeile des Jahres keine Ladung oder keine Entladung trägt
+    #: (Differenz mit fehlendem Eingang, Fall HP-2)
     verlust_kwh: Optional[float]
 
 
@@ -180,6 +185,12 @@ class _SpeicherSummen:
     hub_reihe: list
     #: Trägt mindestens ein Monat einen Entladungswert (auch 0)? Ohne ihn haben Kopf-Entladung und Vollzyklen keinen Wert.
     entladung_mit_wert: bool = False
+    #: Dasselbe für die Ladung (Kopf «Ladung gesamt»).
+    ladung_mit_wert: bool = False
+    #: Trägt eine Zeile keine Ladung bzw. keine Entladung? Dann haben die Differenzen und Quoten des Kopfs (Verlust,
+    #: PV-Ladung, Wirkungsgrad, Zyklen je Monat) keinen Wert (Fall HP-2); die Summen zählen die vorhandenen Werte.
+    zeile_ohne_ladung: bool = False
+    zeile_ohne_entladung: bool = False
 
 
 async def _effektive_preise(db, anlage_id, strompreis_cent, einspeiseverguetung_cent) -> tuple[Any, Any]:
@@ -308,6 +319,10 @@ async def _speicher_dashboard(ctx: _SpeicherKontext, speicher) -> SpeicherDashbo
         s.gesamt_ladung, s.gesamt_entladung, None, langes_fenster_quelle="fenster_lang"
     )
     effizienz = _eta.prozent
+    # Fall HP-2 (Harte Regel «Zähler und HA-Parität» Nr. 6): fehlt einer Zeile des Zeitraums Ladung oder Entladung, ist
+    # der Wirkungsgrad eine Quote aus ungleichen Teilsummen — der Kopf zeigt ihn nicht. Die Ersparnis rechnet unverändert
+    # mit ``effizienz`` (Auftrag Lauf 5: «Die Ersparnis in Euro fasst du nicht an»).
+    unvollstaendig = s.zeile_ohne_ladung or s.zeile_ohne_entladung
     verlauf = gleitende_effizienz(s.monats_reihe)
     durchsatz = pruefe_speicher_durchsatz_konsistenz(s.gesamt_ladung, s.gesamt_entladung)
     if not durchsatz.konsistent:
@@ -338,15 +353,18 @@ async def _speicher_dashboard(ctx: _SpeicherKontext, speicher) -> SpeicherDashbo
     arbitrage_gewinn = _sp.netz_anteil_euro
 
     zusammenfassung = {
-        'gesamt_ladung_kwh': round(s.gesamt_ladung, 1),
+        # Σ über die Monate mit Ladungswert; ohne einen davon kein Wert (Harte Regel Nr. 6)
+        'gesamt_ladung_kwh': round(s.gesamt_ladung, 1) if s.ladung_mit_wert else None,
         # Σ über die Monate mit Entladungswert; ohne einen davon kein Wert (Harte Regel Nr. 6)
         'gesamt_entladung_kwh': round(s.gesamt_entladung, 1) if s.entladung_mit_wert else None,
-        'effizienz_prozent': round(effizienz, 1) if effizienz is not None else None,
-        'effizienz_quelle': _eta.quelle,
+        'effizienz_prozent': round(effizienz, 1) if effizienz is not None and not unvollstaendig else None,
+        'effizienz_quelle': _eta.quelle if not unvollstaendig else None,
         'vollzyklen': round(vollzyklen, 1) if vollzyklen is not None else None,
+        # Quote über alle Monate: fehlt einer Zeile die Entladung, zählt der Nenner einen Monat, den der Zähler nicht
+        # trägt — kein Wert (HP-2)
         'zyklen_pro_monat': (
             (round(vollzyklen / len(monatsdaten), 1) if monatsdaten else 0)
-            if vollzyklen is not None else None
+            if vollzyklen is not None and not s.zeile_ohne_entladung else None
         ),
         'kapazitaet_kwh': kapazitaet,
         # P4: die fehlende Kapazität sagt sich selbst, statt als 0 oder als
@@ -369,7 +387,7 @@ async def _speicher_dashboard(ctx: _SpeicherKontext, speicher) -> SpeicherDashbo
     }
 
     _tep_kpis(zusammenfassung, ctx.eff_ladepreis, eta_ist, params)
-    _hub_kacheln(zusammenfassung)
+    _hub_kacheln(zusammenfassung, ladung_vollstaendig=not s.zeile_ohne_ladung, vollstaendig=not unvollstaendig)
     monatsreihe = _monatsreihe(s.hub_reihe, kapazitaet)
 
     return SpeicherDashboardResponse(
@@ -390,14 +408,24 @@ def _speicher_summen(monatsdaten) -> _SpeicherSummen:
     arbitrage_preis_sum = 0
     arbitrage_count = 0
 
-    monats_reihe: list[tuple[int, int, float, float]] = []
+    #: Ladung und Entladung ``None`` ohne Schlüssel in der Zeile — ``gleitende_effizienz`` gibt einem Fenster mit einem
+    #: solchen Monat keinen Wert (HP-2)
+    monats_reihe: list[tuple[int, int, Optional[float], Optional[float]]] = []
     #: N-641/N-642: je Monat dieselben Werte, die die Kopfzahlen summieren (Jahr, Monat, Ladung, Entladung,
     #: Netzladung) — die Vollzyklen folgen nach der Kapazität unten.
-    hub_reihe: list[tuple[int, int, float, Optional[float], float]] = []
+    hub_reihe: list[tuple[int, int, Optional[float], Optional[float], float]] = []
     entladung_mit_wert = False
+    ladung_mit_wert = False
+    zeile_ohne_ladung = False
+    zeile_ohne_entladung = False
     for md in monatsdaten:
         d = md.verbrauch_daten or {}
-        md_ladung = d.get('ladung_kwh', 0) or 0
+        # Ladung wie Entladung (Lauf 5): ein Schlüssel mit Wert gilt, auch 0; ohne Schlüssel kein Wert
+        md_ladung = d.get('ladung_kwh')
+        if md_ladung is not None:
+            ladung_mit_wert = True
+        else:
+            zeile_ohne_ladung = True
         # Die Zeile des Monats ist der Monatsabschluss des Geräts: ein Schlüssel mit Wert gilt, auch 0 (Harte Regel
         # «Zähler und HA-Parität» Nr. 2 c, Nr. 7 — dieselbe Regel wie die Marke «speicher_entladung» der Monats-Fakten,
         # ``imd_monatsaggregat._mengen_mit_wert``); ohne Schlüssel hat der Monat keine Entladung (Nr. 2 b). Ersparnis,
@@ -405,9 +433,12 @@ def _speicher_summen(monatsdaten) -> _SpeicherSummen:
         md_entladung = d.get('entladung_kwh')
         if md_entladung is not None:
             entladung_mit_wert = True
-        gesamt_ladung += md_ladung
-        gesamt_entladung += md_entladung or 0
-        monats_reihe.append((md.jahr, md.monat, md_ladung, md_entladung or 0))
+        else:
+            zeile_ohne_entladung = True
+        # Σ der vorhandenen Werte (Harte Regel Nr. 6) — dieselbe Zahl wie bis Lauf 4, die Ersparnis bleibt
+        gesamt_ladung += md_ladung if md_ladung is not None else 0
+        gesamt_entladung += md_entladung if md_entladung is not None else 0
+        monats_reihe.append((md.jahr, md.monat, md_ladung, md_entladung))
         # Arbitrage (Netzladung zu günstigen Zeiten) — Kanon-Key
         # `ladung_netz_kwh` + Legacy-Fallback über den SoT-Helper; der
         # rohe Legacy-Read las nach der v3.26-Key-Migration immer 0.
@@ -444,6 +475,7 @@ def _speicher_summen(monatsdaten) -> _SpeicherSummen:
         gesamt_ladung=gesamt_ladung, gesamt_entladung=gesamt_entladung, gesamt_arbitrage_kwh=gesamt_arbitrage_kwh,
         arbitrage_preis_sum=arbitrage_preis_sum, arbitrage_count=arbitrage_count,
         monats_reihe=monats_reihe, hub_reihe=hub_reihe, entladung_mit_wert=entladung_mit_wert,
+        ladung_mit_wert=ladung_mit_wert, zeile_ohne_ladung=zeile_ohne_ladung, zeile_ohne_entladung=zeile_ohne_entladung,
     )
 
 
@@ -593,43 +625,53 @@ def _tep_kpis(zusammenfassung: dict, eff_ladepreis, eta_ist, params) -> None:
         )
 
 
-def _hub_kacheln(zusammenfassung: dict) -> None:
+def _hub_kacheln(zusammenfassung: dict, *, ladung_vollstaendig: bool, vollstaendig: bool) -> None:
     """Päckchen BB (Z-Client-Halt H1): die drei Kacheln des Speicher-Hubs, die bis dahin der Client rechnete
     (``komponentenAdapter.tsx``) — aus den **gerundeten** Feldern der Zusammenfassung, wie der Client sie las, damit die
     Anzeige bitgleich bleibt: «Verlust» = Ladung − Entladung (ungeklemmt), «Netzladung-Kosten» = Netzladung × Ø-Ladepreis
     (``effektiver_ladepreis_cent``, sonst ``arbitrage_avg_preis_cent``; ohne Preis ``None``), Segment «PV-Ladung» =
-    Ladung − Netzladung."""
+    Ladung − Netzladung.
+
+    Fall HP-2 (Lauf 5): trägt eine Zeile keine Ladung (``ladung_vollstaendig``) bzw. keine Ladung oder keine Entladung
+    (``vollstaendig``), sind «PV-Ladung» bzw. «Verlust» Differenzen ungleicher Teilsummen — kein Wert."""
     ladung = zusammenfassung['gesamt_ladung_kwh']
     netz = zusammenfassung['arbitrage_kwh']
     preis = zusammenfassung.get('effektiver_ladepreis_cent')
     if preis is None:
         preis = zusammenfassung['arbitrage_avg_preis_cent']
-    zusammenfassung['verlust_kwh'] = speicher_verlust_kwh(ladung, zusammenfassung['gesamt_entladung_kwh'])
+    zusammenfassung['verlust_kwh'] = (speicher_verlust_kwh(ladung, zusammenfassung['gesamt_entladung_kwh'])
+                                      if vollstaendig else None)
     zusammenfassung['netzladung_kosten_euro'] = netzladung_kosten_euro(netz, preis)
-    zusammenfassung['pv_ladung_kwh'] = speicher_pv_ladung_kwh(ladung, netz)
+    zusammenfassung['pv_ladung_kwh'] = speicher_pv_ladung_kwh(ladung, netz) if ladung_vollstaendig else None
 
 
 def _jahresbilanz(monatsreihe: list[SpeicherMonatsWert]) -> list[SpeicherJahresWert]:
-    """Σ der Monatsreihe je Jahr (Reihenfolge der Reihe), Verlust über den Layer (nie < 0), aufsteigend nach Jahr."""
+    """Σ der Monatsreihe je Jahr (Reihenfolge der Reihe), Verlust über den Layer (nie < 0), aufsteigend nach Jahr.
+
+    Die Summen zählen die Monate mit Wert, ohne einen davon kein Wert (Harte Regel Nr. 6); der Verlust ist eine
+    Differenz — trägt ein Monat des Jahres keine Ladung oder keine Entladung, hat das Jahr keinen (Fall HP-2)."""
     summen: dict[int, list] = {}
     for mw in monatsreihe:
-        y = summen.setdefault(mw.jahr, [0, 0, None, 0])
-        y[0] += mw.pv_ladung_kwh
+        y = summen.setdefault(mw.jahr, [None, 0, None, None, False])
+        if mw.ladung_kwh is not None:
+            y[0] = (y[0] or 0) + mw.pv_ladung_kwh
+            y[3] = (y[3] or 0) + mw.ladung_kwh
         y[1] += mw.netzladung_kwh
-        if mw.entladung_kwh is not None:     # Σ der Monate mit Wert; ohne einen davon kein Wert (Nr. 6)
+        if mw.entladung_kwh is not None:
             y[2] = (y[2] or 0) + mw.entladung_kwh
-        y[3] += mw.ladung_kwh
+        if mw.ladung_kwh is None or mw.entladung_kwh is None:
+            y[4] = True
     return [
         SpeicherJahresWert(
             jahr=jahr, pv_ladung_kwh=pv, netzladung_kwh=netz, entladung_kwh=ent, ladung_gesamt_kwh=lad,
-            verlust_kwh=speicher_verlust_kwh(lad, ent, nur_positiv=True),
+            verlust_kwh=speicher_verlust_kwh(lad, ent, nur_positiv=True) if not luecke else None,
         )
-        for jahr, (pv, netz, ent, lad) in sorted(summen.items())
+        for jahr, (pv, netz, ent, lad, luecke) in sorted(summen.items())
     ]
 
 
 def _monatsreihe(
-    hub_reihe: list[tuple[int, int, float, Optional[float], float]], kapazitaet: Optional[float],
+    hub_reihe: list[tuple[int, int, Optional[float], Optional[float], float]], kapazitaet: Optional[float],
 ) -> list[SpeicherMonatsWert]:
     """Die Monatsreihe aus denselben Werten, die die Kopfzahlen summieren (N-641, N-642).
 
@@ -645,7 +687,7 @@ def _monatsreihe(
             ladung_kwh=ladung,
             entladung_kwh=entladung,
             netzladung_kwh=netz,
-            pv_ladung_kwh=max(0.0, ladung - netz),
+            pv_ladung_kwh=max(0.0, ladung - netz) if ladung is not None else None,
             vollzyklen=berechne_vollzyklen(entladung, kapazitaet) if kapazitaet is not None else None,
         )
         for jahr, monat, ladung, entladung, netz in hub_reihe

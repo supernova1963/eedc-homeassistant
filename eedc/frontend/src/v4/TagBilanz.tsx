@@ -180,6 +180,8 @@ export function baueTagKpis(
     {
       title: 'PV-Erzeugung', value: fmtKwh(t.erzeugung), unit: 'kWh', color: 'yellow', icon: DATENROLLEN_ICONS.pv,
       subtitle: [sollTxt, spezTxt, vtTxt].filter(Boolean).join(' · ') || undefined,
+      // Symbol «siehe Daten-Checker» am «—»: nur, wenn die Antwort einen Befund nennt (Backend `daten_checker/verweis.py`).
+      verweis: t.verweise?.erzeugung,
     },
     {
       // Der Zähler ist der netzunabhängig gedeckte Verbrauch, NICHT `eigenverbrauch`
@@ -248,10 +250,12 @@ export function baueTagKpis(
     {
       title: 'Einspeisung', value: fmtKwh(t.einspeisung), unit: 'kWh', color: 'green', icon: DATENROLLEN_ICONS.einspeisung,
       subtitle: vt ? `VT: ${fmtKwh(vt.einspeisung)} kWh` : undefined,
+      verweis: t.verweise?.einspeisung,
     },
     {
       title: 'Netzbezug', value: fmtKwh(t.netzbezug), unit: 'kWh', color: 'red', icon: DATENROLLEN_ICONS.netzbezug,
       subtitle: vt ? `VT: ${fmtKwh(vt.netzbezug)} kWh` : undefined,
+      verweis: t.verweise?.netzbezug,
     },
     {
       title: 'Netto-Ertrag', value: fmtCalc(t.netto_ertrag, 2, '—'), unit: '€', color: 'blue', icon: DATENROLLEN_ICONS.nettoErtrag,

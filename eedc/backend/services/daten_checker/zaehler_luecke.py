@@ -18,7 +18,7 @@ einen Tageswert (HA-PARITAET §1: ein Tag mit fehlenden Stunden trägt einen Wer
 **Welche Zähler.** Die zugeordneten Zähler der heute aktiven Geräte (``kanal.bilanz_adapter.zaehler_eintraege``, dieselbe
 Auswahl wie Bilanz und Tagesdetail) der Kategorien in ``KATEGORIEN``; PV gehört zur Schwester, die Felder am E-Auto
 («Heim»-Felder, V2H) sind nicht Teil dieses Befunds. Geprüft wird ein Zähler nur mit laufender Quelle in eedc
-(``pv_zaehler_luecke._quelle_laeuft``: Home Assistant erreichbar bzw. MQTT verbunden) — sonst steht die Prüfung im Kopf
+(``pv_zaehler_luecke.quelle_laeuft``: Home Assistant erreichbar bzw. MQTT verbunden) — sonst steht die Prüfung im Kopf
 des Daten-Checkers als «nicht ausführbar», wie bei der Schwester.
 
 **Deckung für die Sichten.** :func:`lade_deckung` lädt die Tage ohne Zeile je Zähler einmal je Anlage;
@@ -41,7 +41,7 @@ from backend.core.zahlenformat import fmt_datum, fmt_zahl
 from backend.models.anlage import Anlage
 
 from .kategorien import CheckErgebnis, CheckKategorie, CheckSeverity
-from .pv_zaehler_luecke import PvZaehler, _quelle_laeuft, zeilen_des_zaehlers
+from .pv_zaehler_luecke import PvZaehler, quelle_laeuft, zeilen_des_zaehlers
 from .ziele import ziel_datenquelle_schluessel
 
 CODE = "zaehler_ohne_tageswerte"
@@ -68,6 +68,10 @@ SATZ_REGEL = ("Liefert der Zähler wieder, zeigt eedc wie Home Assistant für di
               "keine Menge.")
 SATZ_WEG = ("Zu tun ist etwas an der Quelle: prüfen, ob der Sensor in Home Assistant (bzw. das MQTT-Topic) Werte liefert "
             "und Home Assistant für ihn eine Langzeitstatistik führt.")
+#: Schwere des Befunds — auch die Farbe des Symbols «siehe Daten-Checker» am Wert.
+SCHWERE = CheckSeverity.INFO
+#: Die eine Zeile am Symbol «siehe Daten-Checker» neben dem «—» eines Tages, den dieser Befund nennt.
+ZEILE_VERWEIS = "Der Zähler hat an diesem Tag keine Werte geliefert — siehe Daten-Checker."
 
 
 @dataclass(frozen=True)
@@ -153,7 +157,7 @@ async def lade_deckung(db, anlage: Anlage, *, jetzt: Optional[datetime] = None) 
     zaehler: list[ZaehlerOhneTage] = []
     gruende: set[str] = set()
     for z in await _zaehler(db, anlage, heute, jetzt_ts):
-        grund = _quelle_laeuft(z)
+        grund = quelle_laeuft(z)
         if grund is not None:
             if grund:
                 gruende.add(grund)
@@ -207,7 +211,7 @@ def _befund(namen: Mapping[str, str], deckung: ZaehlerDeckung) -> CheckErgebnis:
     teile = ziel.schluessel.split(":")
     return CheckErgebnis(
         kategorie=CheckKategorie.ENERGIEPROFIL_ABDECKUNG.value,
-        schwere=CheckSeverity.INFO,
+        schwere=SCHWERE,
         meldung=meldung,
         details=" ".join([SATZ_EINLEITUNG, *zeilen, SATZ_REGEL, SATZ_WEG]),
         investition_id=int(teile[1]) if len(teile) == 3 and teile[0] == "inv" and teile[1].isdigit() else None,
@@ -236,5 +240,5 @@ class ZaehlerLueckeChecks:
         return [_befund({z.schluessel: feld_name(invs, z.schluessel) for z in deckung.zaehler}, deckung)]
 
 
-__all__ = ["CODE", "FENSTER_TAGE", "KATEGORIEN", "ZaehlerDeckung", "ZaehlerLueckeChecks", "ZaehlerOhneTage",
-           "lade_deckung", "tage_ohne_zeile"]
+__all__ = ["CODE", "FENSTER_TAGE", "KATEGORIEN", "SCHWERE", "ZEILE_VERWEIS", "ZaehlerDeckung", "ZaehlerLueckeChecks",
+           "ZaehlerOhneTage", "lade_deckung", "tage_ohne_zeile"]

@@ -1622,8 +1622,13 @@ die Laufzeit (`anlage_energie`) und zeigt 0, sobald ein Monat eine Entladung mit
 Layer seine Monatsreihe unverändert (ohne `or 0`); ohne gepflegte Kapazität bleibt es «—» (N127). Die Monatsreihe des Hubs
 trägt für einen Monat ohne Entladungswert keinen Wert, eine gespeicherte 0 bleibt 0 (`dashboard_speicher::_speicher_summen`, ein
 Schlüssel mit Wert gilt wie in `imd_monatsaggregat`); die Kopfzahlen (Entladung, Vollzyklen, Verlust) und die Jahresbilanz sind die
-Summe über die Monate mit Wert, ohne einen solchen Monat «—» (seit 19.12.2026). Ersparnis, Wirkungsgrad und
-Effizienz-Verlauf rechnen unverändert.
+Summe über die Monate mit Wert, ohne einen solchen Monat «—» (seit 19.12.2026). Die Ladung folgt derselben Regel (Kopf «Ladung
+gesamt», Monatsreihe). Trägt eine Zeile des Zeitraums keine Ladung oder keine Entladung, zeigt der Kopf Wirkungsgrad, Verlust
+und Zyklen je Monat ohne Wert, die PV-Ladung ohne Wert, wenn eine Ladung fehlt, und die Jahresbilanz für das Jahr keinen Verlust
+(Differenz und Quote mit fehlendem Eingang, HA-PARITAET HP-2; `_SpeicherSummen.zeile_ohne_ladung`/`zeile_ohne_entladung`,
+`_hub_kacheln`). Ein Fenster des Effizienz-Verlaufs mit einem Monat ohne Wert hat keinen Wert
+(`core/berechnungen/speicher.py::gleitende_effizienz`). Die Ersparnis in Euro rechnet unverändert mit den Teilsummen (offen,
+HA-PARITAET §5).
 
 **Warum die Entladung:** Ein Vollzyklus meint die einmal *entnommene* Kapazität — die Größe, auf die
 sich Hersteller-Garantien beziehen, und unabhängig von den Wandlungsverlusten des Ladepfads. Sie ist
@@ -2031,7 +2036,7 @@ an acht Stellen. Die Antworten tragen das Ergebnis als Feld, der Client zeigt:
 | --- | --- | --- |
 | Bilanz | Entladung − Ladung (negativ ist der Normalfall) | `speicher_bilanz_kwh` — *Cockpit → Monat/Jahr* (`computed_field` an `AktuellerMonatResponse`: Monat, Jahr-Kopf, Jahr-Monate), *Cockpit → Tag* (`tag-detail`) |
 | Wirkungsverluste € | Verlust × PV-Anteil × Einspeisepreis ÷ 100 + Verlust × Netz-Anteil × Bezugspreis ÷ 100; nur bei Ladung > Entladung und mit Einspeise- oder Tarif-Bezugspreis; Bezugspreis = Ø-Bezugspreis des Monats, sonst Tarif (am Tag: Preis des Tages); Netz-Anteil = Netzladung ÷ Ladung, auf 1 gekappt (`speicher_netzladung_anteil_gekappt`, N-444/K2) | `speicher_wirkungsverluste_euro` mit den Teilen `speicher_verlust_pv_kwh` / `speicher_verlust_netz_kwh`, `speicher_netzladung_anteil_prozent` — dieselben Antworten |
-| Verlust | Ladung − Entladung, nie < 0 | `speicher_verlust_kwh` (Monat/Jahr), `jahresbilanz[].verlust_kwh` (Speicher-Hub, Σ der `monatsreihe` je Jahr; ohne einen Monat mit Entladungswert im Jahr kein Wert) |
+| Verlust | Ladung − Entladung, nie < 0 | `speicher_verlust_kwh` (Monat/Jahr), `jahresbilanz[].verlust_kwh` (Speicher-Hub, Σ der `monatsreihe` je Jahr; trägt ein Monat des Jahres keine Ladung oder keine Entladung, kein Wert — Differenz mit fehlendem Eingang, HA-PARITAET HP-2) |
 | Verlust (Hub-Kachel) | Ladung − Entladung **ungeklemmt** aus den gerundeten Summen (bei vertauschten Zählern negativ, daneben der Hinweis «Durchsatz inkonsistent») | `dashboard/speicher.zusammenfassung.verlust_kwh` |
 | PV-Ladung (Hub) | Ladung − Netzladung | `zusammenfassung.pv_ladung_kwh` (die Monatsreihe klemmt je Monat auf 0) |
 | Netzladung-Kosten (Hub) | Netzladung × Ø-Ladepreis ÷ 100 (`effektiver_ladepreis_cent`, sonst `arbitrage_avg_preis_cent`; ohne Preis kein Wert) | `zusammenfassung.netzladung_kosten_euro` (Layer `speicher_wirtschaftlichkeit.netzladung_kosten_euro`) |
@@ -3985,7 +3990,8 @@ Route als Feld `monatsverlauf` (`_monatsverlauf`, Jahr und «alle Jahre»); der 
 IST-Mittel und die IST-Summe eines Monats ohne einen Jahrgang mit Wert `None`, nicht 0 (`_string_saisonalwerte`,
 `_saisonal_aggregiert`). Das Jahres-IST eines Strings ist die Summe über seine Monate mit Wert; ohne einen solchen Monat hat es
 keinen Wert, ebenso Jahres-Abweichung, Prozent, Performance Ratio und spezifischer Ertrag (`_string_im_jahr`, seit 19.12.2026).
-Die Summe der Anlage über alle Strings bleibt 0, wenn kein String einen Wert trägt (offen, HA-PARITAET §5). Dasselbe gilt im
+Die Summe der Anlage über alle Strings (`ist_gesamt_kwh`) zählt die Strings mit Jahreswert; trägt kein String einen, hat sie
+keinen Wert, ebenso Abweichung und Prozent (`get_pv_strings`, Layer `soll_ist_monat`, seit 19.12.2026; vorher 0). Dasselbe gilt im
 Abschnitt „String-Vergleich" des Jahresbericht-PDF (N-616): beide Sichten nehmen „Monat mit Wert" aus derselben Auflösung
 (`lade_pv_je_monat`, Quelle gemessen oder verteilt) und kürzen den Anschaffungs-/Stilllegungsmonat mit derselben Funktion
 (`core/berechnungen/monatsfenster.py::soll_im_laufmonat`). Das PDF nennt an der Zeile „n von N Monaten", wenn es weniger als der

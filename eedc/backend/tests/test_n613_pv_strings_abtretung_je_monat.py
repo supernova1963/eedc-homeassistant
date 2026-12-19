@@ -149,6 +149,14 @@ async def test_k3_balkonkraftwerk_hat_vor_den_kindern_eine_eigene_zeile(db):
     assert (kind.ist_jahr_kwh, kind.abweichung_jahr_kwh, kind.abweichung_jahr_prozent, kind.performance_ratio_jahr,
             kind.spezifischer_ertrag_kwh_kwp) == (None, None, None, None, None)
     assert resp.ist_gesamt_kwh == pytest.approx(550.0 + 380.0 + 930.0)
+    # Etappe 1 Lauf 5: in einem Jahr, in dem kein String einen Monat mit Wert führt (2024 — die Strings stehen, die
+    # Quelle führt nichts), hat die Anlage kein IST, keine Abweichung, keinen Prozentwert und keinen spezifischen
+    # Ertrag (bis dahin 0 kWh und −100 % bzw. 0 kWh/kWp). Gegenprobe: das Jahr 2025 oben trägt seinen Wert.
+    leer = await get_pv_strings(anlage_id=anlage_id, jahr=2024, db=db)
+    assert leer.strings and all(s.ist_jahr_kwh is None for s in leer.strings)
+    assert (leer.ist_gesamt_kwh, leer.abweichung_gesamt_kwh, leer.abweichung_gesamt_prozent,
+            leer.spezifischer_ertrag_kwh_kwp) == (None, None, None, None)
+    assert resp.abweichung_gesamt_kwh == pytest.approx(resp.ist_gesamt_kwh - resp.prognose_gesamt_kwh, abs=0.1)
     assert [s.bezeichnung for s in resp.strings] == ["Süd", "West", "Balkon", "Kind 1", "Kind 2"]
     assert resp.anlagen_leistung_kwp == pytest.approx(10.8)
     assert resp.prognose_gesamt_kwh == pytest.approx(1000.0, abs=0.1)

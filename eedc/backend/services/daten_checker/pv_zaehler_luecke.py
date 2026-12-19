@@ -83,6 +83,10 @@ SATZ_REGEL = ("eedc schätzt die fehlenden Stunden nicht und verteilt keine Meng
               "Stundenwert hat für ihn keinen Wert («—»).")
 SATZ_WEG = ("Zu tun ist etwas an der Quelle: prüfen, ob der Sensor in Home Assistant (bzw. das MQTT-Topic) Werte "
             "liefert und Home Assistant für ihn eine Langzeitstatistik führt.")
+#: Schwere des Befunds — auch die Farbe des Symbols «siehe Daten-Checker» am Wert.
+SCHWERE = CheckSeverity.INFO
+#: Die eine Zeile am Symbol «siehe Daten-Checker» neben dem «—» eines Tages, den dieser Befund nennt.
+ZEILE_VERWEIS = "Der PV-Zähler hat an diesem Tag keine Stundenwerte geliefert — siehe Daten-Checker."
 
 
 @dataclass
@@ -175,7 +179,7 @@ async def zeilen_des_zaehlers(db, kanal_id: int, von_ts: int, bis_ts: int) -> li
     return ([vor] if vor is not None else []) + im
 
 
-def _quelle_laeuft(z: PvZaehler) -> Optional[str]:
+def quelle_laeuft(z: PvZaehler) -> Optional[str]:
     """``None``, wenn eedc die Quelle des Zählers gerade übernimmt; sonst der Grund für «nicht ausführbar». Eine Quelle
     ohne laufende Übernahme (nachgefüllte Stände, eingefrorene Werte) ⇒ ``""`` (still übergangen)."""
     from backend.models.kanal import FAMILIE_MITSCHRIFT, FAMILIE_SPIEGEL
@@ -243,7 +247,7 @@ def _befund(name: str, z: PvZaehler, zr: list[Zeitraum]) -> CheckErgebnis:
     teile = z.schluessel.split(":")
     return CheckErgebnis(
         kategorie=CheckKategorie.ENERGIEPROFIL_ABDECKUNG.value,
-        schwere=CheckSeverity.INFO,
+        schwere=SCHWERE,
         meldung=meldung,
         details=details,
         investition_id=int(teile[1]) if len(teile) == 3 and teile[0] == "inv" and teile[1].isdigit() else None,
@@ -257,6 +261,43 @@ def _befund(name: str, z: PvZaehler, zr: list[Zeitraum]) -> CheckErgebnis:
     )
 
 
+@dataclass(frozen=True)
+class PvDeckung:
+    """Die Zeiträume mit Ausfall-Tagen je PV-Zähler einer Anlage (einmal geladen) — :meth:`deckt` ohne Datenbank-Runde.
+    Eine Regel, ein Ort: der Befund nennt genau diese Tage, und das Symbol «siehe Daten-Checker» am «—» der Erzeugung
+    in Cockpit → Tag steht genau an ihnen.
+
+    ``gruende``: warum die Prüfung für einen Teil der Zähler nicht ausführbar war (Quelle nicht erreichbar); deren Tage
+    stehen nicht in der Deckung."""
+
+    zaehler: tuple[tuple[PvZaehler, tuple[Zeitraum, ...]], ...] = ()
+    gruende: frozenset[str] = frozenset()
+
+    def deckt(self, tag: date) -> bool:
+        """Steht dieser Tag für irgendeinen PV-Zähler der Anlage im Befund?"""
+        return any(tag in zr.tage for _z, zrs in self.zaehler for zr in zrs)
+
+
+async def lade_pv_deckung(db, anlage: Anlage, *, jetzt: Optional[datetime] = None) -> PvDeckung:
+    """Die Deckung einer Anlage (Regel im Kopf) — eine Abfrage-Folge je PV-Zähler, danach ohne Datenbank."""
+    jetzt = jetzt or uhr()
+    jetzt_ts, heute = int(jetzt.timestamp()), jetzt.date()
+    von_ts = int(datetime.combine(heute - timedelta(days=FENSTER_TAGE - 1), time()).timestamp())
+    zaehler: list[tuple[PvZaehler, tuple[Zeitraum, ...]]] = []
+    gruende: set[str] = set()
+    for z in await pv_zaehler(db, anlage, heute, jetzt_ts):
+        grund = quelle_laeuft(z)
+        if grund is not None:
+            if grund:
+                gruende.add(grund)
+            continue
+        zr = zeitraeume(await zeilen_des_zaehlers(db, z.kanal_id, von_ts, jetzt_ts), heute, jetzt_ts,
+                        anlage.latitude, anlage.longitude)
+        if zr:
+            zaehler.append((z, tuple(zr)))
+    return PvDeckung(tuple(zaehler), frozenset(gruende))
+
+
 class PvZaehlerLueckeChecks:
     """Befund je PV-Zähler mit Ausfall-Tagen in den letzten 90 Tagen (Regel im Kopf)."""
 
@@ -264,30 +305,16 @@ class PvZaehlerLueckeChecks:
         from backend.models.investition import Investition
         from backend.services.daten_checker.datenquelle.geloescht import feld_name
 
-        jetzt = uhr()
-        jetzt_ts, heute = int(jetzt.timestamp()), jetzt.date()
-        von_ts = int(datetime.combine(heute - timedelta(days=FENSTER_TAGE - 1), time()).timestamp())
+        deckung = await lade_pv_deckung(self.db, anlage)
         out: list[CheckErgebnis] = []
-        gruende: set[str] = set()
-        invs = None
-        for z in await pv_zaehler(self.db, anlage, heute, jetzt_ts):
-            grund = _quelle_laeuft(z)
-            if grund is not None:
-                if grund:
-                    gruende.add(grund)
-                continue
-            zr = zeitraeume(await zeilen_des_zaehlers(self.db, z.kanal_id, von_ts, jetzt_ts), heute, jetzt_ts,
-                            anlage.latitude, anlage.longitude)
-            if not zr:
-                continue
-            if invs is None:
-                invs = {str(i.id): i for i in (await self.db.execute(
-                    select(Investition).where(Investition.anlage_id == anlage.id))).scalars().all()}
-            out.append(_befund(feld_name(invs, z.schluessel), z, zr))
-        for grund in sorted(gruende):
+        if deckung.zaehler:
+            invs = {str(i.id): i for i in (await self.db.execute(
+                select(Investition).where(Investition.anlage_id == anlage.id))).scalars().all()}
+            out = [_befund(feld_name(invs, z.schluessel), z, list(zr)) for z, zr in deckung.zaehler]
+        for grund in sorted(deckung.gruende):
             self._nicht_ausfuehrbar_merken(PRUEFUNG, grund)
         return out
 
 
-__all__ = ["CODE", "FENSTER_TAGE", "PvZaehlerLueckeChecks", "Zeitraum", "pv_zaehler", "stunden_mit_sonne",
-           "zeitraeume", "zeilen_des_zaehlers"]
+__all__ = ["CODE", "FENSTER_TAGE", "SCHWERE", "PvDeckung", "PvZaehlerLueckeChecks", "ZEILE_VERWEIS", "Zeitraum",
+           "lade_pv_deckung", "pv_zaehler", "quelle_laeuft", "stunden_mit_sonne", "zeitraeume", "zeilen_des_zaehlers"]

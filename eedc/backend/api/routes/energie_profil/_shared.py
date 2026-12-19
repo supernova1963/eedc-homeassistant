@@ -612,6 +612,14 @@ class VerteilungVerlaufResponse(BaseModel):
     ohne_stundenform_kwh: Optional[float] = None
 
 
+class BefundVerweisResponse(BaseModel):
+    """Symbol «siehe Daten-Checker» an einem Wert: der Code des Befunds, der den Fall nennt, seine Schwere (Farbe des
+    Symbols) und die eine Zeile Text. Der Client bildet nichts davon (``services/daten_checker/verweis.py``)."""
+    code: str
+    schwere: str
+    zeile: str
+
+
 class TagWerteResponse(BaseModel):
     """Tageszeile für die Werte/Tabelle-Embed-Sicht in Tagesgranularität
     (IA v4 E3, Cockpit/Monat). Feldnamen sind **deckungsgleich mit den
@@ -639,6 +647,10 @@ class TagWerteResponse(BaseModel):
     # HA. ``None``: kein Nachtrag (oder Tag von vor N-567). Keine Anzeigeregel; der
     # Daten-Checker nennt die Tage.
     nachtrag: Optional[dict[str, float]] = None
+    # Symbol «siehe Daten-Checker» am «—» eines Werts: ``{feld: Verweis}`` für ``erzeugung``, ``einspeisung`` und
+    # ``netzbezug``, wenn der Wert fehlt und ein Befund den Tag nennt (``services/daten_checker/verweis.py``); ``None``:
+    # kein Wert des Tages trägt einen Verweis. Nur die Route ``/tage-werte`` setzt es.
+    verweise: Optional[dict[str, BefundVerweisResponse]] = None
     # Energie (additive kWh) — Registry-Keys.
     # `erzeugung`/`eigenverbrauch` sind `None`, wenn für den Tag keine einzige
     # Stunde einen PV-Wert trug (kein kWh-Zähler je Erzeuger — z. B. wenn die PV

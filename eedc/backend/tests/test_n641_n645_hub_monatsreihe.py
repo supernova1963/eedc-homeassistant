@@ -80,15 +80,27 @@ async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
 
     Harte Regel «Zähler und HA-Parität» Nr. 2 b/2 c/6 (Etappe 1 Lauf 4): ein Monat, dessen Zeile keine Entladung trägt,
     hat keine Entladung und keine Vollzyklen (bis dahin 0 kWh und 0 Zyklen); Kopf und Jahresbilanz summieren die Monate
-    mit Wert, ohne einen davon kein Wert (auch kein Verlust). Gegenprobe: ein Monat mit 0 bleibt 0 und zählt mit."""
+    mit Wert, ohne einen davon kein Wert (auch kein Verlust). Gegenprobe: ein Monat mit 0 bleibt 0 und zählt mit.
+
+    Lauf 5 (Fall HP-2): die Ladung folgt derselben Regel — ohne Schlüssel kein Wert, eine gespeicherte 0 bleibt 0; die
+    Summen «Ladung» und «Entladung» zählen die vorhandenen Werte. Verlust, PV-Ladung, Wirkungsgrad und Zyklen je Monat
+    sind Differenzen bzw. Quoten: trägt eine Zeile des Zeitraums keine Ladung oder keine Entladung, hat der Zeitraum
+    keinen Wert (Jahr des Geräts «mit»: Verlust bis dahin 20 kWh aus Ladung 20 gegen Entladung 0 nur des Juni). Die
+    Ersparnis fasst dieser Lauf nicht an. Gegenprobe «voll»: gespeicherte 0 und vollständige Monate behalten jeden Wert."""
     anlage = await _anlage(db, "ohne Kapazität")
     ohne = await _inv(db, anlage, "speicher", "ohne")
     mit = await _inv(db, anlage, "speicher", "mit", kapazitaet_kwh=5.0)
     leer = await _inv(db, anlage, "speicher", "leer", kapazitaet_kwh=5.0)
+    ohne_ladung = await _inv(db, anlage, "speicher", "ohne Ladung", kapazitaet_kwh=5.0)
+    voll = await _inv(db, anlage, "speicher", "voll", kapazitaet_kwh=5.0)
     db.add(_zeile(ohne, 6, ladung_kwh=30.0, entladung_kwh=20.0))
     db.add(_zeile(mit, 6, ladung_kwh=10.0, entladung_kwh=0.0))
     db.add(_zeile(mit, 7, ladung_kwh=10.0))
     db.add(_zeile(leer, 6, ladung_kwh=10.0))
+    db.add(_zeile(ohne_ladung, 6, entladung_kwh=20.0))
+    db.add(_zeile(ohne_ladung, 7, ladung_kwh=30.0, entladung_kwh=5.0))
+    db.add(_zeile(voll, 6, ladung_kwh=0.0, entladung_kwh=0.0))
+    db.add(_zeile(voll, 7, ladung_kwh=30.0, entladung_kwh=25.0))
     await db.commit()
 
     karten = {k.investition.bezeichnung: k for k in await get_speicher_dashboard(
@@ -98,12 +110,36 @@ async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
     mit_r = karten["mit"]
     assert [(m.monat, m.entladung_kwh, m.vollzyklen) for m in mit_r.monatsreihe] == [(6, 0.0, 0.0), (7, None, None)]
     assert (mit_r.zusammenfassung["gesamt_entladung_kwh"], mit_r.zusammenfassung["vollzyklen"]) == (0.0, 0.0)
-    assert [(j.entladung_kwh, j.verlust_kwh) for j in mit_r.jahresbilanz] == [(0.0, 20.0)]
+    assert [(j.entladung_kwh, j.verlust_kwh) for j in mit_r.jahresbilanz] == [(0.0, None)]
+    assert (mit_r.zusammenfassung["verlust_kwh"], mit_r.zusammenfassung["effizienz_prozent"],
+            mit_r.zusammenfassung["zyklen_pro_monat"]) == (None, None, None)
     leer_r = karten["leer"]
     assert [(m.entladung_kwh, m.vollzyklen) for m in leer_r.monatsreihe] == [(None, None)]
     z = leer_r.zusammenfassung
     assert (z["gesamt_entladung_kwh"], z["vollzyklen"], z["zyklen_pro_monat"], z["verlust_kwh"]) == (None, None, None, None)
     assert [(j.entladung_kwh, j.verlust_kwh, j.ladung_gesamt_kwh) for j in leer_r.jahresbilanz] == [(None, None, 10.0)]
+
+    ol = karten["ohne Ladung"]
+    assert [(m.monat, m.ladung_kwh, m.pv_ladung_kwh, m.entladung_kwh) for m in ol.monatsreihe] == [
+        (6, None, None, 20.0), (7, 30.0, 30.0, 5.0)]
+    z = ol.zusammenfassung
+    assert (z["gesamt_ladung_kwh"], z["gesamt_entladung_kwh"]) == (30.0, 25.0)      # Σ der vorhandenen Werte
+    assert (z["verlust_kwh"], z["pv_ladung_kwh"], z["effizienz_prozent"], z["effizienz_quelle"]) == (None,) * 4
+    assert z["zyklen_pro_monat"] == pytest.approx(2.5)                              # jede Zeile trägt die Entladung
+    assert [(j.ladung_gesamt_kwh, j.pv_ladung_kwh, j.entladung_kwh, j.verlust_kwh) for j in ol.jahresbilanz] == [
+        (30.0, 30.0, 25.0, None)]
+    assert [e["effizienz_prozent"] for e in ol.effizienz_verlauf] == [None, None]
+    voll_r = karten["voll"]
+    assert [(m.ladung_kwh, m.pv_ladung_kwh, m.entladung_kwh) for m in voll_r.monatsreihe] == [
+        (0.0, 0.0, 0.0), (30.0, 30.0, 25.0)]
+    zv = voll_r.zusammenfassung
+    assert (zv["gesamt_ladung_kwh"], zv["gesamt_entladung_kwh"], zv["verlust_kwh"], zv["pv_ladung_kwh"]) == (
+        30.0, 25.0, 5.0, 30.0)
+    assert zv["effizienz_prozent"] is not None and zv["zyklen_pro_monat"] is not None
+    assert [j.verlust_kwh for j in voll_r.jahresbilanz] == [5.0]
+    assert voll_r.effizienz_verlauf[-1]["effizienz_prozent"] is not None
+    # Die Ersparnis rechnet weiter mit Σ der vorhandenen Entladung (unverändert, nicht Teil dieses Laufs)
+    assert ol.zusammenfassung["ersparnis_euro"] > 0
 
 
 @pytest.mark.asyncio

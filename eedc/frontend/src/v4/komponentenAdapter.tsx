@@ -688,7 +688,7 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
             })(),
           ],
         } as KompStruktur,
-        aufteilung: z.gesamt_ladung_kwh > 0 ? {
+        aufteilung: z.gesamt_ladung_kwh != null && z.gesamt_ladung_kwh > 0 && z.pv_ladung_kwh != null ? {
           titel: 'Ladung nach Quelle', segmente: [
             { label: 'PV-Ladung', wert: z.pv_ladung_kwh, farbe: SEG.pv },
             { label: 'Netz-Ladung', wert: z.arbitrage_kwh ?? 0, farbe: SEG.netz },
