@@ -59,10 +59,15 @@ def ha_summe_der_periode(
 
     Returns:
         ``PeriodenSumme`` oder ``None``, wenn die Periode keinen gültigen Stand trägt — **auch bei
-        vorhandener Vorperiode**. HA schreibt in diesem Fall eine Zeile mit fortgeschriebener Summe
-        (es liest den Zustand zum Periodenbeginn mit — Abfrage ab ``start − resolution``,
-        ``sensor_recorder.py:549-556``); eedc hat ohne Rohstand keinen Beleg, dass der Zähler
-        lief, und füllt deshalb keine Lücke — die Energie steht in der nächsten Stunde mit Stand.
+        vorhandener Vorperiode**. Wie Home Assistant: eine Stunde ganz ohne gültigen Zustand hat in
+        der Statistik **keine Zeile** (gemessen 18.12.2026, ``docs/HA-PARITAET.md`` §1; am Quelltext
+        ``sensor/recorder.py::compile_statistics`` — ohne gültigen Zustand im Stundenfenster wird
+        der Sensor übersprungen). Die Energie der Lücke steht in der ersten Stunde mit gültigem
+        Stand; verteilt wird nichts (Harte Regel «Zähler und HA-Parität» Nr. 3). Bis Etappe 1 Lauf 4
+        stand hier, HA schreibe eine Zeile mit fortgeschriebener Summe — das hat die Messung widerlegt;
+        die Rechnung war schon so. Eine Stunde, in der das Gerät verfügbar ist, aber keinen neuen
+        Zustand meldet, hat in HA eine Zeile mit Änderung 0 — bei MQTT schreibt der Snapshot dafür
+        den unveränderten Stand weiter, und diese Funktion liefert ebenso eine Periode mit Änderung 0.
         Eine Periode, deren Stände alle verworfen sind (nur negative), liefert dagegen die Vorperiode
         unverändert fort (HA: gültige Fließkommastände, aber kein Update).
     """

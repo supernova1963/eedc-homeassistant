@@ -347,8 +347,9 @@ export interface PVStringDaten {
 
   // Jahressummen
   prognose_jahr_kwh: number
-  ist_jahr_kwh: number
-  abweichung_jahr_kwh: number
+  /** Σ der Monate mit Wert; `null`, wenn kein Monat des Jahres einen Wert trägt (dann auch keine Abweichung) */
+  ist_jahr_kwh: number | null
+  abweichung_jahr_kwh: number | null
   abweichung_jahr_prozent: number | null
   performance_ratio_jahr: number | null
   spezifischer_ertrag_kwh_kwp: number | null

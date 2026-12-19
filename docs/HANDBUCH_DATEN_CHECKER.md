@@ -200,7 +200,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **45 Kategorien** mit **209 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **45 Kategorien** mit **210 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -282,6 +282,7 @@ eedc prüft **45 Kategorien** mit **209 Befunden** (gezählt an `CheckKategorie`
 | [Tage vor dem Umbau gerechnet](#tage_vor_umbau_ohne_regelmarke) `tage_vor_umbau_ohne_regelmarke` | §4.6 | Aktion | Tage neu aufbauen |
 | [Tage mit Mengen aus den gespeicherten Stundenwerten](#tage_ohne_kanal_deckung) `tage_ohne_kanal_deckung` | §4.6 | Auskunft | Was gilt |
 | [PV-Zähler liefert keine Stundenwerte](#pv_zaehler_ohne_stundenwerte) `pv_zaehler_ohne_stundenwerte` | §4.6 | Sprung | Zur Zuordnung |
+| [Zähler liefert an ganzen Tagen keine Werte](#zaehler_ohne_tageswerte) `zaehler_ohne_tageswerte` | §4.6 | Sprung | Zur Zuordnung |
 | [Tage mit mehr Einspeisung als Erzeugung](#einspeisung_groesser_erzeugung_tage) `einspeisung_groesser_erzeugung_tage` | §4.7 | Aktion | Tage neu aufbauen |
 | [Nachtrag nach eingefrorenem Zähler](#nachtrag_nach_eingefrorenem_zaehler) `nachtrag_nach_eingefrorenem_zaehler` | §4.7 | Auskunft | Was gilt |
 | [Stunden ohne Stundenwerte](#erfassung_stillstand) `erfassung_stillstand` | §4.7 | Auskunft | Was gilt |
@@ -2846,6 +2847,15 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > Assistant steht ihre Menge in der ersten Stunde danach; ein Tag ganz ohne Zeile hat für den Zähler keinen Wert («—»)
 > und zählt in der Prognosegüte nicht.
 
+> **Die übrigen Zähler: liefern sie an jedem Tag Werte?** Für Netzbezug, Einspeisung, Speicher, Wallbox, Wärmepumpe und
+> Sonstiges prüft diese Kategorie, ob ein zugeordneter Zähler, der schon Werte geliefert hat, an einem ganzen
+> abgeschlossenen Tag der letzten 90 Tage keine einzige Stundenzeile hat. Dann steht der Hinweis «Zähler «…» hat an … keine
+> Werte geliefert» (bei mehreren «… Zähler haben an ganzen Tagen keine Werte geliefert») mit dem Knopf **«Zur
+> Zuordnung»**; die Details nennen je Zähler den Zeitraum und die Zahl der Tage. Ein Tag mit einzelnen fehlenden Stunden
+> und ein Tag mit 0 kWh haben einen Wert und stehen dort nicht. Liefert der Zähler wieder, hat ein solcher Tag für ihn
+> wie in Home Assistant keinen Wert («—», der mittlere Fall im Kasten oben), und die Menge der Lücke steht in der ersten
+> Stunde danach.
+
 ---
 
 #### Basis-Zähler über eine andere Quelle befüllt <a name="basis_zaehler_manuell_ok"></a>
@@ -3023,8 +3033,10 @@ Zählerständen. eedc liest ihre Mengen deshalb aus den gespeicherten Stunden- u
 Typisch sind Tage vor dem ersten gespeicherten Zählerstand. Die Details nennen auch die Zahl der Tage mit der neuen
 Deckung. Ein Feld, dessen Statistik in Home Assistant (bei MQTT: dessen erster Zählerstand) erst später beginnt, macht
 einen Tag nicht mehr zu einem solchen Tag: vor seinem Beginn hat dieses Feld keinen Wert, die übrigen zählen aus den
-Kanälen weiter — wie in Home Assistant. Ein Tag **nach** dem ersten gespeicherten Zählerstand steht hier, wenn an ihm die
-Stundenwerte eines Zählers fehlen, der vorher schon geliefert hat: eine Lücke der Quelle.
+Kanälen weiter — wie in Home Assistant. Ein Tag **nach** dem ersten gespeicherten Zählerstand steht hier, wenn an ihm ein
+Zähler, der vorher schon geliefert hat, keine Stundenwerte führt und die Lücke noch andauert: eine Lücke der Quelle.
+Liefert der Zähler wieder, hat ein Tag der Lücke für ihn keinen Wert («—», wie in Home Assistant) und steht nicht mehr
+hier.
 
 **Lösungsweg**
 1. Den Zeitraum in der Meldung ansehen. Tage vor dem ersten gespeicherten Zählerstand: nichts zu tun — das ist kein
@@ -3032,8 +3044,9 @@ Stundenwerte eines Zählers fehlen, der vorher schon geliefert hat: eine Lücke 
 2. Tage danach: dort hat ein Zähler keine Stundenwerte geliefert — ein Fehler der Quelle, den du an der Quelle behebst.
    Ist es ein PV-Zähler, steht im Daten-Checker dazu der Hinweis **«PV-Zähler «…» liefert seit … keine Stundenwerte»**
    (bzw. «… hat an … Tagen keine Stundenwerte geliefert»): seinem Lösungsweg folgen
-   ([PV-Zähler liefert keine Stundenwerte](#pv_zaehler_ohne_stundenwerte)). Bei einem anderen Zähler dieselben Schritte:
-   in Home Assistant die Statistik des Sensors prüfen, bei einem Zähler über MQTT die Publisher-Automation.
+   ([PV-Zähler liefert keine Stundenwerte](#pv_zaehler_ohne_stundenwerte)). Bei einem anderen Zähler steht dort der
+   Hinweis **«Zähler «…» hat an … keine Werte geliefert»** (bei mehreren «… Zähler haben an ganzen Tagen keine Werte
+   geliefert»): seinem Lösungsweg folgen ([Zähler liefert an ganzen Tagen keine Werte](#zaehler_ohne_tageswerte)).
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile bleibt, solange es solche Tage gibt; sie macht
    sichtbar, welche Tage noch aus den gespeicherten Werten rechnen.
 
@@ -3071,6 +3084,39 @@ ersten Stunde, die der Zähler wieder liefert. Ein abgeschlossener Tag, für den
 keinen Wert («—») und zählt in der Prognosegüte, im Nutzen der Korrektur und in der Spanne der Prognose nicht. Am laufenden
 Tag rechnet eedc für einen PV-Zähler ohne Stundenwert bisher mit 0 kWh: ist er der einzige PV-Zähler der Anlage, steht
 der Export-Sensor «Prognose-Abweichung heute» ab der ersten Sonnenstunde auf −100 %.
+
+#### Zähler liefert an ganzen Tagen keine Werte <a name="zaehler_ohne_tageswerte"></a>
+
+**Was eedc sieht**
+Ein Zähler der Anlage — Netzbezug, Einspeisung, Ladung oder Entladung des Speichers, Ladung der Wallbox, Strom der
+Wärmepumpe oder ein sonstiger Erzeuger oder Verbraucher — hatte an mindestens einem ganzen Tag der letzten 90 Tage keinen
+einzigen Stundenwert, obwohl er davor schon Werte geliefert hat. Die Meldung nennt den Zähler (bei mehreren ihre Zahl); die
+Details nennen je Zähler den Zeitraum («seit …», solange die Lücke andauert, sonst «von … bis …») und die Zahl der Tage
+ohne Wert. Ein Tag, an dem nur einzelne Stunden fehlen, hat einen Wert und steht hier nicht; ebenso ein Tag, an dem der
+Zähler 0 kWh meldet. Der heutige Tag zählt erst, wenn er vorbei ist. PV-Zähler nennt der Hinweis
+[PV-Zähler liefert keine Stundenwerte](#pv_zaehler_ohne_stundenwerte).
+
+eedc prüft das nur, solange es die Werte des Zählers übernimmt: bei einem Sensor aus Home Assistant, wenn die
+Langzeitstatistik erreichbar ist, bei einem Zähler über MQTT, wenn der Empfang verbunden ist. Sonst zählt der Kopf des
+Daten-Checkers die Prüfung als «nicht ausführbar» mit dem Grund.
+
+**Lösungsweg**
+1. Am Befund **«Zur Zuordnung»** klicken — [Datenquellen](eedc:/einstellungen/datenquellen) (*Einstellungen → Datenquellen*)
+   öffnet sich beim Feld des Zählers mit den meisten Tagen ohne Wert. Prüfen, ob dort der Sensor bzw. das MQTT-Topic steht,
+   das diese Menge misst. Für einen weiteren Zähler aus den Details sein Feld in derselben Seite aufsuchen.
+2. Bei einem Sensor aus Home Assistant: in Home Assistant unter *Einstellungen → Werkzeuge → Statistik* (ältere Versionen:
+   *Entwicklerwerkzeuge → Statistik*) den Sensor aus den Details suchen. Fehlt er dort, meldet Home Assistant ein Problem mit
+   ihm oder zeigt der Sensor «Nicht verfügbar», das an seiner Integration beheben — etwa das Gerät wieder verbinden oder die
+   Integration neu laden.
+3. Bei einem Zähler über MQTT: die Publisher-Automation prüfen — läuft sie noch, sendet sie eine Zahl? Ein Text wie
+   «unavailable» oder «unknown» ist kein Zählerstand; eedc schreibt für ihn keinen Stand, bis wieder eine Zahl kommt.
+4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — liefert der Zähler wieder Werte, nennt die Zeile keinen laufenden
+   Ausfall mehr. Ein abgeschlossener Zeitraum bleibt in der Zeile, bis er 90 Tage zurückliegt.
+
+**Was ohne Handlung gilt**
+eedc schätzt die fehlenden Stunden nicht und verteilt keine Menge: liefert der Zähler wieder, hat wie in Home Assistant
+ein Tag, für den er keine Zeile führt, für ihn keinen Wert («—»), und die Menge der Lücke steht in der ersten Stunde, die
+der Zähler wieder liefert. Die Summe eines Monats mit Ausfall und Rückkehr bleibt dieselbe. Ein gespeicherter Monatsabschluss geht weiter vor.
 
 ### 4.7 Energieprofil – Plausibilität <a name="47-energieprofil--plausibilitaet"></a>
 

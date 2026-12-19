@@ -1587,8 +1587,41 @@ async def ueberschuss_defizit_der_tage(
             kanal[z.datum].append(z)
     res = await db.execute(select(TZ.datum, TZ.ueberschuss_kwh, TZ.defizit_kwh).where(
         TZ.anlage_id == anlage_id, TZ.datum >= von, TZ.datum <= bis))
-    out = await tagesnaht.mit_naht_ueberschuss(db, anlage_id, {d: (u, df) for d, u, df in res.all() if d not in kanal}, kanal)
+    bestand = {d: (u, df) for d, u, df in res.all() if d not in kanal}
+    bestand = await _leere_tageszeile_mit_null_der_stunden(db, anlage_id, bestand)
+    out = await tagesnaht.mit_naht_ueberschuss(db, anlage_id, bestand, kanal)
     out.update({d: _ueberschuss_defizit(zs, tageszeilen_form) for d, zs in kanal.items()})
+    return out
+
+
+async def _leere_tageszeile_mit_null_der_stunden(
+    db: AsyncSession, anlage_id: int, bestand: Mapping[date, tuple],
+) -> dict[date, tuple]:
+    """Ein Tag des Bestands mit leerem Überschuss bzw. Defizit in der Tageszeile: führen seine Stundenzeilen die Größe mit
+    Wert und ist ihre Summe 0, gilt 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 c; ältere Tageszeilen schrieben eine
+    gerechnete 0 als leer). In jedem anderen Fall bleibt die Tageszeile, wie sie gespeichert ist — auch leer, wenn die
+    Stunden einen Wert über 0 tragen (nichts wird aus den Stunden nachgetragen). Je Richtung getrennt."""
+    from sqlalchemy import func, select
+
+    from backend.models.tages_energie_profil import TagesEnergieProfil as TEP
+
+    leer = [d for d, (u, df) in bestand.items() if u is None or df is None]
+    if not leer:
+        return dict(bestand)
+    res = await db.execute(select(
+        TEP.datum, func.count(TEP.ueberschuss_kw), func.sum(TEP.ueberschuss_kw),
+        func.count(TEP.defizit_kw), func.sum(TEP.defizit_kw),
+    ).where(TEP.anlage_id == anlage_id, TEP.datum >= min(leer), TEP.datum <= max(leer)).group_by(TEP.datum))
+
+    def _null(wert, n, summe):
+        return 0.0 if wert is None and n and summe == 0 else wert
+
+    out = dict(bestand)
+    for d, nu, su, nd, sd in res.all():
+        if d not in out:
+            continue
+        u, df = out[d]
+        out[d] = (_null(u, nu, su), _null(df, nd, sd))
     return out
 
 

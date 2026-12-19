@@ -965,7 +965,7 @@ Typische Abweichungen: ±5 % normal (Wetter), ±10–15 % prüfen (Verschattung?
 - **„Hätte mehr Kapazität geholfen?"** (Block *Wirtschaftlichkeit*) — die Sizing-Frage, beantwortet aus deinen Stundenwerten. Siehe unten.
 - **„Größerer Speicher?"** (eigener Block) — die Anschlussfrage *wie viel* und *zu welchem Preis*, mit Schieberegler. Siehe unten.
 
-**Verlauf und Vergleich zeigen dieselbe Rechnung wie die Kennzahlen oben:** Die Vollzyklen je Monat sind entladene Energie ÷ Kapazität und ergeben zusammen die Kachel *Vollzyklen*; Ladung, Entladung und Netzladung je Monat ergeben die Summen, mit denen die Kacheln und die Arbitrage-Analyse rechnen.
+**Verlauf und Vergleich zeigen dieselbe Rechnung wie die Kennzahlen oben:** Die Vollzyklen je Monat sind entladene Energie ÷ Kapazität und ergeben zusammen die Kachel *Vollzyklen*; Ladung, Entladung und Netzladung je Monat ergeben die Summen, mit denen die Kacheln und die Arbitrage-Analyse rechnen. Ein Monat ohne Entladungswert zeigt „—“ statt 0 kWh und zählt in der Entladung, den Vollzyklen und dem Verlust der Kacheln und der Jahresbilanz nicht mit; hat kein Monat einen Wert, steht dort „—“.
 
 #### Hätte mehr Kapazität geholfen?
 

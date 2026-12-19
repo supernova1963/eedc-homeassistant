@@ -331,6 +331,82 @@ async def test_snapshot_lauf_schreibt_die_zustands_zeilen(db, monkeypatch):
     assert [(r.component_key, r.value_w) for r in rows] == [(f"inv:{wb.id}:ladezustand:laedt", 1.0)]
 
 
+async def test_energie_snapshot_nur_gueltige_staende_wie_ha(db, monkeypatch):
+    """Harte Regel «Zähler und HA-Parität» Nr. 1–3 am MQTT-Schreiber (Etappe 1 Lauf 4; HA-PARITAET §1: eine Stunde ohne
+    gültigen Zustand hat keine Zeile). Bis dahin verwarf ``on_message`` eine Nicht-Zahl, der Snapshot schrieb den alten
+    Stand weiter (Stunden mit Menge 0), ``nan``/``inf`` gingen als Stand durch, und ein getrennter Broker schrieb weiter.
+
+    Eine Nicht-Zahl (``unavailable``, ``unknown``, leer, ``nan``, ``inf``) ⇒ kein Stand; Feldliste und letzter gültiger
+    Stand bleiben für die Leser (Live, Monatsabschluss, Checker; kein Schlüssel verschwindet, kein Gerät verliert oder
+    gewinnt einen Anteil). Ein gültiger Stand vor der Nicht-Zahl wird einmal geschrieben, zum Zeitpunkt seines Eingangs.
+    Eine gültige Nachricht hebt die Marke auf; ein stummer Sender schreibt weiter; getrennt ⇒ nichts. Dass ein Tag ganz
+    ohne Stand «—» zeigt und der Monat mit Ausfall und Rückkehr unverändert bleibt, belegt
+    ``test_funde_e.py::test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle`` über denselben Leser wie der HA-Spiegel."""
+    from backend.models.mqtt_energy_snapshot import MqttEnergySnapshot
+    from backend.services import mqtt_energy_history_service as meh
+
+    a = await factories.anlage(db, anlagenname="Test", sensor_mapping={})
+    await db.commit()
+    cache = MqttInboundCache()
+    cache.verbinden()
+    netz, pv = f"eedc/{a.id}_Test/energy/einspeisung_kwh", f"eedc/{a.id}_Test/energy/inv/5_PV/pv_erzeugung_kwh"
+
+    @asynccontextmanager
+    async def _session():
+        yield db
+
+    monkeypatch.setattr(meh, "get_mqtt_inbound_service", lambda: SimpleNamespace(cache=cache))
+    monkeypatch.setattr(meh, "get_session", _session)
+
+    async def snap() -> list[tuple[str, float, datetime]]:
+        vorher = {r.id for r in (await db.execute(select(MqttEnergySnapshot))).scalars().all()}
+        n = await meh.snapshot_energy_cache()
+        neu = [r for r in (await db.execute(select(MqttEnergySnapshot))).scalars().all() if r.id not in vorher]
+        assert n == len(neu)
+        return sorted((r.energy_key, r.value_kwh, r.timestamp) for r in neu)
+
+    cache.on_message(netz, "100.5")
+    cache.on_message(pv, "7.0")
+    assert [(k, w) for k, w, _t in await snap()] == [("einspeisung_kwh", 100.5), ("inv/5/pv_erzeugung_kwh", 7.0)]
+    # Nicht-Zahl ⇒ kein Stand; Schlüssel und letzter gültiger Stand bleiben.
+    for kein_wert in ("unavailable", "unknown", "", "nan", "inf", "-inf"):
+        cache.on_message(netz, kein_wert)
+        assert [k for k, _w, _t in await snap()] == ["inv/5/pv_erzeugung_kwh"], kein_wert
+    assert cache.get_energy_data(a.id) == {"einspeisung_kwh": 100.5, "inv/5/pv_erzeugung_kwh": 7.0}
+    assert set(cache.get_all_energy_raw()[a.id]) == {"einspeisung_kwh", "inv/5/pv_erzeugung_kwh"}
+    # Ein gültiger Stand, dem vor dem Snapshot eine Nicht-Zahl folgt, wird genau einmal geschrieben (Zeit des Eingangs).
+    cache.on_message(netz, "101.25")
+    eingang = cache.get_all_energy_raw()[a.id]["einspeisung_kwh"][1]
+    cache.on_message(netz, "unavailable")
+    assert ("einspeisung_kwh", 101.25, eingang) in await snap()
+    assert [k for k, _w, _t in await snap()] == ["inv/5/pv_erzeugung_kwh"]
+    # Rückkehr hebt die Marke auf; ein stummer Sender bleibt gültig und wird weiter geschrieben.
+    cache.on_message(netz, "103.0")
+    for _ in range(2):
+        assert [(k, w) for k, w, _t in await snap()] == [("einspeisung_kwh", 103.0), ("inv/5/pv_erzeugung_kwh", 7.0)]
+    # Getrennt ⇒ kein Stand; nach dem Wiederverbinden wieder.
+    cache.trennen()
+    assert await snap() == []
+    cache.verbinden()
+    assert len(await snap()) == 2
+    # Eine Nicht-Zahl an einem Schlüssel, der noch nie einen Stand hatte, legt keinen Eintrag an.
+    cache.on_message(f"eedc/{a.id}_Test/energy/netzbezug_kwh", "unavailable")
+    assert "netzbezug_kwh" not in cache.get_energy_data(a.id)
+
+
+def test_live_pv_mit_einzelwert_auch_bei_summe_null():
+    """MQTT-Live «Heute» (Harte Regel Nr. 2 c, Etappe 1 Lauf 4; wie der HA-Zwilling ``_pv_zaehler_kwh``): trägt die Karte
+    einen PV- oder BKW-Einzelwert, steht ``pv`` auch mit Summe 0 (bis dahin fehlte ``pv`` bei Summe 0); ohne
+    Einzelwert kein ``pv`` aus den Einzelwerten — Gegenprobe ohne PV-Schlüssel, und das Anlagen-Topic bleibt."""
+    from backend.services.mqtt_energy_history_service import _compute_deltas
+
+    typen = {"5": "pv-module"}
+    stand = {"inv/5/pv_erzeugung_kwh": 12.0, "einspeisung_kwh": 3.0}
+    assert _compute_deltas(stand, dict(stand), typen)["pv"] == 0.0
+    assert "pv" not in _compute_deltas({"einspeisung_kwh": 4.0}, {"einspeisung_kwh": 3.0}, typen)
+    assert _compute_deltas({"pv_gesamt_kwh": 20.0}, {"pv_gesamt_kwh": 18.0}, typen)["pv"] == 2.0
+
+
 # ═══ 7 · Stundenlauf MQTT (S5) ════════════════════════════════════════════════
 
 def _snap(anlage_id: int, inv_id: int, ts: int, feld: str, wert: str, anteil: float = 1.0) -> MqttLiveSnapshot:

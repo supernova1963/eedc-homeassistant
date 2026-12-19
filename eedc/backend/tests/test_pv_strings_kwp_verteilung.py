@@ -15,6 +15,7 @@ denselben spezifischen Ertrag — dann darf keine Platzierung behauptet werden.
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Optional
 
 import pytest
 
@@ -67,7 +68,7 @@ async def _anlage_mit_zwei_strings(db, *, aggregat=None, pro_modul=None, mit_pro
     return anlage.id
 
 
-def _ist_je_string(resp) -> dict[str, float]:
+def _ist_je_string(resp) -> dict[str, Optional[float]]:
     return {s.bezeichnung: s.ist_jahr_kwh for s in resp.strings}
 
 
@@ -149,7 +150,8 @@ async def test_teilluecke_ohne_aggregat_behaelt_messwert(db):
     anlage_id = await _anlage_mit_zwei_strings(db, pro_modul={"Süd": 700.0})
 
     jahr = await get_pv_strings(anlage_id=anlage_id, jahr=2026, db=db)
-    assert _ist_je_string(jahr) == {"Süd": 700.0, "Ost": 0.0}
+    # Ost führt keinen Monat mit Wert: kein Jahreswert (Harte Regel Nr. 2 b; bis Etappe 1 Lauf 4 0 kWh)
+    assert _ist_je_string(jahr) == {"Süd": 700.0, "Ost": None}
     assert await _pv_summe_aggregiert(db, anlage_id) == pytest.approx(700.0)
     rows = await list_monatsdaten_aggregiert(anlage_id=anlage_id, jahr=2026, db=db)
     assert rows and all(r.pv_vollstaendig is False for r in rows if r.pv_erzeugung_kwh)
@@ -224,7 +226,7 @@ async def test_anschaffungsdatum_grenze_bleibt(db):
     await db.commit()
 
     jahr = await get_pv_strings(anlage_id=anlage.id, jahr=2026, db=db)
-    assert _ist_je_string(jahr) == {"Alt": 1000.0, "Neu": 0.0}
+    assert _ist_je_string(jahr) == {"Alt": 1000.0, "Neu": None}
 
 
 def test_cc_ranking_satz_je_fall():

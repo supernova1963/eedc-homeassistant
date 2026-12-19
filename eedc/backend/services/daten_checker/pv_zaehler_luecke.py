@@ -1,8 +1,9 @@
 """Daten-Checker — ein PV-Zähler liefert keine Stundenwerte (``pv_zaehler_ohne_stundenwerte``).
 
 **Warum es das gibt.** eedc zählt Zählerlücken wie Home Assistant: fehlen einem PV-Zähler Stundenwerte, steht die Menge
-der Lücke in der ersten Stunde, die er wieder liefert; die Tage dazwischen tragen für ihn nichts, und Prognosegüte und
-Spanne zählen sie so (BERECHNUNGEN §4.1f/§4.1g). Kein anderer Befund nennt das: ``erfassung_stillstand`` kennzeichnet eine
+der Lücke in der ersten Stunde, die er wieder liefert; ein Tag dazwischen ohne Zeile hat für ihn keinen Wert («—», Harte
+Regel «Zähler und HA-Parität» Nr. 2 b — bis Etappe 1 Lauf 4 stand hier «tragen für ihn nichts»), und Prognosegüte und
+Spanne zählen ihn nicht (BERECHNUNGEN §4.1f/§4.1g). Die übrigen Zähler nennt ``zaehler_luecke.py``. Kein anderer Befund nennt das: ``erfassung_stillstand`` kennzeichnet eine
 Lücke nur der PV-Achse bewusst nicht (``tagesbilanz._paarung_der_zeile`` — ein Wechselrichter, der nachts keine Zeilen
 schreibt), und eine Lücke, die noch andauert, hat noch keine Nachtragsstunde; ``leere_tage_trotz_zaehler`` und
 ``stundenwerte_ha_fuehrt_teil_nicht`` vergleichen eedc mit Home Assistant und schweigen, wenn die Quelle selbst nichts
@@ -78,8 +79,8 @@ SATZ_ZEITRAUM_VORBEI = ("Vom {von} bis {bis} fehlten die Stundenwerte ({tage} mi
                         "steht in der Stunde ab {bis}.")
 SATZ_WEITERE = "Dazu {n} ältere Zeiträume."
 SATZ_REGEL = ("eedc schätzt die fehlenden Stunden nicht und verteilt keine Menge: wie in Home Assistant steht die "
-              "Menge einer Lücke in der ersten Stunde, die der Zähler wieder liefert, und die Tage der Lücke tragen "
-              "für ihn nichts.")
+              "Menge einer Lücke in der ersten Stunde, die der Zähler wieder liefert, und ein Tag der Lücke ohne "
+              "Stundenwert hat für ihn keinen Wert («—»).")
 SATZ_WEG = ("Zu tun ist etwas an der Quelle: prüfen, ob der Sensor in Home Assistant (bzw. das MQTT-Topic) Werte "
             "liefert und Home Assistant für ihn eine Langzeitstatistik führt.")
 

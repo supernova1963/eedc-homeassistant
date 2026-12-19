@@ -45,7 +45,9 @@ steht beim Auto mit km) · `eauto_gast_ohne_zahl` «Zuordnung prüfen» (Gastfah
 (`md_anlagenwert_ueber_geraeten` «Monat öffnen»: der gespeicherte PV-Gesamtwert der Anlage liegt über der Summe der eigenen Werte
 aller PV-Quellen, eedc rechnet mit der Summe der Geräte; Sprung in den Monat an das Feld der Quelle; Sprung 134). **Seit N-881
 Teil 3 209** (`md_weicht_von_ha_ab` «Monat öffnen»: der gespeicherte Monatsabschluss weicht vom Monatswert ab, den Home Assistant
-heute führt; eedc zeigt den gespeicherten Wert; Sprung in den Monat der größten Abweichung; Sprung 135).
+heute führt; eedc zeigt den gespeicherten Wert; Sprung in den Monat der größten Abweichung; Sprung 135). **Seit Harte Regel «Zähler
+und HA-Parität» 210** (`zaehler_ohne_tageswerte` «Zur Zuordnung»: ein Zähler ohne PV — Netz, Speicher, Wallbox, Wärmepumpe,
+Sonstiges — hat an ganzen Tagen keine Zeile, eedc zeigt dort «—»; Sprung an das Feld des Zählers in den Datenquellen; Sprung 136).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -157,6 +159,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'tage_vor_umbau_ohne_regelmarke': Handgriff(AKTION, 'Tage neu aufbauen', '46-energieprofil--zaehler-abdeckung', knopf_sprung='Sensor zuordnen'),  # Nr 61
     'tage_ohne_kanal_deckung': Handgriff(AUSKUNFT, 'Was gilt', '46-energieprofil--zaehler-abdeckung'),  # Nr 62
     'pv_zaehler_ohne_stundenwerte': Handgriff(SPRUNG, 'Zur Zuordnung', '46-energieprofil--zaehler-abdeckung'),  # «App: Prognose-Seiten» C4: PV-Zähler ohne Stundenwerte an ganzen Tagen mit Sonne
+    'zaehler_ohne_tageswerte': Handgriff(SPRUNG, 'Zur Zuordnung', '46-energieprofil--zaehler-abdeckung'),  # Harte Regel «Zähler und HA-Parität» Nr. 6: Zähler ohne PV mit ganzen Tagen ohne Zeile
     'einspeisung_groesser_erzeugung_tage': Handgriff(AKTION, 'Tage neu aufbauen', '47-energieprofil--plausibilitaet'),  # Nr 63
     'nachtrag_nach_eingefrorenem_zaehler': Handgriff(AUSKUNFT, 'Was gilt', '47-energieprofil--plausibilitaet'),  # Nr 64
     'erfassung_stillstand': Handgriff(AUSKUNFT, 'Was gilt', '47-energieprofil--plausibilitaet'),  # N-799 S3 (16.11.2026); ohne Fund OK-Zeile desselben Codes (Ziel des Links befund=)

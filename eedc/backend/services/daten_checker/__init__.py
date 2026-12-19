@@ -51,6 +51,7 @@ from .mqtt_export import MqttExportChecks
 from .prognosequelle import PrognosequelleChecks
 from .horizontprofil import HorizontprofilChecks
 from .pv_zaehler_luecke import PvZaehlerLueckeChecks
+from .zaehler_luecke import ZaehlerLueckeChecks
 
 
 # ─── Service ─────────────────────────────────────────────────────────────────
@@ -73,6 +74,7 @@ class DatenChecker(
     PrognosequelleChecks,
     HorizontprofilChecks,
     PvZaehlerLueckeChecks,
+    ZaehlerLueckeChecks,
     _CheckHelpers,
 ):
     """Prüft alle Daten einer Anlage auf Vollständigkeit und Plausibilität."""
@@ -169,6 +171,8 @@ class DatenChecker(
         ergebnisse.extend(await self._check_erfassung_stillstand(anlage))
         # «App: Prognose-Seiten» C4: ein PV-Zähler hat an ganzen Tagen mit Sonne keine Stundenwerte geliefert (Lücke wie HA).
         ergebnisse.extend(await self._check_pv_zaehler_ohne_stundenwerte(anlage))
+        # Harte Regel «Zähler und HA-Parität» Nr. 6: ein Zähler (ohne PV) hat an ganzen Tagen keine Zeile — dort «—».
+        ergebnisse.extend(await self._check_zaehler_ohne_tageswerte(anlage))
         # N-567: Nachtrag nach eingefrorenem Zähler — nur benannt (eedc folgt HA).
         ergebnisse.extend(await self._check_nachtrag_nach_eingefrorenem_zaehler(anlage))
         # #425: dieselbe Menge für die Wallbox-Regel der Topic-Erwartung.

@@ -592,12 +592,13 @@ export interface SpeicherSizingResponse {
 
 /** Ein Monat des Speichers, so wie die Kopfzahlen ihn rechnen (N-641/N-642) — Σ Monate =
  *  `gesamt_ladung_kwh` · `gesamt_entladung_kwh` · `arbitrage_kwh` · `vollzyklen`. `vollzyklen` ist
- *  Entladung ÷ Kapazität (Layer), `null` ohne gepflegte Kapazität (N127). */
+ *  Entladung ÷ Kapazität (Layer), `null` ohne gepflegte Kapazität (N127) oder ohne Entladungswert.
+ *  `entladung_kwh` ist `null`, wenn die Zeile des Monats keine Entladung trägt; eine 0 bleibt 0. */
 export interface SpeicherMonatsWert {
   jahr: number
   monat: number
   ladung_kwh: number
-  entladung_kwh: number
+  entladung_kwh: number | null
   netzladung_kwh: number
   pv_ladung_kwh: number
   vollzyklen: number | null
@@ -609,9 +610,10 @@ export interface SpeicherJahresWert {
   jahr: number
   pv_ladung_kwh: number
   netzladung_kwh: number
-  entladung_kwh: number
+  /** `null`, wenn kein Monat des Jahres eine Entladung trägt (dann auch kein Verlust) */
+  entladung_kwh: number | null
   ladung_gesamt_kwh: number
-  verlust_kwh: number
+  verlust_kwh: number | null
 }
 
 export interface SpeicherDashboardResponse {
@@ -623,7 +625,8 @@ export interface SpeicherDashboardResponse {
   jahresbilanz: SpeicherJahresWert[]
   zusammenfassung: {
     gesamt_ladung_kwh: number
-    gesamt_entladung_kwh: number
+    /** Σ der Monate mit Entladungswert; `null`, wenn keiner einen trägt */
+    gesamt_entladung_kwh: number | null
     effizienz_prozent: number
     // N127: alle drei sind `null`, wenn keine Kapazität gepflegt ist — ohne sie
     // gibt es keine Zyklenzahl. Vorher rechnete das Backend still mit 10 kWh.
@@ -656,8 +659,9 @@ export interface SpeicherDashboardResponse {
     // Invariante: Σentladung > Σladung kumulativ (physikalisch unmöglich).
     durchsatz_inkonsistent?: boolean
     // Päckchen BB (Layer `speicher_bilanz`, aus den gerundeten Feldern darüber): Kachel «Verlust» (Ladung − Entladung,
-    // ungeklemmt), «Netzladung-Kosten» (Netzladung × Ø-Ladepreis, ohne Preis null), Segment «PV-Ladung».
-    verlust_kwh: number
+    // ungeklemmt; ohne Entladungswert null), «Netzladung-Kosten» (Netzladung × Ø-Ladepreis, ohne Preis null),
+    // Segment «PV-Ladung».
+    verlust_kwh: number | null
     netzladung_kosten_euro: number | null
     pv_ladung_kwh: number
   }

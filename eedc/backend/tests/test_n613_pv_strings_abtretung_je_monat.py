@@ -99,7 +99,12 @@ def _summe_je_monat(resp) -> dict[int, float]:
 
 
 def _zeilen(resp) -> dict[str, tuple]:
-    return {s.bezeichnung: (round(s.prognose_jahr_kwh, 1), round(s.ist_jahr_kwh, 1)) for s in resp.strings}
+    """(SOLL, IST) des Jahres je Zeile; IST ``None`` für einen String ohne einen Monat mit Wert (Harte Regel Nr. 2 b)."""
+    return {s.bezeichnung: (round(s.prognose_jahr_kwh, 1), _r1(s.ist_jahr_kwh)) for s in resp.strings}
+
+
+def _r1(wert):
+    return round(wert, 1) if wert is not None else None
 
 
 # ── 1–3: die gemessenen Fälle K3/K4 und der Mehrmonatsfall ───────────────────
@@ -136,8 +141,14 @@ async def test_k3_balkonkraftwerk_hat_vor_den_kindern_eine_eigene_zeile(db):
     # (sonst 11,6 kWp: Süd 517,2 · West 344,8 · Balkon 69,0).
     assert _zeilen(resp) == {
         "Süd": (555.6, 550.0), "West": (370.4, 380.0), "Balkon": (74.1, 930.0),
-        "Kind 1": (0.0, 0.0), "Kind 2": (0.0, 0.0),
+        "Kind 1": (0.0, None), "Kind 2": (0.0, None),
     }
+    # Etappe 1 Lauf 4: die Kinder führen 2025 keinen Monat mit Wert — kein Jahreswert, keine Abweichung, kein
+    # spezifischer Ertrag (bis dahin 0 kWh); die Anlagen-Summe zählt die Strings mit Wert.
+    kind = next(s for s in resp.strings if s.bezeichnung == "Kind 1")
+    assert (kind.ist_jahr_kwh, kind.abweichung_jahr_kwh, kind.abweichung_jahr_prozent, kind.performance_ratio_jahr,
+            kind.spezifischer_ertrag_kwh_kwp) == (None, None, None, None, None)
+    assert resp.ist_gesamt_kwh == pytest.approx(550.0 + 380.0 + 930.0)
     assert [s.bezeichnung for s in resp.strings] == ["Süd", "West", "Balkon", "Kind 1", "Kind 2"]
     assert resp.anlagen_leistung_kwp == pytest.approx(10.8)
     assert resp.prognose_gesamt_kwh == pytest.approx(1000.0, abs=0.1)
@@ -159,8 +170,8 @@ async def test_der_monatsnenner_ist_der_der_menge_die_im_monat_traegt(db):
 async def test_k4_anlagenwert_und_balkonkraftwerk_ergeben_den_anlagenwert(db):
     anlage_id = await _anlage(db, **K4)
     resp = await get_pv_strings(anlage_id=anlage_id, jahr=2025, db=db)
-    ist = {s.bezeichnung: round(s.ist_jahr_kwh, 1) for s in resp.strings}
-    assert ist == {"Süd": 642.0, "West": 428.0, "Balkon": 930.0, "Kind 1": 0.0, "Kind 2": 0.0}
+    ist = {s.bezeichnung: _r1(s.ist_jahr_kwh) for s in resp.strings}
+    assert ist == {"Süd": 642.0, "West": 428.0, "Balkon": 930.0, "Kind 1": None, "Kind 2": None}
     assert resp.ist_gesamt_kwh == pytest.approx(2000.0)
 
 

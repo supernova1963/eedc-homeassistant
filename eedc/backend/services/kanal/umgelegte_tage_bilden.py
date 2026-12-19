@@ -163,9 +163,15 @@ def _geraete_summe(slots_geraete: dict) -> dict[str, float]:
 
 
 def _summe(slots: dict, feld: str) -> Optional[float]:
+    """Σ der Stunden mit Wert; ohne Stunde mit Wert leer. Eine gerechnete 0 bleibt 0 (Harte Regel «Zähler und HA-Parität»
+    Nr. 2 c — bis Etappe 1 Lauf 4 wurde sie leer geschrieben); eine negative Summe gibt es für Überschuss und Defizit
+    nicht und bleibt leer."""
     werte = [getattr(z, feld, None) for z in slots.values()]
     werte = [w for w in werte if w is not None]
-    return round(max(0.0, sum(werte)), 2) if werte and sum(werte) > 0 else None
+    if not werte:
+        return None
+    summe = sum(werte)
+    return round(summe, 2) if summe >= 0 else None
 
 
 def _herkunft(tz, gruppen_vorher: frozenset, verloren: list[str], neue_felder: list[str]) -> None:

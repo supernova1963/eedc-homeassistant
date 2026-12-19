@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Optional
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.berechnungen import kuerze_bkw_in_werte_map, summe_pv_bkw_kwh
+from backend.core.berechnungen import PV_KOMPONENTEN_PREFIXE, kuerze_bkw_in_werte_map, summe_pv_bkw_kwh
 from backend.core.database import get_session
 from backend.models.anlage import Anlage
 from backend.models.mqtt_energy_snapshot import MqttEnergySnapshot
@@ -69,16 +69,26 @@ _MQTT_FIELD_TO_LIVE_KEY: dict[str, dict[str, str]] = {
 
 async def snapshot_energy_cache() -> int:
     """
-    Snapshots alle aktuellen MQTT Energy-Werte in die DB.
+    Snapshots die gültigen MQTT-Zählerstände in die DB (alle 5 Minuten).
+
+    Harte Regel «Zähler und HA-Parität» Nr. 1–3 (Etappe 1 Lauf 4) — dieselbe Logik wie die Statistik von Home
+    Assistant: ohne gültigen Stand keine Zeile.
+
+    * Ist der Broker getrennt (``cache.verbunden`` falsch), schreibt der Snapshot nichts — wie eine Stunde ohne Zustand.
+    * Ein Eintrag, dessen letzte Nachricht keine Zahl war, bekommt keinen Stand (``energie_staende_fuer_snapshot``);
+      ein gültiger Stand, der seit dem letzten Schreiben einging, wird einmal zum Zeitpunkt seines Eingangs geschrieben.
+    * Ein stummer Sender bleibt gültig: sein letzter Stand wird weiter geschrieben (keine Altersgrenze).
+    * Rückkehr: der nächste gültige Stand trägt die ganze Menge seit dem letzten — sie steht in der ersten Stunde mit
+      Stand (``ha_summe_der_periode``), der Monat bleibt unverändert.
 
     Returns:
         Anzahl geschriebener Snapshot-Einträge.
     """
     mqtt_svc = get_mqtt_inbound_service()
-    if not mqtt_svc:
+    if not mqtt_svc or not getattr(mqtt_svc.cache, "verbunden", False):
         return 0
 
-    all_energy = mqtt_svc.cache.get_all_energy_raw()
+    all_energy = mqtt_svc.cache.energie_staende_fuer_snapshot()
     if not all_energy:
         return 0
 
@@ -90,20 +100,24 @@ async def snapshot_energy_cache() -> int:
     now = datetime.now()
     count = 0
 
+    geschrieben: dict[int, list] = {}
     async with get_session() as session:
-        for anlage_id, cache in all_energy.items():
+        for anlage_id, staende in all_energy.items():
             if anlage_id not in valid_ids:
                 logger.debug("MQTT Energy Snapshot: anlage_id=%d unbekannt, übersprungen", anlage_id)
                 continue
-            for key, (value, _ts) in cache.items():
+            for key, value, eingang, nachgeholt in staende:
                 session.add(MqttEnergySnapshot(
                     anlage_id=anlage_id,
-                    timestamp=now,
+                    timestamp=eingang if nachgeholt else now,
                     energy_key=key,
                     value_kwh=value,
                 ))
                 count += 1
+            geschrieben[anlage_id] = staende
         await session.commit()
+    for anlage_id, staende in geschrieben.items():
+        mqtt_svc.cache.energie_staende_geschrieben(anlage_id, staende)
 
     if count > 0:
         logger.debug("MQTT Energy Snapshot: %d Einträge geschrieben", count)
@@ -379,8 +393,11 @@ def _compute_deltas(
 
     result = kuerze_bkw_in_werte_map(result, erzeuger)
 
+    # Harte Regel «Zähler und HA-Parität» Nr. 2 c (Etappe 1 Lauf 4): trägt die Karte einen PV- oder BKW-Einzelwert,
+    # steht `pv` auch mit Summe 0 — wie der HA-Zwilling (`live_history_service._pv_zaehler_kwh`: mit Einzelzähler die
+    # Summe, auch 0); ohne Einzelwert bleibt es beim Anlagen-Topic bzw. bei keinem Wert.
     pv_summe = summe_pv_bkw_kwh(result)
-    if pv_summe > 0:
+    if pv_summe > 0 or any(str(k).startswith(PV_KOMPONENTEN_PREFIXE) and v is not None for k, v in result.items()):
         result["pv"] = round(pv_summe, 1)
 
     return result

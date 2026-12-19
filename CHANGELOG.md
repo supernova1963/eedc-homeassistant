@@ -41,7 +41,8 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Speicher-Tabelle von *Cockpit → Jahr*; ohne Entladungswert bleibt „—“. Liegt an einem Tag die Erzeugung in keiner
   Stunde über dem Verbrauch, ist der Überschuss 0 statt leer (ebenso das Defizit, wenn der Verbrauch in keiner Stunde über
   der Erzeugung liegt) – in der Tagesliste, im Energieprofil und in der Monatssumme;
-  ein Tag, den eedc vor dem Update gespeichert hat, bleibt, wie er gespeichert ist. Zählt die Wärmepumpe an einem Tag 0 Kompressor-Starts oder 0 Betriebsstunden, zeigen *Cockpit → Tag*,
+  ein Tag, den eedc vor dem Update gespeichert hat, zeigt 0, wenn seine Stundenwerte für die Richtung zusammen 0 ergeben,
+  sonst bleibt er, wie er gespeichert ist; auch das Umlegen von Tagen nach einem Zählerwechsel schreibt eine 0 als 0. Zählt die Wärmepumpe an einem Tag 0 Kompressor-Starts oder 0 Betriebsstunden, zeigen *Cockpit → Tag*,
   *Cockpit → Monat*, die Tagestabelle, der Wärmepumpen-Hub, der PDF-Jahresbericht und die Home-Assistant-Sensoren 0, und
   die Kacheln „Kompressor-Starts“ und „Betriebsstunden“ bleiben stehen; ohne Zählerwert entfallen sie wie bisher. Die
   Monatswerte des Wechselrichter-Connectors (Schnittstelle `/connectors/monatswerte`) führen eine Erzeugung bzw.
@@ -51,7 +52,31 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   ein Monat mit 0 bleibt 0, und die Abweichung des Verlaufs rechnet eedc im Backend. Der saisonale Vergleich im
   Komponenten-Hub der PV-Anlage zeigt „IST Ø“ und „IST Summe“ eines Kalendermonats ohne ein Jahr mit Wert als Lücke statt
   0. Die Schnittstelle `/cockpit/nachhaltigkeit` liefert die mittlere Autarkie leer statt 0 %, wenn kein Monat eine
-  Autarkie hat.
+  Autarkie hat. Im Speicher-Hub hat ein Monat ohne Entladungswert in der Monatsreihe „—“ statt 0 kWh; Entladung,
+  Vollzyklen und Verlust im Kopf und in der Jahresbilanz sind die Summe der Monate mit Wert, ohne einen solchen Monat „—“.
+  Unter *Komponenten → PV-Strings* hat ein String ohne einen Monat mit Wert im Jahr kein Jahres-IST, keine Abweichung und
+  keinen spezifischen Ertrag („—“ statt 0 kWh und −100 %).
+- **MQTT: ein Zählerstand „unavailable“ zählt nicht mehr als 0.** Schickte ein Gerät an einem Energie-Topic statt einer
+  Zahl „unavailable“, „unknown“ oder einen leeren Wert, schrieb eedc den letzten Stand einfach weiter mit – die Stunden der
+  Störung bekamen 0 kWh, als wäre nichts geflossen; „nan“ oder „inf“ ging sogar als Zählerstand durch, und bei getrennter
+  Verbindung zum Broker schrieb eedc ebenfalls weiter. Jetzt schreibt eedc für diese Zeit keinen Stand mit – wie Home
+  Assistant, das für eine Stunde ohne gültigen Zustand keine Statistik-Zeile führt –, behält den letzten gültigen Stand für
+  Live, Monatsabschluss und Daten-Checker und schreibt ihn einmal mit, wenn er vor der Störung noch nicht mitgeschrieben war.
+  Mit der nächsten Zahl geht es weiter; die Menge der Lücke steht an der ersten Stunde danach, und der Monat bleibt
+  vollständig. Ein Gerät, das verbunden ist und nur nichts Neues meldet, gilt weiter mit seinem letzten Stand. Die
+  Live-Ansicht „Heute“ und „Gestern“ zeigt bei MQTT eine PV-Erzeugung von 0 kWh als 0, wenn deine PV-Module oder dein
+  Balkonkraftwerk eigene Zählerstände schicken, wie bei Home Assistant.
+
+### Added
+
+- **Daten-Checker: „Zähler liefert an ganzen Tagen keine Werte“.** Hatte ein zugeordneter Zähler – Netzbezug,
+  Einspeisung, Speicher, Wallbox, Wärmepumpe, Sonstiges – an einem ganzen Tag der letzten 90 Tage keinen einzigen
+  Stundenwert, nachdem er vorher schon geliefert hat, nennt der Daten-Checker ihn unter „Energieprofil — Zähler-Abdeckung“
+  mit Zeitraum und Zahl der Tage; „Zur Zuordnung“ führt zum Zähler. An einem solchen Tag zeigt eedc für den Zähler „—“; die
+  Menge steht an der ersten Stunde, in der er wieder liefert. Läuft die Quelle der Kanäle nicht, steht die Prüfung als
+  „nicht ausführbar“ da. Die Texte von „PV-Zähler liefert keine Stundenwerte“ und „Tage mit Mengen aus den gespeicherten
+  Stundenwerten“ sagen jetzt, dass ein Tag der Lücke „—“ zeigt, nicht 0.
+
 - **Community: „Ertrag je kWp“ mit derselben Leistung wie das Cockpit.** Die Community teilte den Ertrag jedes Monats durch
   die eingetragene Anlagenleistung aus den Stammdaten. Passte sie nicht zur Summe der PV-Module oder fehlte ein
   Balkonkraftwerk darin, stand auf energy.raunet.eu ein anderer Ertrag je kWp als in *Cockpit → Monat*. eedc sendet jetzt

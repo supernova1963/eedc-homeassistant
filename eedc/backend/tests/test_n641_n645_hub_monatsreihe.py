@@ -76,19 +76,34 @@ async def test_n641_vollzyklen_je_monat_aus_der_entladung_summe_gleich_kopf(db):
 @pytest.mark.asyncio
 async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
     """N127 je Monat: ohne gepflegte Kapazität gibt es keine Zyklenzahl — ``None`` wie im Kopf, nicht 0 und nicht
-    eine erfundene 10-kWh-Basis. Ein Monat ohne Entladung bei gepflegter Kapazität ist 0 (wie der Kopf ``or 0``)."""
+    eine erfundene 10-kWh-Basis. Ein Monat mit gespeicherter Entladung 0 bei gepflegter Kapazität ist 0.
+
+    Harte Regel «Zähler und HA-Parität» Nr. 2 b/2 c/6 (Etappe 1 Lauf 4): ein Monat, dessen Zeile keine Entladung trägt,
+    hat keine Entladung und keine Vollzyklen (bis dahin 0 kWh und 0 Zyklen); Kopf und Jahresbilanz summieren die Monate
+    mit Wert, ohne einen davon kein Wert (auch kein Verlust). Gegenprobe: ein Monat mit 0 bleibt 0 und zählt mit."""
     anlage = await _anlage(db, "ohne Kapazität")
     ohne = await _inv(db, anlage, "speicher", "ohne")
     mit = await _inv(db, anlage, "speicher", "mit", kapazitaet_kwh=5.0)
+    leer = await _inv(db, anlage, "speicher", "leer", kapazitaet_kwh=5.0)
     db.add(_zeile(ohne, 6, ladung_kwh=30.0, entladung_kwh=20.0))
     db.add(_zeile(mit, 6, ladung_kwh=10.0, entladung_kwh=0.0))
+    db.add(_zeile(mit, 7, ladung_kwh=10.0))
+    db.add(_zeile(leer, 6, ladung_kwh=10.0))
     await db.commit()
 
     karten = {k.investition.bezeichnung: k for k in await get_speicher_dashboard(
         anlage_id=anlage.id, strompreis_cent=None, einspeiseverguetung_cent=None, db=db)}
     assert karten["ohne"].zusammenfassung["vollzyklen"] is None
     assert [m.vollzyklen for m in karten["ohne"].monatsreihe] == [None]
-    assert [m.vollzyklen for m in karten["mit"].monatsreihe] == [0.0]
+    mit_r = karten["mit"]
+    assert [(m.monat, m.entladung_kwh, m.vollzyklen) for m in mit_r.monatsreihe] == [(6, 0.0, 0.0), (7, None, None)]
+    assert (mit_r.zusammenfassung["gesamt_entladung_kwh"], mit_r.zusammenfassung["vollzyklen"]) == (0.0, 0.0)
+    assert [(j.entladung_kwh, j.verlust_kwh) for j in mit_r.jahresbilanz] == [(0.0, 20.0)]
+    leer_r = karten["leer"]
+    assert [(m.entladung_kwh, m.vollzyklen) for m in leer_r.monatsreihe] == [(None, None)]
+    z = leer_r.zusammenfassung
+    assert (z["gesamt_entladung_kwh"], z["vollzyklen"], z["zyklen_pro_monat"], z["verlust_kwh"]) == (None, None, None, None)
+    assert [(j.entladung_kwh, j.verlust_kwh, j.ladung_gesamt_kwh) for j in leer_r.jahresbilanz] == [(None, None, 10.0)]
 
 
 @pytest.mark.asyncio

@@ -1620,7 +1620,10 @@ Cockpit-Übersicht, der PDF-Jahresbericht, der HA-Sensor und die Speicher-Potent
 Marke mit dem gespeicherten Wert entsteht); ohne einen Monat mit Wert keine Zahl. Der HA-Sensor rechnet mit der Summe über
 die Laufzeit (`anlage_energie`) und zeigt 0, sobald ein Monat eine Entladung mit Wert trägt. Der Komponenten-Hub gibt dem
 Layer seine Monatsreihe unverändert (ohne `or 0`); ohne gepflegte Kapazität bleibt es «—» (N127). Die Monatsreihe des Hubs
-trägt für einen Monat ohne Entladungswert selbst 0 kWh (`dashboard_speicher`, offen, HA-PARITAET §5).
+trägt für einen Monat ohne Entladungswert keinen Wert, eine gespeicherte 0 bleibt 0 (`dashboard_speicher::_speicher_summen`, ein
+Schlüssel mit Wert gilt wie in `imd_monatsaggregat`); die Kopfzahlen (Entladung, Vollzyklen, Verlust) und die Jahresbilanz sind die
+Summe über die Monate mit Wert, ohne einen solchen Monat «—» (seit 19.12.2026). Ersparnis, Wirkungsgrad und
+Effizienz-Verlauf rechnen unverändert.
 
 **Warum die Entladung:** Ein Vollzyklus meint die einmal *entnommene* Kapazität — die Größe, auf die
 sich Hersteller-Garantien beziehen, und unabhängig von den Wandlungsverlusten des Ladepfads. Sie ist
@@ -2028,7 +2031,7 @@ an acht Stellen. Die Antworten tragen das Ergebnis als Feld, der Client zeigt:
 | --- | --- | --- |
 | Bilanz | Entladung − Ladung (negativ ist der Normalfall) | `speicher_bilanz_kwh` — *Cockpit → Monat/Jahr* (`computed_field` an `AktuellerMonatResponse`: Monat, Jahr-Kopf, Jahr-Monate), *Cockpit → Tag* (`tag-detail`) |
 | Wirkungsverluste € | Verlust × PV-Anteil × Einspeisepreis ÷ 100 + Verlust × Netz-Anteil × Bezugspreis ÷ 100; nur bei Ladung > Entladung und mit Einspeise- oder Tarif-Bezugspreis; Bezugspreis = Ø-Bezugspreis des Monats, sonst Tarif (am Tag: Preis des Tages); Netz-Anteil = Netzladung ÷ Ladung, auf 1 gekappt (`speicher_netzladung_anteil_gekappt`, N-444/K2) | `speicher_wirkungsverluste_euro` mit den Teilen `speicher_verlust_pv_kwh` / `speicher_verlust_netz_kwh`, `speicher_netzladung_anteil_prozent` — dieselben Antworten |
-| Verlust | Ladung − Entladung, nie < 0 | `speicher_verlust_kwh` (Monat/Jahr), `jahresbilanz[].verlust_kwh` (Speicher-Hub, Σ der `monatsreihe` je Jahr) |
+| Verlust | Ladung − Entladung, nie < 0 | `speicher_verlust_kwh` (Monat/Jahr), `jahresbilanz[].verlust_kwh` (Speicher-Hub, Σ der `monatsreihe` je Jahr; ohne einen Monat mit Entladungswert im Jahr kein Wert) |
 | Verlust (Hub-Kachel) | Ladung − Entladung **ungeklemmt** aus den gerundeten Summen (bei vertauschten Zählern negativ, daneben der Hinweis «Durchsatz inkonsistent») | `dashboard/speicher.zusammenfassung.verlust_kwh` |
 | PV-Ladung (Hub) | Ladung − Netzladung | `zusammenfassung.pv_ladung_kwh` (die Monatsreihe klemmt je Monat auf 0) |
 | Netzladung-Kosten (Hub) | Netzladung × Ø-Ladepreis ÷ 100 (`effektiver_ladepreis_cent`, sonst `arbitrage_avg_preis_cent`; ohne Preis kein Wert) | `zusammenfassung.netzladung_kosten_euro` (Layer `speicher_wirtschaftlichkeit.netzladung_kosten_euro`) |
@@ -3980,7 +3983,9 @@ mit IST 0 bleibt 0 mit voller Abweichung (Harte Regel «Zähler und HA-Parität�
 Monat ohne Wert IST 0 und Abweichung 0). Den Monatsverlauf der Anlage (Σ SOLL, Σ IST über die Strings mit Wert, Abweichung) liefert die
 Route als Feld `monatsverlauf` (`_monatsverlauf`, Jahr und «alle Jahre»); der Client rechnet ihn nicht. Im saisonalen Mittel ist das
 IST-Mittel und die IST-Summe eines Monats ohne einen Jahrgang mit Wert `None`, nicht 0 (`_string_saisonalwerte`,
-`_saisonal_aggregiert`). Das Jahres-IST eines Strings ohne einen Monat mit Wert bleibt 0 (offen, HA-PARITAET §5). Dasselbe gilt im
+`_saisonal_aggregiert`). Das Jahres-IST eines Strings ist die Summe über seine Monate mit Wert; ohne einen solchen Monat hat es
+keinen Wert, ebenso Jahres-Abweichung, Prozent, Performance Ratio und spezifischer Ertrag (`_string_im_jahr`, seit 19.12.2026).
+Die Summe der Anlage über alle Strings bleibt 0, wenn kein String einen Wert trägt (offen, HA-PARITAET §5). Dasselbe gilt im
 Abschnitt „String-Vergleich" des Jahresbericht-PDF (N-616): beide Sichten nehmen „Monat mit Wert" aus derselben Auflösung
 (`lade_pv_je_monat`, Quelle gemessen oder verteilt) und kürzen den Anschaffungs-/Stilllegungsmonat mit derselben Funktion
 (`core/berechnungen/monatsfenster.py::soll_im_laufmonat`). Das PDF nennt an der Zeile „n von N Monaten", wenn es weniger als der
@@ -6406,6 +6411,26 @@ der Stunde vor `ab_ts` den Schlüssel trägt (`verwerfen_vor_quellbeginn.tz_keys
 zweite Lage von G2 «Tag neu aufbauen» braucht eine neue Rechnung (was der Tag neu gebildet ergäbe) und ist nicht gebaut.
 Proben: `test_sensorwechsel_u3a_proben.py`.
 
+**MQTT-Zählerstände — welcher Stand geschrieben wird** (Harte Regel «Zähler und HA-Parität» Nr. 1–3, Etappe 1 Lauf 4;
+`services/mqtt_inbound_service.py::MqttInboundCache._energie_nachricht`, `energie_staende_fuer_snapshot`;
+`services/mqtt_energy_history_service.py::snapshot_energy_cache`). Ein Energie-Topic trägt einen Zählerstand nur als
+endliche Zahl. Kommt etwas anderes (leer, «unavailable», «unknown», `nan`, `inf`), wird der Eintrag als ungültig markiert:
+Schlüssel und letzter gültiger Stand bleiben für Live, Monatsabschluss und Daten-Checker, der Snapshot schreibt für ihn
+keinen Stand, bis wieder eine Zahl kommt — wie eine Stunde ohne gültigen Zustand in Home Assistant keine Statistik-Zeile
+hat (HA-PARITAET §1). Ein gültiger Stand, der seit dem letzten Snapshot einging und dem eine Nicht-Zahl folgte, wird einmal
+geschrieben, zum Zeitpunkt seines Eingangs. Ist der Broker getrennt (`cache.verbunden` falsch), schreibt der Snapshot
+nichts. Ein Sender, der verbunden ist und nichts Neues meldet, bleibt gültig: sein letzter Stand wird weiter geschrieben
+(Stunde mit Änderung 0, keine Altersgrenze). Eine Stunde ohne Rohstand hat keine Kanal-Zeile; ein Tag ganz ohne Zeile hat
+für den Zähler keinen Wert («—», sobald der Zähler wieder liefert; HA-PARITAET §5 «Lücke, die bis heute andauert») und steht im Daten-Checker (`zaehler_ohne_tageswerte`, PV: `pv_zaehler_ohne_stundenwerte`);
+die Menge der Lücke steht in der ersten Stunde mit Stand, der Monat bleibt unverändert. Bis 19.12.2026 verwarf der Empfang eine
+Nicht-Zahl, der Snapshot schrieb den alten Stand weiter (Stunden mit Menge 0 statt ohne Zeile), `nan`/`inf` gingen als Stand
+durch, und ein getrennter Broker schrieb weiter. Proben: `test_p433_2b_k3_mitschrift.py`
+(`test_energie_snapshot_nur_gueltige_staende_wie_ha`), `test_funde_e.py::test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle`.
+
+**MQTT-Live «Heute», PV mit Summe 0:** trägt die Karte einen PV- oder Balkonkraftwerks-Einzelwert, steht die PV des Tages
+auch mit 0 (`mqtt_energy_history_service._compute_deltas`, wie der Home-Assistant-Zwilling `live_history_service._pv_zaehler_kwh`);
+ohne Einzelwert bleibt es beim Anlagen-Topic bzw. bei keinem Wert. Bis 19.12.2026 fehlte die PV bei Summe 0.
+
 **Sensorwechsel bei MQTT — Rohstand ist die Quelle** (Sensorwechsel U3 b, Rechenweg G4/G5/G7, Bauplan Nr. 150, Entscheide E1–E6).
 Bei MQTT ist der Rohstand (`mqtt_energy_snapshots`, alle fünf Minuten der zuletzt gemeldete Stand, 31 Tage) die Quelle; eedc führt
 daraus je Stunde die Summe nach Home Assistants Regel (Kanal «Eigene Summe»). Eine Periode endet an einem Eintrag mit dem letzten
@@ -7914,10 +7939,12 @@ Der Schreiber (`aggregator.TagesAkkumulator.tages_ueberschuss`/`tages_defizit`, 
 schreibt die 0 in die Tageszeile (`rund`, vorher `nur_positiv` ⇒ leer), die Lesestelle für Kanal-Tage
 (`kanal_stunden._ueberschuss_defizit`) liefert sie in der Form der Tageszeile ebenso. **Alte Tageszeilen:** ein Tag des
 Bestands zeigt seine Tageszeile, wie sie gespeichert ist — eine Zeile aus der Zeit davor trägt eine gerechnete 0 als leer
-und bleibt leer, bis der Tag neu gebildet wird. Eine Ableitung «leer und Stunden mit PV und Verbrauch ⇒ 0» trägt nicht:
-leer heißt in Bestandszeilen auch «nicht gerechnet», obwohl die Stunden einen Überschuss führen (HA-PARITAET §5). Die
-Spitzen (`peak_*`) und Strahlungssummen bleiben bei `nur_positiv` (eine 0 entsteht dort nur ohne Messung). Ein zweiter
-Schreiber der Tageszeile, `services/kanal/umgelegte_tage_bilden.py::_summe`, schreibt eine 0 weiter als leer.
+und bleibt leer, bis der Tag neu gebildet wird — außer die Stundenzeilen des Tages führen die Größe mit Wert und ihre Summe
+ist 0: dann gilt 0 (`kanal_stunden._leere_tageszeile_mit_null_der_stunden`, je Richtung, seit 19.12.2026). Eine Ableitung
+«leer und Stunden mit PV und Verbrauch ⇒ 0» trägt nicht: leer heißt in Bestandszeilen auch «nicht gerechnet», obwohl die
+Stunden einen Überschuss führen (HA-PARITAET §5). Die Spitzen (`peak_*`) und Strahlungssummen bleiben bei `nur_positiv`
+(eine 0 entsteht dort nur ohne Messung). Der zweite Schreiber der Tageszeile, `services/kanal/umgelegte_tage_bilden.py::_summe`,
+schreibt eine gerechnete 0 als 0; ohne Wert oder mit negativer Summe bleibt das Feld leer.
 
 > **Was der Monatsabschluss nachrechnet (HA-Bauform E4f).** Der Nachlauf nach dem Speichern eines Monats
 > (`services/monatsabschluss_aggregator.py`) rechnet nur **Tage ohne Tageszeile**, und nur, solange Home Assistant

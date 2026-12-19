@@ -41,6 +41,7 @@ im Cache (`_live`) bleibt, wie er ist — Live-Bild und Live-Leistung lesen ihn,
 
 import asyncio
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -187,6 +188,16 @@ def _adresse(topic: str) -> Optional[tuple[int, str, Optional[str], str]]:
     return int(m.group(1)), m.group(2), m.group(3), m.group(4)
 
 
+def _energie_stand(payload) -> Optional[float]:
+    """Payload eines Energie-Topics → Zählerstand, nur als **endliche Zahl**; sonst ``None`` (leer, «unavailable»,
+    «unknown», ``nan``, ``inf`` — ``float()`` liest die beiden letzten, ein Zählerstand sind sie nicht)."""
+    try:
+        wert = float(payload)
+    except (ValueError, TypeError):
+        return None
+    return wert if math.isfinite(wert) else None
+
+
 def _wert_aus_payload(ist_zustand: bool, payload, topic: str, ist_text: bool = False) -> Optional[LiveWert]:
     """Payload → Cache-Wert: roher getrimmter String bei einem Zustandsfeld, sonst ``float``.
 
@@ -215,7 +226,9 @@ class MqttInboundCache:
     Struktur:
       _live[anlage_id]["basis"][key] = (wert, timestamp)
       _live[anlage_id]["inv"][inv_id][key] = (wert, timestamp)   # wert: float, bei Zustand der rohe String
-      _energy[anlage_id][key] = (wert, timestamp)
+      _energy[anlage_id][key] = (wert, timestamp)                 # letzter GÜLTIGER Stand und sein Eingang
+      _energy_ungueltig[anlage_id] = {key, …}                     # zuletzt kam keine Zahl (Snapshot schreibt nichts)
+      _energy_geschrieben[(anlage_id, key)] = timestamp           # Eingang des Stands, den der Snapshot zuletzt schrieb
       _modus_fenster[(anlage_id, inv_id)] = ZustandsFenster       # Haltezeit je Modus (HA-Bauform §9)
       _zustand_fenster[(anlage_id, inv_id, feld)] = ZustandsFenster  # Haltezeit je Kanon-Wert (P-433-2b K3)
       _mittel_fenster[(anlage_id, inv_id|None, key)] = MittelFenster # Integral je Zahlen-Key (HA-Bauform §9, G3)
@@ -224,6 +237,13 @@ class MqttInboundCache:
     def __init__(self):
         self._live: dict[int, dict] = {}
         self._energy: dict[int, dict[str, tuple[float, datetime]]] = {}
+        #: Harte Regel «Zähler und HA-Parität» Nr. 2 b/Nr. 3 (Etappe 1 Lauf 4): Energie-Schlüssel, deren letzte Nachricht
+        #: keine endliche Zahl war. Der Eintrag in ``_energy`` bleibt (Feldliste, letzter gültiger Stand für die Leser);
+        #: nur der Snapshot schreibt für ihn keinen Stand, bis eine gültige Nachricht kommt.
+        self._energy_ungueltig: dict[int, set[str]] = {}
+        #: Eingang des Stands, den der Snapshot je Schlüssel zuletzt geschrieben hat — ein gültiger Stand, der danach
+        #: einging und dem eine Nicht-Zahl folgte, wird so noch genau einmal geschrieben.
+        self._energy_geschrieben: dict[tuple[int, str], datetime] = {}
         self._message_count = 0
         self._last_message_at: Optional[datetime] = None
         self._modus_fenster: dict[tuple[int, str], ZustandsFenster] = {}
@@ -243,6 +263,9 @@ class MqttInboundCache:
         if adresse is None:
             return
         anlage_id, category, inv_id, key = adresse
+        if category == "energy":
+            self._energie_nachricht(anlage_id, f"inv/{inv_id}/{key}" if inv_id else key, payload, topic)
+            return
         # Themen-Kacheln (4.2.0, TH-E1 §1.3): ein Themen-Eintrag (`thema_<e>`) ist ein Text wie `fahrzeug_am_ladepunkt` —
         # roher String im Cache, «leer ist ein Wert». Sein Key steht in keiner Mitschrift- und keiner Option-A-Liste:
         # `_zustand_nach_nachricht` tut für ihn nichts, und eine Mittelwert-Fortschreibung bekommt er als Zustand nie.
@@ -265,10 +288,24 @@ class MqttInboundCache:
                 self._modus_fortschreiben(anlage_id, inv_id, t)
             else:
                 self._zustand_nach_nachricht(anlage_id, inv_id, key, t)
-        elif category == "energy":
-            if anlage_id not in self._energy:
-                self._energy[anlage_id] = {}
-            self._energy[anlage_id][f"inv/{inv_id}/{key}" if inv_id else key] = (wert, now)
+
+    def _energie_nachricht(self, anlage_id: int, schluessel: str, payload, topic: str) -> None:
+        """Ein Energie-Topic (Zählerstand). Eine endliche Zahl ist der neue gültige Stand und hebt die Marke auf.
+        Keine Zahl (leer, «unavailable», «unknown», nicht endlich) markiert einen bekannten Eintrag als ungültig —
+        Schlüssel und letzter gültiger Stand bleiben, der Snapshot schreibt keinen Stand (Harte Regel «Zähler und
+        HA-Parität» Nr. 2 b: wie eine Stunde ohne gültigen Zustand in Home Assistant keine Zeile hat; bis Etappe 1
+        Lauf 4 wurde die Nachricht verworfen und der alte Stand weiter geschrieben — Stunden mit Menge 0)."""
+        stand = _energie_stand(payload)
+        if stand is None:
+            logger.debug("MQTT-Inbound: Energie-Topic %s ohne Zahl ('%s') — kein Stand bis zur nächsten Zahl", topic, payload)
+            if schluessel in self._energy.get(anlage_id, {}):
+                self._energy_ungueltig.setdefault(anlage_id, set()).add(schluessel)
+            return
+        now = datetime.now()
+        self._message_count += 1
+        self._last_message_at = now
+        self._energy.setdefault(anlage_id, {})[schluessel] = (stand, now)
+        self._energy_ungueltig.get(anlage_id, set()).discard(schluessel)
 
     def _live_ablegen(self, anlage_id: int, inv_id: Optional[str], key: str, wert: LiveWert, now: datetime) -> None:
         cache = self._live.setdefault(anlage_id, {"basis": {}, "inv": {}})
@@ -411,8 +448,32 @@ class MqttInboundCache:
         return {k: v[0] for k, v in cache.items()}
 
     def get_all_energy_raw(self) -> dict[int, dict[str, tuple[float, datetime]]]:
-        """Gibt alle Energy-Daten mit Timestamps zurück (für History-Snapshots)."""
+        """Alle Energy-Daten mit dem Eingang des letzten gültigen Stands (Daten-Checker «veraltet»). Der Snapshot liest
+        :meth:`energie_staende_fuer_snapshot` — ein als ungültig markierter Eintrag steht hier mit seinem letzten
+        gültigen Stand."""
         return self._energy
+
+    def energie_staende_fuer_snapshot(self) -> dict[int, list[tuple[str, float, datetime, bool]]]:
+        """Die Stände, die der Snapshot schreiben darf: je Anlage ``(schluessel, stand, eingang, nachgeholt)``.
+
+        Ein gültiger Eintrag steht immer darin — auch ein stummer Sender: sein letzter Stand gilt weiter, ohne
+        Altersgrenze (der Stand eines Zählers, der nichts Neues meldet, bleibt der Stand). Ein als ungültig markierter
+        Eintrag steht nur darin, wenn sein gültiger Stand nach dem zuletzt geschriebenen einging (``nachgeholt``: der
+        Snapshot schreibt ihn einmal zum Zeitpunkt seines Eingangs); sonst schreibt der Snapshot für ihn nichts."""
+        out: dict[int, list[tuple[str, float, datetime, bool]]] = {}
+        for anlage_id, eintraege in self._energy.items():
+            ungueltig = self._energy_ungueltig.get(anlage_id, set())
+            for schluessel, (stand, eingang) in eintraege.items():
+                if schluessel not in ungueltig:
+                    out.setdefault(anlage_id, []).append((schluessel, stand, eingang, False))
+                elif self._energy_geschrieben.get((anlage_id, schluessel)) != eingang:
+                    out.setdefault(anlage_id, []).append((schluessel, stand, eingang, True))
+        return out
+
+    def energie_staende_geschrieben(self, anlage_id: int, staende: list[tuple[str, float, datetime, bool]]) -> None:
+        """Nach dem Schreiben des Snapshots: welcher Stand je Schlüssel geschrieben ist (sein Eingang)."""
+        for schluessel, _stand, eingang, _nachgeholt in staende:
+            self._energy_geschrieben[(anlage_id, schluessel)] = eingang
 
     def get_all_live_raw(self) -> dict[int, dict]:
         """Gibt alle Live-Daten zurück (für Power-Snapshots).
@@ -442,6 +503,9 @@ class MqttInboundCache:
                 count += sum(len(v) for v in live.get("inv", {}).values())
             if anlage_id in self._energy:
                 count += len(self._energy.pop(anlage_id))
+            self._energy_ungueltig.pop(anlage_id, None)
+            for schluessel in [s for s in self._energy_geschrieben if s[0] == anlage_id]:
+                del self._energy_geschrieben[schluessel]
             return count
         # Alle löschen
         count = 0
@@ -452,6 +516,8 @@ class MqttInboundCache:
             count += len(data)
         self._live.clear()
         self._energy.clear()
+        self._energy_ungueltig.clear()
+        self._energy_geschrieben.clear()
         self._modus_fenster.clear()
         self._zustand_fenster.clear()
         self._mittel_fenster.clear()

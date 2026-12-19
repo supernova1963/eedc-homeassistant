@@ -6,8 +6,10 @@ Zählerständen. eedc liest ihre Mengen deshalb aus den gespeicherten Stunden- u
 Typisch sind Tage vor dem ersten gespeicherten Zählerstand. Die Details nennen auch die Zahl der Tage mit der neuen
 Deckung. Ein Feld, dessen Statistik in Home Assistant (bei MQTT: dessen erster Zählerstand) erst später beginnt, macht
 einen Tag nicht mehr zu einem solchen Tag: vor seinem Beginn hat dieses Feld keinen Wert, die übrigen zählen aus den
-Kanälen weiter — wie in Home Assistant. Ein Tag **nach** dem ersten gespeicherten Zählerstand steht hier, wenn an ihm die
-Stundenwerte eines Zählers fehlen, der vorher schon geliefert hat: eine Lücke der Quelle.
+Kanälen weiter — wie in Home Assistant. Ein Tag **nach** dem ersten gespeicherten Zählerstand steht hier, wenn an ihm ein
+Zähler, der vorher schon geliefert hat, keine Stundenwerte führt und die Lücke noch andauert: eine Lücke der Quelle.
+Liefert der Zähler wieder, hat ein Tag der Lücke für ihn keinen Wert («—», wie in Home Assistant) und steht nicht mehr
+hier.
 
 ## Lösungsweg
 1. Den Zeitraum in der Meldung ansehen. Tage vor dem ersten gespeicherten Zählerstand: nichts zu tun — das ist kein
@@ -15,8 +17,9 @@ Stundenwerte eines Zählers fehlen, der vorher schon geliefert hat: eine Lücke 
 2. Tage danach: dort hat ein Zähler keine Stundenwerte geliefert — ein Fehler der Quelle, den du an der Quelle behebst.
    Ist es ein PV-Zähler, steht im Daten-Checker dazu der Hinweis **«PV-Zähler «…» liefert seit … keine Stundenwerte»**
    (bzw. «… hat an … Tagen keine Stundenwerte geliefert»): seinem Lösungsweg folgen
-   ([PV-Zähler liefert keine Stundenwerte](#pv_zaehler_ohne_stundenwerte)). Bei einem anderen Zähler dieselben Schritte:
-   in Home Assistant die Statistik des Sensors prüfen, bei einem Zähler über MQTT die Publisher-Automation.
+   ([PV-Zähler liefert keine Stundenwerte](#pv_zaehler_ohne_stundenwerte)). Bei einem anderen Zähler steht dort der
+   Hinweis **«Zähler «…» hat an … keine Werte geliefert»** (bei mehreren «… Zähler haben an ganzen Tagen keine Werte
+   geliefert»): seinem Lösungsweg folgen ([Zähler liefert an ganzen Tagen keine Werte](#zaehler_ohne_tageswerte)).
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile bleibt, solange es solche Tage gibt; sie macht
    sichtbar, welche Tage noch aus den gespeicherten Werten rechnen.
 

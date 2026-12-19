@@ -317,8 +317,10 @@ class PVStringDaten(BaseModel):
     wechselrichter_id: Optional[int]
     wechselrichter_name: Optional[str]
     prognose_jahr_kwh: float
-    ist_jahr_kwh: float
-    abweichung_jahr_kwh: float
+    #: Σ der Monate mit Wert; ``None``, wenn kein Monat des Jahres einen Wert trägt (Harte Regel «Zähler und HA-Parität»
+    #: Nr. 2 b und Nr. 6 — bis Etappe 1 Lauf 4 0 kWh); dann auch keine Abweichung und kein spezifischer Ertrag
+    ist_jahr_kwh: Optional[float]
+    abweichung_jahr_kwh: Optional[float]
     abweichung_jahr_prozent: Optional[float]
     performance_ratio_jahr: Optional[float]
     spezifischer_ertrag_kwh_kwp: Optional[float]
@@ -550,7 +552,7 @@ async def get_pv_strings(
         )
         strings_data.append(daten)
         prognose_gesamt += prognose_jahr
-        ist_gesamt += ist_jahr
+        ist_gesamt += ist_jahr or 0     # Σ der Strings mit Wert (Harte Regel Nr. 6)
 
     abweichung_gesamt = ist_gesamt - prognose_gesamt
     abweichung_gesamt_pct = (abweichung_gesamt / prognose_gesamt * 100) if prognose_gesamt > 0 else None
@@ -575,17 +577,17 @@ async def get_pv_strings(
 
 
 def _string_im_jahr(modul, *, jahr, md_by_inv, prognose_per_modul, prognose_monate, nenner_je_monat, ist_quellen,
-                    wechselrichter_map) -> tuple[PVStringDaten, float, float]:
+                    wechselrichter_map) -> tuple[PVStringDaten, float, Optional[float]]:
     """Eine String-Zeile der Jahressicht (RF-70): je Monat SOLL (nur mit IST; Prognose je Modul vor dem kWp-Anteil am
     Nenner des Monats; F-34) und IST, dazu die Jahreswerte. Rückgabe ``(zeile, prognose_jahr, ist_jahr)`` — die beiden
-    Summen ungerundet für die Anlagen-Summe der Route."""
+    Summen ungerundet für die Anlagen-Summe der Route; ``ist_jahr`` ist ``None``, wenn kein Monat einen Wert trägt."""
     modul_kwp = get_erzeuger_kwp(modul)
     params = modul.parameter or {}
     ausrichtung = modul.ausrichtung or params.get("ausrichtung")
     neigung = modul.neigung_grad or params.get("neigung_grad")
     monatswerte = []
     prognose_jahr = 0
-    ist_jahr = 0
+    ist_jahr: Optional[float] = None
     modul_prognose = prognose_per_modul.get(modul.id)
     months_with_data = set(md_by_inv.get(modul.id, {}).keys())
 
@@ -615,24 +617,24 @@ def _string_im_jahr(modul, *, jahr, md_by_inv, prognose_per_modul, prognose_mona
         ))
         prognose_jahr += prog_monat
         if ist_monat is not None:
-            ist_jahr += ist_monat
+            ist_jahr = (ist_jahr or 0) + ist_monat
 
     modul_quelle = _rollup_quelle(
         ist_quellen[(modul.id, jahr, m)]
         for m in sorted(months_with_data) if (modul.id, jahr, m) in ist_quellen
     )
-    abweichung_jahr = ist_jahr - prognose_jahr
-    abweichung_jahr_pct = (abweichung_jahr / prognose_jahr * 100) if prognose_jahr > 0 else None
-    perf_ratio_jahr = (ist_jahr / prognose_jahr) if prognose_jahr > 0 else None
-    spez_ertrag = (ist_jahr / modul_kwp) if modul_kwp > 0 else None
+    # Ohne einen Monat mit Wert hat das Jahr kein IST — Abweichung, Prozent, Performance Ratio und spezifischer Ertrag
+    # «—» (Harte Regel Nr. 6, Layer `soll_ist_monat` wie die Monatszeile); ein IST von 0 ist ein Wert.
+    abweichung_jahr, abweichung_jahr_pct, perf_ratio_jahr = soll_ist_monat(ist_jahr, prognose_jahr)
+    spez_ertrag = (ist_jahr / modul_kwp) if modul_kwp > 0 and ist_jahr is not None else None
 
     daten = PVStringDaten(
         investition_id=modul.id, bezeichnung=modul.bezeichnung,
         leistung_kwp=modul_kwp, ausrichtung=ausrichtung, neigung_grad=neigung,
         wechselrichter_id=modul.parent_investition_id,
         wechselrichter_name=wechselrichter_map.get(modul.parent_investition_id) if modul.parent_investition_id else None,
-        prognose_jahr_kwh=round(prognose_jahr, 1), ist_jahr_kwh=round(ist_jahr, 1),
-        abweichung_jahr_kwh=round(abweichung_jahr, 1),
+        prognose_jahr_kwh=round(prognose_jahr, 1), ist_jahr_kwh=_rund(ist_jahr, 1),
+        abweichung_jahr_kwh=_rund(abweichung_jahr, 1),
         abweichung_jahr_prozent=round(abweichung_jahr_pct, 1) if abweichung_jahr_pct is not None else None,
         performance_ratio_jahr=round(perf_ratio_jahr, 3) if perf_ratio_jahr is not None else None,
         spezifischer_ertrag_kwh_kwp=round(spez_ertrag, 0) if spez_ertrag is not None else None,

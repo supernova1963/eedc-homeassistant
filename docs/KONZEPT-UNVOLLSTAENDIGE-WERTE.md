@@ -260,6 +260,18 @@ Statistik-Zeilen meldet jede Achse als erfasst (gemessen an Arbeitskopien, 17.12
 `test_mqtt_zaehlerstand_ist_keine_monatsmenge.py`, `test_c1c_aktueller_monat_monats_fakten.py`,
 `test_monats_fakten_schicht.py`.
 
+**Kein Wert ohne Zeile, eine 0 mit Zeile (Harte Regel «Zähler und HA-Parität», [HA-PARITAET.md](HA-PARITAET.md) HP-1 und §5;
+Etappe 1, 18./19.12.2026).** Führt die Quelle für einen Tag keine Zeile, hat der Tag keinen Wert («—»), und eine Summe zählt
+die vorhandenen Werte; führt sie eine Zeile mit 0, gilt 0. Seit Lauf 4 auch: der Speicher-Hub (ein Monat ohne Entladung in
+seiner Zeile hat weder Entladung noch Vollzyklen; Kopf und Jahresbilanz summieren die Monate mit Wert, ohne einen davon kein
+Wert und kein Verlust), der Jahreswert eines PV-Strings ohne einen Monat mit Wert («—», ohne Abweichung und spezifischen
+Ertrag), Überschuss und Defizit an Tageszeilen von vor Lauf 3 (0 nur, wenn die Stunden des Tages die Größe mit Wert und
+Summe 0 führen; sonst wie gespeichert) und der MQTT-Schreiber (eine Nicht-Zahl oder ein getrennter Broker schreibt keinen
+Stand — BERECHNUNGEN «MQTT-Zählerstände»). Den Ausfall nennt der Daten-Checker mit Lösungsweg an der Quelle:
+`pv_zaehler_ohne_stundenwerte` für PV, `zaehler_ohne_tageswerte` für die übrigen Zähler. Proben:
+`test_n641_n645_hub_monatsreihe.py`, `test_n613_pv_strings_abtretung_je_monat.py`, `test_s5_e3_schreiber.py`,
+`test_p433_2b_k3_mitschrift.py`, `test_n662_pv_zaehler_steht.py`.
+
 **Entschieden für die PV-Summe eines Monats (Gernot, 04.10.2026):** *„Ein möglicher
 Modul-Ausfall kann ja auch korrekt sein. Ich habe an sich immer darauf bestanden, dass
 der Daten-Checker darauf hinweisen muss. Das reicht imo zur Lösung."* Fehlt einem Modul

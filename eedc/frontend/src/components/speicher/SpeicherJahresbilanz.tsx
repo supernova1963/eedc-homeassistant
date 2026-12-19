@@ -27,8 +27,9 @@ interface JahrBilanz {
   jahr: number
   pvLadung: number
   netzLadung: number
-  entladung: number
-  verlust: number
+  /** `null`: kein Monat des Jahres trägt eine Entladung — «—», kein Balken (dann auch kein Verlust) */
+  entladung: number | null
+  verlust: number | null
   ladungGesamt: number
 }
 
@@ -56,8 +57,8 @@ export function prepSpeicherJahresbilanz(jahresbilanz: SpeicherJahresWert[]): Ja
   }))
 }
 
-const fmt = (v: number) => Math.round(v).toLocaleString('de-DE')
-const pct = (v: number, ganz: number) => (ganz > 0 ? `${fmtZahl((v / ganz) * 100, 0)} %` : '—')
+const fmt = (v: number | null) => (v === null ? '—' : Math.round(v).toLocaleString('de-DE'))
+const pct = (v: number | null, ganz: number) => (v !== null && ganz > 0 ? `${fmtZahl((v / ganz) * 100, 0)} %` : '—')
 
 export function SpeicherJahresbilanz({ jahresbilanz, embed = false, melde }: { jahresbilanz: SpeicherJahresWert[]; embed?: boolean; melde?: (ids: string[]) => void }) {
   const daten = prepSpeicherJahresbilanz(jahresbilanz)

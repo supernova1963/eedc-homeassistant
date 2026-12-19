@@ -128,7 +128,7 @@ export function usePvStrings(anlageId: number, selectedYear: number | 'all', ver
 export function exportPvStringsCsv(data: PVStringsResponse, selectedYear: number | 'all') {
   const headers = ['String', 'kWp', 'Ausrichtung', 'SOLL (kWh)', 'IST (kWh)', 'Abweichung (%)', 'Performance Ratio', 'kWh/kWp']
   const rows = data.strings.map(s => [
-    s.bezeichnung, s.leistung_kwp, s.ausrichtung || '-', s.prognose_jahr_kwh, s.ist_jahr_kwh,
+    s.bezeichnung, s.leistung_kwp, s.ausrichtung || '-', s.prognose_jahr_kwh, s.ist_jahr_kwh ?? '-',
     s.abweichung_jahr_prozent ?? '-',
     s.performance_ratio_jahr ? formatProzent(s.performance_ratio_jahr * 100).text : '-',
     s.spezifischer_ertrag_kwh_kwp ?? '-',
@@ -218,7 +218,8 @@ export function PvStringBestSchlecht({ data }: { data: PVStringsResponse }) {
 
 export function PvStringSollIstBar({ data }: { data: PVStringsResponse }) {
   const legende = useLegendenToggle()
-  const maxKwh = Math.max(0, ...data.strings.flatMap(s => [s.prognose_jahr_kwh, s.ist_jahr_kwh]))
+  // Achsen-Skala: ein String ohne Jahreswert trägt nichts zum Maximum bei (kein Balken)
+  const maxKwh = Math.max(0, ...data.strings.flatMap(s => [s.prognose_jahr_kwh, s.ist_jahr_kwh ?? 0]))
   const eAchse = energieAchse(maxKwh)
   return (
     <Card>
@@ -285,8 +286,8 @@ export function PvStringMonatsverlauf({ data, selectedYear }: { data: PVStringsR
 
 export function PvStringTabelle({ data }: { data: PVStringsResponse }) {
   const stringsSortedByPerf = [...data.strings].sort((a, b) => (b.performance_ratio_jahr || 0) - (a.performance_ratio_jahr || 0))
-  const eRef = Math.max(0, ...data.strings.flatMap(s => [s.prognose_jahr_kwh, s.ist_jahr_kwh]))
-  const e = (v: number) => formatEnergie(v, eRef).text
+  const eRef = Math.max(0, ...data.strings.flatMap(s => [s.prognose_jahr_kwh, s.ist_jahr_kwh ?? 0]))
+  const e = (v: number | null) => formatEnergie(v, eRef).text
   return (
     <Card>
       <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">String-Details</h3>
@@ -316,8 +317,9 @@ export function PvStringTabelle({ data }: { data: PVStringsResponse }) {
                 <td className={ZELLE}>{s.ausrichtung || '-'}{s.neigung_grad ? ` / ${s.neigung_grad}°` : ''}</td>
                 <td className={`${ZELLE} text-right text-blue-600`}>{e(s.prognose_jahr_kwh)}</td>
                 <td className={`${ZELLE} text-right text-amber-600 font-medium`}>{e(s.ist_jahr_kwh)}</td>
-                <td className={`${ZELLE} text-right font-medium ${(s.abweichung_jahr_prozent || 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                  {(s.abweichung_jahr_prozent || 0) >= 0 ? '+' : ''}{s.abweichung_jahr_prozent != null ? formatProzent(s.abweichung_jahr_prozent).text : '0 %'}
+                {/* Ohne Jahreswert (kein Monat mit Wert) keine Abweichung: «—» statt «+0 %» (Harte Regel Nr. 6) */}
+                <td className={`${ZELLE} text-right font-medium ${s.ist_jahr_kwh == null ? 'text-gray-500 dark:text-gray-400' : (s.abweichung_jahr_prozent || 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  {s.ist_jahr_kwh == null ? '—' : <>{(s.abweichung_jahr_prozent || 0) >= 0 ? '+' : ''}{s.abweichung_jahr_prozent != null ? formatProzent(s.abweichung_jahr_prozent).text : '0 %'}</>}
                 </td>
                 <td className={`${ZELLE} text-right text-purple-600`}>{s.spezifischer_ertrag_kwh_kwp != null ? fmtZahl(s.spezifischer_ertrag_kwh_kwp, 0) : '-'}</td>
               </tr>

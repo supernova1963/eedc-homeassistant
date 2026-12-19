@@ -35,7 +35,7 @@ const zeile = (id: number, bezeichnung: string, kwp: number, soll: number, ist: 
 const antwort = (jahr: number, strings: PVStringsResponse['strings']): PVStringsResponse => ({
   anlage_id: 1, jahr, hat_prognose: true, prognose_warnung: null, anlagen_leistung_kwp: 0.8,
   prognose_gesamt_kwh: strings.reduce((s, x) => s + x.prognose_jahr_kwh, 0),
-  ist_gesamt_kwh: strings.reduce((s, x) => s + x.ist_jahr_kwh, 0),
+  ist_gesamt_kwh: strings.reduce((s, x) => s + (x.ist_jahr_kwh ?? 0), 0),
   abweichung_gesamt_kwh: 0, abweichung_gesamt_prozent: null, strings,
   bester_string: null, schlechtester_string: null, ist_quelle: 'gemessen', vergleich_hinweis: null,
 })

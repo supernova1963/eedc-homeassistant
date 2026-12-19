@@ -70,4 +70,13 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > Assistant steht ihre Menge in der ersten Stunde danach; ein Tag ganz ohne Zeile hat für den Zähler keinen Wert («—»)
 > und zählt in der Prognosegüte nicht.
 
+> **Die übrigen Zähler: liefern sie an jedem Tag Werte?** Für Netzbezug, Einspeisung, Speicher, Wallbox, Wärmepumpe und
+> Sonstiges prüft diese Kategorie, ob ein zugeordneter Zähler, der schon Werte geliefert hat, an einem ganzen
+> abgeschlossenen Tag der letzten 90 Tage keine einzige Stundenzeile hat. Dann steht der Hinweis «Zähler «…» hat an … keine
+> Werte geliefert» (bei mehreren «… Zähler haben an ganzen Tagen keine Werte geliefert») mit dem Knopf **«Zur
+> Zuordnung»**; die Details nennen je Zähler den Zeitraum und die Zahl der Tage. Ein Tag mit einzelnen fehlenden Stunden
+> und ein Tag mit 0 kWh haben einen Wert und stehen dort nicht. Liefert der Zähler wieder, hat ein solcher Tag für ihn
+> wie in Home Assistant keinen Wert («—», der mittlere Fall im Kasten oben), und die Menge der Lücke steht in der ersten
+> Stunde danach.
+
 ---

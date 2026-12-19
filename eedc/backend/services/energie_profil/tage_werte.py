@@ -860,7 +860,7 @@ def _energie_spalten(
                 sonstige_zaehler_kwh), kwp_tag), 2)
             if kwp_tag > 0 and bilanz.pv_erfasst else None
         ),
-        speicher_ladung=_mit_marke(bilanz.speicher_ladung_kwh, getattr(bilanz, "speicher_ladung_erfasst", False)),
+        speicher_ladung=_mit_marke(bilanz.speicher_ladung_kwh, bilanz.speicher_ladung_erfasst),
         speicher_entladung=entladung,
         # #110: `None` ohne V2H-Schlüssel im Rollup; nur mit Regelmarke in der Bilanz (Altbestand: keiner).
         v2h_entladung=(_r(v2h_tag, 3) if bilanz.regelmarke else None),

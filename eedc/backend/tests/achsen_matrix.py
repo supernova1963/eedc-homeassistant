@@ -809,7 +809,7 @@ HUB_LESER_QUELLTEXT: dict[str, tuple[str, ...]] = {
         "ladung: m.ladung_kwh",
         "entladung: m.entladung_kwh",
         "arbitrage: m.netzladung_kwh",
-        "zyklen: m.vollzyklen ?? 0",
+        "zyklen: m.vollzyklen,",
         "const arbitrageAktiv = z.arbitrage_faehig && z.arbitrage_kwh > 0",
     ),
     # Päckchen BB (9.11.2026): Σ je Jahr faltet das Backend (`dashboard_speicher._jahresbilanz` über
@@ -909,14 +909,16 @@ async def miss_hub(db, aid: int, ids: dict, form: Form) -> dict:
                 "ladung": lambda r: _js_oder_0(r["r"].get("ladung_kwh")),
                 "entladung": lambda r: _js_oder_0(r["r"].get("entladung_kwh")),
                 "arbitrage": lambda r: _js_oder_0(r["r"].get("netzladung_kwh")),
-                "zyklen": lambda r: _js_oder_0(r["r"].get("vollzyklen")),           # `m.vollzyklen ?? 0`
+                # `zyklen: m.vollzyklen` — seit 19.12.2026 ohne `?? 0`: ein Monat ohne Entladungswert trägt keinen Wert
+                # (Harte Regel «Zähler und HA-Parität» Nr. 2 b), ein Monat mit Entladung 0 trägt 0
+                "zyklen": lambda r: r["r"].get("vollzyklen"),
                 # SpeicherJahresbilanz.tsx `prepSpeicherJahresbilanz` — seit Päckchen BB Σ im Backend
                 # (`dashboard_speicher._jahresbilanz`) über denselben Schlüssel der Reihe
                 "jb_netz": lambda r: _js_oder_0(r["r"].get("netzladung_kwh")),
                 # Lesetüren auf derselben Zeile (Soll)
                 "tuer_netzladung": lambda r: get_speicher_netzladung_kwh(r["vd"]),
                 "tuer_zyklen": lambda r, k=kap: berechne_vollzyklen(
-                    _js_oder_0(r["vd"].get("entladung_kwh")), k) if k else None,
+                    r["vd"].get("entladung_kwh"), k) if k else None,
             }
             je[_name(dd)] = {"kopf": _flach(z), **_hub_reihe(_zeilen(dd), leser)}
         out["speicher"] = je

@@ -56,9 +56,10 @@ export function prepSpeicherMonate(monatsreihe: SpeicherMonatsWert[]) {
     entladung: m.entladung_kwh,
     arbitrage: m.netzladung_kwh,
     pvLadung: m.pv_ladung_kwh,
-    // N127: ohne gepflegte Kapazität ist `vollzyklen` null — der Verlauf fällt
-    // dann wie bisher auf 0 (kein Balken), ohne eine erfundene Basis dahinter.
-    zyklen: m.vollzyklen ?? 0,
+    // N127: ohne gepflegte Kapazität ist `vollzyklen` null, ebenso in einem Monat ohne Entladungswert
+    // (Harte Regel «Zähler und HA-Parität» Nr. 2 b) — Lücke im Verlauf, «—» in der Tabelle, keine 0.
+    // Ein Monat mit Entladung 0 trägt 0.
+    zyklen: m.vollzyklen,
   }))
 }
 
