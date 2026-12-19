@@ -34,10 +34,38 @@ def test_r4_die_gruppe_ist_gedeckt_wenn_ein_kanal_deckt_und_nimmt_den_ersten_mit
     assert k.komposition.komponenten == {"einspeisung": 5.0, "sonstige_3": 6.24}
 
 
-def test_ohne_deckung_eines_zaehlers_ausserhalb_einer_gruppe_nimmt_der_zeitraum_den_bestand():
-    k = waehle_und_komponiere([E, A], {E.schluessel: _z(E.schluessel, grund=GRUND_ENDET_VOR_BIS, teil=2.0),
-                                       A.schluessel: _z(A.schluessel, 6.0)}, [], lueckentag=True)
-    assert (k.wahl.quelle, k.wahl.gruende, k.komposition) == (QUELLE_BESTAND, {E.schluessel: GRUND_ENDET_VOR_BIS}, None)
+def test_andauernde_luecke_zeigt_den_teilwert_wie_eine_luecke_mit_rueckkehr():
+    """Andauernde Lücke wie HA (docs/HA-PARITAET.md §5, 19.12.2026; bis dahin nahm der Zeitraum den Bestand): ein Zähler,
+    dessen Quelle vor dem Ende des abgeschlossenen Zeitraums ihre letzte Zeile führt, zeigt den Teilwert (letzter Stand im
+    Zeitraum minus letzter Stand davor) — dasselbe wie ein Tag einer Lücke mit Rückkehr; ein anderer Zähler behält seinen
+    Wert; ohne Zeile im Zeitraum kein Wert (HP-1). Der Monat folgt dem Tag; der laufende Zeitraum bleibt beim Bestand."""
+    import dataclasses
+
+    endet = _z(E.schluessel, grund=GRUND_ENDET_VOR_BIS, teil=2.0)
+    k = waehle_und_komponiere([E, A], {E.schluessel: endet, A.schluessel: _z(A.schluessel, 6.0)}, [], lueckentag=True)
+    assert (k.wahl.quelle, k.komposition.komponenten) == (QUELLE_KANAL, {"einspeisung": 2.0, "sonstige_3": 6.0})
+    assert k.randluecke_kategorien == frozenset({"einspeisung"})
+    # Gegenprobe: dieselben Stände als Lücke mit Rückkehr (Lückentag) — dieselbe Komposition; die Marke «Lücke am Rand»
+    # (HP-3, kein Vergleichstag der Prognose) tragen beide Lagen, ein voll gedeckter Zähler nicht (kurze Lücke im Inneren).
+    rueckkehr = waehle_und_komponiere([E, A], {E.schluessel: _z(E.schluessel, grund=GRUND_FEINER_ALS_SPANNE, teil=2.0),
+                                               A.schluessel: _z(A.schluessel, 6.0)}, [], lueckentag=True)
+    assert rueckkehr.komposition.komponenten == k.komposition.komponenten
+    assert rueckkehr.randluecke_kategorien == frozenset({"einspeisung"})
+    voll = waehle_und_komponiere([E, A], {E.schluessel: _z(E.schluessel, 2.0), A.schluessel: _z(A.schluessel, 6.0)}, [],
+                                 lueckentag=True)
+    assert (voll.komposition.komponenten, voll.randluecke_kategorien) == (k.komposition.komponenten, frozenset())
+    # Monat: folgt dem Tag (die Lückentag-Regel gilt dort nicht, die andauernde Lücke schon).
+    assert waehle_und_komponiere([E], {E.schluessel: endet}, [], lueckentag=False).komposition.komponenten == {
+        "einspeisung": 2.0}
+    # Ohne Zeile im Zeitraum: kanal, ohne Wert (nichts füllt); der Zähler der Gruppe mit Zeile behält seinen Wert.
+    ohne = dataclasses.replace(_z(E.schluessel, grund=GRUND_ENDET_VOR_BIS, teil=0.0), traegt_zeile=False)
+    k0 = waehle_und_komponiere([E, A], {E.schluessel: ohne, A.schluessel: _z(A.schluessel, 6.0)}, [], lueckentag=True)
+    assert (k0.wahl.quelle, k0.komposition.komponenten, k0.komposition.bilanz.einspeisung_erfasst) == (
+        QUELLE_KANAL, {"sonstige_3": 6.0}, False)
+    # Laufender Zeitraum: unverändert der Bestand.
+    lauf = _z(E.schluessel, grund=GRUND_ENDET_VOR_BIS, teil=2.0, laufend=True)
+    k1 = waehle_und_komponiere([E, A], {E.schluessel: lauf, A.schluessel: _z(A.schluessel, 6.0)}, [], lueckentag=True)
+    assert (k1.wahl.quelle, k1.wahl.gruende, k1.komposition) == (QUELLE_BESTAND, {E.schluessel: GRUND_ENDET_VOR_BIS}, None)
 
 
 def test_lueckentag_nur_am_beendeten_tag_und_nur_bei_der_spanne():

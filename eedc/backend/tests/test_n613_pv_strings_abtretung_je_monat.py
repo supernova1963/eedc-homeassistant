@@ -224,6 +224,27 @@ async def test_k3m_das_bkw_steht_nur_in_dem_jahr_in_dem_es_selbst_traegt(db):
     assert g_sued.monatswerte_summe[0].ist_summe_kwh is None and g_sued.monatswerte_summe[6].ist_summe_kwh == 0.0
     g_verlauf = {m.monat: (m.ist_kwh, m.abweichung_kwh) for m in gesamt.monatsverlauf}
     assert g_verlauf[1] == (None, None) and g_verlauf[7][0] == 0.0
+    # Laufzeit-Antwort (Harte Regel Nr. 6): ein String, dessen einziger Monat mit Wert eine 0 ist, hat IST 0 mit
+    # Abweichung −SOLL und Performance Ratio 0; ohne einen Monat mit Wert in keinem Jahr kein IST, keine Abweichung, kein
+    # Prozentwert, keine Performance Ratio, kein spezifischer Ertrag (vorher 0, −SOLL, −100 %, 0); die Summe der Antwort
+    # zählt die Strings mit Wert.
+    from sqlalchemy import delete
+
+    def _laufzeit(g):
+        s = next(x for x in g.strings if x.bezeichnung == "Süd")
+        return (s.ist_gesamt_kwh, s.abweichung_gesamt_kwh, s.abweichung_gesamt_prozent, s.performance_ratio_gesamt,
+                s.spezifischer_ertrag_kwh_kwp)
+    await db.execute(delete(InvestitionMonatsdaten).where(InvestitionMonatsdaten.investition_id == sued.investition_id,
+                                                          (InvestitionMonatsdaten.jahr != 2025)
+                                                          | (InvestitionMonatsdaten.monat != 7)))
+    await db.commit()
+    null = await get_pv_strings_gesamtlaufzeit(anlage_id=anlage_id, db=db)
+    assert _laufzeit(null) == (0.0, -555.6, -100.0, 0.0, 0.0) and null.ist_gesamt_kwh == 1170.0
+    await db.execute(delete(InvestitionMonatsdaten).where(InvestitionMonatsdaten.investition_id == sued.investition_id))
+    await db.commit()
+    ohne = await get_pv_strings_gesamtlaufzeit(anlage_id=anlage_id, db=db)
+    assert _laufzeit(ohne) == (None, None, None, None, None)
+    assert ohne.ist_gesamt_kwh == 1170.0 == sum(s.ist_gesamt_kwh for s in ohne.strings if s.ist_gesamt_kwh is not None)
 
 
 @pytest.mark.parametrize("fall, erwartet", [

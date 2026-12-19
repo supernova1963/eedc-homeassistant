@@ -23,6 +23,22 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Jahr* im Hinweis über dem Vergleich („… ohne Wert“); *Cockpit → Monat* nennt in einem solchen Monat bei einem Feld mit
   zugeordnetem Zähler, dass der Zähler zugeordnet ist und der Monatswert fehlt. Die Prognosegüte zählt einen solchen Tag nicht mehr als Tag mit
   0 kWh Ertrag.
+- **Ein Ausfall, der bis heute andauert, zeigt dasselbe wie in Home Assistant.** Lieferte ein Zähler seit einem Zeitpunkt
+  keine Daten mehr und war er bis heute nicht zurück, fiel eedc für die vergangenen Tage dieses Ausfalls auf die
+  gespeicherte Tageszeile zurück — an allen Zählern des Tages, bis der Zähler wieder lieferte. Jetzt zeigt ein
+  abgeschlossener Tag dasselbe wie bei einem Ausfall mit Rückkehr: am ersten Ausfalltag die Menge bis zum letzten Wert des
+  Zählers, an den Tagen danach „—“ — nur bei diesem Zähler; die übrigen Zähler zeigen ihre Werte. Die Tage stehen auch in
+  der Tagesliste und in *Cockpit → Tag*, als Zeile ohne Zahl, wenn keine Quelle mehr liefert. Monat und Jahr zählen diese
+  Tage ebenso; ein gespeicherter Monatsabschluss geht vor. Der laufende Tag bleibt, wie er war. Dasselbe gilt für den
+  Tag, an dem ein Feld mit „Keine“ endet: liefert der Zähler an diesem Tag vor dem Zeitpunkt keinen Wert, zeigt der Tag
+  „—“ statt einer Menge aus den Zählerständen.
+- **Prognose: ein Tag, an dem der PV-Zähler nur einen Teil des Tages liefert, ist kein Vergleichstag.** Der erste Tag eines
+  Ausfalls und der Tag, an dem der Zähler zurückkehrt, tragen in Home Assistant nur einen Teil des Ertrags. Prognosegüte,
+  Spanne, Lernfaktor und das Korrekturprofil zählen einen solchen Tag nicht mehr; in der Tabelle der Tage steht sein
+  Ertrag mit „—“. Eine kurze Lücke mitten am Tag zählt weiter. *Cockpit → Tag* zeigt weiter den Wert aus Home Assistant.
+- **PV-Strings „Alle Jahre“: ohne Wert keine 0.** Trägt ein String in keinem Jahr einen Wert, zeigt die Gesamtsicht für ihn
+  kein IST, keine Abweichung und keine Performance Ratio statt 0 kWh und −100 %; die Summe der Anlage zählt die Strings mit
+  Wert. Im Diagramm „Performance-Entwicklung über Jahre“ ist ein Jahr ohne Performance Ratio eine Lücke statt eines Punkts.
 - **Ein Tag mit 0 in Home Assistant zeigt 0, nicht „—“.** Führte Home Assistant bzw. die MQTT-Zählerreihe für einen Tag
   eine Zeile mit 0 – der Speicher hat nicht geladen oder nicht entladen, ein PV-Modul oder Balkonkraftwerk hat nichts
   erzeugt –, zeigte eedc an diesem Tag „—“; an einem PV-Gerät mit Zähler stand statt der 0 sogar die Menge aus seiner
@@ -54,7 +70,8 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   0. Die Schnittstelle `/cockpit/nachhaltigkeit` liefert die mittlere Autarkie leer statt 0 %, wenn kein Monat eine
   Autarkie hat. Im Speicher-Hub hat ein Monat ohne Entladungswert in der Monatsreihe „—“ statt 0 kWh; Entladung,
   Vollzyklen und Verlust im Kopf und in der Jahresbilanz sind die Summe der Monate mit Wert, ohne einen solchen Monat „—“.
-  Unter *Komponenten → PV-Strings* hat ein String ohne einen Monat mit Wert im Jahr kein Jahres-IST, keine Abweichung und
+  Im Block „SOLL/IST pro PV-String“ unter *Auswertungen → Prognose* hat ein String ohne einen Monat mit Wert im Jahr kein
+  Jahres-IST, keine Abweichung und
   keinen spezifischen Ertrag („—“ statt 0 kWh und −100 %).
 - **MQTT: ein Zählerstand „unavailable“ zählt nicht mehr als 0.** Schickte ein Gerät an einem Energie-Topic statt einer
   Zahl „unavailable“, „unknown“ oder einen leeren Wert, schrieb eedc den letzten Stand einfach weiter mit – die Stunden der

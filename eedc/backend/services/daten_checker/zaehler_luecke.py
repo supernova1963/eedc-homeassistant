@@ -63,9 +63,9 @@ SATZ_EINLEITUNG = ("An diesen Tagen führt die Quelle für den Zähler keine ein
                    "noch über MQTT kam ein gültiger Zählerstand an. Ein Tag mit einzelnen fehlenden Stunden und ein Tag, "
                    "an dem der Zähler 0 kWh meldet, haben einen Wert und stehen hier nicht.")
 SATZ_ZEILE = "«{name}»{quelle}: {zeitraum}, {tage} ohne Wert."
-SATZ_REGEL = ("Liefert der Zähler wieder, zeigt eedc wie Home Assistant für diese Tage beim Zähler keinen Wert («—»); "
-              "die Menge der Lücke steht in der ersten Stunde, die er wieder liefert. eedc schätzt nichts und verteilt "
-              "keine Menge.")
+SATZ_REGEL = ("eedc zeigt wie Home Assistant für diese Tage beim Zähler keinen Wert («—»), auch solange die Lücke "
+              "andauert; liefert er wieder, steht die Menge der Lücke in der ersten Stunde, die er liefert. eedc "
+              "schätzt nichts und verteilt keine Menge.")
 SATZ_WEG = ("Zu tun ist etwas an der Quelle: prüfen, ob der Sensor in Home Assistant (bzw. das MQTT-Topic) Werte liefert "
             "und Home Assistant für ihn eine Langzeitstatistik führt.")
 #: Schwere des Befunds — auch die Farbe des Symbols «siehe Daten-Checker» am Wert.

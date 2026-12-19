@@ -24,6 +24,7 @@ from sqlalchemy import text
 
 import backend.tests.test_ein_sensor_je_feld_2i as I
 import backend.tests.test_ein_sensor_je_feld_2j as J
+import backend.tests.test_ein_sensor_je_feld_2t as T
 import backend.tests.welt_feld_keine as K
 import backend.tests.welt_stundenlauf as P
 from backend.services.kanal import tagesnaht as TN
@@ -70,16 +71,12 @@ def test_r4_naht_funktion(monkeypatch, sprengsatz):
 
 
 async def _anfang(w):
-    """Lage «anfang» der Nachmessung 6: 31.10. Kanal-Tag, 01.11. Bestandstag danach (Kanal ab 01.11. gelöscht)."""
-    from backend.services.kanal import merken
-
+    """Lage «anfang» der Nachmessung 6: 31.10. Kanal-Tag, 01.11. Bestandstag danach — seit Etappe 1 «HA-Parität», Lauf 6
+    (Entscheid Master H-a) über ein Mitglied der Bilanz-Gruppe, das am 01.11. hinzukommt (PV-Kontrolle 3, ``T.mitglied_ab``):
+    nach dem Ende einer Quelle ist ein abgeschlossener Tag gedeckt ohne Wert, kein Bestandstag."""
     await P.betrieb_bis(w, K.GRENZE, K.ENDE)
     P.UHR.stelle(K.JETZT)
-    await w.db.execute(text("delete from kanal_statistik where start_ts >= :t and kanal_id in (select id from kanal where "
-                            "anlage_id=:a)"), {"t": P.ep(datetime(2026, 11, 1)), "a": w.a.id})
-    await w.db.commit()
-    merken.invalidiere(w.a.id)
-    P.frisch(w)
+    await T.mitglied_ab(w, 3, N01)
     await P.aggregiere(w, K.JETZT, N01)
     P.UHR.stelle(K.JETZT)
 

@@ -132,7 +132,7 @@ class MonatsdatenChecks(MonatsdatenPlausibilitaetChecks):
         zeilen = list(result.scalars().all())
         if not zeilen:
             return None
-        return sum(pv or 0.0 for pv in (await pv_ist_je_tag(self.db, anlage_id, zeilen)).values())
+        return sum(pv or 0.0 for pv in (await pv_ist_je_tag(self.db, anlage_id, zeilen, mit_randluecke=True)).values())
 
     @staticmethod
     def _nachzug_hinweis(tages_pv: Optional[float], monats_pv: Optional[float]) -> Optional[str]:

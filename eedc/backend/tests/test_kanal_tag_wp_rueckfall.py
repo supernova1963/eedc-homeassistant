@@ -31,7 +31,8 @@ from backend.tests.test_kanal_eigene_summe_nachfuellen import _investition, _sta
 
 AB = datetime(2026, 6, 1, 0)
 TAG = date(2026, 6, 5)
-BESTANDSTAG = date(2026, 6, 20)             # nach der Reihe: keine Stände ⇒ WP-Gruppe Bestand
+BESTANDSTAG = date(2026, 5, 20)             # vor der Reihe (AB 01.06.): keine Stände ⇒ WP-Gruppe Bestand (Lauf 6: nach
+#                                            dem Ende einer Quelle ist ein Tag gedeckt ohne Wert, kein Bestandstag)
 JETZT = _ts(datetime(2026, 6, 25, 0, 30))
 TAGES_KWH = 6.0                            # WP-Strom je Tag (Paar-Reihe: 5,5 bis 23:00, 0,5 in der letzten Stunde)
 

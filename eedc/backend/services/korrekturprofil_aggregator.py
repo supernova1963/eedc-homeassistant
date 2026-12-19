@@ -267,7 +267,8 @@ async def lade_ist_wetter_stunden(db: AsyncSession, anlage_id: int, tage) -> lis
     out: list[tuple] = []
     p = await pv_stunden_der_tage(db, anlage_id, min(tage), max(tage), felder=_IST_WETTER_FELDER)
     for z in p.zeilen:
-        if z.datum not in tage or z.datum in p.ohne_pv_stunden:
+        # HP-3 (``p.randluecke_tage``): ein PV-Zähler deckt den Tag nicht ganz — Anzeige wie HA, kein Vergleichstag.
+        if z.datum not in tage or z.datum in p.ohne_pv_stunden or z.datum in p.randluecke_tage:
             continue
         datum, slot = backward_slot_der_zeile(z)
         out.append((datum, slot, z.pv_kw, z.bewoelkung_prozent, z.niederschlag_mm, z.wetter_code, z.spannen))
@@ -320,10 +321,11 @@ async def _lade_tagesist_skalar(
     p = await pv_stunden_der_tage(db, anlage_id, min(prog_pro_tag), max(prog_pro_tag), felder=("pv_kw",))
     ist_pro_tag: dict[date, float] = {}
     for z in p.zeilen:
-        if z.datum in prog_pro_tag and z.datum not in p.ohne_pv_stunden and z.pv_kw is not None and z.pv_kw > 0:
+        if (z.datum in prog_pro_tag and z.datum not in p.ohne_pv_stunden and z.datum not in p.randluecke_tage
+                and z.pv_kw is not None and z.pv_kw > 0):
             ist_pro_tag[z.datum] = ist_pro_tag.get(z.datum, 0.0) + z.pv_kw
     for d, summe in p.tagessumme.items():
-        if d in prog_pro_tag and summe is not None and summe > 0:
+        if d in prog_pro_tag and d not in p.randluecke_tage and summe is not None and summe > 0:     # HP-3
             ist_pro_tag[d] = summe
 
     return {

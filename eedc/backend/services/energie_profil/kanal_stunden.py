@@ -500,6 +500,7 @@ async def _bilanz_gemischt(db: AsyncSession, anlage_id: int, von: date, bis: dat
     """Je Kanal-Tag der Bilanz ``von`` … ``bis``: ``komponenten_kwh`` mit den Bilanz-Schlüsseln aus ``kanal_tage`` (B-3,
     ``mische_komponenten`` — die Stelle von ``tage_werte._tagesbilanz``)."""
     from backend.services.kanal.bilanz_leser import bilanz_ziele, mische_komponenten
+    from backend.services.kanal.pv_stunden import KATEGORIE_PV
 
     kanal = await _kanal_tage_ab_erstem_stand(db, anlage_id, von, bis)
     if not kanal:
@@ -507,7 +508,8 @@ async def _bilanz_gemischt(db: AsyncSession, anlage_id: int, von: date, bis: dat
     ziele = await bilanz_ziele(db, anlage_id, kanal)
     return {d: _MitZielen(mische_komponenten(komponenten_je_tag.get(d), k, ziele[d]), frozenset(ziele[d]),
                           bool(k.komponenten_kwh) or k.bilanz.pv_erfasst,
-                          pv_ist_gemessen_kwh(k.komponenten_kwh) is not None) for d, k in kanal.items()}
+                          pv_ist_gemessen_kwh(k.komponenten_kwh) is not None,
+                          KATEGORIE_PV in k.randluecke_kategorien) for d, k in kanal.items()}
 
 
 class _MitZielen(dict):
@@ -515,15 +517,20 @@ class _MitZielen(dict):
     Schlüssel, die die Bilanz-Komposition trägt (``ist_bilanz_schluessel``). ``mit_wert``: die Komposition trägt einen
     Wert — ``False`` an einem Tag, an dem kein Zähler der Bilanz eine Zeile führt (HP-1, leere Komposition).
     ``pv_mit_wert``: die Komposition trägt einen PV-Schlüssel (``pv_``/``bkw_``, auch 0) — ``False``, wenn der PV-Zähler
-    am Tag keine Zeile führt, auch neben anderen Zählern mit Zeile (HP-1; Leser ``pv_ist_je_tag``)."""
+    am Tag keine Zeile führt, auch neben anderen Zählern mit Zeile (HP-1; Leser ``pv_ist_je_tag``).
+    ``pv_randluecke``: ein PV-Zähler deckt den Tag nicht ganz — eine Lücke am Rand des Tages (Teilwert bei andauerndem
+    Ausfall, erster Tag eines Ausfalls, Tag der Rückkehr mit der Menge der Lücke); der Wert gilt wie in HA
+    (``KanalTag.randluecke_kategorien``, aus der Lese-Schicht)."""
 
-    def __init__(self, werte: dict, ziele: frozenset, mit_wert: bool = True, pv_mit_wert: bool = True):
+    def __init__(self, werte: dict, ziele: frozenset, mit_wert: bool = True, pv_mit_wert: bool = True,
+                 pv_randluecke: bool = False):
         super().__init__(werte)
-        self.ziele, self.mit_wert, self.pv_mit_wert = ziele, mit_wert, pv_mit_wert
+        self.ziele, self.mit_wert, self.pv_mit_wert, self.pv_randluecke = ziele, mit_wert, pv_mit_wert, pv_randluecke
 
 
 async def pv_ist_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: Sequence[Any], *,
-                       summe: Callable[[Optional[dict]], Optional[float]] = summe_pv_bkw_kwh) -> dict[date, Optional[float]]:
+                       summe: Callable[[Optional[dict]], Optional[float]] = summe_pv_bkw_kwh,
+                       mit_randluecke: bool = False) -> dict[date, Optional[float]]:
     """**PV-IST je Tag — die eine Stelle der Prognose-Leser** (S5 §3 (A) 11–15: Prognose-Genauigkeit des HA-Exports,
     *Prognosen → Genauigkeit*, Lernfaktor). ``Σ PV/BKW`` (``summe_pv_bkw_kwh``) über ``komponenten_kwh`` des Tages — an
     einem Kanal-Tag der Bilanz gemischt wie ``tage-werte`` (PV-Träger aus ``kanal_tage``, B-3), sonst die Tageszeile.
@@ -533,14 +540,26 @@ async def pv_ist_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: Sequence[
     Stufe C3 und die Spanne rufen über ``pv_ist_heute.pv_ist_gemessen_je_tag`` mit ``pv_ist_gemessen_kwh`` (ein Tag ohne
     PV-Schlüssel ist dort kein Ist) — derselbe Rumpf, keine zweite Mischung. HP-1 (docs/HA-PARITAET.md): ein Kanal-Tag, an
     dem der PV-Zähler keine Zeile führt, hat kein Ist (``None``, nicht 0) — auch wenn andere Zähler der Bilanz eine Zeile
-    führen (Etappe 1, Lauf 2); eine Zeile mit 0 bleibt 0."""
+    führen (Etappe 1, Lauf 2); eine Zeile mit 0 bleibt 0.
+
+    HP-3 (docs/HA-PARITAET.md, 19.12.2026): deckt ein PV-Zähler den abgeschlossenen Tag nicht ganz — eine Lücke am Rand des
+    Tages (``bilanz_leser.KanalZeitraum.randluecke_kategorien``: der Teilwert bei andauerndem Ausfall, der erste Tag eines
+    Ausfalls, der Tag der Rückkehr mit der Menge der Lücke) —, zeigt der Tag den Wert wie HA; für die Prognose ist er
+    **kein Vergleichstag** (``None``: Güte, Spanne, Lernfaktor und Korrektur-Nutzen nehmen ihn nicht). Eine kurze Lücke im
+    Inneren mit gedeckten Rändern bleibt Vergleichstag. ``mit_randluecke=True``: der Wert gilt wie in Cockpit → Tag — die
+    Leser außerhalb der Prognose (Daten-Checker, Reparatur-Vorschau)."""
     if not tageszeilen:
         return {}
     komp = {z.datum: z.komponenten_kwh for z in tageszeilen}
     gemischt = await _bilanz_gemischt(db, anlage_id, min(komp), max(komp), komp)
     komp = await tagesnaht.mit_naht_komponenten(db, anlage_id, komp, gemischt)   # 2t-N: Bestandstag an der Naht
-    return {d: ((summe(gemischt[d]) if gemischt[d].pv_mit_wert else None) if d in gemischt else (summe(k) if k else None))
-            for d, k in komp.items()}
+
+    def _ist(g: _MitZielen) -> Optional[float]:
+        if not g.pv_mit_wert or (g.pv_randluecke and not mit_randluecke):      # HP-3: kein Vergleichstag
+            return None
+        return summe(g)
+
+    return {d: (_ist(gemischt[d]) if d in gemischt else (summe(k) if k else None)) for d, k in komp.items()}
 
 
 async def verworfen_der_tage(db: AsyncSession, anlage_id: int, von: Optional[date], bis: Optional[date], *,

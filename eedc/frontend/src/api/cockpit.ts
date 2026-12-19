@@ -410,7 +410,8 @@ export interface PVStringVerlaufMonat {
 export interface PVStringJahreswert {
   jahr: number
   prognose_kwh: number
-  ist_kwh: number
+  /** `null` ohne einen Monat mit Wert im Jahr («—», Harte Regel Nr. 6). */
+  ist_kwh: number | null
   abweichung_prozent: number | null
   performance_ratio: number | null
   ist_quelle: PVIstQuelle
@@ -445,7 +446,8 @@ export interface PVStringGesamtlaufzeit {
 
   // Gesamtlaufzeit-Statistik
   prognose_gesamt_kwh: number
-  ist_gesamt_kwh: number
+  /** `null` ohne ein Jahr mit Wert («—», Harte Regel Nr. 6); dann auch keine Abweichung. */
+  ist_gesamt_kwh: number | null
   abweichung_gesamt_prozent: number | null
   performance_ratio_gesamt: number | null
   spezifischer_ertrag_kwh_kwp: number | null
@@ -458,8 +460,8 @@ export interface PVStringGesamtlaufzeit {
   // Saisonale Werte (Jan-Dez)
   saisonalwerte: PVStringSaisonalwert[]
 
-  /** Päckchen BB4: IST − SOLL der Laufzeit (kWh). Fehlt bei älteren Backends. */
-  abweichung_gesamt_kwh?: number
+  /** Päckchen BB4: IST − SOLL der Laufzeit (kWh); `null` ohne IST. Fehlt bei älteren Backends. */
+  abweichung_gesamt_kwh?: number | null
   /** Päckchen BB4: je Kalendermonat Σ SOLL/IST über die Jahre. Fehlt bei älteren Backends. */
   monatswerte_summe?: PVStringMonatSumme[]
 }
@@ -479,8 +481,9 @@ export interface PVStringsGesamtlaufzeitResponse {
 
   // Gesamt-Summen
   prognose_gesamt_kwh: number
-  ist_gesamt_kwh: number
-  abweichung_gesamt_kwh: number
+  /** `null` ohne einen String mit Wert — kein IST, keine Abweichung (wie die Jahres-Antwort). */
+  ist_gesamt_kwh: number | null
+  abweichung_gesamt_kwh: number | null
   abweichung_gesamt_prozent: number | null
   /** Päckchen Z-Client: spezifischer Ertrag der Laufzeit = IST gesamt ÷ Anlagen-kWp (Layer
    *  `kennzahlen.spezifischer_ertrag_kwh_kwp`, **nicht** aufs Jahr normiert); `null` ohne kWp. */

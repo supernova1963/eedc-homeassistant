@@ -4,8 +4,8 @@
 * **H50 = A — E-Auto ganz nach seiner Grenze gilt im Monat als «ohne Sensor»** (``feld_bis_grenze.ohne_sensor_im_zeitraum``):
   E-Auto-Zähler «Keine» 31.10., Wallbox «Keine» 01.11. ⇒ *Cockpit → Monat* November 15,84 (der Rest der Wallbox geht an das
   Auto ohne Messung) statt «—».
-* **P4 (H45) — Tag der Grenze ohne Kanalzeilen, mit Ständen:** der Tagesweg bildet den Wert aus den Ständen
-  (``eingefroren.kanal_traegt``), 0,0 schreibt kein Weg.
+* **P4 (H45) — Tag der Grenze ohne Kanalzeilen, mit Ständen:** seit Etappe 1 «HA-Parität», Lauf 6 (Entscheid Master H-c)
+  ist der Tag gedeckt ohne Wert («—»), nicht aus den Ständen gefüllt (``lesen._vor_der_grenze_ohne_zeile``); 0,0 schreibt kein Weg.
 * **P5 — Herbstnacht:** (a) ``/stunden`` bei Wechsel in der zweiten 02:xx-Stunde: Σ Stunden = Tag (``stunden_leser._im_fenster``
   je Kanalzeile); (b) Stand-Feld bei Wechsel in der zweiten 02:20 bzw. um 03:20 = Home Assistant bis zum Wechsel, und der Stand
   «03:00» der Herbstnacht ist der Stand um 03:00 Winterzeit (``ha_statistics_service._periode_vor``).
@@ -203,35 +203,46 @@ def test_h50_regel_ohne_sensor_im_zeitraum():
 
 @pytest.mark.parametrize("sprengsatz", ["gebaut", "regel_null_traegt"])
 async def test_p4_tag_der_grenze_aus_den_staenden(db, monkeypatch, stehende_uhr, sprengsatz):  # noqa: F811
-    """Wallbox «Keine» (bleiben) 01.11. 10:20; alle Kanalzeilen ab 31.10. 23:00 entfernt, die Stände bleiben: der Tagesweg
-    bildet den 01.11. aus den Ständen (Fenster des Bestandstags 31.10. 23:00 … 01.11. 10:00 = 11 × 1,32 = 14,52), in allen drei
-    Wegen (Route, Bereich, Scheduler) — nie 0,0. Sprengsatz «Regel-Null trägt» (Stand 2p: die Regel-Null-Slots zählen als
-    Kanal) ⇒ 0,0 (Nachmessung 4, P4)."""
-    import backend.services.snapshot.eingefroren as EF
+    """Wallbox «Keine» (bleiben) 01.11. 10:20. Etappe 1 «HA-Parität», Lauf 6 (Entscheid Master H-c, Harte Regel Nr. 2 b
+    und Nr. 4): bis zur Grenze ist das Feld ein zugeordneter Zähler, die gedachten Zeilen der Regel-Null sind keine Zeile der
+    Quelle. (1) Gegenprobe: Kanalzeilen erst ab 01.11. 05:00 entfernt ⇒ der 01.11. trägt den Wert bis zur letzten echten
+    Zeile vor der Grenze (5 × 1,32 = 6,6). (2) Alle Kanalzeilen ab 31.10. 23:00 entfernt ⇒ der 01.11. ist gedeckt ohne Wert («—»),
+    in allen drei Wegen (Route, Bereich, Scheduler) — nie 0,0 allein aus den gedachten Zeilen, kein Füllen aus den Ständen
+    (vor Lauf 6: 14,52 aus den Ständen, Nachmessung 4, P4). Sprengsatz «Regel-Null trägt» (die gedachten Zeilen zählen als
+    Zeile, ``lesen._vor_der_grenze_ohne_zeile`` aus) ⇒ 0,0."""
+    import backend.services.kanal.lesen as L
     from backend.services.kanal import merken
 
     if sprengsatz != "gebaut":
-        monkeypatch.setattr(EF, "kanal_traegt", lambda ks, _s, _n: bool(ks))
+        monkeypatch.setattr(L, "_vor_der_grenze_ohne_zeile", lambda *_a: False)
     w = await K.welt(db, monkeypatch)
     assert (await K.setzen(w, K.FELDARTEN["wallbox"][0], {"quelle": "keine", "grund": "fortsetzung"})).get("gespeichert")
     await P.betrieb_bis(w, K.GRENZE, K.ENDE)
     P.UHR.stelle(K.JETZT)
-    await w.db.execute(text("delete from kanal_statistik where start_ts >= :t and kanal_id in (select id from kanal where anlage_id=:a)"),
-                       {"t": P.ep(datetime(2026, 10, 31, 23)), "a": w.a.id})
-    await w.db.commit()
-    merken.invalidiere(w.a.id)
-    P.frisch(w)
+
+    async def ohne_kanalzeilen_ab(ab: datetime):
+        await w.db.execute(text("delete from kanal_statistik where start_ts >= :t and kanal_id in "
+                                "(select id from kanal where anlage_id=:a)"), {"t": P.ep(ab), "a": w.a.id})
+        await w.db.commit()
+        merken.invalidiere(w.a.id)
+        P.frisch(w)
+
+    await ohne_kanalzeilen_ab(datetime(2026, 11, 1, 5))
+    P.UHR.stelle(K.JETZT)
+    s0 = (await K.sicht(w, "wallbox_2", [K.N01]))[K.N01]
+    await ohne_kanalzeilen_ab(datetime(2026, 10, 31, 23))
     await P.aggregiere(w, K.JETZT, K.N01)
     P.UHR.stelle(K.JETZT)
     s1 = (await K.sicht(w, "wallbox_2", [K.N01]))[K.N01]
     r = await K.tag_neu(w, K.N01)
     P.UHR.stelle(K.JETZT)
     s2 = (await K.sicht(w, "wallbox_2", [K.N01]))[K.N01]
-    print("2q P4", sprengsatz, s1, s2, r.get("status"))
+    print("2q P4", sprengsatz, s0, s1, s2, r.get("status"))
+    assert s0 == 6.6, s0                                         # echte Zeilen 00–05 Uhr ⇒ Wert bis dort (5 × 1,32)
     if sprengsatz != "gebaut":
         assert s1 == 0.0 and s2 == 0.0, (s1, s2)
         return
-    assert s1 == 14.52 and s2 == 14.52, (s1, s2, r)
+    assert s1 is None and s2 is None, (s1, s2, r)
 
 
 # ── P5: Herbstnacht ───────────────────────────────────────────────────────────────────────────────────────────────────

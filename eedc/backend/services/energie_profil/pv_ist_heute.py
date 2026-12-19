@@ -92,6 +92,11 @@ class PvStunden:
     ohne_pv_stunden: frozenset = frozenset()
     #: Dieselben Tage: die Tagessumme der PV-Zähler (``summe_pv_bkw_kwh``, wie ``pv_ist_je_tag``).
     tagessumme: dict = field(default_factory=dict)
+    #: Abgeschlossene Kanal-Tage, an denen ein PV-Zähler nicht den ganzen Tag gedeckt ist (Lücke am Rand des Tages: Teilwert
+    #: bei andauerndem Ausfall, erster Tag eines Ausfalls, Tag der Rückkehr) — die Stunden zeigen den Wert wie HA, für die
+    #: Prognose ist der Tag kein Vergleichstag (HP-3; ``pv_randluecke_tage``, dieselbe Marke wie
+    #: ``pv_ist_je_tag``).
+    randluecke_tage: frozenset = frozenset()
 
 
 async def pv_ist_heute(db: AsyncSession, anlage_id: int, heute: date) -> PvIstHeute:
@@ -103,7 +108,8 @@ async def pv_ist_heute(db: AsyncSession, anlage_id: int, heute: date) -> PvIstHe
 
 
 async def _pv_ist_heute(db: AsyncSession, anlage_id: int, heute: date) -> PvIstHeute:
-    p = await pv_stunden_der_tage(db, anlage_id, heute, heute, felder=("pv_kw",))
+    # Der laufende Tag trägt die Marke nicht (Regel (b) der Lese-Schicht: der laufende Zeitraum bleibt) — keine Abfrage.
+    p = await pv_stunden_der_tage(db, anlage_id, heute, heute, felder=("pv_kw",), randluecke=False)
     return PvIstHeute(heute, p.zeilen, p.tagessumme.get(heute))
 
 
@@ -116,27 +122,46 @@ async def pv_ist_gemessen_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: 
     return await ks.pv_ist_je_tag(db, anlage_id, tageszeilen, summe=pv_ist_gemessen_kwh)
 
 
+async def pv_randluecke_tage(db: AsyncSession, anlage_id: int, von: date, bis: date) -> frozenset[date]:
+    """Die abgeschlossenen Kanal-Tage ``von`` … ``bis``, an denen ein PV-Zähler den Tag nicht ganz deckt (Lücke am Rand,
+    ``KanalTag.randluecke_kategorien``) — für die Prognose kein Vergleichstag (HP-3, docs/HA-PARITAET.md; Leser: das
+    Korrekturprofil über ``pv_stunden_der_tage``; ``kanal_stunden.pv_ist_je_tag`` trägt dieselbe Marke)."""
+    from backend.services.energie_profil.kanal_stunden import _kanal_tage_ab_erstem_stand
+    from backend.services.kanal.pv_stunden import KATEGORIE_PV
+
+    if von > bis:
+        return frozenset()
+    kanal = await _kanal_tage_ab_erstem_stand(db, anlage_id, von, bis)
+    return frozenset(d for d, k in kanal.items() if KATEGORIE_PV in k.randluecke_kategorien)
+
+
 async def pv_stunden_der_tage(db: AsyncSession, anlage_id: int, von: date, bis: date, *,
-                              felder: Sequence[str] = ("pv_kw",)) -> PvStunden:
+                              felder: Sequence[str] = ("pv_kw",), randluecke: bool = True) -> PvStunden:
     """**Die PV-Stunden ``von`` … ``bis`` ohne sonstige Erzeuger** (Regel im Modulkopf) — die Zeilen von
-    ``stunden_der_tage`` (Lade-Hinweis ``felder``), an Tagen mit lieferndem sonstigem Erzeuger wie im Modulkopf."""
+    ``stunden_der_tage`` (Lade-Hinweis ``felder``), an Tagen mit lieferndem sonstigem Erzeuger wie im Modulkopf.
+    ``randluecke=False``: ohne ``PvStunden.randluecke_tage`` (HP-3) und ohne deren Abfrage — für den laufenden Tag, der die
+    Marke nicht trägt, und für Leser, die nur die Zeilen lesen (``vergleichstage``, Ausreißer-Prüfung des Daten-Checkers)."""
     from backend.services.energie_profil import kanal_stunden as ks   # Modul-Attribut: Proben stellen den Leser dort
 
     zeilen = list(await ks.stunden_der_tage(db, anlage_id, von, bis, felder=tuple(felder)))
+    from backend.core.berechnungen.slot_konvention import ist_beginn_raster
+
+    # Ein Tag mit der Marke ist ein Kanal-Tag — ohne Mischzeile (Raster «beginn») gibt es keinen.
+    rand = (await pv_randluecke_tage(db, anlage_id, von, bis)
+            if randluecke and any(ist_beginn_raster(z) for z in zeilen) else frozenset())
     ziele = await _ziele_sonstiger_erzeuger(db, anlage_id, bis)
     if not ziele or not zeilen:
-        return PvStunden(zeilen)
+        return PvStunden(zeilen, randluecke_tage=rand)
     liefernd = await _liefernde_tage(db, anlage_id, von, bis, ziele)
     if not liefernd:
-        return PvStunden(zeilen)
+        return PvStunden(zeilen, randluecke_tage=rand)
     from backend.core.berechnungen import summe_pv_bkw_kwh
-    from backend.core.berechnungen.slot_konvention import ist_beginn_raster
 
     kanal = sorted({z.datum for z in zeilen if z.datum in liefernd and ist_beginn_raster(z)})
     bestand = frozenset(d for d in liefernd if d not in kanal)
     if kanal:
         zeilen = await _kanal_tage_ohne_sonstige(db, anlage_id, zeilen, kanal, felder)
-    return PvStunden(zeilen, bestand, {d: summe_pv_bkw_kwh(liefernd[d]) for d in bestand})
+    return PvStunden(zeilen, bestand, {d: summe_pv_bkw_kwh(liefernd[d]) for d in bestand}, rand)
 
 
 async def _ziele_sonstiger_erzeuger(db: AsyncSession, anlage_id: int, stichtag: date) -> frozenset[str]:

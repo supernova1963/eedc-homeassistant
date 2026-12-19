@@ -195,19 +195,19 @@ async def test_einziges_pv_modul_ableitungen_sind_zahlen(db, monkeypatch, stehen
 @pytest.mark.parametrize("sprengsatz", [False, True], ids=["gebaut", "sprengsatz_0_fehlt"])
 async def test_kanal_tag_bleibt_kanal_tag(db, monkeypatch, stehende_uhr, sprengsatz):  # noqa: F811
     """PV-Modul unter mehreren: am Tag nach der Grenze bleibt die Bilanz-Gruppe Kanal-Tag (das Feld deckt mit 0); Summe der
-    PV-Teile = Erzeugung 48,0. Sprengsatz «0 fehlt» ⇒ Rückfall der Gruppe auf die Tageszeile (``bestand``)."""
+    PV-Teile = Erzeugung 48,0, Modul 1 mit 0,0. Sprengsatz «0 fehlt» ⇒ das Modul 1 fehlt in ``erzeuger_kwh`` (bis Etappe 1
+    «HA-Parität», Lauf 6: Rückfall der Gruppe auf die Tageszeile, ``bestand``)."""
     w = await welt(db, monkeypatch)
     if sprengsatz:
         nullsprengsatz(monkeypatch)
     await keine_bis_ende(w, FELDARTEN["pv_unter_mehreren"][0])
     wahl = await bilanz_wahl(w, N02)
-    print("2i kanal-tag", sprengsatz, wahl)
-    if sprengsatz:
-        assert wahl == "bestand", wahl
-        return
-    assert wahl == "kanal", wahl
     t = (await tage_werte(w, [N02]))[N02]
-    assert t["erzeugung"] == 48.0 and (t.get("erzeuger_kwh") or {}).get("1") in (0.0, None), t.get("erzeuger_kwh")
+    print("2i kanal-tag", sprengsatz, wahl, t["erzeugung"], t["erzeuger_kwh"])
+    assert wahl == "kanal" and t["erzeugung"] == 48.0, (wahl, t["erzeugung"])
+    # Etappe 1 «HA-Parität», Lauf 6 (Entscheid Master H-b): streng — das Feld deckt mit 0, das Modul 1 steht mit 0,0. Mit dem
+    # Sprengsatz bleibt der Tag Kanal-Tag (nach dem Ende einer Quelle kein Rückfall auf die Tageszeile), das Modul 1 fehlt.
+    assert t["erzeuger_kwh"] == ({"3": 48.0} if sprengsatz else {"1": 0.0, "3": 48.0}), t["erzeuger_kwh"]
 
 
 # ── 2. Wallbox: bis zur Grenze ihre Werte, danach zählt der E-Auto-Zähler ─────────────────────────────────────────────

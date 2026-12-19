@@ -188,15 +188,21 @@ async def test_tag_neu_aggregieren_behaelt_die_ladebloecke(db, monkeypatch, steh
 
 
 async def test_tageszeilen_tag_nach_der_grenze(db, monkeypatch, stehende_uhr):  # noqa: F811
-    """Wallbox auf «Keine»; danach tragen die Kanäle der übrigen Felder ab 31.10. 23:00 keine Zeilen (nachgestellt) — 01.11. und
-    02.11. sind Tageszeilen-Tage und werden über «Tag neu aggregieren» aus der Statistik von Home Assistant gebildet. Der
+    """Wallbox auf «Keine»; danach beginnen die Kanäle der übrigen Felder erst am 03.11. 00:00 (ihre Zeilen davor gelöscht, die
+    Nachfüllung mit Grund — nachgestellt) — 01.11. und 02.11. sind Tageszeilen-Tage und werden über «Tag neu aggregieren» aus
+    der Statistik von Home Assistant gebildet. (Bis Etappe 1 «HA-Parität», Lauf 6 trugen diese Kanäle ab 31.10. 23:00 keine
+    Zeilen; seitdem ist ein abgeschlossener Tag nach dem Ende einer Quelle gedeckt ohne Wert, kein Tageszeilen-Tag — Harte Regel
+    Nr. 2 b und Nr. 3, Entscheid Master H-a.) Der
     Tagesweg folgt der Zuordnung des Tags: 01.11. (Slot-Tag) Wallbox 14,52 in den Slots 0–10 aus dem Gespeicherten, E-Auto 19,5
     ab Slot 11; 02.11. Wallbox 0,0 (Null-Slots aus dem Gespeicherten, nie aus Home Assistant), E-Auto 36,0. Jede erwartete
     Komponente wird geschrieben (7 von 7), die Ladeblöcke bleiben (je 24, 36,0)."""
     w = await T.welt(db, monkeypatch)
     await T.keine_bis_ende(w, T.FELDARTEN["wallbox"][0])
-    await w.db.execute(text("delete from kanal_statistik where start_ts >= :t and kanal_id not in "
-                            "(select id from kanal where key = :k)"), {"t": P.ep(datetime(2026, 10, 31, 23)), "k": WB_KEY})
+    andere = "(select id from kanal where anlage_id = :a and key != :k)"
+    await w.db.execute(text(f"delete from kanal_statistik where start_ts < :t and kanal_id in {andere}"),
+                       {"t": P.ep(datetime(2026, 11, 3)), "a": w.a.id, "k": WB_KEY})
+    await w.db.execute(text(f"update kanal_nachfuellung set ergebnis = json_set(coalesce(ergebnis, '{{}}'), '$.grund', 'probe') "
+                            f"where kanal_id in {andere}"), {"a": w.a.id, "k": WB_KEY})
     await w.db.commit()
     P.frisch(w)
     ist = {}

@@ -438,7 +438,8 @@ function pvVerlauf(
   // reine PV-Anlage soll keine toten Legenden-Einträge sehen.
   const zusatzAktiv = ERZ_ZUSATZ.filter((z) => agg.some((r) => z.wert(r) > 0))
   // Gemessene Modulwerte je Jahr, sofern der String-Endpoint sie liefert.
-  const gemessen = new Map<number, Map<number, number>>()  // invId → jahr → kWh
+  // Ein Jahr ohne Wert des Moduls kommt als `null` (Harte Regel Nr. 6); im Stapel ist es kein Segment.
+  const gemessen = new Map<number, Map<number, number | null>>()  // invId → jahr → kWh
   for (const s of pvStrings?.strings ?? []) {
     gemessen.set(s.investition_id, new Map(s.jahreswerte.map((j) => [j.jahr, j.ist_kwh])))
   }

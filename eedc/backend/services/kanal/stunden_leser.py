@@ -368,7 +368,8 @@ async def _bilanz_plan(db: AsyncSession, anlage_id: int, datum: date, kz) -> tup
         return kz.wahl, None
     stamm = await bilanz_leser.bilanz_stamm(db, anlage_id)
     eintraege = await stamm.eintraege(db, (lambda i: i.ist_aktiv_an(datum)), datum)
-    deltas = {e.schluessel: bilanz_leser._gedeckt(kz.wahl.ergebnisse.get(e.schluessel), True)[1] for e in eintraege}
+    # Derselbe Wert wie die Tages-Komposition (``gedeckt_mit_wert``: voll, Lückentag, andauernde Lücke; ohne Zeile keiner).
+    deltas = {e.schluessel: bilanz_leser.gedeckt_mit_wert(kz.wahl.ergebnisse.get(e.schluessel), True)[1] for e in eintraege}
     gewaehlt = resolve_either_or_eintraege(
         eintraege, gruppe_fn=lambda e: e.gruppe, hat_tagesdaten_fn=lambda e: deltas.get(e.schluessel) is not None,
     )

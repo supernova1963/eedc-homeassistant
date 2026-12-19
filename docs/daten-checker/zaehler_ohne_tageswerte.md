@@ -27,6 +27,6 @@ Daten-Checkers die Prüfung als «nicht ausführbar» mit dem Grund.
    Ausfall mehr. Ein abgeschlossener Zeitraum bleibt in der Zeile, bis er 90 Tage zurückliegt.
 
 ## Was ohne Handlung gilt
-eedc schätzt die fehlenden Stunden nicht und verteilt keine Menge: liefert der Zähler wieder, hat wie in Home Assistant
-ein Tag, für den er keine Zeile führt, für ihn keinen Wert («—»), und die Menge der Lücke steht in der ersten Stunde, die
-der Zähler wieder liefert. Die Summe eines Monats mit Ausfall und Rückkehr bleibt dieselbe. Ein gespeicherter Monatsabschluss geht weiter vor.
+eedc schätzt die fehlenden Stunden nicht und verteilt keine Menge: wie in Home Assistant hat ein Tag, für den der Zähler
+keine Zeile führt, für ihn keinen Wert («—») — auch solange die Lücke andauert —, und die Menge der Lücke steht in der
+ersten Stunde, die der Zähler wieder liefert. Die Summe eines Monats mit Ausfall und Rückkehr bleibt dieselbe. Ein gespeicherter Monatsabschluss geht weiter vor.

@@ -535,9 +535,12 @@ async def _tageszeile(kx: _TageKontext, anlage: Anlage, tag: date) -> TagWerteRe
             for i in kx.speicher_invs if i.ist_aktiv_an(tag)
         ),
     )
-    eta = speicher_wirkungsgrad(
+    # Eine Zeile ganz ohne Wert (Kanal-Tag mit leerer Komposition — kein Zähler der Bilanz führt eine Zeile, Lücke mit
+    # Rückkehr wie andauernde Lücke, HP-1) trägt keinen Wirkungsgrad und keine Quelle dazu; «keine-ladung» behauptete
+    # eine Ladung 0, die keine Quelle führt (docs/HA-PARITAET.md §5, 19.12.2026).
+    eta = (None if _zeile_ohne_wert(kanal_tag, bilanz) else speicher_wirkungsgrad(
         bilanz.speicher_ladung_kwh, bilanz.speicher_entladung_kwh, soc_delta,
-    )
+    ))
 
     # §51 gilt nur für Anlagen mit gesetztem Schalter — das Gate liegt im
     # Erlös-Service, nicht hier (bis 2026-08-03 las diese Zeile die Spalte
@@ -603,6 +606,13 @@ async def _nur_ohne_zaehler(kx: _TageKontext, tag: date, je_geraet: dict, *, pv:
     if pv and ANLAGENZAEHLER in mit:
         return {}
     return {k: v for k, v in je_geraet.items() if str(k) not in mit}
+
+
+def _zeile_ohne_wert(kanal_tag, bilanz) -> bool:
+    """Ein Kanal-Tag, dessen Komposition keinen Wert trägt (kein Zähler der Bilanz führt eine Zeile — dieselbe Frage wie
+    ``kanal_stunden._MitZielen.mit_wert``), und kein Speicher-Zähler führt eine Zeile (Marken der gemischten Bilanz)."""
+    return (kanal_tag is not None and not kanal_tag.komponenten_kwh and not kanal_tag.bilanz.pv_erfasst
+            and not bilanz.speicher_ladung_erfasst and not bilanz.speicher_entladung_erfasst)
 
 
 def _tagesbilanz(kx: _TageKontext, tag: date, stunden_rows: list, tz: Optional[TagesZusammenfassung]):
@@ -873,8 +883,8 @@ def _energie_spalten(
             if bilanz.speicher_netzladung_kwh is not None and bilanz.netzbezug_erfasst else None),
         # Teil 2u, Regel 4: hat die Kappung bei 0 gegriffen? Der Rechenweg der Kacheln nennt sie (nicht mehr still).
         bilanz_gekappt=(_kappung_des_tages(bilanz) if ev_tag is not None else None),
-        speicher_effizienz=_r(eta.prozent, 1),
-        speicher_effizienz_quelle=eta.quelle,
+        speicher_effizienz=(_r(eta.prozent, 1) if eta is not None else None),
+        speicher_effizienz_quelle=(eta.quelle if eta is not None else None),
         speicher_vollzyklen=_r(berechne_vollzyklen(
             bilanz.speicher_entladung_kwh if entladung is not None else None,
             sum(

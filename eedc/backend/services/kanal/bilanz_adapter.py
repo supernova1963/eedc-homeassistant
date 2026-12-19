@@ -702,6 +702,9 @@ class KanalTag:
     #: (N-588, ``pv_verteilung.wandlungsverluste_grund``) — ``verluste_grund`` nennt, warum nicht.
     wandlungsverluste_kwh: Optional[float] = None
     verluste_grund: Optional[str] = None
+    #: Weg 2: die Kategorien der Zähler, die den abgeschlossenen Tag nicht ganz decken (Lücke am Rand, HP-3,
+    #: ``bilanz_leser.KanalZeitraum.randluecke_kategorien``); sonst leer.
+    randluecke_kategorien: frozenset[str] = frozenset()
 
     @property
     def source_provenance(self) -> dict:

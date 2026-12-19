@@ -214,9 +214,12 @@ async def test_bestand_bitgleich_mit_und_ohne_kanal_schreiber(fid, ha):
     mit = await _lauf(form, ha=ha, mit_kanal=True)
     ohne = await _lauf(form, ha=ha, mit_kanal=False, mitschrift=False)
     if ha:
+        # Etappe 1 «HA-Parität», Lauf 6 (Harte Regel Nr. 2 b und Nr. 3, Entscheid Master H-a): ein abgeschlossener Tag nach
+        # dem Ende der Kanäle ist gedeckt ohne Wert, also ein Kanal-Tag (bis dahin «endet vor bis» mit Rückfall auf den
+        # Bestand). Dort gilt das S5b-Soll wie im MQTT-Zweig; sensor_snapshots und jeder Bestandstag bleiben bitgleich.
         for t in _BESTAND:
-            assert mit[t] == ohne[t], f"{fid}: {t} weicht ab"
             assert mit[t], f"{fid}: {t} ist leer — die Probe hätte nichts verglichen"
+        _bitgleich_s5b(fid, mit, ohne)
     else:
         # Fund-Päckchen D (R-D1, 22.11.2026): der erste Stand einer MQTT-Quelle ist ihr Anfangsstand — der Tag, an dem die
         # Kanäle beginnen (10.06.), ist seitdem ein Kanal-Tag (bis dahin «beginnt nach von» ⇒ Bestandstag). Dort gilt das

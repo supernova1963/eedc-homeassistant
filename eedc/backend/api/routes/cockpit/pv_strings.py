@@ -366,7 +366,8 @@ class PVStringsResponse(BaseModel):
 class PVStringJahreswert(BaseModel):
     jahr: int
     prognose_kwh: float
-    ist_kwh: float
+    #: Harte Regel Nr. 6: ohne einen Monat mit Wert im Jahr ``None`` («—»), wie ``ist_jahr_kwh`` der Jahres-Antwort.
+    ist_kwh: Optional[float]
     abweichung_prozent: Optional[float]
     performance_ratio: Optional[float]
     ist_quelle: str = PV_QUELLE_FEHLT
@@ -401,7 +402,8 @@ class PVStringGesamtlaufzeit(BaseModel):
     neigung_grad: Optional[int]
     wechselrichter_name: Optional[str]
     prognose_gesamt_kwh: float
-    ist_gesamt_kwh: float
+    #: Harte Regel Nr. 6: Σ der Jahre mit Wert; ohne ein Jahr mit Wert ``None`` — dann auch keine Abweichung.
+    ist_gesamt_kwh: Optional[float]
     abweichung_gesamt_prozent: Optional[float]
     performance_ratio_gesamt: Optional[float]
     spezifischer_ertrag_kwh_kwp: Optional[float]
@@ -409,8 +411,8 @@ class PVStringGesamtlaufzeit(BaseModel):
     ist_quelle: str = PV_QUELLE_FEHLT
     jahreswerte: list[PVStringJahreswert]
     saisonalwerte: list[PVStringSaisonalwert]
-    #: Päckchen BB4: IST − SOLL der Laufzeit (kWh), wie `abweichung_jahr_kwh` der Jahressicht.
-    abweichung_gesamt_kwh: float = 0.0
+    #: Päckchen BB4: IST − SOLL der Laufzeit (kWh), wie `abweichung_jahr_kwh` der Jahressicht; ohne IST ``None``.
+    abweichung_gesamt_kwh: Optional[float] = None
     #: Päckchen BB4: je Kalendermonat Σ SOLL/IST über die Jahre (Monatsverlauf «Summe aller Jahre»).
     monatswerte_summe: list[PVStringMonatSumme] = []
 
@@ -426,8 +428,9 @@ class PVStringsGesamtlaufzeitResponse(BaseModel):
     anzahl_jahre: int
     anzahl_monate: int
     prognose_gesamt_kwh: float
-    ist_gesamt_kwh: float
-    abweichung_gesamt_kwh: float
+    #: Harte Regel Nr. 6: Σ der Strings mit Wert; ohne einen davon ``None`` — keine Abweichung (wie die Jahres-Antwort).
+    ist_gesamt_kwh: Optional[float]
+    abweichung_gesamt_kwh: Optional[float]
     abweichung_gesamt_prozent: Optional[float]
 
     @computed_field  # type: ignore[prop-decorator]
@@ -685,8 +688,8 @@ async def get_pv_strings_gesamtlaufzeit(
         anlagen_leistung_kwp=anlage.leistung_kwp or 0,
         erstes_jahr=date.today().year, letztes_jahr=date.today().year,
         anzahl_jahre=0, anzahl_monate=0,
-        prognose_gesamt_kwh=0, ist_gesamt_kwh=0,
-        abweichung_gesamt_kwh=0, abweichung_gesamt_prozent=None,
+        prognose_gesamt_kwh=0, ist_gesamt_kwh=None,
+        abweichung_gesamt_kwh=None, abweichung_gesamt_prozent=None,
         strings=[], saisonal_aggregiert=[],
         bester_string=None, schlechtester_string=None,
     )
@@ -745,18 +748,19 @@ async def get_pv_strings_gesamtlaufzeit(
     )
     strings_data = []
     prognose_gesamt_total = 0
-    ist_gesamt_total = 0
+    ist_gesamt_total: Optional[float] = None
 
     for modul in pv_module:
         string_daten, prognose_string_gesamt, ist_string_gesamt = _string_gesamtlaufzeit(ctx, sammler, modul)
         strings_data.append(string_daten)
         prognose_gesamt_total += prognose_string_gesamt
-        ist_gesamt_total += ist_string_gesamt
+        if ist_string_gesamt is not None:   # Σ der Strings mit Wert; ohne einen davon kein Wert (Harte Regel Nr. 6)
+            ist_gesamt_total = (ist_gesamt_total or 0) + ist_string_gesamt
 
     saisonal_aggregiert = _saisonal_aggregiert(sammler)
 
-    abweichung_gesamt = ist_gesamt_total - prognose_gesamt_total
-    abweichung_gesamt_pct = (abweichung_gesamt / prognose_gesamt_total * 100) if prognose_gesamt_total > 0 else None
+    # Ohne IST keine Abweichung (Layer `soll_ist_monat`, dieselbe Regel wie die Jahres-Antwort `get_pv_strings`).
+    abweichung_gesamt, abweichung_gesamt_pct, _ = soll_ist_monat(ist_gesamt_total, prognose_gesamt_total)
     bester_string, schlechtester_string, vergleich_hinweis, vergleich_grund = _ranking(
         [(s.bezeichnung, s.performance_ratio_gesamt, s.ist_quelle) for s in strings_data], zeitraum="im Zeitraum",
     )
@@ -768,9 +772,9 @@ async def get_pv_strings_gesamtlaufzeit(
         erstes_jahr=erstes_jahr, letztes_jahr=letztes_jahr,
         anzahl_jahre=anzahl_jahre, anzahl_monate=anzahl_monate,
         prognose_gesamt_kwh=round(prognose_gesamt_total, 1),
-        ist_gesamt_kwh=round(ist_gesamt_total, 1),
-        abweichung_gesamt_kwh=round(abweichung_gesamt, 1),
-        abweichung_gesamt_prozent=round(abweichung_gesamt_pct, 1) if abweichung_gesamt_pct is not None else None,
+        ist_gesamt_kwh=_rund(ist_gesamt_total, 1),
+        abweichung_gesamt_kwh=_rund(abweichung_gesamt, 1),
+        abweichung_gesamt_prozent=_rund(abweichung_gesamt_pct, 1),
         strings=strings_data, saisonal_aggregiert=saisonal_aggregiert,
         bester_string=bester_string, schlechtester_string=schlechtester_string,
         ist_quelle=_rollup_quelle([s.ist_quelle for s in strings_data]),
@@ -875,6 +879,7 @@ def _string_gesamtlaufzeit(ctx: _LaufzeitKontext, sammler: _SaisonalSammler, mod
     """Die Gesamtlaufzeit-Zeile EINES Strings (RF-31: der Schleifenkörper der Route).
 
     Rückgabe ``(PVStringGesamtlaufzeit, prognose_string_gesamt, ist_string_gesamt)``; schreibt ``sammler`` fort.
+    ``ist_string_gesamt`` ist ``None``, wenn kein Jahr einen Wert trägt (Harte Regel Nr. 6).
     """
     modul_kwp = get_erzeuger_kwp(modul)
     params = modul.parameter or {}
@@ -882,7 +887,7 @@ def _string_gesamtlaufzeit(ctx: _LaufzeitKontext, sammler: _SaisonalSammler, mod
     neigung = modul.neigung_grad or params.get("neigung_grad")
     jahreswerte = []
     prognose_string_gesamt = 0
-    ist_string_gesamt = 0
+    ist_string_gesamt: Optional[float] = None
     string_saisonal: dict[int, dict] = {m: {"ist_summe": 0, "anzahl": 0} for m in range(1, 13)}
     modul_prognose = ctx.prognose_per_modul.get(modul.id)
     modul_quellen: list[str] = []
@@ -900,26 +905,27 @@ def _string_gesamtlaufzeit(ctx: _LaufzeitKontext, sammler: _SaisonalSammler, mod
         if jahreswert.ist_quelle != PV_QUELLE_FEHLT:
             modul_quellen.append(jahreswert.ist_quelle)
         prognose_string_gesamt += prognose_jahr
-        ist_string_gesamt += ist_jahr
+        if ist_jahr is not None:            # Σ der Jahre mit Wert; ohne eines davon kein Wert (Harte Regel Nr. 6)
+            ist_string_gesamt = (ist_string_gesamt or 0) + ist_jahr
 
     saisonalwerte = _string_saisonalwerte(ctx, sammler, modul, modul_kwp, modul_prognose, string_saisonal)
 
-    abweichung_gesamt = ist_string_gesamt - prognose_string_gesamt
-    abweichung_gesamt_pct = (abweichung_gesamt / prognose_string_gesamt * 100) if prognose_string_gesamt > 0 else None
-    perf_ratio_gesamt = (ist_string_gesamt / prognose_string_gesamt) if prognose_string_gesamt > 0 else None
-    spez_ertrag = (ist_string_gesamt / modul_kwp) if modul_kwp > 0 else None
+    # Ohne ein Jahr mit Wert kein IST: Abweichung, Prozent, Performance Ratio und spezifischer Ertrag «—» (Layer
+    # `soll_ist_monat`, wie die Jahres-Antwort); ein IST von 0 ist ein Wert.
+    abweichung_gesamt, abweichung_gesamt_pct, perf_ratio_gesamt = soll_ist_monat(ist_string_gesamt, prognose_string_gesamt)
+    spez_ertrag = (ist_string_gesamt / modul_kwp) if modul_kwp > 0 and ist_string_gesamt is not None else None
     return PVStringGesamtlaufzeit(
         investition_id=modul.id, bezeichnung=modul.bezeichnung,
         leistung_kwp=modul_kwp, ausrichtung=ausrichtung, neigung_grad=neigung,
         wechselrichter_name=ctx.wechselrichter_map.get(modul.parent_investition_id) if modul.parent_investition_id else None,
         prognose_gesamt_kwh=round(prognose_string_gesamt, 1),
-        ist_gesamt_kwh=round(ist_string_gesamt, 1),
-        abweichung_gesamt_prozent=round(abweichung_gesamt_pct, 1) if abweichung_gesamt_pct is not None else None,
+        ist_gesamt_kwh=_rund(ist_string_gesamt, 1),
+        abweichung_gesamt_prozent=_rund(abweichung_gesamt_pct, 1),
         performance_ratio_gesamt=round(perf_ratio_gesamt, 3) if perf_ratio_gesamt is not None else None,
         spezifischer_ertrag_kwh_kwp=round(spez_ertrag, 0) if spez_ertrag is not None else None,
         ist_quelle=_rollup_quelle(modul_quellen),
         jahreswerte=jahreswerte, saisonalwerte=saisonalwerte,
-        abweichung_gesamt_kwh=round(abweichung_gesamt, 1),
+        abweichung_gesamt_kwh=_rund(abweichung_gesamt, 1),
         monatswerte_summe=[
             PVStringMonatSumme(
                 monat=m, monat_name=MONATSNAMEN[m], prognose_summe_kwh=round(soll_summe_je_monat[m], 1),
@@ -937,7 +943,7 @@ def _string_jahreswert(ctx: _LaufzeitKontext, sammler: _SaisonalSammler, modul, 
 
     Rückgabe ``(PVStringJahreswert, prognose_jahr, ist_jahr, soll_je_monat)`` — ``soll_je_monat`` das SOLL je Monat mit
     IST (Päckchen BB4: Σ über die Jahre = Monatsverlauf «Summe aller Jahre»); schreibt ``string_saisonal`` und
-    ``sammler.saisonal_jahre`` fort.
+    ``sammler.saisonal_jahre`` fort. ``ist_jahr`` ist ``None``, wenn kein Monat des Jahres einen Wert trägt.
     """
     md_by_inv, ist_quellen, nenner_je_monat = ctx.md_by_inv, ctx.ist_quellen, ctx.nenner_je_monat
     months_with_data_year = set(md_by_inv.get(modul.id, {}).get(jahr, {}).keys())
@@ -963,16 +969,17 @@ def _string_jahreswert(ctx: _LaufzeitKontext, sammler: _SaisonalSammler, modul, 
         }
     # BB4: dieselbe Summe in derselben Reihenfolge wie bis dahin der Generator über `months_with_data_year`.
     prognose_jahr = sum(soll_je_monat.values())
-    ist_jahr = sum(md_by_inv.get(modul.id, {}).get(jahr, {}).get(m, 0) for m in range(1, 13))
-    abweichung_pct = ((ist_jahr - prognose_jahr) / prognose_jahr * 100) if prognose_jahr > 0 else None
-    perf_ratio = (ist_jahr / prognose_jahr) if prognose_jahr > 0 else None
+    # Harte Regel Nr. 6: Σ der Monate mit Wert; ohne einen davon kein IST, keine Abweichung (Layer `soll_ist_monat`).
+    monate_mit_wert = md_by_inv.get(modul.id, {}).get(jahr, {})
+    ist_jahr = sum(monate_mit_wert[m] for m in range(1, 13) if m in monate_mit_wert) if monate_mit_wert else None
+    _, abweichung_pct, perf_ratio = soll_ist_monat(ist_jahr, prognose_jahr)
     jahr_quelle = _rollup_quelle(
         ist_quellen[(modul.id, jahr, m)]
         for m in sorted(months_with_data_year) if (modul.id, jahr, m) in ist_quellen
     )
     jahreswert = PVStringJahreswert(
-        jahr=jahr, prognose_kwh=round(prognose_jahr, 1), ist_kwh=round(ist_jahr, 1),
-        abweichung_prozent=round(abweichung_pct, 1) if abweichung_pct is not None else None,
+        jahr=jahr, prognose_kwh=round(prognose_jahr, 1), ist_kwh=_rund(ist_jahr, 1),
+        abweichung_prozent=_rund(abweichung_pct, 1),
         performance_ratio=round(perf_ratio, 3) if perf_ratio is not None else None,
         ist_quelle=jahr_quelle,
     )

@@ -34,7 +34,7 @@ import { COLOR_CLASSES, type KomponentenColor } from '../../lib/komponentenStyle
  *  außerhalb der Kachel (Hub-Überblick «Auf einen Blick», P-433-2c) denselben Grad trägt statt eines neuen. */
 export const KPI_WERT_SCHRIFT = 'text-xl sm:text-2xl'
 
-export interface KPICardProps {
+interface KPICardBasis {
   title: string
   value: string | number
   unit?: string
@@ -46,7 +46,6 @@ export interface KPICardProps {
   color?: KomponentenColor
   size?: 'sm' | 'md' | 'lg'
   trend?: 'up' | 'down'
-  onClick?: () => void
   // A6-Tooltip-Slot (Berechnungsdetails)
   formel?: string
   berechnung?: string
@@ -61,11 +60,20 @@ export interface KPICardProps {
   titelZusatz?: React.ReactNode
   /** Die Unterzeile darf umbrechen statt zu kürzen (eine Unterzeile mit mehreren Angaben). Nur md/lg. */
   subtitleUmbruch?: boolean
-  /** Symbol «siehe Daten-Checker» neben dem Wert (`BefundVerweis`), wenn ein Befund den fehlenden Wert erklärt — aus der
-   *  Antwort, der Client bildet ihn nicht. Neben dem Wert in derselben Zeile; die Kachel wird nicht höher. Nicht mit
-   *  `onClick`. */
-  verweis?: BefundVerweisDaten | null
 }
+
+/** Die Kachel als Knopf (`onClick`) **oder** mit Symbol «siehe Daten-Checker» (`verweis`), nie beides: das Symbol ist
+ *  selbst ein Sprung in den Daten-Checker und läge sonst im Knopf (ein Sprung im Knopf). Der Typ schließt es aus. */
+type KPICardSprung =
+  | { onClick?: () => void; verweis?: never }
+  | {
+      onClick?: never
+      /** Symbol «siehe Daten-Checker» neben dem Wert (`BefundVerweis`), wenn ein Befund den fehlenden Wert erklärt —
+       *  aus der Antwort, der Client bildet ihn nicht. Neben dem Wert in derselben Zeile; die Kachel wird nicht höher. */
+      verweis?: BefundVerweisDaten | null
+    }
+
+export type KPICardProps = KPICardBasis & KPICardSprung
 
 export function KPICard({
   title,

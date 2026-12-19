@@ -33,7 +33,10 @@ from backend.services.kanal.bilanz_adapter import (
     tage_aus_kanaelen,
 )
 from backend.services.kanal.bilanz_quellenwahl import bilanz_benoetigte_kanaele, bilanz_quellenwahl_tag
-from backend.services.kanal.quellenwahl import QUELLE_BESTAND, QUELLE_KANAL
+from backend.services.kanal import bilanz_leser as bl
+from backend.services.kanal import merken
+from backend.services.kanal.pv_stunden import KATEGORIE_PV
+from backend.services.kanal.quellenwahl import QUELLE_BESTAND, QUELLE_KANAL, endet_mit_teilwert
 from backend.tests import achsen_matrix as am
 from backend.tests import kanal_bilanz_gleichheit as kg
 from backend.tests import pv_achse_matrix as mx
@@ -195,9 +198,12 @@ async def test_m03_sprungtage_beide_fassungen_gegen_die_zielwerte_von_teil_2():
 
 #: Der simulierte Tageslauf (Uhr absteigend, je Schritt werden die Zeilen entfernt, die der Stundenlauf um diese Zeit
 #: noch nicht geschrieben hätte: ``start_ts + 1 h + 5 min > jetzt``). Spalten: Wahl für den 02.07. und den 03.07.
+#: Seit 19.12.2026 (andauernde Lücke wie HA, ``quellenwahl.endet_mit_teilwert``) ist der abgeschlossene 02.07. auch vor
+#: der Morgenzeile gedeckt: der Balkon-Zähler steht auf ``endet_vor_bis`` mit Teilwert ⇒ Kanal (vorher Bestand). Um 00:30
+#: ist der 02.07. noch laufend (Schreibverzug der Lese-Schicht) ⇒ Bestand wie vorher.
 TAGESLAUF = (
     (datetime(2026, 7, 3, 7, 12), QUELLE_KANAL, QUELLE_KANAL),
-    (datetime(2026, 7, 3, 7, 3), QUELLE_BESTAND, QUELLE_BESTAND),
+    (datetime(2026, 7, 3, 7, 3), QUELLE_KANAL, QUELLE_BESTAND),
     (datetime(2026, 7, 3, 0, 30), QUELLE_BESTAND, QUELLE_BESTAND),
     (datetime(2026, 7, 2, 23, 15), QUELLE_BESTAND, QUELLE_BESTAND),
     (datetime(2026, 7, 2, 23, 9), QUELLE_KANAL, QUELLE_KANAL),
@@ -207,9 +213,14 @@ TAGESLAUF = (
 @pytest.mark.parametrize("fid", ["F08a", "F08b"])
 async def test_zaehler_ohne_nachtzeilen_tageslauf_der_quellenwahl(fid):
     """Auftrag Punkt 4, letzter Absatz (Bauplan Nachtrag E3 (3)): nachts (gemessen 23:15 bis 07:03) nimmt die
-    Bilanz-Gruppe für den eben beendeten 02.07. und den laufenden 03.07. den Bestand, ab der Morgenzeile (07:12)
-    wieder die Kanäle; um 23:09 ist der 02.07. noch laufend und gedeckt (Soll-Ende 22:00). Wann immer die Wahl
-    Kanal nennt, nennt der Kanal für den 02.07. dieselbe Zahl wie der Bestand — beide Fassungen."""
+    Bilanz-Gruppe für den laufenden 03.07. den Bestand, ab der Morgenzeile (07:12) wieder die Kanäle; der eben beendete
+    02.07. ist seit 19.12.2026 gedeckt, sobald er abgeschlossen ist (07:03: andauernde Lücke mit Teilwert wie HA, vorher
+    Bestand bis zur Morgenzeile); um 00:30 und 23:15 ist er noch laufend (Bestand), um 23:09 laufend und gedeckt
+    (Soll-Ende 22:00). Wann immer die Wahl Kanal nennt, nennt der Kanal für den abgeschlossenen 02.07. dieselbe Zahl wie
+    der Bestand: der Leser der Sichten (``bilanz_leser.kanal_tage``) und Fassung (a) immer, Fassung (b) des Prüf-Adapters
+    nur, wenn kein Zähler auf einem Teilwert steht — (b) fragt die PV-Tages-Präzedenz je Stunde (Modulkopf
+    ``bilanz_adapter``, H1) und verteilt an F08b um 07:03 den Anlagenzähler nach kWp (Balkon 1,56 statt 3,0 kWh); kein
+    Leser einer Sicht ruft (b). Gegenprobe im selben Lauf: um 07:12 (alle voll) gelten beide Fassungen."""
     tag = date(2026, 7, 2)
     async with kg.datenstand("pv", fid, "HA") as ds:
         bestand = (await kg.bestand_tage(ds.db, ds.aid))[tag]
@@ -225,7 +236,14 @@ async def test_zaehler_ohne_nachtzeilen_tageslauf_der_quellenwahl(fid):
             w03 = await bilanz_quellenwahl_tag(ds.db, ds.aid, date(2026, 7, 3), jetzt=ts)
             assert (w02.quelle, w03.quelle) == (soll_02, soll_03), (jetzt, w02.gruende, w03.gruende)
             if w02.quelle == QUELLE_KANAL and not w02.ergebnisse[benoetigt[0]].laufend:
-                for f in (FASSUNG_WIE_BESTAND, FASSUNG_WIE_HA):
+                teilwert = any(endet_mit_teilwert(z) for z in w02.ergebnisse.values())
+                merken.leeren()      # das Löschen oben läuft an den Schreibern (und ihrer Invalidierung) vorbei
+                sicht = (await bl.kanal_tage(ds.db, ds.aid, tag, tag, jetzt=ts))[tag]
+                assert sicht.komponenten_kwh == pytest.approx(bestand.komponenten_kwh, abs=kg.TOL_KOMP), jetzt
+                # HP-3: die Marke «Lücke am Rand» trägt der Tag, solange ein PV-Zähler ihn nicht ganz deckt (hier der Balkon).
+                assert (KATEGORIE_PV in sicht.randluecke_kategorien) is any(
+                    bl.randluecke(z) for z in w02.ergebnisse.values()), jetzt
+                for f in (FASSUNG_WIE_BESTAND,) if teilwert else (FASSUNG_WIE_BESTAND, FASSUNG_WIE_HA):
                     k = (await tage_aus_kanaelen(ds.db, ds.aid, tag, tag, fassung=f, jetzt=ts))[tag]
                     assert k.komponenten_kwh == pytest.approx(bestand.komponenten_kwh, abs=kg.TOL_KOMP), (jetzt, f)
                     assert k.bilanz.erzeugung_kwh == pytest.approx(bestand.bilanz.erzeugung_kwh, abs=kg.TOL_B_TAG)
@@ -269,7 +287,6 @@ def _w2_tag_soll(form, tag):
 
 @pytest.mark.parametrize("matrix,fid", [("pv", "W2-V"), ("pv", "W2-L"), ("achsen", "W2-E")])
 async def test_neue_formen_kanal_leser_trifft_weg2_und_a_bleibt_der_bestand(matrix, fid):
-    from backend.services.kanal import bilanz_leser as bl
 
     async with kg.datenstand(matrix, fid, "HA") as ds:
         ba, _bb = await kg.probe(ds)
@@ -301,7 +318,6 @@ async def test_lueckentag_traegt_die_luecke_wie_ha():
     10.06. nennt Süd 0 (der Zähler stand still), der 11.06. die ganze Lückenmenge 24 — wie das HA-Energie-Dashboard;
     der Anlagenzähler füllt nur die Lücke (das BKW ohne Zähler: 15 bzw. 0). Der Monat ist unverändert 360/180/90.
     Ohne T4 nähme die Quellenwahl beide Tage aus dem Bestand (Süd ``feiner_als_spanne``)."""
-    from backend.services.kanal import bilanz_leser as bl
 
     async with kg.datenstand("pv", "W2-L", "HA") as ds:
         t = await bl.kanal_tage(ds.db, ds.aid, date(2026, 6, 10), date(2026, 6, 11), jetzt=kg.JETZT_TS)

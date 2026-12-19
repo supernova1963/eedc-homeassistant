@@ -11,7 +11,7 @@ import { Parkbar } from '../park'
 import type { KomponentenColor } from '../../lib/komponentenStyle'
 import type { BefundVerweis } from '../../api/energie_profil'
 
-export interface KpiStripItem {
+interface KpiStripBasis {
   title: string
   value: string | number
   unit?: string
@@ -21,7 +21,6 @@ export interface KpiStripItem {
   subtitle?: string
   /** Trend-Pfeil ↑/↓ neben dem Wert. */
   trend?: 'up' | 'down'
-  onClick?: () => void
   // A6-Tooltip-Slot (Berechnungsdetails) — durchgereicht an KPICard.
   formel?: string
   berechnung?: string
@@ -47,9 +46,14 @@ export interface KpiStripItem {
   subtitleUmbruch?: boolean
   /** Ein eigenes Bild statt des Icons (z. B. das Wetter-Symbol), trägt seine Farbe selbst. */
   symbol?: ReactNode
-  /** Durchgereicht an KPICard: Symbol «siehe Daten-Checker» neben dem Wert (aus der Antwort). */
-  verweis?: BefundVerweis | null
 }
+
+/** Durchgereicht an KPICard: die Kachel als Knopf (`onClick`) oder mit Symbol «siehe Daten-Checker» neben dem Wert
+ *  (`verweis`, aus der Antwort) — nie beides (kein Sprung im Knopf, Typ wie `KPICardProps`). */
+export type KpiStripItem = KpiStripBasis & (
+  | { onClick?: () => void; verweis?: never }
+  | { onClick?: never; verweis?: BefundVerweis | null }
+)
 
 export function KpiStrip({ kpis }: { kpis: KpiStripItem[] }) {
   // Inhaltsabhängige Spaltenreduzierung (#243): auto-fit + minmax(248px) senkt die
@@ -68,7 +72,6 @@ export function KpiStrip({ kpis }: { kpis: KpiStripItem[] }) {
             trend={k.trend}
             color={k.color}
             icon={k.icon}
-            onClick={k.onClick}
             formel={k.formel}
             berechnung={k.berechnung}
             ergebnis={k.ergebnis}
@@ -77,7 +80,7 @@ export function KpiStrip({ kpis }: { kpis: KpiStripItem[] }) {
             titelZusatz={k.titelZusatz}
             subtitleUmbruch={k.subtitleUmbruch}
             symbol={k.symbol}
-            verweis={k.verweis}
+            {...(k.verweis !== undefined ? { verweis: k.verweis } : { onClick: k.onClick })}
           />
         )
         // parkId gesetzt → parkbar umhüllen (inert ohne ParkProvider). Ohne parkId

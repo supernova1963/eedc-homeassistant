@@ -54,7 +54,8 @@ export function laufzeitAlsJahr(r: PVStringsGesamtlaufzeitResponse): PVStringsRe
       ausrichtung: s.ausrichtung, neigung_grad: s.neigung_grad, wechselrichter_id: null,
       wechselrichter_name: s.wechselrichter_name,
       prognose_jahr_kwh: s.prognose_gesamt_kwh, ist_jahr_kwh: s.ist_gesamt_kwh,
-      abweichung_jahr_kwh: s.abweichung_gesamt_kwh ?? 0, abweichung_jahr_prozent: s.abweichung_gesamt_prozent,
+      // Ohne ein Jahr mit Wert kein IST und keine Abweichung (Backend `null`, Harte Regel Nr. 6) — keine 0.
+      abweichung_jahr_kwh: s.abweichung_gesamt_kwh ?? null, abweichung_jahr_prozent: s.abweichung_gesamt_prozent,
       performance_ratio_jahr: s.performance_ratio_gesamt, spezifischer_ertrag_kwh_kwp: s.spezifischer_ertrag_kwh_kwp,
       ist_quelle: s.ist_quelle,
       monatswerte: (s.monatswerte_summe ?? []).map((m) => ({
@@ -114,8 +115,10 @@ export function usePvStrings(anlageId: number, selectedYear: number | 'all', ver
       const yearData = multiYearData.get(jahr)
       if (!yearData) return null
       const entry: Record<string, number | string> = { name: jahr.toString(), jahr }
+      // Ein String ohne Performance Ratio im Jahr hat keinen Punkt (Lücke statt 0 %, Harte Regel Nr. 6); eine
+      // Performance Ratio von 0 (IST 0 gegen SOLL) ist ein Wert.
       yearData.strings.forEach((s) => {
-        entry[s.bezeichnung] = s.performance_ratio_jahr ? Math.round(s.performance_ratio_jahr * 100) : 0
+        if (s.performance_ratio_jahr != null) entry[s.bezeichnung] = Math.round(s.performance_ratio_jahr * 100)
       })
       // Ein Jahr ohne IST der Anlage hat keinen Punkt «Gesamt» (Lücke statt 100 %, Harte Regel Nr. 6)
       if (yearData.ist_gesamt_kwh != null) {

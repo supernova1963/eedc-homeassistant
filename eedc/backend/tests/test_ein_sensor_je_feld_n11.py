@@ -84,7 +84,9 @@ class _AlleTage:
     def __and__(self, _andere):
         return {True}
 #: Sprengsatz je Fall (Fund 1 nach H-N11-1): die Wahl für den ganzen Monat ohne die Tage vor dem Beginn von «Heim: Netz».
-SPRENG_GANZER_MONAT = {"nov_folgetag": 38.4, "nov2_v": 21.6}
+#: Seit Etappe 1 «HA-Parität», Lauf 6 (Entscheid Master H-b) zählt der Tag des Beginns (02.11. bzw. 01.11.) im Sprengsatz als
+#: Tag ohne Aufteilung mit: «Ladung gesamt» 36,0 ohne seinen abgeleiteten PV-Teil 18,4 = +17,6 (vorher 38,4 bzw. 21,6).
+SPRENG_GANZER_MONAT = {"nov_folgetag": 56.0, "nov2_v": 39.2}
 
 
 async def _monat_und_tage(w, zeit, keys, mon) -> tuple:
@@ -102,7 +104,7 @@ async def test_fund1_monat_des_beginns_ist_die_summe_der_tage(dbs, monkeypatch, 
     nicht) ⇒ der Monat nimmt «Heim: Netz» allein (18,0). **Entscheid Master H-N11-1:** beginnt die Quelle, die der Monat nach
     N-555 wählt («Heim: Netz»), erst im Monat und hat sie dort gezählte Tage, ist der Monat die Σ der Tage
     (``geraete_leser._netz_ab_dem_beginn``); Sprengsatz (``nov_folgetag``, ``nov2_v``): ohne sie die Wahl für den ganzen Monat
-    (38,4 bzw. 21,6). Deckt die gewählte Quelle den Monat, gilt N-555 unverändert (``COCKPIT_ANDERS``)."""
+    (56,0 bzw. 39,2; bis Etappe 1 «HA-Parität», Lauf 6: 38,4 bzw. 21,6). Deckt die gewählte Quelle den Monat, gilt N-555 unverändert (``COCKPIT_ANDERS``)."""
     import backend.services.kanal.geraete_leser as GL
 
     zeit, grund, a, lage, keys, mon, soll = FAELLE[fall]
@@ -142,8 +144,8 @@ async def test_fund1_monat_des_beginns_ist_die_summe_der_tage(dbs, monkeypatch, 
         assert spreng == 18.0, spreng
     if fall in SPRENG_GANZER_MONAT:
         assert round(spreng or 0, 2) == SPRENG_GANZER_MONAT[fall], spreng
-    if fall == "netz_neben_fahrverbrauch_folgetag":
-        assert round(spreng or 0, 2) == 38.4, spreng
+    if fall == "netz_neben_fahrverbrauch_folgetag":        # Lauf 6 (H-b): +17,6 aus dem 02.11. wie oben (vorher 38,4)
+        assert round(spreng or 0, 2) == 56.0, spreng
 
 
 async def _abschluss_november(w, werte: dict) -> None:

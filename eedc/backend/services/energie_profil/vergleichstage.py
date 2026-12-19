@@ -99,7 +99,7 @@ async def _stunden_der_kanal_tage(
     gemischt: set[date] = set()
     felder = (spalte.key,) if spalte is not None else ()
     for d in sorted(kanal):
-        zeilen = ((await pv_stunden_der_tage(db, anlage_id, d, d, felder=felder)).zeilen if ohne_sonstige
+        zeilen = ((await pv_stunden_der_tage(db, anlage_id, d, d, felder=felder, randluecke=False)).zeilen if ohne_sonstige
                   else await stunden_der_tage(db, anlage_id, d, d, felder=felder))
         for z in zeilen:
             if z.datum != d:

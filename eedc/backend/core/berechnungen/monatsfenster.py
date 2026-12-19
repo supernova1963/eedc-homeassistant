@@ -196,10 +196,12 @@ def soll_ist_monat(
     Wert), ist jede der drei Größen ``None`` («—»), nie «IST 0 gegen SOLL». Ein IST von 0 ist ein Wert: Abweichung
     ``−SOLL``, Performance Ratio 0. Prozent und Performance Ratio brauchen ein SOLL über 0.
 
-    Aufrufer: Komponenten → PV-Strings (`api/routes/cockpit/pv_strings.py`) — die Monatszeile je String und der
-    Monatsverlauf der Anlage (Σ der Strings, `monatsverlauf`); bis dahin rechnete der Client die Abweichung des
-    Monatsverlaufs selbst und nahm einen Monat ohne Wert als 0. Dazu die Anlagen-Summe des Jahres
-    (`ist_gesamt_kwh`/`abweichung_gesamt_kwh`): ohne einen String mit Jahreswert kein IST, keine Abweichung.
+    Aufrufer: `api/routes/cockpit/pv_strings.py` (Block „SOLL/IST pro PV-String“ unter Auswertungen → Prognose) — die
+    Monatszeile je String und der Monatsverlauf der Anlage (Σ der Strings, `monatsverlauf`); bis dahin rechnete der
+    Client die Abweichung des Monatsverlaufs selbst und nahm einen Monat ohne Wert als 0. Dazu die Anlagen-Summe des
+    Jahres (`ist_gesamt_kwh`/`abweichung_gesamt_kwh`): ohne einen String mit Jahreswert kein IST, keine Abweichung.
+    Die Laufzeit-Antwort (`/pv-strings-gesamtlaufzeit`; «Alle Jahre» desselben Blocks, Block «Vergleich» im
+    Komponenten-Hub der PV-Anlage) nimmt dieselbe Regel je Jahr, je String über die Jahre und für die Anlage.
     """
     if ist_kwh is None:
         return None, None, None

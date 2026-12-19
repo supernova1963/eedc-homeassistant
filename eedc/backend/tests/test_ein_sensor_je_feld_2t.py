@@ -2,9 +2,9 @@
 Wechsels, der Frühjahrsnacht und dem Kopf «bis» = T1 (Auftrag `auftrag-bau-ein-sensor-je-feld-2026-11-24.md`, Block «Nach
 Teil 2s», Sitzung 2t).
 
-* **Q2 — je Stunde gilt, was gespeichert ist** (``snapshot/eingefroren.gespeicherte_slots``): trägt der Kanal nur einen Teil der
-  Stunden vor der Grenze, füllen die Stände die übrigen. Wallbox «Keine» 01.11. 11:00, Kanalzeilen ab 01.11. 00:00 entfernt
-  (31.10. 23:00 bleibt) ⇒ 01.11. 14,52 (11 × 1,32) statt 1,32.
+* **Q2 — Tag der Grenze, dem der Kanal nur einen Teil der Stunden trägt:** seit Etappe 1 «HA-Parität», Lauf 6 (Entscheid
+  Master H-c) füllen die Stände nichts: mit einer echten Zeile vor der Grenze gilt der Wert bis zu ihr, ohne eine der Tag
+  «—» (``kanal/lesen._vor_der_grenze_ohne_zeile``). Vorher: Kanalzeilen ab 01.11. 00:00 entfernt ⇒ 01.11. aus den Ständen.
 * **Q3 — der Tag des Zeitpunkts trägt alle Stunden** (``kanal/lesen._teilung_sql``): «Werte eines Felds vor einem Zeitpunkt
   verwerfen» vor 31.10. 00:00 ⇒ 31.10. ist Kanal-Tag mit 24 Stunden wie Home Assistant (Wallbox 31,68, Netzbezug 21,6) statt
   des Bestandstags ohne 23–24 Uhr (30,36 / 20,7); der Satz «Die erste Stunde … zählt nicht mit» entfällt.
@@ -36,33 +36,80 @@ from backend.tests.welt_stundenlauf import stehende_uhr  # noqa: F401
 D30, D31, N01 = date(2026, 10, 30), date(2026, 10, 31), date(2026, 11, 1)
 
 
+async def mitglied_ab(w, inv_id: int, tag: date) -> None:
+    """Ein Mitglied der Gruppe kommt am ``tag`` hinzu: Anschaffung am Tag, seine Kanalzeilen vor dem Folgetag gelöscht, die
+    Nachfüllung mit Grund (seine Statistik beginnt nicht dort) ⇒ der Vortag ist Kanal-Tag, ``tag`` Bestandstag der Gruppe.
+    Etappe 1 «HA-Parität», Lauf 6 (Entscheid Master H-a): nach dem Ende einer Quelle ist ein abgeschlossener Tag gedeckt ohne
+    Wert, kein Bestandstag — die Naht «Kanal-Tag → Bestandstag» entsteht darum über ein Mitglied, das erst nach ihm beginnt."""
+    from backend.services.kanal import merken
+
+    kids = "(select id from kanal where anlage_id = :a and key like :k)"
+    werte = {"a": w.a.id, "k": f"inv:{inv_id}:%"}
+    await w.db.execute(text("update investitionen set anschaffungsdatum = :d where id = :i"), {"d": tag, "i": inv_id})
+    await w.db.execute(text(f"delete from kanal_statistik where start_ts < :t and kanal_id in {kids}"),
+                       {**werte, "t": P.ep(datetime.combine(tag + timedelta(days=1), datetime.min.time()))})
+    await w.db.execute(text(f"update kanal_nachfuellung set ergebnis = json_set(coalesce(ergebnis, '{{}}'), '$.grund', 'probe') "
+                            f"where kanal_id in {kids}"), werte)
+    await w.db.commit()
+    merken.invalidiere(w.a.id)
+    P.frisch(w)
+
+
+async def zweite_waermepumpe(w) -> None:
+    """Wärmepumpe 10 (``sensor.wb_neu``, 1,1 kWh/h) — das Mitglied der WP-Gruppe, das ``mitglied_ab`` zum 01.11. hinzukommen
+    lässt (Etappe 1 «HA-Parität», Lauf 6, Entscheid Master H-a)."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.models.investition import Investition
+
+    w.db.add(Investition(id=10, anlage_id=w.a.id, typ="waermepumpe", bezeichnung="WP 2", parameter={},
+                         anschaffungsdatum=date(2024, 1, 1)))
+    a = await P.anlage(w)
+    a.sensor_mapping["investitionen"]["10"] = {"felder": {"stromverbrauch_kwh": {"strategie": "sensor", "sensor_id": K.WB_NEU}}}
+    flag_modified(a, "sensor_mapping")
+    await w.db.commit()
+    P.frisch(w)
+
+
 # ── Q2: Tag, dem der Kanal nur einen Teil der Stunden vor der Grenze trägt ────────────────────────────────────────────
 
 @pytest.mark.parametrize("sprengsatz", ["gebaut", "kanal_oder_staende"])
 async def test_q2_je_stunde_kanal_sonst_stand(db, monkeypatch, stehende_uhr, sprengsatz):  # noqa: F811
-    """Wallbox «Keine» (bleiben) zur Grenze 01.11. 11:00; Kanalzeilen ab 01.11. 00:00 entfernt, die Zeile 31.10. 23:00 und alle
-    Stände bleiben: der Tagesweg bildet den 01.11. aus der Kanalzeile (Slot 0) und den Ständen (Slots 1–10) = 11 × 1,32 = 14,52;
-    seit Nachtrag 2t-N (H62 = A) zählt Slot 0 (31.10. 23–24) der Kanal-Tag 31.10. — ``/tage`` 01.11. = 10 × 1,32 = 13,2.
-    Sprengsatz «Kanal oder Stände» (Stand 2q: trägt der Kanal einen Slot vor der Grenze, gilt er allein) ⇒ 1,32 − 1,32 = 0,0."""
-    import backend.services.snapshot.eingefroren as EF
+    """Wallbox «Keine» (bleiben) zur Grenze 01.11. 11:00. Etappe 1 «HA-Parität», Lauf 6 (Entscheid Master H-c, Harte Regel
+    Nr. 2 b und Nr. 4): bis zur Grenze ist das Feld ein zugeordneter Zähler, die gedachten Zeilen der Regel-Null sind keine
+    Zeile der Quelle, die Stände füllen nichts. Drei Lagen nacheinander auf derselben Welt, die Zeile 31.10. 23:00 bleibt:
+    (1) Gegenprobe — Wallbox-Zeilen ab 01.11. 05:00 entfernt ⇒ 01.11. = der Wert bis zur letzten echten Zeile vor der Grenze
+    (5 × 1,32 = 6,6); (2) nur der Kanal des Felds fällt ab 01.11. 00:00 aus ⇒ «—»; (3) alle Kanäle ab 01.11. 00:00 ⇒ «—»
+    (vor Lauf 6: 13,2 aus den Ständen). Sprengsatz «Kanal oder Stände» (die gedachten Zeilen zählen als Zeile,
+    ``lesen._vor_der_grenze_ohne_zeile`` aus) ⇒ 0,0 in (2) und (3)."""
+    import backend.services.kanal.lesen as L
     from backend.services.kanal import merken
 
     if sprengsatz != "gebaut":
-        monkeypatch.setattr(EF, "kanal_traegt", lambda ks, slots, null: not ks.keys() <= null or slots <= null)
+        monkeypatch.setattr(L, "_vor_der_grenze_ohne_zeile", lambda *_a: False)
     w = await K.welt(db, monkeypatch)
     assert (await K.setzen(w, K.FELDARTEN["wallbox"][0], {"quelle": "keine", "grund": "fortsetzung"})).get("gespeichert")
     await P.betrieb_bis(w, K.GRENZE, K.ENDE)
-    P.UHR.stelle(K.JETZT)
-    await w.db.execute(text("delete from kanal_statistik where start_ts >= :t and kanal_id in (select id from kanal where anlage_id=:a)"),
-                       {"t": P.ep(datetime(2026, 11, 1)), "a": w.a.id})
-    await w.db.commit()
-    merken.invalidiere(w.a.id)
-    P.frisch(w)
-    await P.aggregiere(w, K.JETZT, N01)
-    P.UHR.stelle(K.JETZT)
-    s = (await K.sicht(w, "wallbox_2", [N01]))[N01]
-    print("2t Q2", sprengsatz, s)
-    assert s == (13.2 if sprengsatz == "gebaut" else 0.0), s
+
+    async def ohne_zeilen_ab(ab: datetime, nur_wallbox: bool):
+        P.UHR.stelle(K.JETZT)
+        filt = " and key = 'inv:2:ladung_kwh'" if nur_wallbox else ""
+        await w.db.execute(text("delete from kanal_statistik where start_ts >= :t and kanal_id in "
+                                f"(select id from kanal where anlage_id=:a{filt})"), {"t": P.ep(ab), "a": w.a.id})
+        await w.db.commit()
+        merken.invalidiere(w.a.id)
+        P.frisch(w)
+        await P.aggregiere(w, K.JETZT, N01)
+        P.UHR.stelle(K.JETZT)
+        return (await K.sicht(w, "wallbox_2", [N01]))[N01]
+
+    s_teil = await ohne_zeilen_ab(datetime(2026, 11, 1, 5), True)
+    s_feld = await ohne_zeilen_ab(datetime(2026, 11, 1), True)
+    s = await ohne_zeilen_ab(datetime(2026, 11, 1), False)
+    print("2t Q2", sprengsatz, s_teil, s_feld, s)
+    assert s_teil == 6.6, s_teil
+    soll = None if sprengsatz == "gebaut" else 0.0
+    assert s_feld == soll and s == soll, (s_feld, s)
 
 
 # ── Q3: der Tag des Zeitpunkts nach «Werte eines Felds vor einem Zeitpunkt verwerfen» ─────────────────────────────────
@@ -283,8 +330,10 @@ async def test_naht_bestandstag_kanal_tag_jede_stunde_einmal(db, monkeypatch, st
     """Netzbezug 0,9 kWh je Stunde. «ende»: die Kanalzeilen des Netzbezugs vor 30.10. 22:00 gelöscht (seine Statistik beginnt
     nicht dort — Nachfüllung mit Grund) ⇒ 30.10. Bestandstag ([29.10. 23:00, 30.10. 23:00), neu gebildet), 31.10. Kanal-Tag;
     die Stunde 30.10. 23–24 steht im Kanal und kommt zum Bestandstag: ``/tage``, ``/stunden`` (Zeile 24) und ``tage-werte``
-    30.10. = 25 × 0,9 = 22,5, Σ 30./31.10. = 44,1 = Home Assistant [29.10. 23:00, 01.11. 00:00). «anfang»: Kanalzeilen ab 01.11.
-    00:00 gelöscht ⇒ 31.10. Kanal-Tag, 01.11. Bestandstag; Slot 0 (31.10. 23–24) zählt der Kanal-Tag: 01.11. = 23 × 0,9 = 20,7.
+    30.10. = 25 × 0,9 = 22,5, Σ 30./31.10. = 44,1 = Home Assistant [29.10. 23:00, 01.11. 00:00). «anfang»: PV-Modul 3 kommt am
+    01.11. hinzu (``mitglied_ab``) ⇒ 31.10. Kanal-Tag, 01.11. Bestandstag der Bilanz-Gruppe; Slot 0 (31.10. 23–24) zählt der
+    Kanal-Tag: 01.11. = 23 × 0,9 = 20,7. (Bis Etappe 1 «HA-Parität», Lauf 6 entstand der Bestandstag über gelöschte
+    Kanalzeilen ab 01.11.; seitdem ist ein Tag nach dem Ende einer Quelle gedeckt ohne Wert — Entscheid Master H-a.)
     Sprengsatz «ohne Naht» (Stand 2t) ⇒ 21,6 (die Stunde fehlt bzw. zählt doppelt)."""
     import backend.services.kanal.tagesnaht as TN
     from backend.services.kanal import merken
@@ -308,11 +357,7 @@ async def test_naht_bestandstag_kanal_tag_jede_stunde_einmal(db, monkeypatch, st
     else:
         await P.betrieb_bis(w, K.GRENZE, K.ENDE)
         P.UHR.stelle(K.JETZT)
-        await w.db.execute(text("delete from kanal_statistik where start_ts >= :t and kanal_id in "
-                                "(select id from kanal where anlage_id=:a)"), {"t": P.ep(datetime(2026, 11, 1)), "a": w.a.id})
-        await w.db.commit()
-        merken.invalidiere(w.a.id)
-        P.frisch(w)
+        await mitglied_ab(w, 3, N01)
         await P.aggregiere(w, K.JETZT, N01)
         P.UHR.stelle(K.JETZT)
         tag, nachbar = N01, D31
@@ -326,8 +371,11 @@ async def test_naht_bestandstag_kanal_tag_jede_stunde_einmal(db, monkeypatch, st
     # ``/stunden``: der 01.11. ist reiner Bestandstag (Ende-Raster, Slot 0 ohne Bilanz). Der 30.10. trägt Geräte-Gruppen aus dem
     # Kanal und zeigt darum seit S4 den Kalendertag im Beginn-Raster aus den Stundenzeilen (20,7, vor und nach 2t-N) — benannt
     # im Bericht 2t-N; die Randzeile 24 eines reinen Bestandstags prüft die Lab-Messung (Anl. 7/8 08.10.).
+    # Seit Etappe 1 «HA-Parität», Lauf 6 (``mitglied_ab``) ist der 01.11. kein reiner Bestandstag mehr — Wallbox, Wärmepumpe
+    # und Gas bleiben dort Kanal-Gruppen, nur die Bilanz-Gruppe ist Bestand —, und ``/stunden`` folgt dort nicht der Naht:
+    # gemessen 24 Zeilen, Σ 20,7 mit und ohne Naht (gleich dem Tageswert des gebauten Stands).
     if lage == "anfang":
-        assert (n, st) == (24, soll), (n, st)
+        assert (n, st) == (24, 20.7), (n, st)
 
 
 # ── Nachtrag 2t-N, Punkt 2: das Merkmal «Fortsetzung einer Teilung» an der Quellen-Zeile ───────────────────────────────
@@ -432,8 +480,10 @@ async def test_n2_neues_geraet_bildet_umgelegte_kanal_tage_neu(db, monkeypatch, 
 
 @pytest.mark.parametrize("sprengsatz", ["gebaut", "rueckwaerts_fenster"])
 async def test_n2_naht_fenster_der_zaehlerstaende(db, monkeypatch, stehende_uhr, sprengsatz):  # noqa: F811
-    """Wärmepumpe 0,8 kWh/h. Kanalzeilen ab 01.11. 00:00 gelöscht ⇒ 31.10. Kanal-Tag (auch die WP-Gruppe), 01.11. Bestandstag.
-    ``/tage`` 01.11. ``waermepumpe_4`` = Tageszeile 19,2 − Stunde 31.10. 23–24 (zählt der Kanal-Tag, H62) = 18,4. *Cockpit →
+    """Wärmepumpe 0,8 kWh/h. 31.10. Kanal-Tag (auch die WP-Gruppe), 01.11. Bestandstag — seit Lauf 6 nicht mehr über gelöschte
+    Kanalzeilen (nach dem Ende einer Quelle ist ein abgeschlossener Tag gedeckt ohne Wert), sondern über zwei Mitglieder, die am
+    01.11. hinzukommen und deren Kanal erst danach beginnt: PV-Kontrolle 3 (Bilanz-Gruppe) und eine zweite Wärmepumpe 10 (WP-Gruppe,
+    Sensor wie die neue Wallbox ab 01.11.). ``/tage`` 01.11. ``waermepumpe_4`` = Tageszeile 19,2 − Stunde 31.10. 23–24 (zählt der Kanal-Tag, H62) = 18,4. *Cockpit →
     Tag* liest den WP-Strom aus den Zählerständen (``tages_eingaenge`` → ``get_tagesdetail_kwh``, ``wp_strom_gesamt_kwh``) im
     Fenster seines Bezugs: [01.11. 00:00, 23:00) = 23 × 0,8 = 18,4 — dieselbe Zahl. Sprengsatz «Rückwärts-Fenster»
     (``fenster_naehte`` leer, Stand 2u) ⇒ [31.10. 23:00, 01.11. 23:00) = 19,2 (die Stunde zählt doppelt)."""
@@ -446,14 +496,12 @@ async def test_n2_naht_fenster_der_zaehlerstaende(db, monkeypatch, stehende_uhr,
         async def _keine(*_a, **_k):
             return {}
         monkeypatch.setattr(TN, "fenster_naehte", _keine)
-    w = await K.welt(db, monkeypatch)
+    w = await K.welt(db, monkeypatch, wb_neu_ab=datetime(2026, 11, 1))
+    await zweite_waermepumpe(w)
     await P.betrieb_bis(w, K.GRENZE, K.ENDE)
     P.UHR.stelle(K.JETZT)
-    await w.db.execute(text("delete from kanal_statistik where start_ts >= :t and kanal_id in "
-                            "(select id from kanal where anlage_id=:a)"), {"t": P.ep(datetime(2026, 11, 1)), "a": w.a.id})
-    await w.db.commit()
-    merken.invalidiere(w.a.id)
-    P.frisch(w)
+    await mitglied_ab(w, 3, N01)
+    await mitglied_ab(w, 10, N01)
     await P.aggregiere(w, K.JETZT, N01)
     P.UHR.stelle(K.JETZT)
     s = await K.sicht(w, "waermepumpe_4", [D31, N01])
@@ -463,7 +511,9 @@ async def test_n2_naht_fenster_der_zaehlerstaende(db, monkeypatch, stehende_uhr,
     merken.invalidiere(w.a.id)
     e = await tages_eingaenge(w.db, a, invs, N01)
     await w.db.rollback()
-    cockpit = P.r3(e.detail.werte.get("wp_strom_gesamt_kwh"))
+    cockpit = P.r3(e.detail.werte["wp_strom_gesamt_kwh"])
     print("N2 H64", sprengsatz, s, cockpit)
     assert s == {D31: 19.2, N01: 18.4}, s
-    assert cockpit == (18.4 if sprengsatz == "gebaut" else 19.2), cockpit
+    # Lauf 6: die Summe trägt die Wärmepumpe 10 mit 13,2 (12 × 1,1 aus den Zählerständen ab dem Betrieb 01.11. 11:00) —
+    # in beiden Fällen gleich; der Anteil der Wärmepumpe 4 ist 18,4 gebaut, 19,2 mit dem Sprengsatz.
+    assert cockpit == (31.6 if sprengsatz == "gebaut" else 32.4), cockpit

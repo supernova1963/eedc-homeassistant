@@ -797,7 +797,7 @@ class EnergieprofilChecks:
 
         rows_je_tag: dict = {}
         kanal: set = set()
-        pv = await pv_stunden_der_tage(self.db, anlage.id, von, bis, felder=self._SPIKE_FELDER)
+        pv = await pv_stunden_der_tage(self.db, anlage.id, von, bis, felder=self._SPIKE_FELDER, randluecke=False)
         for row in pv.zeilen:
             if ist_beginn_raster(row):
                 kanal.add(row.datum)
@@ -955,11 +955,12 @@ class EnergieprofilChecks:
                 "An diesen Tagen kommen PV, Netz oder Speicher nicht aus den bei eedc gespeicherten Stundenwerten aus Home "
                 "Assistant und nicht aus den eigenen Zählerständen. eedc liest ihre Mengen deshalb aus seinen Stunden- und "
                 "Tageswerten von damals — so wie vor der Umstellung. Tage vor dem ersten gespeicherten Zählerstand sind "
-                "kein Fehler und brauchen keinen Handgriff. Liegen Tage danach, führt dort ein Zähler, der vorher schon "
-                "geliefert hat, keine Stundenwerte, und die Lücke dauert noch an — eine Lücke der Quelle, die an der "
-                "Quelle behoben wird. Den Zähler und seine Tage nennt der Hinweis «… keine Werte geliefert» (für einen "
-                "PV-Zähler «PV-Zähler … liefert keine Stundenwerte») mit seinem Lösungsweg. Liefert der Zähler wieder, "
-                "hat ein Tag der Lücke für ihn keinen Wert («—», wie in Home Assistant) und steht nicht mehr hier. "
+                "kein Fehler und brauchen keinen Handgriff. Liegen Tage danach, hat dort ein Zähler noch keinen "
+                "gespeicherten Stand oder seinen ersten erst im Lauf des Tages, während die übrigen schon liefern. Eine "
+                "Lücke eines Zählers, der schon geliefert hat, bringt keinen Tag hierher — ob er wieder liefert oder "
+                "die Lücke bis heute andauert: ein Tag der Lücke zeigt für ihn den Teil bis zu seinem letzten Stand "
+                "oder keinen Wert («—»), wie in Home Assistant. Den Zähler und seine Tage nennt der Hinweis «… keine "
+                "Werte geliefert» (für einen PV-Zähler «PV-Zähler … liefert keine Stundenwerte») mit seinem Lösungsweg. "
                 "eedc füllt die Lücke nicht. Mit gespeicherten Stundenwerten aus Home "
                 f"Assistant: {len(kanal)} Tag(e)."
             ),
@@ -1497,7 +1498,8 @@ class EnergieprofilChecks:
         # Ratio bleibt die der Tageszeile.
         from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag
 
-        pv_je_tag = await pv_ist_je_tag(self.db, anlage.id, tz_list)
+        # Lücke am Rand: der Wert gilt wie in Cockpit → Tag (``mit_randluecke``; die Prognose nimmt den Tag nicht, HP-3).
+        pv_je_tag = await pv_ist_je_tag(self.db, anlage.id, tz_list, mit_randluecke=True)
 
         # F-40 (#385): Tage, an denen ein Counter-Spike steht, sind für den
         # Doppelerfassungs-Verdacht **kein** Beleg — dort ist die Ursache bereits

@@ -349,6 +349,12 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 > und für die Karte „Heute“ der E-Mobilität: liefert der Ladezähler der Wallbox für heute keinen Wert, steht dort „—“,
 > nicht die Ladung aus der Leistung.
 >
+> **Ausfall, der bis heute andauert.** Liefert ein Zähler seit einem Zeitpunkt gar keine Werte mehr, zeigt eedc die
+> vergangenen Tage genauso wie bei einem Ausfall, nach dem der Zähler zurückkam: am ersten Tag den Teil bis zu seinem
+> letzten Wert, danach „—“ — jeweils nur bei diesem Zähler; die übrigen Zähler des Tages zeigen ihre Werte. Die Tage stehen
+> in der Tagesliste, der Monat und das Jahr zählen sie mit. Ein abgeschlossener Monat behält den Wert aus deinem
+> Monatsabschluss.
+>
 > **Tag mit 0 in der Quelle.** Führt der Zähler eine Zeile und zählt 0 – der Speicher hat nicht geladen, ein PV-Modul
 > oder Balkonkraftwerk hat nichts erzeugt –, zeigt eedc 0, nicht „—“, auch in der Tagestabelle, in der Spalte je
 > Erzeuger und in der Speicher-Tabelle von *Cockpit → Jahr*. An einem PV-Gerät mit Zähler steht dann die 0 des

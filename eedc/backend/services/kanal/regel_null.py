@@ -10,6 +10,12 @@ Zeilen in der Spanne gelten nicht (es gibt sie nur in nachgestellten Lagen). Dam
 Grenze als «gedeckt mit 0» — die Gruppe fällt nicht auf die Tageszeile zurück — und jede Summe und Ableitung (PV-Summe,
 Eigenverbrauch, Autarkie, Kosten, abgeleitete Kanäle) rechnet mit dieser 0 wie mit einem gemessenen Zuwachs.
 
+**Zeitraum über die Grenze (Etappe 1 «HA-Parität», Lauf 6, Entscheid Master H-c):** bis zur Grenze ist das Feld ein
+zugeordneter Zähler. Ein abgeschlossener Zeitraum, der vor der Grenze beginnt und in die Spanne reicht, hat den Wert bis zur
+Grenze, wenn der Kanal dort eine echte Zeile führt; führt er keine, ist er gedeckt ohne Wert («—»), nie 0 allein aus den
+gedachten Zeilen (Harte Regel «Zähler und HA-Parität» Nr. 2 b und Nr. 4). Dafür tragen gedachte Stände die Marke
+``regel_null`` (``lesen._Stand``), die Regel steht in ``lesen._vor_der_grenze_ohne_zeile``.
+
 Ohne gültige Zeile «Keine» mit «bleiben» (jede Anlage ohne einen solchen Wechsel, der Bestand) ändert sich nichts — kein
 Leser sieht eine gedachte Zeile.
 
@@ -71,15 +77,16 @@ def raender(vor: dict, nach: dict, kanaele, spannen: dict, punkte, se: int, stan
             letzte = _letzte_gedachte(g, e, se)
             danach = nach.get((k.id, e - _STUNDE)) if e is not None else None
 
-            def gedacht(s: int):
-                return stand(s, w.roh, w.offset) if ga <= s <= letzte else None
+            def gedacht(s: int, ohne_zeile: bool = True):
+                return stand(s, w.roh, w.offset, regel_null=ohne_zeile) if ga <= s <= letzte else None
             for t in punkte:
                 if e is not None and t > e - _STUNDE:
                     continue
                 if t <= ga:
                     n = nach.get((k.id, t))
                     if n is None or n.start_ts >= ga:
-                        nach[(k.id, t)] = gedacht(ga) or danach
+                        # Führt der Kanal die Zeile der Stunde vor der Grenze, vertritt der gedachte Stand eine echte Zeile.
+                        nach[(k.id, t)] = gedacht(ga, ohne_zeile=n is None or n.start_ts >= g) or danach
                     continue
                 sv = min(((t - 1) // _STUNDE) * _STUNDE, letzte)
                 vor[(k.id, t)] = gedacht(sv) or w

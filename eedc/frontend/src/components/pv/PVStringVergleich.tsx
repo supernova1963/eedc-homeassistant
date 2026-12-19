@@ -40,9 +40,27 @@ const PERFORMANCE_ERKLAERUNG =
   + 'Neigung sind darin bereits berücksichtigt. Für den Vergleich der Dächer '
   + 'untereinander zählt kWh/kWp, für das Gewicht am Gesamtertrag die Spalte „Anteil".'
 
-/** Ertragsanteil eines Strings am Gesamt-IST. Ohne Messwerte kein Anteil (R22-3). */
-function anteilText(kwh: number, gesamt: number): string {
-  return gesamt > 0 ? formatProzent((kwh / gesamt) * 100).text : '—'
+/** Ertragsanteil eines Strings am Gesamt-IST. Ohne Messwerte kein Anteil (R22-3); ein String oder eine Anlage ohne
+ *  IST (`null`, Harte Regel Nr. 6) hat ebenso keinen. Verteilung nach Anteil (erlaubt, CLAUDE.md «Rechenstellen»). */
+function anteilText(kwh: number | null, gesamt: number | null): string {
+  return kwh != null && gesamt != null && gesamt > 0 ? formatProzent((kwh / gesamt) * 100).text : '—'
+}
+
+/** Abweichung in % mit Vorzeichen (ohne Einheit). Ohne IST keine Abweichung — «—» statt «+0» (Harte Regel Nr. 6, wie
+ *  die Jahres-Sicht); ohne SOLL bleibt es bei der bisherigen Anzeige. */
+function abwZahl(prozent: number | null, ist: number | null): string {
+  if (ist == null) return '—'
+  return `${(prozent ?? 0) >= 0 ? '+' : ''}${prozent != null ? fmtZahl(prozent, 1) : '0'}`
+}
+
+/** Wie {@link abwZahl}, mit Einheit — ohne IST nur «—». */
+function abwText(prozent: number | null, ist: number | null): string {
+  return ist == null ? '—' : `${abwZahl(prozent, ist)} %`
+}
+
+/** IST in MWh; ohne IST «—» (kein «0,0 MWh»). */
+function mwhText(kwh: number | null): string {
+  return kwh == null ? '—' : `${fmtZahl(kwh / 1000, 1)} MWh`
 }
 
 interface Props {
@@ -126,7 +144,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
     if (!data?.strings || data.strings.length === 0) return []
 
     // Gruppiere nach Jahr
-    const byYear: Record<number, Record<string, { soll: number; ist: number }>> = {}
+    const byYear: Record<number, Record<string, { soll: number; ist: number | null }>> = {}
 
     for (const s of data.strings) {
       for (const jw of s.jahreswerte) {
@@ -146,7 +164,8 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
           const vals = strings[s.bezeichnung]
           if (vals) {
             row[`${s.bezeichnung} SOLL`] = Math.round(vals.soll)
-            row[`${s.bezeichnung} IST`] = Math.round(vals.ist)
+            // Ein Jahr ohne Wert des Strings hat keinen IST-Balken (Lücke statt 0, Harte Regel Nr. 6).
+            if (vals.ist != null) row[`${s.bezeichnung} IST`] = Math.round(vals.ist)
           }
         }
         return row
@@ -159,7 +178,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
     return data.strings.map(s => ({
       name: s.bezeichnung,
       SOLL: Math.round(s.prognose_gesamt_kwh),
-      IST: Math.round(s.ist_gesamt_kwh),
+      IST: s.ist_gesamt_kwh != null ? Math.round(s.ist_gesamt_kwh) : null,
       deltaLabel: s.abweichung_gesamt_prozent != null
         ? `${s.abweichung_gesamt_prozent >= 0 ? '+' : ''}${fmtZahl(s.abweichung_gesamt_prozent, 0)} %`
         : '',
@@ -330,7 +349,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
         /></Parkbar>}
         <Parkbar id="kpi:pv-ist" titel="IST (Erzeugt)"><KPICard
           title="IST (Erzeugt)"
-          value={fmtZahl(data.ist_gesamt_kwh / 1000, 1)}
+          value={data.ist_gesamt_kwh != null ? fmtZahl(data.ist_gesamt_kwh / 1000, 1) : '—'}
           unit="MWh"
           color="yellow"
           icon={Sun}
@@ -338,7 +357,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
         /></Parkbar>
         {hatPrognose && <Parkbar id="kpi:pv-abweichung" titel="Abweichung"><KPICard
           title="Abweichung"
-          value={`${(data.abweichung_gesamt_prozent ?? 0) >= 0 ? '+' : ''}${data.abweichung_gesamt_prozent != null ? fmtZahl(data.abweichung_gesamt_prozent, 1) : '0'}`}
+          value={abwZahl(data.abweichung_gesamt_prozent, data.ist_gesamt_kwh)}
           unit="%"
           color={(data.abweichung_gesamt_prozent ?? 0) >= 0 ? 'green' : 'red'}
           icon={(data.abweichung_gesamt_prozent ?? 0) >= 0 ? TrendingUp : TrendingDown}
@@ -529,7 +548,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
                   : []),
                 {
                   label: 'IST',
-                  wert: `${fmtZahl(s.ist_gesamt_kwh / 1000, 1)} MWh`,
+                  wert: mwhText(s.ist_gesamt_kwh),
                   wertKlasse: 'font-medium',
                   wertStil: { color: STRING_COLORS[idx % STRING_COLORS.length] },
                 },
@@ -537,7 +556,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
                 ...(hatPrognose
                   ? [{
                       label: 'Abw.',
-                      wert: `${(s.abweichung_gesamt_prozent ?? 0) >= 0 ? '+' : ''}${s.abweichung_gesamt_prozent != null ? fmtZahl(s.abweichung_gesamt_prozent, 1) : '0'} %`,
+                      wert: abwText(s.abweichung_gesamt_prozent, s.ist_gesamt_kwh),
                       wertKlasse: (s.abweichung_gesamt_prozent ?? 0) >= 0 ? 'text-green-600' : 'text-red-600',
                     }]
                   : []),
@@ -565,13 +584,13 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
                   : []),
                 {
                   label: 'IST',
-                  wert: `${fmtZahl(data.ist_gesamt_kwh / 1000, 1)} MWh`,
+                  wert: mwhText(data.ist_gesamt_kwh),
                   wertKlasse: 'font-medium text-gray-900 dark:text-white',
                 },
                 ...(hatPrognose
                   ? [{
                       label: 'Abw.',
-                      wert: `${(data.abweichung_gesamt_prozent ?? 0) >= 0 ? '+' : ''}${data.abweichung_gesamt_prozent != null ? fmtZahl(data.abweichung_gesamt_prozent, 1) : '0'} %`,
+                      wert: abwText(data.abweichung_gesamt_prozent, data.ist_gesamt_kwh),
                       wertKlasse: (data.abweichung_gesamt_prozent ?? 0) >= 0 ? 'text-green-600' : 'text-red-600',
                     }]
                   : []),
@@ -627,7 +646,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
                   {fmtZahl(s.prognose_gesamt_kwh / 1000, 1)} MWh
                 </td>}
                 <td className={`${ZELLE} text-right font-medium`} style={{ color: STRING_COLORS[idx % STRING_COLORS.length] }}>
-                  {fmtZahl(s.ist_gesamt_kwh / 1000, 1)} MWh
+                  {mwhText(s.ist_gesamt_kwh)}
                 </td>
                 <td className={`${ZELLE} text-right text-gray-600 dark:text-gray-400`}>
                   {anteilText(s.ist_gesamt_kwh, data.ist_gesamt_kwh)}
@@ -635,8 +654,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
                 {hatPrognose && <td className={`${ZELLE} text-right ${
                   (s.abweichung_gesamt_prozent ?? 0) >= 0 ? 'text-green-600' : 'text-red-600'
                 }`}>
-                  {(s.abweichung_gesamt_prozent ?? 0) >= 0 ? '+' : ''}
-                  {s.abweichung_gesamt_prozent != null ? fmtZahl(s.abweichung_gesamt_prozent, 1) : '0'} %
+                  {abwText(s.abweichung_gesamt_prozent, s.ist_gesamt_kwh)}
                 </td>}
                 {hatPrognose && <td className={`${ZELLE} text-right`}>
                   <PerformanceBadge ratio={s.performance_ratio_gesamt} />
@@ -657,11 +675,10 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
                 <td className={`${ZELLE} text-right text-gray-600 dark:text-gray-400`}>{fmtZahl(data.anlagen_leistung_kwp, 1)}</td>
                 <td className={`${ZELLE} text-gray-600 dark:text-gray-400`}>-</td>
                 {hatPrognose && <td className={`${ZELLE} text-right text-blue-600 dark:text-blue-400`}>{fmtZahl(data.prognose_gesamt_kwh / 1000, 1)} MWh</td>}
-                <td className={`${ZELLE} text-right font-medium text-gray-900 dark:text-white`}>{fmtZahl(data.ist_gesamt_kwh / 1000, 1)} MWh</td>
-                <td className={`${ZELLE} text-right text-gray-600 dark:text-gray-400`}>{data.ist_gesamt_kwh > 0 ? formatProzent(100).text : '—'}</td>
+                <td className={`${ZELLE} text-right font-medium text-gray-900 dark:text-white`}>{mwhText(data.ist_gesamt_kwh)}</td>
+                <td className={`${ZELLE} text-right text-gray-600 dark:text-gray-400`}>{data.ist_gesamt_kwh != null && data.ist_gesamt_kwh > 0 ? formatProzent(100).text : '—'}</td>
                 {hatPrognose && <td className={`${ZELLE} text-right ${(data.abweichung_gesamt_prozent ?? 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                  {(data.abweichung_gesamt_prozent ?? 0) >= 0 ? '+' : ''}
-                  {data.abweichung_gesamt_prozent != null ? fmtZahl(data.abweichung_gesamt_prozent, 1) : '0'} %
+                  {abwText(data.abweichung_gesamt_prozent, data.ist_gesamt_kwh)}
                 </td>}
                 {/* Kein Gesamt-Performance-Badge: die SOLL-Basen der Strings sind
                     verschieden gewichtet — ein Mittelwert daraus wäre erfunden. */}

@@ -1112,6 +1112,11 @@ async def miss_pv_strings(db: AsyncSession, anlage_id: int, ids: dict[str, int])
     }
 
 
+def _ohne_wert_kein_segment(kwh: Optional[float]) -> float:
+    """``gemessen.get(m.id)?.get(j) ?? 0`` des Adapters: ein Jahr ohne Wert ist im Stapel kein Segment."""
+    return kwh if kwh is not None else 0.0
+
+
 def komponenten_verlauf(aggregiert: list[dict], module: list[dict], pv_strings: Optional[dict]) -> dict:
     """Komponenten → PV-Anlage → Verlauf, die zwei Stapel je Jahr — Nachbildung von
     ``frontend/src/v4/komponentenAdapter.tsx::pvVerlauf`` (:269-345), unverändert bis auf die
@@ -1138,7 +1143,8 @@ def komponenten_verlauf(aggregiert: list[dict], module: list[dict], pv_strings: 
     out = {}
     for j, y in jahre.items():
         if hat_modulwerte:
-            module_summe = sum(gemessen.get(m["id"], {}).get(j, 0.0) for m in module)
+            # Ein Jahr ohne Wert des Moduls kommt als None (Harte Regel Nr. 6) — im Stapel kein Segment (`?? 0`, :449).
+            module_summe = sum(_ohne_wert_kein_segment(gemessen.get(m["id"], {}).get(j)) for m in module)
         else:
             module_summe = sum(y["erz"] * (m["kwp"] or 0.0) / total_kwp for m in module) if total_kwp else 0.0
         out[j] = {"erzeugung": _r(module_summe + y["zusatz"]), "verwendung": _r(y["verw"])}

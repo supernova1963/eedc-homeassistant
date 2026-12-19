@@ -298,11 +298,17 @@ async def test_pv_zaehler_ohne_stundenwerte(db, monkeypatch):
     # Symbol «siehe Daten-Checker» in Cockpit → Tag (Lauf 5): dieselbe Deckung entscheidet, ob am «—» ein Verweis steht.
     # Dazu ein Netzbezug-Zähler, der an jedem Tag Zeilen mit 0 führt. Am 5.–7.1. fehlen PV und Einspeisung und beide
     # Befunde nennen den Tag; der 8.1. (Bündel), der 10.1. (Zeilen ab 12 Uhr) und der 4.1. tragen Werte; der Netzbezug
-    # zeigt 0 ohne Symbol. Die Lücke ab dem 17.1. dauert an: die Route liefert für diese Tage keine Zeile (Cockpit → Tag
-    # zeigt «keine Daten für diesen Tag» mit Grund, wie bisher). Steht die Uhr der Befunde so, dass der 5.–7.1. vor ihrem
-    # Fenster liegt, bleibt das «—» ohne Symbol; ohne laufende Quelle (Lage 2) ebenso (Gegenproben im selben Test).
+    # zeigt 0 ohne Symbol. Die Lücke ab dem 17.1. dauert an: seit 19.12.2026 zeigt eedc diese Tage wie eine Lücke mit
+    # Rückkehr — als Zeile ohne Zahl an PV und Einspeisung mit demselben Symbol, der Netzbezug mit seinen Zeilen 0 (vorher
+    # lieferte die Route für sie keine Zeile). Steht die Uhr der Befunde so, dass der 5.–7.1. vor ihrem Fenster liegt,
+    # bleibt das «—» ohne Symbol; ohne laufende Quelle (Lage 2) ebenso (Gegenproben im selben Test).
     from backend.api.routes.energie_profil.tage import get_tage_werte
 
+    # Vor dem Netzbezug-Zähler führt am 17.–19.1. kein Zähler der Bilanz eine Zeile: die Zeile ohne Zahl trägt auch keinen
+    # Wirkungsgrad des Speichers und keine Quelle dazu (vorher «keine-ladung»); Gegenprobe 4.1. mit Werten.
+    leer = {z.datum.day: z for z in await get_tage_werte(a.id, datetime(2026, 1, 4).date(), JETZT.date(), db)}
+    assert [leer[d].speicher_effizienz_quelle for d in (17, 18, 19)] == [None] * 3, leer[17]
+    assert leer[4].speicher_effizienz_quelle is not None
     a.sensor_mapping = {**a.sensor_mapping, "basis": {
         **a.sensor_mapping["basis"], "netzbezug": {"strategie": "sensor", "sensor_id": "sensor.netz"}}}
     await _kanal(db, a.id, "basis:netzbezug", _null, entitaet="sensor.netz")
@@ -316,14 +322,15 @@ async def test_pv_zaehler_ohne_stundenwerte(db, monkeypatch):
             "siehe Daten-Checker.")
     zl_v = ("zaehler_ohne_tageswerte", "info", "Der Zähler hat an diesem Tag keine Werte geliefert — siehe Daten-Checker.")
     assert {d: v for d, v in verweise.items() if v} == {
-        d: {"erzeugung": pv_v, "einspeisung": zl_v} for d in (5, 6, 7)}, verweise
-    assert sorted(zeilen) == list(range(4, 17)) and all(z.netzbezug == 0 for z in zeilen.values())
+        d: {"erzeugung": pv_v, "einspeisung": zl_v} for d in (5, 6, 7, 17, 18, 19)}, verweise
+    assert sorted(zeilen) == list(range(4, 20)) and all(z.netzbezug == 0 for z in zeilen.values())
+    assert all(zeilen[d].erzeugung is None and zeilen[d].einspeisung is None for d in (17, 18, 19))
     assert zeilen[10].einspeisung is not None and zeilen[8].erzeugung is not None
     spaeter = datetime(2026, 4, 7, 12, 0)    # der 7.1. ist der 91. Tag zurück: eben vor dem Fenster
     monkeypatch.setattr(zl, "uhr", lambda: spaeter)
     monkeypatch.setattr("backend.services.daten_checker.pv_zaehler_luecke.uhr", lambda: spaeter)
     zeilen, verweise = await tage()
-    assert zeilen[7].erzeugung is None and zeilen[7].einspeisung is None and not any(verweise.values())
+    assert zeilen[7].erzeugung is None and zeilen[7].einspeisung is None and not any(verweise[d] for d in range(4, 17))
     monkeypatch.setattr(zl, "uhr", lambda: JETZT)
 
     # Lage 2 — dieselben Zeilen, Home Assistant nicht erreichbar ⇒ kein Befund, die Prüfung ist «nicht ausführbar».
@@ -332,7 +339,7 @@ async def test_pv_zaehler_ohne_stundenwerte(db, monkeypatch):
     zaehler_befunde, nicht = await _zaehler_tage_befunde(db, a.id)
     assert zaehler_befunde == [] and [n["grund"] for n in nicht] == ["Home Assistant nicht erreichbar"]
     zeilen, verweise = await tage()
-    assert sorted(zeilen) == list(range(4, 17)) and not any(verweise.values()) and zeilen[6].erzeugung is None
+    assert sorted(zeilen) == list(range(4, 20)) and not any(verweise.values()) and zeilen[6].erzeugung is None
 
     # Lage 3 — kein Ausfall: gemessene 0 kWh (Schnee ab 15.1.), Wechselrichter nachts ohne Zeilen, ein Zähler, der nur
     # einmal am Abend meldet. Und eine Anlage ohne PV-Zähler. Je ⇒ kein Befund, nichts «nicht ausführbar».

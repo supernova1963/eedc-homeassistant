@@ -20,7 +20,8 @@ Assistant den FRÜHEREN Sensor (+5 kWh ab der Zeile 28.10. 12:00). Feldarten (ei
 
 Alle Felder gehören zur Bilanz-Gruppe — mit vollem Kanal ist jeder Tag ein **Kanal-Tag** (Art ``kanal``: die Sicht liest den
 Kanal, ``aggregate_day`` schreibt keine Mengen, ``mengen_weiche``). Art ``bestand``: dieselbe Welt, der Kanal des Netzbezugs
-endet mit der Zeile 26.10. 23:00 (nach dem Einzug gekürzt, die Mitschrift hängt) ⇒ jeder Tag ab 27.10. ist ein **Bestandstag**
+beginnt erst am 31.10. 00:00 (nach dem Einzug gekürzt, seit Lauf 6 der Etappe «HA-Parität», ``_ohne_netz_kanal``) ⇒ jeder Tag
+27.–30.10. ist ein **Bestandstag**
 — der Tagesweg rechnet das eingefrorene Feld (Kanal-Schlüssel, gelesen aus dem Kanal) mit den HA-Entitäten der anderen Felder in
 EINER Tagestabelle (``baue_tagestabelle``), die Sicht liest die Tageszeile. BKW-Rest gibt es nur an Bestandstagen, die Kindlücke
 des BKW nur am Kanal-Tag (``FAELLE``).
@@ -84,7 +85,7 @@ FELDARTEN = {
     "speicher": Feldart("inv:5:ladung_kwh", "inv_energy_5_ladung_kwh", "sensor.sp_lad", "sensor.sp_lad_neu", 0.5, 600.0,
                         "batterie_5", "batterie_kw", {"sensor.sp_ent": 0.3},
                         {"vor": -4.8, "t1_fenster": -6.1, "t1_tag": -6.2, "nach": -7.2, "berichtigt": -9.8,
-                         "stunde": (-0.2, -0.3), "vor_27": -4.6},
+                         "stunde": (-0.2, -0.3)},
                         inv=[("speicher", 5, None, {"ladung_kwh": "sensor.sp_lad", "entladung_kwh": "sensor.sp_ent"})]),
     # Aggregat 2,0 → 1,8/h, pv_1 0,6/h gemessen (14,4/Tag) ⇒ pv_3 = Aggregat − 14,4: vor 48 − 14,4 = 33,6; Fenster
     # 11 × 2,0 + 13 × 1,8 = 45,4 ⇒ 31,0; Kalendertag 10 × 2,0 + 14 × 1,8 = 45,2 ⇒ 30,8; nach 43,2 ⇒ 28,8; berichtigt 38,6.
@@ -92,13 +93,13 @@ FELDARTEN = {
     "pv_gesamt": Feldart("basis:pv_gesamt", "basis_energy_pv_gesamt_kwh", "sensor.pvg", "sensor.pvg_neu", 2.0, 1800.0,
                          "pv_3", "pv_kw", {},
                          {"vor": 33.6, "t1_fenster": 31.0, "t1_tag": 30.8, "nach": 28.8, "berichtigt": 38.6,
-                          "stunde": (2.0, 1.8), "vor_27": 32.2}),
+                          "stunde": (2.0, 1.8)}),
     # sonstige_6: vor 24 × 0,7 = 16,8; Fenster 11 × 0,7 + 13 × 0,5 = 14,2; Kalendertag 10 × 0,7 + 14 × 0,5 = 14,0; nach 12,0;
     # berichtigt 21,8. Stunde pv_kw = PV-Modul 0,6 + Erzeuger = 1,3 / 1,1.
     "sonstiges": Feldart("inv:6:erzeugung_kwh", "inv_energy_6_erzeugung_kwh", "sensor.so", "sensor.so_neu", 0.7, 500.0,
                          "sonstige_6", "pv_kw", {},
                          {"vor": 16.8, "t1_fenster": 14.2, "t1_tag": 14.0, "nach": 12.0, "berichtigt": 21.8,
-                          "stunde": (1.3, 1.1), "vor_27": 16.1},
+                          "stunde": (1.3, 1.1)},
                          inv=[("sonstiges", 6, None, {"erzeugung_kwh": "sensor.so"})]),
     # BKW-Rest (Bestandspfad E4, ``bkw_restwerte``): bkw_7 = BKW − Kind 0,3: vor 0,5/h, neu 0,6/h ⇒ vor 12,0; Fenster
     # 11 × 0,5 + 13 × 0,6 = 13,3; nach 24 × 0,6 = 14,4; berichtigt 17,0. Stunde pv_kw = PV-Modul 0,6 + Kind + Rest = 0,6 + BKW
@@ -153,10 +154,16 @@ async def _tabellen(w, von: str, nach: str) -> None:
 
 
 async def _ohne_netz_kanal(w, vorsatz: str) -> None:
-    """Art ``bestand``: der Kanal des Netzbezugs endet mit der Zeile 26.10. 23:00 (die Mitschrift hängt) ⇒ er deckt keinen
-    Tag ab 27.10. ⇒ die Bilanz-Gruppe wählt den Bestand; der Tagesweg liest den Netzbezug aus HA."""
-    await w.db.execute(text(f"delete from {vorsatz}kanal_statistik where start_ts >= :v and kanal_id in (select id from kanal "
-                            "where key = 'basis:netzbezug' and anlage_id = :a)"), {"v": P.ep(datetime(2026, 10, 27)), "a": w.a.id})
+    """Art ``bestand``: der Kanal des Netzbezugs beginnt erst am 31.10. 00:00 (seine Zeilen davor gelöscht, die Nachfüllung
+    mit Grund — seine Statistik beginnt nicht dort) ⇒ er deckt keinen Tag bis 30.10. ⇒ die Bilanz-Gruppe wählt den Bestand; der
+    Tagesweg liest den Netzbezug aus HA. Bis Etappe 1 «HA-Parität», Lauf 6 endete der Kanal mit der Zeile 26.10. 23:00; seitdem
+    ist ein abgeschlossener Tag nach dem Ende einer Quelle gedeckt ohne Wert (Harte Regel Nr. 2 b und Nr. 3), kein Bestandstag —
+    die Welt bildet ihre Bestandstage darum über eine Quelle, die erst nach ihnen beginnt (Entscheid Master H-a)."""
+    kid = "(select id from kanal where key = 'basis:netzbezug' and anlage_id = :a)"
+    await w.db.execute(text(f"delete from {vorsatz}kanal_statistik where start_ts < :v and kanal_id = {kid}"),
+                       {"v": P.ep(datetime(2026, 10, 31)), "a": w.a.id})
+    await w.db.execute(text(f"update {vorsatz}kanal_nachfuellung set ergebnis = json_set(coalesce(ergebnis, '{{}}'), '$.grund', "
+                            f"'probe') where kanal_id = {kid}"), {"a": w.a.id})
     await w.db.commit()
 
 
@@ -322,11 +329,10 @@ async def _tag_von_t1(w, fa: Feldart, art: str) -> dict:
 def _soll(fa: Feldart, art: str) -> dict:
     s = fa.soll
     vor_feld = {"sicht": s["vor"], **({"zeile": s["vor"]} if art == "bestand" else {})}
-    # Nachtrag 2t-N (H62 = A): an Bestandstagen ist der 26.10. Kanal-Tag (der Netz-Kanal endet mit seiner Zeile 23:00) — er
-    # zählt die Stunde 26.10. 23–24; die Sicht des 27.10. nimmt Slot 0 heraus (``vor_27`` = vor − eine Stunde des früheren
-    # Sensors; BKW-Rest trägt am Kanal-Tag nichts, dort bleibt es bei ``vor``). Die Tageszeile bleibt, wie sie ist.
-    vor_27 = {**vor_feld, "sicht": s.get("vor_27", s["vor"])} if art == "bestand" else vor_feld
-    vor = {"27": vor_27, "28": vor_feld, "fehler": None, "andere": {}}
+    # Bis Etappe 1 «HA-Parität», Lauf 6 war an Bestandstagen der 26.10. Kanal-Tag (der Netz-Kanal endete mit seiner Zeile
+    # 23:00) und die Sicht des 27.10. nahm Slot 0 heraus (Nachtrag 2t-N, H62 = A). Seit der Netz-Kanal erst am 31.10. beginnt
+    # (``_ohne_netz_kanal``), ist auch der 26.10. Bestandstag — keine Naht vor dem 27.10., die Sicht zählt alle 24 Stunden.
+    vor = {"27": vor_feld, "28": vor_feld, "fehler": None, "andere": {}}
     if art == "bestand":
         t1 = {"sicht": s["t1_fenster"], "zeile": s["t1_fenster"], "fehler": None, "andere": {},
               "stunden": [s["stunde"][0]] * 11 + [s["stunde"][1]] * 13}

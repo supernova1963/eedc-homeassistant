@@ -487,8 +487,10 @@ async def _monat_aus_tagen(db, stamm: _Stamm, fenster: tuple[int, int], jetzt: i
 def gedeckt_delta(z: Optional[Zeitraum], lueckentag: bool) -> Optional[float]:
     """Das Δ eines Kanals, der den Zeitraum deckt und darin eine Zeile führt — sonst ``None``. Die Regel steht EINMAL, in
     der Bilanz (``bilanz_leser.gedeckt_mit_wert``): voll gedeckt, oder an einem beendeten Tag (``lueckentag``) ein Rand in
-    einer Spanne > Tag mit ``teil_delta`` (die Menge der Lücke steht an der ersten Stunde danach). Ein Tag ganz in der Lücke
-    hat keinen Wert (HP-1, docs/HA-PARITAET.md), bleibt aber gedeckt (``ist_gedeckt``). Fund-Päckchen E (N-818): die
+    einer Spanne > Tag mit ``teil_delta`` (die Menge der Lücke steht an der ersten Stunde danach), oder an einem
+    abgeschlossenen Tag oder Monat eine Lücke, die bis heute andauert (``endet_vor_bis``, ``teil_delta`` bis zur letzten
+    Zeile — wie HA, 19.12.2026). Ein Tag ganz in der Lücke hat keinen Wert (HP-1, docs/HA-PARITAET.md), bleibt aber
+    gedeckt (``ist_gedeckt``). Fund-Päckchen E (N-818): die
     Gerätegruppen (E-Mobilität, Sonstiges, Wärmepumpe) wählen ihren Tag mit derselben Regel."""
     return gedeckt_mit_wert(z, lueckentag)[1]
 

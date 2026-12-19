@@ -333,7 +333,7 @@ async def _pv_tagessumme(
     tz = tz_result.scalar_one_or_none()
     if tz is None:
         return None
-    pv = (await pv_ist_je_tag(db, anlage_id, [tz])).get(datum)
+    pv = (await pv_ist_je_tag(db, anlage_id, [tz], mit_randluecke=True)).get(datum)
     return round(pv, 2) if pv is not None else None
 
 

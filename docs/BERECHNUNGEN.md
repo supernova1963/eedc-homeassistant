@@ -227,7 +227,8 @@ Felder erfasst.
 >    sind konservativ gesetzt, nicht gemessen; bei einem sehr kleinen Balkonkraftwerk neben großen Strings kann (v) auch mit echten
 >    Verlusten greifen — dann entfällt der Abzug. Die **Prognose** (Aussichten) nimmt ihre Eigenverbrauchsquote aus der Historie
 >    inklusive Verluste.
-> 4. **Entweder-oder:** je Zeitraum der erste Kanal einer Ersatzgruppe mit voller Deckung.
+> 4. **Entweder-oder:** je Zeitraum der erste Kanal einer Ersatzgruppe mit Deckung (voll, oder an einem abgeschlossenen
+>    Zeitraum mit einer Lücke, die bis heute andauert, mit seinem Teilwert — `quellenwahl.deckt`).
 > 5. **Untergrenze 0 einmal je Zeitraum:** die Klemme wirkt je Zeitraum, nicht je Tag — in der Aufteilung je Gerät und, wenn ein
 >    Gerät ohne eigenen Kanal den Rest des Anlagenzählers trägt, auch in der **PV-Summe und den Wandlungsverlusten**; an Tagen, an
 >    denen der Rest klemmt, ist deshalb Σ Tage ≠ Monat um genau die am Tag geklemmte Menge (benannte Grenze, N-760).
@@ -247,6 +248,14 @@ Felder erfasst.
 > `modus_split_monat`, `tages_eingaenge` der Wärmepumpe), die eigenen Zählerstände des Tagesdetails nicht
 > (`kanal_tagesdetail.detail_aus_kanaelen`: der Schlüssel entfällt, Grund «keine Zählerstände»), am laufenden Tag die
 > Live-Ladung nicht in der Karte «Heute» der E-Mobilität (`EmobHeuteZeile.zaehler_ohne_zeile`).
+> **Andauernde Lücke wie HA (seit 19.12.2026, Etappe 1, Lauf 6):** liefert ein Zähler seit einem Zeitpunkt keine Zeile
+> mehr, zeigt ein abgeschlossener Tag (und Monat) dasselbe wie in einer Lücke mit Rückkehr — mit Zeile den Teilwert bis zur
+> letzten Zeile, ohne Zeile «—»; die Gruppe bleibt beim Kanal, ein anderer Zähler behält seinen Wert, nichts füllt
+> (`quellenwahl.endet_mit_teilwert`/`deckt`, `bilanz_leser._gedeckt`, Grund `GRUND_ENDET_VOR_BIS`). Bis dahin fiel der
+> ganze Tag auf die Tageszeile des Bestands zurück, bis der Zähler wieder lieferte. Der laufende Zeitraum bleibt, wie er
+> war; der Monatsabschluss geht vor. Leser, die einen Zeitraum nur voll gedeckt nehmen (Schreiber ohne Bestätigung des
+> Anwenders, Monatsabschluss-Vorschlag, Daten-Checker «Datenquelle Monatswert», Preis- und Netzanteil-Leser), bleiben
+> dabei (HA-PARITAET §5). Für die Prognose ist ein solcher Tag kein Vergleichstag (§4.1f «Welche Tage», HP-3).
 > **Zeile mit 0 ⇒ 0 (Harte Regel Nr. 2 c, Etappe 1, Lauf 2):** führt der Zähler am Tag eine Zeile, gilt ihr Wert, auch 0
 > — am Speicher (`TagesBilanz.speicher_ladung_erfasst`/`speicher_entladung_erfasst`, gesetzt in
 > `bilanz_zeitraum` aus den Kategorien der Komposition; `tage-werte` zeigt mit Marke den Wert, ohne Marke am Tag des
@@ -259,7 +268,7 @@ Felder erfasst.
 > gespeicherten Wert (Teilsumme), geht er der 0 der Tage vor (Nr. 7, `bau._pv_aus_tagen`). Monatssummen ändern sich
 > dadurch nicht.
 > **Quellenwahl:** je Tag und je Monat EINE Wahl für alle Eingänge der Gruppe — die Kanäle nur, wenn jeder benötigte
-> Kanal den Zeitraum voll deckt; sonst rechnet der bisherige Leser den ganzen Zeitraum aus Tages- und Stundenzeilen
+> Kanal den Zeitraum deckt (voll, oder mit dem Teilwert einer andauernden Lücke, oben); sonst rechnet der bisherige Leser den ganzen Zeitraum aus Tages- und Stundenzeilen
 > mit den unten beschriebenen Regeln (**Bestandspfad**, Lesart 1 — für die Mengen nur Tage und Monate ohne volle Kanal-Deckung).
 > Nicht umgestellt sind die E-Mobilitäts-Aufteilung derselben Monatszeile und die stundengepaarten Spalten (Direktverbrauch,
 > Überschuss, Defizit) — sie bleiben aus den Stundenzeilen. Der Kalendermonat je Sensor („Aus HA laden", Import,
@@ -3980,8 +3989,8 @@ Anlagen-Zeile ist je Jahr die Σ der in diesem Monat aktiven Strings, über die 
 kein SOLL (0 wie sein IST-Mittel). Der Hinweis über der Sicht, die gespeicherte PVGIS-Prognose passe nicht zur Anlage, vergleicht die
 Prognose-kWp mit den **heute aktiven** Strings (N-684). Der PDF-Jahresbericht nutzt denselben Weg (Pro-Modul-Werte vor kWp-Verteilung).
 
-**Faire Vergleichsbasis:** SOLL wird NUR für Monate gezählt, die auch IST-Daten haben (kein aufgeblähtes SOLL bei Teil-Jahren). In
-*Komponenten → PV-Strings* (Jahressicht) trägt ein Monat ohne IST-Wert die Zeile mit SOLL **0**, IST, Abweichung, Prozent und
+**Faire Vergleichsbasis:** SOLL wird NUR für Monate gezählt, die auch IST-Daten haben (kein aufgeblähtes SOLL bei Teil-Jahren). Im
+Block „SOLL/IST pro PV-String“ unter *Auswertungen → Prognose* (Jahressicht) trägt ein Monat ohne IST-Wert die Zeile mit SOLL **0**, IST, Abweichung, Prozent und
 Performance Ratio ohne Wert («—», `None`), und geht nicht in das Jahres-SOLL des Strings ein
 (`api/routes/cockpit/pv_strings.py::_string_im_jahr`, Quote im Layer `core/berechnungen/monatsfenster.py::soll_ist_monat`). Ein Monat
 mit IST 0 bleibt 0 mit voller Abweichung (Harte Regel «Zähler und HA-Parität» Nr. 2 c und Nr. 6, seit 18.12.2026; vorher trug der
@@ -4264,7 +4273,11 @@ ist_summe_kwh(Monat)      = Σ über die Jahre des Monats-IST
 Das ist **die Summe**, nicht das Saisonal-Mittel (`saisonalwerte`, ohne F-34 und über die Monate, in denen der String aktiv war).
 Die Platzierung entscheidet `_ranking` über die Laufzeit-Quelle je String (ein verteiltes Jahr macht ihn «verteilt»); ein Jahr,
 in dem ein String noch keinen Wert hatte (`fehlt`), sperrt sie nicht — anders als die Jahressicht jenes Jahres. Der Mehrjahres-Chart
-(Performance je Jahr) liest weiter die Jahres-Antworten selbst.
+(Performance je Jahr) liest weiter die Jahres-Antworten selbst; ein String ohne Performance Ratio ist dort eine Lücke, kein Punkt.
+**Ohne Wert (Harte Regel Nr. 6, seit 19.12.2026):** das IST eines Strings ist die Σ seiner Jahre mit Wert; trägt kein Jahr
+einen Wert, hat er kein IST, keine Abweichung, keine Performance Ratio und keinen spezifischen Ertrag (Layer
+`monatsfenster.soll_ist_monat`, wie die Jahressicht); die Anlagen-Summe zählt die Strings mit Wert, ohne einen davon kein
+Wert (`ist_gesamt_kwh`, `abweichung_gesamt_kwh` optional). Ein IST von 0 ist ein Wert.
 
 **Bester und schwächster String** (`api/routes/cockpit/pv_strings.py::_ranking`, beide Sichten):
 
@@ -5086,7 +5099,14 @@ Tage             = gemeinsame Tage der Tabelle;  unter 20: belastbar = false (di
 **Welche Tage.** Ein Tag zählt mit Tagesvergleich (nicht in `tage_ohne_tagesvergleich`) und Ist.
 Eine Zeile entsteht, wenn sie an mindestens einem solchen Tag einen Wert hat; **gemeinsame Tage** = die Tage, an denen
 jede Zeile der Tabelle einen Wert hat. Ohne jede Quellen-Zeile bleibt die Tabelle leer. Ein Tag mit Ist 0,0 zählt (der
-Lernfaktor und der Korrektur-Wächter lassen Tage mit Ist ≤ 0,5 kWh aus).
+Lernfaktor und der Korrektur-Wächter lassen Tage mit Ist ≤ 0,5 kWh aus). **Kein Vergleichstag ist ein Tag, an dem ein
+PV-Zähler der Anlage nicht den ganzen Tag gedeckt ist** (HP-3 in [HA-PARITAET](HA-PARITAET.md) §3, seit 19.12.2026): eine
+Lücke am Rand des Tages — sie dauert bis heute an (Teilwert bis zur letzten Zeile), oder der Tag ist der erste eines
+Ausfalls oder der Tag der Rückkehr, der die Menge der Lücke trägt. Er hat für Güte, Spanne und Lernfaktor kein Ist, und
+das Korrekturprofil nimmt ihn nicht (eine Marke aus der Lese-Schicht: `bilanz_leser.randluecke` →
+`KanalTag.randluecke_kategorien` → `kanal_stunden.pv_ist_je_tag`, `pv_ist_heute.PvStunden.randluecke_tage`). Die Anzeige
+zeigt den Tag wie Home Assistant; ein Tag mit einer kurzen Lücke im Inneren, an dem der Zähler Anfang und Ende deckt,
+bleibt Vergleichstag.
 
 **Vergleichsmenge je Tabelle** (Regelblatt: «Vergleichsmenge einer Tabelle = die Tage, an denen jede Zeile der Tabelle
 einen Wert hat»). Die Antwort trägt zwei Tabellen mit **eigenen** gemeinsamen Tagen, jede mit eigenem `tage`, eigenem
@@ -6427,7 +6447,7 @@ hat (HA-PARITAET §1). Ein gültiger Stand, der seit dem letzten Snapshot eingin
 geschrieben, zum Zeitpunkt seines Eingangs. Ist der Broker getrennt (`cache.verbunden` falsch), schreibt der Snapshot
 nichts. Ein Sender, der verbunden ist und nichts Neues meldet, bleibt gültig: sein letzter Stand wird weiter geschrieben
 (Stunde mit Änderung 0, keine Altersgrenze). Eine Stunde ohne Rohstand hat keine Kanal-Zeile; ein Tag ganz ohne Zeile hat
-für den Zähler keinen Wert («—», sobald der Zähler wieder liefert; HA-PARITAET §5 «Lücke, die bis heute andauert») und steht im Daten-Checker (`zaehler_ohne_tageswerte`, PV: `pv_zaehler_ohne_stundenwerte`);
+für den Zähler keinen Wert («—», auch solange die Lücke andauert — seit 19.12.2026; vorher erst, sobald der Zähler wieder lieferte) und steht im Daten-Checker (`zaehler_ohne_tageswerte`, PV: `pv_zaehler_ohne_stundenwerte`);
 die Menge der Lücke steht in der ersten Stunde mit Stand, der Monat bleibt unverändert. Bis 19.12.2026 verwarf der Empfang eine
 Nicht-Zahl, der Snapshot schrieb den alten Stand weiter (Stunden mit Menge 0 statt ohne Zeile), `nan`/`inf` gingen als Stand
 durch, und ein getrennter Broker schrieb weiter. Proben: `test_p433_2b_k3_mitschrift.py`

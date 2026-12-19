@@ -51,11 +51,17 @@ deckt ``[von, bis)`` voll, wenn
   ``min(bis, soll_ende(jetzt))``. Für einen abgeschlossenen Zeitraum ist das die Zeile der letzten Stunde vor ``bis``
   oder eine spätere; für den laufenden reicht der Stand, den der Stundenlauf schon geschrieben haben muss
   (``SCHREIBVERZUG_S``) ⇒ sonst ``endet_vor_bis``.
+  **Andauernde Lücke wie HA** (docs/HA-PARITAET.md §5, 19.12.2026): ``endet_vor_bis`` an einem abgeschlossenen Zeitraum
+  (``laufend`` falsch) ist kein Grund, die Quelle zu wechseln — die Quellenwahl nimmt den Kanal mit ``teil_delta``
+  (letzter Stand im Zeitraum minus letzter Stand davor, Harte Regel Nr. 5), ohne Zeile im Zeitraum ohne Wert
+  (``quellenwahl.deckt``, ``bilanz_leser.gedeckt_mit_wert``). Das ist dieselbe Menge, die HA für den Zeitraum führt, und
+  dasselbe, was ein Tag einer Lücke mit Rückkehr zeigt. Der laufende Zeitraum bleibt bei der Regel oben.
   **Benannte Eigenschaft — Zähler ohne Nachtzeilen** (Entscheid Master 06.10.): ein Zähler, für den HA nachts keine
-  Zeile schreibt (Wechselrichter „nicht verfügbar", Matrix-Form F08), erreicht das Ende des eben beendeten und des
-  laufenden Tages erst mit seiner Morgenzeile — die Quellenwahl nimmt dann nachts (gemessen 23:10–07:10) den Bestand und
-  morgens wieder den Kanal. Die Werte sind in beiden Quellen gleich (beide haben nachts nichts). Gewollt: eine
-  „Ruhe-Toleranz" könnte einen schlafenden Zähler nicht von einem toten unterscheiden. Beobachtet in E4 an F08a/F08b.
+  Zeile schreibt (Wechselrichter „nicht verfügbar", Matrix-Form F08), erreicht das Ende des laufenden Tages erst mit
+  seiner Morgenzeile — die Quellenwahl nimmt für den **laufenden** Tag nachts den Bestand und morgens wieder den Kanal;
+  der eben beendete Tag ist, sobald er abgeschlossen ist, ein Tag der andauernden Lücke (Kanal mit dem Wert bis zur
+  letzten Zeile — nachts hat der Zähler nichts). Gewollt: eine „Ruhe-Toleranz" könnte einen schlafenden Zähler nicht von
+  einem toten unterscheiden. Beobachtet in E4 an F08a/F08b.
 * (c) der Zeitraum nicht feiner ist als die Spanne, in der einer seiner Ränder liegt ⇒ sonst ``feiner_als_spanne``.
 
 Eine **Spanne** ist der Abstand zweier aufeinanderfolgender Stände (``start_ts`` − ``start_ts`` der Vorzeile;
@@ -438,6 +444,9 @@ class _Stand:
     mqtt_beginn: bool = False
     #: Nur am «nach»-Stand: die erste Stunde der Fortsetzung einer geteilten Quelle (``_teilung_sql``) — davor Kanalwert 0.
     teilung: bool = False
+    #: Nur an gedachten Ständen der Regel-Null (``regel_null.raender``): an seiner Stelle führt der Kanal keine Zeile vor der
+    #: Grenze — ein Zeitraum aus einem echten Stand bis zu ihm ist «gedeckt, kein Wert» (``_vor_der_grenze_ohne_zeile``).
+    regel_null: bool = False
 
     @property
     def ende(self) -> int:
@@ -541,6 +550,16 @@ def _nur_mengen(kanaele: Sequence[Kanal]) -> None:
             raise ValueError(f"Kanal {k.key}: ein Mittelwert hat kein Δ — mittel() benutzen")
 
 
+def _vor_der_grenze_ohne_zeile(a: Optional[_Stand], f: Optional[_Stand], b: Optional[_Stand], laufend: bool) -> bool:
+    """Regel-Null (K1 «Keine» mit «Bisherige Werte bleiben»), Harte Regel «Zähler und HA-Parität» Nr. 2 b und Nr. 4: ein
+    abgeschlossener Zeitraum, der vor der Grenze beginnt (``a`` echt), in die Spanne reicht (``b`` gedacht) und bis zur Grenze
+    keine echte Zeile des Kanals trägt (``f`` gedacht oder keiner) — bis zur Grenze war der Zähler zugeordnet, die gedachten
+    Zeilen sind keine Zeile der Quelle: gedeckt, kein Wert (wie ein Kanal nach seiner letzten Zeile), nie 0 allein aus ihnen.
+    Mit einer echten Zeile vor der Grenze gilt der Wert bis zur Grenze; ganz in der Spanne und laufend bleibt alles."""
+    return (not laufend and a is not None and not a.regel_null and b is not None and b.regel_null
+            and (f is None or f.regel_null))
+
+
 def _zeitraum_aus(k: Kanal, von: int, bis: int, a: Optional[_Stand], f: Optional[_Stand], b: Optional[_Stand],
                   nach_bis: Optional[_Stand], ende_vor: Optional[_Stand], ende_nach: Optional[_Stand],
                   jetzt: int) -> Zeitraum:
@@ -575,12 +594,13 @@ def _zeitraum_aus(k: Kanal, von: int, bis: int, a: Optional[_Stand], f: Optional
         anfang = None
     rechenbar = anfang is not None and b is not None and b.start_ts >= anfang.start_ts
     roh_delta = _brueckenwert(b) - _brueckenwert(anfang) if rechenbar else None
+    ohne_zeile = _vor_der_grenze_ohne_zeile(a, f, b, laufend)
 
     if b is None:
         grund = GRUND_KEINE_ZEILE          # kein Stand im oder vor dem Zeitraum
     elif a is None:
         grund = GRUND_BEGINNT_NACH_VON
-    elif not erreicht:
+    elif not erreicht or ohne_zeile:
         grund = GRUND_ENDET_VOR_BIS
     elif rand is not None and rand > bis - von:
         grund = GRUND_FEINER_ALS_SPANNE
@@ -596,7 +616,7 @@ def _zeitraum_aus(k: Kanal, von: int, bis: int, a: Optional[_Stand], f: Optional
         rand_spanne=rand, voll=voll, grund=grund, laufend=laufend,
         wert_von=_kanalwert(k.art, anfang) if rechenbar else None,
         wert_bis=_kanalwert(k.art, b) if rechenbar else None,
-        traegt_zeile=b is not None and b.start_ts >= von,
+        traegt_zeile=b is not None and b.start_ts >= von and not ohne_zeile,
     )
 
 

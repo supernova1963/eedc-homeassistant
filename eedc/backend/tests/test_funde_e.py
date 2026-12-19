@@ -314,7 +314,9 @@ async def test_hp1_tag_ohne_zeile_ohne_einspeisung_und_ohne_erloes(db, monkeypat
     assert (z[nov].einspeisung, z[nov].einspeise_erloes, z[nov].netto_ertrag, z[nov].netto_bilanz) == (None, None, None, None)
     assert z[nov2].einspeisung == 48.0                                   # die Menge der Lücke am ersten Tag mit Zeile
     # Lauf 2 (HP-1): die PV-Zähler führen am 31.10. keine Zeile, die Einspeisung schon — der Tag hat kein PV-Ist (Lernfaktor,
-    # Daten-Checker, Reparatur; bis 18.12.2026: 0,0) und keine PV-Module-Spalte; Gegenprobe 01.11. mit Zeile.
+    # Daten-Checker, Reparatur; bis 18.12.2026: 0,0) und keine PV-Module-Spalte; Gegenprobe 01.11. mit Zeile. Der 01.11. ist
+    # der Tag der Rückkehr (er trägt die Menge der Lücke, ``feiner_als_spanne``): seit 19.12.2026 kein Vergleichstag der
+    # Prognose (HP-3, ohne Ist), sein Wert gilt für Anzeige, Daten-Checker und Reparatur (``mit_randluecke``).
     from backend.services.energie_profil.kanal_stunden import pv_ist_je_tag
     from backend.models.tages_energie_profil import TagesZusammenfassung as _TZ
     from sqlalchemy import select as _select
@@ -323,7 +325,16 @@ async def test_hp1_tag_ohne_zeile_ohne_einspeisung_und_ohne_erloes(db, monkeypat
     ist = await pv_ist_je_tag(w.db, w.a.id, tzs)
     await w.db.commit()
     assert (ist[okt], z[okt].pv_anlage) == (None, None), (ist, z[okt].pv_anlage)
-    assert ist[nov] > 0 and z[nov].pv_anlage == pytest.approx(ist[nov], abs=1e-3)
+    wert = await pv_ist_je_tag(w.db, w.a.id, tzs, mit_randluecke=True)
+    await w.db.commit()
+    assert ist[nov] is None and wert[okt] is None, (ist, wert)
+    assert wert[nov] > 0 and z[nov].pv_anlage == pytest.approx(wert[nov], abs=1e-3)
+    # Dieselbe Marke für das Korrekturprofil (``PvStunden.randluecke_tage``); der 02.11. ist voll gedeckt (Gegenprobe).
+    from backend.services.energie_profil.pv_ist_heute import pv_stunden_der_tage
+
+    p = await pv_stunden_der_tage(w.db, w.a.id, okt, nov2)
+    await w.db.commit()
+    assert {okt, nov} <= p.randluecke_tage and nov2 not in p.randluecke_tage, p.randluecke_tage
     # Ladung des Tages im Tag-Detail (Harte Regel Nr. 4): die Stundenzeilen des 01.11. tragen eine Leistungs-Serie der
     # Wallbox und eines E-Autos ohne Zähler (dieselbe Ladung, je 1,5 kWh je Stunde). Die Wallbox hat einen Zähler ⇒ keine
     # Füllung aus der Leistung, auch nicht über die Serie des Autos (Fachregel E-1) — der Tag bleibt «—».
@@ -469,10 +480,13 @@ async def test_e2_echter_fehler_am_kanal_tag_bleibt_befund_mit_handgriff(db, mon
 
 
 async def test_e2_bestandstag_und_gemischter_tag(db, monkeypatch, stehende_uhr):
-    """Der Spiegel des WP-Stroms endet am 27.10. um 12:00 (Quelle endet ⇒ die WP-Gruppe liest 27.–29.10. aus dem Bestand:
-    beide Seiten im Fenster wie bisher), die E-Mobilität an denselben Tagen aus den Kanälen mit einem Nachtlauf der Wallbox
-    (27.10. 23–24 Uhr 10,0 kWh): die Wallbox vergleicht am Kalendertag (kein Befund), die Wärmepumpe im Fenster — eine
-    falsche Tageszeile am 28.10. bleibt Befund."""
+    """Der Spiegel des WP-Stroms endet am 27.10. um 12:00 — seit 19.12.2026 bleibt die WP-Gruppe an den abgeschlossenen
+    27.–29.10. beim Kanal (andauernde Lücke wie HA: der 27.10. mit dem Teilwert bis 12:00, der 28./29.10. ohne Wert; vorher
+    Bestand), die E-Mobilität an denselben Tagen aus den Kanälen mit einem Nachtlauf der Wallbox (27.10. 23–24 Uhr
+    10,0 kWh): die Wallbox vergleicht am Kalendertag (kein Befund). Eine falsche Tageszeile am 28.10. zeigt eedc an diesem
+    Kanal-Tag nicht (kein Wert, nichts füllt) und vergleicht sie nicht (seit 4b (C1)); den Ausfall nennt «Zähler ohne
+    Tageswerte» (vorher: Bestandstag, Befund «WP: 1 Tag(e) … 30,0 → 60,0 kWh»). Den Vergleich an einem Bestandstag deckt
+    test_ein_sensor_je_feld_4b.py::test_4b_w11_drift_komponente_wirkt."""
     w = await _welt_wp(db, monkeypatch, lambda _e: 2.5, wb_fn=_nacht(datetime(2026, 10, 27, 23), sonst=1.32))
     await db.execute(text("delete from kanal_statistik where start_ts >= :t and kanal_id = "
                           "(select id from kanal where key = 'inv:4:stromverbrauch_kwh')"),
@@ -486,13 +500,15 @@ async def test_e2_bestandstag_und_gemischter_tag(db, monkeypatch, stehende_uhr):
     merken.invalidiere(w.a.id)
     gruppen = await kanal_gruppen_der_tage(db, w.a.id, date(2026, 10, 27), date(2026, 10, 29))
     await db.commit()
-    assert all("emob" in gruppen[d] and "wp" not in gruppen[d] for d in gruppen), gruppen
+    assert all("emob" in gruppen[d] and "wp" in gruppen[d] for d in gruppen), gruppen
     assert await _drift_komponente(w) == []
     await db.execute(text("update tages_zusammenfassung set komponenten_kwh = json_set(komponenten_kwh, "
                           "'$.waermepumpe_4', 30.0) where datum = '2026-10-28'"))
     await db.commit()
-    (zeile,) = await _drift_komponente(w)
-    assert zeile.startswith("WP: 1 Tag(e)") and "2026-10-28: 30,0 → 60,0 kWh" in zeile, zeile
+    assert await _drift_komponente(w) == []
+    assert (await P.sichten(w, "wp", [date(2026, 10, 28)], OKT))["tage"][date(2026, 10, 28)] is None
+    (zeile,) = (await P.befunde(w)).get("zaehler_ohne_tageswerte", [])
+    assert "an 2 Tagen" in zeile and "seit 28.10.2026" in zeile, zeile
 
 
 async def test_e2_randstunde_fehlt_in_ha_kein_vergleich(db, monkeypatch, stehende_uhr):
