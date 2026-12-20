@@ -1,9 +1,10 @@
 """Commit-Satz: der Schalter ``EEDC_COMMIT_SATZ=1`` nimmt die Tests der Nacht-Liste aus der Sammlung (Test-Index Stufe 3, Teil E,
-1.12.2026).
+1.12.2026; Regel der Liste seit Projekt-Hygiene Stufe 1, 20.12.2026).
 
 **Regel.** Im Commit-Lauf laufen alle Tests außer denen der Nacht-Liste ``nacht_tests.txt`` (erzeugt von
-``scripts/commit_satz.py`` aus Abdeckung je Test und Testdauern: teure Tests, deren ausgeführte Produktzeilen der übrige Satz
-vollständig deckt). Was nicht in der Liste steht, läuft — ein neuer Test läuft also von selbst mit, bis die Liste neu erzeugt ist.
+``scripts/commit_satz.py`` aus einer Messung der Dauern je Test: jeder Test über der Dauer-Schwelle und die Instanzen der
+Funktionen einer geteilten Welt — Abschnitt im Kopf der Liste —, außer Wächter-Liste und Gegenproben). Was nicht in der Liste steht oder keine Messung hat, läuft — ein neuer Test läuft also von selbst mit, bis die
+Liste neu erzeugt ist. Die Nacht-Tests fährt der Nachtlauf (volle Suite), CI und der Release.
 **Immer dabei**, auch wenn sie in der Liste stehen: alle Tests einer gegen ``HEAD`` geänderten oder neuen Testdatei
 (``git diff --name-only HEAD`` und ``git ls-files -o --exclude-standard``) und die Wächter-Liste (``-k``-Ausdruck aus CLAUDE.md
 Nr. 3). **Ohne Schalter ändert sich nichts** (volle Suite, CI, Nachtlauf).
@@ -21,7 +22,12 @@ die Prüfung.
 
 **Ausgabe.** Die Tests werden aus der Sammlung genommen, nicht abgewählt — die Summenzeile bleibt ``N passed``. Die Zahl der
 ausgelassenen Tests steht in einer eigenen Zeile «Commit-Satz: …» vor der Summenzeile (unter ``-n`` meldet sie jeder Worker
-über ``workeroutput``) und im Kopf (ohne ``--no-header``).
+über ``workeroutput``) und im Kopf (ohne ``--no-header``). Davor die Zeile «Nacht-Liste: …» mit dem Datum der Liste und der
+Messung (das Alter in Tagen hängt ``scripts/commit-gate.sh`` an) und der Zahl der laufenden Tests, die die Messung nicht
+kennt (gezählt nach aller Auswahl; die Messung liest das Modul über den Pfad im Kopf der Liste, ``# Messung: …``).
+
+**Messung.** Der Nachtlauf legt je Lauf die Dauern ab (JUnit, ``MESSUNGEN``); ``junit_dauern`` liest sie für den Erzeuger und
+für die Zeile «Nacht-Liste: …».
 
 Eingehängt in ``conftest.py`` (``pytest_configure`` registriert dieses Modul). Zugehörig: ``scripts/commit_satz.py``
 (Erzeuger der Liste), ``scripts/commit-gate.sh`` (der Befehl).
@@ -30,8 +36,10 @@ Eingehängt in ``conftest.py`` (``pytest_configure`` registriert dieses Modul). 
 from __future__ import annotations
 
 import ast
+import datetime as dt
 import os
 import subprocess
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
 
@@ -39,6 +47,8 @@ import pytest
 
 SCHALTER = "EEDC_COMMIT_SATZ"
 LISTE = Path(__file__).with_name("nacht_tests.txt")
+#: Ablage der Dauern je Test (JUnit je Nachtlauf, ``scripts/suite-nachtlauf.sh``) — außerhalb des Repos.
+MESSUNGEN = Path(os.environ.get("EEDC_DAUERN_ABLAGE") or Path.home() / ".cache" / "eedc" / "nachtlauf" / "dauern")
 #: Feste Wächter-Liste (CLAUDE.md Nr. 3) — dieselbe wie in scripts/smoke.sh und scripts/commit_satz.py.
 WAECHTER_K = ("konformitaet or waechter or wurzelmuster or rechenstellen or komplexitaet or dateilaenge or layer or budget "
               "or uebersicht or schwester")
@@ -74,6 +84,68 @@ def lies_liste(pfad: Path = LISTE) -> list[str]:
     if not pfad.exists():
         return []
     return [z.strip() for z in pfad.read_text(encoding="utf-8").splitlines() if z.strip() and not z.startswith("#")]
+
+
+def lies_kopf(pfad: Path = LISTE) -> dict[str, str]:
+    """Schlüsselzeilen des Kopfs (``# Schlüssel: Wert``), etwa ``Erzeugt``, ``Messung``, ``Schwelle``."""
+    out: dict[str, str] = {}
+    if not pfad.exists():
+        return out
+    for z in pfad.read_text(encoding="utf-8").splitlines():
+        if not z.startswith("#"):
+            break
+        schluessel, sep, wert = z[1:].strip().partition(": ")
+        if sep and schluessel.isalpha():
+            out.setdefault(schluessel, wert.strip())
+    return out
+
+
+def junit_dauern(pfad: Path | str) -> dict[str, float]:
+    """nodeid → Sekunden (setup + call + teardown) aus einer JUnit von pytest mit ``-o junit_family=xunit1`` (Attribut
+    ``file``; Testklassen über ``classname``)."""
+    out: dict[str, float] = {}
+    for _ereignis, tc in ET.iterparse(str(pfad)):
+        if tc.tag != "testcase":
+            continue
+        datei, klasse, name = tc.get("file") or "", tc.get("classname") or "", tc.get("name") or ""
+        modul = datei[:-3].replace("/", ".") if datei.endswith(".py") else ""
+        if not modul or not klasse.startswith(modul):
+            raise ValueError(f"JUnit {pfad}: classname {klasse!r} passt nicht zu file {datei!r} (junit_family=xunit1?)")
+        nodeid = "::".join([datei] + [k for k in klasse[len(modul):].split(".") if k] + [name])
+        out[nodeid] = out.get(nodeid, 0.0) + float(tc.get("time") or 0)
+        tc.clear()
+    return out
+
+
+def messung_im_kopf(kopf: dict[str, str]) -> Path | None:
+    """Pfad der Messung, aus der die Liste erzeugt ist (``# Messung: <pfad> (…)``), ``~`` aufgelöst."""
+    wert = kopf.get("Messung", "").split(" (")[0].strip()
+    return Path(os.path.expanduser(wert)) if wert else None
+
+
+def _tage(iso: str, heute: dt.date | None) -> str:
+    try:
+        tag = dt.date.fromisoformat(iso[:10])
+    except ValueError:
+        return f"{iso or '?'} (Datum nicht lesbar)"
+    return iso[:10] if heute is None else f"{iso[:10]} (vor {(heute - tag).days} Tagen)"
+
+
+def stand_der_liste(nodeids: list[str], kopf: dict[str, str], heute: dt.date | None = None) -> dict:
+    """Datum der Liste und der Messung, Zahl der Tests in ``nodeids`` (die laufenden), die die Messung nicht kennt
+    (``None``: Messung nicht lesbar). Das Plugin liest die Uhr nicht (Wächter ``test_konformitaet_echte_uhr_in_tests``);
+    das Alter in Tagen hängt ``scripts/commit-gate.sh`` an, ``heute`` gibt es nur für Tests und Aufrufer mit Datum."""
+    pfad = messung_im_kopf(kopf)
+    ohne = None
+    if pfad is not None and pfad.exists():
+        try:
+            gemessen = junit_dauern(pfad)
+        except (ValueError, ET.ParseError):
+            gemessen = None
+        if gemessen is not None:
+            ohne = sum(1 for n in nodeids if n not in gemessen)
+    return {"erzeugt": _tage(kopf.get("Erzeugt", ""), heute), "gemessen": _tage(kopf.get("Gemessen", ""), heute),
+            "schwelle": kopf.get("Schwelle", "?"), "ohne_messung": ohne}
 
 
 def geaenderte_testdateien(rootdir: Path) -> set[str]:
@@ -196,6 +268,16 @@ def pytest_collection_modifyitems(session, config, items):
         config.workeroutput["commit_satz"] = dict(_STAND)
 
 
+def pytest_collection_finish(session):
+    """Nach aller Auswahl (auch Gegenproben, Wächter-Weg): Datum der Liste und Tests ohne Messung für die Zeile «Nacht-Liste»."""
+    if not an() or "liste" not in _STAND:
+        return
+    laufend = [it.nodeid for it in session.items if isinstance(it, pytest.Function)]
+    _STAND["stand"] = stand_der_liste(laufend, lies_kopf())
+    if hasattr(session.config, "workeroutput"):
+        session.config.workeroutput["commit_satz"] = dict(_STAND)
+
+
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node, error):  # noqa: ARG001
     stand = getattr(node, "workeroutput", {}).get("commit_satz")
@@ -215,6 +297,12 @@ def zeilen() -> list[str]:
     out = [f"Hilfsdatei geändert: {name} · {n} einbindende Testdateien · {nacht} Nacht-Tests zusätzlich"
            for name, n, nacht in _STAND.get("hilfen", [])]
     out += [f"Test-Infrastruktur geändert: {name} — volle Suite fährt der Nachtlauf" for name in _STAND.get("infrastruktur", [])]
+    stand = _STAND.get("stand")
+    if stand:
+        ohne = stand["ohne_messung"]
+        out.append(f"Nacht-Liste: erzeugt {stand['erzeugt']} · Messung vom {stand['gemessen']} · Schwelle {stand['schwelle']} · "
+                   + (f"{ohne} laufende Tests ohne Messung" if ohne is not None else "Messung nicht lesbar — Tests ohne "
+                      "Messung nicht gezählt"))
     out.append(f"Commit-Satz: {_STAND['ausgelassen']} Nacht-Tests ausgelassen (Nacht-Liste {_STAND['liste']} Einträge; "
                f"immer dabei: {_STAND['geaendert']} geänderte/neue Testdateien, die Einbinder geänderter Hilfsdateien und die "
                f"Wächter-Liste)")

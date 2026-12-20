@@ -9,10 +9,15 @@
 #      - Wächter-Weg: kein Backend-Produktcode und keine Test-Infrastruktur geändert (nur Frontend, Doku, Skripte, einzelne
 #        test_*.py) — die geänderten/neuen test_*.py und die Wächter-Liste;
 #      - sonst der ganze Commit-Satz: pytest mit EEDC_COMMIT_SATZ=1 -n 6 --dist worksteal: alle Tests außer der Nacht-Liste
-#        (eedc/backend/tests/nacht_tests.txt, erzeugt von scripts/commit_satz.py); immer dabei: geänderte/neue Testdateien
+#        (eedc/backend/tests/nacht_tests.txt, erzeugt von scripts/commit_satz.py: jeder Test über der Dauer-Schwelle und die
+#        Funktionen einer geteilten Welt, außer Wächter-Liste und Gegenproben — Projekt-Hygiene Stufe 1, 20.12.2026); immer dabei: geänderte/neue Testdateien
 #        gegen HEAD, die Testdateien, die eine geänderte Hilfsdatei direkt einbinden (je Hilfsdatei eine Zeile), und die
-#        Wächter-Liste (Regel und Ausgabe: eedc/backend/tests/commit_satz_auswahl.py). Ziel: höchstens 30 min.
+#        Wächter-Liste (Regel und Ausgabe: eedc/backend/tests/commit_satz_auswahl.py). Eine Zeile «Nacht-Liste: …» nennt das
+#        Alter der Liste und ihrer Messung und die Zahl der laufenden Tests ohne Messung. Ziel: höchstens 5 min Wand.
 #   Die volle Suite fährt der Nachtlauf (scripts/suite-nachtlauf.sh), CI und der Release (smoke.sh).
+#   Derselbe Befehl gilt für die Bau-Sitzung vor der Übergabe (dieselbe Auswahl wie der Master; ihre geänderten Testdateien
+#   laufen darin ganz). Eigenes Log mit EEDC_COMMIT_GATE_LOG, sonst überschreibt sie das Log des Masters; die Sperre hält
+#   zwei Läufe auseinander (Exit 6: später erneut).
 #
 # Schalter:
 #   EEDC_AUSWAHL=0          ganzer Commit-Satz, auch ohne Backend-Änderung
@@ -88,7 +93,18 @@ fi
 RC=$?
 WAND=$(( $(date +%s) - START ))
 grep -E '^(Hilfsdatei geändert|Test-Infrastruktur geändert): ' "$LOG" || true
-grep -v '^\s*$' "$LOG" | tail -4
+# Zeile «Nacht-Liste» mit dem Alter in Tagen (aus dem Kopf der Liste); das Plugin liest die Uhr nicht
+# (Wächter test_konformitaet_echte_uhr_in_tests), deshalb rechnet das Gate das Alter.
+tage_seit() {
+    local t
+    t=$(date -d "${1:0:10}" +%s 2>/dev/null) || { echo "?"; return; }
+    echo $(( ($(date -d "$(date +%F)" +%s) - t) / 86400 ))
+}
+NACHT_LISTE="$EEDC_DIR/backend/tests/nacht_tests.txt"
+ERZEUGT=$(sed -n 's/^# Erzeugt: //p' "$NACHT_LISTE" | head -1)
+GEMESSEN=$(sed -n 's/^# Gemessen: //p' "$NACHT_LISTE" | head -1)
+grep -m1 '^Nacht-Liste: ' "$LOG" | sed "s/\$/ · Alter: Liste $(tage_seit "$ERZEUGT") Tage, Messung $(tage_seit "$GEMESSEN") Tage/" || true
+grep -v '^\s*$' "$LOG" | grep -v '^Nacht-Liste: ' | tail -4
 SUMME=$(grep -v '^\s*$' "$LOG" | tail -1 | sed 's/^=* *//; s/ *=*$//')
 if [ "$WEG" = "waechter" ]; then
     echo "Wächter-Weg: $SUMME — $GRUND (Wand ${WAND} s)"

@@ -17,6 +17,10 @@
 #   (`gh run list`); ist gh nicht erreichbar oder das Ergebnis unklar, laufen sie. Vorgebbar mit EEDC_GEGENPROBEN=0|1.
 #   Log: ~/.cache/eedc/nachtlauf/<Datum>_<Uhrzeit>.log (Verzeichnis umlenkbar mit EEDC_NACHTLAUF_LOGS); Beleg wie smoke.sh
 #   (~/.cache/eedc/suite-beleg.json bzw. EEDC_SUITE_BELEG). Der Schnappschuss wird danach gelöscht.
+#   Dauern je Test (Projekt-Hygiene Stufe 1, 20.12.2026): die volle Suite legt ihre JUnit ab unter
+#   ~/.cache/eedc/nachtlauf/dauern/<Datum>_<Uhrzeit>_<Gedächtnis>.xml (EEDC_DAUERN_ABLAGE; die 14 jüngsten bleiben) — außerhalb des
+#   Repos; daraus erzeugt der Master von Hand die Nacht-Liste des Commit-Satzes (scripts/commit_satz.py erzeugen). Der Lauf
+#   schreibt keine Repo-Datei.
 #
 # Eingehängt wird er vom Master (crontab des Benutzers), nicht von diesem Skript.
 #
@@ -29,7 +33,9 @@ REPO_DIR="$(dirname "$SCRIPT_DIR")"
 LOGS="${EEDC_NACHTLAUF_LOGS:-$HOME/.cache/eedc/nachtlauf}"
 SPERRE="${EEDC_SUITE_SPERRE:-$HOME/.cache/eedc/suite.lock}"
 mkdir -p "$LOGS" "$(dirname "$SPERRE")"
-LOG="$LOGS/$(date '+%F_%H%M').log"
+STEMPEL=$(date '+%F_%H%M')
+LOG="$LOGS/$STEMPEL.log"
+DAUERN="${EEDC_DAUERN_ABLAGE:-$LOGS/dauern}"
 LETZTER="$LOGS/letzter.txt"
 HEAD_ID=$(git -C "$REPO_DIR" rev-parse HEAD)
 HEAD_KURZ=$(git -C "$REPO_DIR" rev-parse --short HEAD)
@@ -100,8 +106,11 @@ trap 'rm -rf "$SNAP"' EXIT
     echo "Gegenproben: $([ "$GEGENPROBEN" = 1 ] && echo mit || echo ohne) — $GP_GRUND"
     # -n 8 nachts (Parallel-Messung Phase B, 2.12.2026: Durchsatz 3,85 statt 2,84 Einzelprozesse; tagsüber bleibt -n 6).
     SMOKE_N="${SMOKE_N:-8}" EEDC_GEGENPROBEN="$GEGENPROBEN" EEDC_WELT_GEDAECHTNIS="$GEDAECHTNIS" EEDC_SUITE_HEAD="$HEAD_ID" \
-        SMOKE_VOLL=1 "$SNAP/scripts/smoke.sh"
+        SMOKE_JUNIT="$DAUERN/${STEMPEL}_${GEDAECHTNIS}.xml" SMOKE_VOLL=1 "$SNAP/scripts/smoke.sh"
     rc=$?
+    # Dauern: die 14 jüngsten Messungen bleiben.
+    ls -1t "$DAUERN"/*.xml 2>/dev/null | tail -n +15 | xargs -r rm -f
+    echo "Dauern je Test: $DAUERN/${STEMPEL}_${GEDAECHTNIS}.xml"
     echo "Ende $(date '+%F %T') — Exit $rc"
     exit $rc
 ) > "$LOG" 2>&1

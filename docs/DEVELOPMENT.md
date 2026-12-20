@@ -849,6 +849,52 @@ Browser), mit drei Ausnahmen und einer Baseline:
 | `check:form-controls` | meldet „1 offen (WelcomeStep.tsx)" als **dokumentierte Baseline** (rc=0) |
 | `check:de-de` | **Scope über einen Import-Graph**, nicht über Verzeichnisse: `src/v4/` + `src/components/` als Startknoten, dazu die transitive Hülle der von dort erreichten `pages/`- und `config/`-Dateien. ⚠ **Wer den Graph anfasst, prüft beide Kanten-Formen**: `from '…'` **und** `lazy(() => import('…'))`. Bis 13.08. fehlte die dynamische Form — die sieben Einstellungs-Wizards hingen genau daran und lagen samt 15 roher Anzeigen außerhalb; die zehn `pages/*Teile.tsx` fielen an der `config/`-Kante heraus. **Ein Wächter, dessen Reichweite an der Import-Form hängt statt an der Sichtbarkeit, prüft die falsche Menge.** Der Rest-Zähler („N Treffer außerhalb") ist **keine Schuldenzahl** — er enthält auch Nicht-Anzeigen wie URL-Parameter in `src/api/` |
 
+### Drei Test-Stufen: Commit-Gate, Nachtlauf, Release
+
+Ziel (Gernot 20.12.2026): jeder Test läuft einmal, zu einem passenden Zeitpunkt, und vor dem Commit nur das Billige.
+
+| Wann | Befehl | Was läuft |
+| --- | --- | --- |
+| vor jedem Commit (Master) **und** am Ende einer Bau-Sitzung | `./scripts/commit-gate.sh` | **Wächter-Weg** (kein Backend-Produktcode, keine Test-Infrastruktur geändert): `ruff`, die geänderten Testdateien, die Wächter-Liste. **Commit-Satz** (sonst): alle Tests außer der Nacht-Liste `eedc/backend/tests/nacht_tests.txt` und den Gegenproben; geänderte und neue Testdateien laufen ganz, die Wächter-Liste läuft immer. Ziel höchstens 5 min Wand |
+| jede Nacht 01:30 | `scripts/suite-nachtlauf.sh` (Cron) | die volle Suite am Stand von HEAD, sonntags mit Gegenproben, voller Matrix und Übergangs-Tests; Ergebnis `~/.cache/eedc/nachtlauf/letzter.txt`, Dauern je Test als JUnit unter `~/.cache/eedc/nachtlauf/dauern/` |
+| vor einem Release | `scripts/release.sh` → `scripts/smoke.sh` | die volle Suite, außer es gibt einen grünen Beleg der Nacht vom selben Tag ohne spätere Änderung an Produktcode oder Test-Infrastruktur (`~/.cache/eedc/suite-beleg.json`) |
+
+**Regel der Nacht-Liste.** Auf der Liste steht jeder gemessene Test, dessen Dauer — Auf- und Abbau eingeschlossen, so wie
+pytest sie in die JUnit schreibt — die Schwelle erreicht (Kopf der Liste, Zeile «Schwelle»; Vorgabe des Erzeugers 1 s), dazu die Funktionen einer
+geteilten Welt (unten); ausgenommen sind die Wächter-Liste und die Gegenproben. Ein Test ohne Messung (neu, umbenannt) läuft im Commit-Satz, bis eine Messung ihn kennt. Abdeckung spielt für die
+Auswahl keine Rolle mehr: eine Zeile, die nur ein teurer Test deckt, prüft die Nacht. Steht ein Eintrag in der Liste, den die
+Sammlung nicht mehr kennt, ist der Commit-Satz rot («verwaist») — dann neu erzeugen.
+
+**Geteilte Welt.** Manche Dateien bauen eine Welt einmal je Prozess und teilen sie über viele Instanzen einer Test-Funktion
+(Matrix-Zellen). Nachts trägt der erste Frager die Kosten; fehlt er im Commit-Satz, zahlt sie ein billiger Test, und der Satz wird
+langsamer, als die Einzeldauern sagen. Deshalb gilt zusätzlich: Test-Funktion = nodeid ohne «[…]»; brauchen ihre Instanzen in
+einer **Satz-Messung** (gewöhnlicher Gate-Lauf mit JUnit) zusammen mindestens die **Mehrzeit** (Vorgabe 20 s) länger als in der
+Nacht-Messung, steht die Funktion mit allen Instanzen auf der Liste — außer Wächter-Liste und Gegenproben. Die Funktionen stehen
+als erzeugter Abschnitt im Kopf der Liste (`# Satz-Messung:` mit Pfad, md5, Datum und Runde, je Funktion `# Welt: +N s …`).
+Eine Neu-Erzeugung aus einer jüngeren Nacht-Messung behält den Abschnitt; nur eine neue Satz-Messung ersetzt ihn, nur
+`--ohne-geteilte-welt` verwirft ihn — keine Hand-Liste. Höchstens zwei Runden. Eine JUnit mit failure, error oder
+Sammelfehler-Eintrag lehnt der Erzeuger mit Meldung ab.
+
+**Die Liste erzeugen** (von Hand, durch den Master; kein Automatismus schreibt eine Repo-Datei):
+
+```bash
+# 1. Liste nach der Schwelle aus der jüngsten Messung des Nachtlaufs (Werktag, Welt-Gedächtnis «an») und der heutigen Sammlung
+cd eedc && backend/venv/bin/python -m pytest --collect-only -q -p no:cacheprovider > /tmp/sammlung.txt
+cd .. && eedc/backend/venv/bin/python scripts/commit_satz.py erzeugen --sammlung /tmp/sammlung.txt --ohne-geteilte-welt  # --junit <xml>, --schwelle <s>
+# 2. ein gewöhnlicher Gate-Lauf mit JUnit (commit-gate.sh schreibt von sich aus keine)
+PYTEST_ADDOPTS="--junitxml=$HOME/.cache/eedc/commit-gate/<Datum>_runde1.xml -o junit_family=xunit1" ./scripts/commit-gate.sh
+# 3. Liste mit Satz-Messung erzeugen (Mehrzeit 20 s)
+eedc/backend/venv/bin/python scripts/commit_satz.py erzeugen --sammlung /tmp/sammlung.txt --satz-messung ~/.cache/eedc/commit-gate/<Datum>_runde1.xml
+# höchstens eine zweite Runde: 2. mit runde2.xml, dann 3. mit beiden (--satz-messung …runde1.xml --satz-messung …runde2.xml)
+# später, jüngere Nacht-Messung: nur Schritt 1 ohne --ohne-geteilte-welt — der Abschnitt bleibt
+eedc/backend/venv/bin/python scripts/commit_satz.py zeigen --satz-messung <xml>   # Zahlen der Liste, Tabelle «Mehrzeit je Funktion»
+```
+
+Der Commit-Satz nennt in einer Zeile «Nacht-Liste: erzeugt … · Messung vom … · Schwelle … · N laufende Tests ohne Messung»;
+`commit-gate.sh` zeigt sie über der Summenzeile. Wächst «ohne Messung» oder ist die Messung alt, die Liste neu erzeugen.
+Eine Bau-Sitzung fährt dasselbe Gate mit eigenem Log (`EEDC_COMMIT_GATE_LOG=<datei>`); läuft schon eine Suite, endet es mit
+Exit 6 (Sperre `~/.cache/eedc/suite.lock`).
+
 ### Einen baumweiten Wächter schreiben: `quellbaum` statt eigener `rglob`
 
 Zehn Prüfer laufen über den Backend-Quelltext. Die Frage „welche Dateien gehören dazu" steht
@@ -1223,11 +1269,10 @@ baumweit gemessen: **16 Stellen im Produktionscode** zeigten dorthin, zwei davon
    Wegwerf-DB); abgleichen mit CHANGELOG, ADR-001/ADR-002, Konzepten; die Folge für den Anwender nennen und prüfen, ob Daten-Checker,
    Wächter oder Hilfe den Fall schon decken. Erst dann Registereintrag (`status: offen`, Band, Einwertung, Entscheid Maintainer); ohne
    Analyse ist es `verdacht`. Nach jeder Registeränderung `python3 ~/claude/eedc-werkzeug/register/skript-artifact-bauen.py` und das Artifact neu publizieren.
-3. **Bau** in einer Opus-Sitzung (`bau-opus`): nur die berührten Testdateien plus `backend/tests/test_wurzelmuster_konformitaet.py`,
-   bei Frontend-Änderung `npm run lint`, `npx tsc --noEmit`, `npm run test`, `npm run check:design` (0), Doku-Spiegel `./scripts/sync-help.sh`;
-   am Ende **einmal** die volle Backend-Suite mit gekürzter Ausgabe:
-   `cd eedc && source backend/venv/bin/activate && find . -name __pycache__ -prune -exec rm -rf {} + && python -m pytest backend/tests -q -n 3 -p no:cacheprovider 2>&1 | tail -3`
-   (≈ 9 min). CHANGELOG `## [Unreleased]` und `docs/WAS-IST-NEU.md` `## Unreleased` je Fix eine Zeile in Anwender-Sprache.
+3. **Bau** in einer Opus-Sitzung (`bau-opus`): während der Arbeit die berührten Testdateien, bei Frontend-Änderung `npm run lint`,
+   `npx tsc --noEmit`, `npm run test`, `npm run check:design` (0), Doku-Spiegel `./scripts/sync-help.sh`; am Ende **einmal**
+   `./scripts/commit-gate.sh` (dieselbe Auswahl wie vor dem Commit, siehe «Drei Test-Stufen»; die volle Suite fährt die Nacht).
+   CHANGELOG `## [Unreleased]` und `docs/WAS-IST-NEU.md` `## Unreleased` je Fix eine Zeile in Anwender-Sprache.
 4. **Commit** mit expliziten Pfaden (nie `git add -A`), **kein Push, kein Tag** außerhalb des Release-Skripts. Register: Status `gebaut`
    mit Commit-Hash.
 5. **Release** (wenn ein Fix drin ist, sonst derzeit monatlich): Kandidat ins HAOS-Lab (`bash ~/claude/eedc-werkzeug/lab/lab-rc.sh <rc> <version>`,

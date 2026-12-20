@@ -164,6 +164,8 @@ fi
 #   SMOKE_TROCKEN=1  nur ansagen, was liefe (kein pytest, kein Beleg) — für die Abnahme
 #   EEDC_SUITE_BELEG Pfad des Belegs (Vorgabe ~/.cache/eedc/suite-beleg.json)
 #   SMOKE_PYTEST     anderer pytest-Befehl — nur für die Abnahme (Fall «roter Lauf schreibt keinen Beleg»)
+#   SMOKE_JUNIT      Pfad: die volle Suite legt dort die Dauern je Test ab (JUnit, xunit1) — setzt nur der Nachtlauf
+#                    (Projekt-Hygiene Stufe 1, 20.12.2026; Leser: scripts/commit_satz.py). Ändert die Testmenge nicht.
 echo -e "${CYAN}[4/4] Akzeptanz-Tests via pytest...${NC}"
 
 BELEG="${EEDC_SUITE_BELEG:-$HOME/.cache/eedc/suite-beleg.json}"
@@ -187,12 +189,18 @@ SMOKE_N="${SMOKE_N:-6}"
 # --dist worksteal (Test-Index Stufe 3, Phase B, 2.12.2026): mit dem Gedächtnis der Welt-Vorgeschichte verteilte «load» die
 # Tests einer Datei auf alle Prozesse (Lesart der Gegenprüfung); worksteal gibt jedem Prozess zusammenhängende Blöcke und
 # nimmt sich erst am Ende Arbeit von den anderen — im Commit-Satz gemessen 45,3 → 30,9 min (1.12.2026).
+JUNIT_ARGS=()
+if [ -n "${SMOKE_JUNIT:-}" ]; then
+    mkdir -p "$(dirname "$SMOKE_JUNIT")"
+    JUNIT_ARGS=(--junitxml="$SMOKE_JUNIT" -o junit_family=xunit1)
+fi
 if [ "$ART" = "voll" ]; then
     echo -e "  Suite: ${BOLD}voll${NC} — $GRUND."
     if [ "${SMOKE_TROCKEN:-0}" = "1" ]; then
-        echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider"
+        echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider ${JUNIT_ARGS[*]}"
     else
-        if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider 2>&1 | tee "$PYTEST_LOG" | tail -3; then
+        if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider "${JUNIT_ARGS[@]}" 2>&1 \
+                | tee "$PYTEST_LOG" | tail -3; then
             echo -e "${RED}  pytest fehlgeschlagen — Detail in $PYTEST_LOG (kein Suite-Beleg)${NC}"
             exit 3
         fi
