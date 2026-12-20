@@ -37,6 +37,17 @@ describe('baueJahrChartDaten', () => {
     expect(d[0].eautoKm).toBe(400)
   })
 
+  // Harte Regel Nr. 2/4 (Etappe 1, Lauf 8): ein Monat ohne Wert bleibt null («—» in der Tabellen-Ablesung, Lücke im
+  // Chart), keine 0. Gegenprobe im selben Test: eine gelieferte 0 bleibt 0.
+  it('ein Monat ohne Wert bleibt null, eine 0 bleibt 0', () => {
+    const [ohne, null_] = baueJahrChartDaten([
+      md(2025, 5, { einspeisung_kwh: null, speicher_ladung_kwh: null, eauto_km: null }),
+      md(2025, 6, { einspeisung_kwh: 0, speicher_ladung_kwh: 0, eauto_km: 0 }),
+    ])
+    expect([ohne.einspeisung, ohne.speicherLadung, ohne.eautoKm]).toEqual([null, null, null])
+    expect([null_.einspeisung, null_.speicherLadung, null_.eautoKm]).toEqual([0, 0, 0])
+  })
+
   // N-621: der Anteil eines Balkonkraftwerks ohne eigenen Wert am gespeicherten Anlagenwert steckt im
   // `bkw_kwh` der Antwort (eigene 20 + Anteil 50), nicht in `pv_module_kwh` — PV-Anlage + BKW = Erzeugung (1000).
   it('BKW-Serie trägt den Anteil am Anlagenwert mit, Σ mit PV-Anlage = Erzeugung (N-621)', () => {
@@ -45,7 +56,7 @@ describe('baueJahrChartDaten', () => {
     })])
     expect(d[0].pvAnlage).toBe(930)
     expect(d[0].bkw).toBe(70)
-    expect(d[0].pvAnlage + d[0].bkw).toBe(1000)
+    expect(d[0].pvAnlage! + d[0].bkw!).toBe(1000)
   })
 
   // N-621 (Fachentscheid Master): der Anteil am Anlagenwert in der BKW-Serie ist geschätzt und wird so genannt —
@@ -54,14 +65,14 @@ describe('baueJahrChartDaten', () => {
     const [p] = baueJahrChartDaten([md(2025, 5, { pv_module_kwh: 930, bkw_kwh: 70, bkw_aus_anlagenwert_kwh: 50 })])
     expect(p.bkwGeschaetzt).toBe(50)
     render(<ChartTooltip active label="Mai"
-      payload={[{ name: 'Balkonkraftwerk', value: p.bkw, payload: p as unknown as Record<string, unknown> }]}
+      payload={[{ name: 'Balkonkraftwerk', value: p.bkw!, payload: p as unknown as Record<string, unknown> }]}
       formatter={jahrTooltipWert} />)
     expect(screen.getByText('70,0 kWh · davon geschätzt (kWp-Anteil): 50,0 kWh')).toBeTruthy()
   })
 
   it('ohne Anteil bleibt der Tooltip der BKW-Serie ohne Zusatz, die Tabelle ohne Spalte (N-621)', () => {
     const [p] = baueJahrChartDaten([md(2025, 5, { bkw_kwh: 20, bkw_aus_anlagenwert_kwh: 0 })])
-    expect(jahrTooltipWert(p.bkw, 'Balkonkraftwerk', p as unknown as Record<string, unknown>)).toBe('20,0 kWh')
+    expect(jahrTooltipWert(p.bkw!, 'Balkonkraftwerk', p as unknown as Record<string, unknown>)).toBe('20,0 kWh')
     expect(verlaufTabellenSpalten(true).some((s) => s.key === 'bkwGeschaetzt')).toBe(false)
     expect(verlaufTabellenSpalten(true, true).find((s) => s.key === 'bkwGeschaetzt')?.label)
       .toBe('Balkonkraftwerk, davon geschätzt (kWp-Anteil)')

@@ -20,6 +20,7 @@ import { Table, TableHead, TableBody, TableFoot } from '../components/ui'
 import { ZELLE, KOPF_ZELLE } from '../components/ui/tabelleMasse'
 import { Parkbar } from '../components/park'
 import { MONAT_KURZ, SAISON_FENSTER, fmtZahl, formatGeld } from '../lib'
+import { FUSS_UNVOLLSTAENDIG } from '../lib/werte'
 import type { AktuellerMonatResponse } from '../api/aktuellerMonat'
 
 const LEER = '—'
@@ -50,6 +51,9 @@ export interface SpeicherSumme {
   auslastungsBasis: number
   ersparnis: number | null
   monate: number
+  /** Harte Regel Nr. 6: welche Summe nur einen Teil der Zeilen zählt (mindestens eine Zeile mit, eine ohne Wert) — sie
+   *  heißt «unvollständig»; die Auslastung zeigt dann «—» (Entladung oder Basis über einen Teil der Monate). */
+  teilweise: Record<'ladung' | 'entladung' | 'vollzyklen' | 'ersparnis' | 'basis', boolean>
 }
 
 /** Monate mit Speicher-Wert, neueste zuerst — auch ein Monat mit 0/0 (der Zähler führt Werte, Harte Regel
@@ -86,6 +90,9 @@ const summeDerWerte = (werte: (number | null)[]): number | null => {
   return mit.length ? mit.reduce((s, w) => s + w, 0) : null
 }
 
+/** Mindestens eine Zeile trägt einen Wert und mindestens eine nicht — eine 0 ist ein Wert (Harte Regel Nr. 2 c). */
+const nurTeil = (werte: (number | null)[]): boolean => werte.some((w) => w != null) && werte.some((w) => w == null)
+
 export function summiereSpeicher(zeilen: SpeicherZeile[]): SpeicherSumme {
   const mitZyklen = zeilen.filter((z) => z.vollzyklen != null)
   const mitErsparnis = zeilen.filter((z) => z.ersparnis != null)
@@ -100,14 +107,25 @@ export function summiereSpeicher(zeilen: SpeicherZeile[]): SpeicherSumme {
     ersparnis: mitErsparnis.length
       ? mitErsparnis.reduce((s, z) => s + (z.ersparnis ?? 0), 0) : null,
     monate: zeilen.length,
+    teilweise: {
+      ladung: nurTeil(zeilen.map((z) => z.ladung)),
+      entladung: nurTeil(zeilen.map((z) => z.entladung)),
+      vollzyklen: nurTeil(zeilen.map((z) => z.vollzyklen)),
+      ersparnis: nurTeil(zeilen.map((z) => z.ersparnis)),
+      basis: nurTeil(zeilen.map((z) => z.auslastungsBasis)),
+    },
   }
 }
 
 /** Auslastung in % aus Summen — nie aus gemittelten Prozentwerten. Eine Entladung 0 mit Wert ergibt 0 %, ohne Wert
  *  «—» (Harte Regel «Zähler und HA-Parität» Nr. 2 c und Nr. 6; wie `core/berechnungen/speicher.py::auslastung_prozent`). */
-export function auslastungAus(s: Pick<SpeicherSumme, 'entladung' | 'auslastungsBasis'>): number | null {
+export function auslastungAus(
+  s: Pick<SpeicherSumme, 'entladung' | 'auslastungsBasis'> & { teilweise?: SpeicherSumme['teilweise'] },
+): number | null {
   if (!s.auslastungsBasis || s.auslastungsBasis <= 0) return null
   if (s.entladung == null) return null
+  // Quote aus einer Teilsumme ⇒ «—» (Harte Regel Nr. 6): Entladung oder Basis fehlen in einem der Monate.
+  if (s.teilweise?.entladung || s.teilweise?.basis) return null
   return s.entladung / s.auslastungsBasis * 100
 }
 
@@ -122,6 +140,19 @@ export function solarAnteilFuss(kopf: AktuellerMonatResponse | null | undefined)
 
 const pct = (v: number | null, stellen = 0) => v == null ? LEER : `${fmtZahl(v, stellen)} %`
 const kwh = (v: number | null) => v == null ? LEER : fmtZahl(v, 0)
+
+/** Summenzelle: der Wert und, wenn er nur einen Teil der Monate zählt, darunter das Wort «unvollständig» (Harte Regel
+ *  Nr. 6; knapp wie in der Tabelle unter Auswertungen → Tabelle). */
+function Summe({ text, teilweise }: { text: string; teilweise: boolean }) {
+  return (
+    <>
+      {text}
+      {teilweise && text !== LEER && (
+        <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">{FUSS_UNVOLLSTAENDIG}</span>
+      )}
+    </>
+  )
+}
 
 /**
  * Die Saison-Teiltabellen, die diese Sicht für `zeilen` **tatsächlich** rendert.
@@ -208,10 +239,14 @@ export function JahrSpeicherTabelle({ monate, kopf }: { monate: AktuellerMonatRe
           <TableFoot>
             <tr className="bg-gray-50 dark:bg-gray-800 font-semibold">
               <td className={`${ZELLE} text-gray-900 dark:text-white`}>Gesamt ({gesamt.monate})</td>
-              <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>{kwh(gesamt.ladung)}</td>
-              <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>{kwh(gesamt.entladung)}</td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                {gesamt.vollzyklen == null ? LEER : fmtZahl(gesamt.vollzyklen, 1)}
+                <Summe text={kwh(gesamt.ladung)} teilweise={gesamt.teilweise.ladung} />
+              </td>
+              <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
+                <Summe text={kwh(gesamt.entladung)} teilweise={gesamt.teilweise.entladung} />
+              </td>
+              <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
+                <Summe text={gesamt.vollzyklen == null ? LEER : fmtZahl(gesamt.vollzyklen, 1)} teilweise={gesamt.teilweise.vollzyklen} />
               </td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
                 {pct(solarAnteilFuss(kopf))}
@@ -220,7 +255,7 @@ export function JahrSpeicherTabelle({ monate, kopf }: { monate: AktuellerMonatRe
                 {pct(auslastungAus(gesamt), 1)}
               </td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                {gesamt.ersparnis == null ? LEER : formatGeld(gesamt.ersparnis).text}
+                <Summe text={gesamt.ersparnis == null ? LEER : formatGeld(gesamt.ersparnis).text} teilweise={gesamt.teilweise.ersparnis} />
               </td>
             </tr>
           </TableFoot>
@@ -245,15 +280,17 @@ export function JahrSpeicherTabelle({ monate, kopf }: { monate: AktuellerMonatRe
                   <td className={`${ZELLE} text-gray-700 dark:text-gray-300`}>
                     {s.label} <span className="text-gray-400 dark:text-gray-500">({s.bereich})</span>
                   </td>
-                  <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>{kwh(s.summe.entladung)}</td>
                   <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                    {s.summe.vollzyklen == null ? LEER : fmtZahl(s.summe.vollzyklen, 1)}
+                    <Summe text={kwh(s.summe.entladung)} teilweise={s.summe.teilweise.entladung} />
+                  </td>
+                  <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
+                    <Summe text={s.summe.vollzyklen == null ? LEER : fmtZahl(s.summe.vollzyklen, 1)} teilweise={s.summe.teilweise.vollzyklen} />
                   </td>
                   <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
                     {pct(auslastungAus(s.summe), 1)}
                   </td>
                   <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                    {s.summe.ersparnis == null ? LEER : formatGeld(s.summe.ersparnis).text}
+                    <Summe text={s.summe.ersparnis == null ? LEER : formatGeld(s.summe.ersparnis).text} teilweise={s.summe.teilweise.ersparnis} />
                   </td>
                 </tr>
               ))}

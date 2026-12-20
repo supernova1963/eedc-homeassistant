@@ -29,6 +29,9 @@ const basisMock = {
     jahr: 2025, monat: 5, pv_erzeugung_kwh: 12000, eigenverbrauch_kwh: 6000,
     einspeisung_kwh: 6000, netzbezug_kwh: 3000, gesamtverbrauch_kwh: 9000,
     direktverbrauch_kwh: 4000, autarkie_prozent: 70, eigenverbrauchsquote_prozent: 50,
+    // Geld kommt aus der Monatsreihe (N-22: der Client rechnet nicht). Bis Lauf 8 zeigte die Kachel ohne diese Felder
+    // «0 €»; ein fehlender Wert ist seitdem «—» (Harte Regel Nr. 4).
+    einspeise_erloes_euro: 480, ev_ersparnis_euro: 1800, netzbezug_kosten_euro: 1020, netto_ertrag_euro: 2280,
   }],
   stats: { anzahlMonate: 1, gesamtEinspeisung: 6000, gesamtEigenverbrauch: 6000, gesamtNetzbezug: 3000 },
   statsGesamt: { anzahlMonate: 1, gesamtEinspeisung: 6000, gesamtEigenverbrauch: 6000, gesamtNetzbezug: 3000 },
@@ -205,5 +208,40 @@ describe('AuswertungenFinanzenV4 (Sub 3)', () => {
     expect(text).toContain('150,00 € Sonstige Erträge')
     expect(text).toContain('120,00 € Sonderkosten')
     komponentenZeitreihe.monatswerte = []
+  })
+  it('Etappe 1, Lauf 8: Summe über einen Teil der Monate heißt «unvollständig», Ø teilt durch die Monate mit Wert; 0 ist ein Wert', async () => {
+    const monat = (m: number, e: number | null, n: number | null) => ({
+      jahr: 2025, monat: m, pv_erzeugung_kwh: 100, eigenverbrauch_kwh: 50, einspeisung_kwh: 50, netzbezug_kwh: 10,
+      einspeise_erloes_euro: e, ev_ersparnis_euro: 20, netzbezug_kosten_euro: 0, netto_ertrag_euro: n,
+    })
+    const mitLuecke = {
+      ...basisMock, daten: [monat(5, 40, 60), monat(6, null, null), monat(7, 0, 20)],
+      gefiltert: [monat(5, 40, 60), monat(6, null, null), monat(7, 0, 20)],
+      stats: { anzahlMonate: 3, gesamtEinspeisung: 150, gesamtEigenverbrauch: 150, gesamtNetzbezug: 30 },
+    } as unknown as AuswertungBasis
+    render(<AuswertungenFinanzenV4 basis={mitLuecke} />)
+    await screen.findByText('Finanz-Übersicht')
+    // Kacheln: Einspeiseerlös und Netto über zwei von drei Monaten → gekennzeichnet; EV-Ersparnis und Netzbezug
+    // (0 € in jedem Monat) tragen alle drei → ohne Kennzeichnung.
+    expect(screen.getAllByText(/^unvollständig · /).length).toBe(2)
+    expect(screen.getByText('vermiedener Netzbezug')).toBeInTheDocument()
+    expect(screen.getByText('inkl. Grundpreis, historische Tarife')).toBeInTheDocument()
+    // Ø je Monat teilt durch die Monate mit Wert: Einspeiseerlös 40 € / 2 = 20 €, Netto 80 € / 2 = 40 €,
+    // EV-Ersparnis 60 € / 3 = 20 €, Netzbezug 0 € / 3 = 0 € (eine 0 ist ein Wert, kein «—»).
+    const zelle = (titel: string) => screen.getByText(titel).nextElementSibling?.textContent
+    expect(zelle('Ø Einspeiseerlös/Monat')).toBe('20 €unvollständig')
+    expect(zelle('Ø Netto-Ertrag (PV)/Monat')).toBe('40 €unvollständig')
+    expect(zelle('Ø EV-Ersparnis/Monat')).toBe('20 €')
+    expect(zelle('Ø Netzbezug-Kosten/Monat')).toBe('0 €')
+    expect(screen.getByText('Gesamt nach 3 Monaten:').nextElementSibling?.textContent).toBe('80 €unvollständig')
+    cleanup()
+    // Gegenprobe: kein Monat trägt den Erlös → «—», nie 0 €.
+    const ohne = { ...mitLuecke, gefiltert: [monat(6, null, null)], daten: [monat(6, null, null)],
+      stats: { ...basisMock.stats, anzahlMonate: 1 } } as unknown as AuswertungBasis
+    render(<AuswertungenFinanzenV4 basis={ohne} />)
+    await screen.findByText('Finanz-Übersicht')
+    expect(screen.getByText('Ø Einspeiseerlös/Monat').nextElementSibling?.textContent).toBe('—')
+    expect(screen.getByText('Gesamt nach 1 Monaten:').nextElementSibling?.textContent).toBe('—')
+    expect(screen.queryAllByText(/^unvollständig/).length).toBe(0)
   })
 })

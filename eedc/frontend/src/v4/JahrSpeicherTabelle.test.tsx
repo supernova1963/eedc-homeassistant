@@ -6,8 +6,9 @@
  * die Basis (Kapazität × Tage) als eigenes, additives Feld.
  */
 import { describe, it, expect } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
 import {
-  baueSpeicherZeilen, summiereSpeicher, auslastungAus, solarAnteilFuss, jahrSpeicherParkIds,
+  JahrSpeicherTabelle, baueSpeicherZeilen, summiereSpeicher, auslastungAus, solarAnteilFuss, jahrSpeicherParkIds,
 } from './JahrSpeicherTabelle'
 import type { AktuellerMonatResponse } from '../api/aktuellerMonat'
 import { aktuellerMonat } from '../test/factories'
@@ -122,6 +123,37 @@ describe('Summen', () => {
     const s = summiereSpeicher(zeilen)
     expect(s.vollzyklen).toBe(5)
     expect(s.ersparnis).toBe(55)
+  })
+
+  // Harte Regel Nr. 6 (Etappe 1, Lauf 8): eine Summe über einen Teil der Monate heißt «unvollständig», die Auslastung
+  // aus ihr zeigt «—» — Fuß- und Saisonzeile. Gegenprobe im selben Test: derselbe Monat mit Entladung 0 ist vollständig.
+  it('Summe über einen Teil der Monate: «unvollständig», Auslastung «—»; eine 0 ist ein Wert', () => {
+    const jan = monat(1, { speicher_entladung_kwh: 100, speicher_ladung_kwh: 120, speicher_auslastungs_basis_kwh: 310,
+                           speicher_vollzyklen: 2, speicher_ersparnis_euro: 22 })
+    const feb = (entladung: number | null) => monat(2, {
+      speicher_entladung_kwh: entladung, speicher_ladung_kwh: 50, speicher_auslastungs_basis_kwh: 280,
+      speicher_vollzyklen: 1, speicher_ersparnis_euro: 11,
+    })
+    const teil = summiereSpeicher(baueSpeicherZeilen([jan, feb(null)]))
+    expect(teil.entladung).toBe(100)
+    expect(teil.teilweise).toEqual({ ladung: false, entladung: true, vollzyklen: false, ersparnis: false, basis: false })
+    expect(auslastungAus(teil)).toBeNull()
+    const { unmount } = render(<JahrSpeicherTabelle monate={[jan, feb(null)]} />)
+    const tabellen = screen.getAllByRole('table')
+    const fuss = within(within(tabellen[0]).getAllByRole('row').at(-1)!).getAllByRole('cell')
+    expect(fuss[1]).toHaveTextContent(/^170$/)
+    expect(fuss[2]).toHaveTextContent('100unvollständig')
+    expect(fuss[5]).toHaveTextContent('—')
+    const winter = within(within(tabellen[1]).getAllByRole('row').at(-1)!).getAllByRole('cell')
+    expect(winter[1]).toHaveTextContent('100unvollständig')
+    expect(winter[3]).toHaveTextContent('—')
+    unmount()
+
+    const voll = summiereSpeicher(baueSpeicherZeilen([jan, feb(0)]))
+    expect(voll.teilweise.entladung).toBe(false)
+    expect(auslastungAus(voll)).toBeCloseTo(100 / 590 * 100, 6)
+    render(<JahrSpeicherTabelle monate={[jan, feb(0)]} />)
+    expect(screen.queryByText('unvollständig')).not.toBeInTheDocument()
   })
 })
 

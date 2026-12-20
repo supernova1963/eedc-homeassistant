@@ -2852,7 +2852,8 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > Sonstiges prüft diese Kategorie, ob ein zugeordneter Zähler, der schon Werte geliefert hat, an einem ganzen
 > abgeschlossenen Tag der letzten 90 Tage keine einzige Stundenzeile hat. Dann steht der Hinweis «Zähler «…» hat an … keine
 > Werte geliefert» (bei mehreren «… Zähler haben an ganzen Tagen keine Werte geliefert») mit dem Knopf **«Zur
-> Zuordnung»**; die Details nennen je Zähler den Zeitraum und die Zahl der Tage. Ein Tag mit einzelnen fehlenden Stunden
+> Zuordnung»**; die Details nennen je Zähler den Zeitraum ab dem Tag nach seinem letzten Wert und die Zahl der Tage
+> ohne Wert in den letzten 90 Tagen. Ein Tag mit einzelnen fehlenden Stunden
 > und ein Tag mit 0 kWh haben einen Wert und stehen dort nicht. Ein solcher Tag hat für den Zähler wie in Home Assistant
 > keinen Wert («—», der mittlere Fall im Kasten oben), auch solange die Lücke andauert; liefert er wieder, steht die Menge
 > der Lücke in der ersten Stunde danach.
@@ -3063,6 +3064,8 @@ schätzt die fehlenden Stunden nicht und verteilt keine Menge, wie Home Assistan
 Ein PV-Zähler der Anlage — ein PV-Modul, ein Balkonkraftwerk oder der Anlagenzähler «PV gesamt» — hatte an mindestens einem
 ganzen Tag der letzten 90 Tage für keine Stunde mit Sonne einen Stundenwert, obwohl er davor schon Werte geliefert hat. Die
 Meldung nennt den Zähler und, solange die Lücke andauert, seit wann; die Details nennen jeden Zeitraum mit Beginn und Ende.
+Der Beginn ist die Stunde nach dem letzten Wert des Zählers, auch wenn das länger als 90 Tage her ist; die Zahl der Tage
+zählt dann nur die letzten 90 Tage («89 der letzten 90 Tage»).
 Die Nacht zählt nicht — ein Wechselrichter, der nachts abschaltet, ist kein Ausfall —, und ein Zähler, der 0 kWh meldet
 (Winter, Schnee), liefert Werte. Der heutige Tag zählt erst, wenn seine Stunden mit Sonne vorbei sind.
 
@@ -3095,7 +3098,8 @@ Ein Zähler der Anlage — Netzbezug, Einspeisung, Ladung oder Entladung des Spe
 Wärmepumpe oder ein sonstiger Erzeuger oder Verbraucher — hatte an mindestens einem ganzen Tag der letzten 90 Tage keinen
 einzigen Stundenwert, obwohl er davor schon Werte geliefert hat. Die Meldung nennt den Zähler (bei mehreren ihre Zahl); die
 Details nennen je Zähler den Zeitraum («seit …», solange die Lücke andauert, sonst «von … bis …») und die Zahl der Tage
-ohne Wert. Ein Tag, an dem nur einzelne Stunden fehlen, hat einen Wert und steht hier nicht; ebenso ein Tag, an dem der
+ohne Wert. Der Zeitraum beginnt am Tag nach dem letzten Wert des Zählers, auch wenn das länger als 90 Tage her ist; die
+Zahl der Tage zählt dann nur die letzten 90 Tage («89 der letzten 90 Tage»). Ein Tag, an dem nur einzelne Stunden fehlen, hat einen Wert und steht hier nicht; ebenso ein Tag, an dem der
 Zähler 0 kWh meldet. Der heutige Tag zählt erst, wenn er vorbei ist. PV-Zähler nennt der Hinweis
 [PV-Zähler liefert keine Stundenwerte](#pv_zaehler_ohne_stundenwerte).
 

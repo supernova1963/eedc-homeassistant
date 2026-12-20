@@ -83,4 +83,27 @@ describe('ChartDatenTabelle — Paket CT', () => {
     expect(rows[2]).toEqual(['Σ 2 Tag', 2.3, '']) // Summen nur summierbare Spalten
     expect(dateiname).toBe('test.csv')
   })
+
+  // Harte Regel «Zähler und HA-Parität» Nr. 6 (Etappe 1, Lauf 8): Σ über einen Teil der Zeilen heißt «unvollständig»,
+  // Σ ganz ohne Wert ist «—» (keine 0). Gegenprobe im selben Test: eine 0 ist ein Wert.
+  it('Σ über einen Teil der Zeilen: «unvollständig»; ohne Wert «—»; eine 0 ist ein Wert', () => {
+    const spy = vi.spyOn(exportUtils, 'exportToCSV').mockImplementation(() => {})
+    const spalten: ChartTabelleSpalte[] = [
+      { key: 'einspeisung', label: 'Einspeisung', einheit: 'kWh' },
+      { key: 'netzbezug', label: 'Netzbezug', einheit: 'kWh' },
+      { key: 'bezug', label: 'Bezug', einheit: 'kWh' },
+    ]
+    const { container, unmount } = bau(spalten, [
+      { tag: 1, einspeisung: 5, netzbezug: null, bezug: 3 },
+      { tag: 2, einspeisung: null, netzbezug: null, bezug: 0 },
+    ])
+    const fuss = [...container.querySelectorAll('tfoot td')].map((td) => td.textContent)
+    expect(fuss).toEqual(['Σ', '5,0unvollständig', '—', '3,0'])
+    fireEvent.click(screen.getByRole('button', { name: /CSV/ }))
+    expect(spy.mock.calls[0][1][2]).toEqual(['Σ 2 Tag (unvollständig: Einspeisung (kWh))', 5, '', 3])
+    unmount()
+
+    const { container: voll } = bau(spalten.slice(0, 1), [{ tag: 1, einspeisung: 5 }, { tag: 2, einspeisung: 0 }])
+    expect([...voll.querySelectorAll('tfoot td')].map((td) => td.textContent)).toEqual(['Σ', '5,0'])
+  })
 })

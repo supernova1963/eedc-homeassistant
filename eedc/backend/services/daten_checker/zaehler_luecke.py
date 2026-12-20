@@ -15,6 +15,11 @@ die letzte Stunde kurz nach ihrem Ende, eedc übernimmt sie im Stundenlauf). Ein
 einen Tageswert (HA-PARITAET §1: ein Tag mit fehlenden Stunden trägt einen Wert) und ist kein Fall; eine Zeile mit
 Änderung 0 ebenso. Der laufende Tag und die Tage vor der ersten Zeile des Zählers sind kein Fall.
 
+**Der Beginn im Text.** Eine Lücke beginnt am Tag nach der letzten Zeile vor ihrem ersten Tag ohne Zeile. Beginnt sie am
+ersten Tag des Fensters oder davor, nennt der Text diesen wirklichen Beginn (die letzte Zeile vor dem Fenster liest
+``zeilen_des_zaehlers`` ohnehin mit) und sagt, dass die Tageszahl nur die letzten ``FENSTER_TAGE`` Tage zählt — wie die
+Schwester (``pv_zaehler_luecke.anzahl_tage``; Etappe 1 Lauf 8, vorher nannte «seit …» den ersten Tag des Fensters).
+
 **Welche Zähler.** Die zugeordneten Zähler der heute aktiven Geräte (``kanal.bilanz_adapter.zaehler_eintraege``, dieselbe
 Auswahl wie Bilanz und Tagesdetail) der Kategorien in ``KATEGORIEN``; PV gehört zur Schwester, die Felder am E-Auto
 («Heim»-Felder, V2H) sind nicht Teil dieses Befunds. Geprüft wird ein Zähler nur mit laufender Quelle in eedc
@@ -31,6 +36,7 @@ Schwesterdateien: ``pv_zaehler_luecke.py`` (PV-Zähler, Stunden mit Sonne), ``en
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Mapping, Optional, Sequence
@@ -41,7 +47,7 @@ from backend.core.zahlenformat import fmt_datum, fmt_zahl
 from backend.models.anlage import Anlage
 
 from .kategorien import CheckErgebnis, CheckKategorie, CheckSeverity
-from .pv_zaehler_luecke import PvZaehler, quelle_laeuft, zeilen_des_zaehlers
+from .pv_zaehler_luecke import PvZaehler, anzahl_tage, quelle_laeuft, zeilen_des_zaehlers
 from .ziele import ziel_datenquelle_schluessel
 
 CODE = "zaehler_ohne_tageswerte"
@@ -76,13 +82,17 @@ ZEILE_VERWEIS = "Der Zähler hat an diesem Tag keine Werte geliefert — siehe D
 
 @dataclass(frozen=True)
 class ZaehlerOhneTage:
-    """Ein Zähler mit Tagen ohne Zeile: ``tage`` aufsteigend, ``laufend``: nach dem letzten dieser Tage kam keine Zeile."""
+    """Ein Zähler mit Tagen ohne Zeile: ``tage`` aufsteigend, ``laufend``: nach dem letzten dieser Tage kam keine Zeile;
+    ``beginn``: der Tag nach der letzten Zeile vor ``tage[0]`` (``None``: ``tage[0]``), ``ab_fensteranfang``: die Lücke
+    beginnt am ersten Tag des Fensters oder davor (die Tageszahl zählt nur das Fenster)."""
 
     schluessel: str
     familie: str
     statistic_id: Optional[str]
     tage: tuple[date, ...]
     laufend: bool
+    beginn: Optional[date] = None
+    ab_fensteranfang: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,6 +130,13 @@ def tage_ohne_zeile(zeilen: Sequence[int], heute: date, jetzt_ts: int) -> list[d
             continue            # nicht abgeschlossen, vor der ersten Zeile des Zählers, oder der Tag hat eine Zeile
         out.append(tag)
     return out
+
+
+def beginn_der_luecke(zeilen: Sequence[int], erster_tag_ohne_zeile: date) -> date:
+    """Der Tag nach der letzten Zeile vor ``erster_tag_ohne_zeile`` — im Fenster dieser Tag selbst, sonst früher (die
+    letzte Zeile vor dem Fenster steht in ``zeilen``)."""
+    k = bisect_left(zeilen, int(datetime.combine(erster_tag_ohne_zeile, time()).timestamp()))
+    return date.fromtimestamp(zeilen[k - 1]) + timedelta(days=1) if k else erster_tag_ohne_zeile
 
 
 def uhr() -> datetime:
@@ -168,24 +185,24 @@ async def lade_deckung(db, anlage: Anlage, *, jetzt: Optional[datetime] = None) 
             continue
         nach = int(datetime.combine(tage[-1] + timedelta(days=1), time()).timestamp())
         laufend = not zeilen or zeilen[-1] < nach
-        zaehler.append(ZaehlerOhneTage(z.schluessel, z.familie, z.statistic_id, tuple(tage), laufend))
+        beginn = beginn_der_luecke(zeilen, tage[0])
+        zaehler.append(ZaehlerOhneTage(z.schluessel, z.familie, z.statistic_id, tuple(tage), laufend, beginn,
+                                       beginn <= heute - timedelta(days=FENSTER_TAGE - 1)))
     return ZaehlerDeckung(tuple(zaehler), frozenset(gruende))
 
 
-def _tage(n: int) -> str:
-    return f"{fmt_zahl(n)} Tag" if n == 1 else f"{fmt_zahl(n)} Tagen"
-
-
-def _tage_nom(n: int) -> str:
-    return f"{fmt_zahl(n)} Tag" if n == 1 else f"{fmt_zahl(n)} Tage"
+def _tage(z: ZaehlerOhneTage, *, dativ: bool) -> str:
+    return anzahl_tage(len(z.tage), dativ=dativ, nur_fenster=z.ab_fensteranfang)
 
 
 def _zeitraum(z: ZaehlerOhneTage) -> str:
-    """«seit …», wenn alle Tage ohne Zeile eine Lücke bilden, die noch andauert; sonst «von … bis …»."""
+    """«seit …», wenn alle Tage ohne Zeile eine Lücke bilden, die noch andauert; sonst «von … bis …» — ab dem Beginn der
+    ersten Lücke (Regel im Kopf), nie ab dem ersten Tag des Fensters."""
     zusammenhaengend = (z.tage[-1] - z.tage[0]).days + 1 == len(z.tage)
+    beginn = z.beginn or z.tage[0]
     if z.laufend and zusammenhaengend:
-        return f"seit {fmt_datum(z.tage[0])}"
-    zeitraum = f"von {fmt_datum(z.tage[0])} bis {fmt_datum(z.tage[-1])}"
+        return f"seit {fmt_datum(beginn)}"
+    zeitraum = f"von {fmt_datum(beginn)} bis {fmt_datum(z.tage[-1])}"
     return f"{zeitraum}, dauert an" if z.laufend else zeitraum
 
 
@@ -203,11 +220,11 @@ def _befund(namen: Mapping[str, str], deckung: ZaehlerDeckung) -> CheckErgebnis:
     zs = deckung.zaehler
     ziel = max(zs, key=lambda z: (len(z.tage), z.tage[-1], z.schluessel))
     if len(zs) == 1:
-        meldung = SATZ_EIN.format(name=namen[ziel.schluessel], tage=_tage(len(ziel.tage)), zeitraum=_zeitraum(ziel))
+        meldung = SATZ_EIN.format(name=namen[ziel.schluessel], tage=_tage(ziel, dativ=True), zeitraum=_zeitraum(ziel))
     else:
         meldung = SATZ_MEHR.format(n=fmt_zahl(len(zs)))
     zeilen = [SATZ_ZEILE.format(name=namen[z.schluessel], quelle=_quelle(z), zeitraum=_zeitraum(z),
-                                tage=_tage_nom(len(z.tage))) for z in zs]
+                                tage=_tage(z, dativ=False)) for z in zs]
     teile = ziel.schluessel.split(":")
     return CheckErgebnis(
         kategorie=CheckKategorie.ENERGIEPROFIL_ABDECKUNG.value,
@@ -241,4 +258,4 @@ class ZaehlerLueckeChecks:
 
 
 __all__ = ["CODE", "FENSTER_TAGE", "KATEGORIEN", "SCHWERE", "ZEILE_VERWEIS", "ZaehlerDeckung", "ZaehlerLueckeChecks",
-           "ZaehlerOhneTage", "lade_deckung", "tage_ohne_zeile"]
+           "ZaehlerOhneTage", "beginn_der_luecke", "lade_deckung", "tage_ohne_zeile"]

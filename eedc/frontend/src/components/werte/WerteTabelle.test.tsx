@@ -387,6 +387,65 @@ describe('WerteTabelle', () => {
       expect(csvFuss[2]).toBe(100)
       expect(csvFuss[3]).toBe(200)
     })
+
+    // Harte Regel Nr. 6 (Etappe 1, Lauf 8): eine Summe über einen Teil der Zeilen heißt «unvollständig», Δ zeigt «—» —
+    // auf der Seite des Zeitraums wie auf der des Vergleichs. Eine 0 ist ein Wert (Gegenprobe im selben Test).
+    it('Fuß über einen Teil der Zeilen: «unvollständig», Δ «—»; eine 0 ist ein Wert', () => {
+      const vergleich = richteMonateAus([mz(1, 2024, { erzeugung: 50 }), mz(2, 2024, { erzeugung: 50 })].map(monatsZeile))
+      const { unmount } = render(
+        <WerteTabelle
+          rows={[mz(1, 2025, { erzeugung: 100 }), mz(2, 2025, { erzeugung: null })].map(monatsZeile)}
+          vorjahrRows={vergleich}
+          granularitaet="monat" jahrLabel={2025} vergleichLabel={2024} vergleichDefaultAn
+        />,
+      )
+      let fuss = within(screen.getAllByRole('row').at(-1)!).getAllByRole('cell')
+      expect(fuss[1]).toHaveTextContent('100unvollständig')
+      expect(fuss[2]).toHaveTextContent('100')
+      expect(fuss[2]).not.toHaveTextContent('unvollständig')
+      expect(fuss[3]).toHaveTextContent('—')
+      let csvFuss = exportiereUndLiesFuss()
+      expect(csvFuss[0]).toBe('2 Monate (unvollständig: PV-Erzeugung (kWh) 2025)')
+      expect(csvFuss[1]).toBe(100)
+      expect(csvFuss[2]).toBe(100)
+      expect(csvFuss[3]).toBe('')
+      unmount()
+      vi.mocked(exportToCSV).mockClear()
+
+      // Lücke auf der Seite des Vergleichs: dort das Wort, Δ «—».
+      const { unmount: weg } = render(
+        <WerteTabelle
+          rows={[mz(1, 2025, { erzeugung: 100 }), mz(2, 2025, { erzeugung: 200 })].map(monatsZeile)}
+          vorjahrRows={richteMonateAus([mz(1, 2024, { erzeugung: 50 }), mz(2, 2024, { erzeugung: null })].map(monatsZeile))}
+          granularitaet="monat" jahrLabel={2025} vergleichLabel={2024} vergleichDefaultAn
+        />,
+      )
+      fuss = within(screen.getAllByRole('row').at(-1)!).getAllByRole('cell')
+      expect(fuss[1]).not.toHaveTextContent('unvollständig')
+      expect(fuss[2]).toHaveTextContent('50unvollständig')
+      expect(fuss[3]).toHaveTextContent('—')
+      csvFuss = exportiereUndLiesFuss()
+      expect(csvFuss[0]).toBe('2 Monate (unvollständig: PV-Erzeugung (kWh) 2024)')
+      expect(csvFuss[3]).toBe('')
+      weg()
+      vi.mocked(exportToCSV).mockClear()
+
+      // Gegenprobe: dieselbe Zeile mit 0 statt «—» ist vollständig.
+      render(
+        <WerteTabelle
+          rows={[mz(1, 2025, { erzeugung: 100 }), mz(2, 2025, { erzeugung: 0 })].map(monatsZeile)}
+          vorjahrRows={vergleich}
+          granularitaet="monat" jahrLabel={2025} vergleichLabel={2024} vergleichDefaultAn
+        />,
+      )
+      fuss = within(screen.getAllByRole('row').at(-1)!).getAllByRole('cell')
+      expect(fuss[1]).toHaveTextContent('100')
+      expect(fuss[1]).not.toHaveTextContent('unvollständig')
+      expect(fuss[3]).toHaveTextContent('=')
+      csvFuss = exportiereUndLiesFuss()
+      expect(csvFuss[0]).toBe('2 Monate')
+      expect(csvFuss[3]).toBe(0)
+    })
   })
 })
 

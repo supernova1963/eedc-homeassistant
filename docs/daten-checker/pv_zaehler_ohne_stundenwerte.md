@@ -4,6 +4,8 @@
 Ein PV-Zähler der Anlage — ein PV-Modul, ein Balkonkraftwerk oder der Anlagenzähler «PV gesamt» — hatte an mindestens einem
 ganzen Tag der letzten 90 Tage für keine Stunde mit Sonne einen Stundenwert, obwohl er davor schon Werte geliefert hat. Die
 Meldung nennt den Zähler und, solange die Lücke andauert, seit wann; die Details nennen jeden Zeitraum mit Beginn und Ende.
+Der Beginn ist die Stunde nach dem letzten Wert des Zählers, auch wenn das länger als 90 Tage her ist; die Zahl der Tage
+zählt dann nur die letzten 90 Tage («89 der letzten 90 Tage»).
 Die Nacht zählt nicht — ein Wechselrichter, der nachts abschaltet, ist kein Ausfall —, und ein Zähler, der 0 kWh meldet
 (Winter, Schnee), liefert Werte. Der heutige Tag zählt erst, wenn seine Stunden mit Sonne vorbei sind.
 

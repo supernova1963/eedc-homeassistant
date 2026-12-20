@@ -7,7 +7,7 @@
 import { exportToCSV } from '../../utils/export'
 import type { WerteMetrik } from './registry'
 import { PAARUNG_SPALTEN, type WerteZeile } from './zeile'
-import { aggregiere } from './aggregate'
+import { aggregiere, unvollstaendigeSpalten, FUSS_UNVOLLSTAENDIG } from './aggregate'
 import { vergleichLookup, vergleichsAggregatBasis } from './vergleich'
 
 export interface WerteCsvOptions {
@@ -81,14 +81,24 @@ export function exportWerteCsv({
   const agg = aggregiere(rows, metriken)
   const vorjahrAggBasis = vergleich ? vergleichsAggregatBasis(rows, vorjahrRows) : null
   const vorjahrAgg = vorjahrAggBasis ? aggregiere(vorjahrAggBasis, metriken) : null
-  const aggZeile: (string | number)[] = [`${rows.length} ${einheitLabel}`]
+  // Harte Regel Nr. 6 wie in der Tabelle: ein Aggregat über einen Teil der Zeilen nennt die erste Zelle der Zeile
+  // («unvollständig: <Spalte>, …»), ihre Δ-Zelle bleibt leer.
+  const unv = unvollstaendigeSpalten(rows, metriken)
+  const vorjahrUnv = vorjahrAggBasis ? unvollstaendigeSpalten(vorjahrAggBasis, metriken) : new Set<string>()
+  const teilweise = headers.slice(1).filter((_h, i) => {
+    const m = metriken[vergleich ? Math.floor(i / 3) : i]
+    if (!m) return false
+    return vergleich ? (i % 3 === 0 && unv.has(m.key)) || (i % 3 === 1 && vorjahrUnv.has(m.key)) : unv.has(m.key)
+  })
+  const aggKopf = `${rows.length} ${einheitLabel}`
+  const aggZeile: (string | number)[] = [teilweise.length ? `${aggKopf} (${FUSS_UNVOLLSTAENDIG}: ${teilweise.join(', ')})` : aggKopf]
   metriken.forEach((m) => {
     const v = agg[m.key]
     aggZeile.push(v != null ? rund(v) : '')
     if (vergleich) {
       const pv = vorjahrAgg?.[m.key] ?? null
       aggZeile.push(pv != null ? rund(pv) : '')
-      aggZeile.push(v != null && pv != null ? rund(v - pv) : '')
+      aggZeile.push(v != null && pv != null && !unv.has(m.key) && !vorjahrUnv.has(m.key) ? rund(v - pv) : '')
     }
   })
   if (mitKennzeichen) aggZeile.push('')

@@ -74,7 +74,8 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > Sonstiges prüft diese Kategorie, ob ein zugeordneter Zähler, der schon Werte geliefert hat, an einem ganzen
 > abgeschlossenen Tag der letzten 90 Tage keine einzige Stundenzeile hat. Dann steht der Hinweis «Zähler «…» hat an … keine
 > Werte geliefert» (bei mehreren «… Zähler haben an ganzen Tagen keine Werte geliefert») mit dem Knopf **«Zur
-> Zuordnung»**; die Details nennen je Zähler den Zeitraum und die Zahl der Tage. Ein Tag mit einzelnen fehlenden Stunden
+> Zuordnung»**; die Details nennen je Zähler den Zeitraum ab dem Tag nach seinem letzten Wert und die Zahl der Tage
+> ohne Wert in den letzten 90 Tagen. Ein Tag mit einzelnen fehlenden Stunden
 > und ein Tag mit 0 kWh haben einen Wert und stehen dort nicht. Ein solcher Tag hat für den Zähler wie in Home Assistant
 > keinen Wert («—», der mittlere Fall im Kasten oben), auch solange die Lücke andauert; liefert er wieder, steht die Menge
 > der Lücke in der ersten Stunde danach.

@@ -23,6 +23,7 @@ import type { AggregierteMonatsdaten } from '../../api/monatsdaten'
 import { SOLL_IST_COLORS, formatEnergie, energieAchse, formatProzent, xAchse, yAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP } from '../../lib'
 import { useLegendenToggle, useSchmaleAchse } from '../../hooks'
 import { useChartTheme } from '../../context/ThemeContext'
+import { FUSS_UNVOLLSTAENDIG } from '../../lib/werte/aggregate'
 
 const monatNamen = ['', 'Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
 
@@ -37,9 +38,10 @@ export interface VergleichsDaten {
   monat: number
   monatName: string
   prognose: number
-  ist: number
-  abweichung: number
-  abweichungProzent: number
+  /** `null` = der Monat trägt keinen IST-Wert («—»); eine 0 mit Wert bleibt 0 (Harte Regel «Zähler und HA-Parität» Nr. 2). */
+  ist: number | null
+  abweichung: number | null
+  abweichungProzent: number | null
 }
 
 export interface PrognoseVsIstVM {
@@ -54,6 +56,8 @@ export interface PrognoseVsIstVM {
   jahresAbweichung: number
   jahresAbweichungProzent: number
   monateMitDaten: number
+  /** Alle zwölf Monate tragen einen IST-Wert — erst dann vergleicht der Fuß der Monatstabelle (Harte Regel Nr. 6). */
+  istVollstaendig: boolean
   hochgerechneterJahresIst: number
   saving: boolean
   reload: () => void
@@ -139,28 +143,29 @@ export function usePrognoseVsIst(
   if (prognose?.monatswerte && jahr != null) {
     for (let monat = 1; monat <= 12; monat++) {
       const prognoseWert = prognose.monatswerte.find(m => m.monat === monat)?.e_m || 0
-      const istWert = monatsdaten
-        .filter(m => m.jahr === jahr && m.monat === monat)
-        .reduce((sum, m) => sum + (m.pv_erzeugung_kwh || 0), 0)
-      const abweichung = istWert - prognoseWert
+      // Harte Regel Nr. 2/4: ein Monat ohne IST-Wert bleibt `null` («—»), keine 0; eine gelieferte 0 ist ein Wert.
+      const mitWert = monatsdaten.filter(m => m.jahr === jahr && m.monat === monat && m.pv_erzeugung_kwh != null)
+      const istWert = mitWert.length ? mitWert.reduce((sum, m) => sum + (m.pv_erzeugung_kwh ?? 0), 0) : null
+      const abweichung = istWert != null ? istWert - prognoseWert : null
       vergleichsDaten.push({
         monat, monatName: monatNamen[monat], prognose: prognoseWert, ist: istWert,
-        abweichung, abweichungProzent: prognoseWert > 0 ? (abweichung / prognoseWert) * 100 : 0,
+        abweichung, abweichungProzent: abweichung != null && prognoseWert > 0 ? (abweichung / prognoseWert) * 100 : null,
       })
     }
   }
 
   const jahresPrognose = vergleichsDaten.reduce((s, d) => s + d.prognose, 0)
-  const jahresIst = vergleichsDaten.reduce((s, d) => s + d.ist, 0)
+  const jahresIst = vergleichsDaten.reduce((s, d) => s + (d.ist ?? 0), 0)
   const jahresAbweichung = jahresIst - jahresPrognose
   const jahresAbweichungProzent = jahresPrognose > 0 ? (jahresAbweichung / jahresPrognose) * 100 : 0
-  const monateMitDaten = 12 - vergleichsDaten.filter(d => d.ist === 0).length
+  const monateMitDaten = vergleichsDaten.filter(d => d.ist != null).length
+  const istVollstaendig = monateMitDaten === 12
   const hochgerechneterJahresIst = monateMitDaten > 0 ? (jahresIst / monateMitDaten) * 12 : 0
 
   return {
     loading, error, prognose, monatsdaten, verfuegbareJahre, vergleichsDaten,
     jahresPrognose, jahresIst, jahresAbweichung, jahresAbweichungProzent,
-    monateMitDaten, hochgerechneterJahresIst, saving, reload: () => void load(), save,
+    monateMitDaten, istVollstaendig, hochgerechneterJahresIst, saving, reload: () => void load(), save,
   }
 }
 
@@ -219,7 +224,7 @@ export function PvgisMonatsChart({ vm, jahr }: { vm: PrognoseVsIstVM; jahr: numb
   const legende = useLegendenToggle()
   const achsen = useChartTheme()
   const schmal = useSchmaleAchse()
-  const maxKwh = Math.max(0, ...vm.vergleichsDaten.flatMap(d => [d.prognose, d.ist]))
+  const maxKwh = Math.max(0, ...vm.vergleichsDaten.flatMap(d => [d.prognose, d.ist ?? 0]))
   const eAchse = energieAchse(maxKwh)
   return (
     <Card className="space-y-4">
@@ -251,7 +256,7 @@ export function PvgisMonatsChart({ vm, jahr }: { vm: PrognoseVsIstVM; jahr: numb
 
 /** Monats-Detailtabelle inkl. Gesamt-Fuß + Bewertungsspalte. */
 export function PvgisDetailTabelle({ vm }: { vm: PrognoseVsIstVM }) {
-  const eRef = Math.max(0, ...vm.vergleichsDaten.flatMap(d => [d.prognose, d.ist]))
+  const eRef = Math.max(0, ...vm.vergleichsDaten.flatMap(d => [d.prognose, d.ist ?? 0]))
   const e = (v: number) => formatEnergie(v, eRef).text
   return (
     <Card className="space-y-4">
@@ -273,16 +278,17 @@ export function PvgisDetailTabelle({ vm }: { vm: PrognoseVsIstVM }) {
                 <td className={`${ZELLE} font-medium`}>{d.monatName}</td>
                 <td className={`${ZELLE} text-right tabular-nums text-yellow-600`}>{e(d.prognose)}</td>
                 <td className={`${ZELLE} text-right tabular-nums`}>
-                  {d.ist > 0 ? <span className="text-green-600">{e(d.ist)}</span> : <span className="text-gray-400 dark:text-gray-500">-</span>}
+                  {d.ist != null ? <span className="text-green-600">{e(d.ist)}</span> : <span className="text-gray-400 dark:text-gray-500">—</span>}
                 </td>
-                <td className={`${ZELLE} text-right tabular-nums ${d.abweichung >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                  {d.ist > 0 ? `${d.abweichung >= 0 ? '+' : ''}${e(d.abweichung)}` : '-'}
+                <td className={`${ZELLE} text-right tabular-nums ${(d.abweichung ?? 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  {d.abweichung != null ? `${d.abweichung >= 0 ? '+' : ''}${e(d.abweichung)}` : '—'}
                 </td>
-                <td className={`${ZELLE} text-right tabular-nums ${d.abweichungProzent >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                  {d.ist > 0 ? `${d.abweichungProzent >= 0 ? '+' : ''}${formatProzent(d.abweichungProzent).text}` : '-'}
+                <td className={`${ZELLE} text-right tabular-nums ${(d.abweichungProzent ?? 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  {d.abweichungProzent != null ? `${d.abweichungProzent >= 0 ? '+' : ''}${formatProzent(d.abweichungProzent).text}` : '—'}
                 </td>
                 <td className={`${ZELLE} text-center`}>
-                  {d.ist === 0 ? <span className="text-gray-400 dark:text-gray-500">Keine Daten</span>
+                  {d.ist == null ? <span className="text-gray-400 dark:text-gray-500">Keine Daten</span>
+                    : d.abweichungProzent == null ? <span className="text-gray-400 dark:text-gray-500">—</span>
                     : d.abweichungProzent >= 5 ? <span className="inline-flex items-center gap-1 text-green-600"><TrendingUp className="h-4 w-4" />Übertroffen</span>
                     : d.abweichungProzent >= -5 ? <span className="text-blue-600">Im Plan</span>
                     : d.abweichungProzent >= -15 ? <span className="text-yellow-600">Leicht unter Plan</span>
@@ -295,12 +301,19 @@ export function PvgisDetailTabelle({ vm }: { vm: PrognoseVsIstVM }) {
             <tr className="border-t-2 border-gray-300 dark:border-gray-600 font-bold">
               <td className={ZELLE}>Gesamt</td>
               <td className={`${ZELLE} text-right tabular-nums text-yellow-600`}>{e(vm.jahresPrognose)}</td>
-              <td className={`${ZELLE} text-right tabular-nums text-green-600`}>{e(vm.jahresIst)}</td>
-              <td className={`${ZELLE} text-right tabular-nums ${vm.jahresAbweichung >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                {vm.jahresAbweichung >= 0 ? '+' : ''}{e(vm.jahresAbweichung)}
+              {/* Harte Regel Nr. 6: fehlt einem Monat der IST-Wert, zählt die Summe die vorhandenen Monate und heißt
+                  «unvollständig»; Abweichung und % zeigen dann «—» (ein Teiljahr gegen die Prognose des ganzen Jahres). */}
+              <td className={`${ZELLE} text-right tabular-nums text-green-600`}>
+                {vm.monateMitDaten > 0 ? e(vm.jahresIst) : '—'}
+                {vm.monateMitDaten > 0 && !vm.istVollstaendig && (
+                  <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">{FUSS_UNVOLLSTAENDIG}</span>
+                )}
               </td>
-              <td className={`${ZELLE} text-right tabular-nums ${vm.jahresAbweichungProzent >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                {vm.jahresAbweichungProzent >= 0 ? '+' : ''}{formatProzent(vm.jahresAbweichungProzent).text}
+              <td className={`${ZELLE} text-right tabular-nums ${!vm.istVollstaendig ? '' : vm.jahresAbweichung >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                {vm.istVollstaendig ? `${vm.jahresAbweichung >= 0 ? '+' : ''}${e(vm.jahresAbweichung)}` : '—'}
+              </td>
+              <td className={`${ZELLE} text-right tabular-nums ${!vm.istVollstaendig ? '' : vm.jahresAbweichungProzent >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                {vm.istVollstaendig ? `${vm.jahresAbweichungProzent >= 0 ? '+' : ''}${formatProzent(vm.jahresAbweichungProzent).text}` : '—'}
               </td>
               <td></td>
             </tr>

@@ -97,6 +97,22 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   der Jahresbilanz; der Wirkungsgrad-Verlauf lässt einen Zeitraum mit einem solchen Monat als Lücke. Die Ersparnis in Euro
   rechnet wie bisher. Im Block „SOLL/IST pro PV-String“ unter *Auswertungen → Prognose* zeigt die Summe der Anlage „—“ statt
   0 kWh, wenn im Jahr kein String einen Wert hat.
+- **Summenzeilen über einen Teil der Zeilen heißen „unvollständig“.** Fehlte in einer Tabelle einer Zeile der Wert, zählte
+  die Summenzeile die übrigen Zeilen und stand ohne Hinweis da; der Vergleich mit dem Vorjahr nannte dann eine Differenz
+  und eine Prozentzahl aus ungleichen Teilen (etwa „30 Tage 175 · Vorperiode 1.588 · −89 %“, wenn der Zähler ab dem 7. des
+  Monats keine Werte lieferte). Jetzt steht unter einer solchen Summe oder einem solchen Mittelwert das Wort
+  „unvollständig“, und Differenz und Prozent zeigen „—“ — auch, wenn der Vorperiode ein Wert fehlt. Eine 0 ist ein Wert und
+  macht nichts unvollständig. Das gilt für *Auswertungen → Tabelle* (Tage, Monate, Jahre; im CSV-Export steht in der
+  Summenzeile „(unvollständig: …)“ mit den betroffenen Spalten), für die Tabellenansicht der Diagramme, für „Speicher im
+  Jahr“ in *Cockpit → Jahr* (die Auslastung der Gesamtzeile und der Saison-Fenster zeigt dann „—“) und für „Monatliche
+  Details“ in *Auswertungen → Prognose* (ein Monat ohne Wert zeigt „—“ statt „-“; fehlt einem Monat der Wert, zeigen
+  Abweichung und Prozent des Jahres „—“). In *Auswertungen → Finanzen* zeigt ein Kennwert ohne Wert in jedem Monat „—“
+  statt 0 €; zählt er nur einen Teil der Monate, steht „unvollständig“ davor, und die Durchschnitte teilen durch die Monate
+  mit Wert statt durch alle. Im Verlauf von *Cockpit → Jahr* ist ein Monat ohne Wert eine Lücke statt einer 0.
+- **Daten-Checker: „seit …“ nennt den wirklichen Beginn der Lücke.** Begann die Lücke eines Zählers vor den letzten 90
+  Tagen, nannten „Zähler liefert an ganzen Tagen keine Werte“ und „PV-Zähler liefert keine Stundenwerte“ den ersten Tag
+  der 90 Tage als Beginn. Jetzt steht dort der Tag, an dem der Zähler aufgehört hat zu liefern, und die Zahl der Tage
+  heißt „… der letzten 90 Tage“.
 
 ### Added
 

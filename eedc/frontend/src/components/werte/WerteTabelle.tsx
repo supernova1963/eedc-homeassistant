@@ -28,7 +28,7 @@ import { Table, TableBody, TableFoot, TableHead, TableSortKopf } from '../ui/Tab
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
 import {
   WERTE_GRUPPEN, GRUPPE_LABELS,
-  fmtWert, alsAngezeigt, aggregiere, bewerteDelta, exportWerteCsv, metrikenFuer,
+  fmtWert, alsAngezeigt, aggregiere, unvollstaendigeSpalten, FUSS_UNVOLLSTAENDIG, bewerteDelta, exportWerteCsv, metrikenFuer,
   vergleichLookup, vergleichsAggregatBasis, gepaarteVergleichsZeilen,
   LINK_DATEN_CHECKER, fensterFussText, ohnePaarungFussText,
   type WerteMetrik, type WerteZeile, type Granularitaet,
@@ -42,6 +42,18 @@ const URTEIL_KLASSE: Record<string, string> = {
   gut: 'text-green-600 dark:text-green-400',
   schlecht: 'text-red-500 dark:text-red-400',
   neutral: 'text-gray-400 dark:text-gray-500',
+}
+
+/** Inhalt einer Fußzelle: Wert (mit «Ø » beim Mittel) und, wenn er nur einen Teil der Zeilen zählt, darunter das Wort
+ *  «unvollständig» (Harte Regel Nr. 6; knapp wie «Summe unvollständig» in Cockpit → Jahr, kein Satz je Zelle). */
+function FussWert({ v, prefix, decimals, unvollstaendig }: { v: number | null; prefix: string; decimals: number; unvollstaendig: boolean }) {
+  if (v == null) return <>—</>
+  return (
+    <>
+      {prefix}{fmtWert(v, decimals)}
+      {unvollstaendig && <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">{FUSS_UNVOLLSTAENDIG}</span>}
+    </>
+  )
 }
 
 /**
@@ -269,6 +281,12 @@ export function WerteTabelle({
   const vorjahrAggregat = useMemo(() => {
     const basis = vergleichsAggregatBasis(rows, vorjahrRows)
     return basis ? aggregiere(basis, aktiveMetriken) : null
+  }, [rows, vorjahrRows, aktiveMetriken])
+  // Harte Regel Nr. 6: welche Fußzelle nur einen Teil der Zeilen zählt — aktuell und Vergleich; Δ und % dann «—».
+  const unvollstaendig = useMemo(() => unvollstaendigeSpalten(rows, aktiveMetriken), [rows, aktiveMetriken])
+  const vorjahrUnvollstaendig = useMemo(() => {
+    const basis = vergleichsAggregatBasis(rows, vorjahrRows)
+    return basis ? unvollstaendigeSpalten(basis, aktiveMetriken) : new Set<string>()
   }, [rows, vorjahrRows, aktiveMetriken])
   // Warum der Fuß schweigt — SICHTBAR, nicht nur als „—". Genau in der Ansicht
   // „Alle Jahre" war die fehlende Vergleichszahl der ursprünglich gemeldete Fehler
@@ -561,19 +579,21 @@ export function WerteTabelle({
                 {aktiveMetriken.map((m) => {
                   const v = aggregat[m.key]
                   const prefix = m.aggregation === 'avg' || m.aggregation === 'gewichtet' ? 'Ø ' : ''
+                  const unv = unvollstaendig.has(m.key)
                   if (zeigeVergleich) {
                     const pv = vorjahrAggregat?.[m.key] ?? null
+                    const pvUnv = vorjahrUnvollstaendig.has(m.key)
                     return (
                       <Fragment key={m.key}>
-                        <td className={`${ZELLE} text-right tabular-nums text-gray-800 dark:text-gray-100`}>{v != null ? `${prefix}${fmtWert(v, m.decimals)}` : '—'}</td>
+                        <td className={`${ZELLE} text-right tabular-nums text-gray-800 dark:text-gray-100`}><FussWert v={v} prefix={prefix} decimals={m.decimals} unvollstaendig={unv} /></td>
                         {/* Der leere Fuß trägt seinen Grund am Hover; der sichtbare
                             Satz steht zusätzlich unter der Tabelle (nicht jeder hovert). */}
-                        <td className={`${ZELLE} text-right tabular-nums text-gray-500 dark:text-gray-400`} title={fussSchweigt ? fussGrund : undefined}>{pv != null ? `${prefix}${fmtWert(pv, m.decimals)}` : '—'}</td>
-                        <td className={`${ZELLE} text-right tabular-nums text-xs border-r border-gray-300 dark:border-gray-600`} title={fussSchweigt ? fussGrund : undefined}><DeltaZelle current={v} prev={pv} metrik={m} /></td>
+                        <td className={`${ZELLE} text-right tabular-nums text-gray-500 dark:text-gray-400`} title={fussSchweigt ? fussGrund : undefined}><FussWert v={pv} prefix={prefix} decimals={m.decimals} unvollstaendig={pvUnv} /></td>
+                        <td className={`${ZELLE} text-right tabular-nums text-xs border-r border-gray-300 dark:border-gray-600`} title={fussSchweigt ? fussGrund : undefined}><DeltaZelle current={unv || pvUnv ? null : v} prev={pv} metrik={m} /></td>
                       </Fragment>
                     )
                   }
-                  return <td key={m.key} className={`${ZELLE} text-right tabular-nums text-gray-800 dark:text-gray-100`}>{v != null ? `${prefix}${fmtWert(v, m.decimals)}` : '—'}</td>
+                  return <td key={m.key} className={`${ZELLE} text-right tabular-nums text-gray-800 dark:text-gray-100`}><FussWert v={v} prefix={prefix} decimals={m.decimals} unvollstaendig={unv} /></td>
                 })}
               </tr>
             </TableFoot>

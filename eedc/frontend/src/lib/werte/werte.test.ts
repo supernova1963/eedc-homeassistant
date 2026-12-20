@@ -6,7 +6,7 @@ import {
   WERTE_METRIKEN, WERTE_GRUPPEN, METRIK_BY_KEY, getMonatWert, getTagWert,
   metrikenFuer, brauchtWaermeTag, monatsZeile, tagesZeile, richteMonateAus,
   vergleichLookup, gepaarteVergleichsZeilen, vergleichsAggregatBasis,
-  aggregiere, bewerteDelta, exportWerteCsv, fmtWert, alsAngezeigt, angezeigtesDelta,
+  aggregiere, unvollstaendigeSpalten, bewerteDelta, exportWerteCsv, fmtWert, alsAngezeigt, angezeigtesDelta,
 } from './index'
 
 // exportToCSV löst im echten Code einen Download aus — fürs Schema-Testen mocken.
@@ -326,6 +326,19 @@ describe('aggregiere', () => {
   it('aggregiert Tageszeilen (Σ Überschuss)', () => {
     const tage = [tagesZeile(tw('2026-05-10', { ueberschuss_kwh: 8 })), tagesZeile(tw('2026-05-11', { ueberschuss_kwh: 5 }))]
     expect(aggregiere(tage, metrikenFuer('tag'))['ueberschuss_kwh']).toBe(13)
+  })
+  // Harte Regel Nr. 6 (Etappe 1, Lauf 8): welche Fußzelle «unvollständig» heißt. Gegenprobe im selben Test: 0 ist ein Wert,
+  // eine Spalte ganz ohne Wert ist «—» und nicht «unvollständig», Gewicht 0 fehlt nicht.
+  it('unvollstaendigeSpalten: Summe, Ø und mengengewichteter Ø über einen Teil der Zeilen', () => {
+    const teil = [
+      monatsZeile(mz(1, 2025, { erzeugung: 100, autarkie: 60, netzbezug: 10, netzbezug_preis_cent: 30 })),
+      monatsZeile(mz(2, 2025, { erzeugung: null, autarkie: null, netzbezug: 20, netzbezug_preis_cent: null })),
+      monatsZeile(mz(3, 2025, { erzeugung: 0, autarkie: 0, netzbezug: 0, netzbezug_preis_cent: null })),
+    ]
+    const m = [METRIK_BY_KEY['erzeugung'], METRIK_BY_KEY['autarkie'], METRIK_BY_KEY['netzbezug_preis_cent'], METRIK_BY_KEY['speicher_ladung']]
+    expect([...unvollstaendigeSpalten(teil, m)].sort()).toEqual(['autarkie', 'erzeugung', 'netzbezug_preis_cent'])
+    // Gegenprobe: ohne den Monat mit «—» ist nichts unvollständig — der Monat mit 0 (Wert, Gewicht 0) zählt nicht.
+    expect(unvollstaendigeSpalten([teil[0], teil[2]], m).size).toBe(0)
   })
 })
 

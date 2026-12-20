@@ -22,7 +22,11 @@ Schnee: die Zeilen sind da, nur ohne Zuwachs — kein Befund). Ein Zähler, der 
 Zeile am selben Tag — kein Befund; seine Tage tragen ihre Menge. Erst wenn alle Stunden mit Sonne eines Tages ohne Zeile
 vorbei sind, ist sicher, dass die Menge dieses Tages nicht an diesem Tag steht — vorher kann eine späte Zeile die Stunden
 noch nachtragen (Wechselrichter, der spät aufwacht). Die Ausfall-Tage einer Lücke bilden einen Zeitraum: von der Stunde
-nach der letzten Zeile bis zur nächsten Zeile (``None``: dauert an).
+nach der letzten Zeile bis zur nächsten Zeile (``None``: dauert an). Beginnt ein Zeitraum am ersten Tag des Fensters oder
+davor, nennt der Text seinen wirklichen Beginn (die Stunde nach der letzten Zeile, die ``zeilen_des_zaehlers`` schon vor dem
+Fenster liest) und sagt, dass die Tageszahl nur die letzten ``FENSTER_TAGE`` Tage zählt (:func:`anzahl_tage`; Etappe 1
+Lauf 8 — vorher stand dort nur die Zahl im Fenster neben einem früheren Beginn). Die Schwester ``zaehler_luecke.py`` baut
+ihre Texte gleich.
 
 **Welche Zähler.** Die PV-Zähler der Bilanz (Kategorie ``pv``: PV-Module, Balkonkraftwerke, Anlagenzähler «PV gesamt»)
 der heute aktiven Geräte, über dieselbe Zuordnung wie Bilanz und PV-Ist (``kanal.bilanz_leser.bilanz_stamm``); ein Feld
@@ -92,11 +96,13 @@ ZEILE_VERWEIS = "Der PV-Zähler hat an diesem Tag keine Stundenwerte geliefert �
 @dataclass
 class Zeitraum:
     """Eine Lücke eines PV-Zählers mit mindestens einem Ausfall-Tag: ``von`` = Beginn der ersten Stunde ohne Zeile,
-    ``bis`` = Beginn der nächsten Zeile (``None``: dauert an), ``tage`` = die Ausfall-Tage im Fenster."""
+    ``bis`` = Beginn der nächsten Zeile (``None``: dauert an), ``tage`` = die Ausfall-Tage im Fenster,
+    ``ab_fensteranfang``: der Zeitraum beginnt am ersten Tag des Fensters oder davor (die Tageszahl zählt nur das Fenster)."""
 
     von: int
     bis: Optional[int]
     tage: list[date] = field(default_factory=list)
+    ab_fensteranfang: bool = False
 
 
 def stunden_mit_sonne(tag: date, lat: Optional[float], lon: Optional[float]) -> list[int]:
@@ -136,6 +142,9 @@ def zeitraeume(zeilen: Sequence[int], heute: date, jetzt_ts: int, lat: Optional[
         vor = zeilen[k - 1]
         z = je_luecke.setdefault(vor, Zeitraum(vor + _STUNDE, zeilen[k] if k < len(zeilen) else None))
         z.tage.append(tag)
+    erster_tag = heute - timedelta(days=FENSTER_TAGE - 1)
+    for z in je_luecke.values():
+        z.ab_fensteranfang = date.fromtimestamp(z.von) <= erster_tag
     return sorted(je_luecke.values(), key=lambda z: z.von)
 
 
@@ -207,29 +216,34 @@ def _zeitpunkt(ts: int) -> str:
     return f"{fmt_datum(dt.date())}, {dt.hour} Uhr"
 
 
-def _tage(n: int) -> str:
-    return f"{fmt_zahl(n)} Tag" if n == 1 else f"{fmt_zahl(n)} Tagen"
-
-
-def _tage_nom(n: int) -> str:
-    return f"{fmt_zahl(n)} Tag" if n == 1 else f"{fmt_zahl(n)} Tage"
+def anzahl_tage(n: int, *, dativ: bool, nur_fenster: bool = False) -> str:
+    """Die Tageszahl eines Befunds — «3 Tage»/«an 3 Tagen»; zählt sie nur das Fenster, weil die Lücke am ersten Tag des
+    Fensters oder davor beginnt, «89 der letzten 90 Tage» (beide Lücken-Befunde gleich)."""
+    if nur_fenster:
+        return f"{fmt_zahl(n)} der letzten {fmt_zahl(FENSTER_TAGE)} Tage"
+    if n == 1:
+        return f"{fmt_zahl(n)} Tag"
+    return f"{fmt_zahl(n)} Tagen" if dativ else f"{fmt_zahl(n)} Tage"
 
 
 def texte(name: str, quelle: str, zr: list[Zeitraum]) -> tuple[str, str]:
     """Meldung und Details (die Schritte stehen im Lösungsweg ``docs/daten-checker/<code>.md``)."""
     alle = [t for z in zr for t in z.tage]
+    fenster = zr[0].ab_fensteranfang          # nur der älteste Zeitraum kann am Fensteranfang beginnen
     laufend = zr[-1] if zr[-1].bis is None else None
     if laufend is not None:
         meldung = SATZ_LAUFEND.format(name=name, seit=_zeitpunkt(laufend.von))
     else:
-        meldung = SATZ_VORBEI.format(name=name, tage=_tage(len(alle)), von=fmt_datum(min(alle)), bis=fmt_datum(max(alle)))
-    saetze = [SATZ_EINLEITUNG.format(tage=_tage(len(alle)), quelle=quelle)]
+        von = date.fromtimestamp(zr[0].von) if fenster else min(alle)
+        meldung = SATZ_VORBEI.format(name=name, tage=anzahl_tage(len(alle), dativ=True, nur_fenster=fenster),
+                                     von=fmt_datum(von), bis=fmt_datum(max(alle)))
+    saetze = [SATZ_EINLEITUNG.format(tage=anzahl_tage(len(alle), dativ=True, nur_fenster=fenster), quelle=quelle)]
     for z in list(reversed(zr))[:MAX_ZEITRAEUME]:
+        tage = anzahl_tage(len(z.tage), dativ=False, nur_fenster=z.ab_fensteranfang)
         if z.bis is None:
-            saetze.append(SATZ_ZEITRAUM_LAUFEND.format(von=_zeitpunkt(z.von), tage=_tage_nom(len(z.tage))))
+            saetze.append(SATZ_ZEITRAUM_LAUFEND.format(von=_zeitpunkt(z.von), tage=tage))
         else:
-            saetze.append(SATZ_ZEITRAUM_VORBEI.format(von=_zeitpunkt(z.von), bis=_zeitpunkt(z.bis),
-                                                      tage=_tage_nom(len(z.tage))))
+            saetze.append(SATZ_ZEITRAUM_VORBEI.format(von=_zeitpunkt(z.von), bis=_zeitpunkt(z.bis), tage=tage))
     if len(zr) > MAX_ZEITRAEUME:
         saetze.append(SATZ_WEITERE.format(n=len(zr) - MAX_ZEITRAEUME))
     return meldung, " ".join(saetze + [SATZ_REGEL, SATZ_WEG])
@@ -316,5 +330,5 @@ class PvZaehlerLueckeChecks:
         return out
 
 
-__all__ = ["CODE", "FENSTER_TAGE", "SCHWERE", "PvDeckung", "PvZaehlerLueckeChecks", "ZEILE_VERWEIS", "Zeitraum",
+__all__ = ["CODE", "FENSTER_TAGE", "SCHWERE", "PvDeckung", "PvZaehlerLueckeChecks", "ZEILE_VERWEIS", "Zeitraum", "anzahl_tage",
            "lade_pv_deckung", "pv_zaehler", "quelle_laeuft", "stunden_mit_sonne", "zeitraeume", "zeilen_des_zaehlers"]

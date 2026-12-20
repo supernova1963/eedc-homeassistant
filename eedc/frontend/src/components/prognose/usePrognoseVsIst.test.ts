@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { renderHook, waitFor } from '@testing-library/react'
-import { usePrognoseVsIst } from './PrognoseVsIstTeile'
+import { createElement } from 'react'
+import { render, renderHook, waitFor, within } from '@testing-library/react'
+import { usePrognoseVsIst, PvgisDetailTabelle } from './PrognoseVsIstTeile'
 import { monatsdatenApi, pvgisApi } from '../../api'
 import type { AggregierteMonatsdaten } from '../../api/monatsdaten'
 import { monatsZeile } from '../../test/factories'
@@ -50,5 +51,39 @@ describe('usePrognoseVsIst — vorgeladene Monatsdaten (Paket Q)', () => {
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(listSpy).toHaveBeenCalledTimes(1)
     expect(result.current.monatsdaten).toEqual(MD)
+  })
+})
+
+// Harte Regel «Zähler und HA-Parität» Nr. 2 und Nr. 6 (Etappe 1, Lauf 8): ein Monat ohne IST bleibt «—», eine 0 ist ein
+// Wert; der Fuß zählt die Monate mit Wert, heißt «unvollständig» und vergleicht nicht gegen die Prognose des ganzen
+// Jahres. Gegenprobe im selben Test: mit zwölf Monaten (einer davon 0) vergleicht er.
+describe('usePrognoseVsIst — Monat ohne IST und Fuß (Etappe 1, Lauf 8)', () => {
+  it('ohne Wert «—», 0 ist ein Wert; Fuß «unvollständig» ohne Abweichung; zwölf Monate ⇒ Abweichung', async () => {
+    vi.spyOn(pvgisApi, 'getAktivePrognose').mockResolvedValue({
+      jahresertrag_kwh: 1200, monatswerte: Array.from({ length: 12 }, (_, i) => ({ monat: i + 1, e_m: 100 })),
+    } as unknown as Awaited<ReturnType<typeof pvgisApi.getAktivePrognose>>)
+    const teil = [monatsZeile(2026, 1, { pv_erzeugung_kwh: 50 }), monatsZeile(2026, 2, { pv_erzeugung_kwh: 0 }),
+                  monatsZeile(2026, 3, { pv_erzeugung_kwh: null })]
+    const { result } = renderHook(() => usePrognoseVsIst(1, 2026, teil))
+    await waitFor(() => expect(result.current.vergleichsDaten).toHaveLength(12))
+    const [jan, feb, mrz] = result.current.vergleichsDaten
+    expect([jan.ist, feb.ist, mrz.ist]).toEqual([50, 0, null])
+    expect([feb.abweichung, mrz.abweichung, mrz.abweichungProzent]).toEqual([-100, null, null])
+    expect(result.current.monateMitDaten).toBe(2)
+    expect(result.current.istVollstaendig).toBe(false)
+    const { unmount } = render(createElement(PvgisDetailTabelle, { vm: result.current }))
+    let fuss = within(document.querySelector('tfoot tr') as HTMLElement).getAllByRole('cell')
+    expect(fuss[2]).toHaveTextContent('unvollständig')
+    expect(fuss[3]).toHaveTextContent(/^—$/)
+    expect(fuss[4]).toHaveTextContent(/^—$/)
+    unmount()
+
+    const voll = Array.from({ length: 12 }, (_, i) => monatsZeile(2026, i + 1, { pv_erzeugung_kwh: i === 1 ? 0 : 110 }))
+    const { result: r2 } = renderHook(() => usePrognoseVsIst(1, 2026, voll))
+    await waitFor(() => expect(r2.current.istVollstaendig).toBe(true))
+    render(createElement(PvgisDetailTabelle, { vm: r2.current }))
+    fuss = within(document.querySelector('tfoot tr') as HTMLElement).getAllByRole('cell')
+    expect(fuss[2]).not.toHaveTextContent('unvollständig')
+    expect(fuss[3]).toHaveTextContent('+10')
   })
 })

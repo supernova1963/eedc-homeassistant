@@ -43,6 +43,7 @@ import type { AuswertungBasis } from './useAuswertungBasis'
 import { AuswertungKopf } from './AuswertungKopf'
 import { ZeitraumHinweis } from './ZeitraumHinweis'
 import { AnlageLeer } from './OnboardingLeer'
+import { FUSS_UNVOLLSTAENDIG } from '../lib/werte'
 
 const SICHT_KEY = 'v4-auswertungen-finanzen'
 const euroTick = (v: number) => fmtZahl(v, 0)
@@ -53,6 +54,17 @@ export default function AuswertungenFinanzenV4({ basis }: { basis: AuswertungBas
       <FinanzenInner basis={basis} />
     </ParkProvider>
   )
+}
+
+/** Wie viele Monate ein Geldfeld tragen und ob es nur ein Teil ist (Etappe 1, Lauf 8). */
+type Abdeckung = { n: number; teil: boolean }
+const mitTeil = (a: Abdeckung, text: string) => (a.teil ? `${FUSS_UNVOLLSTAENDIG} · ${text}` : text)
+/** Summe als Kachel-Wert; ohne einen Monat mit Wert «—», nie 0. */
+const kpiWert = (a: Abdeckung, summe: number) => (a.n === 0 ? '—' : formatGeld(summe).wert)
+/** Mittel je Monat über die Monate mit Wert — ein fehlender Monat geht nicht als 0 ein. */
+const mittel = (a: Abdeckung, summe: number) => (a.n === 0 ? '—' : `${fmtZahl(summe / a.n, 0)} €`)
+function Hinweis({ a }: { a: Abdeckung }) {
+  return a.teil ? <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">{FUSS_UNVOLLSTAENDIG}</span> : null
 }
 
 function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
@@ -137,6 +149,19 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
   }, [chartData, sonstigeByMonth])
 
   const monate = basis.stats.anzahlMonate || 1
+  // Etappe 1, Lauf 8 (Harte Regel Nr. 6): je Geldfeld die Zahl der Monate mit Wert. Eine Summe über einen Teil der
+  // Monate heißt «unvollständig», ein Mittel teilt durch die Monate mit Wert, ohne jeden Wert steht «—» (eine 0 ist
+  // ein Wert). Sonderkosten sind Eingaben ohne Zähler — ein Monat ohne Eintrag hat keine.
+  const mitWert = useMemo(() => {
+    const zaehle = (feld: 'einspeise_erloes' | 'ev_ersparnis' | 'netzbezug_kosten' | 'netto_ertrag') =>
+      chartData.filter((z) => z[feld] != null).length
+    const von = chartData.length
+    const feld = (n: number): Abdeckung => ({ n, teil: n > 0 && n < von })
+    return {
+      einspeise: feld(zaehle('einspeise_erloes')), ersparnis: feld(zaehle('ev_ersparnis')),
+      netzbezug: feld(zaehle('netzbezug_kosten')), netto: feld(zaehle('netto_ertrag')),
+    }
+  }, [chartData])
   const hatMehrereTarife = (basis.alleTarife?.length || 0) > 1
   const strompreis = basis.strompreis
 
@@ -169,10 +194,10 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
 
     const kpis: KpiStripItem[] = [
       {
-        title: 'Einspeiseerlös', value: formatGeld(gesamt.einspeiseErloes).wert, unit: '€', color: 'green', icon: TrendingUp,
-        subtitle: gesamt.nichtVerguetet > 0
+        title: 'Einspeiseerlös', value: kpiWert(mitWert.einspeise, gesamt.einspeiseErloes), unit: mitWert.einspeise.n ? '€' : undefined, color: 'green', icon: TrendingUp,
+        subtitle: mitTeil(mitWert.einspeise, gesamt.nichtVerguetet > 0
           ? `nach §51: −${fmtZahl(gesamt.nichtVerguetet, 2)} €`
-          : hatMehrereTarife ? 'historische Tarife' : `${fmtZahl(strompreis.einspeiseverguetung_cent_kwh, 1)} ct/kWh`,
+          : hatMehrereTarife ? 'historische Tarife' : `${fmtZahl(strompreis.einspeiseverguetung_cent_kwh, 1)} ct/kWh`),
         parkId: 'kpi:einspeise',
         formel: (hatMehrereTarife ? 'Σ (Einspeisung × Tarif) pro Monat' : 'Einspeisung × Einspeisevergütung')
           + (gesamt.nichtVerguetet > 0 ? ' · ohne Stunden mit negativem Börsenpreis (§51 EEG)' : '')
@@ -186,14 +211,14 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
         ergebnis: `= ${fmtZahl(gesamt.einspeiseErloes, 2)} €`,
       },
       {
-        title: 'EV-Ersparnis', value: formatGeld(gesamt.eigenverbrauchErsparnis).wert, unit: '€', color: 'purple', icon: Euro,
-        subtitle: 'vermiedener Netzbezug', parkId: 'kpi:ev-ersparnis',
+        title: 'EV-Ersparnis', value: kpiWert(mitWert.ersparnis, gesamt.eigenverbrauchErsparnis), unit: mitWert.ersparnis.n ? '€' : undefined, color: 'purple', icon: Euro,
+        subtitle: mitTeil(mitWert.ersparnis, 'vermiedener Netzbezug'), parkId: 'kpi:ev-ersparnis',
         formel: hatMehrereTarife ? 'Σ (Eigenverbrauch × Tarif) pro Monat' : 'Eigenverbrauch × Netzbezugspreis',
         berechnung: `${fmtZahl(basis.stats.gesamtEigenverbrauch, 0)} kWh gesamt`, ergebnis: `= ${fmtZahl(gesamt.eigenverbrauchErsparnis, 2)} €`,
       },
       {
-        title: 'Netzbezug-Kosten', value: formatGeld(gesamt.netzbezugKosten).wert, unit: '€', color: 'red', icon: Euro,
-        subtitle: 'inkl. Grundpreis, historische Tarife', parkId: 'kpi:netzbezug',
+        title: 'Netzbezug-Kosten', value: kpiWert(mitWert.netzbezug, gesamt.netzbezugKosten), unit: mitWert.netzbezug.n ? '€' : undefined, color: 'red', icon: Euro,
+        subtitle: mitTeil(mitWert.netzbezug, 'inkl. Grundpreis, historische Tarife'), parkId: 'kpi:netzbezug',
         formel: 'Σ (Netzbezug × Tarif + Grundpreis) pro Monat',
         berechnung: `${fmtZahl(basis.stats.gesamtNetzbezug, 0)} kWh gesamt`, ergebnis: `= ${fmtZahl(gesamt.netzbezugKosten, 2)} €`,
       },
@@ -202,12 +227,12 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
         // Ergebniszeile des T-Kontos darunter ab — dort zählen Netzbezug-Kosten
         // und Wärmepumpe/E-Mobilität mit, hier bewusst nicht (BERECHNUNGEN.md:
         // Netzbezug-Kosten fielen auch ohne PV an).
-        title: 'Netto-Ertrag (PV)', value: formatGeld(gesamt.nettoErtrag).wert, unit: '€', color: 'blue', icon: Euro,
+        title: 'Netto-Ertrag (PV)', value: kpiWert(mitWert.netto, gesamt.nettoErtrag), unit: mitWert.netto.n ? '€' : undefined, color: 'blue', icon: Euro,
         parkId: 'kpi:netto',
-        subtitle: gesamt.sonstigeErtraege > 0 && gesamt.sonderkosten > 0
+        subtitle: mitTeil(mitWert.netto, gesamt.sonstigeErtraege > 0 && gesamt.sonderkosten > 0
           ? `inkl. +${fmtZahl(gesamt.sonstigeErtraege, 0)} € / −${fmtZahl(gesamt.sonderkosten, 0)} € Sonstige`
           : gesamt.sonstigeErtraege > 0 ? `inkl. +${fmtZahl(gesamt.sonstigeErtraege, 0)} € Sonstige Erträge`
-          : gesamt.sonderkosten > 0 ? `nach ${fmtZahl(gesamt.sonderkosten, 0)} € Sonderkosten` : 'Gesamt',
+          : gesamt.sonderkosten > 0 ? `nach ${fmtZahl(gesamt.sonderkosten, 0)} € Sonderkosten` : 'Gesamt'),
         formel: (gesamt.sonstigeErtraege > 0 || gesamt.sonderkosten > 0
           ? 'Einspeiseerlös + EV-Ersparnis + Sonstige Erträge − Sonderkosten'
           : 'Einspeiseerlös + EV-Ersparnis')
@@ -243,7 +268,7 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
 
     const blockUebersicht: Block = {
       id: 'uebersicht', title: 'Finanz-Übersicht', icon: Wallet, farbe: 'text-green-500',
-      summary: `Netto ${formatGeld(gesamt.nettoErtrag).text} · ${monate} Monate`, defaultOpen: true,
+      summary: `Netto ${mitWert.netto.n === 0 ? '—' : formatGeld(gesamt.nettoErtrag).text}${mitWert.netto.teil ? ` ${FUSS_UNVOLLSTAENDIG}` : ''} · ${monate} Monate`, defaultOpen: true,
       render: () => (
         <div className="space-y-4">
           <KpiStrip kpis={kpis} />
@@ -302,7 +327,7 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
               </div>
               <div className="mt-2 flex items-center justify-center gap-3 text-sm">
                 <span className="text-gray-500 dark:text-gray-400">Gesamt nach {monate} Monaten:</span>
-                <span className={`text-lg font-semibold ${GELD_TEXT_CLASS.netto}`}>{fmtZahl(gesamt.nettoErtrag, 0)} €</span>
+                <span className={`text-lg font-semibold ${GELD_TEXT_CLASS.netto}`}>{mitWert.netto.n === 0 ? '—' : `${fmtZahl(gesamt.nettoErtrag, 0)} €`}<Hinweis a={mitWert.netto} /></span>
               </div>
             </div>
           </Parkbar>
@@ -331,15 +356,15 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
           <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
             <p className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Durchschnittswerte</p>
             <div className={`grid grid-cols-2 gap-3 text-sm ${gesamt.sonderkosten > 0 ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
-              <div><p className="text-gray-500 dark:text-gray-400">Ø Einspeiseerlös/Monat</p><p className={`font-medium ${GELD_TEXT_CLASS.ertrag}`}>{fmtZahl(gesamt.einspeiseErloes / monate, 0)} €</p></div>
-              <div><p className="text-gray-500 dark:text-gray-400">Ø EV-Ersparnis/Monat</p><p className={`font-medium ${GELD_TEXT_CLASS.ersparnis}`}>{fmtZahl(gesamt.eigenverbrauchErsparnis / monate, 0)} €</p></div>
-              <div><p className="text-gray-500 dark:text-gray-400">Ø Netzbezug-Kosten/Monat</p><p className={`font-medium ${GELD_TEXT_CLASS.kosten}`}>{fmtZahl(gesamt.netzbezugKosten / monate, 0)} €</p></div>
+              <div><p className="text-gray-500 dark:text-gray-400">Ø Einspeiseerlös/Monat</p><p className={`font-medium ${GELD_TEXT_CLASS.ertrag}`}>{mittel(mitWert.einspeise, gesamt.einspeiseErloes)}<Hinweis a={mitWert.einspeise} /></p></div>
+              <div><p className="text-gray-500 dark:text-gray-400">Ø EV-Ersparnis/Monat</p><p className={`font-medium ${GELD_TEXT_CLASS.ersparnis}`}>{mittel(mitWert.ersparnis, gesamt.eigenverbrauchErsparnis)}<Hinweis a={mitWert.ersparnis} /></p></div>
+              <div><p className="text-gray-500 dark:text-gray-400">Ø Netzbezug-Kosten/Monat</p><p className={`font-medium ${GELD_TEXT_CLASS.kosten}`}>{mittel(mitWert.netzbezug, gesamt.netzbezugKosten)}<Hinweis a={mitWert.netzbezug} /></p></div>
               {/* E3 (R3b, Gernot 2026-07-05): Sonderkosten bewusst Amber = Hinweis-Rolle
                   („negativ, aber kein Fehler"), NICHT Kosten-Rot — dokumentierte Ausnahme. */}
               {gesamt.sonderkosten > 0 && (
                 <div><p className="text-gray-500 dark:text-gray-400">Ø Sonderkosten/Monat</p><p className="font-medium text-amber-600 dark:text-amber-400">{fmtZahl(gesamt.sonderkosten / monate, 0)} €</p></div>
               )}
-              <div><p className="text-gray-500 dark:text-gray-400">Ø Netto-Ertrag (PV)/Monat</p><p className={`font-medium ${GELD_TEXT_CLASS.netto}`}>{fmtZahl(gesamt.nettoErtrag / monate, 0)} €</p></div>
+              <div><p className="text-gray-500 dark:text-gray-400">Ø Netto-Ertrag (PV)/Monat</p><p className={`font-medium ${GELD_TEXT_CLASS.netto}`}>{mittel(mitWert.netto, gesamt.nettoErtrag)}<Hinweis a={mitWert.netto} /></p></div>
             </div>
           </div>
           </Parkbar>
@@ -391,7 +416,7 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
     ]
     // bilanzLegende/nettoLegende in den Deps: `istVersteckt` wechselt Identität genau
     // beim Toggle → die memoisierten render-Closures sehen nie stalen Versteck-Zustand.
-  }, [strompreis, gesamt, chartData, monate, hatMehrereTarife, basis.stats, basis.daten, basis.jahr, jahrFuerTKonto, selectedAnlageId, schmal, handleCsv, park, bilanzLegende, nettoLegende])
+  }, [strompreis, gesamt, mitWert, chartData, monate, hatMehrereTarife, basis.stats, basis.daten, basis.jahr, jahrFuerTKonto, selectedAnlageId, schmal, handleCsv, park, bilanzLegende, nettoLegende])
 
   if (basis.error) {
     // B8 (S15): Basis-Fetch-Fehler sichtbar machen — vorher 0-Wert-KPIs (stille Leere).

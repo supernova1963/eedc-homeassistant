@@ -38,3 +38,29 @@ export function aggregiere(
   }
   return result
 }
+
+/** Die Kennzeichnung einer Fußzelle, die aus einer Teilmenge der Zeilen entsteht (Harte Regel Nr. 6) — ein Wort, kein Satz. */
+export const FUSS_UNVOLLSTAENDIG = 'unvollständig'
+
+/**
+ * Harte Regel «Zähler und HA-Parität» Nr. 6: die Spalten, deren Fuß nur einen Teil der Zeilen zählt — mindestens eine
+ * Zeile trägt einen Wert, mindestens eine nicht. Eine Zeile mit 0 ist ein Wert (Nr. 2 c). Beim mengengewichteten Ø fehlt
+ * eine Zeile, wenn Wert oder Gewicht fehlen; eine Zeile mit Gewicht 0 trägt nichts zum Ø bei und fehlt nicht. Eine Spalte
+ * ganz ohne Wert zeigt ohnehin «—» und steht hier nicht.
+ */
+export function unvollstaendigeSpalten(rows: WerteZeile[], metriken: WerteMetrik[]): Set<string> {
+  const out = new Set<string>()
+  for (const m of metriken) {
+    if (m.aggregation === 'none' || (m.aggregation === 'gewichtet' && !m.gewicht)) continue
+    let mit = 0, ohne = 0
+    for (const r of rows) {
+      const v = r.wert(m.key)
+      const w = m.aggregation === 'gewichtet' && m.gewicht ? r.wert(m.gewicht) : 1
+      if (w != null && w <= 0) continue
+      if (v == null || w == null) ohne++
+      else mit++
+    }
+    if (mit > 0 && ohne > 0) out.add(m.key)
+  }
+  return out
+}

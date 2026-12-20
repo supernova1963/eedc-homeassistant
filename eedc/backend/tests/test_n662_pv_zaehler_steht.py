@@ -331,6 +331,40 @@ async def test_pv_zaehler_ohne_stundenwerte(db, monkeypatch):
     monkeypatch.setattr("backend.services.daten_checker.pv_zaehler_luecke.uhr", lambda: spaeter)
     zeilen, verweise = await tage()
     assert zeilen[7].erzeugung is None and zeilen[7].einspeisung is None and not any(verweise[d] for d in range(4, 17))
+    # Der Beginn im Text (Etappe 1 Lauf 8): steht die Uhr am 20.4., ist der 21.1. der erste Tag des Fensters. Die Lücke
+    # der Einspeisung begann am 17.1. — davor —, die von PV am 17.1. um 0 Uhr; Wallbox und Netzbezug liefern ab dem 20.1.
+    # 12 Uhr nicht mehr, ihre Lücke beginnt am 21.1. (am ersten Tag des Fensters). Jeder Text nennt den wirklichen Beginn
+    # und sagt, dass die Tageszahl nur die letzten 90 Tage zählt (Gegenprobe: vorher «seit 21.01.2026, 89 Tage» an der
+    # Einspeisung); innerhalb des Fensters (Uhr am 20.1. oben) bleibt die Zahl ohne Zusatz.
+    from backend.services.daten_checker import DatenChecker
+    from backend.services.daten_checker import pv_zaehler_luecke as pzl
+
+    danach = datetime(2026, 4, 20, 12, 0)
+    monkeypatch.setattr(zl, "uhr", lambda: danach)
+    monkeypatch.setattr(pzl, "uhr", lambda: danach)
+    (b,), _nicht = await _zaehler_tage_befunde(db, a.id)
+    assert [(z["schluessel"], z["tage"], z["von"]) for z in b.werte["zaehler"]] == [
+        ("basis:einspeisung", 89, "2026-01-21"), ("basis:netzbezug", 89, "2026-01-21"),
+        (f"inv:{wb.id}:ladung_kwh", 89, "2026-01-21")]
+    assert "«Einspeisung» (Sensor sensor.einsp): seit 17.01.2026, 89 der letzten 90 Tage ohne Wert." in b.details
+    assert "(Sensor sensor.netz): seit 21.01.2026, 89 der letzten 90 Tage ohne Wert." in b.details, b.details
+    assert "seit 21.01.2026, 89 Tage" not in b.details and "6 Tage ohne Wert" not in b.details
+    anlage = (await db.execute(select(Anlage).options(selectinload(Anlage.investitionen))
+                               .where(Anlage.id == a.id))).scalar_one()
+    deckung = await zl.lade_deckung(db, anlage)
+    einer = zl._befund({"basis:einspeisung": "Einspeisung"}, zl.ZaehlerDeckung(deckung.zaehler[:1]))
+    assert einer.meldung == ("Zähler «Einspeisung» hat an 89 der letzten 90 Tage keine Werte geliefert "
+                             "(seit 17.01.2026)")
+    (pv,) = await DatenChecker(db)._check_pv_zaehler_ohne_stundenwerte(anlage)
+    assert pv.meldung == "PV-Zähler «Süd – PV-Erzeugung» liefert seit 17.01.2026, 0 Uhr keine Stundenwerte"
+    assert pv.details.startswith("An 89 der letzten 90 Tage hatte eedc von diesem Zähler"), pv.details
+    assert "Seit 17.01.2026, 0 Uhr fehlen die Stundenwerte (89 der letzten 90 Tage mit Sonne ohne Wert)." in pv.details
+    # Ein vorbei gegangener Zeitraum ab dem Fensteranfang: die Meldung nennt seinen Beginn, nicht den ersten Tag im Fenster.
+    vorbei = pzl.Zeitraum(int(datetime(2026, 1, 20, 12).timestamp()), int(datetime(2026, 1, 24).timestamp()),
+                          [datetime(2026, 1, d).date() for d in (21, 22, 23)], ab_fensteranfang=True)
+    assert pzl.texte("Süd", "", [vorbei])[0] == (
+        "PV-Zähler «Süd» hat an 3 der letzten 90 Tage keine Stundenwerte geliefert (20.01.2026 … 23.01.2026)")
+    monkeypatch.setattr(pzl, "uhr", lambda: JETZT)
     monkeypatch.setattr(zl, "uhr", lambda: JETZT)
 
     # Lage 2 — dieselben Zeilen, Home Assistant nicht erreichbar ⇒ kein Befund, die Prüfung ist «nicht ausführbar».

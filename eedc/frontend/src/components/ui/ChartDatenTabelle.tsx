@@ -27,6 +27,7 @@
 import { useMemo } from 'react'
 import { fmtZahl } from '../../lib'
 import { exportToCSV } from '../../utils/export'
+import { FUSS_UNVOLLSTAENDIG } from '../../lib/werte/aggregate'
 import { Table, TableBody, TableCell, TableFoot, TableHead, TableHeader, TableRow } from './Table'
 import CsvExportButton from './CsvExportButton'
 
@@ -79,18 +80,27 @@ const headerText = (label: string, einheit?: string): string =>
 export function ChartDatenTabelle({
   xLabel, xKey, spalten, daten, csvDateiname, zeilen = 12,
 }: ChartDatenTabelleProps) {
-  // Spalten-Summen einmal rechnen; Summenzeile nur, wenn mind. eine Spalte summiert.
-  const summen = useMemo(() => {
+  // Spalten-Summen einmal rechnen; Summenzeile nur, wenn mind. eine Spalte summiert. Harte Regel «Zähler und
+  // HA-Parität» Nr. 6: die Summe zählt die vorhandenen Werte; trägt eine Zeile keinen Wert, heißt sie «unvollständig»,
+  // trägt keine einen, steht «—» (keine 0). Bis Etappe 1 Lauf 8 zählte eine Zeile ohne Wert als 0, ohne Kennzeichnung.
+  const { summen, teilweise, summierbar } = useMemo(() => {
     const out = new Map<string, number>()
+    const teil = new Set<string>()
+    const summierbar = new Set<string>()
     for (const s of spalten) {
       if (!istSummierbar(s)) continue
-      let sum = 0
-      for (const row of daten) sum += zahlOderNull(feld(row, s.key)) ?? 0
-      out.set(s.key, sum)
+      summierbar.add(s.key)
+      let sum = 0, mit = 0
+      for (const row of daten) {
+        const v = zahlOderNull(feld(row, s.key))
+        if (v != null) { sum += v; mit++ }
+      }
+      if (mit > 0) out.set(s.key, sum)
+      if (mit > 0 && mit < daten.length) teil.add(s.key)
     }
-    return out
+    return { summen: out, teilweise: teil, summierbar }
   }, [spalten, daten])
-  const mitFuss = summen.size > 0
+  const mitFuss = summierbar.size > 0
 
   const exportiereCsv = () => {
     const headers = [xLabel, ...spalten.map((s) => headerText(s.label, s.einheit))]
@@ -102,8 +112,9 @@ export function ChartDatenTabelle({
       }),
     ])
     if (mitFuss) {
+      const teil = spalten.filter((s) => teilweise.has(s.key)).map((s) => headerText(s.label, s.einheit))
       rows.push([
-        `Σ ${daten.length} ${xLabel}`,
+        `Σ ${daten.length} ${xLabel}${teil.length ? ` (${FUSS_UNVOLLSTAENDIG}: ${teil.join(', ')})` : ''}`,
         ...spalten.map((s) => (summen.has(s.key) ? rund4(summen.get(s.key)!) : '')),
       ])
     }
@@ -145,6 +156,9 @@ export function ChartDatenTabelle({
               {spalten.map((s) => (
                 <TableCell key={s.key} className="text-right tabular-nums font-medium">
                   {summen.has(s.key) ? fmtZahl(summen.get(s.key)!, s.nachkomma ?? 1) : '—'}
+                  {teilweise.has(s.key) && (
+                    <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">{FUSS_UNVOLLSTAENDIG}</span>
+                  )}
                 </TableCell>
               ))}
             </TableRow>
