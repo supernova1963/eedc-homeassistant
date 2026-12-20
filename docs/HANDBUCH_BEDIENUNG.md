@@ -630,10 +630,13 @@ Die **Monat**-Sicht ist das Referenz-Muster der Zeit-Achse: ein ausgewählter Mo
 > und Entladung mit. Mit dem Monatsabschluss gilt der gespeicherte Wert. Die
 > V2H-Rückspeisung eines E-Autos zählt im Monat weiterhin erst mit dem Abschluss.
 
-Aus dem feingranularen Stunden-Bestand des Monats zeigt die Sicht zusätzlich:
+Die Sicht zeigt zusätzlich:
 
 - **Performance Ratio (Ø Monat)** als Kennzahl
-- **Erzeugung & Verbrauch nach Kategorie** — eine kompakte Anteils-Leiste über alle Erzeuger- und Verbraucher-Kategorien
+- **Erzeugung & Verbrauch nach Kategorie** — eine kompakte Anteils-Leiste über alle Erzeuger- und Verbraucher-Kategorien, aus denselben Monatswerten wie die Kennzahlen (mit Monatsabschluss aus dem Abschluss). Ein Balken steht nur, wo die Kennzahl daneben einen Wert hat — in einem vergangenen Monat ohne Abschluss nur, wenn die Tageswerte vom ersten bis zum letzten Tag des Monats reichen; eine Kategorie ohne Wert hat keinen Balken, der Restverbrauch nur, wenn jeder einzeln erfasste Verbraucher einen Wert hat — sonst zeigen er und die Anteile der Verbraucher «—». «Wallbox/E-Auto» zeigt die gespeicherte Ladung der Wallbox.
+
+Aus dem feingranularen Stunden-Bestand des Monats kommen:
+
 - **Typisches Tagesprofil** — der stündliche Mittelwert von PV und Verbrauch über die Tage des Monats
 - **Top-Stunden** — die stärksten Netzbezugs- und Einspeise-Stunden (Datum + Uhrzeit), nützlich zur Tarif-Optimierung
 - **§51-EEG-Negativpreis** — Stunden mit negativem Börsenpreis, die dabei eingespeiste Energie, der Ø-Börsenpreis und der **§51-Verlust** (€): der Erlös, der dir für diese kWh entgeht. Das Anlage-Formular verspricht diesen Ausweis am §51-Schalter; von der neuen Oberfläche bis v4.0.0 zeigte ihn keine Sicht. Denselben Abzug tragen jetzt auch die Einspeise-Zeile des T-Kontos (`§51-Verlust: X kWh ohne Vergütung — Y € entgangen`) und der Kennwert „Einspeiseerlös" in [Auswertungen → Finanzen](#41-finanzen).

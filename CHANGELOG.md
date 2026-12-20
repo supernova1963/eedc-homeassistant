@@ -121,6 +121,15 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **MQTT: „nan“ oder „inf“ an einem Live-Topic ist kein Wert.** Schickte ein Gerät an einem Live-Topic (Leistung,
   Ladestand, Temperatur) „nan“ oder „inf“, übernahm eedc das als Zahl in die Live-Ansicht und den gleitenden Mittelwert.
   Jetzt wird ein solcher Wert verworfen, wie schon an den Energie-Topics; der letzte gültige Wert bleibt.
+- ***Cockpit → Monat*: „Erzeugung und Verbrauch nach Kategorie“ passen zu den Kennzahlen.** Die Balken summierten die
+  Tage des Monats, die Kennzahlen darüber kommen aus den Monatswerten — mit Monatsabschluss aus dem Abschluss. Fehlten Tage
+  oder war der Monat abgeschlossen, standen Balken, die weit von der Kennzahl daneben lagen, und Balken neben „—“; ein
+  negativer Restverbrauch stand als positiver Balken. Jetzt kommen die Balken aus denselben Monatswerten wie die Kennzahlen:
+  eine Kategorie ohne Wert hat keinen Balken, eine 0 bleibt 0, der Restverbrauch steht nur, wenn jeder einzeln erfasste
+  Verbraucher einen Wert hat, und nie negativ. In einem vergangenen Monat ohne Abschluss stehen Balken nur, wenn die
+  Tageswerte vom ersten bis zum letzten Tag des Monats reichen. „Wallbox/E-Auto“ zeigt die gespeicherte Ladung der
+  Wallbox. Dasselbe gilt im PDF-Monatsbericht. Fehlt der Restverbrauch, zeigt die Sicht bei ihm und bei den Anteilen der
+  Verbraucher „—“.
 
 ### Added
 

@@ -163,13 +163,20 @@ export function baueMonatAuswertungBloecke(
  *  aus der zentralen {@link ENERGIE_KATEGORIE}-Map. Backend-Reihenfolge (nach Betrag
  *  absteigend) bleibt erhalten. */
 function kategorieSegmente(a: MonatsAuswertung, gruppe: 'erzeuger' | 'verbraucher'): VerteilungSegment[] {
-  return a.kategorien
+  const segmente: VerteilungSegment[] = a.kategorien
     .filter((k) => ENERGIE_KATEGORIE[k.kategorie]?.gruppe === gruppe)
     .map((k) => ({
       label: ENERGIE_KATEGORIE[k.kategorie].label,
       wert: Math.abs(k.kwh),
       farbe: ENERGIE_KATEGORIE[k.kategorie].bg,
     }))
+  // Etappe 1, Lauf 10: ohne Kategorie `haushalt` war der Restverbrauch nicht rechenbar (ein Eingang ohne Wert).
+  // Das Segment ohne Wert lässt `VerteilungsBalken` an allen Segmenten «—» beim Anteil zeigen — kein Anteil aus
+  // einer Teilsumme (Harte Regel Nr. 6), die kWh der Geräte bleiben.
+  if (gruppe === 'verbraucher' && segmente.length > 0 && !a.kategorien.some((k) => k.kategorie === 'haushalt')) {
+    segmente.push({ label: ENERGIE_KATEGORIE.haushalt.label, wert: null, farbe: ENERGIE_KATEGORIE.haushalt.bg })
+  }
+  return segmente
 }
 
 /** §51-KPIs — Neg.-Preisstunden · eingespeiste kWh bei neg. Preis · Ø-Börsenpreis.

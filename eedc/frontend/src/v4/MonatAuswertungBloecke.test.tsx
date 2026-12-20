@@ -125,6 +125,28 @@ describe('baueMonatAuswertungBloecke — Render (jsdom-fähige Blöcke)', () => 
     expect(screen.getByText('Restverbrauch')).toBeInTheDocument()
   })
 
+  // Etappe 1, Lauf 10: ohne `haushalt` (Restverbrauch nicht rechenbar) kein Anteil aus der Teilsumme der Geräte.
+  it('Verbrauch ohne Restverbrauch: Anteile «—», Restverbrauch «—»; mit Restverbrauch Anteile wie bisher', () => {
+    const ohneRest = a({ kategorien: [
+      { kategorie: 'pv_module', kwh: 400, anteil_prozent: 100 },
+      { kategorie: 'wallbox_eauto', kwh: 206, anteil_prozent: 31.4 },
+    ] })
+    const { unmount } = render(<>{baueMonatAuswertungBloecke(ohneRest, NOOP_PARK).find((b) => b.id === 'kategorien')!.render(false)}</>)
+    expect(screen.getByText('Restverbrauch')).toBeInTheDocument()
+    expect(screen.getByText('206 kWh · —')).toBeInTheDocument()
+    expect(screen.getByText('—')).toBeInTheDocument()
+    expect(screen.queryByText('206 kWh · 100 %')).not.toBeInTheDocument()
+    // Erzeugung bleibt unberührt (kein Rest-Segment dort).
+    expect(screen.getByText('400 kWh · 100 %')).toBeInTheDocument()
+    unmount()
+
+    // Gegenprobe: mit Restverbrauch in der Antwort ändert sich nichts.
+    render1('kategorien')
+    expect(screen.getByText('120 kWh · 38 %')).toBeInTheDocument()
+    expect(screen.getByText('200 kWh · 63 %')).toBeInTheDocument()
+    expect(screen.queryByText('—')).not.toBeInTheDocument()
+  })
+
   it('§51: die drei KPI-Kacheln', () => {
     render1('negativpreis')
     expect(screen.getByText('Neg. Börsenpreis')).toBeInTheDocument()

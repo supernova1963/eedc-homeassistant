@@ -528,7 +528,7 @@ Netzbezug_direkt    = Netzbezug − Netzladung
                       Eigenverbrauch + Netzbezug_direkt + Netzstrom_über_den_Speicher = Gesamtverbrauch
 Autarkie (%)        = Eigenverbrauch / Gesamtverbrauch * 100
 
-Restverbrauch       = Gesamtverbrauch − Wärmepumpe − Wallbox/E-Auto − sonstige erfasste Verbraucher   (nur Stunde/Live, s. u.)
+Restverbrauch       = Gesamtverbrauch − Wärmepumpe − Wallbox/E-Auto − sonstige erfasste Verbraucher   (Stunde/Live; je Monat nur als Kategorie, s. u.)
 EV-Quote (%)        = Eigenverbrauch / Erzeugung_gesamt * 100   (wenn Erzeugung > 0)
 Spez. Ertrag        = PV_Erzeugung / Leistung_kWp              (kWh/kWp, NUR PV; zwei Varianten, s. u.)
 
@@ -640,7 +640,15 @@ CO2-Einsparung (kg)      = Eigenverbrauch_ohne_Wandlungsverluste * 0.38   (berec
 > kein einzeln erfasstes Gerät erklärt; er entsteht **je Stunde** im Client (`components/tag/TagWerteTabelle.tsx::berechneHausverbrauch`,
 > dieselbe Differenz im Stundenverlauf) und **live** als Residual der Leistungen (`services/live_komponenten_builder.py`, Tagesverlauf
 > `services/live_tagesverlauf_service.py`). **Je Monat oder Jahr gibt es ihn nicht als eigene Kennzahl** (nur als Kategorie
-> „Restverbrauch" in der Monatsauswertung „Verbrauch nach Kategorie"). Das Wort „Hausverbrauch" steht nur als Herstellerbegriff in
+> „Restverbrauch" in der Monatsauswertung „Verbrauch nach Kategorie"). Diese Kategorie rechnet seit Etappe 1, Lauf 10 aus den
+> Monats-Fakten des Monats (`core/berechnungen/kategorien.py::restverbrauch_kwh`, Leser `api/routes/energie_profil/monat_kategorien.py`):
+> Gesamtverbrauch − Wärmepumpe − Wallbox/E-Auto − sonstige Verbraucher; fehlt einer dieser Eingänge, gibt es keinen Rest, ein negativer
+> Rest steht nicht als Balken. Auch die übrigen Balken „Erzeugung/Verbrauch nach Kategorie" kommen aus den Monats-Fakten (PV-Module,
+> Balkonkraftwerk, sonstige Erzeuger; Wärmepumpe, sonstige Verbraucher, sonstige Abgabe; „Wallbox/E-Auto" ist die gespeicherte Ladung
+> der Wallbox, ohne Wallbox in Betrieb die Heimladung). Ein Balken steht nur, wenn seine Menge aus derselben Quelle kommt wie die
+> Kennzahl daneben: ein vergangener Monat ohne Abschluss hat Balken nur, wo seine Tage den Monat tragen (HA-PARITAET §5). Der Anteil
+> der Erzeugung bezieht sich auf die Summe der Erzeugungs-Balken, der Anteil des Verbrauchs auf den Gesamtverbrauch
+> (`kategorie_anteil_prozent`). Die Aufteilung je Gerät („komponenten") summiert weiter die Tageszeilen. Das Wort „Hausverbrauch" steht nur als Herstellerbegriff in
 > Anführungszeichen (s. u.); Wächter `npm run check:begriffe` und `backend/tests/test_begriffe_anwendertexte.py`.
 
 > **Hinweis „EV_Preis" (SOLL Flex-Tarife A-2).** Die Ersparnis bewertet **vermiedenen** Bezug, und der fällt zu anderen Zeiten an

@@ -48,7 +48,7 @@ async def _sichten(w) -> dict:
         return sum(v for k, v in (t.komponenten_kwh or {}).items() if k.startswith("pv_") and v is not None)
 
     je_tag = {t.datum: t for t in tage}
-    return {"kopf": round(m.pv_kwh, 2), "aufteilung": round(sum(k.kwh for k in m.kategorien if k.kategorie == "pv_module"), 2),
+    return {"kopf": round(m.pv_kwh, 2), "aufteilung": next((k.kwh for k in m.kategorien if k.kategorie == "pv_module"), None),
             "cockpit_monat": round(cockpit.pv_erzeugung_kwh, 2),
             "tage_monat": round(sum(pv(t) for t in tage if t.datum <= D31), 2),
             "tag_31": {k: v for k, v in sorted((je_tag[D31].komponenten_kwh or {}).items()) if k.startswith("pv_")},
@@ -85,9 +85,10 @@ _SOLL = {"ohne_schluessel": ({"pv_1": 15.0, "pv_3": 50.0, "pv_5": 0.5}, 62.9),
 @pytest.mark.parametrize("lage", list(_SOLL))
 async def test_n13_randstunde_zaehlt_jedes_geraet_das_der_kanal_fuehrt(db, monkeypatch, stehende_uhr, lage):  # noqa: F811
     """«ohne_schluessel» (``_tag_ohne_schluessel``, Lage Lab Anl. 6 18.11.): die Randstunde trägt ``pv_5`` = 0,5, die
-    Tageszeile nicht ⇒ ``pv_5`` zählt am 31.10. mit 0,5 in jeder Sicht: Kopf = Aufteilung = Σ ``/tage`` (325,5). Gegenfall «mit_schluessel» (Welt N2 unverändert): die Tageszeile trägt ``pv_5`` (22–23 Uhr) ⇒ 2 × 0,5 = 1,0, 326,0.
+    Tageszeile nicht ⇒ ``pv_5`` zählt am 31.10. mit 0,5 in jeder Sicht: Kopf = Σ ``/tage`` (325,5); die Aufteilung nach
+    Kategorie zeigt seit Lauf 10 im Oktober keinen Balken (Regel B, Kommentar unten). Gegenfall «mit_schluessel» (Welt N2 unverändert): die Tageszeile trägt ``pv_5`` (22–23 Uhr) ⇒ 2 × 0,5 = 1,0, 326,0.
     Sprengsatz (Bericht N13, Kopie mit ``tagesnaht.py`` von d219a7cb5, Schlüssel-Regel) ⇒ «ohne_schluessel»: ``pv_5`` fehlt am
-    31.10., Aufteilung 325,0 gegen Kopf 325,5."""
+    31.10., Σ ``/tage`` 325,0 gegen Kopf 325,5 (die Aufteilung war bis Lauf 10 dieselbe Σ der Tageszeilen)."""
     w = await K.welt(db, monkeypatch)
     r = await T2._n2_neues_geraet(w, monkeypatch)
     assert r.get("gespeichert"), r
@@ -98,17 +99,22 @@ async def test_n13_randstunde_zaehlt_jedes_geraet_das_der_kanal_fuehrt(db, monke
     print("N13 P3", lage, ist)
     tag_soll, stunden_soll = _SOLL[lage]
     assert (ist["tag_31"], ist["stunden_31"]) == (tag_soll, stunden_soll), ist
-    assert ist["kopf"] == ist["aufteilung"] == ist["tage_monat"], ist
+    assert ist["kopf"] == ist["tage_monat"], ist
+    # Lauf 10 (Regel B): die Balken nach Kategorie kommen aus den Monats-Fakten. Der Oktober ist ein vergangener Monat ohne
+    # Abschluss, die Tage (ab 27.10.) tragen ihn nicht (N7 Q1) und die fünfte Quelle gilt nicht
+    # (``aktueller_monat._summen_der_tagesebene`` ⇒ ``None``) ⇒ kein Balken. Bis Lauf 10 war die Aufteilung die Σ der
+    # Tageszeilen (= Kopf).
+    assert ist["aufteilung"] is None, ist
     # *Cockpit → Monat* liest den Oktober aus dem Kanal; dort steht die Stunde 22–23 des Moduls 5, die die Nachstellung nur
-    # dem Bestandstag genommen hat (+ 0,5). In der Lab-Lage führt der Kanal sie nicht (gemessen: Cockpit = Aufteilung).
-    assert ist["cockpit_monat"] == round(ist["aufteilung"] + (0.5 if lage == "ohne_schluessel" else 0.0), 2), ist
+    # dem Bestandstag genommen hat (+ 0,5). In der Lab-Lage führt der Kanal sie nicht (gemessen: Cockpit = Kopf).
+    assert ist["cockpit_monat"] == round(ist["kopf"] + (0.5 if lage == "ohne_schluessel" else 0.0), 2), ist
 
 
 async def test_n13_geloeschtes_feld_bleibt_in_allen_sichten_leer(db, monkeypatch, stehende_uhr):  # noqa: F811
     """Gegenfall: PV-Modul 5 mit «Daten vor der Änderung löschen» auf «Keine» (``_geloescht``) — seine Kanalzeilen sind
-    gelöscht, die Randstunde des 31.10. trägt ``pv_5`` nicht ⇒ ``pv_5`` bleibt am 31.10. und 01.11. «—», Kopf = Aufteilung =
-    Σ ``/tage`` (*Cockpit → Monat* zeigt in dieser Welt nach dem Löschen 325,0 gegen 460,2 — in d219a7cb5 ebenso, nicht
-    Gegenstand von N13, Bericht). Gemessen (Bericht N13): nach dem Löschen hat der 31.10. keine Randstunde mehr (der Tag wird neu
+    gelöscht, die Randstunde des 31.10. trägt ``pv_5`` nicht ⇒ ``pv_5`` bleibt am 31.10. und 01.11. «—», Kopf = Σ ``/tage``
+    (*Cockpit → Monat* zeigt in dieser Welt nach dem Löschen 325,0 gegen 460,2 — in d219a7cb5 ebenso, nicht Gegenstand von
+    N13, Bericht; seit Lauf 10 steht die Aufteilung nach Kategorie bei der Kennzahl, 325,0). Gemessen (Bericht N13): nach dem Löschen hat der 31.10. keine Randstunde mehr (der Tag wird neu
     gebildet); auch mit Kanalzeilen, die das Löschen stehen lässt, und Lesern ohne die Bedingung «Quelle nicht verworfen» bleibt
     ``pv_5`` leer — der Schutz liegt im Neubilden, nicht in ``tagesnaht``; die Probe hält das Ergebnis fest."""
     import backend.services.kanal.tagesnaht as TN
@@ -126,4 +132,8 @@ async def test_n13_geloeschtes_feld_bleibt_in_allen_sichten_leer(db, monkeypatch
     print("N13 P3 geloescht", rand, ist)
     assert rand is None, rand
     assert "pv_5" not in ist["tag_31"] and ist["pv_5_am_01"] is None, ist
-    assert ist["kopf"] == ist["aufteilung"] == ist["tage_monat"], ist
+    assert ist["kopf"] == ist["tage_monat"], ist
+    # Lauf 10: nach dem Löschen gilt im Oktober die fünfte Quelle (``_summen_der_tagesebene`` trägt den Monat) — der Balken
+    # kommt aus den Monats-Fakten und steht bei der Kennzahl daneben (*Cockpit → Monat* 325,0), nicht bei der Σ der
+    # Tageszeilen (bis Lauf 10: Aufteilung = Kopf).
+    assert ist["aufteilung"] == ist["cockpit_monat"], ist
