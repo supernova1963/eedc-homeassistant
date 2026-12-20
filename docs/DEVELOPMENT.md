@@ -134,7 +134,7 @@ Fehler, die weder `pytest` noch ein `check:*`-Skript sehen kann, weil sie erst e
 ein **echter Supervisor** die `config.yaml` einliest oder wenn jemand klickt. Beispiel aus der
 Praxis: der Supervisor meldet `map`-Optionen als veraltet — das sieht kein Gate im Repo.
 
-**Umgebung:** VM `haos-lab` unter `10.100.1.167` (HAOS mit Mosquitto, echter Recorder-Datenbank
+**Umgebung:** VM `haos-lab` unter `192.168.50.20` (HAOS mit Mosquitto, echter Recorder-Datenbank
 und zwei Anlagen). Das Add-on liegt dort als **lokales** Add-on unter `/addons/eedc` und wird
 **auf der Maschine gebaut**, nicht aus der Registry gezogen.
 
@@ -142,21 +142,21 @@ und zwei Anlagen). Das Add-on liegt dort als **lokales** Add-on unter `/addons/e
 # 1. Den GETAGGTEN Stand spiegeln — nicht HEAD.
 #    HEAD trägt nach einem Release oft schon Commits der Folgeversion; die gehören nicht in den Test.
 git archive <tag> eedc/ | tar -x -C /tmp/rc
-rsync -a --delete --exclude config.yaml.original /tmp/rc/eedc/ root@10.100.1.167:/addons/eedc/
+rsync -a --delete --exclude config.yaml.original /tmp/rc/eedc/ root@192.168.50.20:/addons/eedc/
 
 # 2. GATE — die image:-Zeile MUSS in der Lab-Kopie fehlen.
 #    Bleibt sie stehen, zieht der Supervisor das veröffentlichte ghcr-Image: man klickt dann
 #    das ALTE Release durch und hält es für den Kandidaten.
-ssh root@10.100.1.167 'cp /addons/eedc/config.yaml /addons/eedc/config.yaml.original
+ssh root@192.168.50.20 'cp /addons/eedc/config.yaml /addons/eedc/config.yaml.original
                        sed -i "/^image: /d" /addons/eedc/config.yaml
                        grep -c "^image:" /addons/eedc/config.yaml'      # muss 0 ergeben
 
 # 3. Store neu einlesen und aktualisieren.
 #    "ha addons reload" genügt NICHT — der Store-Cache bleibt sonst auf der alten Version stehen.
-ssh root@10.100.1.167 'ha store reload && sleep 8 && ha apps update local_eedc'
+ssh root@192.168.50.20 'ha store reload && sleep 8 && ha apps update local_eedc'
 
 # 4. Prüfen. Im Supervisor-Log muss "local/amd64-addon-eedc:<version>" stehen (lokaler Build, ca. 30 s).
-ssh root@10.100.1.167 'curl -s http://local-eedc:8099/api/health
+ssh root@192.168.50.20 'curl -s http://local-eedc:8099/api/health
                        curl -s http://local-eedc:8099/api/ha-statistics/status'
 ```
 
@@ -1296,7 +1296,7 @@ baumweit gemessen: **16 Stellen im Produktionscode** zeigten dorthin, zwei davon
 4. **Commit** mit expliziten Pfaden (nie `git add -A`), **kein Push, kein Tag** außerhalb des Release-Skripts. Register: Status `gebaut`
    mit Commit-Hash.
 5. **Release** (wenn ein Fix drin ist, sonst derzeit monatlich): Kandidat ins HAOS-Lab (`bash ~/claude/eedc-werkzeug/lab/lab-rc.sh <rc> <version>`,
-   Lab 10.100.1.167, Durchklick durch den Maintainer), Überschriften `## [<version>] - <Datum>` im CHANGELOG und `## v<version>` in
+   Lab 192.168.50.20, Durchklick durch den Maintainer), Überschriften `## [<version>] - <Datum>` im CHANGELOG und `## v<version>` in
    WAS-IST-NEU, dann `./scripts/release.sh <version>` (bumpt fünf Versionsdateien, fährt den Smoke-Check = volle Suite, taggt, pusht beide
    Repos, wartet auf das Image). Danach `gh run list` in **beiden** Repos (Add-on und Standalone); CI fährt die Suite in UTC und Auckland.
    Community-Server (`/home/gernot/claude/eedc-community`) nur zusammen mit einem Add-on-Release deployen.

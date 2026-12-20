@@ -60,16 +60,22 @@ Version: [CHANGELOG.md](CHANGELOG.md) (oberster Abschnitt) bzw. `eedc/backend/co
    der Layer (`core/berechnungen/`) berührt sind. Komplexität prüft der Wächter in der Suite, keine Einzelmessung im Bericht.
    **Bericht: Kopf · je Punkt drei Zeilen (gemessen · gebaut · Checker) · eine Gate-Zeile · Commit-Paket** — keine Etappen-Prosa,
    Ablage nur für Messskripte, die ein Register-Eintrag nennt.
-   **Tests in drei Stufen (Gernot 1./2./4.12.2026).** **Vor jedem Commit** fährt der Master `scripts/commit-gate.sh` (ein Befehl):
-   ist kein Backend-Produktcode und keine Test-Infrastruktur geändert, nur `ruff`, die geänderten Testdateien und die Wächter-Liste
-   (≈ 1,5 min); sonst der Commit-Satz — alle Tests außer den teuren der Nacht-Liste (≈ 26 min, höchstens 30). **Jede Nacht um 01:30**
-   läuft die volle Suite am Stand von HEAD (`scripts/suite-nachtlauf.sh`); das Ergebnis steht in `~/.cache/eedc/nachtlauf/letzter.txt`
-   und wird zu Sitzungsbeginn gelesen. Ein roter Nachtlauf wird vor allem anderen behoben. **Sonntags** laufen dort zusätzlich die
-   Gegenproben, die volle Matrix und die Übergangs-Tests (außer GitHub «Tests» war in den letzten sieben Tagen bei einem Release
-   grün); die Zeitzone Auckland fährt CI wöchentlich. **Die Bau-Sitzung** fährt `ruff`, die berührten Testdateien und die
-   Wächter-Liste (`-k "konformitaet or waechter or wurzelmuster or rechenstellen or komplexitaet or dateilaenge or layer or budget or
-   uebersicht or schwester"`) — keine volle Suite, kein Commit-Gate. **Vor einem Release** fährt `release.sh` die volle Suite nur,
-   wenn seit dem grünen Beleg der Nacht (`~/.cache/eedc/suite-beleg.json`) Produktcode oder Test-Infrastruktur geändert wurde.
+   **Tests in drei Stufen (Gernot 1./2./4.12.2026; Zeiten und Beleg-Buch 20.12.2026).** **Vor jedem Commit** fährt der Master
+   `scripts/commit-gate.sh` (ein Befehl): ist kein Backend-Produktcode und keine Test-Infrastruktur geändert, nur `ruff`, die
+   geänderten Testdateien, die Wächter-Liste (`-k "konformitaet or waechter or wurzelmuster or rechenstellen or komplexitaet or
+   dateilaenge or layer or budget or uebersicht or schwester"`) und die Tests, die einen berührten Bereich außerhalb des Backends
+   lesen (≈ 2 min); sonst der Commit-Satz — alle Tests außer der Nacht-Liste (höchstens 5 min; auf ihr steht, was ab der Schwelle
+   dauert oder eine geteilte Welt aufbaut, erzeugt mit `scripts/commit_satz.py`, Regel in docs/DEVELOPMENT.md). **Jeder grüne Lauf**
+   (Gate, Nacht, Release) trägt seinen Stand — den Inhalt jeder Datei, nicht HEAD — ins Beleg-Buch
+   (`~/.cache/eedc/beleg-buch.jsonl`); das Commit-Gate fährt nichts, was ein Eintrag von heute für denselben Stand belegt, nennt den
+   Fall und fährt Frontend- und Doku-Schritt nur bei berührtem Bereich (Regel im Kopf von `scripts/beleg_buch.py`). **Jede Nacht um
+   01:30** läuft die volle Suite am Stand von HEAD (`scripts/suite-nachtlauf.sh`) und legt die Dauern je Test ab; das Ergebnis steht
+   in `~/.cache/eedc/nachtlauf/letzter.txt` und wird zu Sitzungsbeginn gelesen. Ein roter Nachtlauf wird vor allem anderen behoben.
+   **Sonntags** laufen dort zusätzlich die Gegenproben, die volle Matrix und die Übergangs-Tests (außer GitHub «Tests» war in den
+   letzten sieben Tagen bei einem Release grün); die Zeitzone Auckland fährt CI wöchentlich. **Die Bau-Sitzung** fährt während der
+   Arbeit `ruff` und die berührten Testdateien, am Ende einmal `scripts/commit-gate.sh` mit eigenem Log (`EEDC_COMMIT_GATE_LOG`) —
+   keine volle Suite. **Vor einem Release** fährt `release.sh` die volle Suite nur, wenn das Beleg-Buch keinen grünen Eintrag
+   «volle Suite» von heute mit gleichem Produktcode und gleicher Test-Infrastruktur trägt.
    Golden Master nur die, deren Kopien den berührten Pfad tragen; die Reichweite steht im Bericht.
 4. **Fable nur zur Triage** auf Gernots Ruf, kurz.
 5. **Commit je Päckchen mit expliziten Pfaden** (nie `git add -A`), nach grünem `scripts/commit-gate.sh`; **kein Push, kein Tag
@@ -87,10 +93,11 @@ Version: [CHANGELOG.md](CHANGELOG.md) (oberster Abschnitt) bzw. `eedc/backend/co
 ```bash
 cd eedc && source backend/venv/bin/activate          # Python 3.11
 uvicorn backend.main:app --reload --port 8099         # Backend;  Frontend: cd eedc/frontend && npm run dev
-# Vor jedem Commit (Master): ./scripts/commit-gate.sh — ohne Backend-Code ≈ 1,5 min (ruff + Wächter), sonst Commit-Satz ≈ 26 min.
-# Gate der Bau-Sitzung (lokal):
+# Vor jedem Commit (Master) und am Ende der Bau-Sitzung: ./scripts/commit-gate.sh — ohne Backend-Code ≈ 2 min (ruff + Wächter +
+# Leser des berührten Bereichs), sonst Commit-Satz ≤ 5 min; am selben Stand ein zweites Mal: «belegt», kein Lauf.
+# Während der Bau-Sitzung (lokal):
 ruff check backend                                    # Lint-Gate (F + E9, eedc/ruff.toml), läuft auch in CI
-python -m pytest backend/tests/<berührte Dateien> -q  # plus die Wächter: backend/tests/test_wurzelmuster_konformitaet.py
+python -m pytest backend/tests/<berührte Dateien> -q
 cd eedc/frontend && npm run lint && npx tsc --noEmit && npm run test
 ./scripts/sync-help.sh && (cd website && npm run build)   # nur bei Doku-Änderung
 # Volle Backend-Suite (≈ 42 min, Stand 4.12.2026: 14 693 Tests): fährt der Nachtlauf um 01:30 (`scripts/suite-nachtlauf.sh`, Ergebnis
@@ -101,7 +108,7 @@ cd eedc/frontend && npm run lint && npx tsc --noEmit && npm run test
 
 **Werkzeug außerhalb der Repos (Gernot 6.12.2026):** `~/claude/eedc-werkzeug/` (`README.md`: eine Zeile je Werkzeug), Daten und Läufe
 `~/claude/eedc-werkzeug-daten/`; neues dauerhaftes Werkzeug entsteht dort, nicht in `~/.claude/plans`.
-Vor einem Release: Kandidat ins HAOS-Lab (`bash ~/claude/eedc-werkzeug/lab/lab-rc.sh <rc> <version>`, Lab `10.100.1.167`),
+Vor einem Release: Kandidat ins HAOS-Lab (`bash ~/claude/eedc-werkzeug/lab/lab-rc.sh <rc> <version>`, Lab `192.168.50.20`),
 Gernot klickt durch, dann `./scripts/release.sh <version>` (bumpt fünf Versionsdateien, taggt, pusht beide Repos, baut Images).
 **Ladezeit-Tabelle wöchentlich nachts (Gernot 9.12.2026; vorher 2.12.2026: vor jedem Release in der Sitzung):**
 `~/claude/eedc-werkzeug/ladezeiten/wochenlauf.sh` fährt samstags um 03:00 `tabelle.sh` — misst je Sicht die Zeit bis zum Inhalt an

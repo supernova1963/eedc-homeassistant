@@ -6,8 +6,8 @@ der Prüfstand-Geräte auf die eedc-Inbound-Topics, alle fünf Minuten.
 
 ```bash
 # Topic-Liste per SSH holen, Broker direkt (der Weg, der von der Dev-Box geht)
-scripts/pruefstand-mqtt-feeder.py --broker 10.100.1.167 --user eedc \\
-    --password '…' --ssh root@10.100.1.167 --anlage 2
+scripts/pruefstand-mqtt-feeder.py --broker 192.168.50.20 --user eedc \\
+    --password '…' --ssh root@192.168.50.20 --anlage 2
 
 # oder auf dem Lab selbst, mit erreichbarer API
 scripts/pruefstand-mqtt-feeder.py --broker core-mosquitto --user eedc \\
@@ -316,7 +316,7 @@ def main() -> int:
     p.add_argument("--password")
     p.add_argument("--api", help="Basis-URL einer erreichbaren eedc-Instanz")
     p.add_argument("--ssh", help="SSH-Ziel, über das die API erreichbar ist "
-                                 "(z. B. root@10.100.1.167)")
+                                 "(z. B. root@192.168.50.20)")
     p.add_argument("--anlage", type=int, required=True)
     p.add_argument("--intervall", type=int, default=300,
                    help="Sekunden zwischen zwei Runden (Default 300 = 5 min)")
