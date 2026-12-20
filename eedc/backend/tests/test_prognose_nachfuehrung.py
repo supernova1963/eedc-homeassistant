@@ -217,6 +217,18 @@ async def test_kanon_ohne_ist_bleibt_das_modell(monkeypatch):
     assert k.rest_heute_kwh == k.rest_modell_kwh
     # N-835: ohne Messgrenze ist kein Slot gemessen — «heute (nachgeführt)» ist die ganze Tagesprognose, nicht der Rest.
     assert k.heute_rollend_kwh == sum(slots) == 17.5
+    # Harte Regel Nr. 2 b (Etappe 1, Lauf 9): ohne Wert des PV-Zählers hat «Ist bis jetzt» keinen Wert — weder ohne
+    # Zeilen noch an einem Kanal-Tag, dessen Mischzeilen nur andere Zähler tragen (bis Lauf 9: 0,0, Export −100 %).
+    assert k.ist_bisher_kwh is None
+    ohne_pv = [SimpleNamespace(datum=date(2026, 6, 1), stunde=h, pv_kw=None, raster="beginn", spannen=None)
+               for h in range(10)]
+    k = await _kanon_heute(monkeypatch, ohne_pv, slots, datetime(2026, 6, 1, 10, 30))
+    assert (k.ist_bisher_kwh, k.ist_bisher_bis_slot, k.heute_rollend_kwh) == (None, None, 17.5)
+    # Gegenprobe Nr. 2 c: dieselben Stunden mit gelieferter 0 — der Wert ist 0, mit Grenze.
+    mit_0 = [SimpleNamespace(datum=date(2026, 6, 1), stunde=h, pv_kw=0.0, raster="beginn", spannen=None)
+             for h in range(10)]
+    k = await _kanon_heute(monkeypatch, mit_0, slots, datetime(2026, 6, 1, 10, 30))
+    assert (k.ist_bisher_kwh, k.ist_bisher_bis_slot) == (0.0, 10)
 
 
 async def test_kanon_ohne_profil_kein_faktor(monkeypatch):

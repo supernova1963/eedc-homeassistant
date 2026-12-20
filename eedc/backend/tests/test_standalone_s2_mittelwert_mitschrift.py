@@ -189,6 +189,16 @@ def test_fenster_mittel_statt_momentanwert_mit_min_max():
     assert c.mittel_abschliessen(T0 + 300)[1]["inv"]["39"]["leistung_w"] == (2000.0, 1000.0, 3000.0)
     assert c.mittel_abschliessen(T0 + 600)[1]["inv"]["39"]["leistung_w"] == (3000.0, 3000.0, 3000.0)
     assert c.get_live_inv(1, "39") == {"leistung_w": 3000.0}, "der Momentanwert (Live) bleibt, wie er ist"
+    # Etappe 1, Lauf 9: «nan»/«inf» ist kein Messwert — nicht in den Live-Wert, nicht ins Fenster (bis Lauf 9 las
+    # ``float()`` beide: Live «nan», Fenster-Mittel nan bzw. inf).
+    for roh in ("nan", "inf", "-inf", "NaN"):
+        c.on_message(_topic(1, 39, "leistung_w"), roh, jetzt=T0 + 700)
+    assert c.get_live_inv(1, "39") == {"leistung_w": 3000.0}
+    assert c.mittel_abschliessen(T0 + 900)[1]["inv"]["39"]["leistung_w"] == (3000.0, 3000.0, 3000.0)
+    # Gegenprobe: eine Zahl im selben Fenster wirkt.
+    c.on_message(_topic(1, 39, "leistung_w"), "0", jetzt=T0 + 1050)
+    assert c.mittel_abschliessen(T0 + 1200)[1]["inv"]["39"]["leistung_w"] == (1500.0, 0.0, 3000.0)
+    assert c.get_live_inv(1, "39") == {"leistung_w": 0.0}
 
 
 def test_konstanter_wert_kommt_woertlich_zurueck():

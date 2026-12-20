@@ -169,7 +169,9 @@ class KanonPrognose:
     #: gemessenen Vormittag (Päckchen CC, `core/berechnungen/prognose_nachfuehrung.py`); `rest_modell_kwh` ist der
     #: ungedämpfte Modell-Rest.
     rest_heute_kwh: Optional[float]
-    ist_bisher_kwh: Optional[float]    # IST heute bis jetzt (TagesEnergieProfil)
+    #: IST heute bis jetzt (PV-Zähler, `pv_ist_heute`); `None`, solange der Zähler heute nichts geliefert hat —
+    #: eine gelieferte 0 bleibt 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 b/c, Etappe 1 Lauf 9).
+    ist_bisher_kwh: Optional[float]
     heute_rollend_kwh: Optional[float]  # N-835: IST bis zur Grenze + nachgeführte Slots NACH der Grenze (nicht + rest_heute)
     skalar_fallback: Optional[float]   # Legacy-Lernfaktor (Diagnose/Fallback)
     #: ⭐ **Bis zu welchem Backward-Slot `ist_bisher_kwh` reicht** (N-544,
@@ -943,9 +945,8 @@ async def _prognose_mit_heute(
         # HA-Bauform S5 (S5-R1): die IST-Stunden von heute aus `stunden_der_tage` (an einem Kanal-Tag die Mischzeilen).
         # N-852: über `pv_ist_heute` — PV-Module und Balkonkraftwerke ohne sonstige Erzeuger (die Prognose kennt nur
         # sie) — dieselbe Stelle wie *Prognosen → Vergleich*.
-        ist_p = (await pv_ist_heute(db, anlage.id, heute)).profil()
-        ist_roh = ist_p.tageswert_kwh or 0.0
-        ist_bisher = round(ist_roh, 1)
+        pv_heute = await pv_ist_heute(db, anlage.id, heute)
+        ist_p = pv_heute.profil()
         # N-544: bis wohin reicht diese Summe? Der hoechste Slot, der einen
         # Messwert beigesteuert hat — `ist_profil` summiert jede Zeile mit
         # `pv_kw`, unabhaengig von `now.hour`. Wer eine SOLL-Summe daneben
@@ -956,6 +957,13 @@ async def _prognose_mit_heute(
         from backend.core.berechnungen.prognose_nachfuehrung import messgrenze_slot
 
         ist_bis_slot = messgrenze_slot(ist_p.slots_kw, ist_p.buendel_stunden)
+        # Harte Regel «Zähler und HA-Parität» Nr. 2 b/c (Etappe 1, Lauf 9): «Ist bis jetzt» hat einen Wert, wenn der
+        # PV-Zähler heute geliefert hat — eine Stunde mit Wert (auch 0) oder ein Bündel; an einem Bestandstag mit
+        # lieferndem sonstigem Erzeuger die Tagessumme der PV-Zähler. Sonst hat er keinen (bis Lauf 9: 0,0 — die
+        # Abweichung im Export stand dann auf −100 %).
+        if ist_bis_slot is not None or pv_heute.summe_kwh is not None:
+            ist_roh = ist_p.tageswert_kwh
+            ist_bisher = round(ist_roh, 1)
     nf = _Nachfuehrung()
     if heute_tag is not None and heute_tag.profil is not None:
         nf = _nachfuehrung(heute_tag.profil.stunden_kwh, now, ist_roh, ist_bis_slot)

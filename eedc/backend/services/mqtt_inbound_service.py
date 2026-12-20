@@ -212,11 +212,12 @@ def _wert_aus_payload(ist_zustand: bool, payload, topic: str, ist_text: bool = F
     if ist_zustand:
         roh = str(payload).strip() if payload is not None else ""
         return roh if (roh or ist_text) else None
-    try:
-        return float(payload)
-    except (ValueError, TypeError):
+    # Etappe 1, Lauf 9: «nan»/«inf» liest ``float()``, ein Messwert sind sie nicht (dieselbe Regel wie ``_energie_stand``
+    # seit Lauf 4) — verworfen, nicht in den Live-Wert und nicht in den gleitenden Mittelwert.
+    wert = _energie_stand(payload)
+    if wert is None:
         logger.debug("MQTT-Inbound: ungültiger Payload '%s' auf %s", payload, topic)
-        return None
+    return wert
 
 
 class MqttInboundCache:

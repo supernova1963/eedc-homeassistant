@@ -655,7 +655,9 @@ def _rest_der_quelle(pq, stand: _QuellenStand, zahlen: _PrognoseZahlen, now) -> 
         from backend.core.berechnungen.prognose_nachfuehrung import heute_nachgefuehrt_kwh
         from backend.services.prognose_kanon import rest_aus_slots
         zahlen.rest = rest_aus_slots(quelle_tagesprofile[0], now)
-        if zahlen.rest is not None and zahlen.ist_bisher is not None:
+        # Etappe 1, Lauf 9: ohne Messung von heute ist ``ist_bisher`` leer (nicht mehr 0,0) — «heute (nachgeführt)»
+        # zählt dann wie bisher alle Slots der Quelle; ohne Kanon-Tag bleibt er leer.
+        if zahlen.rest is not None and (zahlen.ist_bisher is not None or zahlen.kanon_heute is not None):
             zahlen.rollend = heute_nachgefuehrt_kwh(zahlen.ist_bisher, quelle_tagesprofile[0], zahlen.ist_bis_slot)
         else:
             zahlen.rollend = None

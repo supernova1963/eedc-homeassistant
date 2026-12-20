@@ -778,15 +778,21 @@ async def test_teil_fanout_nimmt_den_gemessenen_istwert_nicht_mit(
     mitnehmen. Bis hierher hing ``ist_bisher_kwh`` an derselben Profil-Weiche
     wie ``rest_heute``; es steht jetzt davor.
 
-    ⚑ **Bewusst OHNE ``TagesEnergieProfil``-Zeilen**, obwohl ein echter Messwert
-    die schönere Zusage wäre: die Zeilen müssten auf ``date.today()`` liegen und
-    die Auswertung hinge zusätzlich an ``now.hour`` — eine Wette auf Tag und
-    Stunde des Laufs, gegen die ``test_konformitaet_echte_uhr_in_tests`` zu Recht
-    steht (N-167: vier von 24 Stunden rot ohne Code-Änderung). Die Unterscheidung
-    trägt auch ohne sie, denn sie ist binär: der IST-Zweig läuft (Σ leerer Slots
-    = ``0.0``) oder er wird übersprungen (``None``).
+    ⚑ **Bewusst OHNE ``TagesEnergieProfil``-Zeilen**: die Zeilen müssten auf
+    ``date.today()`` liegen und die Auswertung hinge zusätzlich an ``now.hour`` —
+    eine Wette auf Tag und Stunde des Laufs, gegen die
+    ``test_konformitaet_echte_uhr_in_tests`` zu Recht steht (N-167). Das PV-Ist
+    von heute wird deshalb an ``pv_ist_heute`` gestellt (eine Stunde mit 1,5 kWh).
+    Bis Etappe 1, Lauf 9 trug die leere Messung als ``0.0`` die Unterscheidung;
+    seitdem ist «kein Wert des Zählers» ``None`` (Harte Regel Nr. 2 b).
     """
     import backend.services.solar_forecast_service as sfs
+    from backend.services.energie_profil import pv_ist_heute as pih
+
+    async def fake_ist(_db, _aid, heute):
+        return pih.PvIstHeute(heute, [SimpleNamespace(datum=heute, stunde=8, pv_kw=1.5, spannen=None)])
+
+    monkeypatch.setattr(pih, "pv_ist_heute", fake_ist)
 
     async def fake_grosse_gruppe_faellt_aus(**kwargs):
         if kwargs["kwp"] == pytest.approx(20.24):
@@ -799,7 +805,7 @@ async def test_teil_fanout_nimmt_den_gemessenen_istwert_nicht_mit(
     kanon = await kanon_tagesprognose(db, anlage, days=4)
 
     assert kanon.tage[0].eedc_kwh is None, "die Prognose fehlt …"
-    assert kanon.ist_bisher_kwh is not None, "… der gemessene IST-Wert bleibt"
+    assert kanon.ist_bisher_kwh == 1.5, "… der gemessene IST-Wert bleibt"
 
 
 # ── MQTT „Rest heute" ────────────────────────────────────────────────────────

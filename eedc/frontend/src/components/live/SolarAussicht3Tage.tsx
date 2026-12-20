@@ -158,10 +158,11 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
           // waren und 1,7 noch kommen sollten.
           //
           // ⚠ `heutePvKwh != null` ist Bedingung, aus demselben Grund wie unten
-          // bei `abweichungProzent`: ohne bekannte Erzeugung liefert der Kanon
-          // `ist_bisher` als 0,0 statt null, und die Kopfzahl bestünde allein
-          // aus dem Rest — sie sähe nach einem Einbruch aus, obwohl nur die
-          // Messung fehlt. Dann bleibt die Tagesprognose oben stehen.
+          // bei `abweichungProzent`: ohne bekannte Erzeugung zählt die Kopfzahl
+          // nichts Gemessenes (der Kanon liefert `ist_bisher` seit Etappe 1,
+          // Lauf 9 als null, vorher als 0,0) — sie sähe je nach Stand nach einem
+          // Einbruch aus, obwohl nur die Messung fehlt. Dann bleibt die
+          // Tagesprognose oben stehen.
           const nachgefuehrtKwh = i === 0 && heutePvKwh != null
             ? wetter?.pv_prognose_heute_rollend_kwh ?? null
             : null
@@ -224,9 +225,9 @@ export default function SolarAussicht3Tage({ prognose3Tage, wetter, heutePvKwh }
           //
           // ⚠ `heutePvKwh` bleibt Bedingung — hier und NUR hier. Es ist kein
           // Rechenwert mehr, sondern das Signal „eedc kennt die heutige
-          // Erzeugung". Ist sie unbekannt, liefert der Kanon `ist_bisher` als
-          // 0,0 (nicht als null), und der nachgeführte Tageswert bestünde allein
-          // aus dem Rest — die Abweichung läse sich dann als dramatischer
+          // Erzeugung". Ist sie unbekannt, trägt der nachgeführte Tageswert
+          // nichts Gemessenes (bis Etappe 1, Lauf 9 lieferte der Kanon `ist_bisher`
+          // dann als 0,0, seitdem als null) — die Abweichung läse sich als
           // Einbruch, obwohl nur die Messung fehlt. Das ist die Klasse aus
           // Forum #22 (Algie, 2026-07-28), eine Ebene weiter: unbekannt ist
           // nicht null. Der Rest oben braucht die Bedingung NICHT — er ist

@@ -732,8 +732,9 @@ async def _abweichungs_ampel(*, anlage, db, sensor_values, prognose, heute, jetz
     # Der Kanon sagt jetzt selbst, bis wohin er gemessen hat.
     #
     # `ist_bisher_bis_slot` ist der **höchste Slot mit Wert** und wird deshalb
-    # INKLUSIVE summiert. Fehlt er (ältere Prognose-Dicts, keine Messzeile),
-    # bleibt es beim bisherigen Uhr-Schnitt.
+    # INKLUSIVE summiert. Fehlt er, hat der PV-Zähler heute nichts geliefert —
+    # dann ist auch `ist_bisher_kwh` leer (Etappe 1, Lauf 9), und der Uhr-Schnitt
+    # entscheidet nur noch, ob schon eine Sonnenstunde vorbei ist (N-864).
     bis_slot = prognose.get("ist_bisher_bis_slot")
     if bis_slot is None:
         bis_index = max(0, jetzt_stunde)
@@ -759,6 +760,8 @@ async def _abweichungs_ampel(*, anlage, db, sensor_values, prognose, heute, jetz
             _auffaellig_anhaengen(sensor_values, mae, tage, stundenprofil[:bis_index], None)
         return
     if ist is None:
+        # Harte Regel «Zähler und HA-Parität» Nr. 6 (Etappe 1, Lauf 9): ohne IST keine Abweichung und keine Ampel —
+        # die Sensoren bleiben weg, die MQTT-Synchronisation leert sie (HA: «unbekannt»), statt −100 % zu melden.
         return
 
     abweichung = (float(ist) - soll) / soll * 100

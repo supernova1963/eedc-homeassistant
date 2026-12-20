@@ -36,9 +36,9 @@ describe('Kopfzahl „Heute" ist der nachgeführte Wert', () => {
   })
 
   it('zeigt die Tagesprognose oben, solange die Erzeugung unbekannt ist', () => {
-    // ⚠ Ohne bekanntes IST liefert der Kanon `ist_bisher` als 0,0 statt null —
-    // die nachgeführte Zahl bestünde dann allein aus dem Rest und sähe nach
-    // einem Einbruch aus, obwohl nur die Messung fehlt.
+    // ⚠ Ohne bekanntes IST trägt die nachgeführte Zahl nichts Gemessenes (der
+    // Kanon liefert `ist_bisher` seit Etappe 1, Lauf 9 als null, vorher als 0,0)
+    // und sähe nach einem Einbruch aus, obwohl nur die Messung fehlt.
     const ohneIst = {
       ...basis, pv_prognose_kwh: 17.6, pv_prognose_rest_kwh: 1.7,
       pv_prognose_heute_rollend_kwh: 1.7,

@@ -1818,7 +1818,8 @@ eine Behauptung). **Benannte Grenze:** liefert die Leistungsmessung an einem Tag
 stehen (wie «Überschuss heute» bei stillstehenden Zählern). Eine Anlage ohne Messung am Vortag bekommt keine 0 und kein
 «jetzt». Fehlen am Vorabend Stunden (Ausfall), zeigt «jetzt» über Mitternacht die letzte gemessene Stunde, auch wenn sie
 mehrere Stunden alt ist (Attribute `stunde_von`/`stunde_bis` nennen sie). **Bleiben leer bis zum ersten Wert (R-T3, am Code
-begründet):** Prognose-Abweichung heute (bis zur ersten gemessenen Stunde mit Sonnenprognose ist das Soll 0), PV-Prognose
+begründet):** Prognose-Abweichung heute (bis zur ersten gemessenen Stunde mit Sonnenprognose ist das Soll 0; ohne PV-Wert
+von heute gibt es kein IST und keine Abweichung, Etappe 1, Lauf 9), PV-Prognose
 in 3 Tagen (bis die Prognose den Tag enthält). **Prognose-Abweichung auffällig** steht in der Zeit mit Soll 0 auf AUS mit
 `grund` und `sonnenstunden_bisher` 0 — dieselbe Regel wie bis zur dritten Sonnenstunde (Entscheid Gernot 11.12.2026;
 `anlage_steuerung._abweichungs_ampel` → `_auffaellig_anhaengen`); nur mit Schwelle (aus den Day-Ahead-Profilen, Stand «Vortag») und nur, wenn
@@ -4470,7 +4471,10 @@ Monatsabschluss, Nachsende-Lauf).
 > Erzeugung zu niedrig (gemessen an einer Produktiv-Kopie 24.11. 13:00: 27,1 statt 43,6 kWh). Ohne Messung (noch keine
 > Stunde, `ist_bisher_bis_slot = None`) zählen alle Slots. Bereits erzeugt ist gemessen: Σ der PV-Stunden von heute über `kanal_stunden.stunden_der_tage` (an einem
 > Kanal-Tag die Mischzeilen, wie «Verbleibend» in *Auswertungen → Prognose*) — es hängt an keiner Prognose und bleibt auch stehen, wenn der
-> Wetterabruf ausfällt.
+> Wetterabruf ausfällt. **Ohne Messung kein Wert (Harte Regel Nr. 2 b, Etappe 1, Lauf 9):** hat der PV-Zähler heute noch
+> keinen Stundenwert geliefert (keine Messgrenze, keine Zeile mit PV-Wert), ist `ist_bisher_kwh` leer statt 0,0 — die
+> Abweichungs-Ampel hat dann keinen Wert (Export-Sensor «unbekannt»), «heute (nachgeführt)» zählt wie bisher alle Slots;
+> eine gemessene 0 bleibt 0.
 > **Was «bereits erzeugt» zählt (N-852, Entscheid Gernot 9.12.2026):** die Erzeugung der PV-Module und Balkonkraftwerke —
 > **ohne sonstige Erzeuger** (Kategorie `erzeugung_sonstiges`: BHKW, Windrad … als «Sonstiges» mit Erzeugungszähler), denn
 > die Prognose kennt nur PV-Module und Balkonkraftwerk. `pv_kw` der Stundenzeile trägt sie für die Bilanz mit («PV gesamt =

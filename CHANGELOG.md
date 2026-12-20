@@ -113,6 +113,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Tagen, nannten „Zähler liefert an ganzen Tagen keine Werte“ und „PV-Zähler liefert keine Stundenwerte“ den ersten Tag
   der 90 Tage als Beginn. Jetzt steht dort der Tag, an dem der Zähler aufgehört hat zu liefern, und die Zahl der Tage
   heißt „… der letzten 90 Tage“.
+- **Home-Assistant-Sensor „Prognose-Abweichung heute“: ohne Messung kein −100 %.** Hatte der PV-Zähler am laufenden Tag
+  noch keinen Stundenwert geliefert (etwa weil der Wechselrichter offline war), rechnete eedc für heute mit 0 kWh, und der
+  Sensor stand ab der ersten Sonnenstunde auf −100 % — „Prognose-Abweichung auffällig“ konnte dann auf „an“ gehen. Jetzt
+  sind beide Sensoren in diesem Fall „unbekannt“, bis der Zähler den ersten Wert des Tages liefert; eine gemessene 0 bleibt
+  0. „PV-Prognose heute (nachgeführt)“ und die Anzeige „Bis jetzt“ bleiben, wie sie waren.
+- **MQTT: „nan“ oder „inf“ an einem Live-Topic ist kein Wert.** Schickte ein Gerät an einem Live-Topic (Leistung,
+  Ladestand, Temperatur) „nan“ oder „inf“, übernahm eedc das als Zahl in die Live-Ansicht und den gleitenden Mittelwert.
+  Jetzt wird ein solcher Wert verworfen, wie schon an den Energie-Topics; der letzte gültige Wert bleibt.
 
 ### Added
 

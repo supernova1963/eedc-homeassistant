@@ -621,6 +621,17 @@ async def test_p6_ampel_mit_schwelle(db, monkeypatch):
     # vergangen ⇒ die Ampel steht auf AN.
     assert ampel.value is True
 
+    # Harte Regel Nr. 6 (Etappe 1, Lauf 9): hat der PV-Zähler heute nichts geliefert, liefert der Kanon kein Ist (vorher
+    # 0,0 ⇒ −100 % und Ampel an) — Abweichung und Ampel bleiben weg; die MQTT-Synchronisation leert sie («unbekannt»).
+    _stelle_quellen(monkeypatch, _prognose(ist_bisher_kwh=None), _preis())
+    werte, _ = await _rechne(db, anlage)
+    assert {"eedc_prognose_abweichung_heute_prozent", "eedc_prognose_auffaellig"}.isdisjoint(_keys(werte))
+    # Gegenprobe Nr. 2 c: eine gelieferte 0 ist ein Wert — −100 %, und die Ampel rechnet mit ihr.
+    _stelle_quellen(monkeypatch, _prognose(ist_bisher_kwh=0.0), _preis())
+    werte, _ = await _rechne(db, anlage)
+    assert _sv(werte, "eedc_prognose_abweichung_heute_prozent").value == pytest.approx(-100.0)
+    assert _sv(werte, "eedc_prognose_auffaellig").value is True
+
 
 # ── 6 · Degradation (ADR-002/P4) — die Pflichtmatrix ────────────────────────
 

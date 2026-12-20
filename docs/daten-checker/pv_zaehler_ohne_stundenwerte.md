@@ -28,5 +28,6 @@ Daten-Checkers die Prüfung als «nicht ausführbar» mit dem Grund.
 eedc schätzt die fehlenden Stunden nicht und verteilt keine Menge: wie in Home Assistant steht die Menge einer Lücke in der
 ersten Stunde, die der Zähler wieder liefert. Ein abgeschlossener Tag, für den der Zähler keine Zeile führt, hat für ihn
 keinen Wert («—») und zählt in der Prognosegüte, im Nutzen der Korrektur und in der Spanne der Prognose nicht. Am laufenden
-Tag rechnet eedc für einen PV-Zähler ohne Stundenwert bisher mit 0 kWh: ist er der einzige PV-Zähler der Anlage, steht
-der Export-Sensor «Prognose-Abweichung heute» ab der ersten Sonnenstunde auf −100 %.
+Tag gilt dasselbe: hat kein PV-Zähler der Anlage heute einen Stundenwert geliefert, zeigt «Bis jetzt» «—», und
+die Export-Sensoren «Prognose-Abweichung heute» und «Prognose-Abweichung auffällig» sind in Home Assistant «unbekannt» statt
+−100 %. Eine gemessene 0 bleibt 0.

@@ -301,9 +301,10 @@ async def test_mitschrift_der_prognose_staende_in_der_welt(db, monkeypatch, steh
     assert z9[("eedc", str(tag2))].kwh == k.tage[1].eedc_kwh
     assert (z9[("openmeteo", str(tag1))].kwh, z9[("openmeteo", str(tag2))].kwh) == (k.tage[0].om_kwh, k.tage[1].om_kwh)
     assert all(r[5:11] == (None,) * 6 for key, r in z9.items() if key != ("eedc", str(tag1))), "Zusatzfelder nur an eedc heute"
-    # Ohne Messung am Tag (00:05): der Kanon liefert Ist 0,0 ohne Grenze — die Zeile trägt NULL; Ist, Grenze, Soll gemeinsam leer.
+    # Ohne Messung am Tag (00:05): der Kanon liefert kein Ist und keine Grenze (Harte Regel Nr. 2 b, Etappe 1 Lauf 9; bis
+    # dahin Ist 0,0) — die Zeile trägt NULL; Ist, Grenze, Soll gemeinsam leer.
     e0 = (await _zeilen(w, stand_tag=tag1, stunde=0, quelle="eedc", zieltag=tag1))[0]
-    assert (kanon[0].ist_bisher_kwh, kanon[0].ist_bisher_bis_slot) == (0.0, None)      # Gegenprobe: der Kanon nennt 0,0
+    assert (kanon[0].ist_bisher_kwh, kanon[0].ist_bisher_bis_slot) == (None, None)
     assert (e0.ist_bis_grenze_kwh, e0.grenze_slot, e0.soll_bis_grenze_kwh) == (None, None, None)
     assert e0.modell_tag_kwh is not None and e0.faktor == kanon[0].nachfuehr_faktor
     assert all((r.ist_bis_grenze_kwh is None) == (r.grenze_slot is None) == (r.soll_bis_grenze_kwh is None)

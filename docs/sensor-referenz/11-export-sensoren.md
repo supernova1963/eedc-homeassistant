@@ -65,7 +65,9 @@ Stufe 1 der Sensorliste sagt, **was ist**. Diese Gruppe sagt, **was jetzt gilt**
 >   daneben trotzdem das höchste Stundenmittel des Tages.
 > - **Prognose-Abweichung heute** (`eedc_prognose_abweichung_heute_prozent`) bleibt unbekannt, bis die erste Stunde
 >   gemessen ist, für die die Prognose Sonne erwartet — vorher ist die erwartete Erzeugung 0 und jede Prozentzahl eine
->   Teilung durch fast nichts (eine 0 % wäre erfunden).
+>   Teilung durch fast nichts (eine 0 % wäre erfunden). Sie bleibt auch danach unbekannt, solange der PV-Zähler heute
+>   noch keinen Stundenwert geliefert hat — ohne gemessenen Wert gibt es keine Abweichung; bis v4.4.2 stand sie dann auf
+>   −100 %. **Prognose-Abweichung auffällig** fehlt in diesem Fall ebenfalls. Eine gemessene 0 zählt als Wert.
 > - **Prognose-Abweichung auffällig** (`eedc_prognose_auffaellig`) steht in dieser Zeit auf **aus**, Attribut `grund`
 >   „noch keine 3 vollen Sonnenstunden (0) — die Abweichung ist noch nicht aussagekräftig", `sonnenstunden_bisher` 0 —
 >   dieselbe Regel wie danach bis zur dritten vollen Sonnenstunde; erst ab dann kann sie auf **an** gehen. Am Tageswechsel

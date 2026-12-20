@@ -862,7 +862,9 @@ class TagesEingaenge:
     """Die Tages-Eingänge der Geräte-Sichten eines Tages (``tages_eingaenge``)."""
 
     #: ``komponenten_kwh`` der Tageszeile; an einem Kanal-Tag die Bilanz-Schlüssel aus den Kanälen (E4a-2), an einem
-    #: WP-Kanal-Tag auch die ``waermepumpe_<id>``-Schlüssel.
+    #: WP-Kanal-Tag auch die ``waermepumpe_<id>``-Schlüssel. Gelesen werden nur diese (``wp_kwh_je_inv``, ``tag-detail``);
+    #: die übrigen Geräte-Schlüssel (Sonstiges, E-Mobilität) sind auch an einem Kanal-Tag Werte der Tageszeile — wer sie
+    #: braucht, liest ``komponenten_der_tage`` (Kanal je Gruppe, HP-1), nicht dieses Feld.
     tz_komp: Optional[dict]
     #: Fenster der Tageszeile (``tageszeile_ist_rueckwaerts``) — für Bestandstage.
     rueckwaerts: bool

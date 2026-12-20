@@ -64,7 +64,8 @@ class HeuteKopf(BaseModel):
     prognose_heute_kwh: Optional[float] = None
     #: «Erwartet heute» = Ist bis zur Messgrenze + Prognose danach (Live ``pv_prognose_heute_rollend_kwh``).
     erwartet_heute_kwh: Optional[float] = None
-    #: Altes Feld «Bis jetzt» (Live ``pv_ist_bisher_kwh``) — ohne Messgrenze 0,0.
+    #: Altes Feld «Bis jetzt» (Live ``pv_ist_bisher_kwh``) — leer, solange der PV-Zähler heute nichts geliefert hat
+    #: (bis Etappe 1, Lauf 9: 0,0).
     bis_jetzt_kwh: Optional[float] = None
     #: Neues Feld «Bis jetzt»: das Ist bis zur Messgrenze, leer solange es keine Messgrenze gibt.
     bis_jetzt_gemessen_kwh: Optional[float] = None
