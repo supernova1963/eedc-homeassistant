@@ -48,7 +48,10 @@ export interface CockpitUebersicht {
   wp_waerme_kwh: number
   wp_strom_kwh: number
   wp_cop: number | null
-  wp_ersparnis_euro: number
+  /** Etappe 1 Lauf 11 (Harte Regel Nr. 6): Σ der Monate mit Wert; `null`, wenn kein Monat einen Wert trägt. */
+  wp_ersparnis_euro: number | null
+  /** Lauf 11: Monate, denen eine aktive Wärmepumpe ohne Zeile fehlt — die Summe ist dann unvollständig. */
+  wp_ersparnis_monate_ohne_wert?: number
   hat_waermepumpe: boolean
   /** B4 (05.09.2026, C-1): der ganze Kennzahl-Satz der Wärmepumpe für Cockpit → Jahr,
    *  aus dem Layer (SOLL §3.3: im Jahr NEU gerechnet, nie gemittelt — und nie im Client).
@@ -259,7 +262,8 @@ export interface KomponentenMonat {
   wp_warmwasser_kwh: number | null
   wp_strom_heizen_kwh: number
   wp_strom_warmwasser_kwh: number
-  wp_ersparnis_euro: number
+  /** Lauf 11 (Harte Regel Nr. 2 b): `null`, wenn im Monat keine aktive Wärmepumpe eine Zeile führt. */
+  wp_ersparnis_euro: number | null
 
   // E-Mobilität
   emob_km: number

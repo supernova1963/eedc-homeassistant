@@ -109,6 +109,14 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Abweichung und Prozent des Jahres „—“). In *Auswertungen → Finanzen* zeigt ein Kennwert ohne Wert in jedem Monat „—“
   statt 0 €; zählt er nur einen Teil der Monate, steht „unvollständig“ davor, und die Durchschnitte teilen durch die Monate
   mit Wert statt durch alle. Im Verlauf von *Cockpit → Jahr* ist ein Monat ohne Wert eine Lücke statt einer 0.
+- **Weitere Summen über einen Teil der Monate heißen „unvollständig“.** In *Cockpit → Jahr* trägt die Gesamtzeile von
+  „Speicher im Jahr“ jetzt auch dann „unvollständig“, wenn der Speicher in einem Monat in Betrieb war, aber weder Ladung
+  noch Entladung einen Wert hat — bisher fehlte der Monat ohne Hinweis. Den Solar-Anteil der Gesamtzeile rechnet eedc
+  jetzt nur aus den Monaten, in denen Ladung und Netzladung beide einen Wert haben, statt aus ungleichen Teilen. In
+  *Auswertungen → Finanzen* hat ein Monat ohne Netto-Ertrag im Diagramm „Kumulierter Netto-Ertrag (PV)“ keinen Punkt mehr,
+  statt die Linie waagerecht weiterzuführen; im CSV-Export bleibt seine Zelle leer. Die Schnittstelle von *Cockpit →
+  Übersicht* und der Komponenten-Zeitreihe liefert für einen Monat, in dem keine Wärmepumpe eine Zeile hat, keine
+  Wärmepumpen-Ersparnis mehr statt 0 € und nennt die Zahl solcher Monate; ein Standby-Monat bleibt 0 €.
 - **Daten-Checker: „seit …“ nennt den wirklichen Beginn der Lücke.** Begann die Lücke eines Zählers vor den letzten 90
   Tagen, nannten „Zähler liefert an ganzen Tagen keine Werte“ und „PV-Zähler liefert keine Stundenwerte“ den ersten Tag
   der 90 Tage als Beginn. Jetzt steht dort der Tag, an dem der Zähler aufgehört hat zu liefern, und die Zahl der Tage

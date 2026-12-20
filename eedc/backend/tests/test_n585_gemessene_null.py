@@ -238,6 +238,30 @@ async def test_jahr_kopf_autarker_monat():
         assert ist == {"netzbezug_kwh": 0.0, "gesamtverbrauch_kwh": 462.0, "autarkie_prozent": 100.0,
                        "ergebnis_euro": 178.2}, ist
         assert not any("Stromrechnung" in p for p in kopf.get("fehlende_posten") or []), kopf.get("fehlende_posten")
+        # Etappe 1 Lauf 11 (Harte Regel Nr. 6, R-Q), dieselbe Welt: die Eingänge des Solar-Anteils paarweise (kein Monat
+        # trägt Ladung UND Netzladung) und die Monate mit Speicher in Betrieb ohne Ladung und Entladung.
+        from backend.api.routes.aktueller_monat.schemas import AktuellerMonatResponse
+        sp = {k: kopf.get(k) for k in ("speicher_solaranteil_ladung_kwh", "speicher_solaranteil_netzladung_kwh",
+                                       "speicher_monate_ohne_wert")}
+        assert sp == {"speicher_solaranteil_ladung_kwh": None, "speicher_solaranteil_netzladung_kwh": None,
+                      "speicher_monate_ohne_wert": 0}, sp
+        assert AktuellerMonatResponse.model_validate(kopf).speicher_solaranteil_prozent is None   # kein Paar ⇒ «—»
+
+
+async def test_jahr_kopf_speicher_in_betrieb_ohne_wert():
+    """Etappe 1 Lauf 11 (Harte Regel Nr. 6): ein Speicher in Betrieb, dessen Ladung und Entladung kein Monat trägt,
+    zählt im Kopf als Monat ohne Wert — die Gesamtzeile der Speicher-Tabelle heißt dann «unvollständig»."""
+    from backend.services.jahres_aggregat import baue_jahr
+
+    async with _Lauf("F06", _zusatz(Akku=("speicher", {"kapazitaet_kwh": 10.0}, {}))) as (db, aid, _ids):
+        j = await baue_jahr(db, aid, mx.JAHR, heute=mx.JETZT.date())
+        kopf = j["kopf"] if isinstance(j["kopf"], dict) else j["kopf"].model_dump()
+        sp = {k: kopf.get(k) for k in ("speicher_solaranteil_ladung_kwh", "speicher_solaranteil_netzladung_kwh",
+                                       "speicher_monate_ohne_wert")}
+        assert sp == {"speicher_solaranteil_ladung_kwh": None, "speicher_solaranteil_netzladung_kwh": None,
+                      "speicher_monate_ohne_wert": 2}, sp
+        assert [(m["monat"], m["hat_speicher"], m["speicher_ladung_kwh"]) for m in j["monate"]] == [
+            (mx.JUNI, True, None), (mx.JULI, True, None)]
 
 
 # ── Der Korb: Speicher · Balkonkraftwerk · Wallbox · Anlagen-PV-Zähler ─────────────────────────────────────────────
@@ -314,6 +338,7 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
     """H-4 (Entscheid Master, §8a gilt für alle Sichten): ein Jahr, dessen Monat mit Zeile Strom 0 und Wärme 0 trägt,
     nennt in der Übersicht und in Cockpit → Jahr den Zeitraum-Grund wie Cockpit → Monat — ohne Zeile („nicht
     erfasst") bleibt es bei Stufe 1."""
+    from backend.api.routes.cockpit.komponenten import get_komponenten_zeitreihe
     from backend.api.routes.cockpit.uebersicht import get_cockpit_uebersicht
     from backend.core.berechnungen.waermepumpe_kennzahl import GRUND_KEIN_HEIZBETRIEB, GRUND_KEIN_STROM
     from backend.models import InvestitionMonatsdaten
@@ -323,11 +348,24 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
     async with _Lauf("F06", zusatz) as (db, aid, ids):
         u = await get_cockpit_uebersicht(anlage_id=aid, jahr=mx.JAHR, db=db)
         assert (u.wp_cop, u.wp_cop_grund) == (None, GRUND_KEIN_STROM)        # ohne Zeile: nicht erfasst
+        db.add(InvestitionMonatsdaten(investition_id=ids["Akku"], jahr=mx.JAHR, monat=mx.JUNI,
+                                      verbrauch_daten={"ladung_kwh": 10.0, "entladung_kwh": 8.0}))
+        await db.commit()
+        u = await get_cockpit_uebersicht(anlage_id=aid, jahr=mx.JAHR, db=db)
+        kz = (await get_komponenten_zeitreihe(anlage_id=aid, jahr=mx.JAHR, db=db)).model_dump()
+        # Etappe 1 Lauf 11 (Harte Regel Nr. 2 b/Nr. 6), dieselbe Welt: der Juni hat eine Monatszeile (Akku), die aktive
+        # Wärmepumpe führt in ihm keine — kein Wert statt 0 €, und die Übersicht nennt den Monat.
+        assert (u.wp_ersparnis_euro, u.wp_ersparnis_monate_ohne_wert) == (None, 1)
+        assert [(w["monat"], w["wp_ersparnis_euro"]) for w in kz["monatswerte"]] == [(mx.JUNI, None)]
         db.add(InvestitionMonatsdaten(investition_id=ids["WP"], jahr=mx.JAHR, monat=mx.JUNI,
                                       verbrauch_daten={"stromverbrauch_kwh": 0.0, "waerme_kwh": 0.0}))
         await db.commit()
         u = await get_cockpit_uebersicht(anlage_id=aid, jahr=mx.JAHR, db=db)
         assert (u.wp_cop, u.wp_cop_grund) == (None, GRUND_KEIN_HEIZBETRIEB)
+        kz = (await get_komponenten_zeitreihe(anlage_id=aid, jahr=mx.JAHR, db=db)).model_dump()
+        # Gegenprobe Lauf 11: dieselbe Wärmepumpe mit Zeile Strom 0 und Wärme 0 (E4d, N-670) — eine 0 €, kein Monat fehlt.
+        assert (u.wp_ersparnis_euro, u.wp_ersparnis_monate_ohne_wert) == (0.0, 0)
+        assert [(w["monat"], w["wp_ersparnis_euro"]) for w in kz["monatswerte"]] == [(mx.JUNI, 0.0)]
         j = await baue_jahr(db, aid, mx.JAHR, heute=mx.JETZT.date())
         kopf = j["kopf"] if isinstance(j["kopf"], dict) else j["kopf"].model_dump()
         assert (kopf["wp_jaz"], kopf["wp_jaz_grund"]) == (None, GRUND_KEIN_HEIZBETRIEB), kopf["wp_jaz_grund"]

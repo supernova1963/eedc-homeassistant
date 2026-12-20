@@ -132,10 +132,17 @@ export function auslastungAus(
 /** Solar-Anteil der Fußzeile — der Jahr-Kopf (`cockpit/jahr.kopf`, dieselbe Faltung wie die Kacheln darüber) trägt
  *  ihn als Feld (Päckchen BB, Layer `speicher_bilanz.speicher_solaranteil_prozent`). Seit Päckchen CC dieselbe Regel wie
  *  die Monatszeilen (ADR-002/P4 «0 ist ein Wert»): gemessene 0 kWh Netzladung im Jahr ⇒ 100 %, keine erfasste Netzladung
- *  ⇒ «—» (das Feld ist dann `null`, die Faltung `summe` liefert `null` nur, wenn kein Monat einen Wert trägt). Bis dahin
- *  zeigte der Fuß «—», solange die Jahressumme 0 war. */
+ *  ⇒ «—». Bis dahin zeigte der Fuß «—», solange die Jahressumme 0 war. Seit Etappe 1 Lauf 11 bildet der Kopf den Anteil
+ *  paarweise (R-Q): über genau die Monate, die Ladung UND Netzladung tragen; trägt kein Monat beide, ist das Feld `null`. */
 export function solarAnteilFuss(kopf: AktuellerMonatResponse | null | undefined): number | null {
   return kopf?.speicher_solaranteil_prozent ?? null
+}
+
+/** Etappe 1 Lauf 11 (Harte Regel Nr. 6): einem Monat des Jahres mit Speicher in Betrieb fehlen Ladung und Entladung —
+ *  er hat keine Zeile, die Summen der Gesamtzeile zählen ihn nicht und heißen «unvollständig» (Zahl aus dem Jahr-Kopf,
+ *  auch für Monate ganz ohne Mengen, die unter `monate` nicht stehen). */
+export function monateOhneWert(kopf: AktuellerMonatResponse | null | undefined): boolean {
+  return (kopf?.speicher_monate_ohne_wert ?? 0) > 0
 }
 
 const pct = (v: number | null, stellen = 0) => v == null ? LEER : `${fmtZahl(v, stellen)} %`
@@ -199,6 +206,7 @@ export function JahrSpeicherTabelle({ monate, kopf }: { monate: AktuellerMonatRe
 
   const gesamt = summiereSpeicher(zeilen)
   const saisons = baueSaisons(zeilen)
+  const ohneWert = monateOhneWert(kopf)
 
   return (
     <div className="space-y-4">
@@ -240,13 +248,13 @@ export function JahrSpeicherTabelle({ monate, kopf }: { monate: AktuellerMonatRe
             <tr className="bg-gray-50 dark:bg-gray-800 font-semibold">
               <td className={`${ZELLE} text-gray-900 dark:text-white`}>Gesamt ({gesamt.monate})</td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                <Summe text={kwh(gesamt.ladung)} teilweise={gesamt.teilweise.ladung} />
+                <Summe text={kwh(gesamt.ladung)} teilweise={gesamt.teilweise.ladung || ohneWert} />
               </td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                <Summe text={kwh(gesamt.entladung)} teilweise={gesamt.teilweise.entladung} />
+                <Summe text={kwh(gesamt.entladung)} teilweise={gesamt.teilweise.entladung || ohneWert} />
               </td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                <Summe text={gesamt.vollzyklen == null ? LEER : fmtZahl(gesamt.vollzyklen, 1)} teilweise={gesamt.teilweise.vollzyklen} />
+                <Summe text={gesamt.vollzyklen == null ? LEER : fmtZahl(gesamt.vollzyklen, 1)} teilweise={gesamt.teilweise.vollzyklen || ohneWert} />
               </td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
                 {pct(solarAnteilFuss(kopf))}
@@ -255,7 +263,7 @@ export function JahrSpeicherTabelle({ monate, kopf }: { monate: AktuellerMonatRe
                 {pct(auslastungAus(gesamt), 1)}
               </td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}>
-                <Summe text={gesamt.ersparnis == null ? LEER : formatGeld(gesamt.ersparnis).text} teilweise={gesamt.teilweise.ersparnis} />
+                <Summe text={gesamt.ersparnis == null ? LEER : formatGeld(gesamt.ersparnis).text} teilweise={gesamt.teilweise.ersparnis || ohneWert} />
               </td>
             </tr>
           </TableFoot>

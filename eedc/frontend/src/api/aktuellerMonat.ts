@@ -237,6 +237,13 @@ export interface AktuellerMonatResponse {
   speicher_netzladung_anteil_gekappt?: boolean | null
   /** Solar-Anteil der Ladung in % (Speicher-Tabelle in Cockpit → Jahr); ohne Netzladung `null`. */
   speicher_solaranteil_prozent?: number | null
+  /** Etappe 1 Lauf 11 (Harte Regel Nr. 6, R-Q) — nur im Jahr-Kopf (`cockpit/jahr`), im Monat `null`: die Eingänge des
+   *  Solar-Anteils paarweise (Σ Ladung und Σ Netzladung über die Monate, die beide tragen, mit Fenster) und die Monate
+   *  mit Speicher in Betrieb ohne Ladung und Entladung. */
+  speicher_solaranteil_ladung_kwh?: number | null
+  speicher_solaranteil_netzladung_kwh?: number | null
+  speicher_solaranteil_fenster?: string | null
+  speicher_monate_ohne_wert?: number | null
 
   // Komponenten — Wärmepumpe
   wp_strom_kwh: number | null

@@ -738,6 +738,7 @@ def _falte_speicher(ctx: _FaltKontext) -> dict[str, Any]:
 
     q_auslastung = quote_paarweise(monate, "speicher_entladung_kwh", "speicher_auslastungs_basis_kwh")
     q_netzladung = quote_paarweise(monate, "speicher_ladung_netz_kosten_euro", "speicher_ladung_netz_kwh")
+    q_solaranteil = quote_paarweise(monate, "speicher_ladung_netz_kwh", "speicher_ladung_kwh")
 
     return {
         "speicher_ladung_kwh": speicher_ladung,
@@ -753,6 +754,12 @@ def _falte_speicher(ctx: _FaltKontext) -> dict[str, Any]:
         "speicher_auslastung_fenster": q_auslastung.fenster_text,
         "speicher_ersparnis_euro": summe(f("speicher_ersparnis_euro")),
         "hat_speicher": any(m.get("hat_speicher") for m in monate),
+        # Etappe 1 Lauf 11 (Harte Regel «Zähler und HA-Parität» Nr. 6; R-Q): die Eingänge des Solar-Anteils im Zeitraum
+        # paarweise — Σ Ladung und Σ Netzladung über genau die Monate, die BEIDE tragen, mit Fenster. Den Anteil bildet
+        # `speicher_bilanz.speicher_solaranteil_prozent` daraus (Schema `speicher_solaranteil_prozent`, ``monat=0``).
+        "speicher_solaranteil_ladung_kwh": q_solaranteil.nenner,
+        "speicher_solaranteil_netzladung_kwh": q_solaranteil.zaehler,
+        "speicher_solaranteil_fenster": q_solaranteil.fenster_text,
         "speicher_soc_drift_signifikant": False,
         "speicher_wirkungsgrad_quelle": eta.quelle,
         "speicher_effektiver_ladepreis_cent": mittel(f("speicher_effektiver_ladepreis_cent")),

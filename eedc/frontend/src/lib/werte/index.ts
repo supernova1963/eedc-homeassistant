@@ -15,7 +15,7 @@ export {
 export { vergleichLookup, gepaarteVergleichsZeilen, vergleichsAggregatBasis } from './vergleich'
 export type { AngezeigtesDelta } from './format'
 export { fmtWert, alsAngezeigt, angezeigtesDelta } from './format'
-export { aggregiere, unvollstaendigeSpalten, FUSS_UNVOLLSTAENDIG } from './aggregate'
+export { aggregiere, unvollstaendigeSpalten, laufendeSumme, FUSS_UNVOLLSTAENDIG } from './aggregate'
 export { bewerteDelta } from './bewertung'
 export type { DeltaUrteil } from './bewertung'
 export { exportWerteCsv } from './csv'

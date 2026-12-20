@@ -6,7 +6,7 @@ import {
   WERTE_METRIKEN, WERTE_GRUPPEN, METRIK_BY_KEY, getMonatWert, getTagWert,
   metrikenFuer, brauchtWaermeTag, monatsZeile, tagesZeile, richteMonateAus,
   vergleichLookup, gepaarteVergleichsZeilen, vergleichsAggregatBasis,
-  aggregiere, unvollstaendigeSpalten, bewerteDelta, exportWerteCsv, fmtWert, alsAngezeigt, angezeigtesDelta,
+  aggregiere, unvollstaendigeSpalten, laufendeSumme, bewerteDelta, exportWerteCsv, fmtWert, alsAngezeigt, angezeigtesDelta,
 } from './index'
 
 // exportToCSV löst im echten Code einen Download aus — fürs Schema-Testen mocken.
@@ -339,6 +339,9 @@ describe('aggregiere', () => {
     expect([...unvollstaendigeSpalten(teil, m)].sort()).toEqual(['autarkie', 'erzeugung', 'netzbezug_preis_cent'])
     // Gegenprobe: ohne den Monat mit «—» ist nichts unvollständig — der Monat mit 0 (Wert, Gewicht 0) zählt nicht.
     expect(unvollstaendigeSpalten([teil[0], teil[2]], m).size).toBe(0)
+    // Lauf 11 (Chart «kumuliert» in Auswertungen → Finanzen): ein Monat ohne Wert hat keinen Punkt, danach läuft die
+    // Summe der vorhandenen Monate weiter; Gegenprobe: eine 0 ist ein Wert und trägt einen Punkt.
+    expect(laufendeSumme([100, null, 0, 20, undefined])).toEqual([100, null, 100, 120, null])
   })
 })
 

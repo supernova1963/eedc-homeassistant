@@ -155,6 +155,36 @@ describe('Summen', () => {
     render(<JahrSpeicherTabelle monate={[jan, feb(0)]} />)
     expect(screen.queryByText('unvollständig')).not.toBeInTheDocument()
   })
+
+  // Etappe 1 Lauf 11 (Harte Regel Nr. 6): ein Monat mit Speicher in Betrieb ohne Wert hat keine Zeile — die Zahl steht im
+  // Jahr-Kopf, die Gesamtzeile heißt «unvollständig»; den Solar-Anteil bildet der Kopf paarweise (R-Q), die Fußzeile zeigt
+  // ihn ohne eigene Regel («—» nur, wenn der Kopf keinen trägt). Gegenprobe: vollständiger Kopf ⇒ kein «unvollständig».
+  it('Kopf nennt Monate ohne Wert: «unvollständig»; Solar-Anteil wie der Kopf', () => {
+    const zeilen = [monat(1, { speicher_ladung_kwh: 120, speicher_entladung_kwh: 100, speicher_ladung_netz_kwh: 20,
+                               speicher_vollzyklen: 2, speicher_ersparnis_euro: 22 })]
+    const kopf = (werte: Partial<AktuellerMonatResponse>) => monat(1, {
+      speicher_ladung_kwh: 120, speicher_ladung_netz_kwh: 20, speicher_solaranteil_prozent: 83, ...werte })
+    const fussZellen = () => within(within(screen.getAllByRole('table')[0]).getAllByRole('row').at(-1)!)
+      .getAllByRole('cell')
+    const { unmount } = render(<JahrSpeicherTabelle monate={zeilen} kopf={kopf({ speicher_monate_ohne_wert: 1 })} />)
+    let fuss = fussZellen()
+    expect(fuss[1]).toHaveTextContent('120unvollständig')
+    expect(fuss[2]).toHaveTextContent('100unvollständig')
+    expect(fuss[4]).toHaveTextContent('83 %')
+    expect(fuss[6]).toHaveTextContent('unvollständig')
+    unmount()
+
+    const { unmount: weg } = render(<JahrSpeicherTabelle monate={zeilen} kopf={kopf({
+      speicher_solaranteil_prozent: null, speicher_monate_ohne_wert: 0 })} />)
+    expect(fussZellen()[4]).toHaveTextContent(/^—$/)
+    weg()
+
+    render(<JahrSpeicherTabelle monate={zeilen} kopf={kopf({ speicher_monate_ohne_wert: 0 })} />)
+    fuss = fussZellen()
+    expect(fuss[1]).toHaveTextContent(/^120$/)
+    expect(fuss[4]).toHaveTextContent('83 %')
+    expect(screen.queryByText('unvollständig')).not.toBeInTheDocument()
+  })
 })
 
 describe('jahrSpeicherParkIds (N-248)', () => {

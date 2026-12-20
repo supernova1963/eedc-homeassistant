@@ -70,7 +70,7 @@ from backend.services.monats_fakten import (
 )
 from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
 from backend.core.wirtschaftlichkeit_defaults import NETZBEZUG_DEFAULT_CENT
-from backend.services.wp_wirtschaftlichkeit import wp_ersparnis_monat
+from backend.services.wp_wirtschaftlichkeit import wp_ersparnis_monat_mit_luecke
 from backend.services.eauto_wirtschaftlichkeit import berechne_eauto_ersparnis_periode
 
 router = APIRouter()
@@ -128,7 +128,11 @@ class CockpitUebersichtResponse(BaseModel):
     #: Begründung fiel unterwegs weg, und die Jahres-Kachel zeigte ein nacktes
     #: „—". Genau das ist die häufigste Beschwerde dieser Fläche.
     wp_cop_grund: Optional[str]
-    wp_ersparnis_euro: float
+    #: Lauf 11 (Harte Regel Nr. 6): Σ der Monate mit Wert; ``None``, wenn eine Wärmepumpe aktiv war und kein Monat
+    #: einen Wert trägt.
+    wp_ersparnis_euro: Optional[float]
+    #: Lauf 11: Monate, denen eine aktive Wärmepumpe ohne Zeile fehlt — die Summe darüber ist dann unvollständig.
+    wp_ersparnis_monate_ohne_wert: int = 0
     hat_waermepumpe: bool
     # B4 (05.09.2026, C-1): Das Jahr baute seinen Wärme/Klima-Block im Client aus
     # den Monatsantworten und verlor dabei 16 von 33 WP-Feldern — JAZ ohne Grund,
@@ -599,7 +603,9 @@ async def get_cockpit_uebersicht(
     # Erzeugung ohnehin 0, weil dann `ev_ersparnis` ihn trägt). Bis 2026-07-31
     # stand er hier zusätzlich — der ROI-Fortschritt war bei BKW-Besitzern um
     # die BKW-Ersparnis zu hoch.
-    kumulative_ersparnis = netto_ertrag + wp_ersparnis + emob_ersparnis - betriebskosten_zeitraum
+    # Lauf 11: ein Zeitraum ohne WP-Ersparnis-Wert geht hier wie bis dahin als 0 ein (Rendite unverändert, offener
+    # Punkt der Harten Regel Nr. 6 — Rendite und ROI sind Teil 2).
+    kumulative_ersparnis = netto_ertrag + (wp_ersparnis or 0.0) + emob_ersparnis - betriebskosten_zeitraum
     roi_fortschritt = (kumulative_ersparnis / investition_gesamt * 100) if investition_gesamt > 0 else None
 
     # P4/§3 Regel 2: das Flag wird im selben Schritt ausgeliefert, in dem es
@@ -917,7 +923,7 @@ def _speicher_kennzahlen(k: _Kontext, speicher_ladung: float, speicher_entladung
     return hat_speicher, speicher_kapazitaet, _eta_speicher, speicher_effizienz, speicher_vollzyklen
 
 
-async def _waermepumpe(db: AsyncSession, k: _Kontext, mengen: _Mengen) -> tuple[float, dict]:
+async def _waermepumpe(db: AsyncSession, k: _Kontext, mengen: _Mengen) -> tuple[Optional[float], dict]:
     """RF-32 Phase: der Wärmepumpen-Block — Kennzahlen je Gerät, Jahreskennzahlen, Arbeitszahl (E1b-Schranke),
     WP-Ersparnis (N-609) und die `wp_*`-Felder der Antwort (gleiche Ausdrücke wie zuvor im Antwort-Aufruf)."""
     anlage_id, investitionen, today, fakten = k.anlage_id, k.investitionen, k.today, k.fakten
@@ -1022,7 +1028,13 @@ async def _waermepumpe(db: AsyncSession, k: _Kontext, mengen: _Mengen) -> tuple[
     # Hier stand bis dahin ein Aggregat über die Jahresmengen mit dem Parametersatz der ERSTEN Wärmepumpe und dem
     # HEUTIGEN Tarif, ohne Monats-Gaspreis: zwei WP 50 statt 110 €, Tarifwechsel 0 statt 25 €, Gaspreis 25 statt
     # 65 €, Zusatzkosten 85 statt 105 €. Die Zahl geht in `kumulative_ersparnis` → `jahres_rendite_prozent`.
-    wp_ersparnis = sum(wp_ersparnis_monat(f, inv_by_id) or 0.0 for f in fakten)
+    # Etappe 1 Lauf 11 (Harte Regel Nr. 6): Σ über die Monate mit Wert; ein Monat, dem eine aktive Wärmepumpe ohne
+    # Zeile fehlt, steht in `wp_ersparnis_monate_ohne_wert` — ohne einen Monat mit Wert ist die Summe kein Wert.
+    _wp_monate = [wp_ersparnis_monat_mit_luecke(f, inv_by_id) for f in fakten]
+    _wp_werte = [w for w, _ in _wp_monate if w is not None]
+    wp_ersparnis_monate_ohne_wert = sum(1 for _, fehlt in _wp_monate if fehlt)
+    wp_ersparnis: Optional[float] = (
+        sum(_wp_werte) if _wp_werte or not wp_ersparnis_monate_ohne_wert else None)
     wp_felder = dict(
         wp_waerme_kwh=round(mengen.wp_waerme, 1),
         wp_strom_kwh=round(mengen.wp_strom, 1),
@@ -1030,7 +1042,8 @@ async def _waermepumpe(db: AsyncSession, k: _Kontext, mengen: _Mengen) -> tuple[
         wp_warmwasser_kwh=round(mengen.wp_warmwasser, 1) if mengen.wp_warmwasser is not None else None,
         wp_cop=round(wp_cop, 2) if wp_cop else None,
         wp_cop_grund=_wp_az.grund,
-        wp_ersparnis_euro=round(wp_ersparnis, 2),
+        wp_ersparnis_euro=round(wp_ersparnis, 2) if wp_ersparnis is not None else None,
+        wp_ersparnis_monate_ohne_wert=wp_ersparnis_monate_ohne_wert,
         hat_waermepumpe=hat_waermepumpe,
         wp_cop_hinweis=_wp_az.hinweis,
         wp_cop_ist_schranke=_wp_az.ist_schranke,

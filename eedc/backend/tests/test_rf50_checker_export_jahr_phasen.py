@@ -505,7 +505,7 @@ def test_rf52_geraete_und_feld_quellen():
     assert j["komponenten_geraete"] == {"speicher": ["A", "B"]} and j["feld_quellen"] == {"x": "b", "y": "c"}
 
 
-#: Die Schlüssel der Jahres-Antwort in ihrer Reihenfolge (am HEAD `c28461eca` gemessen; N-845 Schnitt 2: + `wp_modus_herkunft`; Stufe 2a E-Mob 15.12.2026: + die sechs Felder «nicht zugeordnet»/«Gastfahrzeuge», E-17) — die Phasen setzen die Antwort
+#: Die Schlüssel der Jahres-Antwort in ihrer Reihenfolge (am HEAD `c28461eca` gemessen; N-845 Schnitt 2: + `wp_modus_herkunft`; Stufe 2a E-Mob 15.12.2026: + die sechs Felder «nicht zugeordnet»/«Gastfahrzeuge», E-17; Etappe 1 Lauf 11 20.12.2026: + `speicher_solaranteil_ladung_kwh`/`…_netzladung_kwh`/`…_fenster`, Harte Regel Nr. 6, R-Q) — die Phasen setzen die Antwort
 #: aus Teilstücken zusammen, und die Reihenfolge ist Teil dessen, was der Golden Master `cockpit-monat` vergleicht.
 _SCHLUESSEL = """
 anlage_id anlage_name jahr monat monat_name aktualisiert_um quellen hinweise pv_erzeugung_kwh einspeisung_kwh netzbezug_kwh
@@ -515,7 +515,8 @@ autarkie_nenner_kwh autarkie_fenster eigenverbrauch_quote_prozent eigenverbrauch
 eigenverbrauch_quote_nenner_kwh eigenverbrauch_quote_fenster spez_ertrag speicher_ladung_kwh speicher_entladung_kwh
 speicher_ladung_netz_kwh speicher_wirkungsgrad_prozent speicher_vollzyklen speicher_kapazitaet_kwh
 speicher_auslastungs_basis_kwh speicher_auslastung_prozent speicher_auslastung_zaehler_kwh speicher_auslastung_nenner_kwh
-speicher_auslastung_fenster speicher_ersparnis_euro hat_speicher speicher_soc_drift_signifikant speicher_wirkungsgrad_quelle
+speicher_auslastung_fenster speicher_ersparnis_euro hat_speicher speicher_solaranteil_ladung_kwh speicher_solaranteil_netzladung_kwh speicher_solaranteil_fenster
+speicher_soc_drift_signifikant speicher_wirkungsgrad_quelle
 speicher_effektiver_ladepreis_cent speicher_effektiver_ladepreis_quelle speicher_ladung_netz_kosten_euro
 speicher_ladung_netz_preis_cent speicher_ladung_netz_preis_quelle wp_strom_kwh wp_waerme_kwh wp_heizung_kwh
 wp_warmwasser_kwh wp_strom_heizen_kwh wp_modus_strom_heizen_kwh wp_modus_strom_kuehlen_kwh wp_modus_strom_warmwasser_kwh

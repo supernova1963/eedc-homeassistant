@@ -257,6 +257,14 @@ class AktuellerMonatResponse(BaseModel):
     # (Spread-SoT), aufgesammelt statt zweitgerechnet.
     speicher_ersparnis_euro: Optional[float] = None
     hat_speicher: bool = False
+    # Etappe 1 Lauf 11 (Harte Regel «Zähler und HA-Parität» Nr. 6) — nur im Jahr-Kopf (`cockpit/jahr`), im Monat `None`:
+    # die Eingänge des Solar-Anteils paarweise (R-Q: Σ Ladung und Σ Netzladung über die Monate, die beide tragen, mit
+    # Fenster; `_falte_speicher`) und die Zahl der Monate mit Speicher in Betrieb, denen Ladung und Entladung fehlen
+    # (`services/jahres_aggregat.baue_jahr`) — die Gesamtzeile der Speicher-Tabelle heißt dann «unvollständig».
+    speicher_solaranteil_ladung_kwh: Optional[float] = None
+    speicher_solaranteil_netzladung_kwh: Optional[float] = None
+    speicher_solaranteil_fenster: Optional[str] = None
+    speicher_monate_ohne_wert: Optional[int] = None
 
     # Päckchen BB (9.11.2026, Z-Client-Halt H1): Bilanz, Verlust, Wirkungsverluste und Solar-Anteil des Speichers aus
     # den Feldern DIESER Antwort (Monat, Jahr-Kopf nach der Faltung, Jahr-Monate) — Layer `speicher_bilanz`; bis dahin
@@ -320,7 +328,13 @@ class AktuellerMonatResponse(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def speicher_solaranteil_prozent(self) -> Optional[float]:
-        """Solar-Anteil der Ladung (Spalte der Speicher-Tabelle in *Cockpit → Jahr*); ohne Netzladung `None`."""
+        """Solar-Anteil der Ladung (Spalte der Speicher-Tabelle in *Cockpit → Jahr*); ohne Netzladung `None`.
+
+        Im Zeitraum (``falte_zeitraum``, ``monat=0``) paarweise (R-Q, Etappe 1 Lauf 11): aus Σ Ladung und Σ Netzladung
+        über genau die Monate, die beide tragen; trägt kein Monat beide ⇒ `None`."""
+        if self.monat == 0:
+            return _speicher.speicher_solaranteil_prozent(
+                self.speicher_solaranteil_ladung_kwh, self.speicher_solaranteil_netzladung_kwh)
         return _speicher.speicher_solaranteil_prozent(self.speicher_ladung_kwh, self.speicher_ladung_netz_kwh)
 
     # Komponenten — Wärmepumpe

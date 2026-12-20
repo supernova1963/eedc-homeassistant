@@ -24,7 +24,7 @@ from backend.api.routes.cockpit._shared import MONATSNAMEN
 from backend.services.monats_fakten import (
     MonatsFakt, eauto_effizienz_des_fakts, komponenten_anteile_des_fakts, lade_monats_fakten, stromrechnung_euro,
 )
-from backend.services.wp_wirtschaftlichkeit import wp_ersparnis_monat
+from backend.services.wp_wirtschaftlichkeit import wp_ersparnis_monat_mit_luecke
 
 router = APIRouter()
 
@@ -99,7 +99,8 @@ class KomponentenMonat(BaseModel):
     # WP-Ersparnis vs. fossile Heizung — pro Monat berechnet (Drift-Audit A1).
     # Frontend muss nicht selbst rechnen → Auswertungen→Komponenten + Cockpit nutzen
     # denselben Wert wie Monatsbericht/Übersicht.
-    wp_ersparnis_euro: float = 0
+    # Lauf 11 (Harte Regel Nr. 2 b): ``None``, wenn im Monat keine aktive Wärmepumpe eine Zeile führt.
+    wp_ersparnis_euro: Optional[float] = 0
     emob_km: float
     emob_ladung_kwh: float
     emob_pv_anteil_prozent: Optional[float]
@@ -293,8 +294,10 @@ async def get_komponenten_zeitreihe(
 
         # WP-Ersparnis pro Monat = Σ der Gerätezeilen (N-605/N-609) — dieselbe Zeile wie im T-Konto von Cockpit →
         # Monat, je Gerät mit SEINEN Parametern. Bis 04.10.2026 ein Aggregat über alle WPs mit dem Parametersatz
-        # der ersten aktiven WP (zwei WP: 50 statt 110 €). Ein Monat ohne Zeile (Standby) trägt 0 wie bisher.
-        m_wp_ersparnis = wp_ersparnis_monat(f, inv_by_id) or 0.0
+        # der ersten aktiven WP (zwei WP: 50 statt 110 €). Ein Standby-Monat (Gerätezeile ohne Ersparnis-Zeile, N-670)
+        # trägt 0 wie bisher; seit Lauf 11 (Harte Regel Nr. 2 b) hat ein Monat, in dem keine aktive Wärmepumpe eine
+        # Zeile führt, keinen Wert (bis dahin 0).
+        m_wp_ersparnis, _ = wp_ersparnis_monat_mit_luecke(f, inv_by_id)
 
         monatswerte.append(KomponentenMonat(
             jahr=jahr, monat=monat, monat_name=MONATSNAMEN[monat],
@@ -335,7 +338,7 @@ async def get_komponenten_zeitreihe(
                 round(wp.modus_strom_bezug_kwh, 1) if wp.hat_modus_split else None
             ),
             wp_waerme_abgeleitet=not wp.jaz_belastbar,
-            wp_ersparnis_euro=round(m_wp_ersparnis, 2),
+            wp_ersparnis_euro=round(m_wp_ersparnis, 2) if m_wp_ersparnis is not None else None,
             emob_km=round(emob.km, 0),
             emob_ladung_kwh=round(emob.ladung_kwh, 1),
             emob_pv_anteil_prozent=round(emob_pv_anteil, 1) if emob_pv_anteil is not None else None,

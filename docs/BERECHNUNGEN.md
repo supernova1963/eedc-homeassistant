@@ -1013,8 +1013,9 @@ Stufe 3  Monats-/Jahresergebnis      = Stufe 2 − Betriebskosten (anteilig, nur
 `GET /api/cockpit/jahr/{anlage_id}?jahr=` lädt die Monatsantworten des Jahres (jeder Monat zwischen Inbetriebnahme und
 heute, der gemessene Mengen trägt — auch ohne Monatsabschluss) und faltet sie (`falte_zeitraum`):
 
-* **Summen** (kWh, €) über alle Monate; **Quoten paarweise** — Autarkie, EV-Quote, Speicher-Auslastung und der
-  Netzlade-Ø-Preis entstehen aus Summen über genau die Monate, die **beide** Größen tragen. Ein Monat mit
+* **Summen** (kWh, €) über alle Monate; **Quoten paarweise** — Autarkie, EV-Quote, Speicher-Auslastung, der
+  Netzlade-Ø-Preis und der Solar-Anteil der Speicher-Ladung (Σ Ladung und Σ Netzladung, `speicher_solaranteil_ladung_kwh`/
+  `…_netzladung_kwh`/`…_fenster`; Etappe 1, Lauf 11) entstehen aus Summen über genau die Monate, die **beide** Größen tragen. Ein Monat mit
   Eigenverbrauch, aber ohne Gesamtverbrauch, fällt aus Zähler und Nenner (#421). Zähler,
   Nenner und Fenster („aus 8 von 9 Monaten") stehen in der Antwort und im Tooltip.
 * **Ergebnisgrößen über die Leiter** auf den Jahressummen ihrer Posten, mit derselben None-Regel: fehlt einem Monat die
@@ -1250,6 +1251,13 @@ HA-Sensor je Wärmepumpe und in der Jahresformel `berechne_wp_alternativkosten_e
 Jahres-Ersparnis des HA-Exports): ein Monat mit Strom ohne Wärme trägt dort weder Stromkosten noch den Zwölftel
 Zusatzkosten. Proben: `test_n605_wp_ersparnis_aus_geraetezeilen.py`, `test_n609_wp_ersparnis_je_geraet.py`,
 `test_n670_wp_standby_zeile.py`.
+
+**Monat ohne Zeile** (Etappe 1, Lauf 11, 20.12.2026; Harte Regel Nr. 2 b, Nr. 6): führt im Monat keine Wärmepumpe in
+Betrieb eine Zeile (`WpFakten.je_geraet` ohne Eintrag), hat der Monat in *Cockpit → Übersicht* und in der
+Komponenten-Zeitreihe keinen Wert (`wp_ersparnis_monat_mit_luecke` → `None`; `KomponentenMonat.wp_ersparnis_euro` `null`).
+Die Übersicht summiert die Monate mit Wert und nennt die Monate ohne Wert (`wp_ersparnis_monate_ohne_wert`); ohne einen
+Monat mit Wert kein Wert. Standby und 0/0 bleiben die 0-€-Zeile oben; ein Monat ohne Wärmepumpe in Betrieb trägt 0.
+Die Jahresrendite rechnet mit der Summe der Monate mit Wert (offen, HA-PARITAET §5).
 
 #### E-Mob-Ersparnis im Cockpit
 
@@ -2058,7 +2066,8 @@ an acht Stellen. Die Antworten tragen das Ergebnis als Feld, der Client zeigt:
 | Verlust (Hub-Kachel) | Ladung − Entladung **ungeklemmt** aus den gerundeten Summen (bei vertauschten Zählern negativ, daneben der Hinweis «Durchsatz inkonsistent») | `dashboard/speicher.zusammenfassung.verlust_kwh` |
 | PV-Ladung (Hub) | Ladung − Netzladung | `zusammenfassung.pv_ladung_kwh` (die Monatsreihe klemmt je Monat auf 0) |
 | Netzladung-Kosten (Hub) | Netzladung × Ø-Ladepreis ÷ 100 (`effektiver_ladepreis_cent`, sonst `arbitrage_avg_preis_cent`; ohne Preis kein Wert) | `zusammenfassung.netzladung_kosten_euro` (Layer `speicher_wirtschaftlichkeit.netzladung_kosten_euro`) |
-| Solar-Anteil der Ladung | max(0, Ladung − Netzladung) ÷ Ladung × 100; ohne erfasste Netzladung kein Wert (P4) | `speicher_solaranteil_prozent` — Speicher-Tabelle in *Cockpit → Jahr*; die Fußzeile liest den Jahr-Kopf und zeigt «—», solange im Jahr keine Netzladung über 0 erfasst ist |
+| Solar-Anteil der Ladung | max(0, Ladung − Netzladung) ÷ Ladung × 100; ohne erfasste Netzladung kein Wert (P4) | `speicher_solaranteil_prozent` — Speicher-Tabelle in *Cockpit → Jahr*; die Fußzeile liest den Jahr-Kopf und zeigt «—», solange im Jahr keine Netzladung erfasst ist; im Jahr paarweise über die Monate, die Ladung **und** Netzladung tragen (`speicher_solaranteil_ladung_kwh`/`…_netzladung_kwh`/`…_fenster` aus `ergebnis._falte_speicher`, Etappe 1, Lauf 11), kein Monat mit beiden ⇒ «—» |
+| Monate ohne Wert (Jahr) | Monate des Jahres mit Speicher in Betrieb, die weder Ladung noch Entladung tragen | `speicher_monate_ohne_wert` (Jahr-Kopf, `jahres_aggregat.baue_jahr`); über 0 heißen Ladung, Entladung, Vollzyklen und Ersparnis der Fußzeile «unvollständig» (Etappe 1, Lauf 11) |
 
 Am Tag kommen Ladung und Entladung aus der Tag-Zeile von `tage-werte` (`baue_tage_werte` für genau diesen Tag, Phase
 `tag.py::_speicher_und_soll`) — dieselbe Zeile, die die Sicht anzeigt. Proben: `test_bb_speicher_tag_felder.py` (Layer bitgleich

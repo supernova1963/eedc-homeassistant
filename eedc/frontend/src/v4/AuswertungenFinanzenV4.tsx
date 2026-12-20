@@ -43,7 +43,7 @@ import type { AuswertungBasis } from './useAuswertungBasis'
 import { AuswertungKopf } from './AuswertungKopf'
 import { ZeitraumHinweis } from './ZeitraumHinweis'
 import { AnlageLeer } from './OnboardingLeer'
-import { FUSS_UNVOLLSTAENDIG } from '../lib/werte'
+import { FUSS_UNVOLLSTAENDIG, laufendeSumme } from '../lib/werte'
 
 const SICHT_KEY = 'v4-auswertungen-finanzen'
 const euroTick = (v: number) => fmtZahl(v, 0)
@@ -110,12 +110,13 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
   }, [sonderkostenData])
 
   const chartData = useMemo(() => {
-    let kumuliert = 0
-    return zeitreihe.map((z) => {
-      // N-736: `null` = Netzfeld des Monats nicht erfasst — der Monat trägt nichts bei (wie in der Übersicht).
-      kumuliert += z.netto_ertrag ?? 0
-      return { ...z, sonderkosten: sonstigeByMonth.get(`${z.jahr}-${z.monat}`)?.ausgaben || 0, kumuliert_ertrag: kumuliert }
-    })
+    // N-736: `null` = Netzfeld des Monats nicht erfasst. Harte Regel Nr. 6 (Etappe 1, Lauf 11): der Monat hat im Chart
+    // «kumuliert» keinen Punkt (Lücke) und im CSV eine leere Zelle, danach läuft die Summe der vorhandenen Monate weiter.
+    // Bis dahin trug er nichts bei und die Linie lief waagerecht weiter, als wäre er 0.
+    const kumuliert = laufendeSumme(zeitreihe.map((z) => z.netto_ertrag))
+    return zeitreihe.map((z, i) => (
+      { ...z, sonderkosten: sonstigeByMonth.get(`${z.jahr}-${z.monat}`)?.ausgaben || 0, kumuliert_ertrag: kumuliert[i] }
+    ))
   }, [zeitreihe, sonstigeByMonth])
 
   const gesamt = useMemo(() => {
@@ -172,7 +173,7 @@ function FinanzenInner({ basis }: { basis: AuswertungBasis }) {
       'Netto-Ertrag PV inkl. Sonstige (€)', 'davon Sonderkosten (€)', 'Kumulierter Ertrag (€)']
     // N-736: ein nicht ermittelbarer Wert (`null`) bleibt eine leere Zelle, keine 0.
     const rows = chartData.map((z) => [z.name, z.einspeise_erloes ?? '', z.ev_ersparnis ?? '', z.netzbezug_kosten ?? '',
-      z.netto_ertrag ?? '', z.sonderkosten, z.kumuliert_ertrag])
+      z.netto_ertrag ?? '', z.sonderkosten, z.kumuliert_ertrag ?? ''])
     exportToCSV(headers, rows, 'finanzen_export.csv')
   }, [chartData])
 

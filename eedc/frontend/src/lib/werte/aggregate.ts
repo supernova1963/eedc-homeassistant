@@ -64,3 +64,17 @@ export function unvollstaendigeSpalten(rows: WerteZeile[], metriken: WerteMetrik
   }
   return out
 }
+
+/**
+ * Laufende Summe einer Monatsreihe (Chart «kumuliert»), Harte Regel «Zähler und HA-Parität» Nr. 6: ein Monat ohne
+ * Wert hat keinen Punkt (`null`, Lücke in der Linie, leere CSV-Zelle), danach läuft die Summe der vorhandenen Monate
+ * weiter; eine 0 ist ein Wert. Bis Etappe 1 Lauf 11 zählte ein Monat ohne Wert als 0 und die Linie lief waagerecht weiter.
+ */
+export function laufendeSumme(werte: (number | null | undefined)[]): (number | null)[] {
+  let summe = 0
+  return werte.map((w) => {
+    if (w == null) return null
+    summe += w
+    return summe
+  })
+}

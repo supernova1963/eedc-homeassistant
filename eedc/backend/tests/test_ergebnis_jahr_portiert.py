@@ -163,6 +163,26 @@ def test_speicher_eta_ohne_ladung():
     assert j["speicher_wirkungsgrad_quelle"] == "keine-ladung"
 
 
+def test_speicher_solaranteil_paarweise():
+    """Etappe 1 Lauf 11 (Harte Regel Nr. 6, R-Q): der Solar-Anteil des Zeitraums entsteht paarweise — Σ Ladung und
+    Σ Netzladung über genau die Monate, die BEIDE tragen (eine 0 ist ein Wert), mit Fenster; trägt kein Monat beide,
+    gibt es keinen Anteil. Aus den freien Summen wären es (180 − 15) ÷ 180 = 91,7 %."""
+    from backend.api.routes.aktueller_monat.schemas import AktuellerMonatResponse
+    j = falte_zeitraum([_m(1, speicher_ladung_kwh=100, speicher_ladung_netz_kwh=10, hat_speicher=True),
+                        _m(2, speicher_ladung_kwh=80, hat_speicher=True),
+                        _m(3, speicher_ladung_netz_kwh=5, hat_speicher=True)], 2026)
+    assert (j["speicher_solaranteil_ladung_kwh"], j["speicher_solaranteil_netzladung_kwh"]) == (100, 10)
+    assert j["speicher_solaranteil_fenster"] == "aus 1 von 3 Monaten"
+    assert AktuellerMonatResponse.model_validate(j).speicher_solaranteil_prozent == pytest.approx(90.0)
+    voll = falte_zeitraum([_m(1, speicher_ladung_kwh=100, speicher_ladung_netz_kwh=0, hat_speicher=True)], 2026)
+    assert voll["speicher_solaranteil_fenster"] is None
+    assert AktuellerMonatResponse.model_validate(voll).speicher_solaranteil_prozent == pytest.approx(100.0)
+    keiner = falte_zeitraum([_m(1, speicher_ladung_kwh=100, hat_speicher=True),
+                             _m(2, speicher_ladung_netz_kwh=5, hat_speicher=True)], 2026)
+    assert keiner["speicher_solaranteil_ladung_kwh"] is None
+    assert AktuellerMonatResponse.model_validate(keiner).speicher_solaranteil_prozent is None
+
+
 def test_speicher_eta_genau_100_ist_moeglich():
     j = falte_zeitraum([_sp(1, 100, 100)], 2026)
     assert j["speicher_wirkungsgrad_prozent"] == pytest.approx(100, abs=1e-6)

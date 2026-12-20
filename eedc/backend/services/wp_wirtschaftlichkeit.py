@@ -386,3 +386,24 @@ def wp_ersparnis_monat(fakt, inv_by_id: dict) -> Optional[float]:
         if zeile is not None:
             summe = (summe or 0.0) + round(zeile.ersparnis_euro, 2)
     return None if summe is None else round(summe, 2)
+
+
+def wp_ersparnis_monat_mit_luecke(fakt, inv_by_id: dict) -> tuple[Optional[float], bool]:
+    """Etappe 1 Lauf 11 (Harte Regel «Zähler und HA-Parität» Nr. 2 b und Nr. 6): die Ersparnis EINES Monats und ob ihr
+    eine Wärmepumpe fehlt — für die Summen der Übersicht und die Komponenten-Zeitreihe.
+
+    Eine im Monat aktive Wärmepumpe ohne Gerätezeile in den Monats-Fakten (``fakt.wp.je_geraet``: die Quelle führt für
+    sie im Monat nichts) hat keinen Wert. Fehlt er allen aktiven Wärmepumpen des Monats, ist der Monat ohne Wert
+    (``None``, nicht 0); sonst gilt :func:`wp_ersparnis_monat` über die Geräte mit Zeile, und der Monat zählt als
+    unvollständig. Ein Gerät **mit** Zeile, aber ohne Ersparnis-Zeile (Standby, Strom 0 bei Wärme 0 — N-670, E4d)
+    bleibt eine 0 wie bisher. Ohne aktive Wärmepumpe: 0 wie bisher.
+
+    Returns:
+        ``(wert, fehlt)`` — ``fehlt`` ist True, wenn mindestens einer aktiven Wärmepumpe die Zeile fehlt.
+    """
+    aktive = [i.id for i in inv_by_id.values()
+              if i.typ == "waermepumpe" and i.ist_aktiv_im_monat(fakt.jahr, fakt.monat)]
+    ohne_zeile = [inv_id for inv_id in aktive if inv_id not in fakt.wp.je_geraet]
+    if aktive and len(ohne_zeile) == len(aktive):
+        return None, True
+    return wp_ersparnis_monat(fakt, inv_by_id) or 0.0, bool(ohne_zeile)

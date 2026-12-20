@@ -166,6 +166,7 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
     fehlgeschlagen: list[int] = []
     ohne_wert: list[int] = []
     verweise_je_monat: dict[int, dict[str, Any]] = {}   # HP-1: das Symbol je Feld der Monatsantworten
+    speicher_ohne_wert: list[int] = []   # Lauf 11: Speicher in Betrieb (`hat_speicher`), Ladung und Entladung fehlen
     for m in zu_ladende_monate(zeilen, jahr, heute):
         try:
             # N-610: das Jahr braucht keinen Vorjahresmonat je Monat (sein Vergleich läuft über `jahr_vergleich_aus`).
@@ -178,6 +179,8 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
             continue
         d = antwort.model_dump()
         verweise_je_monat[m] = d["datenlage_verweise"]
+        if d.get("hat_speicher") and d.get("speicher_ladung_kwh") is None and d.get("speicher_entladung_kwh") is None:
+            speicher_ohne_wert.append(m)
         if monat_hat_daten(d):
             antworten.append(d)
         else:
@@ -191,6 +194,9 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
     monate_nr = [d["monat"] for d in antworten]
     vergleichs_monate = abgeschlossene_monate(monate_nr, jahr, heute)
     kopf = runde_rand(falte_zeitraum(antworten, jahr, kennzahlen))
+    # Lauf 11 (Harte Regel Nr. 6): ein Monat mit Speicher in Betrieb ohne Wert — auch einer ganz ohne Mengen, der nicht
+    # unter `monate` steht — macht die Gesamtzeile der Speicher-Tabelle «unvollständig».
+    kopf["speicher_monate_ohne_wert"] = len(speicher_ohne_wert)
     vergleich = (
         None if vergleichs_monate == monate_nr
         else runde_rand(falte_zeitraum([d for d in antworten if d["monat"] in vergleichs_monate], jahr))
