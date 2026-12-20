@@ -873,6 +873,12 @@ Doku, Frontend-Quellen und Skripte — eine Doku-Änderung nach einem grünen Co
 Commit-Satz. `EEDC_BUCH=0` fragt das Buch nicht, `EEDC_SCHRITTE=0` lässt Frontend- und Doku-Schritt weg; die Zeile
 «Schritte: …» nennt je Schritt gelaufen (Dauer) · belegt · nicht berührt.
 
+**Leser außerhalb des Backends** (Projekt-Hygiene Stufe 3, Teil 1, 20.12.2026; Regel im Kopf von `scripts/leser_bereiche.py`).
+Berührt der Wächter-Weg (gegen HEAD) oder Fall 2 (gegen den Eintrag) Frontend, Hilfe-Spiegel, Doku, Skripte oder Sonstiges,
+laufen auch die Test-Funktionen mit, deren Quelltext diesen Bereich nennt — zur Laufzeit aus `eedc/backend/tests/` gerechnet,
+keine Liste; ein Pfad auf Modulebene, ein lesendes eingebundenes Modul unter `tests/` oder eine lesende `autouse`-Fixture zählen für die ganze Datei, die Nacht-Liste gilt für
+sie nicht. Die Zeile des Wegs bzw. Falls nennt Zahl und Bereich («Leser frontend: …»).
+
 **Regel der Nacht-Liste.** Auf der Liste steht jeder gemessene Test, dessen Dauer — Auf- und Abbau eingeschlossen, so wie
 pytest sie in die JUnit schreibt — die Schwelle erreicht (Kopf der Liste, Zeile «Schwelle»; Vorgabe des Erzeugers 1 s), dazu die Funktionen einer
 geteilten Welt (unten); ausgenommen sind die Wächter-Liste und die Gegenproben. Ein Test ohne Messung (neu, umbenannt) läuft im Commit-Satz, bis eine Messung ihn kennt. Abdeckung spielt für die

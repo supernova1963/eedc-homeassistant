@@ -10,10 +10,13 @@
 #      Fall 1 — der Stand (Inhalt jeder Datei, nicht HEAD) ist gleich einem grünen Eintrag gleicher oder größerer Art ⇒ kein
 #               pytest, Zeile «belegt: wer, wann, Summenzeile»;
 #      Fall 2 — Produkt und Test-Infrastruktur gleich einem grünen Eintrag Commit-Satz oder volle Suite ⇒ nur die seit dem
-#               Eintrag geänderten/neuen Testdateien und die Wächter-Liste;
+#               Eintrag geänderten/neuen Testdateien und die Wächter-Liste, dazu die Leser jedes Bereichs außerhalb des
+#               Backends, der seit dem Eintrag anders ist;
 #      Fall 3 — sonst der Weg gegen HEAD (scripts/commit_gate_weg.py, Regel dort im Kopf), eine Zeile «welcher Weg, warum»:
 #      - Wächter-Weg: kein Backend-Produktcode und keine Test-Infrastruktur geändert (nur Frontend, Doku, Skripte, einzelne
-#        test_*.py) — die geänderten/neuen test_*.py und die Wächter-Liste;
+#        test_*.py) — die geänderten/neuen test_*.py und die Wächter-Liste, dazu die Leser jedes berührten Bereichs außerhalb
+#        des Backends (Frontend, Hilfe, Doku, Skripte, Sonstiges: die Test-Funktionen, deren Quelltext ihn nennt —
+#        scripts/leser_bereiche.py, zur Laufzeit gerechnet); die Zeile des Wegs bzw. Falls nennt Zahl und Bereich;
 #      - sonst der ganze Commit-Satz: pytest mit EEDC_COMMIT_SATZ=1 -n 6 --dist worksteal: alle Tests außer der Nacht-Liste
 #        (eedc/backend/tests/nacht_tests.txt, erzeugt von scripts/commit_satz.py: jeder Test über der Dauer-Schwelle und die
 #        Funktionen einer geteilten Welt, außer Wächter-Liste und Gegenproben — Projekt-Hygiene Stufe 1, 20.12.2026); immer dabei: geänderte/neue Testdateien
@@ -83,7 +86,7 @@ weg_bestimmen() {
 }
 
 buch_fragen() {   # nach weg_bestimmen und STAND_VOR
-    if ! python3 "$BB" gate "$STAND_VOR" "$BUCH" "$WEG" $OHNE_BUCH > "$BUCH_AUS"; then
+    if ! python3 "$BB" gate "$STAND_VOR" "$BUCH" "$WEG" $OHNE_BUCH --leser "$REPO_DIR" > "$BUCH_AUS"; then
         echo "Commit-Gate: Beleg-Buch nicht lesbar (scripts/beleg_buch.py)."
         exit 5
     fi
@@ -118,7 +121,7 @@ if [ "${EEDC_AUSWAHL_TROCKEN:-0}" = "1" ]; then
     sed -n '3,$p' "$WEG_AUS"
     buch_fragen
     echo "Buch: Fall $FALL — $FALL_TEXT"
-    sed -n '4,$p' "$BUCH_AUS" | sed 's/^/  Testdatei: /'
+    sed -n '4,$p' "$BUCH_AUS" | grep -v '^leser:' | sed 's/^/  Testdatei: /'
     for s in frontend doku; do schritt_fragen "$s"; echo "Schritt $s: $S_ART — $S_TEXT"; done
     exit 0
 fi
@@ -159,7 +162,7 @@ else
     if [ "$FALL" = "2" ]; then
         sed -n '4,$p' "$BUCH_AUS" > "$LISTE"
         echo "[2/4] Commit-Satz gegen den Eintrag — $FALL_TEXT (-n 6) — Log $LOG"
-        sed 's/^/  Testdatei: /' "$LISTE"
+        grep -v '^leser:' "$LISTE" | sed 's/^/  Testdatei: /'
         waechter_weg_pytest
     elif [ "$WEG" = "waechter" ]; then
         echo "[2/4] Wächter-Weg — $GRUND (-n 6) — Log $LOG"

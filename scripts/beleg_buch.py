@@ -34,7 +34,9 @@ und ``hilfe``.
   Fall 1 — Stand in allen Bereichen gleich einem Eintrag gleicher oder größerer Art (Wächter-Weg < Commit-Satz < volle Suite;
            ein Wächter-Weg-Eintrag deckt keinen Commit-Satz) ⇒ belegt, kein pytest.
   Fall 2 — Produkt, Infrastruktur und Fixtures gleich einem Eintrag Commit-Satz oder volle Suite ⇒ nur die seit dem Eintrag
-           geänderten/neuen Testdateien + Wächter-Liste.
+           geänderten/neuen Testdateien + Wächter-Liste; dazu die Leser jedes Bereichs außerhalb des Backends (Frontend,
+           Hilfe, Doku, Skripte, Sonstiges), dessen Prüfsumme vom Eintrag abweicht (``scripts/leser_bereiche.py``, mit
+           ``--leser``; der Text nennt Zahl und Bereich, die Leser stehen mit ``leser:`` davor in der Liste).
   Fall 3 — sonst wie bisher, gegen HEAD.
   In Fall 1 und 2 darf die Menge ``geaendert`` gegen HEAD nur schrumpfen (nach einem Commit wird sie leer); eine Testdatei,
   die erst jetzt gegen HEAD geändert ist, läuft in Fall 2 mit, jede andere Datei unter ``tests/`` ⇒ Fall 3.
@@ -47,8 +49,10 @@ von heute mit gleichem Stand seiner Bereiche) · laufen.
 
 Befehle (stdlib, ohne venv):
   beleg_buch.py stand <repo> <stand.json>
-  beleg_buch.py gate <stand.json> <buch> <waechter|ganz> [--ohne-buch]     Zeile 1: 1|2|3, Zeile 2: Text, Zeile 3:
-                                                                        Grundlage (Fall 2), ab Zeile 4: Testdateien
+  beleg_buch.py gate <stand.json> <buch> <waechter|ganz> [--ohne-buch] [--leser REPO]
+                                                                        Zeile 1: 1|2|3, Zeile 2: Text, Zeile 3:
+                                                                        Grundlage (Fall 2), ab Zeile 4: Testdateien und
+                                                                        Leser (``leser:…``)
   beleg_buch.py release <stand.json> <buch> [voll]                       Zeile 1: voll|auswahl, Zeile 2: Grund, dann Testdateien
   beleg_buch.py schritt <stand.json> <buch> <frontend|doku> [--ohne-buch] Zeile 1: unberuehrt|belegt|laufen, Zeile 2: Text
   beleg_buch.py schreiben <stand.json> <buch> <art> <nachher.json> [--summe S]… [--grundlage G]
@@ -199,8 +203,23 @@ def _zusatz(jetzt: dict, e: dict) -> set[str]:
     return {p for p in jetzt.get("geaendert", []) if p.startswith(TESTS)} - set(e["stand"].get("geaendert", []))
 
 
-def gate(jetzt: dict, buch: list[dict], weg: str, ohne_buch: bool = False) -> tuple[str, str, str, list[str]]:
-    """(Fall, Text, Grundlage, Testdateien relativ zu eedc/)."""
+def _leser(jetzt: dict, e: dict, karte) -> tuple[list[str], str]:
+    """Leser der Bereiche außerhalb des Backends, deren Prüfsumme vom Eintrag abweicht (Fall 2)."""
+    if karte is None:
+        return [], ""
+    hier = os.path.dirname(os.path.abspath(__file__))
+    if hier not in sys.path:
+        sys.path.insert(0, hier)
+    import leser_bereiche
+    alt = e["stand"].get("bereiche") or {}
+    anders = [b for b in leser_bereiche.AUSSEN if (jetzt.get("bereiche") or {}).get(b) != alt.get(b)]
+    return leser_bereiche.zeilen(karte, anders)
+
+
+def gate(jetzt: dict, buch: list[dict], weg: str, ohne_buch: bool = False,
+         karte=None) -> tuple[str, str, str, list[str]]:
+    """(Fall, Text, Grundlage, Testdateien relativ zu eedc/ und in Fall 2 die Leser mit ``leser:``). ``karte``: Leser-Karte
+    (``leser_bereiche.erkennen``) oder Funktion, die sie rechnet; ohne sie keine Leser."""
     if ohne_buch:
         return "3", "Buch nicht gefragt (Schalter EEDC_BUCH=0)", "", []
     heute = jetzt["datum"]
@@ -220,7 +239,9 @@ def gate(jetzt: dict, buch: list[dict], weg: str, ohne_buch: bool = False) -> tu
         auswahl |= {p[len("eedc/"):] for p in zusatz if p[len("eedc/"):] in jetzt["tests"]}
         text = (f"Produkt und Test-Infrastruktur gleich dem Eintrag {_wer(e)} ({e['art']}): {len(auswahl)} seitdem "
                 f"geänderte/neue Testdatei(en) + Wächter-Liste")
-        return "2", text, f"{e.get('wer', '?')} {e.get('zeit', '?')} {e['art']}", sorted(auswahl)
+        leser, leser_text = _leser(jetzt, e, karte)
+        text += f" · {leser_text}" if leser_text else ""
+        return "2", text, f"{e.get('wer', '?')} {e.get('zeit', '?')} {e['art']}", [*sorted(auswahl), *leser]
     return "3", "kein passender Eintrag von heute — Weg gegen HEAD", "", []
 
 
@@ -309,6 +330,8 @@ def main(argv: list[str]) -> int:
             x.add_argument("art", choices=("frontend", "doku"))
         if name in ("gate", "schritt"):
             x.add_argument("--ohne-buch", action="store_true")
+        if name == "gate":
+            x.add_argument("--leser", metavar="REPO", default="")
         if name == "schreiben":
             x.add_argument("art", choices=ARTEN)
             x.add_argument("nachher")
@@ -321,7 +344,12 @@ def main(argv: list[str]) -> int:
         return 0
     jetzt, buch = _lies(a.stand), lies_buch(a.buch)
     if a.befehl == "gate":
-        fall, text, grundlage, testdateien = gate(jetzt, buch, a.weg, a.ohne_buch)
+        karte = None
+        if a.leser:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import leser_bereiche
+            karte = leser_bereiche.karte_fuer(a.leser)
+        fall, text, grundlage, testdateien = gate(jetzt, buch, a.weg, a.ohne_buch, karte=karte)
         print("\n".join([fall, text, grundlage, *testdateien]))
     elif a.befehl == "release":
         art, grund, testdateien = release(jetzt, buch, a.voll == "voll")

@@ -236,3 +236,40 @@ def test_jede_datei_genau_ein_bereich_und_sieben_tage(tmp_path):
                             for d in ("2026-12-12", "2026-12-13")) + "kaputt\n")
     assert B.schreiben(s, s, str(buch), "doku", ["Exit 0"], jetzt=UM) == 0
     assert [e["datum"] for e in B.lies_buch(str(buch))] == ["2026-12-13", HEUTE]
+
+
+# ── Leser außerhalb des Backends in Fall 2 (Projekt-Hygiene Stufe 3, Teil 1, 20.12.2026; scripts/leser_bereiche.py) ───────
+_KARTE = {"frontend": {"backend/tests/test_f.py": None}, "hilfe": {}, "doku": {"backend/tests/test_d.py": {"test_md"}},
+          "skripte": {"backend/tests/test_s.py": None}, "sonst": {}}
+
+
+def test_fall_zwei_frontend_seit_dem_eintrag_frontend_leser_doku_leser_nicht(tmp_path):
+    repo = _repo(tmp_path)
+    buch = [_eintrag(_stand(repo))]
+    _anhaengen(repo, "eedc/frontend/src/a.ts", "// x\n")
+    fall, text, _, liste = B.gate(_stand(repo), buch, "waechter", karte=_KARTE)
+    assert (fall, liste) == ("2", ["leser:backend/tests/test_f.py"])
+    assert text.endswith("+ Wächter-Liste · Leser frontend: 0 Test-Funktion(en) + 1 Datei(en) ganz")
+    # Gegenprobe: dazu Doku geändert ⇒ beide; nur Doku seit einem späteren Eintrag ⇒ nur die Doku-Leser
+    _anhaengen(repo, "docs/GLOSSAR.md")
+    assert B.gate(_stand(repo), buch, "waechter", karte=_KARTE)[3] == [
+        "leser:backend/tests/test_d.py::test_md", "leser:backend/tests/test_f.py"]
+    buch.append(_eintrag(_stand(repo)))
+    _anhaengen(repo, "docs/GLOSSAR.md")
+    assert B.gate(_stand(repo), buch, "waechter", karte=_KARTE)[3] == ["leser:backend/tests/test_d.py::test_md"]
+
+
+def test_fall_zwei_skript_seit_dem_eintrag_skripte_leser_fall_eins_ohne(tmp_path):
+    repo = _repo(tmp_path)
+    buch = [_eintrag(_stand(repo))]
+    _anhaengen(repo, "eedc/backend/tests/test_a.py")
+    _anhaengen(repo, "scripts/smoke.sh")
+    fall, text, _, liste = B.gate(_stand(repo), buch, "ganz", karte=_KARTE)
+    assert (fall, liste) == ("2", ["backend/tests/test_a.py", "leser:backend/tests/test_s.py"]) and "Leser skripte" in text
+    # Gegenprobe: gleicher Stand ⇒ Fall 1, keine Karte gerechnet; Produktcode geändert ⇒ Fall 3 ohne Leser
+    def nie():
+        raise AssertionError("Karte gerechnet")
+    buch.append(_eintrag(_stand(repo)))
+    assert B.gate(_stand(repo), buch, "ganz", karte=nie)[::3] == ("1", [])
+    _anhaengen(repo, "eedc/backend/core/rechne.py")
+    assert B.gate(_stand(repo), buch, "ganz", karte=nie)[::3] == ("3", [])

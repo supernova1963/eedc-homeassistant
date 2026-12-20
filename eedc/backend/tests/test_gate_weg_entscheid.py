@@ -68,3 +68,63 @@ def test_schalter_und_mehrere_gruende():
     e = _weg("eedc/backend/a.py", "eedc/backend/b.py", "eedc/backend/tests/conftest.py")
     assert e.grund == "Test-Infrastruktur geändert: conftest.py"
     assert _weg("eedc/backend/a.py", "eedc/backend/b.py").grund == "Backend-Produktcode geändert: eedc/backend/a.py (+1)"
+
+
+# ── Leser außerhalb des Backends (Projekt-Hygiene Stufe 3, Teil 1, 20.12.2026; scripts/leser_bereiche.py) ────────────────
+_KARTE = {"frontend": {"backend/tests/test_f.py": None, "backend/tests/test_m.py": {"test_liest_ts"}},
+          "hilfe": {}, "doku": {"backend/tests/test_d.py": {"test_liest_md"}},
+          "skripte": {"backend/tests/test_s.py": None}, "sonst": {"backend/tests/test_o.py": None}}
+L = W._skripte()[1]
+
+
+def test_nur_frontend_geaendert_frontend_leser_laufen_doku_leser_nicht():
+    e = W.entscheiden(["eedc/frontend/src/lib/colors.ts"], "1", INFRASTRUKTUR, karte=_KARTE)
+    assert (e.weg, e.testdateien) == ("waechter", set())
+    assert e.leser == ["leser:backend/tests/test_f.py", "leser:backend/tests/test_m.py::test_liest_ts"]
+    assert e.grund.endswith("+ Wächter-Liste · Leser frontend: 1 Test-Funktion(en) + 1 Datei(en) ganz")
+    # Gegenprobe: nur Doku geändert ⇒ die Doku-Leser, keine Frontend-Leser
+    e = W.entscheiden(["docs/DEVELOPMENT.md", "scripts/sync-help.sh"], "1", INFRASTRUKTUR, karte=_KARTE)
+    assert e.leser == ["leser:backend/tests/test_d.py::test_liest_md"] and "Leser doku: 1 Test-Funktion(en)" in e.grund
+
+
+def test_skript_geaendert_skripte_leser_laufen_nur_testdateien_rechnen_keine_karte():
+    e = W.entscheiden(["scripts/commit-gate.sh", "eedc/backend/tests/test_a.py"], "1", INFRASTRUKTUR, karte=_KARTE)
+    assert (e.testdateien, e.leser) == ({"backend/tests/test_a.py"}, ["leser:backend/tests/test_s.py"])
+    # Gegenprobe: nur Testdateien ⇒ kein Bereich außerhalb, die Karte wird nicht gerechnet
+    def nie():
+        raise AssertionError("Karte gerechnet, obwohl kein Bereich außerhalb berührt ist")
+    e = W.entscheiden(["eedc/backend/tests/test_a.py"], "1", INFRASTRUKTUR, karte=nie)
+    assert (e.weg, e.leser) == ("waechter", []) and "Leser" not in e.grund
+
+
+def test_backend_code_zieht_den_ganzen_commit_satz_ohne_leser():
+    e = W.entscheiden(["eedc/frontend/src/x.ts", "eedc/backend/core/a.py"], "1", INFRASTRUKTUR, karte=_KARTE)
+    assert (e.weg, e.grund, e.leser) == ("ganz", "Backend-Produktcode geändert: eedc/backend/core/a.py", [])
+    # Gegenprobe: ohne Karte (Vorgabe) bleibt der Wächter-Weg wie bisher, ohne Leser
+    assert _weg("eedc/frontend/src/x.ts").leser == []
+
+
+def test_pfad_auf_modulebene_zaehlt_fuer_die_ganze_datei(tmp_path):
+    (tmp_path / "test_modul.py").write_text(
+        'from pathlib import Path\nQUELLE = Path("frontend") / "src"\n\ndef test_eins():\n    pass\n', encoding="utf-8")
+    (tmp_path / "test_funktion.py").write_text(
+        'def _lies():\n    return open("docs/X.md").read()\n\n\ndef test_liest():\n    assert _lies()\n\n\n'
+        'def test_anders():\n    assert "kein Pfad, nur ein Satz mit docs/ und frontend" \n', encoding="utf-8")
+    k = L.erkennen(str(tmp_path))
+    assert k["frontend"] == {"backend/tests/test_modul.py": None}
+    # Gegenprobe: ein Pfad in einer Hilfsfunktion wählt nur den Test, der sie ruft; ein Satz mit Leerraum ist kein Pfad
+    assert k["doku"] == {"backend/tests/test_funktion.py": {"test_liest"}}
+
+
+def test_die_dreizehn_bekannten_leser_der_stufe_zwei_sind_gewaehlt():
+    k = L.erkennen(str(Path(__file__).resolve().parent))
+    bekannt = {"frontend": ("community_proxy_routen_client", "daten_checker_beheben_links_wirken", "ein_sensor_je_feld_n3",
+                            "feldlisten_spiegel_sonstiges", "monatsbericht", "n391_gesamtwaerme",
+                            "n622_ha_monatswerte_pv_gesamtzaehler", "n753_monatsformular_temperatur",
+                            "p433_2_datenquellen_betriebsart", "soll_waerme_klima_achse3_aufloesung", "themen_store",
+                            "vorhalten"),
+               "skripte": ("commit_satz_auswahl",)}
+    fehlt = [f"{b}: test_{n}.py" for b, namen in bekannt.items() for n in namen if f"backend/tests/test_{n}.py" not in k[b]]
+    assert not fehlt, fehlt
+    # Gegenprobe: eine Datei ohne Pfad außerhalb des Backends ist für keinen Bereich gewählt
+    assert all("backend/tests/test_263_innengeraete.py" not in k[b] for b in L.AUSSEN)

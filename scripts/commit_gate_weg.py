@@ -14,10 +14,15 @@ Entscheid Gernot 4.12.2026).
   unter ``tests/``) · eine andere ``.py`` unter ``tests/`` (Hilfsdatei, Testwelt — im Zweifel ganz) · Schalter
   ``EEDC_AUSWAHL=0``.
 
+**Leser außerhalb des Backends** (Projekt-Hygiene Stufe 3, Teil 1, 20.12.2026): berührt der Wächter-Weg Frontend, Hilfe-Spiegel,
+Doku, Skripte oder sonstige Dateien (``beleg_buch.bereich``), laufen die Test-Funktionen mit, die diesen Bereich lesen —
+gerechnet zur Laufzeit aus dem Quelltext der Tests (``scripts/leser_bereiche.py``); der Grund nennt Zahl und Bereich.
+
 **Rollen der Datei.** (a) Befehl ``entscheiden [--liste DATEI]``: Zeile 1 ``waechter`` | ``ganz``, Zeile 2 der Grund (eine
-Zeile); beim Wächter-Weg schreibt ``--liste`` die Testdateien (relativ zu ``eedc/``, je Zeile eine). (b) pytest-Plugin
-(``PYTEST_PLUGINS=commit_gate_weg``, ``PYTHONPATH=scripts``, Liste in ``EEDC_WAECHTER_WEG_LISTE``): nimmt alles außer den
-Testdateien der Liste und der Wächter-Liste aus der Sammlung — nicht abgewählt, die Summenzeile bleibt ``N passed``. Läuft
+Zeile); beim Wächter-Weg schreibt ``--liste`` die Testdateien (relativ zu ``eedc/``, je Zeile eine) und die Leser (``leser:``
+davor, ganze Datei oder ``datei::test``). (b) pytest-Plugin (``PYTEST_PLUGINS=commit_gate_weg``, ``PYTHONPATH=scripts``,
+Liste in ``EEDC_WAECHTER_WEG_LISTE``): nimmt alles außer den Testdateien und Lesern der Liste und der Wächter-Liste aus der
+Sammlung — nicht abgewählt, die Summenzeile bleibt ``N passed``. Läuft
 nach den Plugins des Commit-Satzes und der Gegenproben (``trylast``); mit dem venv-Python.
 
 Die volle Suite fährt der Nachtlauf (``scripts/suite-nachtlauf.sh``), CI und der Release (``smoke.sh``) — unverändert.
@@ -39,6 +44,7 @@ TESTS = "eedc/backend/tests/"
 #: Dateien, deren Änderung jeden Test betrifft.
 GANZ_DATEIEN = ("eedc/pytest.ini", "eedc/ruff.toml", "eedc/backend/requirements.lock")
 LISTE_ENV = "EEDC_WAECHTER_WEG_LISTE"
+LESER = "leser:"                                        # = leser_bereiche.PRAEFIX (das Plugin lädt nur diese Datei)
 
 
 @dataclass
@@ -46,6 +52,7 @@ class Entscheid:
     weg: str                                            # "waechter" | "ganz"
     grund: str
     testdateien: set[str] = field(default_factory=set)  # relativ zu eedc/, nur vorhandene
+    leser: list[str] = field(default_factory=list)      # Listenzeilen «leser:…» (scripts/leser_bereiche.py)
 
 
 def geaenderte_dateien(repo: Path = REPO) -> list[str]:
@@ -60,10 +67,20 @@ def _benennen(art: str, pfade: list[str]) -> str:
     return f"{art}: {pfade[0]}" + (f" (+{len(pfade) - 1})" if len(pfade) > 1 else "")
 
 
+def _skripte():
+    """``beleg_buch`` und ``leser_bereiche`` aus demselben Verzeichnis (Befehl, Plugin und Proben laden diese Datei)."""
+    hier = str(Path(__file__).resolve().parent)
+    if hier not in sys.path:
+        sys.path.insert(0, hier)
+    import beleg_buch
+    import leser_bereiche
+    return beleg_buch, leser_bereiche
+
+
 def entscheiden(geaendert: list[str], schalter: str = "1", infrastruktur: frozenset[str] = frozenset(),
-                gibt_es=lambda pfad: True) -> Entscheid:
+                gibt_es=lambda pfad: True, karte=None) -> Entscheid:
     """Weg für die geänderten Pfade (relativ zum Repo). ``gibt_es`` prüft, ob eine Testdatei noch da ist (gelöschte laufen
-    nicht)."""
+    nicht). ``karte``: Leser-Karte (``leser_bereiche.erkennen``) oder Funktion, die sie rechnet; ohne sie keine Leser."""
     if schalter.strip() == "0":
         return Entscheid("ganz", "Schalter EEDC_AUSWAHL=0")
     ganz_dateien, infra, produkt, nicht_py, hilfen, tests = [], [], [], [], [], []
@@ -95,8 +112,14 @@ def entscheiden(geaendert: list[str], schalter: str = "1", infrastruktur: frozen
         anlass = "nur Testdateien"
     else:
         anlass = "Testdateien und Dateien außerhalb von eedc/backend/"
-    return Entscheid("waechter", f"kein Backend-Produktcode, keine Test-Infrastruktur ({anlass}): "
-                     f"{len(laufen)} geänderte/neue Testdatei(en) + Wächter-Liste", testdateien=laufen)
+    grund = (f"kein Backend-Produktcode, keine Test-Infrastruktur ({anlass}): {len(laufen)} geänderte/neue Testdatei(en) "
+             f"+ Wächter-Liste")
+    leser: list[str] = []
+    if karte is not None:
+        bb, lb = _skripte()
+        leser, text = lb.zeilen(karte, {bb.bereich(p) for p in geaendert})
+        grund += f" · {text}" if text else ""
+    return Entscheid("waechter", grund, testdateien=laufen, leser=leser)
 
 
 def main(argv: list[str]) -> int:
@@ -109,13 +132,13 @@ def main(argv: list[str]) -> int:
     from backend.tests.commit_satz_auswahl import INFRASTRUKTUR
 
     ent = entscheiden(geaenderte_dateien(), os.environ.get("EEDC_AUSWAHL", "1"), INFRASTRUKTUR,
-                      gibt_es=lambda pfad: (REPO / pfad).exists())
+                      gibt_es=lambda pfad: (REPO / pfad).exists(), karte=_skripte()[1].karte_fuer(str(REPO)))
     print(ent.weg)
     print(ent.grund)
     for d in sorted(ent.testdateien):
         print(f"  Testdatei: {d}")
     if a.liste and ent.weg == "waechter":
-        Path(a.liste).write_text("".join(f"{d}\n" for d in sorted(ent.testdateien)), encoding="utf-8")
+        Path(a.liste).write_text("".join(f"{d}\n" for d in [*sorted(ent.testdateien), *ent.leser]), encoding="utf-8")
     return 0
 
 
@@ -137,18 +160,26 @@ if pytest is not None:
 
         from backend.tests.commit_satz_auswahl import WAECHTER_K, waechter
 
-        dateien = {z for z in Path(pfad).read_text(encoding="utf-8").splitlines() if z}
+        zeilen = [z for z in Path(pfad).read_text(encoding="utf-8").splitlines() if z]
+        dateien = {z for z in zeilen if not z.startswith(LESER)}
+        leser = [z[len(LESER):] for z in zeilen if z.startswith(LESER)]
+        leser_ganz = {z for z in leser if "::" not in z}
+        leser_je = {tuple(z.split("::", 1)) for z in leser if "::" in z}
         ausdruck = Expression.compile(WAECHTER_K)
-        behalten, n_waechter = [], 0
+        behalten, n_waechter, n_leser = [], 0, 0
         for it in items:
+            datei = it.nodeid.split("::")[0]
             # Kein Test-Function-Item: ein Meldestein der Listen-Plugins («Verwaist») — nie still verwerfen.
-            if it.nodeid.split("::")[0] in dateien or not isinstance(it, pytest.Function):
+            if datei in dateien or not isinstance(it, pytest.Function):
+                behalten.append(it)
+            elif datei in leser_ganz or (datei, getattr(it, "originalname", it.name)) in leser_je:
+                n_leser += 1
                 behalten.append(it)
             elif waechter(it, ausdruck):
                 n_waechter += 1
                 behalten.append(it)
         items[:] = behalten
-        _STAND.update(gesammelt=len(behalten), dateien=len(dateien), waechter=n_waechter)
+        _STAND.update(gesammelt=len(behalten), dateien=len(dateien), leser=n_leser, waechter=n_waechter)
         if hasattr(config, "workeroutput"):
             config.workeroutput["commit_gate_weg"] = dict(_STAND)
 
@@ -161,7 +192,8 @@ if pytest is not None:
     def pytest_terminal_summary(terminalreporter, exitstatus, config):  # noqa: ARG001
         if _STAND:
             terminalreporter.write_line(f"Wächter-Weg: {_STAND['gesammelt']} Tests gesammelt — Testdateien "
-                                        f"{_STAND['dateien']} · Wächter-Liste {_STAND['waechter']}")
+                                        f"{_STAND['dateien']} · Leser {_STAND.get('leser', 0)} · Wächter-Liste "
+                                        f"{_STAND['waechter']}")
 
 
 if __name__ == "__main__":
