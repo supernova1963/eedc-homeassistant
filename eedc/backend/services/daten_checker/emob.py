@@ -4,6 +4,7 @@ Daten-Checker — E-Mob-Pool-Pflege & Sensor-Doppelmapping (`EmobChecks`).
 Reiner Move aus dem früheren Modul `daten_checker.py` (Tier-4 Achse C).
 """
 
+import math
 from datetime import date, timedelta
 from typing import Optional
 
@@ -20,11 +21,40 @@ from .ziele import (
     ziel_monat,
 )
 from backend.core import zustands_kanon
-from backend.core.field_definitions import ist_text_feld
+from backend.core.field_definitions import get_emob_pv_netz_kwh, ist_text_feld
 from backend.core.investition_parameter import kennung_in_steuerung
 from backend.core.zahlenformat import fmt_zahl
 
 #: Ziel des Handgriffs «Kennung am E-Auto eintragen» (P-433-2b K2a): das Formular des E-Autos (`ziele.ziel_komponente`).
+
+
+def _meldungen_wallbox_ladung_ungleich(
+    ungleich: list[tuple[int, str, int, int, float, float, float]], kat: str,
+) -> list[CheckErgebnis]:
+    """Befund ``emob_wallbox_ladung_ungleich_pv_netz`` (Regel an ``EmobChecks._check_emob_pv_ueber_gesamt``).
+
+    Datums-Listen absteigend (Regel 0a), höchstens 10 Monate je Gerät, die übrigen als ``weitere`` an seiner Gruppenzeile.
+    """
+    ungleich = sorted(ungleich, key=lambda t: (-t[2], -t[3], t[1]))
+    auswahl, weitere = je_geraet_begrenzt(ungleich, 10)
+    return [
+        CheckErgebnis(
+            kategorie=kat, schwere=CheckSeverity.WARNING.value, code="emob_wallbox_ladung_ungleich_pv_netz",
+            meldung=(
+                f"{name}: Ladung passt nicht zu PV + Netz ({monat:02d}/{jahr}: Ladung {fmt_zahl(gesamt_f, 1)} kWh, "
+                f"PV {fmt_zahl(pv_f, 1)} kWh, Netz {fmt_zahl(netz_f, 1)} kWh)"
+            ),
+            details=(
+                "Für diesen Monat sind Ladung, PV-Ladung und Netz-Ladung gespeichert, aber PV + Netz ergibt nicht "
+                "die Ladung. eedc zeigt als Ladung des Monats PV + Netz (etwa in der Spalte «Wallbox Ladung» der "
+                "Monatsdaten), nicht die gespeicherte Ladung. Prüfe «Ladung gesamt» und «Ladung PV» und speichere den "
+                "Monat — eedc setzt die Netz-Ladung dann auf Ladung gesamt minus Ladung PV."
+            ),
+            ziel=ziel_monat(jahr, monat, geraet=inv_id, feld="ladung_kwh"),
+            investition_id=inv_id, werte={"weitere": weitere[inv_id]} if weitere[inv_id] else None,
+        )
+        for inv_id, name, jahr, monat, gesamt_f, pv_f, netz_f in auswahl
+    ]
 
 
 def _erstes_gemessenes_auto(e, doppel) -> int | None:
@@ -425,6 +455,20 @@ class EmobChecks:
         ⚠ **Nur wenn BEIDE Felder gepflegt sind.** Fehlt ``ladung_kwh``, ist die
         Zeile unvollständig, nicht widersprüchlich — das ist die Frage der
         Vollständigkeits-Prüfungen, kein zweiter Turm darüber.
+
+        **Zweiter Befund derselben Zeile, ``emob_wallbox_ladung_ungleich_pv_netz``
+        (20.12.2026).** Eine Wallbox-Zeile mit gespeicherter Netz-Zahl, in der PV +
+        Netz nicht die Ladung ergibt (etwa aus einem Import mit eigener Netz-Spalte):
+        die Heimladung der Monats-Fakten ist PV + Netz, nicht die gespeicherte
+        Ladung. Gemeldet wird nur, was die Sicht wirklich anders zeigt — die
+        Sicht-Zahl kommt aus demselben Leser (``get_emob_pv_netz_kwh``); misst die
+        Zeile den «Netzbezug zum Wallbox-Tarif», gilt der Zähler und die Zeile
+        schweigt. Kein Doppel: meldet der Monat schon PV > Ladung, bleibt es bei
+        diesem Befund. Speichern des Monats zieht die Netz-Zahl als Rest nach
+        (Nachtrag N8, ``services/emob_netz_rest.py``). E-Auto-Zeilen nicht (dort ist
+        «Heim: Netz» ein Formularfeld, N8 zieht nicht nach). Beide Befunde in dieser
+        einen Schleife, weil nur diese Funktion die Rohzeilen lesen darf
+        (``P10_FALT_SCHREIBEN_IMPORT_CHECKER``).
         """
         kat = CheckKategorie.MONATSDATEN_PLAUSIBILITAET.value
         ergebnisse: list[CheckErgebnis] = []
@@ -434,6 +478,7 @@ class EmobChecks:
         # ja gerade, den Zustand VOR der SoT-Auflösung zu sehen — über die
         # Fakten-Schicht gelesen wäre der Widerspruch bereits weggeklemmt.
         treffer: list[tuple[int, str, int, int, float, float]] = []
+        ungleich: list[tuple[int, str, int, int, float, float, float]] = []
         for inv in anlage.investitionen:
             if inv.typ not in ("wallbox", "e-auto"):
                 continue
@@ -452,7 +497,10 @@ class EmobChecks:
                     treffer.append(
                         (inv.id, name, imd.jahr, imd.monat, gesamt_f, pv_f)
                     )
+                elif inv.typ == "wallbox" and (netz_f := self._wallbox_netz_ungleich(daten, gesamt_f)) is not None:
+                    ungleich.append((inv.id, name, imd.jahr, imd.monat, gesamt_f, pv_f, netz_f))
 
+        ergebnisse.extend(_meldungen_wallbox_ladung_ungleich(ungleich, kat))
         if not treffer:
             return ergebnisse
 
@@ -480,6 +528,24 @@ class EmobChecks:
             ))
 
         return ergebnisse
+
+    def _wallbox_netz_ungleich(self, daten: dict, gesamt_f: float) -> Optional[float]:
+        """Die gespeicherte Netz-Zahl einer Wallbox-Zeile, wenn die Sicht deshalb eine andere Ladung zeigt; sonst ``None``.
+
+        Die Sicht-Zahl ist PV + Netz aus dem Leser der Sichten (``get_emob_pv_netz_kwh``): misst die Zeile den
+        «Netzbezug zum Wallbox-Tarif», ergibt sie die Ladung, und die gespeicherte Netz-Zahl zählt nicht.
+        """
+        netz = daten.get("ladung_netz_kwh")
+        if netz is None:
+            return None
+        try:
+            netz_f = float(netz)
+        except (TypeError, ValueError):
+            return None
+        sicht = sum(get_emob_pv_netz_kwh(daten, total_kwh=gesamt_f))
+        if math.isclose(sicht, gesamt_f, abs_tol=self.EMOB_PV_UEBERHANG_TOLERANZ_KWH):
+            return None
+        return netz_f
 
     def _check_emob_sensor_doppelmapping(self, anlage: Anlage) -> list[CheckErgebnis]:
         """Gleiche Sensor-Entity an Wallbox UND E-Auto gemappt → Doppelzählung.

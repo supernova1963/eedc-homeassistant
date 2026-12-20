@@ -113,3 +113,42 @@ def test_viele_monate_werden_gedeckelt():
     assert rest == [] and {e.werte["weitere"] for e in warnungen} == {2}
     # Neueste zuerst (Regel 0a: Datums-Listen absteigend).
     assert "12/2026" in warnungen[0].meldung
+
+
+def test_wallbox_ladung_ungleich_pv_netz_wird_gemeldet():
+    """Wallbox-Monat mit Ladung, PV und Netz, PV + Netz ≠ Ladung (gemessener Fall 03/2026: 239,8 / 82,1 / 83,33).
+
+    Die Sicht zeigt als Ladung PV + Netz (``get_emob_pv_netz_kwh``), nicht die gespeicherte Ladung — der Anwender
+    sieht eine Zahl, die er nie eingetragen hat. Gegenproben auf derselben Welt: ohne Netz-Zahl, stimmig,
+    PV > Ladung (nur der Schwester-Befund), E-Auto-Zeile und Zeile mit «Netzbezug zum Wallbox-Tarif» schweigen.
+    """
+    code = "emob_wallbox_ladung_ungleich_pv_netz"
+    inv = _inv(7, "wallbox", "Wallbox Garage", [
+        _imd(2026, 3, ladung_kwh=239.8, ladung_pv_kwh=82.1, ladung_netz_kwh=83.33),
+    ])
+    treffer = _run(_anlage([inv]))
+    assert [e.code for e in treffer] == [code], treffer
+    e = treffer[0]
+    assert e.schwere == "warning" and e.kategorie == _KAT
+    assert "Wallbox Garage" in e.meldung and "03/2026" in e.meldung
+    assert "239.8" in e.meldung.replace(",", ".") and "83.3" in e.meldung.replace(",", ".")
+    assert e.investition_id == 7
+    assert befund_link(e) == "/einstellungen/daten?erfassen=2026-03&geraet=7&feld=ladung_kwh"
+    assert befund_op(e) is None, "Kein Reparatur-Knopf: Speichern im Formular zieht die Netz-Ladung nach (N8)."
+
+    def zeile(typ="wallbox", **felder):
+        return _run(_anlage([_inv(7, typ, "X", [_imd(2026, 3, **felder)])]))
+
+    # Ohne Netz-Zahl: die Sicht rechnet Ladung − PV, nichts widerspricht.
+    assert zeile(ladung_kwh=239.8, ladung_pv_kwh=82.1) == []
+    # Stimmig (auch innerhalb 0,1 kWh Rundung).
+    assert zeile(ladung_kwh=200.0, ladung_pv_kwh=80.0, ladung_netz_kwh=120.0) == []
+    assert zeile(ladung_kwh=200.0, ladung_pv_kwh=80.0, ladung_netz_kwh=120.05) == []
+    # PV > Ladung: nur der Schwester-Befund, kein Doppel.
+    assert [x.code for x in zeile(ladung_kwh=86.0, ladung_pv_kwh=100.5, ladung_netz_kwh=10.0)] == [
+        "emob_pv_ladung_groesser_gesamt"]
+    # E-Auto-Zeile mit drei Zahlen: nicht dieser Befund (Quelle der Heimladung ist die Wallbox).
+    assert zeile("e-auto", ladung_kwh=239.8, ladung_pv_kwh=82.1, ladung_netz_kwh=83.33) == []
+    # Zähler «Netzbezug zum Wallbox-Tarif»: die Sicht liest die Netz-Zahl nicht, also kein Widerspruch.
+    assert zeile(ladung_kwh=239.8, ladung_pv_kwh=82.1, ladung_netz_kwh=83.33,
+                 netzbezug_eigener_tarif_kwh=157.7) == []

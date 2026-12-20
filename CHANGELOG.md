@@ -159,6 +159,11 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Menge steht an der ersten Stunde, in der er wieder liefert. Läuft die Quelle der Kanäle nicht, steht die Prüfung als
   „nicht ausführbar“ da. Die Texte von „PV-Zähler liefert keine Stundenwerte“ und „Tage mit Mengen aus den gespeicherten
   Stundenwerten“ sagen jetzt, dass ein Tag der Lücke „—“ zeigt, nicht 0.
+- **Daten-Checker: „Wallbox: Ladung passt nicht zu PV + Netz“.** Sind für einen Wallbox-Monat Ladung, PV-Ladung und
+  Netz-Ladung gespeichert und ergeben PV + Netz nicht die Ladung, zeigte eedc als Ladung des Monats PV + Netz, ohne
+  Hinweis. Jetzt nennt der Daten-Checker den Monat unter „Monatsdaten – Plausibilität“ mit den drei Zahlen; „Monat öffnen“
+  führt zur Erfassung des Monats. Wer „Ladung gesamt“ und „Ladung PV“ prüft und speichert – auch ohne Änderung –,
+  bekommt als Netz-Ladung Ladung gesamt minus Ladung PV.
 
 - **Community: „Ertrag je kWp“ mit derselben Leistung wie das Cockpit.** Die Community teilte den Ertrag jedes Monats durch
   die eingetragene Anlagenleistung aus den Stammdaten. Passte sie nicht zur Summe der PV-Module oder fehlte ein

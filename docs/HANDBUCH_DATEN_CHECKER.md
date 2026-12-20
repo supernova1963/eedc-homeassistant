@@ -200,7 +200,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **45 Kategorien** mit **211 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **45 Kategorien** mit **212 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -258,6 +258,7 @@ eedc prüft **45 Kategorien** mit **211 Befunden** (gezählt an `CheckKategorie`
 | [Heimladung am Dienstwagen fehlt](#emob_dienstwagen_heimladung_fehlt) `emob_dienstwagen_heimladung_fehlt` | §4.3.9 | Sprung | Monat öffnen |
 | [E-Auto mit Ladung ohne Kilometer (oder Kilometer ohne Ladung)](#eauto_km_oder_ladung_fehlt) `eauto_km_oder_ladung_fehlt` | §4.3.9 | Sprung | Monat öffnen |
 | [PV-Ladung größer als Gesamtladung](#emob_pv_ladung_groesser_gesamt) `emob_pv_ladung_groesser_gesamt` | §4.5 | Sprung | Monat öffnen |
+| [Wallbox: Ladung passt nicht zu PV + Netz](#emob_wallbox_ladung_ungleich_pv_netz) `emob_wallbox_ladung_ungleich_pv_netz` | §4.5 | Sprung | Monat öffnen |
 | [Gleicher Sensor an Wallbox und E-Auto](#emob_gleicher_sensor_wallbox_eauto) `emob_gleicher_sensor_wallbox_eauto` | §4.3.9 | Sprung | Zuordnung prüfen |
 | [E-Auto: Zuordnung an «Heim: PV» oder «Heim: Netz»](#eauto_heim_pv_netz_zuordnung) `eauto_heim_pv_netz_zuordnung` | §4.3.9 | Sprung | Zuordnung prüfen |
 | [Plug-in-Hybrid: seine Ladung steht bei einem anderen Auto](#eauto_ladung_bei_anderem_auto) `eauto_ladung_bei_anderem_auto` | §4.3.9 | Sprung | Zuordnung prüfen |
@@ -2486,6 +2487,28 @@ erfasst hast. Welcher der beiden Werte stimmt, kann eedc nicht wissen.
 **Was ohne Handlung gilt**
 eedc zeigt als Ladung PV + Netz (ohne eingetragenen Netz-Anteil also den PV-Wert); stimmt der PV-Wert nicht, ist auch
 die gezeigte Ladung falsch. Der eingetragene Gesamtwert bleibt beiseitegelegt, bis einer der beiden Werte berichtigt ist.
+
+#### Wallbox: Ladung passt nicht zu PV + Netz <a name="emob_wallbox_ladung_ungleich_pv_netz"></a>
+
+**Was eedc sieht**
+An einer Wallbox sind für den Monat «Ladung gesamt», «Ladung PV» und eine Netz-Ladung gespeichert, aber PV + Netz
+ergibt nicht die Ladung (Abweichung über 0,1 kWh). Die Netz-Ladung hat im Formular kein eigenes Feld; sie stammt etwa
+aus einem Import. eedc zeigt als Ladung des Monats PV + Netz — die Ladung, die du siehst, ist dann nicht die, die du
+erfasst hast.
+
+**Lösungsweg**
+1. Am Befund **«Monat öffnen»** klicken — die Monatsdaten dieses Monats öffnen sich beim Feld «Ladung gesamt» der
+   Wallbox.
+2. «Ladung gesamt» und «Ladung PV» prüfen und, wenn nötig, berichtigen.
+3. **«Speichern & abschließen»** klicken (ist der Monat noch nicht erfasst: **«Monat erfassen & abschließen»**) — auch ohne
+   Änderung. eedc setzt die Netz-Ladung dabei auf «Ladung gesamt»
+   minus «Ladung PV».
+4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — der Monat ist aus der Zeile verschwunden.
+
+**Was ohne Handlung gilt**
+eedc zeigt als Ladung des Monats PV + Netz aus den gespeicherten Werten, nicht die eingetragene «Ladung gesamt». Trägt
+der Monat an der Wallbox einen Wert «Netzbezug zum Wallbox-Tarif», gilt seine Zahl (außer im Monat, in dem der Zähler
+zugeordnet wurde), und dieser Befund erscheint nicht.
 
 #### Keine Auffälligkeiten in den Monatsdaten <a name="monatsdaten_plausi_ok"></a>
 

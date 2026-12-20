@@ -51,6 +51,8 @@ Sonstiges — hat an ganzen Tagen keine Zeile, eedc zeigt dort «—»; Sprung a
 **Seit HP-1 211** (`zaehler_ohne_monatswert` «Zur Zuordnung»: ein zugeordneter Zähler für PV-Erzeugung, Einspeisung oder
 Netzbezug hat für abgeschlossene Monate ab seinem ersten Wert keine Menge und kein Monatsabschluss trägt das Feld, Cockpit →
 Monat zeigt dort «—» mit dem Symbol «siehe Daten-Checker»; Sprung an das Feld des Zählers in den Datenquellen; Sprung 137).
+**Seit «Wallbox-Monat» 212** (`emob_wallbox_ladung_ungleich_pv_netz` «Monat öffnen»: eine Wallbox-Zeile trägt eine gespeicherte
+Netz-Ladung, mit der PV + Netz nicht die Ladung ergibt, Sprung in den Monat ans Feld «Ladung gesamt»; Sprung 138).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -138,6 +140,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'emob_dienstwagen_heimladung_fehlt': Handgriff(SPRUNG, 'Monat öffnen', '439-heimladung-je-auto'),  # Nr 41
     'eauto_km_oder_ladung_fehlt': Handgriff(SPRUNG, 'Monat öffnen', '439-heimladung-je-auto'),  # N-873, 13.12.2026: Auto zählt nicht in kWh/100 km
     'emob_pv_ladung_groesser_gesamt': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # Nr 42
+    'emob_wallbox_ladung_ungleich_pv_netz': Handgriff(SPRUNG, 'Monat öffnen', '45-monatsdaten--plausibilitaet'),  # 20.12.2026: Speichern zieht die Netz-Ladung nach (N8)
     'emob_gleicher_sensor_wallbox_eauto': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # Nr 45
     'eauto_heim_pv_netz_zuordnung': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # E-14, 15.12.2026: Zuordnung an «Heim: PV/Netz» des privaten E-Autos lösen
     'eauto_ladung_bei_anderem_auto': Handgriff(SPRUNG, 'Zuordnung prüfen', '439-heimladung-je-auto'),  # E-19 Satz 1, Stufe 2b: Ladung eines Hybrids ohne km steht beim Auto mit km
@@ -367,6 +370,9 @@ GRUPPEN: dict[str, GruppenVorlage] = {
     "emob_pv_ladung_groesser_gesamt": GruppenVorlage(
         "{n} Monate: PV-Ladung größer als Gesamtladung", "monat",
         "Ein Monat öffnet seine Erfassung am Feld der PV-Ladung.", je=("investition_id",)),
+    "emob_wallbox_ladung_ungleich_pv_netz": GruppenVorlage(
+        "{n} Monate: Ladung passt nicht zu PV + Netz", "monat",
+        "Ein Monat öffnet seine Erfassung am Feld der Ladung.", je=("investition_id",)),
     "wp_arbeitszahl_zu_hoch": GruppenVorlage(
         "{n} Monate mit unplausibel hoher Arbeitszahl", "monat",
         "Ein Monat öffnet seine Erfassung an der Wärmemenge.", je=("investition_id",)),

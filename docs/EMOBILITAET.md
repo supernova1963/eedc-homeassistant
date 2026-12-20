@@ -231,7 +231,8 @@ Klammern, Abschnitt im Handbuch Daten-Checker davor); der Lösungsweg steht je C
 - E-Auto, §4.3.4: `eauto_hybrid_km_bestaetigen` · `eauto_gast_mit_kosten` (je Gerät bearbeiten).
 - Stammdaten, §4.3: `eauto_fahrleistung_fehlt` · `eauto_alternativkosten_fehlen` · `wallbox_ladeleistung_fehlt` (je
   Gerät bearbeiten).
-- Plausibilität, §4.5: `emob_pv_ladung_groesser_gesamt` (Monat öffnen).
+- Plausibilität, §4.5: `emob_pv_ladung_groesser_gesamt` (Monat öffnen) · `emob_wallbox_ladung_ungleich_pv_netz` (Monat
+  öffnen).
 - Tage, §4.19: `emob_doppelzaehlung_ok` (bestanden) · `emob_doppelzaehlung_tage` (Tage neu aufbauen).
 - Benzinpreis, §4.24: `vergleichspreis_ok` (bestanden) · `vergleichspreis_fehlt` (Benzinpreise nachtragen).
 - Strompreise, §4.2 und §4.2a: `kein_ladetarif` (Was gilt) · `wp_tarif_wallbox_netzbezug_zaehlt_nicht` (Tarif
