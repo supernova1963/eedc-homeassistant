@@ -13,8 +13,9 @@
 #   3. Prod-Paritäts-Check: App-Boot + Routen auf FRISCHEM Python 3.11 mit
 #      frischem `pip install -r requirements.lock` (spiegelt das Add-on-Image;
 #      fängt prod-only-Dependency-Skew VOR dem Tag — Lehre v3.45.1)
-#   4. pytest: volle Suite, oder — mit gültigem Suite-Beleg von heute — nur geänderte/neue
-#      test_*.py + Wächter-Liste (Teil D1 Test-Index, scripts/suite_beleg.py)
+#   4. pytest: volle Suite, oder — mit grünem Eintrag «volle Suite» von heute im Beleg-Buch bei gleichem
+#      Produkt und gleicher Test-Infrastruktur — nur geänderte/neue test_*.py + Wächter-Liste
+#      (scripts/beleg_buch.py, Projekt-Hygiene Stufe 2; vorher Teil D1 Test-Index, suite_beleg.py)
 #
 # Nutzung:
 #   - Manuell zwischen Sessions als Sanity-Check
@@ -157,31 +158,50 @@ if n < $EXPECTED_ROUTES:
 fi
 
 # ── 4. pytest ────────────────────────────────────────────────────────────────
-# Suite-Beleg (Test-Index Stufe 2, Teil D1, 1.12.2026; Logik in scripts/suite_beleg.py): nach einer grünen VOLLEN Suite
-# (Summenzeile «N passed» und sonst nichts) ein Beleg außerhalb des Repos. Beim nächsten Lauf: Produkt-Stand und
-# Test-Infrastruktur gleich und Beleg von heute ⇒ nur geänderte/neue test_*.py + Wächter-Liste (CLAUDE.md Nr. 3); sonst voll.
+# Beleg-Buch (Projekt-Hygiene Stufe 2, 20.12.2026; Logik in scripts/beleg_buch.py, löst den Suite-Beleg von Teil D1 ab): jeder
+# grüne Lauf (Summenzeile «N passed» und sonst nichts) bei unverändertem Stand vor und nach dem Lauf schreibt einen Eintrag
+# außerhalb des Repos — die volle Suite als «voll», der Auswahl-Lauf als «commit-satz» mit Grundlage. Beim nächsten Lauf:
+# Eintrag «volle Suite» von heute mit gleichem Produkt-Stand und gleicher Test-Infrastruktur ⇒ nur geänderte/neue test_*.py
+# + Wächter-Liste (CLAUDE.md Nr. 3); sonst voll. Nur Einträge «voll» zählen hier, nicht die des Commit-Gates.
 #   SMOKE_VOLL=1     volle Suite erzwingen
-#   SMOKE_TROCKEN=1  nur ansagen, was liefe (kein pytest, kein Beleg) — für die Abnahme
-#   EEDC_SUITE_BELEG Pfad des Belegs (Vorgabe ~/.cache/eedc/suite-beleg.json)
-#   SMOKE_PYTEST     anderer pytest-Befehl — nur für die Abnahme (Fall «roter Lauf schreibt keinen Beleg»)
+#   SMOKE_TROCKEN=1  nur ansagen, was liefe (kein pytest, kein Eintrag) — für die Abnahme
+#   EEDC_BELEG_BUCH  Pfad des Buchs (Vorgabe ~/.cache/eedc/beleg-buch.jsonl)
+#   EEDC_BELEG_WER   wer einträgt (Vorgabe release; der Nachtlauf setzt nacht)
+#   SMOKE_PYTEST     anderer pytest-Befehl — nur für die Abnahme (Fall «roter Lauf schreibt keinen Eintrag»)
 #   SMOKE_JUNIT      Pfad: die volle Suite legt dort die Dauern je Test ab (JUnit, xunit1) — setzt nur der Nachtlauf
 #                    (Projekt-Hygiene Stufe 1, 20.12.2026; Leser: scripts/commit_satz.py). Ändert die Testmenge nicht.
 echo -e "${CYAN}[4/4] Akzeptanz-Tests via pytest...${NC}"
 
-BELEG="${EEDC_SUITE_BELEG:-$HOME/.cache/eedc/suite-beleg.json}"
+BUCH="${EEDC_BELEG_BUCH:-$HOME/.cache/eedc/beleg-buch.jsonl}"
+export EEDC_BELEG_WER="${EEDC_BELEG_WER:-release}"
 WAECHTER_K="konformitaet or waechter or wurzelmuster or rechenstellen or komplexitaet or dateilaenge or layer or budget or uebersicht or schwester"
 PYTEST_LOG=/tmp/eedc-smoke-pytest.log
 STAND_JSON=$(mktemp)
+STAND_NACH=$(mktemp)
 ENTSCHEID=$(mktemp)
-trap 'cleanup; rm -f "$STAND_JSON" "$ENTSCHEID"' EXIT
+trap 'cleanup; rm -f "$STAND_JSON" "$STAND_NACH" "$ENTSCHEID"' EXIT
 read -r -a PYTEST_BEFEHL <<< "${SMOKE_PYTEST:-$PYTEST}"
 
-python3 "$SCRIPT_DIR/suite_beleg.py" stand "$REPO_DIR" "$STAND_JSON"
-python3 "$SCRIPT_DIR/suite_beleg.py" entscheiden "$STAND_JSON" "$BELEG" \
+python3 "$SCRIPT_DIR/beleg_buch.py" stand "$REPO_DIR" "$STAND_JSON"
+python3 "$SCRIPT_DIR/beleg_buch.py" release "$STAND_JSON" "$BUCH" \
     $([ "${SMOKE_VOLL:-0}" = "1" ] && echo voll) > "$ENTSCHEID"
 ART=$(sed -n 1p "$ENTSCHEID")
 GRUND=$(sed -n 2p "$ENTSCHEID")
 mapfile -t AUSWAHL < <(sed -n '3,$p' "$ENTSCHEID")
+
+eintragen() {   # $1 Art, dann Argumente für «schreiben»
+    local art="$1"; shift
+    python3 "$SCRIPT_DIR/beleg_buch.py" stand "$REPO_DIR" "$STAND_NACH"
+    set +e
+    python3 "$SCRIPT_DIR/beleg_buch.py" schreiben "$STAND_JSON" "$BUCH" "$art" "$STAND_NACH" "$@"
+    local rc=$?
+    set -e
+    case $rc in
+        0) echo -e "${GREEN}  Eintrag «$art» im Beleg-Buch ($EEDC_BELEG_WER): $BUCH${NC}" ;;
+        4) echo -e "${YELLOW}  Kein Eintrag: der Stand hat sich während des Laufs geändert.${NC}" ;;
+        *) echo -e "${YELLOW}  Kein Eintrag: Summenzeile ist nicht «N passed» allein.${NC}" ;;
+    esac
+}
 
 # Arbeiterzahl SMOKE_N (Vorgabe 6; der Nachtlauf setzt 8 — Parallel-Messung Phase B 2.12.2026: auf der 8-vCPU-Box ist die
 # Gast-CPU bei -n 6 nur zu 49 % belegt, der Durchsatz steigt von 2,84 (n=6) auf 3,85 Einzelprozesse (n=8)).
@@ -201,15 +221,11 @@ if [ "$ART" = "voll" ]; then
     else
         if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider "${JUNIT_ARGS[@]}" 2>&1 \
                 | tee "$PYTEST_LOG" | tail -3; then
-            echo -e "${RED}  pytest fehlgeschlagen — Detail in $PYTEST_LOG (kein Suite-Beleg)${NC}"
+            echo -e "${RED}  pytest fehlgeschlagen — Detail in $PYTEST_LOG (kein Eintrag im Beleg-Buch)${NC}"
             exit 3
         fi
         SUMME=$(grep -v '^\s*$' "$PYTEST_LOG" | tail -1)
-        if python3 "$SCRIPT_DIR/suite_beleg.py" schreiben "$STAND_JSON" "$BELEG" "$SUMME"; then
-            echo -e "${GREEN}  Suite-Beleg geschrieben: $BELEG${NC}"
-        else
-            echo -e "${YELLOW}  Kein Suite-Beleg: Summenzeile ist nicht «N passed» allein ($SUMME).${NC}"
-        fi
+        eintragen voll --summe "$SUMME"
         # Wochen-Lauf (eedc/backend/tests/gegenproben_auswahl.py: Gegenproben, N9-Matrix-Zellen, Übergang): ohne
         # EEDC_GEGENPROBEN=1 nicht in der vollen Suite.
         grep -h '^Wochen-Lauf: ' "$PYTEST_LOG" | tail -1 | sed 's/^/  /' || true
@@ -222,17 +238,28 @@ else
         echo "  Trockenlauf: ${PYTEST_BEFEHL[*]} -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider backend/tests -k \"$WAECHTER_K\""
     else
         : > "$PYTEST_LOG"
-        if [ ${#AUSWAHL[@]} -gt 0 ] && ! "${PYTEST_BEFEHL[@]}" -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider "${AUSWAHL[@]}" 2>&1 \
-                | tee -a "$PYTEST_LOG" | tail -3; then
-            echo -e "${RED}  pytest (geänderte Testdateien) fehlgeschlagen — Detail in $PYTEST_LOG${NC}"
-            exit 3
+        SUMMEN=()
+        if [ ${#AUSWAHL[@]} -gt 0 ]; then
+            if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider "${AUSWAHL[@]}" 2>&1 \
+                    | tee "$PYTEST_LOG.teil" | tail -3; then
+                cat "$PYTEST_LOG.teil" >> "$PYTEST_LOG"; rm -f "$PYTEST_LOG.teil"
+                echo -e "${RED}  pytest (geänderte Testdateien) fehlgeschlagen — Detail in $PYTEST_LOG${NC}"
+                exit 3
+            fi
+            SUMMEN+=(--summe "$(grep -v '^\s*$' "$PYTEST_LOG.teil" | tail -1)")
+            cat "$PYTEST_LOG.teil" >> "$PYTEST_LOG"; rm -f "$PYTEST_LOG.teil"
         fi
         if ! "${PYTEST_BEFEHL[@]}" -q --no-header -n "$SMOKE_N" --dist worksteal -p no:cacheprovider backend/tests -k "$WAECHTER_K" 2>&1 \
-                | tee -a "$PYTEST_LOG" | tail -3; then
+                | tee "$PYTEST_LOG.teil" | tail -3; then
+            cat "$PYTEST_LOG.teil" >> "$PYTEST_LOG"; rm -f "$PYTEST_LOG.teil"
             echo -e "${RED}  pytest (Wächter-Liste) fehlgeschlagen — Detail in $PYTEST_LOG${NC}"
             exit 3
         fi
-        echo "  (Auswahl-Lauf: der Beleg bleibt der der letzten vollen Suite.)"
+        SUMMEN+=(--summe "$(grep -v '^\s*$' "$PYTEST_LOG.teil" | tail -1)")
+        cat "$PYTEST_LOG.teil" >> "$PYTEST_LOG"; rm -f "$PYTEST_LOG.teil"
+        # Der Auswahl-Lauf deckt den Stand zusammen mit dem Eintrag «voll» — eingetragen als «commit-satz» mit Grundlage, damit
+        # das Commit-Gate ihn findet; der Release-Entscheid liest weiter nur Einträge «voll».
+        eintragen commit-satz "${SUMMEN[@]}" --grundlage "smoke-auswahl: $GRUND"
     fi
 fi
 

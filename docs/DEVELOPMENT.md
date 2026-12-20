@@ -855,9 +855,23 @@ Ziel (Gernot 20.12.2026): jeder Test läuft einmal, zu einem passenden Zeitpunkt
 
 | Wann | Befehl | Was läuft |
 | --- | --- | --- |
-| vor jedem Commit (Master) **und** am Ende einer Bau-Sitzung | `./scripts/commit-gate.sh` | **Wächter-Weg** (kein Backend-Produktcode, keine Test-Infrastruktur geändert): `ruff`, die geänderten Testdateien, die Wächter-Liste. **Commit-Satz** (sonst): alle Tests außer der Nacht-Liste `eedc/backend/tests/nacht_tests.txt` und den Gegenproben; geänderte und neue Testdateien laufen ganz, die Wächter-Liste läuft immer. Ziel höchstens 5 min Wand |
-| jede Nacht 01:30 | `scripts/suite-nachtlauf.sh` (Cron) | die volle Suite am Stand von HEAD, sonntags mit Gegenproben, voller Matrix und Übergangs-Tests; Ergebnis `~/.cache/eedc/nachtlauf/letzter.txt`, Dauern je Test als JUnit unter `~/.cache/eedc/nachtlauf/dauern/` |
-| vor einem Release | `scripts/release.sh` → `scripts/smoke.sh` | die volle Suite, außer es gibt einen grünen Beleg der Nacht vom selben Tag ohne spätere Änderung an Produktcode oder Test-Infrastruktur (`~/.cache/eedc/suite-beleg.json`) |
+| vor jedem Commit (Master) **und** am Ende einer Bau-Sitzung | `./scripts/commit-gate.sh` | erst das **Beleg-Buch** (unten); dann **Wächter-Weg** (kein Backend-Produktcode, keine Test-Infrastruktur geändert): `ruff`, die geänderten Testdateien, die Wächter-Liste. **Commit-Satz** (sonst): alle Tests außer der Nacht-Liste `eedc/backend/tests/nacht_tests.txt` und den Gegenproben; geänderte und neue Testdateien laufen ganz, die Wächter-Liste läuft immer. Ziel höchstens 5 min Wand. Dazu im selben Befehl der **Frontend-Schritt** (lint, tsc, check:design, check:rechenstellen, check:dateilaenge, vitest) und der **Doku-Schritt** (Spiegel von `sync-help.sh` aktuell, Website-Build), je nur bei berührtem Bereich |
+| jede Nacht 01:30 | `scripts/suite-nachtlauf.sh` (Cron) | die volle Suite am Stand von HEAD, sonntags mit Gegenproben, voller Matrix und Übergangs-Tests; Ergebnis `~/.cache/eedc/nachtlauf/letzter.txt`, Dauern je Test als JUnit unter `~/.cache/eedc/nachtlauf/dauern/`; ein grüner Lauf schreibt den Eintrag «volle Suite» ins Beleg-Buch |
+| vor einem Release | `scripts/release.sh` → `scripts/smoke.sh` | die volle Suite, außer das Beleg-Buch trägt einen grünen Eintrag «volle Suite» von heute mit gleichem Produkt, gleicher Test-Infrastruktur und gleichen Fixtures — dann nur die seither geänderten/neuen Testdateien und die Wächter-Liste |
+
+**Beleg-Buch** (Projekt-Hygiene Stufe 2, 20.12.2026; Regel und Felder im Kopf von `scripts/beleg_buch.py`, Proben
+`eedc/backend/tests/test_beleg_buch.py`). Kein Test läuft zweimal für denselben Stand: jeder grüne Lauf (Summenzeile «N passed»
+und sonst nichts; Frontend und Doku: Exit 0 jedes Befehls) schreibt einen Eintrag nach `~/.cache/eedc/beleg-buch.jsonl`
+(umlenkbar mit `EEDC_BELEG_BUCH`; `EEDC_BELEG_WER` bau · master · nacht · release). Der Stand ist der **Inhalt** jeder verfolgten
+und jeder neuen, nicht ignorierten Datei, nicht HEAD — je Bereich (Produkt · Test-Infrastruktur · Fixtures · Frontend · Hilfe-Spiegel ·
+Doku · Skripte · Sonstiges) eine Prüfsumme, je Testdatei die Blob-ID; ein Commit ändert ihn nicht. Ein roter Lauf und ein Lauf,
+während dessen sich der Stand ändert, schreiben nichts; Einträge älter als sieben Tage entfallen. Das Gate fragt nur Einträge von
+heute: **Fall 1** gleicher Stand und gleiche oder größere Art (Wächter-Weg < Commit-Satz < volle Suite) ⇒ kein pytest; **Fall 2**
+Produkt, Test-Infrastruktur und Fixtures gleich einem Commit-Satz oder einer vollen Suite ⇒ nur die seither geänderten/neuen
+Testdateien und die Wächter-Liste; **Fall 3** sonst der Weg gegen HEAD. Die Backend-Wege lesen jeden Bereich, denn Wächter lesen
+Doku, Frontend-Quellen und Skripte — eine Doku-Änderung nach einem grünen Commit-Satz kostet also die Wächter-Liste, keinen
+Commit-Satz. `EEDC_BUCH=0` fragt das Buch nicht, `EEDC_SCHRITTE=0` lässt Frontend- und Doku-Schritt weg; die Zeile
+«Schritte: …» nennt je Schritt gelaufen (Dauer) · belegt · nicht berührt.
 
 **Regel der Nacht-Liste.** Auf der Liste steht jeder gemessene Test, dessen Dauer — Auf- und Abbau eingeschlossen, so wie
 pytest sie in die JUnit schreibt — die Schwelle erreicht (Kopf der Liste, Zeile «Schwelle»; Vorgabe des Erzeugers 1 s), dazu die Funktionen einer

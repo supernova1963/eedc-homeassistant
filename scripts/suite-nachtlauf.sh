@@ -1,22 +1,23 @@
 #!/bin/bash
 # =============================================================================
-# suite-nachtlauf.sh — volle Backend-Suite an einem Schnappschuss von HEAD, schreibt den Suite-Beleg
-# (Test-Index Stufe 2, Teil D1; umgebaut Stufe 3, Teil E, 1.12.2026)
+# suite-nachtlauf.sh — volle Backend-Suite an einem Schnappschuss von HEAD, schreibt den Eintrag ins Beleg-Buch
+# (Test-Index Stufe 2, Teil D1; umgebaut Stufe 3, Teil E, 1.12.2026; Beleg-Buch Projekt-Hygiene Stufe 2, 20.12.2026)
 #
 # Verwendung:  ./scripts/suite-nachtlauf.sh
 #   1. Sperre: läuft schon eine Suite (Sperrdatei ~/.cache/eedc/suite.lock, auch vom Commit-Gate genommen, oder ein pytest
 #      mit -n im Prozessbaum), startet nichts (Exit 6).
 #   2. Schnappschuss: `git archive HEAD` in ein Verzeichnis unter ~/.cache/eedc/nachtlauf/ (venv des Arbeitsbaums verlinkt) —
-#      eine nächtliche Bau-Sitzung im Arbeitsbaum verhindert den Lauf nicht, und der Beleg spricht für HEAD.
-#   3. `SMOKE_VOLL=1 scripts/smoke.sh` im Schnappschuss (venv, App-Boot, Prod-Parität, volle Suite, Beleg). Gedächtnis der
+#      eine nächtliche Bau-Sitzung im Arbeitsbaum verhindert den Lauf nicht, und der Eintrag spricht für den Inhalt von HEAD.
+#   3. `SMOKE_VOLL=1 scripts/smoke.sh` im Schnappschuss (venv, App-Boot, Prod-Parität, volle Suite, Eintrag «voll» mit
+#      wer = nacht). Gedächtnis der
 #      Welt-Vorgeschichte: «an», sonntags «pruefen» (rechnet jede Vorgeschichte und vergleicht sie mit der Ablage — teurer als
 #      ohne Gedächtnis, deshalb einmal je Woche); vorgebbar mit EEDC_WELT_GEDAECHTNIS.
 #   4. Ergebnis zusätzlich in ~/.cache/eedc/nachtlauf/letzter.txt: Datum, HEAD, Summenzeile, Gegenproben, bei Rot die roten nodeids.
 #   Wochen-Lauf (Gegenproben, N9-Matrix-Zellen, Übergang; eedc/backend/tests/gegenproben_auswahl.py; Entscheid Gernot 2.12.2026): Mo–Sa ohne;
 #   sonntags mit — außer der Workflow «Tests» lief in den letzten 7 Tagen bei einem Release (Ereignis push) auf GitHub grün
 #   (`gh run list`); ist gh nicht erreichbar oder das Ergebnis unklar, laufen sie. Vorgebbar mit EEDC_GEGENPROBEN=0|1.
-#   Log: ~/.cache/eedc/nachtlauf/<Datum>_<Uhrzeit>.log (Verzeichnis umlenkbar mit EEDC_NACHTLAUF_LOGS); Beleg wie smoke.sh
-#   (~/.cache/eedc/suite-beleg.json bzw. EEDC_SUITE_BELEG). Der Schnappschuss wird danach gelöscht.
+#   Log: ~/.cache/eedc/nachtlauf/<Datum>_<Uhrzeit>.log (Verzeichnis umlenkbar mit EEDC_NACHTLAUF_LOGS); Buch wie smoke.sh
+#   (~/.cache/eedc/beleg-buch.jsonl bzw. EEDC_BELEG_BUCH; scripts/beleg_buch.py). Der Schnappschuss wird danach gelöscht.
 #   Dauern je Test (Projekt-Hygiene Stufe 1, 20.12.2026): die volle Suite legt ihre JUnit ab unter
 #   ~/.cache/eedc/nachtlauf/dauern/<Datum>_<Uhrzeit>_<Gedächtnis>.xml (EEDC_DAUERN_ABLAGE; die 14 jüngsten bleiben) — außerhalb des
 #   Repos; daraus erzeugt der Master von Hand die Nacht-Liste des Commit-Satzes (scripts/commit_satz.py erzeugen). Der Lauf
@@ -99,13 +100,15 @@ trap 'rm -rf "$SNAP"' EXIT
         exit 7
     fi
     ln -s "$REPO_DIR/eedc/backend/venv" "$SNAP/eedc/backend/venv"
-    # suite_beleg.py zählt die Dateien über `git ls-files` — der Schnappschuss bekommt einen Index (ohne Commit).
+    # beleg_buch.py zählt die Dateien über `git ls-files` — der Schnappschuss bekommt einen Index (ohne Commit); sein Stand
+    # ist der Inhalt von HEAD (der verlinkte venv-Ordner zählt nicht).
     git -C "$SNAP" init -q && git -C "$SNAP" add -A -- . ':!eedc/backend/venv'
     GEDAECHTNIS="${EEDC_WELT_GEDAECHTNIS:-$([ "$(date +%u)" = 7 ] && echo pruefen || echo an)}"
     echo "Gedächtnis der Welt-Vorgeschichte: $GEDAECHTNIS"
     echo "Gegenproben: $([ "$GEGENPROBEN" = 1 ] && echo mit || echo ohne) — $GP_GRUND"
     # -n 8 nachts (Parallel-Messung Phase B, 2.12.2026: Durchsatz 3,85 statt 2,84 Einzelprozesse; tagsüber bleibt -n 6).
     SMOKE_N="${SMOKE_N:-8}" EEDC_GEGENPROBEN="$GEGENPROBEN" EEDC_WELT_GEDAECHTNIS="$GEDAECHTNIS" EEDC_SUITE_HEAD="$HEAD_ID" \
+        EEDC_BELEG_WER="${EEDC_BELEG_WER:-nacht}" \
         SMOKE_JUNIT="$DAUERN/${STEMPEL}_${GEDAECHTNIS}.xml" SMOKE_VOLL=1 "$SNAP/scripts/smoke.sh"
     rc=$?
     # Dauern: die 14 jüngsten Messungen bleiben.
