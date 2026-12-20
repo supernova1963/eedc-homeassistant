@@ -54,6 +54,7 @@ from .monatsdaten_plausibilitaet import (
     _negative_werte,
     _netzfelder_nicht_erfasst,
     _netzfelder_nicht_erfasst_ohne_zeile,
+    monate_mit_stunden,
     _pv_ueber_maximum,
     pv_sprung,
     _speicher_entladung_fehlt,
@@ -485,15 +486,8 @@ class MonatsdatenChecks(MonatsdatenPlausibilitaetChecks):
     # ─── Monatsdaten Plausibilität ───────────────────────────────────────
 
     async def _monate_mit_stunden(self, anlage_id: int) -> set[tuple[int, int]]:
-        """N-751: Monate mit mindestens einer Tageszeile, die Stunden trägt (``stunden_verfuegbar > 0``) — EINE Abfrage."""
-        from sqlalchemy import select
-
-        from backend.models.tages_energie_profil import TagesZusammenfassung
-
-        tage = (await self.db.execute(select(TagesZusammenfassung.datum).distinct().where(
-            TagesZusammenfassung.anlage_id == anlage_id, TagesZusammenfassung.stunden_verfuegbar > 0,
-        ))).scalars().all()
-        return {(d.year, d.month) for d in tage}
+        """N-751: Monate mit mindestens einer Tageszeile, die Stunden trägt (``monatsdaten_plausibilitaet``)."""
+        return await monate_mit_stunden(self.db, anlage_id)
 
     async def _check_monatsdaten_plausibilitaet(
         self,

@@ -6,6 +6,7 @@
 
 import { api } from './client'
 import type { NetzbezugAnteil } from '../lib/tarifHinweise'
+import type { BefundVerweis } from './energie_profil'
 
 export interface DatenquelleInfo {
   quelle: string   // "ha_sensor" | "local_connector" | "gespeichert"
@@ -611,6 +612,12 @@ export interface AktuellerMonatResponse {
    * Tageswert-Gründen aus W-18).
    */
   datenlage_gruende?: Record<string, string>
+  /**
+   * HP-1: das Symbol «siehe Daten-Checker» am «—» eines Basis-Felds eines abgeschlossenen Monats — nur gesetzt, wenn
+   * ein Befund den Monat nennt (`zaehler_ohne_monatswert` oder `md_feld_nicht_erfasst`). Code, Schwere und Zeile kommen
+   * aus der Antwort; der Client bildet nichts.
+   */
+  datenlage_verweise?: Record<string, BefundVerweis>
 }
 
 export const aktuellerMonatApi = {

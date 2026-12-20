@@ -270,6 +270,101 @@ async def test_e1_mqtt_wallbox_mit_luecke_zaehlt_wie_die_quelle(db, monkeypatch,
                                    stand(datetime(2026, 10, 30, 6, 45)) - stand(nachgeholt)], abs=1e-6)
 
 
+async def _hp1_monat_ohne_menge(w, bis: datetime, monkeypatch) -> None:
+    """HP-1 an Monaten (Etappe 1 Lauf 7), auf derselben Welt: die Uhr steht im Januar 2027, die Zähler führen ab dem 03.11.
+    keine Zeile mehr. Der Dezember 2026 ist abgeschlossen und ohne Menge — PV-Erzeugung und Einspeisung zeigen in Cockpit →
+    Monat «—» mit dem Symbol «siehe Daten-Checker» (kein Grund-Satz), der Befund ``zaehler_ohne_monatswert`` nennt genau
+    diesen Monat, Cockpit → Jahr trägt das Symbol am Vergleich mit «Summe unvollständig». Gegenproben im selben Test: der
+    September (vor der ersten Zeile) und der laufende Januar ohne Symbol und ohne Befund; der Netzbezug ohne Zähler ohne
+    Symbol; ein Monatsabschluss mit Einspeisung 0 kWh für den Dezember nimmt die Einspeisung aus Befund und Symbol (der
+    Abschluss geht vor, Nr. 7; eine 0 ist ein Wert, Nr. 2 c) — die PV-Erzeugung bleibt. Ein Feld mit Symbol hat in Cockpit →
+    Monat keinen Grund-Satz (H5), ein Monat mit Symbol in Cockpit → Jahr keinen Satz «… ohne Wert»; ohne jedes Symbol und
+    mit einem Feld ohne Zähler bleibt der Satz (H2, Gegenprobe ohne Grundzähler)."""
+    from backend.api.routes.aktueller_monat import get_aktueller_monat
+    from backend.api.routes.aktueller_monat.schemas import AktuellerMonatResponse
+    from backend.api.routes.cockpit.jahr import CockpitJahrResponse, get_cockpit_jahr
+    from backend.models.monatsdaten import Monatsdaten
+    from backend.services.daten_checker.zaehler_ohne_monatswert import CODE
+    from backend.services.kanal import merken
+
+    async def monat(j: int, m: int):
+        merken.invalidiere(w.a.id)
+        P.frisch(w)
+        r = await get_aktueller_monat(w.a.id, jahr=j, monat=m, db=w.db)
+        await w.db.commit()
+        return AktuellerMonatResponse.model_validate(r)
+
+    async def jahr():
+        merken.invalidiere(w.a.id)
+        P.frisch(w)
+        r = await get_cockpit_jahr(w.a.id, jahr=2026, db=w.db)
+        await w.db.commit()
+        return CockpitJahrResponse.model_validate(r)
+
+    P.UHR.stelle(datetime(2027, 1, 10, 12))
+    dez = await monat(2026, 12)
+    assert {f: v.code for f, v in dez.datenlage_verweise.items()} == {"pv_erzeugung_kwh": CODE, "einspeisung_kwh": CODE}
+    assert (dez.pv_erzeugung_kwh, dez.einspeisung_kwh) == (None, None)
+    assert not any("ohne Monatswert" in str(g) for g in dez.datenlage_gruende.values()), dez.datenlage_gruende
+    assert [(await monat(*jm)).datenlage_verweise for jm in ((2026, 9), (2027, 1))] == [{}, {}]
+    (zeile,) = (await P.befunde(w))[CODE]
+    assert zeile.startswith("2 Größen haben Monate ohne Monatswert || "), zeile
+    assert "«PV-Erzeugung» (" in zeile and "«Einspeisung» (" in zeile and zeile.count(": 12/2026, 1 Monat ohne Wert.") == 2
+    j = await jahr()
+    # Der Netzbezug hat keinen Zähler; seine Monate Oktober und November nennt der bestehende Befund «… nicht erfasst»
+    # (die Tage erfassen das Feld nicht) — ein Symbol je Befund, der schwerste zuerst.
+    assert [(v.code, v.zeile) for v in j.datenlage_verweise] == [
+        ("md_feld_nicht_erfasst", "Nicht erfasst: Netzbezug (Okt, Nov)"),
+        (CODE, "Ohne Monatswert: PV-Erzeugung (Dez), Einspeisung (Dez)")], j.datenlage_verweise
+    assert "md_feld_nicht_erfasst" in await P.befunde(w)
+    assert j.datenlage_beschriftung == "Summe unvollständig"
+    # Der Dezember trägt Symbole (PV-Erzeugung, Einspeisung): Symbol und «Summe unvollständig» sagen es, kein Satz «… ohne
+    # Wert» daneben — auch wenn der Netzbezug ohne Zähler kein Symbol hat (Entscheid Master 20.12.2026 zu H2).
+    assert [h for h in j.kopf.hinweise if "ohne Wert" in h] == [], j.kopf.hinweise
+    # Gegenprobe: Monatsabschluss Dezember mit Einspeisung (eine gespeicherte 0 der Netzfelder nennt «… nicht erfasst»).
+    w.db.add(Monatsdaten(anlage_id=w.a.id, jahr=2026, monat=12, einspeisung_kwh=5.0, netzbezug_kwh=0.0))
+    await w.db.commit()
+    dez = await monat(2026, 12)
+    assert (dez.einspeisung_kwh, {f: v.code for f, v in dez.datenlage_verweise.items()}) == (5.0, {"pv_erzeugung_kwh": CODE, "netzbezug_kwh": "md_feld_nicht_erfasst"}), (
+        dez.einspeisung_kwh, dez.netzbezug_kwh, dez.datenlage_verweise)
+    # Symbol statt Satz (H5): ein Feld mit Symbol hat keinen Eintrag in ``datenlage_gruende``.
+    assert not set(dez.datenlage_gruende) & set(dez.datenlage_verweise), dez.datenlage_gruende
+    (zeile,) = (await P.befunde(w))[CODE]
+    assert zeile.startswith("PV-Erzeugung: 1 Monat ohne Monatswert (12/2026) || "), zeile
+    assert [v.zeile for v in (await jahr()).datenlage_verweise] == [
+        "Nicht erfasst: Netzbezug (Okt, Nov, Dez)", "Ohne Monatswert: PV-Erzeugung (Dez)"]
+    # Gegenprobe ohne zugeordneten Grundzähler: die Monate von «… nicht erfasst» tragen ihr Symbol weiter (eine Regel, ein
+    # Ort), ``zaehler_ohne_monatswert`` nennt keinen Monat.
+    from backend.api.routes.aktueller_monat import quellen_leser
+
+    async def _ohne_zaehler(db, anlage):
+        return {}
+
+    with monkeypatch.context() as mp:
+        mp.setattr(quellen_leser, "zugeordnete_grundzaehler", _ohne_zaehler)
+        assert [(v.code, v.zeile) for v in (await jahr()).datenlage_verweise] == [
+            ("md_feld_nicht_erfasst", "Nicht erfasst: Netzbezug (Okt, Nov, Dez)")]
+        dez = await monat(2026, 12)
+        assert {f: v.code for f, v in dez.datenlage_verweise.items()} == {"netzbezug_kwh": "md_feld_nicht_erfasst"}
+        # H5 an einem Feld ohne Zähler: der Netzbezug trägt das Symbol und keinen Satz; die PV-Erzeugung ohne Symbol
+        # behält ihren Satz (Gegenprobe im selben Monat).
+        assert set(dez.datenlage_gruende) == {"pv_erzeugung_kwh"}, dez.datenlage_gruende
+        # H2, Gegenprobe: ohne Abschluss trägt der Dezember kein Symbol (kein Zähler, kein «… nicht erfasst»), und kein Feld
+        # liegt vor einem ersten Wert — der Satz «… ohne Wert» bleibt (nichts fällt still aus der Summe, Nr. 6).
+        await w.db.execute(text("delete from monatsdaten where anlage_id = :a"), {"a": w.a.id})
+        await w.db.commit()
+        j = await jahr()
+        assert ([v.zeile for v in j.datenlage_verweise], [h for h in j.kopf.hinweise if "ohne Wert" in h]) == (
+            ["Nicht erfasst: Netzbezug (Okt, Nov)"],
+            ["Dez 2026 ohne Wert — für diesen Monat liegt keine Menge vor; die Summen des Jahres sind unvollständig."]), (
+            j.datenlage_verweise, j.kopf.hinweise)
+    await w.db.execute(text("delete from monatsdaten where anlage_id = :a"), {"a": w.a.id})
+    await w.db.commit()
+    P.UHR.stelle(bis + timedelta(minutes=20))
+    merken.invalidiere(w.a.id)
+    P.frisch(w)
+
+
 async def test_hp1_tag_ohne_zeile_ohne_einspeisung_und_ohne_erloes(db, monkeypatch, stehende_uhr):
     """HP-1 (docs/HA-PARITAET.md, Etappe 1 Lauf 1): HA führt für Wallbox und Einspeisung (eigener Zähler, 1 kWh/h) am 01.11.
     keine Zeile, ab 02.11. 00:00 wieder. Der 01.11. hat an beiden keinen Wert, dazu keinen Einspeiseerlös, keinen
@@ -335,6 +430,32 @@ async def test_hp1_tag_ohne_zeile_ohne_einspeisung_und_ohne_erloes(db, monkeypat
     p = await pv_stunden_der_tage(w.db, w.a.id, okt, nov2)
     await w.db.commit()
     assert {okt, nov} <= p.randluecke_tage and nov2 not in p.randluecke_tage, p.randluecke_tage
+    # Etappe 1 Lauf 7 (HP-3): in «Tage des Zeitraums» der Prognosegüte trägt der 01.11. (Zeile, Lücke am Rand) den eigenen
+    # Grund, sein Ertrag bleibt «—»; Gegenproben: der 31.10. (ganz ohne Zeile) bleibt «kein PV-Messwert», der 02.11. (voll
+    # gedeckt) hat sein Ist. Güte und Kalender zählen keinen dieser Tage anders als vorher.
+    from backend.api.routes.prognose_guete import get_guete
+
+    gt = {t.datum: t for t in (await get_guete(w.a.id, tage=7, stand=None, db=w.db)).tage_liste}
+    await w.db.commit()
+    assert (gt[nov.isoformat()].grund, gt[nov.isoformat()].ist_kwh) == ("pv_randluecke", None), gt[nov.isoformat()]
+    assert (gt[okt.isoformat()].grund, gt[okt.isoformat()].ist_kwh) == ("kein_ist", None), gt[okt.isoformat()]
+    assert gt[nov2.isoformat()].ist_kwh is not None and gt[nov2.isoformat()].grund != "pv_randluecke"
+    # Der Fehlerkalender nennt dieselben Gründe (dieselbe Menge ``pv_randluecke_tage(mit_wert=True)``), ohne Abweichung.
+    from backend.api.routes.prognose_guete import get_guete_kalender
+
+    kt = {t.datum: t for t in (await get_guete_kalender(w.a.id, tage=7, stand=None, quelle=None, db=w.db)).tage_liste}
+    await w.db.commit()
+    assert [(kt[d.isoformat()].grund, kt[d.isoformat()].abweichung_kwh) for d in (okt, nov)] == [
+        ("kein_ist", None), ("pv_randluecke", None)], kt
+    assert kt[nov2.isoformat()].grund != "pv_randluecke", kt[nov2.isoformat()]
+    # «Stände eines Tages» nennt denselben Grund (eine Abfrage ``pv_randluecke_tage(mit_wert=True)`` für den Tag).
+    from backend.api.routes.prognose_guete import get_staende
+
+    st = {d: await get_staende(w.a.id, tag=d, db=w.db) for d in (okt, nov, nov2)}
+    await w.db.commit()
+    assert [(st[d].ist_kwh, st[d].ist_grund) for d in (okt, nov)] == [(None, "kein_ist"), (None, "pv_randluecke")], st
+    assert st[nov2].ist_kwh is not None and st[nov2].ist_grund is None, st[nov2]
+    await _hp1_monat_ohne_menge(w, bis, monkeypatch)
     # Ladung des Tages im Tag-Detail (Harte Regel Nr. 4): die Stundenzeilen des 01.11. tragen eine Leistungs-Serie der
     # Wallbox und eines E-Autos ohne Zähler (dieselbe Ladung, je 1,5 kWh je Stunde). Die Wallbox hat einen Zähler ⇒ keine
     # Füllung aus der Leistung, auch nicht über die Serie des Autos (Fachregel E-1) — der Tag bleibt «—».

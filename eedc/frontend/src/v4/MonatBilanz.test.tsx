@@ -309,6 +309,28 @@ describe('baueNetzKostenKpis (via baueMonatKpis)', () => {
   })
 })
 
+// ─── HP-1: am «—» eines abgeschlossenen Monats das Symbol, wenn ein Befund den Monat nennt ─────────────────────
+describe('Symbol «siehe Daten-Checker» am «—» (HP-1)', () => {
+  const VERWEIS = { code: 'zaehler_ohne_monatswert', schwere: 'info' as const,
+    zeile: 'Der Zähler hat für diesen Monat keinen Monatswert — siehe Daten-Checker.' }
+
+  it('mit Befund: das Symbol an der Kachel des Felds, ohne Satz; an den übrigen nichts', () => {
+    const k = baueMonatKpis(d({ netzbezug_kwh: null, datenlage_verweise: { netzbezug_kwh: VERWEIS } }), null)
+    const netz = k.find((x) => x.title === 'Netzbezug')!
+    expect(netz.value).toBe('—')
+    expect(netz.verweis).toEqual(VERWEIS)
+    expect(netz.hinweis).toBeUndefined()
+    for (const titel of ['PV-Erzeugung', 'Einspeisung']) {
+      expect(k.find((x) => x.title === titel)!.verweis, titel).toBeUndefined()
+    }
+  })
+
+  it('ohne Befund: kein Symbol', () => {
+    const k = baueMonatKpis(d({ netzbezug_kwh: null }), null)
+    expect(k.find((x) => x.title === 'Netzbezug')!.verweis).toBeUndefined()
+  })
+})
+
 // ─── N-472: eine leere Kachel nennt ihren Grund ─────────────────────────────
 //
 // ⛔ Der **Text** wird hier nicht geprüft und nicht gebaut — er kommt fertig

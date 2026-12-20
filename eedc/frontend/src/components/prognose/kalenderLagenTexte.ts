@@ -168,6 +168,7 @@ export const STAENDE_LEGENDE_SATZ = 'Ein Klick auf einen Namen in der Legende bl
 /** Warum beim Ertrag «—» steht (Feld `ist_grund`). */
 export const IST_GRUND_TEXT: Record<string, string> = {
   kein_ist: 'kein PV-Messwert',
+  pv_randluecke: 'PV-Zähler deckt den Tag nicht ganz',
   heute_laeuft: 'der Tag läuft noch',
 }
 

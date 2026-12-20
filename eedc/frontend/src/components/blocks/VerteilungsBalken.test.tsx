@@ -40,6 +40,38 @@ describe('VerteilungsBalken', () => {
     expect(screen.queryByLabelText(/geschätzt/)).not.toBeInTheDocument()
   })
 
+  it('ein Segment ohne Wert steht mit «—», eine gemessene 0 mit 0 kWh, kein Anteil aus der Teilsumme (Harte Regel Nr. 2 c und Nr. 6)', () => {
+    const { container } = render(
+      <VerteilungsBalken
+        segmente={[
+          { label: 'Süd', wert: 40, farbe: 'bg-red-500' },
+          { label: 'Ost', wert: null, farbe: 'bg-blue-500' },
+          { label: 'West', wert: 0, farbe: 'bg-green-500' },
+        ]}
+      />,
+    )
+    expect(screen.getByText('40 kWh · —')).toBeInTheDocument()
+    expect(screen.getByText('—')).toBeInTheDocument()
+    expect(screen.getByText('0 kWh · —')).toBeInTheDocument()
+    expect(screen.getAllByText(/kWh/)).toHaveLength(2)
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument()
+    const breiten = Array.from(container.querySelectorAll<HTMLElement>('div.h-2.rounded-sm[style]')).map((e) => e.style.width)
+    expect(breiten).toEqual(['0%', '0%', '0%'])
+  })
+
+  it('alle Segmente mit Wert: Anteil an der Summe, eine gemessene 0 mit 0 %', () => {
+    render(
+      <VerteilungsBalken
+        segmente={[
+          { label: 'Süd', wert: 40, farbe: 'bg-red-500' },
+          { label: 'West', wert: 0, farbe: 'bg-green-500' },
+        ]}
+      />,
+    )
+    expect(screen.getByText('40 kWh · 100 %')).toBeInTheDocument()
+    expect(screen.getByText('0 kWh · 0 %')).toBeInTheDocument()
+  })
+
   it('rendert nichts bei Summe 0 (alle Segmente null/0)', () => {
     const { container } = render(
       <VerteilungsBalken

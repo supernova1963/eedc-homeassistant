@@ -139,8 +139,8 @@ from backend.api.routes.aktueller_monat.quellen_leser import (  # RF-12 (`_colle
     _wp_gemessene_null_aus_fakt,
     _wp_sicht,
     _GRUND_FELDER,
-    zugeordnete_grundfelder,
 )
+from backend.services.daten_checker.zaehler_ohne_monatswert import verweise_des_monats
 
 # =============================================================================
 # Datensammlung
@@ -979,11 +979,13 @@ async def _berechne_monat(
         tage=grundlast_tage,
     )
 
+    # N-838 / HP-1: die Zuordnung je Feld und das Symbol «siehe Daten-Checker» am «—» nur, wo ein Grund-Feld leer ist.
+    datenlage_verweise, _zugeordnet = await verweise_des_monats(
+        db, anlage, kontext, jahr, monat, [f for f in _GRUND_FELDER if get_val(f) is None], now)
     _out = _uebersicht_des_monats(
         saved=saved, connector=connector, mqtt_energy=mqtt_energy, ha_stats=ha_stats, tagesebene=tagesebene,
         ist_aktueller_monat=ist_aktueller_monat, resolved=resolved, get_val=get_val, investitionen=investitionen,
-        jahr=jahr, monat=monat,  # N-838: die Zuordnung je Feld nur, wo ein Grund-Feld leer ist (eine Abfrage)
-        zugeordnet=await zugeordnete_grundfelder(db, anlage) if any(get_val(f) is None for f in _GRUND_FELDER) else frozenset(),
+        jahr=jahr, monat=monat, zugeordnet=_zugeordnet, mit_symbol=frozenset(datenlage_verweise),
     )
     quellen = _out["quellen"]
     datenlage_gruende = _out["datenlage_gruende"]
@@ -1037,6 +1039,7 @@ async def _berechne_monat(
         quellen=quellen,
         hinweise=hinweise,
         datenlage_gruende=datenlage_gruende,
+        datenlage_verweise=datenlage_verweise,
         # Energie
         pv_erzeugung_kwh=pv,
         einspeisung_kwh=einspeisung,
@@ -1476,7 +1479,7 @@ async def _quellen_des_monats(
 
 def _uebersicht_des_monats(
     *, saved, connector, mqtt_energy, ha_stats, tagesebene, ist_aktueller_monat: bool, resolved, get_val,
-    investitionen: list[Investition], jahr: int, monat: int, zugeordnet: frozenset = frozenset(),
+    investitionen: list[Investition], jahr: int, monat: int, zugeordnet: frozenset = frozenset(), mit_symbol: frozenset = frozenset(),
 ) -> dict:
     """RF-12 — die Begleitangaben der Antwort: welche Quelle geliefert hat, der Grund statt Leere (N-472), die Herkunft
     je Feld und die aktiven Geräte je Typ. Rechnet keine Größe."""
@@ -1498,9 +1501,11 @@ def _uebersicht_des_monats(
     # nur die Fragen beantwortet, die diese Route beantworten kann: Hat für
     # diesen Monat überhaupt irgendeine Quelle irgendetwas geliefert — und (N-838)
     # ist dem Zähler dieses Felds eine Quelle zugeordnet (``zugeordnet``)? HP-1: ein zugeordneter Zähler, dessen Quelle im
-    # Monat keine Zeile führt, ist kein «keine Quelle» — er nennt den Zustand «zugeordnet, ohne Monatswert».
+    # Monat keine Zeile führt, ist kein «keine Quelle» — im abgeschlossenen Monat hat er keinen Satz, am «—» steht das
+    # Symbol des Befunds, der den Monat nennt (``datenlage_verweise``). Ein Feld mit Symbol (``mit_symbol``) hat keinen
+    # Satz — Symbol statt Satz, auch für ``md_feld_nicht_erfasst`` an einem Feld ohne Zähler (CLAUDE.md «Design»).
     datenlage_gruende: dict[str, str] = {
-        feld: g for feld in _GRUND_FELDER if get_val(feld) is None and (g := monatswert_grund_text(
+        feld: g for feld in _GRUND_FELDER if get_val(feld) is None and feld not in mit_symbol and (g := monatswert_grund_text(
             monatswert_grund(bool(resolved) or feld in zugeordnet, feld in zugeordnet, ist_aktueller_monat)))
     }
 

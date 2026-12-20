@@ -84,6 +84,18 @@ export const STATUS_TEXT_CLASS = {
   info: 'text-blue-500',
 } as const
 
+/** Schwere eines Befunds des Daten-Checkers → Tailwind-Text-Klasse: die **eine** Zuordnung für die Status-Fußzeile
+ *  (`config/datenCheckerKategorien.ts::SEVERITY_CONFIG`, auch Befund-Gruppen und Handgriffe) und das Symbol «siehe
+ *  Daten-Checker» am Wert (`components/ui/BefundVerweis.tsx`) — Entscheid Gernot 19.12.2026: «Warnung» amber wie der
+ *  Daten-Checker (Style-Guide B17). Bewusst nicht {@link STATUS_TEXT_CLASS} (dort `warnung` Kanon-Gelb; dessen Leser
+ *  bleiben unverändert). Schlüssel = Backend `CheckSeverity`. */
+export const BEFUND_SCHWERE_TEXT_CLASS = {
+  error: 'text-red-500',
+  warning: 'text-amber-500',
+  info: 'text-blue-500',
+  ok: 'text-green-500',
+} as const
+
 /**
  * Erfassungs-Zustände Monatsabschluss-V4 (V-c, Gernot 2026-07-12) — die vier
  * Feld-Zustände der Erfassung als EIN Vokabular, wiederholt an Feld · Kopf-Ampel ·

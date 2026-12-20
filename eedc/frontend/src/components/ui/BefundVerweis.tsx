@@ -13,25 +13,29 @@
  * die Zeile, das zweite springt (der Tooltip ist derselbe `SimpleTooltip` wie an den Kacheln, kein zweites Markup;
  * kein `title`, sonst zeigte der app-weite Touch-Ersatz die Zeile ein zweites Mal).
  *
+ * Mehrere Befunde an einer Stelle (Cockpit → Jahr, Style-Guide A7/B1): `verweise` statt `verweis` — ein Zeichen in der
+ * Farbe des schwersten Befunds (die Antwort ordnet, schwerster zuerst), die Anzahl daneben, je Befund eine Zeile im selben
+ * Tooltip, ein Sprung (zum schwersten Befund). Kein zweiter Baustein, kein eigener Tooltip.
+ *
  * Nicht in einer Kachel mit `onClick` verwenden (Sprung im Knopf).
  */
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ListChecks } from 'lucide-react'
 import { SimpleTooltip } from './FormelTooltip'
-import { STATUS_TEXT_CLASS } from '../../lib/colors'
+import { BEFUND_SCHWERE_TEXT_CLASS } from '../../lib/colors'
 import { befundPfad } from '../../lib/zielPfad'
 import type { BefundVerweis as BefundVerweisDaten } from '../../api/energie_profil'
 
-/** Farbe je Schwere des Befunds (dieselbe Zuordnung wie die Warnzeilen der Erfassung, `AssistenzFeld`). */
-export const VERWEIS_FARBE: Record<BefundVerweisDaten['schwere'], string> = {
-  error: STATUS_TEXT_CLASS.kritisch,
-  warning: STATUS_TEXT_CLASS.warnung,
-  info: STATUS_TEXT_CLASS.info,
-  ok: STATUS_TEXT_CLASS.ok,
-}
+/** Farbe je Schwere des Befunds — dieselbe Zuordnung wie der Daten-Checker in der Status-Fußzeile
+ *  (`lib/colors.ts::BEFUND_SCHWERE_TEXT_CLASS`, «Warnung» amber; Style-Guide B17). */
+export const VERWEIS_FARBE: Record<BefundVerweisDaten['schwere'], string> = BEFUND_SCHWERE_TEXT_CLASS
 
-export default function BefundVerweis({ verweis }: { verweis: BefundVerweisDaten }) {
+type BefundVerweisProps = { verweis: BefundVerweisDaten; verweise?: never } | { verweis?: never; verweise: BefundVerweisDaten[] }
+
+export default function BefundVerweis(props: BefundVerweisProps) {
+  const liste = props.verweise ?? [props.verweis]
+  const erster = liste[0]
   const zeiger = useRef<string | null>(null)
   const [angetippt, setAngetippt] = useState(false)
 
@@ -43,12 +47,15 @@ export default function BefundVerweis({ verweis }: { verweis: BefundVerweisDaten
     return () => document.removeEventListener('click', zurueck)
   }, [angetippt])
 
+  if (!erster) return null
+  const text = liste.length === 1 ? erster.zeile : <>{liste.map((v) => <div key={v.code}>{v.zeile}</div>)}</>
+
   return (
-    <SimpleTooltip text={verweis.zeile} className="ml-1.5 flex-shrink-0 align-middle leading-none">
+    <SimpleTooltip text={text} className="ml-1.5 flex-shrink-0 align-middle leading-none">
       <Link
-        to={befundPfad(verweis.code)}
-        aria-label={`Daten-Checker: ${verweis.zeile}`}
-        data-befund={verweis.code}
+        to={befundPfad(erster.code)}
+        aria-label={`Daten-Checker: ${liste.map((v) => v.zeile).join(' · ')}`}
+        data-befund={liste.map((v) => v.code).join(' ')}
         onPointerDown={(e) => { zeiger.current = e.pointerType }}
         onClick={(e) => {
           const touch = zeiger.current !== null && zeiger.current !== 'mouse'
@@ -59,7 +66,12 @@ export default function BefundVerweis({ verweis }: { verweis: BefundVerweisDaten
         }}
         className="inline-flex rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
       >
-        <ListChecks className={`h-4 w-4 ${VERWEIS_FARBE[verweis.schwere]}`} aria-hidden="true" />
+        <ListChecks className={`h-4 w-4 ${VERWEIS_FARBE[erster.schwere]}`} aria-hidden="true" />
+        {liste.length > 1 && (
+          <span className={`ml-0.5 text-xs font-semibold ${VERWEIS_FARBE[erster.schwere]}`} aria-hidden="true">
+            {liste.length}
+          </span>
+        )}
       </Link>
     </SimpleTooltip>
   )

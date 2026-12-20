@@ -19,9 +19,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Zeile führt, und der Monat bleibt vollständig. Ohne Einspeisung zeigt auch der Einspeiseerlös des Tages „—“ statt
   0,00 €. Ein Gerät mit Zähler wird an einem solchen Tag nicht mehr aus seiner Leistung gefüllt — auch die Ladung des
   Tages im Block „E-Mobilität“ nicht, wenn der Ladezähler der Wallbox keinen Wert liefert —, und ein PV-Gerät mit Zähler
-  bekommt keinen Anteil am Anlagenzähler. Ein vergangener Monat, für den keine Quelle eine Menge führt, nennt *Cockpit →
-  Jahr* im Hinweis über dem Vergleich („… ohne Wert“); *Cockpit → Monat* nennt in einem solchen Monat bei einem Feld mit
-  zugeordnetem Zähler, dass der Zähler zugeordnet ist und der Monatswert fehlt. Die Prognosegüte zählt einen solchen Tag nicht mehr als Tag mit
+  bekommt keinen Anteil am Anlagenzähler. Ein vergangener Monat, für den keine Quelle eine Menge führt, nennt der Daten-Checker
+  („Zähler hat für abgeschlossene Monate keinen Monatswert“, siehe unten); *Cockpit → Monat* und *Cockpit → Jahr* zeigen
+  dort das Zeichen „siehe Daten-Checker“. Die Prognosegüte zählt einen solchen Tag nicht mehr als Tag mit
   0 kWh Ertrag.
 - **Ein Ausfall, der bis heute andauert, zeigt dasselbe wie in Home Assistant.** Lieferte ein Zähler seit einem Zeitpunkt
   keine Daten mehr und war er bis heute nicht zurück, fiel eedc für die vergangenen Tage dieses Ausfalls auf die
@@ -34,11 +34,18 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   „—“ statt einer Menge aus den Zählerständen.
 - **Prognose: ein Tag, an dem der PV-Zähler nur einen Teil des Tages liefert, ist kein Vergleichstag.** Der erste Tag eines
   Ausfalls und der Tag, an dem der Zähler zurückkehrt, tragen in Home Assistant nur einen Teil des Ertrags. Prognosegüte,
-  Spanne, Lernfaktor und das Korrekturprofil zählen einen solchen Tag nicht mehr; in der Tabelle der Tage steht sein
-  Ertrag mit „—“. Eine kurze Lücke mitten am Tag zählt weiter. *Cockpit → Tag* zeigt weiter den Wert aus Home Assistant.
+  Spanne, Lernfaktor und das Korrekturprofil zählen einen solchen Tag nicht mehr; in der Tabelle „Tage des Zeitraums“
+  steht sein Ertrag mit „—“ und dem Grund „PV-Zähler deckt den Tag nicht ganz“, ebenso im Tooltip der grauen Kachel des
+  Fehlerkalenders und unter „Stände eines Tages“. Eine kurze Lücke mitten am Tag zählt weiter. *Cockpit → Tag* zeigt weiter den Wert aus Home Assistant.
 - **PV-Strings „Alle Jahre“: ohne Wert keine 0.** Trägt ein String in keinem Jahr einen Wert, zeigt die Gesamtsicht für ihn
   kein IST, keine Abweichung und keine Performance Ratio statt 0 kWh und −100 %; die Summe der Anlage zählt die Strings mit
   Wert. Im Diagramm „Performance-Entwicklung über Jahre“ ist ein Jahr ohne Performance Ratio eine Lücke statt eines Punkts.
+- **Verteilungsbalken: ohne Wert „—“ statt „0 kWh · 0 %“.** Fehlte im Verteilungsbalken (*Cockpit → Tag*, *Monat*, *Jahr*:
+  Eigenverbrauch und Einspeisung; *Komponenten*, PV: „Erzeugung nach Modul“) einem Teil der Wert, stand er mit
+  „0 kWh · 0 %“ da, als wäre nichts geflossen. Jetzt steht dort „—“ ohne Balken; eine gemessene 0 bleibt 0 kWh. Die übrigen
+  Teile zeigen dann ihre Kilowattstunden, aber keinen Anteil („—“ statt Prozent, kein Balken) — ein Anteil an einer
+  unvollständigen Summe wäre zu hoch. Ein Modul, das in keinem Jahr einen Wert hat, zeigt in „Erzeugung nach Modul“
+  ebenfalls „—“.
 - **Ein Tag mit 0 in Home Assistant zeigt 0, nicht „—“.** Führte Home Assistant bzw. die MQTT-Zählerreihe für einen Tag
   eine Zeile mit 0 – der Speicher hat nicht geladen oder nicht entladen, ein PV-Modul oder Balkonkraftwerk hat nichts
   erzeugt –, zeigte eedc an diesem Tag „—“; an einem PV-Gerät mit Zähler stand statt der 0 sogar die Menge aus seiner
@@ -98,6 +105,20 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Daten-Checkers. Mit der Maus (auf dem Handy: einmal antippen) zeigt es den Grund in einer Zeile, ein Klick (zweites
   Antippen) öffnet den Befund im Daten-Checker mit seinem Lösungsweg. Das Zeichen steht nur, wenn der Daten-Checker den Tag
   nennt (für die letzten 90 Tage), und ist nach der Schwere des Befunds gefärbt.
+  In *Cockpit → Monat* steht das Zeichen am „—“ von PV-Erzeugung, Einspeisung oder Netzbezug eines abgeschlossenen Monats,
+  wenn der Daten-Checker den Monat nennt; der Satz „Der Zähler dieser Größe ist zugeordnet, für diesen Monat liegt aber
+  kein vollständiger Wert vor“ entfällt dafür; neben dem Zeichen steht kein Satz zum Grund, auch nicht „nicht erfasst“
+  an einer Größe ohne Zähler. In *Cockpit → Jahr* steht es über dem Vergleich (IST, Vorjahr, Ø) neben
+  „Summe unvollständig“, mit der Zahl der Befunde und je Befund einer Zeile mit Größe und Monaten; der Satz „… ohne Wert —
+  für diesen Monat liegt keine Menge vor“ steht nur noch für einen Monat, an dessen Größen kein Zeichen steht. Vor dem ersten Wert eines
+  Zählers und im laufenden Monat steht am „—“ nichts. Steht das Zeichen für eine Warnung, hat es jetzt
+  dieselbe Farbe wie in der Status-Fußzeile (bisher ein helleres Gelb).
+- **Daten-Checker: „Zähler hat für abgeschlossene Monate keinen Monatswert“.** Ist PV-Erzeugung, Einspeisung oder
+  Netzbezug ein Zähler zugeordnet und führt er für einen abgeschlossenen Monat keine Menge, ohne dass ein Monatsabschluss
+  das Feld trägt, nennt der Daten-Checker das Feld unter „Energieprofil — Zähler-Abdeckung“ mit Zähler, Zeiträumen und Zahl
+  der Monate — ab dem Monat, in dem der Zähler seinen ersten Wert geliefert hat, ohne den laufenden Monat. „Zur Zuordnung“
+  führt zum Zähler; der Lösungsweg nennt auch den Monatsabschluss. Ein Monat, den „Einspeisung oder Netzbezug nicht
+  erfasst“ nennt, bleibt bei diesem Hinweis.
 - **Daten-Checker: „Zähler liefert an ganzen Tagen keine Werte“.** Hatte ein zugeordneter Zähler – Netzbezug,
   Einspeisung, Speicher, Wallbox, Wärmepumpe, Sonstiges – an einem ganzen Tag der letzten 90 Tage keinen einzigen
   Stundenwert, nachdem er vorher schon geliefert hat, nennt der Daten-Checker ihn unter „Energieprofil — Zähler-Abdeckung“

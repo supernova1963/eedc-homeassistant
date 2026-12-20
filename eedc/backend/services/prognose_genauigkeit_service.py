@@ -481,6 +481,10 @@ GRUND_KEIN_IST = "kein_ist"                          # keine Tageszeile oder kei
 GRUND_OHNE_TAGESVERGLEICH = "ohne_tagesvergleich"    # Mitternachtsbündel oder verworfene PV (Zählerlücken wie HA)
 GRUND_KEINE_PROGNOSE = "keine_prognose"              # die Quelle nennt für den Tag keinen Wert zum Stand
 GRUND_NICHT_GEMEINSAM = "nicht_in_allen_zeilen"      # eine andere Zeile der Tabelle hat an dem Tag keinen Wert
+#: HP-3 (docs/HA-PARITAET.md): der PV-Zähler deckt den Tag nicht ganz (Lücke am Rand) — kein Vergleichstag; statt
+#: ``kein_ist`` in den Tagen neben der Güte (``tage_der_tabelle``), im Fehlerkalender (``kalender_der_quelle``) und in den
+#: «Ständen eines Tages» (``api/routes/prognose_guete.py::get_staende``, Feld ``ist_grund``).
+GRUND_RANDLUECKE = "pv_randluecke"
 
 
 @dataclass(frozen=True)
@@ -548,7 +552,8 @@ def _grund_ohne_abweichung(g: GueteGrundlage, reihe: Optional[dict], tag: date) 
     return GRUND_NICHT_GEMEINSAM
 
 
-def tage_der_tabelle(g: GueteGrundlage) -> list[tuple[date, Optional[float], Optional[str], dict]]:
+def tage_der_tabelle(g: GueteGrundlage, *, randluecke: frozenset
+                     ) -> list[tuple[date, Optional[float], Optional[str], dict]]:
     """O-5 (Tages-Ist neben der Güte, Stufe C4) — je Kalendertag des Fensters ``(Tag, gemessenes Ist, Grund, Prognose je
     Zeile)``. Grund ``None`` genau an den gemeinsamen Tagen der Tabelle «Prognosegüte» (Mindestfall); sonst der Grund wie im
     Kalender, gefragt an den Zeilen dieser Tabelle: ohne jede Zeile mit Wert ``keine_prognose``, mit einer
@@ -556,7 +561,12 @@ def tage_der_tabelle(g: GueteGrundlage) -> list[tuple[date, Optional[float], Opt
     ein Tag mit gemessenen 0 kWh steht mit 0. Kein Tag fällt heraus. Die Prognose je Zeile kommt an den Tagen mit
     Tagesvergleich und Ist aus jeder Zeile beider Tabellen (``tabellen.reihen`` — der 7-Tage-Vergleich liest auch die fremden
     Quellen); an den übrigen Tagen (O-10) die Prognose jeder gezählten Quelle zum selben Stand (``prognosen_ungezaehlt``) —
-    die Vergleichsgrößen «wie gestern» und «Monatsmittel» stehen nur an Tagen mit Ist."""
+    die Vergleichsgrößen «wie gestern» und «Monatsmittel» stehen nur an Tagen mit Ist.
+
+    ``randluecke`` (HP-3, docs/HA-PARITAET.md): die Tage, an denen der PV-Zähler eine Zeile führt, den Tag aber nicht ganz
+    deckt (``pv_ist_heute.pv_randluecke_tage(mit_wert=True)``) — sie tragen ``pv_randluecke`` statt ``kein_ist``. Das Ist
+    bleibt das gezählte (``None``, kein Vergleichstag): die Tabelle liest den Wert wie Cockpit → Tag nicht ein zweites Mal.
+    Güte, Spanne, Lernfaktor und Korrekturprofil sind davon nicht berührt."""
     gemeinsam = set(g.mindestfall.gemeinsame_tage)
     reihen_mf = g.mindestfall.reihen.values()
     out = []
@@ -568,16 +578,21 @@ def tage_der_tabelle(g: GueteGrundlage) -> list[tuple[date, Optional[float], Opt
         # «Prognosegüte» einen hat.
         mit_wert = any(tag in r for r in reihen_mf)
         grund = None if tag in gemeinsam else _grund_ohne_abweichung(g, {tag: None} if mit_wert else None, tag)
+        if grund == GRUND_KEIN_IST and tag in randluecke:
+            grund = GRUND_RANDLUECKE
         out.append((tag, g.ist_je_tag.get(tag), grund, werte))
         tag += timedelta(days=1)
     return out
 
 
-def kalender_der_quelle(g: GueteGrundlage, quelle: str) -> list[tuple[date, Optional[float], Optional[str], Optional[str]]]:
+def kalender_der_quelle(g: GueteGrundlage, quelle: str, *, randluecke: frozenset
+                        ) -> list[tuple[date, Optional[float], Optional[str], Optional[str]]]:
     """O-7 — je Kalendertag des Fensters ``(Tag, P − I in kWh, Stufe, Grund)`` der Zeile ``quelle``: Abweichung und Stufe
     (Layer ``kalender_tag``) genau an den Tagen, an denen jede Zeile der Tabelle «Prognosegüte» **und** die Quelle einen
     Wert haben — für eedc und den Wetterdienst ohne Korrektur (Zeilen der Tabelle) sind das ihre gemeinsamen Tage; sonst der
-    Grund. Die Quelle selbst kann eine fremde sein (Quelle der Seite)."""
+    Grund. Die Quelle selbst kann eine fremde sein (Quelle der Seite). ``randluecke`` (HP-3): dieselbe Menge wie
+    ``tage_der_tabelle`` — ein Tag, an dem der PV-Zähler eine Zeile führt, den Tag aber nicht ganz deckt, trägt
+    ``pv_randluecke`` statt ``kein_ist``; Abweichung und Stufe bleiben ``None`` (kein Vergleichstag)."""
     from backend.core.berechnungen.prognose_genauigkeit import kalender_tag
 
     reihe = g.tabellen.reihen.get((quelle, "quelle"))
@@ -589,7 +604,8 @@ def kalender_der_quelle(g: GueteGrundlage, quelle: str) -> list[tuple[date, Opti
             abweichung, stufe = kalender_tag(reihe[tag], g.tabellen.ist[tag])
             out.append((tag, abweichung, stufe, None))
         else:
-            out.append((tag, None, None, _grund_ohne_abweichung(g, reihe, tag)))
+            grund = _grund_ohne_abweichung(g, reihe, tag)
+            out.append((tag, None, None, GRUND_RANDLUECKE if grund == GRUND_KEIN_IST and tag in randluecke else grund))
         tag += timedelta(days=1)
     return out
 

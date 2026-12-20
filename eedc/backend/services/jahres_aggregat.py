@@ -128,7 +128,10 @@ def hinweis_ohne_abschluss(
 def hinweis_ohne_wert(monate: Sequence[int], jahr: int) -> Optional[str]:
     """HP-1 (docs/HA-PARITAET.md, Regel Nr. 6): abgeschlossene Monate, für die keine Quelle eine Menge führt — sie fallen
     nicht still aus den Summen des Jahres, der Hinweis nennt sie. ``None`` ohne solchen Monat. Wortlaut: Vorschlag der
-    Bau-Sitzung (Etappe 1, Lauf 1), Abnahme beim Durchklick."""
+    Bau-Sitzung (Etappe 1, Lauf 1), Abnahme beim Durchklick. Seit Lauf 7 nur noch für die Monate, in denen kein Feld ein
+    Symbol trägt und ein Feld weder Symbol hat noch vor dem ersten Wert seines Zählers liegt
+    (``zaehler_ohne_monatswert.jahres_datenlage``, ``ungedeckt``) — einen Monat mit Symbol zeigt das Symbol «siehe
+    Daten-Checker» am Vergleich mit der Beschriftung «Summe unvollständig», ohne Satz."""
     if not monate:
         return None
     return (f"{_monate_text(monate)} {jahr} ohne Wert — für "
@@ -144,6 +147,7 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
     from backend.api.routes.monatsdaten import list_monatsdaten_aggregiert
     from backend.core.exceptions import not_found
     from backend.models.anlage import Anlage
+    from backend.services.daten_checker.zaehler_ohne_monatswert import BESCHRIFTUNG_JAHR, jahres_datenlage
 
     heute = heute or date.today()
     anlage = (await db.execute(
@@ -161,6 +165,7 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
     antworten: list[dict[str, Any]] = []
     fehlgeschlagen: list[int] = []
     ohne_wert: list[int] = []
+    verweise_je_monat: dict[int, dict[str, Any]] = {}   # HP-1: das Symbol je Feld der Monatsantworten
     for m in zu_ladende_monate(zeilen, jahr, heute):
         try:
             # N-610: das Jahr braucht keinen Vorjahresmonat je Monat (sein Vergleich läuft über `jahr_vergleich_aus`).
@@ -172,6 +177,7 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
             fehlgeschlagen.append(m)
             continue
         d = antwort.model_dump()
+        verweise_je_monat[m] = d["datenlage_verweise"]
         if monat_hat_daten(d):
             antworten.append(d)
         else:
@@ -194,7 +200,11 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
     satz = hinweis_ohne_abschluss(zeilen, antworten, jahr, vergleichs_monate)
     if satz:
         zusatz.append(satz)
-    if satz := hinweis_ohne_wert(abgeschlossene_monate(ohne_wert, jahr, heute), jahr):   # HP-1
+    # HP-1: ein Monat, in dem ein Feld ein Symbol trägt, steht am Vergleich («Summe unvollständig»), ohne Satz; der Satz
+    # bleibt nur für Monate ganz ohne Wert und ganz ohne Symbol (``jahres_datenlage``).
+    datenlage_verweise, ungedeckt = jahres_datenlage(
+        kontext.deckung.get(jahr), jahr, verweise_je_monat, abgeschlossene_monate(ohne_wert, jahr, heute), MONAT_KURZ)
+    if satz := hinweis_ohne_wert(ungedeckt, jahr):
         zusatz.append(satz)
     if fehlgeschlagen:
         einer = len(fehlgeschlagen) == 1
@@ -233,4 +243,6 @@ async def baue_jahr(db: AsyncSession, anlage_id: int, jahr: int, *, heute: Optio
         "vergleichs_monate": vergleichs_monate,
         "vorjahr": vj if vj["monate"] else None,
         "oe_jahr": oe,
+        "datenlage_verweise": datenlage_verweise,
+        "datenlage_beschriftung": BESCHRIFTUNG_JAHR if datenlage_verweise else None,
     }

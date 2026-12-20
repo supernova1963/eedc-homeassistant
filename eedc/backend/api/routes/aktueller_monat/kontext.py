@@ -27,6 +27,9 @@ class MonatsKontext:
     ust_satz_vj: Optional[UstSatz]
     #: Tarif-Stichtage, die die Schicht beim Laden aufgelöst hat — der Vorjahrespfad liest daraus.
     tarif_cache: dict[date, dict] = field(default_factory=dict)
+    #: HP-1: je Jahr die Deckung seiner Monate für das Symbol «siehe Daten-Checker» am «—»
+    #: (``services/daten_checker/zaehler_ohne_monatswert.verweise_des_monats``) — erst geladen, wenn ein Monat sie braucht.
+    deckung: dict[int, object] = field(default_factory=dict)
 
 
 async def lade_monats_kontext(db, anlage, jahr: int) -> MonatsKontext:

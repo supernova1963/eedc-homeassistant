@@ -66,6 +66,9 @@ GRUND_GROESSE_OHNE_QUELLE: Final[str] = "groesse_ohne_quelle"
 #: Zähler zuordnen» ins Leere; es fehlt der Monatswert (typisch: vergangener Monat ohne Monatsabschluss, dessen Zähler im
 #: Monat keinen vollständigen Wert ergab). Die Zuordnung je Feld liest die Route (``feld_hat_zaehler``, dieselbe Regel wie
 #: der Tageswert-Grund).
+#: ⭐ HP-1 (Harte Regel «Zähler und HA-Parität», Entscheid Gernot 18.12.2026): dieser Zustand hat **keinen Satz** — am «—»
+#: steht das Symbol «siehe Daten-Checker», wenn ein Befund den Monat nennt (``services/daten_checker/
+#: zaehler_ohne_monatswert.py::MonatsDeckung.verweis``), sonst nichts. ``monatswert_grund_text`` liefert für ihn ``None``.
 GRUND_ZUGEORDNET_OHNE_MONATSWERT: Final[str] = "zugeordnet_ohne_monatswert"
 
 #: N-838, Nachtrag (Master 5.12.2026): dieselbe Lage im **laufenden** Monat. Der Monat ist nicht zu Ende — ein Abschluss-Rat
@@ -82,10 +85,6 @@ MONATSWERT_GRUND_TEXT: Final[dict[str, str]] = {
     GRUND_GROESSE_OHNE_QUELLE: (
         "Für diese Größe hat in diesem Monat keine Datenquelle einen Wert "
         "geliefert."
-    ),
-    GRUND_ZUGEORDNET_OHNE_MONATSWERT: (
-        "Der Zähler dieser Größe ist zugeordnet, für diesen Monat liegt aber "
-        "kein vollständiger Wert vor."
     ),
     GRUND_ZUGEORDNET_NOCH_KEIN_WERT: (
         "Der Zähler dieser Größe ist zugeordnet, hat in diesem Monat aber noch "
@@ -104,15 +103,6 @@ MONATSWERT_HANDGRIFF: Final[dict[str, str]] = {
     ),
     GRUND_GROESSE_OHNE_QUELLE: (
         "Den Zähler dieser Größe zuordnen (Einstellungen → Datenquellen)."
-    ),
-    # Die Wörter der Oberfläche (Nachtrag 5.12.2026, am Frontend nachgesehen): Block «Monatsdaten» unter Einstellungen →
-    # Daten (`config/einstellungenKatalog.tsx`); ein vergangener Monat ohne Zeile trägt den Knopf «Erfassen», ein Monat mit
-    # gespeicherter Zeile nur das Stift-Symbol (`pages/MonatsdatenTeile.tsx`); im Formular heißt der Knopf «Monat erfassen &
-    # abschließen» bzw. bei gespeicherter Zeile «Speichern & abschließen» (`components/forms/MonatsdatenForm.tsx`).
-    GRUND_ZUGEORDNET_OHNE_MONATSWERT: (
-        "Den Monat abschließen (Einstellungen → Daten → Monatsdaten: beim Monat "
-        "„Erfassen“ und „Monat erfassen & abschließen“ – hat er schon Werte, das "
-        "Stift-Symbol und „Speichern & abschließen“)."
     ),
     # Block «Daten-Checker» unter Einstellungen → Daten (`config/einstellungenKatalog.tsx`).
     GRUND_ZUGEORDNET_NOCH_KEIN_WERT: (

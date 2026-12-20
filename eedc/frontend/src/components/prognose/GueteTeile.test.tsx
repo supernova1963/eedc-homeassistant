@@ -314,6 +314,22 @@ describe('Tages-Ist neben der Güte', () => {
     expect(mobil).toContain('09.12.2026—kein PV-Messwert')
     expect(mobil).toContain('0,0 kWh')
   })
+
+  it('HP-3: ein Tag, den der PV-Zähler nicht ganz deckt, nennt seinen eigenen Grund — der Ertrag bleibt «—»', () => {
+    const r = antwort({
+      tage_liste: [
+        { datum: '2026-12-09', ist_kwh: null, grund: 'kein_ist', werte: { eedc: 3.0 } },
+        { datum: '2026-12-10', ist_kwh: null, grund: 'pv_randluecke', werte: { eedc: 4.0 } },
+      ],
+    })
+    const { container } = render(<GueteTageTabelle antwort={r} />)
+    const zeilen = Array.from(container.querySelectorAll('tbody tr')).map((z) =>
+      Array.from(z.querySelectorAll('td')).map((td) => td.textContent ?? ''))
+    expect(zeilen[0].slice(0, 2)).toEqual(['10.12.2026', '—'])
+    expect(zeilen[0][6]).toBe('PV-Zähler deckt den Tag nicht ganz')
+    // Gegenprobe: ein Tag ganz ohne Zeile bleibt «kein PV-Messwert».
+    expect(zeilen[1][6]).toBe('kein PV-Messwert')
+  })
 })
 
 describe('K3-4 · Nutzen der Korrektur und Stand des Wächters', () => {

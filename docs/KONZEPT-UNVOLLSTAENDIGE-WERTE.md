@@ -314,7 +314,16 @@ Wert mit einer Zeile beim Überfahren bzw. Antippen und dem Sprung auf den Befun
 ([KONZEPT-STYLE-GUIDE.md](KONZEPT-STYLE-GUIDE.md) A7, [HA-PARITAET.md](HA-PARITAET.md) HP-2 «Beschriftung»). Das Symbol
 steht nur, wo ein Befund den Fall deckt; dieselbe Funktion entscheidet, ob der Befund den Tag nennt und ob das Symbol am
 Wert steht (`services/daten_checker/verweis.py`). Gebaut in *Cockpit → Tag* an PV-Erzeugung, Einspeisung und Netzbezug
-(19.12.2026); *Cockpit → Monat* und *Cockpit → Jahr* tragen weiter ihren Satz, bis ein Befund den Monat ohne Menge deckt.
+(19.12.2026). Seit 20.12.2026 auch in *Cockpit → Monat* an denselben drei Feldern: das Symbol steht am «—», wenn der Befund
+`zaehler_ohne_monatswert` oder `md_feld_nicht_erfasst` den Monat nennt (`services/daten_checker/zaehler_ohne_monatswert.py`,
+`MonatsDeckung.verweis`); vor dem ersten Wert des Zählers und im laufenden Monat steht «—» ohne Symbol und ohne Satz.
+Ein Feld mit Symbol trägt keinen Grund-Satz daneben (Symbol statt Satz, auch für `md_feld_nicht_erfasst` an einem Feld
+ohne Zähler); ein Feld ohne Symbol behält seinen Satz.
+*Cockpit → Jahr* trägt das Symbol über dem Vergleich mit der Beschriftung «Summe unvollständig» — mehrere Befunde zeigen
+ein Symbol mit ihrer Anzahl und je Befund eine Zeile ([KONZEPT-STYLE-GUIDE.md](KONZEPT-STYLE-GUIDE.md) A7); der Satz
+«… ohne Wert» bleibt nur für einen Monat ganz ohne Wert, an dem kein Feld ein Symbol trägt und mindestens ein Feld
+weder ein Symbol hat noch vor dem ersten Wert seines Zählers liegt (etwa ein Feld ohne Zähler); trägt ein Feld des
+Monats ein Symbol, entfällt er.
 Derselbe Abschnitt gilt am Speicher-Hub: trägt eine Monatszeile keine Ladung oder keine Entladung, zählen die Summen die
 vorhandenen Werte, Wirkungsgrad, Verlust und Zyklen je Monat zeigen «—» (Regel 1 oben).
 

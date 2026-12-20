@@ -90,12 +90,16 @@ export function baueMonatKpis(
   // #360 mit genau dieser Beschriftung aus `abdeckung_von`/`abdeckung_bis`).
   // Zwei Träger für dieselbe Aussage wären Regel-0a-widrig.
   const grund = (feld: string) => d.datenlage_gruende?.[feld]
+  // HP-1: am «—» eines abgeschlossenen Monats das Symbol «siehe Daten-Checker», wenn ein Befund den Monat nennt — Code,
+  // Schwere und Zeile aus der Antwort (`daten_checker/zaehler_ohne_monatswert.py::MonatsDeckung.verweis`); sonst nichts.
+  const verweis = (feld: string) => d.datenlage_verweise?.[feld]
 
   return [
     {
       title: 'PV-Erzeugung', value: fmt(d.pv_erzeugung_kwh), unit: 'kWh', color: 'yellow', icon: DATENROLLEN_ICONS.pv,
       subtitle: pvSoll,
       hinweis: grund('pv_erzeugung_kwh'),
+      verweis: verweis('pv_erzeugung_kwh'),
       formel: sollPct != null ? 'PV-Ertrag ÷ PVGIS-SOLL × 100' : undefined,
       berechnung: sollPct != null
         ? `${fmt(d.pv_erzeugung_kwh)} ÷ ${fmt(d.soll_pv_kwh)} kWh${sollFenster ? ` (${sollFenster})` : ''}`
@@ -118,11 +122,13 @@ export function baueMonatKpis(
       title: 'Einspeisung', value: fmt(d.einspeisung_kwh), unit: 'kWh', color: 'green', icon: DATENROLLEN_ICONS.einspeisung,
       subtitle: vm ? `VM: ${fmt(vm.einspeisung_kwh)} kWh` : undefined,
       hinweis: grund('einspeisung_kwh'),
+      verweis: verweis('einspeisung_kwh'),
     },
     {
       title: 'Netzbezug', value: fmt(d.netzbezug_kwh), unit: 'kWh', color: 'red', icon: DATENROLLEN_ICONS.netzbezug,
       subtitle: vm ? `VM: ${fmt(vm.netzbezug_kwh)} kWh` : undefined,
       hinweis: grund('netzbezug_kwh'),
+      verweis: verweis('netzbezug_kwh'),
     },
     {
       title: 'Netto-Ertrag', value: fmtCalc(d.netto_ertrag_euro, 2, '—'), unit: '€', color: 'blue', icon: DATENROLLEN_ICONS.nettoErtrag,

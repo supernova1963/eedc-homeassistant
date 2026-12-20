@@ -18,7 +18,7 @@ export interface KalenderTag {
   /** Prognose − Ist (kWh, eine Stelle; + = zu hoch) — nur an den gemeinsamen Tagen der Güte. */
   abweichung_kwh: number | null
   stufe: KalenderStufe | null
-  /** Ohne Abweichung: `kein_ist` · `ohne_tagesvergleich` · `keine_prognose` · `nicht_in_allen_zeilen`. */
+  /** Ohne Abweichung: `kein_ist` · `ohne_tagesvergleich` · `keine_prognose` · `nicht_in_allen_zeilen` · `pv_randluecke` (der PV-Zähler deckt den Tag nicht ganz). */
   grund: string | null
 }
 
@@ -98,7 +98,8 @@ export interface StaendeAntwort {
   zeilen: StandZeile[]
   /** Das gemessene Ist des Tages; `null` mit `ist_grund`. */
   ist_kwh: number | null
-  /** `kein_ist` (kein PV-Messwert) · `heute_laeuft` (der Tag ist nicht vorbei). */
+  /** `kein_ist` (kein PV-Messwert) · `pv_randluecke` (der PV-Zähler deckt den Tag nicht ganz) · `heute_laeuft` (der Tag ist
+   *  nicht vorbei). */
   ist_grund: string | null
   /** `false` an einem Tag ohne Tagesvergleich — das Ist steht, zählt aber in keiner Güte. */
   tagesvergleich: boolean

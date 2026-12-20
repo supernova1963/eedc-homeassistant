@@ -54,6 +54,10 @@ describe('O-7 · Fehlerkalender', () => {
     // Kein Tag ohne Messwert als 0,0, keine Fehlerfarbe: die Kachel trägt die neutrale Tönung.
     expect(k[3].className).toContain(FEHLERKALENDER_STUFE.ohne)
     expect(k[3].getAttribute('aria-label')).toBe('03.12.2026: kein PV-Messwert.')
+    // HP-3: ein Tag, an dem der PV-Zähler den Tag nicht ganz deckt, nennt denselben Grund wie die Tage neben der Güte.
+    const { container: c2 } = render(<GueteFehlerkalender antwort={antwort({ tage_liste: [
+      tag('2026-11-30', null, null, 'pv_randluecke')] })} />)
+    expect(kacheln(c2)[0].getAttribute('aria-label')).toBe('30.11.2026: PV-Zähler deckt den Tag nicht ganz.')
     expect(container.textContent).not.toContain('0,0')
     // Grundmengen: alle Tage des Zeitraums, gefärbt die gemeinsamen Tage aus dem Feld.
     expect(container.textContent).toContain('Jeder Tag des Zeitraums steht als Kachel (7 Tage).')

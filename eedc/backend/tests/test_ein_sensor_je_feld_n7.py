@@ -247,8 +247,10 @@ async def test_q6_messpunkt_am_monatsersten_ohne_befund(monkeypatch, tmp_path, f
 @pytest.mark.parametrize("fall", ["gebaut", "sprengsatz"])
 async def test_q1_vergangener_monat_bruchstueck_traegt_nicht(monkeypatch, fall):
     """Welt ``test_n585…::test_zugeordnet_ohne_zeilen_im_abgeschlossenen_monat_bleibt_none`` (Netz-Zähler zugeordnet, ab Juni ohne
-    Statistik): der vergangene Juni ohne Abschluss. Gebaut: Netzbezug «—» mit Grund, Stromrechnung als fehlender Posten (wie
-    4.3.2). Sprengsatz (nur der Beginn zählt, wie N6) ⇒ 0,4 kWh — eine Stunde des Mai als Monatswert."""
+    Statistik): der vergangene Juni ohne Abschluss. Gebaut: Netzbezug «—», Stromrechnung als fehlender Posten (wie 4.3.2);
+    seit Etappe 1 Lauf 7 ohne Satz und ohne Symbol — der Zähler hat vor dem Juni keine Zeile in ``kanal_statistik``, der Juni
+    liegt vor seinem ersten Wert (Harte Regel Nr. 2 b, Entscheid Gernot 19.12.2026). Sprengsatz (nur der Beginn zählt, wie N6)
+    ⇒ 0,4 kWh — eine Stunde des Mai als Monatswert."""
     from datetime import datetime
 
     import backend.api.routes.aktueller_monat as AM
@@ -261,7 +263,8 @@ async def test_q1_vergangener_monat_bruchstueck_traegt_nicht(monkeypatch, fall):
     async with _Lauf("F06", None, {"sensor.netz": (None, ab_juni)}) as (db, aid, _ids):
         d = await _monat(db, aid, mx.JUNI)
     if fall == "gebaut":
-        assert d["netzbezug_kwh"] is None and "netzbezug_kwh" in (d.get("datenlage_gruende") or {}), d.get("netzbezug_kwh")
+        assert (d["netzbezug_kwh"], "netzbezug_kwh" in d["datenlage_gruende"], d["datenlage_verweise"]) == (None, False, {}), (
+            d["netzbezug_kwh"], d["datenlage_gruende"], d["datenlage_verweise"])
         assert "Stromrechnung" in (d.get("fehlende_posten") or [])
     else:
         assert d["netzbezug_kwh"] == pytest.approx(0.4)

@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pydantic import BaseModel, Field, computed_field
 from backend.services.waerme_klima_block import WpGeraetZeile, WpMoeglichZeile
+from backend.api.routes.energie_profil._shared import BefundVerweisResponse
 from backend.core.berechnungen import anteilig, autarkie_prozent, einspeise_erloes_euro
 from backend.core.berechnungen import bkw_finanz as _bkw
 from backend.core.berechnungen import pv_anteil_ladung as _pv_anteil
@@ -164,6 +165,10 @@ class AktuellerMonatResponse(BaseModel):
     #: jeder abgeleiteten Kachel denselben Grund zu wiederholen wäre genau die
     #: Strich-Flut, gegen die die D-Sicht gebaut ist (WK-16ab/E-2).
     datenlage_gruende: dict[str, str] = {}
+    #: HP-1 (Harte Regel «Zähler und HA-Parität»): je Basis-Größe ohne Wert das Symbol «siehe Daten-Checker» am «—» —
+    #: Code, Schwere und Zeile des Befunds, der den Monat nennt (``zaehler_ohne_monatswert`` oder ``md_feld_nicht_erfasst``;
+    #: ``services/daten_checker/zaehler_ohne_monatswert.MonatsDeckung.verweis``). Ohne deckenden Befund kein Eintrag.
+    datenlage_verweise: dict[str, BefundVerweisResponse] = {}
 
     # Energie-Bilanz (kWh)
     pv_erzeugung_kwh: Optional[float] = None

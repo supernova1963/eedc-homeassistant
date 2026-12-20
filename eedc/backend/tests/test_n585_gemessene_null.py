@@ -181,12 +181,18 @@ async def test_bilanz_gemessene_null(fall):
 
 
 async def test_nicht_zugeordnet_bleibt_none_mit_grund():
-    """Netzbezug nicht zugeordnet: die Tagesebene trägt 72 Stunden ohne Wert — ohne ``erfasst`` wäre es 0 / 100 %."""
+    """Netzbezug nicht zugeordnet: die Tagesebene trägt 72 Stunden ohne Wert — ohne ``erfasst`` wäre es 0 / 100 %.
+
+    Seit Etappe 1 Lauf 7 (Symbol statt Satz, Entscheid 20.12.2026): im abgeschlossenen Juni nennt der Befund
+    ``md_feld_nicht_erfasst`` den Netzbezug — er trägt dessen Symbol und keinen Satz; der laufende Juli behält den Satz."""
     async with _Lauf("F06", _zusatz(), ohne_basis=("netzbezug",)) as (db, aid, _ids):
         for monat in (mx.JULI, mx.JUNI):
-            b = _bilanz(await _monat(db, aid, monat))
+            d = await _monat(db, aid, monat)
+            b = _bilanz(d)
             assert (b["netz"], b["gv"], b["autarkie"], b["kosten"]) == (None, None, None, None), (monat, b)
-            assert "netzbezug_kwh" in b["gruende"], (monat, b)
+            verweis = (d["datenlage_verweise"].get("netzbezug_kwh") or {}).get("code")
+            soll = (True, None) if monat == mx.JULI else (False, "md_feld_nicht_erfasst")
+            assert ("netzbezug_kwh" in b["gruende"], verweis) == soll, (monat, b, d["datenlage_verweise"])
 
 
 async def test_zugeordnet_ohne_zeilen_im_abgeschlossenen_monat_bleibt_none():
@@ -195,12 +201,15 @@ async def test_zugeordnet_ohne_zeilen_im_abgeschlossenen_monat_bleibt_none():
     (Im laufenden Juli liefert die Randstunde der Tagesebene 0,4 kWh — das ist eine andere Frage, Bauplan N-585.)
     Nachtrag N7 (Q1, 28.11.2026): N6 hatte hier die Randstunde des 01.06. (0,4 kWh, eine Stunde des Mai) als Monatswert gezeigt —
     im vergangenen Monat trägt ein Feld die Tage seither nur, wenn seine Tagesspur bis zum Monatsletzten reicht.
+    Seit Etappe 1 Lauf 7 (Harte Regel Nr. 2 b, Entscheid Gernot 19.12.2026): der Zähler hat vor dem Juni keine Zeile in
+    ``kanal_statistik`` — der Juni liegt vor seinem ersten Wert und zeigt «—» ohne Satz und ohne Symbol.
     """
     ab_juni = lambda t: t >= datetime(2026, 6, 1)  # noqa: E731
     async with _Lauf("F06", None, {"sensor.netz": (None, ab_juni)}) as (db, aid, _ids):
-        b = _bilanz(await _monat(db, aid, mx.JUNI))
+        d = await _monat(db, aid, mx.JUNI)
+        b = _bilanz(d)
         assert (b["netz"], b["gv"], b["autarkie"]) == (None, None, None), b
-        assert "netzbezug_kwh" in b["gruende"], b
+        assert ("netzbezug_kwh" in b["gruende"], d["datenlage_verweise"]) == (False, {}), (b, d["datenlage_verweise"])
 
 
 async def test_eine_zeile_ohne_anker_ist_keine_messung():

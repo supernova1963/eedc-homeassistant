@@ -206,7 +206,8 @@ class GueteTag(BaseModel):
     #: Das gezählte Ist (``pv_ist_gemessen_je_tag``): ``None`` ohne PV-Schlüssel — ein Tag mit gemessenen 0 kWh steht mit 0.
     ist_kwh: Optional[float] = None
     #: ``None`` an den gemeinsamen Tagen der Tabelle; sonst ``kein_ist`` · ``ohne_tagesvergleich`` · ``keine_prognose`` ·
-    #: ``nicht_in_allen_zeilen`` (wie der Kalender, für die ganze Tabelle).
+    #: ``nicht_in_allen_zeilen`` (wie der Kalender, für die ganze Tabelle) · ``pv_randluecke`` (HP-3: der PV-Zähler deckt
+    #: den Tag nicht ganz — wie der Kalender; ``ist_kwh`` bleibt ``None``).
     grund: Optional[str] = None
     #: Die Prognose je Zeile der Tabelle (Name → kWh) — nur, wo die Zeile an dem Tag einen Wert hat; an einem Tag, den die
     #: Tabelle nicht zählt, die Prognose jeder gezählten Quelle (O-10), ohne die Vergleichsgrößen.
@@ -268,7 +269,8 @@ class KalenderTag(BaseModel):
     abweichung_kwh: Optional[float] = None
     stufe: Optional[Literal["treffer", "zu_hoch", "zu_niedrig"]] = None
     #: ohne Abweichung: ``kein_ist`` (kein PV-Schlüssel) · ``ohne_tagesvergleich`` · ``keine_prognose`` ·
-    #: ``nicht_in_allen_zeilen`` (eine andere Zeile der Tabelle hat an dem Tag keinen Wert).
+    #: ``nicht_in_allen_zeilen`` (eine andere Zeile der Tabelle hat an dem Tag keinen Wert) · ``pv_randluecke`` (HP-3: der
+    #: PV-Zähler deckt den Tag nicht ganz, wie die Tage neben der Güte).
     grund: Optional[str] = None
 
 
@@ -344,7 +346,8 @@ class StaendeAntwort(BaseModel):
     zeilen: List[StandZeile] = []
     #: Das gemessene Ist des Tages (``pv_ist_gemessen_je_tag``); ``None`` mit ``ist_grund``.
     ist_kwh: Optional[float] = None
-    #: ``kein_ist`` (kein PV-Schlüssel, keine Tageszeile) · ``heute_laeuft`` (der Tag ist nicht vorbei).
+    #: ``kein_ist`` (kein PV-Schlüssel, keine Tageszeile) · ``pv_randluecke`` (HP-3: der PV-Zähler deckt den Tag nicht
+    #: ganz) · ``heute_laeuft`` (der Tag ist nicht vorbei).
     ist_grund: Optional[str] = None
     #: ``False`` an einem Tag ohne Tagesvergleich (Mitternachtsbündel, verworfene PV) — das Ist steht, zählt aber in keiner
     #: Güte.
@@ -430,7 +433,11 @@ async def _seite_der_guete(db: AsyncSession, anlage, g) -> dict:
     from backend.services.prognose_korrektur_nutzen import korrektur_nutzen
     from backend.services.prognose_staende import erster_stand_je_quelle
 
+    from backend.services.energie_profil.pv_ist_heute import pv_randluecke_tage
+
     seit = await erster_stand_je_quelle(db, anlage.id)
+    # HP-3: die Tage mit Lücke am Rand des PV-Zählers tragen in der Liste einen eigenen Grund (``tage_der_tabelle``).
+    randluecke = await pv_randluecke_tage(db, anlage.id, g.von, g.bis, mit_wert=True)
     waechter = await korrektur_nutzen(db, anlage.id, date.today())
     wetter = await wetter_symbol_je_tag(db, anlage.id, g.von, g.bis)
     # Höchsttemperatur wie die Tageszeile sie führt (eine Nachkommastelle); gerundet für die Anzeige wird nur im Client.
@@ -440,7 +447,7 @@ async def _seite_der_guete(db: AsyncSession, anlage, g) -> dict:
         "mitschrift_seit": {q: seit[q].isoformat() for q in NUR_MITSCHRIFT if q in seit and g.quellen.get(q, "") is None},
         "tage_liste": [GueteTag(datum=d.isoformat(), ist_kwh=ist, grund=grund, werte=werte, wetter_symbol=wetter.get(d),
                                 temperatur_max_c=tmax.get(d))
-                       for d, ist, grund, werte in tage_der_tabelle(g)],
+                       for d, ist, grund, werte in tage_der_tabelle(g, randluecke=randluecke)],
         "korrektur_status": KorrekturStand(ausgesetzt=waechter.ausgesetzt, tage=waechter.tage,
                                            fenster_tage=KORREKTUR_FENSTER_TAGE),
         "lernfaktor_lerntage": LerntageStand(tage=await lerntage_gesamt(anlage.id, db, date.today()),
@@ -468,13 +475,16 @@ async def get_guete_kalender(
     """O-7: je Tag Abweichung in kWh und Stufe — an den gemeinsamen Tagen der Tabelle «Prognosegüte» desselben Stands und
     Zeitraums, an denen auch die Quelle der Kacheln einen Wert hat."""
     from backend.core.berechnungen.prognose_genauigkeit import KALENDER_STUFEN, TREFFER_ANTEIL, TREFFER_UNTERGRENZE_KWH
+    from backend.services.energie_profil.pv_ist_heute import pv_randluecke_tage
     from backend.services.prognose_genauigkeit_service import kalender_der_quelle
 
     anlage = await _anlage(db, anlage_id)
     g = await _grundlage(db, anlage, tage, stand)
     q = quelle if isinstance(quelle, str) else _seiten_quelle(anlage, g.quellen)
+    # HP-3: dieselbe Menge wie die Tage neben der Güte (``_seite_der_guete``) — eine Abfrage je Fenster.
+    randluecke = await pv_randluecke_tage(db, anlage.id, g.von, g.bis, mit_wert=True)
     liste = [KalenderTag(datum=d.isoformat(), abweichung_kwh=a, stufe=s, grund=gr)
-             for d, a, s, gr in kalender_der_quelle(g, q)]
+             for d, a, s, gr in kalender_der_quelle(g, q, randluecke=randluecke)]
     return KalenderAntwort(
         anlage_id=anlage_id, von=g.von.isoformat(), bis=g.bis.isoformat(), stand=g.mindestfall.stand, quelle=q,
         zeile_vorhanden=(q, "quelle") in g.tabellen.reihen, quelle_in_prognoseguete=(q, "quelle") in g.mindestfall.reihen,
@@ -545,9 +555,9 @@ async def get_staende(
     """O-8: je Stunde und gezählter Quelle der Stand «ganzer Tag» für ``tag`` (Vortag und Tag selbst), das Ist als Ziel.
     Regel F-21: eine nicht gezählte Quelle hat keinen Stand in der Tabelle, sie steht mit Grund daneben."""
     from backend.core.berechnungen.prognose_genauigkeit import treffer_bereich_kwh
-    from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag
+    from backend.services.energie_profil.pv_ist_heute import pv_ist_gemessen_je_tag, pv_randluecke_tage
     from backend.services.energie_profil.vergleichstage import tage_ohne_tagesvergleich
-    from backend.services.prognose_genauigkeit_service import GRUND_KEIN_IST, quellen_der_anlage
+    from backend.services.prognose_genauigkeit_service import GRUND_KEIN_IST, GRUND_RANDLUECKE, quellen_der_anlage
     from backend.services.prognose_staende import staende_des_tags
 
     anlage = await _anlage(db, anlage_id)
@@ -565,7 +575,9 @@ async def get_staende(
         tz = (await db.execute(select(TagesZusammenfassung).where(
             TagesZusammenfassung.anlage_id == anlage_id, TagesZusammenfassung.datum == t))).scalar_one_or_none()
         ist_kwh = (await pv_ist_gemessen_je_tag(db, anlage_id, [tz])).get(t) if tz is not None else None
-        ist_grund = GRUND_KEIN_IST if ist_kwh is None else None
+        if ist_kwh is None:   # HP-3: ein Tag, den der PV-Zähler nicht ganz deckt, nennt den Grund wie Güte und Kalender
+            rand = await pv_randluecke_tage(db, anlage_id, t, t, mit_wert=True)
+            ist_grund = GRUND_RANDLUECKE if t in rand else GRUND_KEIN_IST
     ohne = await tage_ohne_tagesvergleich(db, anlage_id, "pv", von=t, bis=t) if t < heute else set()
     tagesvergleich = t not in ohne
     unten, oben = treffer_bereich_kwh(ist_kwh) if ist_kwh is not None and tagesvergleich else (None, None)

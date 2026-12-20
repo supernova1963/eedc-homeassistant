@@ -320,7 +320,12 @@ Daraus die drei Klauseln:
 >   Zeile beim Überfahren bzw. Antippen (`SimpleTooltip`, auf Touch: erstes Antippen zeigt die Zeile, zweites springt).
 >   Das Symbol mit der Zeile gilt als «beschriftet» im Sinne der Harten Regel Nr. 6 ([HA-PARITAET.md](HA-PARITAET.md)
 >   HP-2). Ob das Symbol steht, entscheidet dieselbe Funktion, die den Tag im Befund nennt; die Antwort trägt Code,
->   Schwere und Zeile, der Client rät nicht. Bestehende Erklärsätze zur Datenlage sind Bestand und werden in einem eigenen
+>   Schwere und Zeile, der Client rät nicht. **Mehrere Befunde an einer Stelle** (Cockpit → Jahr über dem Vergleich, seit
+>   20.12.2026): ein Symbol mit der Anzahl der Befunde daneben, die Farbe des schwersten, beim Überfahren je Befund eine
+>   Zeile, ein Sprung (auf den schwersten); die Beschriftung der Summen («Summe unvollständig») steht als Wort davor und
+>   kommt aus der Antwort. **Symbol statt Satz:** wo das Symbol steht, steht für denselben Wert kein Erklärsatz zur
+>   Datenlage daneben (Cockpit → Monat: kein Grund-Text am Feld mit Symbol; Cockpit → Jahr: kein Satz «… ohne Wert» für
+>   einen Monat, an dem ein Feld ein Symbol trägt). Bestehende Erklärsätze zur Datenlage sind Bestand und werden in einem eigenen
 >   Vorhaben umgestellt; für alles andere (Herkunft, Aufteilung, gerechnete Werte) gilt weiter: der Erklärsatz steht im
 >   Fluss, damit er auf Touch lesbar ist.
 > - **Wortlaut kommt aus einer Quelle:** `lib/pvHerkunft.ts` (kWp-Verteilung, Wortlaut-SoT =
@@ -567,7 +572,8 @@ Daraus die drei Klauseln:
 > | info | `#3b82f6` blau | `Info` |
 >
 > **Badges/Chips/Pills** (QuelleBadge, „ohne Statistik", beta …): Form `rounded-full` oder `rounded-lg`(control), `text-xs`, dezente Tönung (`bg-{c}-50 dark:bg-{c}-900/20` + `text-{c}-700 dark:text-{c}-300`); Casing wie Fließtext (kein ALL-CAPS).
-> **Symbol «siehe Daten-Checker»:** Farbe nach der Schwere des Befunds über die Status-Achse (`STATUS_TEXT_CLASS`: Fehler → kritisch, Warnung → warnung, Info → info); Zeichen `ListChecks` wie die Status-Fußzeile (A5). Neben einem Zustands-Badge (`ErfassungZustandBadge`) steht es nicht an dessen Stelle.
+> **Schwere eines Befunds → Farbe (seit 20.12.2026 eine Zuordnung):** `BEFUND_SCHWERE_TEXT_CLASS` (`lib/colors.ts`) — Fehler rot, Warnung amber, Info blau, ok grün; ihr folgen die Status-Fußzeile des Daten-Checkers (`SEVERITY_CONFIG`) und das Symbol «siehe Daten-Checker» (bis dahin las das Symbol `STATUS_TEXT_CLASS` und zeigte eine Warnung gelb statt amber wie die Fußzeile). `STATUS_TEXT_CLASS` bleibt die Status-Achse der übrigen Leser.
+> **Symbol «siehe Daten-Checker»:** Farbe nach der Schwere des Befunds (`BEFUND_SCHWERE_TEXT_CLASS`); Zeichen `ListChecks` wie die Status-Fußzeile (A5). Neben einem Zustands-Badge (`ErfassungZustandBadge`) steht es nicht an dessen Stelle.
 > **Alerts/Hinweis-Boxen:** Typ = Status-Achse; Icon-Satz fix aus `STATUS_ICONS`, kein Ad-hoc-Icon je Alert. Daten-Checker, Badges und Alerts konsumieren dieselbe Quelle.
 
 **Betroffene Issues:** F3 (Status-Achse), #247 P1 (Icon-Zurückhaltung).

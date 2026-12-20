@@ -9,8 +9,9 @@ import { describe, it, expect } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import BefundVerweis, { VERWEIS_FARBE } from './BefundVerweis'
-import { STATUS_TEXT_CLASS } from '../../lib/colors'
+import { BEFUND_SCHWERE_TEXT_CLASS } from '../../lib/colors'
 import { befundPfad } from '../../lib/zielPfad'
+import { SEVERITY_CONFIG } from '../../config/datenCheckerKategorien'
 import type { BefundVerweis as BefundVerweisDaten } from '../../api/energie_profil'
 
 const ZEILE = 'Der Zähler hat an diesem Tag keine Werte geliefert — siehe Daten-Checker.'
@@ -21,11 +22,12 @@ function Ort() {
   return <p data-testid="ort">{l.pathname}{l.search}</p>
 }
 
-function zeichne(verweis: BefundVerweisDaten = VERWEIS) {
+function zeichne(verweis: BefundVerweisDaten | BefundVerweisDaten[] = VERWEIS) {
+  const el = Array.isArray(verweis) ? <BefundVerweis verweise={verweis} /> : <BefundVerweis verweis={verweis} />
   return render(
     <MemoryRouter initialEntries={['/cockpit/tag']}>
       <Routes>
-        <Route path="*" element={<><BefundVerweis verweis={verweis} /><Ort /></>} />
+        <Route path="*" element={<>{el}<Ort /></>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -53,12 +55,15 @@ describe('BefundVerweis', () => {
     expect(screen.queryByText(ZEILE)).toBeNull()
   })
 
+  // Dieselbe Zuordnung wie der Daten-Checker in der Status-Fußzeile (`SEVERITY_CONFIG`), «Warnung» amber (Gernot 19.12.2026).
   it.each([
-    ['error', STATUS_TEXT_CLASS.kritisch],
-    ['warning', STATUS_TEXT_CLASS.warnung],
-    ['info', STATUS_TEXT_CLASS.info],
-    ['ok', STATUS_TEXT_CLASS.ok],
-  ] as const)('Farbe nach der Schwere des Befunds: %s', (schwere, klasse) => {
+    ['error', 'text-red-500'],
+    ['warning', 'text-amber-500'],
+    ['info', 'text-blue-500'],
+    ['ok', 'text-green-500'],
+  ] as const)('Farbe nach der Schwere des Befunds wie der Daten-Checker: %s', (schwere, klasse) => {
+    expect(BEFUND_SCHWERE_TEXT_CLASS[schwere]).toBe(klasse)
+    expect(SEVERITY_CONFIG[schwere].colorClass).toBe(klasse)
     zeichne({ ...VERWEIS, schwere })
     expect(VERWEIS_FARBE[schwere]).toBe(klasse)
     expect(symbol().querySelector('svg')?.getAttribute('class')).toContain(klasse)
@@ -100,5 +105,36 @@ describe('BefundVerweis', () => {
     fireEvent.click(symbol())
     expect(screen.getByText(ZEILE)).toBeTruthy()
     expect(ort()).toBe('/cockpit/tag')
+  })
+
+  it('mehrere Befunde: ein Zeichen in der Farbe des schwersten, die Anzahl daneben, je Befund eine Zeile, ein Sprung', () => {
+    const liste: BefundVerweisDaten[] = [
+      { code: 'md_feld_nicht_erfasst', schwere: 'error', zeile: 'Nicht erfasst: Netzbezug (Sep)' },
+      { code: 'zaehler_ohne_monatswert', schwere: 'info', zeile: 'Ohne Monatswert: PV-Erzeugung (Okt)' },
+    ]
+    zeichne(liste)
+    const link = symbol()
+    expect(screen.getAllByRole('link')).toHaveLength(1)
+    expect(link.querySelector('svg')?.getAttribute('class')).toContain('text-red-500')
+    expect(link.textContent).toBe('2')
+    expect(link.getAttribute('aria-label')).toBe('Daten-Checker: Nicht erfasst: Netzbezug (Sep) · Ohne Monatswert: PV-Erzeugung (Okt)')
+    const ausloeser = link.parentElement as HTMLElement
+    zeiger(ausloeser, 'pointerover', 'mouse')
+    fireEvent.mouseEnter(ausloeser)
+    expect(screen.getByText('Nicht erfasst: Netzbezug (Sep)')).toBeTruthy()
+    expect(screen.getByText('Ohne Monatswert: PV-Erzeugung (Okt)')).toBeTruthy()
+    zeiger(link, 'pointerdown', 'mouse')
+    fireEvent.click(link)
+    expect(ort()).toBe(befundPfad('md_feld_nicht_erfasst'))
+  })
+
+  it('ein Befund in der Liste: keine Anzahl', () => {
+    zeichne([VERWEIS])
+    expect(symbol().textContent).toBe('')
+  })
+
+  it('eine leere Liste zeigt nichts', () => {
+    zeichne([])
+    expect(screen.queryByRole('link')).toBeNull()
   })
 })

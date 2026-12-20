@@ -36,7 +36,7 @@ import { ParkProvider, ParkFuss, Parkbar, usePark } from '../components/park'
 import ZaehlerstaendeBlock, { useZaehlerstaende, zaehlerstaendeFuer, zaehlerParkIds } from '../components/zaehler/ZaehlerstaendeBlock'
 import { useApiData, useScrollErhalt } from '../hooks'
 import { BLOCK_IDENTITAET, formatCo2, MONAT_KURZ } from '../lib'
-import { baueJahrKpis, JahrBilanz } from './JahrBilanz'
+import { baueJahrKpis, JahrBilanz, type JahrDatenlage } from './JahrBilanz'
 import { monatBilanzParkIds } from './bilanzParkIds'
 import { baueKomponentenBloecke } from './KomponentenSektionen'
 import { finanzTeaserBlock } from './MonatRahmen'
@@ -83,6 +83,8 @@ interface JahrLadung {
   /** Vorjahr / Ø-Jahr aus derselben Antwort (Backend, Autarkie paarweise). */
   vorjahr: JahrVergleich | null
   oeJahr: JahrVergleichMittel | null
+  /** HP-1: das Symbol «siehe Daten-Checker» am Vergleich und die Beschriftung der Summen (aus der Jahresroute). */
+  datenlage: JahrDatenlage
 }
 
 export default function CockpitJahrV4(props: { anlageId: number | undefined }) {
@@ -156,6 +158,7 @@ function CockpitJahrInner({ anlageId }: { anlageId: number | undefined }) {
       antworten: r.monate,
       vorjahr: r.vorjahr,
       oeJahr: r.oe_jahr,
+      datenlage: { verweise: r.datenlage_verweise ?? [], beschriftung: r.datenlage_beschriftung ?? null },
     }
   }, [])
 
@@ -205,6 +208,7 @@ function CockpitJahrInner({ anlageId }: { anlageId: number | undefined }) {
 
   const jahrData = jahrQ.data?.d ?? null
   const jahrVglData = jahrQ.data?.dVgl ?? null
+  const jahrDatenlage = jahrQ.data?.datenlage
   // #358: die Monats-Antworten des Jahres für den Speicher-Block.
   const jahrAntworten = useMemo(() => jahrQ.data?.antworten ?? [], [jahrQ.data])
   // Wärme/Klima-Verlauf (Konzept §8): x = Monate des Jahres. Die Reihe kommt aus
@@ -466,6 +470,7 @@ function CockpitJahrInner({ anlageId }: { anlageId: number | undefined }) {
               vj={vorjahr} oj={oeJahr} ojCount={oeJahr?.count ?? 0}
               vjFenster={vjFenster} ojFenster={ojFenster}
               istFenster={istFenster} kennzahlenFenster={kennzahlenFenster}
+              datenlage={jahrDatenlage}
             />
           : <p className="text-sm text-gray-500 dark:text-gray-400">Keine Vergleichsdaten verfügbar.</p>),
       }]),
@@ -514,7 +519,7 @@ function CockpitJahrInner({ anlageId }: { anlageId: number | undefined }) {
       }] : []),
       ...(finanzBlock ? [finanzBlock] : []),
     ]
-  }, [angezeigtesJahr, jahrData, jahrVglData, vorjahr, oeJahr, vjFenster, ojFenster, istFenster,
+  }, [angezeigtesJahr, jahrData, jahrVglData, jahrDatenlage, vorjahr, oeJahr, vjFenster, ojFenster, istFenster,
       kennzahlenFenster, monatsZeilen, park, jahrAntworten, wpVerlauf, wpVerteilung, speicherZeilen,
       co2Punkte, co2Monate.length, co2Kumuliert, co2Fehler, co2Reload, zaehlerstaende,
       co2Q.data])

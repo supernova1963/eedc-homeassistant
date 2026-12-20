@@ -48,6 +48,8 @@ import { sollErfuellungProzent, sollFensterText } from '../lib/sollErfuellung'
 import type { KpiStripItem } from '../components/blocks'
 import type { AktuellerMonatResponse } from '../api/aktuellerMonat'
 import type { JahrVergleich } from '../api/cockpit'
+import type { BefundVerweis as BefundVerweisDaten } from '../api/energie_profil'
+import BefundVerweis from '../components/ui/BefundVerweis'
 import { berechnungAus, ergebnisMitLuecken, ergebnisZeile, fehlendHinweis } from '../lib/ergebnisHerleitung'
 import { pvErzeugerNamen } from './bilanzParkIds'
 
@@ -163,8 +165,14 @@ interface BilanzRow {
   unterzeile?: Unterzeile | null
 }
 
+/** HP-1: was die Jahresroute zur Datenlage des Vergleichs liefert (`datenlage_verweise`, `datenlage_beschriftung`). */
+export interface JahrDatenlage {
+  verweise: BefundVerweisDaten[]
+  beschriftung: string | null
+}
+
 export function JahrBilanz({
-  d, dVgl, vj, oj, ojCount, vjFenster, ojFenster, istFenster, kennzahlenFenster,
+  d, dVgl, vj, oj, ojCount, vjFenster, ojFenster, istFenster, kennzahlenFenster, datenlage,
 }: {
   /** Jahres-Aggregat der KOPFZAHL — alle Monate mit Daten, inkl. dem laufenden. */
   d: AktuellerMonatResponse
@@ -188,6 +196,8 @@ export function JahrBilanz({
   istFenster?: string | null
   /** Fenster der Kacheln darüber — gesetzt, wenn sie mehr Monate zählen als diese Tabelle. */
   kennzahlenFenster?: string | null
+  /** HP-1: Symbol «siehe Daten-Checker» am Vergleich, wenn ein Befund einen Monat des Jahres nennt (Jahresroute). */
+  datenlage?: JahrDatenlage
 }) {
   const dv = dVgl ?? d
   // Eigenverbrauch-Färbung folgt der Autarkie-Richtung (analog Monat #337).
@@ -270,6 +280,15 @@ export function JahrBilanz({
       {/* IST / Vorjahr / Ø-Jahr-Vergleich — eigene Parkbar (Doktrin). */}
       <Parkbar id="el:bilanz-vergleich" titel="Vergleich (IST/VJ/Ø)" className="lg:col-span-2">
         {jahrHerkunft && <HerkunftZeile herkunft={jahrHerkunft} className="mb-2" />}
+        {/* HP-1 (Harte Regel Nr. 6): nennt ein Befund einen Monat des Jahres, steht hier das Symbol «siehe Daten-Checker»
+            mit der Beschriftung der Summen — je Befund eine Zeile im Tooltip, ein Sprung. Text und Verweise aus der
+            Antwort (`services/jahres_aggregat.py`); ohne Befund nichts. */}
+        {datenlage?.beschriftung && datenlage.verweise.length > 0 && (
+          <p className="mb-2 flex items-center text-xs text-gray-500 dark:text-gray-400" data-testid="jahr-datenlage">
+            {datenlage.beschriftung}
+            <BefundVerweis verweise={datenlage.verweise} />
+          </p>
+        )}
         {/* Mobil (< sm): gestapelte Karten + Vergleichs-Chips. */}
         <div className="sm:hidden divide-y divide-gray-100 dark:divide-gray-700/50">
           {rows.map((row) => (

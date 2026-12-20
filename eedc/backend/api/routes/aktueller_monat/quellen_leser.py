@@ -517,10 +517,11 @@ _GRUND_BASIS = {"pv_erzeugung_kwh": "pv_gesamt", "einspeisung_kwh": "einspeisung
 _GRUND_FELDER = tuple(_GRUND_BASIS)
 
 
-async def zugeordnete_grundfelder(db: AsyncSession, anlage: Anlage) -> frozenset[str]:
-    """N-838: welche der Monatsfelder mit Grund-Satz (PV, Einspeisung, Netzbezug) heute einen Zähler haben — die eine Regel
-    ``snapshot.keys.feld_hat_zaehler`` (HA-Sensor oder angekommene MQTT-Zählerstände; «Keine» schlägt beides), dieselbe wie
-    der Grund des Tageswerts. Damit rät der Grund-Satz einem zugeordneten Feld nicht mehr «den Zähler zuordnen»."""
+async def zugeordnete_grundzaehler(db: AsyncSession, anlage: Anlage) -> dict[str, frozenset[str]]:
+    """Je Monatsfeld mit Grund-Satz (PV, Einspeisung, Netzbezug) die Kanal-Schlüssel seiner heute zugeordneten Zähler —
+    die eine Regel ``snapshot.keys.feld_hat_zaehler`` (HA-Sensor oder angekommene MQTT-Zählerstände; «Keine» schlägt
+    beides), dieselbe wie der Grund des Tageswerts. PV: der Anlagenzähler ``basis:pv_gesamt`` und jedes Gerätefeld
+    ``inv:<id>:pv_erzeugung_kwh``. Ein Feld ohne zugeordneten Zähler fehlt im Ergebnis."""
     from backend.services.snapshot.keys import feld_hat_zaehler, quellen_aus_mapping
     from backend.services.snapshot.reader import mqtt_zaehler_keys
 
@@ -528,11 +529,20 @@ async def zugeordnete_grundfelder(db: AsyncSession, anlage: Anlage) -> frozenset
     basis = mapping.get("basis") if isinstance(mapping.get("basis"), dict) else {}
     inv = mapping.get("investitionen") if isinstance(mapping.get("investitionen"), dict) else {}
     quellen, mqtt = quellen_aus_mapping(mapping), await mqtt_zaehler_keys(db, anlage.id)
-    out = {f for f, b in _GRUND_BASIS.items() if feld_hat_zaehler(basis.get(b), f"basis:{b}", quellen, mqtt)}
+    out: dict[str, set[str]] = {}
+    for f, b in _GRUND_BASIS.items():
+        if feld_hat_zaehler(basis.get(b), f"basis:{b}", quellen, mqtt):
+            out.setdefault(f, set()).add(f"basis:{b}")
     pv = {k for k in (*quellen, *mqtt) if k.startswith("inv:") and k.endswith(":pv_erzeugung_kwh")}
     pv |= {f"inv:{i}:pv_erzeugung_kwh" for i, d in inv.items()
            if isinstance(d, dict) and "pv_erzeugung_kwh" in (d.get("felder") or {})}
-    if any(feld_hat_zaehler(((inv.get(k.split(":")[1]) or {}).get("felder") or {}).get("pv_erzeugung_kwh"), k, quellen, mqtt)
-           for k in pv):
-        out.add("pv_erzeugung_kwh")
-    return frozenset(out)
+    for k in sorted(pv):
+        if feld_hat_zaehler(((inv.get(k.split(":")[1]) or {}).get("felder") or {}).get("pv_erzeugung_kwh"), k, quellen, mqtt):
+            out.setdefault("pv_erzeugung_kwh", set()).add(k)
+    return {f: frozenset(keys) for f, keys in out.items()}
+
+
+async def zugeordnete_grundfelder(db: AsyncSession, anlage: Anlage) -> frozenset[str]:
+    """N-838: welche der Monatsfelder mit Grund-Satz (PV, Einspeisung, Netzbezug) heute einen Zähler haben
+    (``zugeordnete_grundzaehler``). Damit rät der Grund-Satz einem zugeordneten Feld nicht mehr «den Zähler zuordnen»."""
+    return frozenset(await zugeordnete_grundzaehler(db, anlage))

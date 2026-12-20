@@ -743,12 +743,19 @@ async def test_n838_zugeordnetes_feld_ohne_monatswert_bekommt_den_richtigen_rat(
     Welt der Tagesebene (PV hat Werte, eine Quelle hat geliefert); Einspeisung und Netzbezug ohne Tageswerte. Netzbezug ist
     ein HA-Sensor zugeordnet (Weg 1 von ``feld_hat_zaehler``), Einspeisung nichts. Vergangener Monat ⇒ Abschluss-Rat;
     laufender Monat ⇒ kein Abschluss-Rat (der Monat ist nicht zu Ende), sondern «noch keinen Wert» und der Daten-Checker.
-    Gegenprobe: Einspeisung behält den Rat «zuordnen»; ohne die Zuordnung je Feld bekäme ihn auch Netzbezug."""
+    Gegenprobe: Einspeisung behält den Rat «zuordnen»; ohne die Zuordnung je Feld bekäme ihn auch Netzbezug.
+
+    **Seit Etappe 1 Lauf 7** (Harte Regel Nr. 2 b, Entscheid Gernot 19.12.2026): im vergangenen Monat nennt der Befund
+    ``md_feld_nicht_erfasst`` beide Netzfelder (die Tage erfassen sie nicht) — Symbol statt Satz; der Netzbezug liegt vor dem
+    ersten Wert seines Zählers. Mit einer Zählerzeile vor dem Monat trägt der Netzbezug das Symbol von
+    ``zaehler_ohne_monatswert``, ohne Satz. Der laufende Monat bleibt beim Satz, ohne Symbol."""
     import backend.api.routes.aktueller_monat as am
     from sqlalchemy import update
     from sqlalchemy.orm.attributes import flag_modified
 
     from backend.api.routes.aktueller_monat.quellen_leser import zugeordnete_grundfelder
+    from backend.models.kanal import ART_SUM, FAMILIE_SPIEGEL, Kanal, KanalStatistik
+    from backend.services.daten_checker.zaehler_ohne_monatswert import CODE
 
     monkeypatch.setattr(am, "datetime", uhr)
     anlage = await _anlage_mit_tagesebene(db, tage=tage)
@@ -763,6 +770,26 @@ async def test_n838_zugeordnetes_feld_ohne_monatswert_bekommt_den_richtigen_rat(
 
     assert res.pv_erzeugung_kwh is not None and res.einspeisung_kwh is None and res.netzbezug_kwh is None
     gruende = res.datenlage_gruende
-    assert gruende["netzbezug_kwh"] == monatswert_grund_text(grund) and "zuordnen" not in gruende["netzbezug_kwh"]
-    assert ("abschließen" in gruende["netzbezug_kwh"]) is (grund == GRUND_ZUGEORDNET_OHNE_MONATSWERT)
+    if grund == GRUND_ZUGEORDNET_OHNE_MONATSWERT:
+        # Vergangener September: die Tage erfassen die Netzfelder nicht — der Befund ``md_feld_nicht_erfasst`` nennt den
+        # Monat für Einspeisung und Netzbezug; beide tragen sein Symbol und keinen Satz (Symbol statt Satz). Der Netzbezug
+        # liegt zudem vor dem ersten Wert seines Zählers (keine Zeile in ``kanal_statistik``).
+        nicht_erfasst = {"einspeisung_kwh": "md_feld_nicht_erfasst", "netzbezug_kwh": "md_feld_nicht_erfasst"}
+        assert (gruende, {f: v.code for f, v in res.datenlage_verweise.items()}) == ({}, nicht_erfasst), (
+            gruende, res.datenlage_verweise)
+        # Eine Zeile des Zählers vor dem Monat (31.08.): der Monat liegt im Bereich von ``zaehler_ohne_monatswert`` —
+        # Netzbezug «—» mit dessen Symbol und ohne Satz.
+        k = Kanal(anlage_id=anlage.id, key="basis:netzbezug", einheit="kWh", art=ART_SUM)
+        db.add(k)
+        await db.flush()
+        db.add(KanalStatistik(kanal_id=k.id, start_ts=int(datetime(JAHR, MONAT - 1, 31, 12).timestamp()), state=1.0,
+                              sum=1.0, familie=FAMILIE_SPIEGEL))
+        await db.commit()
+        res = await am.get_aktueller_monat(anlage_id=anlage.id, jahr=JAHR, monat=MONAT, db=db)
+        v = res.datenlage_verweise.get("netzbezug_kwh")
+        assert (res.netzbezug_kwh, "netzbezug_kwh" in res.datenlage_gruende, v and v.code) == (None, False, CODE), (
+            res.netzbezug_kwh, res.datenlage_gruende, res.datenlage_verweise)
+        return
     assert gruende["einspeisung_kwh"] == monatswert_grund_text(GRUND_GROESSE_OHNE_QUELLE), "nicht zugeordnet: wie bisher"
+    assert gruende["netzbezug_kwh"] == monatswert_grund_text(grund) and "zuordnen" not in gruende["netzbezug_kwh"]
+    assert "abschließen" not in gruende["netzbezug_kwh"] and res.datenlage_verweise == {}

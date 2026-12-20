@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.deps import get_db
 from backend.api.routes.aktueller_monat.schemas import AktuellerMonatResponse
+from backend.api.routes.energie_profil._shared import BefundVerweisResponse
 from backend.services.jahres_aggregat import baue_jahr
 
 router = APIRouter()
@@ -55,6 +56,10 @@ class CockpitJahrResponse(BaseModel):
     vergleichs_monate: list[int] = []
     vorjahr: Optional[JahrVergleich] = None
     oe_jahr: Optional[JahrVergleichMittel] = None
+    #: HP-1 (Harte Regel «Zähler und HA-Parität» Nr. 6): je Befund, der einen Monat des Jahres nennt, das Symbol «siehe
+    #: Daten-Checker» am Vergleich mit einer Zeile — und die Beschriftung der Summen dazu (``None`` ohne Befund).
+    datenlage_verweise: list[BefundVerweisResponse] = []
+    datenlage_beschriftung: Optional[str] = None
 
 
 @router.get("/jahr/{anlage_id}", response_model=CockpitJahrResponse)

@@ -130,7 +130,7 @@ describe('Cockpit → Live: gruppierter Energiefluss', () => {
     renderMitProvidern(<CockpitLiveV4 anlageId={1} />)
     expect(await screen.findByRole('heading', { name: 'Energiefluss', level: 2 })).toBeInTheDocument()
     await waitFor(() => expect(gruppenTitel()).toEqual(['Ost (2)', 'Süd (5)', 'West (2)', 'Speicher (4)']))
-    expect(verhaeltnis(flussSvg())).toBeCloseTo(1000 / 500, 6)
+    await waitFor(() => expect(verhaeltnis(flussSvg())).toBeCloseTo(1000 / 500, 6))
     // §A5 (Positiv-Probe, vorher A4-Gegenrichtung): im Deep-Link sind GENAU die
     // Gruppen Knöpfe — die Sicht reicht `onGruppeKlick` auch hier durch.
     const knoepfe = [...flussSvg().querySelectorAll('[role="button"]')]

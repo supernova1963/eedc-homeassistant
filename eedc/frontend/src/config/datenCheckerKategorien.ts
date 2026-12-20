@@ -9,6 +9,7 @@
 
 import { XCircle, AlertTriangle, Info, CheckCircle } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { BEFUND_SCHWERE_TEXT_CLASS } from '../lib/colors'
 
 export type CheckSchwere = 'error' | 'warning' | 'info' | 'ok'
 
@@ -18,12 +19,13 @@ export interface SeverityConfig {
   colorClass: string
 }
 
-/** Severity → Icon + Farbe. Eine Datenrolle = eine Farbe (Regel 0a). */
+/** Severity → Icon + Farbe. Eine Datenrolle = eine Farbe (Regel 0a); die Farbe aus der einen Zuordnung
+ *  `lib/colors.ts::BEFUND_SCHWERE_TEXT_CLASS`, die auch das Symbol «siehe Daten-Checker» am Wert nimmt. */
 export const SEVERITY_CONFIG: Record<CheckSchwere, SeverityConfig> = {
-  error: { icon: XCircle, colorClass: 'text-red-500' },
-  warning: { icon: AlertTriangle, colorClass: 'text-amber-500' },
-  info: { icon: Info, colorClass: 'text-blue-500' },
-  ok: { icon: CheckCircle, colorClass: 'text-green-500' },
+  error: { icon: XCircle, colorClass: BEFUND_SCHWERE_TEXT_CLASS.error },
+  warning: { icon: AlertTriangle, colorClass: BEFUND_SCHWERE_TEXT_CLASS.warning },
+  info: { icon: Info, colorClass: BEFUND_SCHWERE_TEXT_CLASS.info },
+  ok: { icon: CheckCircle, colorClass: BEFUND_SCHWERE_TEXT_CLASS.ok },
 }
 
 /** Sprechende Labels je Backend-Kategorie (CheckKategorie-Enum). */

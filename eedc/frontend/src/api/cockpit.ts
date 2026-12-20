@@ -6,6 +6,7 @@
 
 import { api } from './client'
 import type { AktuellerMonatResponse, WpGeraetZeile, WpMoeglichZeile } from './aktuellerMonat'
+import type { BefundVerweis } from './energie_profil'
 
 // =============================================================================
 // Types
@@ -572,6 +573,10 @@ export interface CockpitJahr {
   vergleichs_monate: number[]
   vorjahr: JahrVergleich | null
   oe_jahr: JahrVergleichMittel | null
+  /** HP-1: je Befund, der einen Monat des Jahres nennt, ein Verweis mit einer Zeile — das Symbol am Vergleich. */
+  datenlage_verweise?: BefundVerweis[]
+  /** Die Beschriftung der Summen dazu («Summe unvollständig»); `null` ohne Befund. */
+  datenlage_beschriftung?: string | null
 }
 
 // =============================================================================

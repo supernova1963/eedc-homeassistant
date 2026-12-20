@@ -183,6 +183,7 @@ export const GRUND_TEXT: Record<string, string> = {
   ohne_tagesvergleich: 'kein Tagesvergleich (Energie über Mitternacht gebündelt oder Werte verworfen)',
   keine_prognose: 'keine Prognose',
   nicht_in_allen_zeilen: 'nicht jede Zeile der Prognosegüte hat einen Wert',
+  pv_randluecke: 'PV-Zähler deckt den Tag nicht ganz',
 }
 export function grundText(grund: string | null): string {
   if (grund === null) return 'ja'

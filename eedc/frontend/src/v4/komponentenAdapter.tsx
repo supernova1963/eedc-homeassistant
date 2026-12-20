@@ -445,8 +445,10 @@ function pvVerlauf(
   }
   const hatModulwerte = module.some((m) => gemessen.has(m.id))
   const kwpAnteil = (m: Investition, erz: number) => totalKwp > 0 ? erz * (m.leistung_kwp_effektiv ?? 0) / totalKwp : 0
-  const modulWert = (m: Investition, j: number, erz: number) => hatModulwerte
-    ? (gemessen.get(m.id)?.get(j) ?? 0)
+  // Ein Jahr ohne Wert des Moduls ist `null` — die Zeile trägt dann keinen Schlüssel des Moduls: Tooltip und
+  // Monatstabelle zeigen kein «0 kWh» (Tabelle «—»); eine gemessene 0 bleibt 0 (Harte Regel Nr. 2 c und Nr. 6).
+  const modulWert = (m: Investition, j: number, erz: number): number | null => hatModulwerte
+    ? (gemessen.get(m.id)?.get(j) ?? null)
     : kwpAnteil(m, erz)
   // Kennzeichnung datengetrieben: nur wenn das Backend die Werte als verteilt
   // meldet (oder der Fallback greift), ist hier gerechnet statt gemessen.
@@ -469,15 +471,19 @@ function pvVerlauf(
   const rows: VerlaufRow[] = [...jahr.keys()].sort((a, b) => a - b).map((j) => {
     const y = jahr.get(j)!
     const row: VerlaufRow = { name: String(j), direkt: Math.round(y.direkt), sladung: Math.round(y.speicher), einsp: Math.round(y.einsp) }
-    for (const m of module) row[`m${m.id}`] = Math.round(modulWert(m, j, y.erz))
+    for (const m of module) {
+      const w = modulWert(m, j, y.erz)
+      if (w != null) row[`m${m.id}`] = Math.round(w)
+    }
     for (const z of zusatzAktiv) row[z.key] = Math.round(y.zusatz[z.key] ?? 0)
     if (y.bkwGeschaetzt > 0) row.bkwGeschaetzt = Math.round(y.bkwGeschaetzt)
     return row
   })
   const ges = [...jahr.values()].reduce((a, v) => ({ erz: a.erz + v.erz, direkt: a.direkt + v.direkt, speicher: a.speicher + v.speicher, einsp: a.einsp + v.einsp }), { erz: 0, direkt: 0, speicher: 0, einsp: 0 })
   const gesZusatz = (key: string) => [...jahr.values()].reduce((s, v) => s + (v.zusatz[key] ?? 0), 0)
-  const modulSumme = (m: Investition) => hatModulwerte
-    ? (pvStrings?.strings.find((s) => s.investition_id === m.id)?.ist_gesamt_kwh ?? 0)
+  // Ein String ohne Jahr mit Wert hat keine Summe (`null`): der Verteilungsbalken zeigt «—», nicht «0 kWh» (wie `modulWert`).
+  const modulSumme = (m: Investition): number | null => hatModulwerte
+    ? (pvStrings?.strings.find((s) => s.investition_id === m.id)?.ist_gesamt_kwh ?? null)
     : kwpAnteil(m, ges.erz)
   return {
     bars, rows, gestapelt: true,

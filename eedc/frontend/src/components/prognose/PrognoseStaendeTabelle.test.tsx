@@ -49,6 +49,10 @@ describe('O-8 · Stände eines Tages', () => {
     null0.unmount()
     const laeuft = render(<PrognoseStaendeTabelle antwort={antwort({ ist_kwh: null, ist_grund: 'heute_laeuft' })} />)
     expect(laeuft.container.textContent).toContain('Ertrag gemessen: — (der Tag läuft noch)')
+    laeuft.unmount()
+    const rand = render(<PrognoseStaendeTabelle antwort={antwort({ ist_kwh: null, ist_grund: 'pv_randluecke' })} />)
+    expect(rand.container.querySelector('[data-testid="staende-ist"]')?.textContent)
+      .toBe('Ertrag gemessen: — (PV-Zähler deckt den Tag nicht ganz)')
   })
 
   it('Tag ohne Tagesvergleich: das Ist steht, der Satz sagt, dass er in keiner Güte zählt', () => {

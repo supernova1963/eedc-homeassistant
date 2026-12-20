@@ -419,6 +419,43 @@ describe('KOMPONENTEN_ADAPTER', () => {
     expect(erzeugung?.herkunft).toBeUndefined()
   })
 
+  it('PV ④ Verlauf: ein Jahr ohne Wert des Moduls trägt keinen Schlüssel (kein «0 kWh»), eine gemessene 0 bleibt 0', async () => {
+    zweiModule()
+    listAggregiert.mockResolvedValue([
+      { jahr: 2024, pv_erzeugung_kwh: 800, eigenverbrauch_kwh: 300, einspeisung_kwh: 500 },
+      { jahr: 2025, pv_erzeugung_kwh: 1000, eigenverbrauch_kwh: 400, einspeisung_kwh: 600 },
+    ])
+    getPVStringsGesamtlaufzeit.mockResolvedValue({
+      ist_quelle: 'gemessen',
+      strings: [
+        { investition_id: 11, ist_quelle: 'gemessen', ist_gesamt_kwh: 1500,
+          jahreswerte: [{ jahr: 2024, ist_kwh: 800 }, { jahr: 2025, ist_kwh: 700 }] },
+        // Nord: 2024 ohne Wert (null), 2025 gemessen 0.
+        { investition_id: 12, ist_quelle: 'gemessen', ist_gesamt_kwh: 0,
+          jahreswerte: [{ jahr: 2024, ist_kwh: null }, { jahr: 2025, ist_kwh: 0 }] },
+      ],
+    })
+    let [g] = await KOMPONENTEN_ADAPTER['pv-module'].fetch(1)
+    const [r24, r25] = g.verlauf!.rows
+    expect(r24).toMatchObject({ name: '2024', m11: 800 })
+    expect('m12' in r24).toBe(false)
+    expect(r25).toMatchObject({ name: '2025', m11: 700, m12: 0 })
+    // Verteilungsbalken: die gemessene Summe 0 bleibt 0; ein String ohne Jahr mit Wert hat keine Summe (null ⇒ «—»).
+    const summen = () => g.verlauf?.verteilungen?.find((v) => v.titel === 'Erzeugung nach Modul')?.segmente.map((s) => s.wert)
+    expect(summen()).toEqual([1500, 0])
+    getPVStringsGesamtlaufzeit.mockResolvedValue({
+      ist_quelle: 'gemessen',
+      strings: [
+        { investition_id: 11, ist_quelle: 'gemessen', ist_gesamt_kwh: 1500,
+          jahreswerte: [{ jahr: 2024, ist_kwh: 800 }, { jahr: 2025, ist_kwh: 700 }] },
+        { investition_id: 12, ist_quelle: 'fehlt', ist_gesamt_kwh: null,
+          jahreswerte: [{ jahr: 2024, ist_kwh: null }, { jahr: 2025, ist_kwh: null }] },
+      ],
+    })
+    ;[g] = await KOMPONENTEN_ADAPTER['pv-module'].fetch(1)
+    expect(summen()).toEqual([1500, null])
+  })
+
   it('PV ④ Verlauf: quelle = verteilt ⇒ Werte vom Endpoint MIT Kennzeichnung (A4/b2)', async () => {
     zweiModule()
     getPVStringsGesamtlaufzeit.mockResolvedValue(

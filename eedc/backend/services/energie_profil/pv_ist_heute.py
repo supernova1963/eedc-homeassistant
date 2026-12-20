@@ -122,17 +122,23 @@ async def pv_ist_gemessen_je_tag(db: AsyncSession, anlage_id: int, tageszeilen: 
     return await ks.pv_ist_je_tag(db, anlage_id, tageszeilen, summe=pv_ist_gemessen_kwh)
 
 
-async def pv_randluecke_tage(db: AsyncSession, anlage_id: int, von: date, bis: date) -> frozenset[date]:
+async def pv_randluecke_tage(db: AsyncSession, anlage_id: int, von: date, bis: date, *,
+                             mit_wert: bool = False) -> frozenset[date]:
     """Die abgeschlossenen Kanal-Tage ``von`` … ``bis``, an denen ein PV-Zähler den Tag nicht ganz deckt (Lücke am Rand,
     ``KanalTag.randluecke_kategorien``) — für die Prognose kein Vergleichstag (HP-3, docs/HA-PARITAET.md; Leser: das
-    Korrekturprofil über ``pv_stunden_der_tage``; ``kanal_stunden.pv_ist_je_tag`` trägt dieselbe Marke)."""
+    Korrekturprofil über ``pv_stunden_der_tage``; ``kanal_stunden.pv_ist_je_tag`` trägt dieselbe Marke).
+    ``mit_wert``: nur die Tage, an denen der PV-Zähler eine Zeile führt (``pv_ist_gemessen_kwh`` nicht ``None``, dieselbe
+    Frage wie ``kanal_stunden._MitZielen.pv_mit_wert``) — der Grund «PV-Zähler deckt den Tag nicht ganz» der Tage neben der
+    Prognosegüte (``prognose_genauigkeit_service.tage_der_tabelle``); ein Tag ganz ohne Zeile bleibt «kein PV-Messwert»."""
+    from backend.core.berechnungen.energie import pv_ist_gemessen_kwh
     from backend.services.energie_profil.kanal_stunden import _kanal_tage_ab_erstem_stand
     from backend.services.kanal.pv_stunden import KATEGORIE_PV
 
     if von > bis:
         return frozenset()
     kanal = await _kanal_tage_ab_erstem_stand(db, anlage_id, von, bis)
-    return frozenset(d for d, k in kanal.items() if KATEGORIE_PV in k.randluecke_kategorien)
+    return frozenset(d for d, k in kanal.items() if KATEGORIE_PV in k.randluecke_kategorien
+                     and (not mit_wert or pv_ist_gemessen_kwh(k.komponenten_kwh) is not None))
 
 
 async def pv_stunden_der_tage(db: AsyncSession, anlage_id: int, von: date, bis: date, *,
