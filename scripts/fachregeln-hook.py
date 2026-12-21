@@ -14,11 +14,19 @@ Verhalten
   ``additionalContext`` in die Sitzung.
 * ``SessionStart`` mit ``source`` ``compact`` (das Gespräch wurde zusammengefasst): gibt die Abschnitte aller Bereiche,
   die diese Sitzung schon gesehen hat, sofort wieder aus. ``source`` ``clear``: leert «ausgegeben» (der Kontext ist weg).
-* ``PostCompact`` (kommt laut Messung vom 13.12.2026 nach SessionStart «compact»): leert «ausgegeben» der übrigen Merker
-  der Sitzung, und den eigenen nur, wenn SessionStart ihn nicht eben nachgereicht hat — der nächste Zugriff gibt dann
-  wieder aus. So geht der Abschnitt nach einer Zusammenfassung nie verloren, auch wenn eines der beiden Ereignisse fehlt.
+* ``PostCompact`` (kommt laut Messung vom 13.12.2026 nach SessionStart «compact»): leert «ausgegeben» des eigenen Merkers
+  nur, wenn SessionStart ihn nicht eben nachgereicht hat — der nächste Zugriff gibt dann wieder aus. So geht der
+  Abschnitt nach einer Zusammenfassung nie verloren, auch wenn eines der beiden Ereignisse fehlt.
   Gemessen (``claude -p``, manuelles ``/compact``): beide Ereignisse feuern, ohne ``agent_id``, und der Text beider kam
-  in der fortgesetzten Sitzung an; für eine Zusammenfassung in einer Unter-Sitzung ist das nicht gemessen.
+  in der fortgesetzten Sitzung an.
+* **Wessen Kontext zusammengefasst wurde** (gemessen 21.12.2026 an Merkern und Mitschriften, Claude Code 2.1.348): die
+  Zusammenfassung einer Unter-Sitzung trägt ihre ``agent_id`` an beiden Ereignissen (42 von 42 Unter-Sitzungen mit
+  Nachreichung hatten danach «nachgereicht» zurückgesetzt — das tut nur ``PostCompact`` am eigenen Merker). Trägt ein
+  Ereignis eine ``agent_id``, betrifft es nur den Merker dieser Unter-Sitzung; die Haupt-Sitzung und die übrigen
+  Unter-Sitzungen bleiben stehen (vorher gab die Haupt-Sitzung danach jeden Bereich erneut aus: 25 Wiederholungen vom
+  13. bis 21.12.2026, alle nach der Zusammenfassung einer Unter-Sitzung). Ohne ``agent_id`` ist nicht sicher zu
+  erkennen, wessen Kontext es war (ältere Fassungen senden sie an keinem der beiden Ereignisse): dann werden wie bisher
+  «ausgegeben» aller übrigen Merker der Sitzung geleert — das kostet höchstens eine Wiederholung, nie den Abschnitt.
 
 Pflichtlektüre mit Sperre (Konzept «E-Mobilität abschließen», Entscheidung 9, 15.12.2026)
 --------------------------------------------------------------------------------------------
@@ -523,15 +531,20 @@ def pruefe_sperre(eingabe: dict, quelle: Path = QUELLE, wurzel: Path = WURZEL) -
 # ── Ablauf ──────────────────────────────────────────────────────────────────────────────────────────
 
 
-def _vergessen_in_der_sitzung(datei: Path, ausser: Path | None = None) -> None:
+def _vergessen_in_der_sitzung(datei: Path, ausser: Path | None = None, nur_eigener: bool = False) -> None:
     """Leert «ausgegeben» in allen Merkern der Sitzung (Haupt- und Unter-Sitzungen) außer ``ausser``.
 
-    Eine Zusammenfassung trägt laut Messung (13.12.2026, ``claude -p``) keine ``agent_id``; ob sie die Haupt-Sitzung oder
-    eine Unter-Sitzung betraf, ist deshalb nicht sicher zu erkennen. Alle Merker der Sitzung zu leeren kostet höchstens eine
-    Wiederholung des Abschnitts, nie seinen Verlust.
+    ``nur_eigener`` (das Ereignis trägt eine ``agent_id``, gemessen 21.12.2026): nur ``datei`` selbst kommt in Frage —
+    die Zusammenfassung einer Unter-Sitzung lässt die Merker der Haupt-Sitzung und der übrigen Unter-Sitzungen stehen.
+    Ohne ``agent_id`` ist nicht sicher zu erkennen, wessen Kontext zusammengefasst wurde (Messung 13.12.2026,
+    ``claude -p``: keine ``agent_id``; ältere Fassungen senden sie auch in Unter-Sitzungen nicht). Dann alle Merker der
+    Sitzung zu leeren kostet höchstens eine Wiederholung des Abschnitts, nie seinen Verlust.
     """
     try:
-        nachbarn = sorted(datei.parent.glob("*.json")) if datei.parent.is_dir() else []
+        if nur_eigener:
+            nachbarn = [datei] if datei.is_file() else []
+        else:
+            nachbarn = sorted(datei.parent.glob("*.json")) if datei.parent.is_dir() else []
     except OSError:
         nachbarn = []
     for f in nachbarn:
@@ -548,6 +561,7 @@ def verarbeite(eingabe: dict, quelle: Path = QUELLE, wurzel: Path = WURZEL, jetz
     jetzt = time.time() if jetzt is None else jetzt
     ereignis = eingabe.get("hook_event_name") or ""
     datei = _merker_datei(eingabe)
+    unter_sitzung = bool(eingabe.get("agent_id"))  # die Zusammenfassung betraf genau diese Unter-Sitzung
     if ereignis == "PreToolUse":
         return pruefe_sperre(eingabe, quelle, wurzel)
     if ereignis in ("PostCompact", "SessionStart") and (ereignis == "PostCompact" or eingabe.get("source") in
@@ -561,7 +575,7 @@ def verarbeite(eingabe: dict, quelle: Path = QUELLE, wurzel: Path = WURZEL, jetz
         # nachgereicht, bleibt dieser Merker stehen; sonst wird er geleert, und der nächste Zugriff gibt wieder aus.
         d = _lies_merker(datei)
         frisch = jetzt - d["nachgereicht"] < NACHREICHUNG_GILT_S
-        _vergessen_in_der_sitzung(datei, ausser=datei if frisch else None)
+        _vergessen_in_der_sitzung(datei, ausser=datei if frisch else None, nur_eigener=unter_sitzung)
         if frisch:  # die Nachreichung gilt für genau eine Zusammenfassung
             d = _lies_merker(datei)
             d["nachgereicht"] = 0.0
@@ -570,11 +584,12 @@ def verarbeite(eingabe: dict, quelle: Path = QUELLE, wurzel: Path = WURZEL, jetz
     if ereignis == "SessionStart":
         quelle_art = eingabe.get("source") or ""
         if quelle_art == "clear":
-            _vergessen_in_der_sitzung(datei)
+            _vergessen_in_der_sitzung(datei, nur_eigener=unter_sitzung)
             return None
         if quelle_art != "compact":
             return None
-        _vergessen_in_der_sitzung(datei, ausser=datei)
+        if not unter_sitzung:
+            _vergessen_in_der_sitzung(datei, ausser=datei)
         d = _lies_merker(datei)
         if not d["gesehen"]:
             return None

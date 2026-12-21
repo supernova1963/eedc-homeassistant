@@ -11,7 +11,9 @@ Kopie unter ``tmp_path/scripts``.
 Geprüft: Sperre vor dem Lesen · frei nach dem Lesen · Teil-Lesen zählt erst, wenn die Teile die Datei decken ·
 Unter-Sitzung getrennt · nach einer Zusammenfassung (SessionStart «compact», PostCompact) wieder gesperrt · Datei
 außerhalb des Bereichs frei · Bereich ohne Pflichtlektüre frei · Dokument selbst und ``FACHREGELN.md`` gesperrt, das
-Anlegen der noch fehlenden Pflichtlektüre frei · Bash wird nie gesperrt · kaputte Eingabe ⇒ keine Sperre, Exit 0.
+Anlegen der noch fehlenden Pflichtlektüre frei · Bash wird nie gesperrt · kaputte Eingabe ⇒ keine Sperre, Exit 0 ·
+die Zusammenfassung einer Unter-Sitzung (``agent_id`` am Ereignis, gemessen 21.12.2026) leert «ausgegeben» nur ihres
+eigenen Merkers, ohne ``agent_id`` alle Merker der Sitzung (Gegenprobe); die Sperre bleibt sitzungsweit.
 
 Läuft nur im Source-of-Truth-Repo (im Standalone-Spiegel fehlt ``scripts/``). Schwester: ``test_fachregeln_waechter.py``.
 """
@@ -183,6 +185,37 @@ def test_nach_der_zusammenfassung_wieder_gesperrt(welt):
         rufe({"session_id": "s1", **ereignis})
         assert _gesperrt(rufe(_aendern(wurzel, "src/probe_rechnung.py"))), ereignis
         assert _gesperrt(rufe(_aendern(wurzel, "src/probe_rechnung.py", agent="u1"))), f"Unter-Sitzung, {ereignis}"
+
+
+def test_zusammenfassung_einer_unter_sitzung_leert_nur_ihren_merker(welt):
+    """Beobachtet 21.12.2026: jede Zusammenfassung einer Unter-Sitzung gab der Haupt-Sitzung den Bereich erneut."""
+    wurzel, rufe = welt
+
+    def zugriff(agent: str | None = None) -> bool:
+        e = {"hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Read",
+             "tool_input": {"file_path": str(wurzel / "src" / "ohne_rechnung.py")}}
+        if agent:
+            e["agent_id"] = agent
+        antwort = rufe(e)
+        return bool(antwort) and "Fachregeln «Ohne»" in json.loads(antwort)["hookSpecificOutput"]["additionalContext"]
+
+    assert zugriff() and zugriff("u1") and zugriff("u2"), "erster Zugriff je Merker gibt aus"
+    rufe(_lesen(wurzel))  # Pflichtlektüre der Haupt-Sitzung
+    # u1 wird zusammengefasst: SessionStart reicht nach (nur u1), PostCompact danach lässt alle Merker stehen.
+    antwort = rufe({"hook_event_name": "SessionStart", "source": "compact", "session_id": "s1", "agent_id": "u1"})
+    assert antwort and "Fachregeln «Ohne»" in antwort
+    rufe({"hook_event_name": "PostCompact", "trigger": "auto", "session_id": "s1", "agent_id": "u1"})
+    assert not zugriff() and not zugriff("u2"), "Haupt-Sitzung und u2 bekommen ihn nicht erneut"
+    assert not zugriff("u1"), "u1 hat ihn eben nachgereicht bekommen"
+    assert _gesperrt(rufe(_aendern(wurzel, "src/probe_rechnung.py"))), "die Sperre bleibt sitzungsweit (unverändert)"
+    # PostCompact von u1 ohne Nachreichung: nur u1 gibt beim nächsten Zugriff wieder aus.
+    rufe({"hook_event_name": "PostCompact", "trigger": "auto", "session_id": "s1", "agent_id": "u1"})
+    assert zugriff("u1") and not zugriff() and not zugriff("u2")
+    rufe({"hook_event_name": "SessionStart", "source": "clear", "session_id": "s1", "agent_id": "u2"})
+    assert zugriff("u2") and not zugriff() and not zugriff("u1"), "«clear» einer Unter-Sitzung nur für sie"
+    # Gegenprobe: ohne agent_id ist nicht ablesbar, wessen Kontext es war — alle Merker der Sitzung werden geleert.
+    rufe({"hook_event_name": "PostCompact", "trigger": "auto", "session_id": "s1"})
+    assert zugriff() and zugriff("u1") and zugriff("u2")
 
 
 def test_ausserhalb_ohne_pflichtlektuere_bash_und_dokument_selbst(welt):
