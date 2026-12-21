@@ -1685,6 +1685,15 @@ async def init_db():
     # Asynchrone Daten-Migrationen (idempotent über migrations-Tabelle)
     await _run_data_migrations()
 
+    # N-883: die höchsten je vergebenen Nummern (Anlage, Komponente) heben — bei jedem Start, auch nach einem
+    # Zurückspielen; ohne DDL, idempotent. Ein Fehler hält den Start nicht auf (dann gilt die bisherige Ablage).
+    from backend.core.nummernvergabe import ablage_heben
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(ablage_heben)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"N-883 Nummern-Ablage nicht gehoben: {type(e).__name__}: {e}")
+
 
 async def get_db() -> AsyncSession:
     """

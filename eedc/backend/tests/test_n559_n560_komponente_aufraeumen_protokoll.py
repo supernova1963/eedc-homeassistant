@@ -8,7 +8,7 @@ Vorzeichen-Umkehr, in `invertieren`; bei einem HA-Sensor zusätzlich im klassisc
 räumte nur den klassischen Teil. Die Proben gehen deshalb **über die echte Fläche**
 (Routen `set_feld_quelle`/`set_feld_invert`), nicht über eine gebaute Form.
 
-⚠ **Warum das mehr als Ordnung ist:** SQLite vergibt die ID der zuletzt angelegten
+⚠ **Warum das mehr als Ordnung ist:** bis N-883 vergab SQLite die ID der zuletzt angelegten
 Investition nach dem Löschen wieder (das Schema trägt kein `AUTOINCREMENT`,
 gemessen §13). Eine liegengebliebene Zuordnung gälte dann für die nächste Komponente.
 
@@ -103,7 +103,8 @@ async def test_loeschen_raeumt_alle_drei_ablagen_und_laesst_die_nachbarin(db):
 
 
 async def test_wiederverwendete_id_erbt_keine_zuordnung(db):
-    """Die Folge, gegen die N-559 baut: dieselbe ID, eine andere Komponente."""
+    """Die Folge, gegen die N-559 baut: dieselbe ID, eine andere Komponente — seit N-883 kommt die ID nicht wieder
+    (``core/nummernvergabe.py``); das Räumen bleibt für den Altbestand."""
     a = await _anlage(db)
     alt = await _wallbox(db, a, "Alt")
     await _ordne_zu(db, a, alt.id)
@@ -113,7 +114,7 @@ async def test_wiederverwendete_id_erbt_keine_zuordnung(db):
 
     neu = await _wallbox(db, a, "Neu")
     await db.commit()
-    assert neu.id == alt_id, "SQLite vergibt die höchste ID nach dem Löschen wieder (kein AUTOINCREMENT)"
+    assert neu.id == alt_id + 1, "N-883: die gelöschte höchste Nummer kommt nicht wieder (ohne Riegel: alt_id)"
     await db.refresh(a)
     assert _reste(a.sensor_mapping, neu.id) == {"quellen": [], "invertieren": [], "investitionen": []}
 

@@ -60,8 +60,9 @@ async def test_demo_antwort_und_mengen(db):
 
 
 async def test_demo_geraete_ids_in_reihenfolge(db):
-    """Reihenfolge ist Vertrag: IDs 1…11 in Anlage-Reihenfolge, WP = ID 4 (`live_dashboard.py` verlässt sich darauf)."""
-    from backend.api.routes.import_export.demo_data import create_demo_data
+    """Reihenfolge ist Vertrag: IDs 1…11 in Anlage-Reihenfolge, WP = ID 4 (`live_dashboard.py` ordnet je Typ zu). N-883: nach
+    «Demo löschen» gehen die Nummern weiter, keine kommt wieder."""
+    from backend.api.routes.import_export.demo_data import create_demo_data, delete_demo_data
 
     await create_demo_data(db=db)
     await db.commit()
@@ -87,6 +88,13 @@ async def test_demo_geraete_ids_in_reihenfolge(db):
         (2, "Standardtarif 2024", date(2024, 4, 1)),
         (3, "M-Strom Privat", date(2025, 1, 1)),
     ]
+
+    # N-883: löschen und neu anlegen — Anlage 2, Geräte 12 … 22 (ohne Riegel vergäbe SQLite 1 und 1 … 11 wieder).
+    await delete_demo_data(db=db)
+    await create_demo_data(db=db)
+    await db.commit()
+    assert (await db.execute(select(Anlage.id))).scalars().all() == [2]
+    assert (await db.execute(select(Investition.id).order_by(Investition.id))).scalars().all() == list(range(12, 23))
 
 
 async def test_demo_monatswerte_stichproben(db):

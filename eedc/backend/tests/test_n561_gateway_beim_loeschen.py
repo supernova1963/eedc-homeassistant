@@ -134,11 +134,11 @@ async def test_wiederverwendete_id_bekommt_keine_gateway_werte(db, gateway):
 
     neu = await _wallbox(db, a, "Neu")
     await db.commit()
-    assert neu.id == alt_id, "SQLite vergibt die höchste ID wieder (§13.2)"
-    ziel = f"inv/{neu.id}_"
-    assert not [z for z in await _zeilen(db) if ziel in (z.ziel_key or "")]
-    assert not [m for m in gateway.reloads[-1] if ziel in (m.ziel_key or "")], \
-        "kein abonniertes Topic zielt auf die neue Komponente"
+    assert neu.id == alt_id + 1, "N-883: die gelöschte höchste Nummer kommt nicht wieder (§13.2: ohne Riegel alt_id)"
+    for ziel in (f"inv/{alt_id}_", f"inv/{neu.id}_"):
+        assert not [z for z in await _zeilen(db) if ziel in (z.ziel_key or "")]
+        assert not [m for m in gateway.reloads[-1] if ziel in (m.ziel_key or "")], \
+            "kein abonniertes Topic zielt auf die alte oder die neue Komponente"
 
 
 async def test_gateway_route_loescht_weiter_und_meldet_404(db, gateway):

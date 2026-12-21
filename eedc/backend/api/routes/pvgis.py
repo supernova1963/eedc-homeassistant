@@ -35,6 +35,7 @@ from backend.models.investition import Investition, InvestitionTyp
 from backend.utils.investition_filter import aktiv_jetzt
 from backend.models.pvgis_prognose import PVGISPrognose as PVGISPrognoseModel, PVGISMonatsprognose
 from backend.services.prognose_auswahl import lade_aktive_prognose
+from backend.services.pvgis_soll import lade_erzeuger
 from backend.services.pvgis_aktualitaet import pruefe_prognose
 from backend.services import horizont_profil
 from backend.services.pv_orientation import ausrichtung_text, get_pv_neigung, ist_ost_west
@@ -1010,15 +1011,16 @@ async def get_aktive_prognose(
     # Per-Modul-Infos aufbauen (für Multi-String-Anzeige im Frontend)
     module_info: list[dict] = []
     if prognose.module_monatswerte:
-        inv_ids = [int(k) for k in prognose.module_monatswerte.keys()]
-        result_inv = await db.execute(
-            select(Investition).where(Investition.id.in_(inv_ids))
-        )
-        inv_by_id = {inv.id: inv for inv in result_inv.scalars().all()}
+        # N-883: nur PV-Erzeuger DIESER Anlage (derselbe Ladepfad wie der SOLL-Maßstab) — ein Schlüssel eines gelöschten
+        # oder fremden Geräts (Altbestand vor dem Räumen beim Löschen) erscheint nicht als «Modul <Nummer>» und nicht mit
+        # dem Namen eines fremden Geräts.
+        inv_by_id = {inv.id: inv for inv in await lade_erzeuger(db, anlage_id)}
 
         for inv_id_str, monatsdaten in prognose.module_monatswerte.items():
             inv_id = int(inv_id_str)
             inv = inv_by_id.get(inv_id)
+            if inv is None:
+                continue
             # kWp über den Typ-DISPATCHER (ADR-002/P3-a): sonst zeigt die
             # gespeicherte Prognose für ein nur im `parameter` gepflegtes
             # Modul (#229) „0,0 kWp" — und für ein Balkonkraftwerk aus dem

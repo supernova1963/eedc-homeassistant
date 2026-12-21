@@ -85,10 +85,14 @@ async def lade_soll_quelle(db: AsyncSession, anlage_id: int) -> Optional[SollQue
     if prognose is None:
         return None
 
+    # N-883: nur Schlüssel heutiger PV-Erzeuger DIESER Anlage — ein Schlüssel eines gelöschten oder fremden Geräts
+    # (Altbestand vor dem Räumen beim Löschen) ist kein Modul-Maßstab und kippt den Weg nicht weg vom Anlagen-SOLL.
+    eigene = {inv.id for inv in await lade_erzeuger(db, anlage_id)}
     modul_je_monat: dict[int, dict[int, float]] = {}
     for inv_id_str, monatsdaten in (prognose.module_monatswerte or {}).items():
         try:
-            modul_je_monat[int(inv_id_str)] = _monatsmap(monatsdaten)
+            if int(inv_id_str) in eigene:
+                modul_je_monat[int(inv_id_str)] = _monatsmap(monatsdaten)
         except (TypeError, ValueError):
             continue
 

@@ -214,10 +214,37 @@ async def _broker_eingerichtet(db) -> bool:
     return await broker_konfiguriert(db) or await export_aktiviert(db)
 
 
-async def _ruecknahme_protokollieren(db, ergebnis: Optional[dict], wessen: str, anlass: str, nummer: int) -> None:
+async def sensoren_des_geloeschten_geraets_zuruecknehmen(db, anlage, inv) -> None:
+    """«Komponente loeschen» (N-883, 21.12.2026): nimmt die geraetebezogenen MQTT-Sensoren des Geraets aus Home
+    Assistant zurueck — derselbe Weg wie beim Loeschen der Anlage (``remove_sensors`` ueber eine Verbindung, Frist
+    ``LOESCHEN_FRIST_S``), nur mit den Tripeln dieses Geraets und **ohne** ``anlage_id_bestand``: die bestandsgetriebene
+    Haelfte raeumte alles unter dem Praefix der Anlage, auch die Sensoren der Geraete, die bleiben.
+
+    Laeuft vor dem Loeschen und nur mit eingerichtetem Broker. Scheitert der Broker, wird das Geraet trotzdem geloescht;
+    das Protokoll sagt, dass die Sensoren stehen geblieben sind (der Knopf «MQTT-Sensoren entfernen» der Anlage raeumt
+    sie dann ueber den Bestand unter dem Praefix der Anlage). Keine Ablage in ``mqtt_export_reste`` — die fuehrt
+    Anlagen-Nummern.
+    """
+    if not await _broker_eingerichtet(db):
+        return
+    client = MQTTClient(await resolve_broker_config(db))
+    ergebnis = None
+    if client.is_available:
+        from backend.services.ha_sensors_export import get_all_sensor_definitions
+        eintraege = [(d, anlage.id, inv.id) for d in get_all_sensor_definitions()]
+        ergebnis = await _mit_frist(client.remove_sensors(eintraege), LOESCHEN_FRIST_S)
+    await _ruecknahme_protokollieren(
+        db, ergebnis, f"der Komponente {inv.bezeichnung}", "beim Löschen der Komponente", anlage.id,
+        reste_ablegen=False, anlage_id=anlage.id,
+    )
+
+
+async def _ruecknahme_protokollieren(db, ergebnis: Optional[dict], wessen: str, anlass: str, nummer: int,
+                                     *, reste_ablegen: bool = True, anlage_id: Optional[int] = None) -> None:
     """Ein Protokoll-Eintrag je Ruecknahme; ``anlage_id=None`` — die Zeile gibt es nach dem Commit nicht mehr. Blieben
     die Sensoren stehen, kommt die Nummer in die Ablage der Reste (``mqtt_export_reste``) — der Daten-Checker nennt sie
-    dann mit der Aktion «MQTT-Sensoren gelöschter Anlagen entfernen», ohne selbst am Broker zu lauschen."""
+    dann mit der Aktion «MQTT-Sensoren gelöschter Anlagen entfernen», ohne selbst am Broker zu lauschen.
+    ``reste_ablegen=False`` (Geraet, N-883): ohne Ablage; die Anlage besteht weiter und steht im Eintrag (``anlage_id``)."""
     from backend.services.activity_service import log_activity
     from backend.services.mqtt_export_reste import ablegen_nach_loeschen
 
@@ -229,11 +256,11 @@ async def _ruecknahme_protokollieren(db, ergebnis: Optional[dict], wessen: str, 
         details = (f"{ergebnis['sensoren']} Sensorstellen / {ergebnis['topics']} Topics {wessen} "
                    f"aus Home Assistant entfernt.")
     aktion = "stehen geblieben" if fehler else "entfernt"
-    if fehler:
+    if fehler and reste_ablegen:
         await ablegen_nach_loeschen(db, nummer)
     await log_activity(
         kategorie="ha_export", aktion=f"MQTT-Sensoren {anlass} {aktion}",
-        erfolg=not fehler, details=details, anlage_id=None, db=db,
+        erfolg=not fehler, details=details, anlage_id=anlage_id, db=db,
     )
 
 

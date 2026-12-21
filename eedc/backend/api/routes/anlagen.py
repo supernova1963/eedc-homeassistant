@@ -211,8 +211,9 @@ async def create_anlage(data: AnlageCreate, db: AsyncSession = Depends(get_db, s
     Returns:
         AnlageResponse: Die erstellte Anlage
     """
-    anlage = Anlage(**data.model_dump())
-    db.add(anlage)
+    # N-883: eine einmal vergebene Anlagen-Nummer kommt nie wieder (``core/nummernvergabe.py``).
+    from backend.core.nummernvergabe import mit_nummer
+    anlage = await mit_nummer(db, Anlage(**data.model_dump()))
     await db.flush()
     await db.refresh(anlage)
     return anlage
@@ -271,6 +272,8 @@ async def delete_anlage(anlage_id: int, db: AsyncSession = Depends(get_db, scope
     from backend.services.ha_mqtt_sync import sensoren_der_geloeschten_anlage_zuruecknehmen
     await sensoren_der_geloeschten_anlage_zuruecknehmen(db, anlage)
 
+    from backend.core.nummernvergabe import stand_merken
+    await stand_merken(db)   # N-883: die Nummer der Anlage und ihrer Geräte kommt nach dem Löschen nicht wieder
     await db.delete(anlage)
     from backend.services.snapshot.gehaltene_tage import loeschen as gehaltene_tage_loeschen
     await gehaltene_tage_loeschen(db, anlage_id)   # «Ein Sensor je Feld» 4b: Vermerk der gehaltenen Tage mit

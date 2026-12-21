@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.exceptions import not_found
+from backend.core.nummernvergabe import mit_nummer, stand_merken
 from backend.api.deps import get_db
 from backend.models.anlage import Anlage
 from backend.models.monatsdaten import Monatsdaten
@@ -88,9 +89,9 @@ async def _demo_anlagen(db: AsyncSession) -> list[Anlage]:
 # Form (RF-59, 5.11.2026, Bauform RF-1) — als Kommentar, weil der Docstring der Route die OpenAPI-Beschreibung ist:
 # Orchestrator = Existenz-Prüfung und die Phasen in der Reihenfolge der Nummern-Absätze — `_demo_anlage` (1.),
 # `_demo_strompreise` (2.), `_demo_investitionen` (3., liefert `_DemoGeraete`), `_demo_monatsdaten` (4., je Gerät eine
-# Monats-Phase `_demo_monat_<gerät>`), `_demo_pvgis` (5.). **Reihenfolge ist Vertrag:** die Einfüge- und Flush-Reihenfolge
-# vergibt die IDs der Demo-Geräte (Wechselrichter 1 … Heizstab 11; `live_dashboard.py` verlässt sich auf WP = ID 4) und
-# der Gerätezeilen.
+# Monats-Phase `_demo_monat_<gerät>`), `_demo_pvgis` (5.). **Reihenfolge ist Vertrag:** `mit_nummer` (N-883) vergibt die IDs der
+# Demo-Geräte in Einfüge-Reihenfolge (leere Installation: Wechselrichter 1 … Heizstab 11; nach einem Löschen höher, eine
+# Nummer kommt nicht wieder; `live_dashboard.py` ordnet die Demo-Knoten je Typ zu) und die Flush-Reihenfolge die der Gerätezeilen.
 @router.post("/demo", response_model=DemoDataResult)
 async def create_demo_data(db: AsyncSession = Depends(get_db, scope="function")):
     """
@@ -194,7 +195,7 @@ async def _demo_anlage(db: AsyncSession) -> Anlage:
         # ha_sensor_* Felder sind deprecated (siehe Anlage-Model)
         # Werden in Zukunft durch Utility Meter Konfiguration ersetzt
     )
-    db.add(anlage)
+    await mit_nummer(db, anlage)
     await db.flush()
     return anlage
 
@@ -276,7 +277,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(wechselrichter)
+    await mit_nummer(db, wechselrichter)
     await db.flush()
 
     # DC-Speicher
@@ -297,7 +298,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(speicher)
+    await mit_nummer(db, speicher)
 
     # E-Auto
     eauto = Investition(
@@ -327,7 +328,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(eauto)
+    await mit_nummer(db, eauto)
 
     # Wärmepumpe
     waermepumpe = Investition(
@@ -353,7 +354,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(waermepumpe)
+    await mit_nummer(db, waermepumpe)
 
     # Wallbox
     wallbox = Investition(
@@ -369,7 +370,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(wallbox)
+    await mit_nummer(db, wallbox)
 
     # PV-Module (3 Strings)
     pv_sued = Investition(
@@ -391,7 +392,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(pv_sued)
+    await mit_nummer(db, pv_sued)
 
     pv_ost = Investition(
         anlage_id=anlage.id,
@@ -412,7 +413,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(pv_ost)
+    await mit_nummer(db, pv_ost)
 
     pv_west = Investition(
         anlage_id=anlage.id,
@@ -433,7 +434,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(pv_west)
+    await mit_nummer(db, pv_west)
 
     # Balkonkraftwerk
     balkonkraftwerk = Investition(
@@ -453,7 +454,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(balkonkraftwerk)
+    await mit_nummer(db, balkonkraftwerk)
 
     # Mini-BHKW
     mini_bhkw = Investition(
@@ -469,7 +470,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(mini_bhkw)
+    await mit_nummer(db, mini_bhkw)
 
     # Sonstiges/VERBRAUCHER — bewusst als Gegenstück zum Mini-BHKW oben.
     # Bis 17.08.2026 kannte der Demo-Bestand unter `sonstiges` **nur** einen
@@ -491,7 +492,7 @@ async def _demo_investitionen(db: AsyncSession, anlage: Anlage) -> _DemoGeraete:
         },
         aktiv=True,
     )
-    db.add(heizstab)
+    await mit_nummer(db, heizstab)
 
     await db.flush()
 
@@ -774,6 +775,7 @@ async def delete_demo_data(db: AsyncSession = Depends(get_db, scope="function"))
     from backend.services.ha_mqtt_sync import sensoren_der_geloeschten_anlage_zuruecknehmen
     from backend.services.snapshot.gehaltene_tage import loeschen as gehaltene_tage_loeschen
 
+    await stand_merken(db)   # N-883: die höchsten Nummern bleiben vergeben
     for anlage in anlagen:
         # 4.12.2026: wie «Anlage löschen» — die MQTT-Sensoren der Anlage gehen mit, vor dem Löschen (die Belegung braucht
         # ihre Komponenten); ein nicht erreichbarer Broker hält das Löschen nicht auf.

@@ -244,6 +244,10 @@ Unter **Einstellungen → Komponenten** legst du deine Geräte an und pflegst ih
 
 > **Erfassen ≠ Auswerten:** Hier werden Geräte **angelegt und konfiguriert**. Ihre Kennzahlen und Verläufe siehst du in der Komponenten-Achse (Teil II).
 
+> **Komponente löschen: die Nummer kommt nicht wieder.** Jede Komponente und jede Anlage bekommt eine Nummer, die eedc nur einmal vergibt — auch nach dem Löschen und nach dem Zurückspielen eines Vollbackups. Beim Löschen einer Komponente löscht eedc ihre Werte, Zuordnungen, MQTT-Zählerstände, die zwischengespeicherten Live-Werte und ihren Teil der PVGIS-Prognose mit und nimmt, wenn ein MQTT-Broker eingerichtet ist, ihre Sensoren in Home Assistant zurück (s. [§6.3](#63-mqtt-export)). Eine neu angelegte Komponente beginnt leer.
+>
+> ⚠ **Mit einer älteren Version** konnte eine neue Komponente die Nummer einer zuvor gelöschten bekommen und zeigte dann deren Tageswerte — etwa Kompressor-Starts, Betriebsstunden oder MQTT-Tageswerte aus der Zeit vor ihrer Anlage. Diese übernommenen Werte bleiben. Willst du sie loswerden: ein Vollbackup machen ([§8.3](#83-backup)), die Komponente löschen und neu anlegen — sie bekommt eine neue Nummer und übernimmt nichts. Ihre eigenen Werte und Sensor-Zuordnungen gehen dabei verloren; die Zuordnungen legst du neu an.
+
 ### 3.1 Parent-Child-Beziehungen
 
 | Typ | Wechselrichter-Zuordnung | Pflicht? |
@@ -741,6 +745,8 @@ eedc exportiert berechnete Kennzahlen an einen Broker (HA-Discovery-Konvention).
 > **„Sensoren entfernen" nimmt alles zurück.** Der rote Knopf entfernt sämtliche eedc-Sensoren dieser Anlage von Home Assistant und vom Broker — die anlagenweiten **und** die je Komponente, jeweils mit Wert und Attributen. Auch hier wird vorher gefragt. Mit **Sensoren publizieren** oder beim nächsten automatischen Lauf kommen sie neu — ohne ihre alte Historie. **Was liegen bleibt:** die Monatsabschluss-Nachrichten (`eedc/anlage/…/monatsdaten/…`), die eedc beim Abschluss eines Monats einmalig auf den Broker legt — sie sind keine Sensoren, und ein Abschluss wiederholt sich nicht.
 >
 > **Beim Löschen einer Anlage gehen ihre Sensoren mit.** Ist ein MQTT-Broker eingerichtet, nimmt *Anlage löschen* vorher dieselben Sensoren zurück wie dieser Knopf und dazu die Monatsabschluss-Nachrichten der Anlage – danach gibt es die Anlage nicht mehr, und der Knopf wäre nicht mehr erreichbar. Ebenso *Demo-Anlage löschen*. Ist der Broker in dem Moment nicht erreichbar, wird die Anlage trotzdem gelöscht; das Aktivitätsprotokoll (Kategorie HA-Export) sagt dann, dass die Sensoren in Home Assistant stehen geblieben sind. Solche Reste – auch von Anlagen, die mit einer älteren Version gelöscht wurden – nennt der Daten-Checker mit dem Knopf [„MQTT-Sensoren gelöschter Anlagen entfernen“](HANDBUCH_DATEN_CHECKER.md#mqtt_export_reste); eedc prüft das einmal in der Nacht und einmal kurz nach dem Start.
+>
+> **Beim Löschen einer Komponente gehen ihre Sensoren mit.** Ist ein MQTT-Broker eingerichtet, nimmt *Löschen* an der Komponente vorher ihre Sensoren aus Home Assistant zurück; die Sensoren der Anlage und der übrigen Komponenten bleiben. Ist der Broker nicht erreichbar, wird die Komponente trotzdem gelöscht; das Aktivitätsprotokoll (Kategorie HA-Export) sagt dann „MQTT-Sensoren beim Löschen der Komponente stehen geblieben“. Den Rest räumt **Sensoren entfernen** an der Anlage, danach **Sensoren publizieren**.
 >
 > ⚠ **Bis August 2026 räumte dieser Knopf unvollständig:** Er entfernte 34 der 44 anlagenweiten Sensoren und keinen einzigen der gerätebezogenen — meldete aber Erfolg. Wer aufgeräumt hatte, behielt den Rest und hielt ihn für gelöscht.
 >
@@ -1398,7 +1404,9 @@ Unter *Einstellungen → System → Backup* lädst du ein **Vollbackup** herunte
   eine andere Anlage, auch nicht in eine mit derselben Nummer. Dafür gibt es das ganze Vollbackup.
 - **Kein Zusammenlegen bei belegten Nummern.** eedc vergibt beim Zurückspielen keine neuen Nummern; sind Nummern des Backups in dieser
   Installation schon vergeben, lässt sich das Ganze nicht zurückspielen. Das kann auch die eigene Anlage treffen: hat nach dem Löschen
-  eines Geräts oder einer Anlage eine andere Anlage dieser Installation die frei gewordene Nummer bekommen, ist sie belegt. Monatswerte
+  eines Eintrags eine andere Anlage dieser Installation die frei gewordene Nummer bekommen, ist sie belegt. Die Nummer einer gelöschten
+  Anlage oder Komponente vergibt eedc nicht ein zweites Mal (mit älteren Versionen konnte das vorkommen); für andere Einträge kann es
+  weiter vorkommen. Monatswerte
   und Infothek holst du dann einzeln zurück, solange die Anlage hier noch dieselbe ist; sonst bekommst du den Stand nur mit der ganzen
   Installation zurück — über ein Vollbackup „Alle Anlagen“ in eine leere Installation oder über die Sicherung von Home Assistant bzw.
   die Kopie des Datenverzeichnisses.

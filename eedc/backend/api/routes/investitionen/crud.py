@@ -230,8 +230,9 @@ async def create_investition(data: InvestitionCreate, db: AsyncSession = Depends
     if (fehler := gast_kosten_fehler(data.typ, data.parameter, data.model_dump())) is not None:  # E-15
         raise HTTPException(status_code=400, detail=fehler)
 
-    inv = Investition(**data.model_dump())
-    db.add(inv)
+    # N-883: eine einmal vergebene Geräte-Nummer kommt nie wieder (``core/nummernvergabe.py``).
+    from backend.core.nummernvergabe import mit_nummer
+    inv = await mit_nummer(db, Investition(**data.model_dump()))
     await db.flush()
     await db.refresh(inv)
     # N-560: in DIESER Sitzung (N-532) — die Zeile geht mit dem Commit der Route.
@@ -592,9 +593,9 @@ async def _entferne_messreihen(db: AsyncSession, anlage_id: int, investition_id:
     ``inv:<id>:<feld>`` sowie die Betriebsart-Mitschrift ``modus:inv:<id>:<betriebsart>`` und die abgeleiteten Kanäle
     ``abgeleitet:inv:<id>:…`` (Nachtrag N9) samt Quelle, Statistik und Nachfüll-Marke.
 
-    **Warum.** Die Schlüssel tragen nur die ID, und SQLite vergibt die ID der zuletzt angelegten Investition nach dem
-    Löschen neu (``investitionen.id`` ohne AUTOINCREMENT). Blieben die Reihen liegen, läse die nächste Investition, die
-    diese ID bekommt, die Zählerstände der gelöschten als ihre eigenen — dieselbe Klasse wie die feld-zentrischen
+    **Warum.** Die Schlüssel tragen nur die ID, und bis N-883 vergab SQLite die ID der zuletzt angelegten Investition nach
+    dem Löschen neu (``investitionen.id`` ohne AUTOINCREMENT; seither sperrt ``core/nummernvergabe.py`` sie). Blieben die
+    Reihen liegen, läse eine Investition, die diese ID bekommt, die Zählerstände der gelöschten als ihre eigenen — dieselbe Klasse wie die feld-zentrischen
     Ablagen (N-559). Die Kanal-Kinder werden ausdrücklich gelöscht, nicht über ``ON DELETE CASCADE``: der greift nur
     mit ``PRAGMA foreign_keys=ON`` in genau dieser Verbindung. Gibt ``(Snapshots, Kanäle)`` zurück (für das Protokoll).
     """
@@ -647,6 +648,11 @@ async def delete_investition(investition_id: int, db: AsyncSession = Depends(get
     # sensor_mapping der Anlage aufräumen (verwaiste Einträge vermeiden)
     anlage_result = await db.execute(select(Anlage).where(Anlage.id == inv.anlage_id))
     anlage = anlage_result.scalar_one_or_none()
+    # N-883: die MQTT-Sensoren des Geräts in HA zuerst — vor jeder Schreibung, damit die Frist am Broker die Datenbank
+    # nicht sperrt (wie «Anlage löschen»); ein nicht erreichbarer Broker hält das Löschen nicht auf.
+    from backend.services import geraet_reste, ha_mqtt_sync
+    if anlage is not None:
+        await ha_mqtt_sync.sensoren_des_geloeschten_geraets_zuruecknehmen(db, anlage, inv)
     gateway_topics: list[str] = []
     if anlage and anlage.sensor_mapping:
         geaendert = False
@@ -656,7 +662,7 @@ async def delete_investition(investition_id: int, db: AsyncSession = Depends(get
             geaendert = True
         # N-559: auch die feld-zentrischen Ablagen der Fläche — sonst bleiben
         # `quellen`/`invertieren` dieser ID liegen und gelten für die nächste
-        # Investition, die dieselbe ID bekommt (§13: SQLite vergibt sie wieder).
+        # Investition, die dieselbe ID bekommt (§13: bis N-883 vergab SQLite sie wieder).
         feld_geaendert, gateway_ids = _raeume_feld_ablagen(
             anlage.sensor_mapping, investition_id, lambda _feld: True,
         )
@@ -672,6 +678,10 @@ async def delete_investition(investition_id: int, db: AsyncSession = Depends(get
     # Sensorwechsel mit Grund (B-1): ebenso die verzeichneten Zuordnungs-Wechsel des Geräts.
     from backend.services.zuordnung_wechsel.raeumen import raeume_geraet
     await raeume_geraet(db, inv.anlage_id, investition_id)
+    # N-883: PVGIS-Modulwerte, MQTT-Stände und -Speicher des Geräts; die Nummer kommt nicht wieder.
+    from backend.core.nummernvergabe import stand_merken
+    await geraet_reste.raeume_geraet(db, inv.anlage_id, investition_id)
+    await stand_merken(db)
 
     # N-560: in DIESER Sitzung (N-532), vor dem Löschen — danach gibt es die
     # Bezeichnung nicht mehr.

@@ -526,6 +526,24 @@ class MqttInboundCache:
         self._last_message_at = None
         return count
 
+    def clear_investition(self, anlage_id: int, inv_id: int) -> int:
+        """N-883: die Einträge EINES gelöschten Geräts (``inv/<id>/…``, Live ``inv[<id>]``, Fenster) — sonst stünde sein
+        letzter Zählerstand bis zum Neustart in «heute je Komponente». Gibt die Zahl der Einträge zurück."""
+        inv = str(int(inv_id))
+        count = 0
+        for fenster in (self._modus_fenster, self._zustand_fenster, self._mittel_fenster):
+            for schluessel in [s for s in fenster if s[0] == anlage_id and str(s[1]) == inv]:
+                del fenster[schluessel]
+        live = self._live.get(anlage_id, {}).get("inv", {})
+        count += len(live.pop(inv, {}))
+        energie = self._energy.get(anlage_id, {})
+        for schluessel in [k for k in energie if k.startswith(f"inv/{inv}/")]:
+            del energie[schluessel]
+            self._energy_ungueltig.get(anlage_id, set()).discard(schluessel)
+            self._energy_geschrieben.pop((anlage_id, schluessel), None)
+            count += 1
+        return count
+
     def get_status(self) -> dict:
         """Gibt Status-Informationen zurück."""
         anlagen_mit_daten = [

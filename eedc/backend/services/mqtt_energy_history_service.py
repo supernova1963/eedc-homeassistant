@@ -342,6 +342,10 @@ def _compute_deltas(
 
         # Key-Translation: inv/{inv_id}/{field} → {typ_prefix}_{inv_id}
         parts = key.split("/", 2)  # ["inv", "14", "pv_erzeugung_kwh"]
+        # N-883: ein Schlüssel eines Geräts, das die Anlage heute nicht aktiv führt (gelöscht — Altbestand vor dem Räumen
+        # beim Löschen — oder stillgelegt), geht nicht unübersetzt weiter — weder in die Liste je Komponente noch in eine Summe.
+        if inv_types is not None and len(parts) == 3 and parts[1] not in inv_types:
+            continue
         if len(parts) == 3 and inv_types:
             inv_id, field = parts[1], parts[2]
             typ = inv_types.get(inv_id)

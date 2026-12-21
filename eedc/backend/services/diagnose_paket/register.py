@@ -101,6 +101,8 @@ EINSTELLUNGEN = {
     "wetter_altbestand_nachzug": ("<anlage_id>",),
     # 4.12.2026: Reste gelöschter Anlagen am Broker (``services/mqtt_export_reste.py``) — Stand, prüfbar, Nummern mit Zahl der Sensoren (keine Geheimnisse).
     "mqtt_export_reste": ("stand", "pruefbar", "anlagen"),
+    # N-883: die höchste je vergebene Nummer je Tabelle (``core/nummernvergabe.py``) — zwei Zahlen, keine Geheimnisse.
+    "nummern_vergeben": ("anlagen", "investitionen"),
 }
 
 #: ``settings`` mit Schlüssel-Präfix (``<präfix><kennung>``) → was in ``lage.einstellungen`` darf; nur Zustände der Anlage des
@@ -389,6 +391,7 @@ BACKUP_EINSTELLUNGEN: dict[str, Einstellung] = {
     "community_nachsende_lauf": Einstellung("rein", "je_anlage", teile=("G",)),
     "wetter_altbestand_nachzug": Einstellung("rein", "je_anlage", teile=("M",)),
     "mqtt_export_reste": Einstellung("rein", "installation"),
+    "nummern_vergeben": Einstellung("rein", "installation"),
     "korrektur_lauf:": Einstellung("rein", "anlage", teile=("M",)),
     "gehaltene_tage:": Einstellung("rein", "anlage", teile=("M",)),
     "vollbackup_auftrag": Einstellung("nie", "installation"),

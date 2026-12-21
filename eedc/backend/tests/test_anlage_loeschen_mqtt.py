@@ -72,6 +72,52 @@ async def test_anlage_loeschen_raeumt_ihre_sensoren_und_monats_topics(db, monkey
     assert "Weg" in eintrag.details and eintrag.anlage_id is None
 
 
+async def test_n883_komponente_loeschen_nimmt_nur_ihre_sensoren_zurueck_und_keine_nummer_kommt_wieder(db, monkeypatch):
+    """N-883: «Komponente löschen» nimmt die geräte-bezogenen MQTT-Sensoren des Geräts aus HA zurück — die der Anlage und
+    des Nachbarn bleiben (kein Räumen über den Bestand der Anlage). Danach: weder die Nummer der Komponente noch die einer
+    gelöschten Anlage kommt beim Anlegen wieder (``create_investition``, ``create_anlage``)."""
+    from backend.api.routes.anlagen import AnlageCreate, create_anlage
+    from backend.api.routes.investitionen.crud import InvestitionCreate, create_investition, delete_investition
+
+    a = await factories.anlage(db, anlagenname="Mit Geräten")
+    weg = await factories.investition(db, a.id, "speicher", bezeichnung="Akku alt")
+    bleibt = await factories.investition(db, a.id, "wallbox")
+    await _broker_eintragen(db)
+    await db.commit()
+    broker = _FakeBroker({_FREMD: b"{}"})
+    _broker_einhaengen(monkeypatch, broker)
+    sensor = next(d for d in get_all_sensor_definitions() if d.komponente == "sensor")
+    client = MQTTClient(MQTTConfig(host="localhost"))
+    for iid in (None, weg.id, bleibt.id):
+        await client.publish_sensor_discovery(sensor, a.id, a.anlagenname, iid)
+        await client.publish_sensor_value(SensorValue(definition=sensor, value=7.0), a.id, iid)
+
+    def _vom(iid: int) -> set[str]:
+        return {t for t in broker.retained if f"eedc_{a.id}_{iid}_" in t or f"/investition/{iid}/" in t}
+
+    vorher = set(broker.retained)
+    assert _vom(weg.id) and _vom(bleibt.id), "Vorbedingung: beide Geräte haben Sensoren am Broker"
+    weg_id = weg.id
+    await delete_investition(weg_id, db)
+    await db.commit()
+
+    weg_topics = {t for t in vorher if f"eedc_{a.id}_{weg_id}_" in t or f"/investition/{weg_id}/" in t}
+    assert set(broker.retained) == vorher - weg_topics, "nur die Sensoren des Geräts gehen; Anlage und Nachbar bleiben"
+    (eintrag,) = await _protokoll(db)
+    assert eintrag.erfolg and eintrag.aktion == "MQTT-Sensoren beim Löschen der Komponente entfernt"
+    assert "Akku alt" in eintrag.details and eintrag.anlage_id == a.id
+
+    neu = await create_investition(InvestitionCreate(anlage_id=a.id, typ="speicher", bezeichnung="Akku neu"), db)
+    assert neu.id > weg_id
+    b = await create_anlage(AnlageCreate(anlagenname="Kurz", leistung_kwp=1.0), db)
+    await db.commit()
+    b_id = b.id
+    await delete_anlage(b_id, db=db)
+    await db.commit()
+    c = await create_anlage(AnlageCreate(anlagenname="Danach", leistung_kwp=1.0), db)
+    assert c.id == b_id + 1, "ohne Riegel vergäbe SQLite die Nummer der gelöschten Anlage wieder"
+
+
 async def test_ohne_broker_kein_versuch_und_unerreichbarer_broker_haelt_das_loeschen_nicht_auf(db, monkeypatch):
     a = await factories.anlage(db, anlagenname="Ohne Broker")
     b = await factories.anlage(db, anlagenname="Broker aus")

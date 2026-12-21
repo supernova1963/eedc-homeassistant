@@ -175,6 +175,16 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   in der Tabelle nicht mehr als „-0,00“, sondern als „0,00“.
 - **Daten-Checker „Keine Monatsdaten vorhanden“: der Lösungsweg nennt die Sensoren in Home Assistant.** Bis der erste
   Monat gespeichert ist, liefert eedc keine Sensoren an Home Assistant; der Lösungsweg sagt das jetzt.
+- **Eine neue Komponente oder Anlage übernimmt nichts mehr von einer gelöschten.** Nach dem Löschen konnte die nächste
+  neu angelegte Komponente bzw. Anlage dieselbe Nummer bekommen und zeigte dann Werte der gelöschten: MQTT-Tageswerte,
+  Kompressor-Starts und Betriebsstunden einer Wärmepumpe, einen Teil der PVGIS-Prognose oder ein Phantom-Modul in der
+  aktiven Prognose, Daten-Checker-Befunde zu Quellwechseln. Jetzt vergibt eedc die Nummer einer Anlage oder Komponente
+  nur einmal, auch nach dem Zurückspielen eines Vollbackups. Beim Löschen einer Komponente löscht eedc zusätzlich ihre
+  MQTT-Zählerstände, die zwischengespeicherten Live-Werte und ihren Teil der PVGIS-Prognose und nimmt ihre MQTT-Sensoren
+  in Home Assistant zurück, wie beim Löschen einer Anlage. Die aktive PVGIS-Prognose und der Community-Vergleich lesen
+  nur die PV-Module der eigenen Anlage. Grenze: Werte, die eine Komponente mit einer älteren Version so übernommen hat,
+  bleiben; Handgriff: Vollbackup, die Komponente löschen und neu anlegen — sie bekommt eine neue Nummer und übernimmt
+  nichts (ihre eigenen Werte und Zuordnungen gehen dabei verloren).
 
 ### Added
 
