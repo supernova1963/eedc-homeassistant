@@ -168,6 +168,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Einspeisung und erfasstem Netzbezug. Der Hinweis „… aus N Monaten“ nennt diese Zahl. Dasselbe gilt im PDF-Finanzbericht.
 - **PDF-Jahresbericht: die Kachel „Abgabe an Dritte“ steht einmal.** Bei einer Anlage mit Abgabe an Dritte stand die
   Kachel in den Jahres-Kennzahlen fünfmal.
+- **Cockpit → Tag, Stundenwerte-Tabelle: „Verfügbare Energie“ ohne Wert zeigt „—“.** Hatten in einer Stunde weder PV
+  noch Speicher noch ein weiterer Erzeuger einen Wert, stand in der Spalte „Verfügbare Energie“ 0,00 — als wäre nichts
+  erzeugt worden. Jetzt steht dort „—“; hat einer davon einen Wert, steht die Summe der vorhandenen Werte. Die
+  Summenzeile zählt die Stunden mit Wert und zeigt „—“, wenn keine Stunde einen hat. Ein negativer Rundungsrest steht
+  in der Tabelle nicht mehr als „-0,00“, sondern als „0,00“.
+- **Daten-Checker „Keine Monatsdaten vorhanden“: der Lösungsweg nennt die Sensoren in Home Assistant.** Bis der erste
+  Monat gespeichert ist, liefert eedc keine Sensoren an Home Assistant; der Lösungsweg sagt das jetzt.
 
 ### Added
 

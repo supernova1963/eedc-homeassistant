@@ -73,6 +73,10 @@
 
 **PDF-Jahresbericht: „Abgabe an Dritte“ steht einmal.** Bei einer Anlage mit Abgabe an Dritte stand die Kachel in den Jahres-Kennzahlen fünfmal.
 
+**Cockpit → Tag: „Verfügbare Energie“ ohne Wert zeigt „—“.** Hatten in einer Stunde weder deine PV-Anlage noch dein Speicher noch ein weiterer Erzeuger einen Wert, stand in der Stundenwerte-Tabelle unter „Verfügbare Energie“ 0,00. Jetzt steht dort „—“; hat einer davon einen Wert, steht die Summe der Werte, die da sind. Statt „-0,00“ steht „0,00“. → [Bedienung: Tag](HANDBUCH_BEDIENUNG.md#22-tag)
+
+**Daten-Checker „Keine Monatsdaten vorhanden“: auch ohne Sensoren in Home Assistant.** Der Lösungsweg sagt jetzt, dass eedc keine Sensoren an Home Assistant liefert, bis dein erster Monat gespeichert ist. → [Daten-Checker: Keine Monatsdaten vorhanden](HANDBUCH_DATEN_CHECKER.md#keine_monatsdaten)
+
 ## v4.4.2 — 16. Dezember 2026
 
 **Community: eedc sendet einmal nach jedem Update.** Hast du unter *Einstellungen → Stammdaten → Community-Share* das Teilen eingeschaltet, fragt eedc dich nicht mehr: es sendet deinen Datensatz wie bisher bei jedem Monatsabschluss und jetzt zusätzlich einmal beim ersten Start nach jedem Update – so rechnet die Community gleich mit den Verbesserungen des Releases, nicht erst nach deinem nächsten Monatsabschluss. Einen nächtlichen oder zeitgesteuerten Versand gibt es nicht. Teilst du nicht automatisch, sendet eedc nichts von selbst; hast du schon einmal geteilt, steht dort nach dem Update der Hinweis „eedc wurde aktualisiert. Übertrage deine Daten einmal neu, damit die Community mit dem Stand dieser Version rechnet.“ mit dem Knopf „Jetzt übertragen“ – nach dem Übertragen verschwindet er bis zum nächsten Update. → [Einstellungen: Community-Share](HANDBUCH_EINSTELLUNGEN.md#24-community-share)

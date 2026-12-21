@@ -2360,7 +2360,8 @@ zusätzlich in den Fortschrittsbalken «Monatsdaten-Abdeckung» oben ein.
 
 **Was eedc sieht**
 Es gibt keinen einzigen Monat mit Einspeisung und Netzbezug. Cockpit, Aussicht, Amortisation und Community-Vergleich
-bleiben leer.
+bleiben leer. Bis der erste Monat gespeichert ist, liefert eedc auch keine Sensoren an Home Assistant: über MQTT weder
+die der Anlage noch die ihrer Geräte (auch keine Prognose- und Preis-Sensoren), per REST-Sensor keine der Anlage.
 
 **Lösungsweg**
 1. Am Befund **«Monat erfassen»** klicken — der Monatsabschluss des ersten Monats ab der «Inbetriebnahme (Anlage)»

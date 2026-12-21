@@ -929,6 +929,69 @@ jede Sitzung vor einem Satz, einer Vorlage oder einem Bau an der Seite kennen mu
 
 (keine)
 
+## Bereich: Prognosen
+
+### Karten-Zeilen
+
+- Prognosen
+
+### Pfade
+
+- `eedc/frontend/src/v4/AuswertungenPrognoseV4.tsx`
+- `eedc/frontend/src/components/prognose/`
+- `eedc/frontend/src/components/aussicht/`
+- `eedc/frontend/src/pages/aussichten/KorrekturprofilHeatmapCard.tsx`
+- `eedc/frontend/src/pages/aussichten/KorrekturprofilSonnenbahn.tsx`
+- `eedc/backend/api/routes/prognosen.py`
+- `eedc/backend/api/routes/prognose_guete.py`
+- `eedc/backend/api/routes/aussicht_heute.py`
+- `eedc/backend/api/routes/solar_prognose.py`
+- `eedc/backend/api/routes/korrekturprofil.py`
+- `eedc/backend/services/prognose_kanon.py`
+- `eedc/backend/services/lernfaktor.py`
+- `eedc/backend/services/prognose_genauigkeit_service.py`
+- `eedc/backend/services/prognose_staende.py`
+- `eedc/backend/services/prognose_spanne_lage.py`
+- `eedc/backend/services/energie_profil/pv_ist_heute.py`
+- `eedc/backend/services/korrekturprofil_*.py`
+- `eedc/backend/core/berechnungen/prognose_*.py`
+- `docs/HANDBUCH_PROGNOSEN.md`
+
+### Regeln
+
+#### PR-1 · Ein Tag mit Teilwert des PV-Zählers ist kein Vergleichstag
+
+- **Regel:** Deckt ein PV-Zähler der Anlage einen abgeschlossenen Tag nicht ganz, weil eine Lücke am Rand des Tages liegt —
+  (1) andauernder Ausfall: der Zähler führt am Tag Zeilen bis zu einer Stunde und danach keine mehr, bis heute; (2) Ausfall
+  mit Rückkehr: der erste Tag des Ausfalls trägt nur die Zeilen bis zum Ausfall, der Tag der Rückkehr trägt an seiner ersten
+  Zeile die ganze Menge der Lücke —, dann zeigt eedc in jeder Sicht dasselbe wie Home Assistant, den Teilwert bzw. die Menge
+  der Lücke am Tag der Rückkehr. **In der Prognose ist der Tag kein Vergleichstag:** Prognosegüte, Spanne, Lernfaktor und
+  Korrekturprofil nehmen ihn nicht; ein Tag mit kurzer Lücke im Inneren, an dem der Zähler Anfang und Ende des Tages deckt,
+  bleibt Vergleichstag. Grund: der Teilwert und die Menge der Lücke sind richtige Mengen des Zählers, aber keine
+  Tagesmengen, an denen eine Tagesprognose zu messen ist — der Teilwert läge um den Rest des Tages unter jeder Prognose,
+  die Menge der Lücke um die Tage der Lücke darüber.
+- **Status:** gemeinsam entschieden (19.12.2026)
+- **Entscheid:** (1) Gernot 19.12.2026 auf die Frage des Masters, ob ein Tag mit Teilwert des PV-Zählers in der Prognose
+  nicht als Vergleichstag zählt (Empfehlung: ja): «Ich folge deinen Empfehlungen». (2) Gernot 19.12.2026 im Auswahl-Dialog
+  zum Ausfall mit Rückkehr: «Ja, kein Vergleichstag». Fundstelle: `docs/HA-PARITAET.md`, Fall HP-3, Zeile «Entscheid»
+- **Quelle:** `docs/HA-PARITAET.md`, Fall HP-3 «Tag mit Teilwert eines PV-Zählers in der Prognose» (Lage, eedc zeigt,
+  Grund)
+- **Gelesen an:** gebaut in Bauform-Etappe 1, Lauf 6 (19.12.2026), die Code-Stellen tragen die Kennung `HP-3` — Marke
+  `eedc/backend/services/kanal/bilanz_leser.py::randluecke` (`GRUND_ENDET_VOR_BIS`, `GRUND_FEINER_ALS_SPANNE`; setzt
+  `KanalZeitraum.randluecke_kategorien` bzw. `KanalTag.randluecke_kategorien`); Leser
+  `eedc/backend/services/energie_profil/kanal_stunden.py::pv_ist_je_tag` (ohne `mit_randluecke` kein Ist für den Tag),
+  `eedc/backend/services/energie_profil/pv_ist_heute.py::pv_ist_gemessen_je_tag`, `::pv_randluecke_tage`,
+  `::pv_stunden_der_tage` (`PvStunden.randluecke_tage`), `eedc/backend/services/korrekturprofil_aggregator.py` (überspringt
+  die Tage). Lauf 7 (20.12.2026): Grund «PV-Zähler deckt den Tag nicht ganz»
+  (`eedc/backend/services/prognose_genauigkeit_service.py::GRUND_RANDLUECKE`, `kalender_der_quelle`,
+  `eedc/backend/api/routes/prognose_guete.py::get_staende`, Feld `ist_grund`). Grenze (gemessen 20./21.12.2026 im Test-Lab,
+  nicht gebaut): an einem PV-Zähler ohne Nachtzeilen hält die Prognose den Vortag von etwa 23:10 bis 01:10 für vollständig
+  (`docs/HA-PARITAET.md` §5)
+
+### Verbotene Wendungen
+
+(keine)
+
 ## Noch nicht erhoben
 
 - Cockpit → Live
@@ -937,7 +1000,6 @@ jede Sitzung vor einem Satz, einer Vorlage oder einem Bau an der Seite kennen mu
 - Monat teilen
 - Cockpit → Jahr/Gesamt
 - Cockpit → Aussicht / Aussichten-Finanzen
-- Prognosen
 - Energieprofil
 - HA-Bauform
 - Daten-Checker

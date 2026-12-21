@@ -6,7 +6,6 @@ Cockpit → Monat
 Monat teilen
 Cockpit → Jahr/Gesamt
 Cockpit → Aussicht / Aussichten-Finanzen
-Prognosen
 Energieprofil
 HA-Bauform
 Daten-Checker

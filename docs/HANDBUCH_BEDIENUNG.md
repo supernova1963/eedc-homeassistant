@@ -452,7 +452,9 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 > PV, Einspeisung, Netzbezug, Speicher, Wärmepumpe und Wallbox aus ihm: jede Stunde ist genau der Zuwachs, den Home
 > Assistant für sie nennt (wie im HA-Energie-Dashboard), und die Stunden ergeben zusammen den Tag. Fehlt in Home Assistant
 > eine Stunde, steht ihre Energie in der Stunde danach — die ist in Verlauf und Stundenwerte-Tabelle als **„enthält n
-> Stunden"** beschriftet, die leere Stunde davor ist keine 0. **Ladestand, Temperatur, Strahlung, Preise** und die
+> Stunden"** beschriftet, die leere Stunde davor ist keine 0. In der Spalte **„Verfügbare Energie"** der
+> Stundenwerte-Tabelle steht für eine Stunde, in der weder PV noch Speicher noch ein weiterer Erzeuger einen Wert hat, „—";
+> hat einer davon einen Wert, steht die Summe der Werte, die da sind. **Ladestand, Temperatur, Strahlung, Preise** und die
 > **Aufteilung je Gerät** (sie kommt vom Leistungssensor) liest eedc weiter aus den eigenen Stundenwerten. Deckt der
 > Spiegel einen Tag nicht (kein HA-Sensor, vor dem Beginn der Statistik), rechnet der Tag
 > wie bisher aus den gespeicherten Zählerständen. **Bis Version 4.3.1** hat eedc Stundenwerte nach zwei Jahren
