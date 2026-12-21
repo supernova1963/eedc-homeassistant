@@ -231,7 +231,7 @@ async def test_ist_heute_ohne_marke_leeres_dict(db, monkeypatch):
 
     gesehen = {}
 
-    def _ist_profil(rows, *, datum, verworfen):
+    def _ist_profil(rows, *, datum, verworfen, sonnenfenster=None):
         gesehen["verworfen"] = verworfen
         # leere Messung: keine Slots, keine Bündel (N-835 liest daraus die Messgrenze)
         return SimpleNamespace(tageswert_kwh=0.0, unvollstaendig=False, stunden=[], slots_kw=[None] * 24,

@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
+from backend.core.berechnungen.slot_konvention import ist_beginn_raster
+
 #: Die Achsen einer Stundenzeile, in der Reihenfolge der Spalten
 #: (`pv_kw` · `einspeisung_kw` · `netzbezug_kw` · `batterie_kw` ·
 #: `waermepumpe_kw` · `wallbox_kw` · `verbrauch_sonstiges`), dazu `v2h`:
@@ -199,13 +201,57 @@ def _slotende_ts(datum: date, stunde: int) -> float:
     return datetime.combine(datum, time(stunde, 0)).timestamp()
 
 
-def zeile_traegt_vortagsenergie(row: Any, achse: str, datum: Optional[date] = None) -> bool:
+#: Sonnenauf- und -untergang eines Tages als lokale Stunde (float) am Ort der Anlage — der Aufrufer reicht die
+#: Funktion herein (``solar_forecast_service.sonnenfenster_der_anlage``); der Layer kennt keinen Ort.
+Sonnenfenster = Callable[[date], tuple[float, float]]
+
+
+def stunde_mit_sonne(beginn: datetime, auf_unter: Optional[tuple[float, float]]) -> bool:
+    """**Stunde mit Sonne** (PR-2, dieselbe Regel wie der Daten-Checker ``pv_zaehler_ohne_stundenwerte``): die volle
+    Stunde ab ``beginn`` (Ortszeit), deren Mitte zwischen Sonnenauf- und -untergang ``auf_unter`` liegt; ohne Fenster
+    (keine Koordinaten) gilt jede Stunde als Stunde mit Sonne."""
+    if auf_unter is None:
+        return True
+    mitte = beginn.hour + beginn.minute / 60 + 0.5
+    return auf_unter[0] <= mitte <= auf_unter[1]
+
+
+def _luecke_hat_sonne_des_vortags(row: Any, n: int, tag: date, sonnenfenster: Sonnenfenster) -> bool:
+    """PR-2: liegt in den ``n`` Stunden der Zeile vor dem Tag ``tag`` eine Stunde mit Sonne? Das Ende der Zeile und der
+    Beginn des Tages folgen dem Raster der Zeile (Bestand: Slot ``h`` = ``[h-1, h)``, Tag ab Vortag 23:00; Mischzeile
+    eines Kanal-Tags: Zeile ``h`` = ``[h, h+1)``, Tag ab 00:00). Gezählt wird über reale Zeit (DST-fest)."""
+    if ist_beginn_raster(row):
+        ende = datetime.combine(tag, time(int(getattr(row, "stunde")), 0)).timestamp() + 3600
+        grenze = datetime.combine(tag, time()).timestamp()
+    else:
+        ende = _slotende_ts(tag, int(getattr(row, "stunde")))
+        grenze = _fensterbeginn_ts(tag)
+    fenster: dict[date, tuple[float, float]] = {}
+    ts = ende - n * 3600
+    while ts < grenze:
+        beginn = datetime.fromtimestamp(ts)
+        if beginn.date() not in fenster:
+            fenster[beginn.date()] = sonnenfenster(beginn.date())
+        if stunde_mit_sonne(beginn, fenster[beginn.date()]):
+            return True
+        ts += 3600
+    return False
+
+
+def zeile_traegt_vortagsenergie(row: Any, achse: str, datum: Optional[date] = None, *,
+                                sonnenfenster: Optional[Sonnenfenster] = None) -> bool:
     """Trägt diese Zeile Energie aus der Zeit **vor** dem Fensterbeginn?
 
     ``n`` der Zeile größer als die realen Stunden zwischen Fensterbeginn
     (Vortag 23:00) und Slot-Ende — **nicht** ``h + 1`` (Ü4: am Herbst-
     Umstellungstag sind es bis Slot 3 fünf reale Stunden), **und** der Wert
     der Achse ist ≠ 0 (ein 0-Bündel trägt keine Energie).
+
+    **PR-2 (Gernot 21.12.2026), nur die PV-Achse:** mit ``sonnenfenster`` (Ort der Anlage) trägt die Zeile nur dann
+    Vortagsenergie, wenn in der Lücke vor dem Tag eine Stunde mit Sonne liegt (Ausfall am Tag über Mitternacht, Lücke
+    über mehrere Tage). Ein Zähler, der nachts keine Zeilen schreibt, hat vor seiner Morgenzeile nur Nachtstunden: die
+    Menge gehört zum Tag der Rückkehr, beide Tage bleiben Vergleichstage. Ohne ``sonnenfenster`` gilt jede Stunde als
+    Stunde mit Sonne (wie vor PR-2).
     """
     n = spanne(getattr(row, "spannen", None), achse)
     if n <= 1:
@@ -217,26 +263,33 @@ def zeile_traegt_vortagsenergie(row: Any, achse: str, datum: Optional[date] = No
         return False
     spalte = _SPALTE_JE_ACHSE.get(achse)
     wert = getattr(row, spalte, None) if spalte else None
-    return wert is not None and abs(wert) > 0
+    if wert is None or abs(wert) == 0:
+        return False
+    if achse != "pv" or sonnenfenster is None:
+        return True
+    return _luecke_hat_sonne_des_vortags(row, n, tag, sonnenfenster)
 
 
-def tag_traegt_vortagsenergie(rows: Iterable[Any], achse: str) -> bool:
+def tag_traegt_vortagsenergie(rows: Iterable[Any], achse: str, *,
+                              sonnenfenster: Optional[Sonnenfenster] = None) -> bool:
     """**Tag gegen Tag, D+1-Seite:** trägt eine Zeile des Tages auf der Achse
-    Vortagsenergie (ein Mitternachtsbündel mit Wert ≠ 0)?"""
-    return any(zeile_traegt_vortagsenergie(r, achse) for r in rows)
+    Vortagsenergie (ein Mitternachtsbündel mit Wert ≠ 0; PV mit ``sonnenfenster``: PR-2)?"""
+    return any(zeile_traegt_vortagsenergie(r, achse, sonnenfenster=sonnenfenster) for r in rows)
 
 
 def tage_um_mitternachtsbuendel(
-    rows_je_tag: Mapping[date, Iterable[Any]], achse: str,
+    rows_je_tag: Mapping[date, Iterable[Any]], achse: str, *,
+    sonnenfenster: Optional[Sonnenfenster] = None,
 ) -> set[date]:
     """**Tag gegen Tag:** die Tage, die um ein Mitternachtsbündel mit Energie
     **beide** aus einem Tagesvergleich fallen — D+1 (trägt die Energie) und D
     (ist um dieselbe Energie zu niedrig, Ü2). Ein 0-Bündel lässt beide drin,
-    ein inneres Bündel lässt den Tag drin.
+    ein inneres Bündel lässt den Tag drin; auf der PV-Achse mit ``sonnenfenster``
+    auch ein Bündel, vor dem nur Nachtstunden des Vortags liegen (PR-2).
     """
     out: set[date] = set()
     for tag, rows in rows_je_tag.items():
-        if tag_traegt_vortagsenergie(list(rows), achse):
+        if tag_traegt_vortagsenergie(list(rows), achse, sonnenfenster=sonnenfenster):
             out.add(tag)
             out.add(tag - timedelta(days=1))
     return out

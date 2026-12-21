@@ -75,11 +75,12 @@ class PvIstHeute:
     zeilen: list = field(default_factory=list)
     summe_kwh: Optional[float] = None
 
-    def profil(self, *, verworfen: Optional[dict] = None):
-        """Das IST-Profil (``prognose_adapter.ist_profil``) — mit der Tagessumme der PV-Zähler, wo sie gilt."""
+    def profil(self, *, verworfen: Optional[dict] = None, sonnenfenster=None):
+        """Das IST-Profil (``prognose_adapter.ist_profil``) — mit der Tagessumme der PV-Zähler, wo sie gilt.
+        ``sonnenfenster``: Ort der Anlage für die Regel PR-2 (``core.berechnungen.spannen``)."""
         from backend.services.prognose_adapter import ist_profil
 
-        p = ist_profil(self.zeilen, datum=self.datum, verworfen=verworfen)
+        p = ist_profil(self.zeilen, datum=self.datum, verworfen=verworfen, sonnenfenster=sonnenfenster)
         return p if self.summe_kwh is None else dataclasses.replace(p, tageswert_kwh=self.summe_kwh)
 
 

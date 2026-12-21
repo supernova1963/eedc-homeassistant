@@ -953,6 +953,8 @@ jede Sitzung vor einem Satz, einer Vorlage oder einem Bau an der Seite kennen mu
 - `eedc/backend/services/prognose_staende.py`
 - `eedc/backend/services/prognose_spanne_lage.py`
 - `eedc/backend/services/energie_profil/pv_ist_heute.py`
+- `eedc/backend/services/energie_profil/vergleichstage.py`
+- `eedc/backend/core/berechnungen/spannen.py`
 - `eedc/backend/services/korrekturprofil_*.py`
 - `eedc/backend/core/berechnungen/prognose_*.py`
 - `docs/HANDBUCH_PROGNOSEN.md`
@@ -986,7 +988,31 @@ jede Sitzung vor einem Satz, einer Vorlage oder einem Bau an der Seite kennen mu
   (`eedc/backend/services/prognose_genauigkeit_service.py::GRUND_RANDLUECKE`, `kalender_der_quelle`,
   `eedc/backend/api/routes/prognose_guete.py::get_staende`, Feld `ist_grund`). Grenze (gemessen 20./21.12.2026 im Test-Lab,
   nicht gebaut): an einem PV-Zähler ohne Nachtzeilen hält die Prognose den Vortag von etwa 23:10 bis 01:10 für vollständig
-  (`docs/HA-PARITAET.md` §5)
+  (`docs/HA-PARITAET.md` §5). Eine Lücke, die nur Nachtstunden des Vortags überdeckt (Zähler ohne Nachtzeilen), ist kein
+  Ausfall mit Rückkehr im Sinn von (2): siehe PR-2
+
+#### PR-2 · Eine Lücke nur aus Nachtstunden lässt beide Tage Vergleichstage
+
+- **Regel:** Liegt in der Lücke vor einer Zeile des PV-Zählers keine Stunde mit Sonne des Vortags, dann gehört die Menge der
+  Zeile zum Tag der Rückkehr: die Zeile trägt keine Energie des Vortags, beide Tage bleiben Vergleichstage. «Stunde mit
+  Sonne» wie im Daten-Checker: eine volle Stunde, deren Mitte zwischen Sonnenaufgang und Sonnenuntergang am Standort der
+  Anlage liegt; ohne Koordinaten der Anlage zählt jede Stunde als Stunde mit Sonne. Liegt eine Stunde mit Sonne des
+  Vortags in der Lücke, gilt PR-1, und beide Tage sind keine Vergleichstage. Gilt nur für die PV-Achse; der Vergleich
+  Stunde gegen Stunde bleibt, wie er ist. Grund: Home Assistant schreibt bei jeder Änderung des Zählers einen Wert, der
+  erste Sonnenschein hebt den Zähler also am Tag der Rückkehr — die Menge einer Lücke aus Nachtstunden ist eine Menge
+  dieses Tages.
+- **Status:** gemeinsam entschieden (21.12.2026)
+- **Entscheid:** Gernot 21.12.2026: «das wäre ein Fehler, denn ich meine, dass HA bei jeder Änderung einen Wert ausgeben
+  würde und somit der "erste Sonnenschein" den PV-Zähler korrekt anhebt.» · Gernot 21.12.2026: «N-884: ich folge deiner
+  Empfehlung». Fundstelle: `docs/HA-PARITAET.md` §5, Zeile «Zähler ohne Nachtzeilen»
+- **Quelle:** `docs/HA-PARITAET.md` §5, Zeile «Zähler ohne Nachtzeilen»; `docs/BERECHNUNGEN.md`, Abschnitt «Zählerlücken
+  wie HA», Punkt «Leser» (Mitternachtsbündel)
+- **Gelesen an:** gebaut im Fund N-884 (21.12.2026) — Layer
+  `eedc/backend/core/berechnungen/spannen.py::zeile_traegt_vortagsenergie` (Argument `sonnenfenster`), Stunde mit Sonne
+  `::stunde_mit_sonne` (auch im Daten-Checker `eedc/backend/services/daten_checker/pv_zaehler_luecke.py::stunden_mit_sonne`),
+  Sonnenfenster der Anlage `eedc/backend/services/solar_forecast_service.py::sonnenfenster_der_anlage`; Leser
+  `eedc/backend/services/energie_profil/vergleichstage.py::tage_ohne_tagesvergleich` und
+  `eedc/backend/services/prognose_adapter.py::ist_profil` (Marke «IST-Daten unvollständig» der Zeile «Heute»)
 
 ### Verbotene Wendungen
 

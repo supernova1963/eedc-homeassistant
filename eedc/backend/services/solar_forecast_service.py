@@ -125,6 +125,14 @@ def sonnenauf_unter_stunde(
     return (noon - halber_tagbogen_h, noon + halber_tagbogen_h)
 
 
+def sonnenfenster_der_anlage(latitude: Optional[float], longitude: Optional[float]):
+    """``Datum → (Sonnenauf, -untergang)`` am Ort der Anlage für ``core.berechnungen.spannen`` (PR-2), oder ``None``
+    ohne Koordinaten — dann gilt dort jede Stunde als Stunde mit Sonne."""
+    if latitude is None or longitude is None:
+        return None
+    return lambda tag: sonnenauf_unter_stunde(tag.isoformat(), latitude, longitude)
+
+
 @dataclass
 class PVStringConfig:
     """Konfiguration eines PV-Strings."""

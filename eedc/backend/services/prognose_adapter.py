@@ -373,7 +373,7 @@ def sfml_profil(slots_kw, datum: date | None = None) -> StundenProfil:
 
 def ist_profil(
     ist_rows, datum: date | None = None,
-    verworfen: dict | None = None,
+    verworfen: dict | None = None, *, sonnenfenster=None,
 ) -> StundenProfil:
     """Normalisiert IST-Stundenzeilen (``TagesEnergieProfil`` für heute) zu einem
     None-toleranten 24-Slot-Profil. ``ist_rows`` muss nach ``stunde`` sortiert sein.
@@ -388,7 +388,9 @@ def ist_profil(
     **Mitternachtsbündel** mit Energie (die Zeilen tragen Vortagsenergie ⇒ der
     Tag steht zu hoch) oder bei ``verworfen.pv`` der Tageszeile. Eine fehlende
     Stunde allein macht den Tag nicht mehr unvollständig: ihre Energie steht in
-    der nächsten belegten Stunde, wie im HA-Dashboard. (Bis zum Umbau setzte
+    der nächsten belegten Stunde, wie im HA-Dashboard. ``sonnenfenster`` (Ort der
+    Anlage, PR-2): ein Bündel, vor dem nur Nachtstunden des Vortags liegen, trägt
+    keine Vortagsenergie (Zähler ohne Nachtzeilen). (Bis zum Umbau setzte
     jede Lücke einer abgelaufenen Stunde das Flag; der Parameter ``jetzt_stunde``,
     den nur diese Regel las, ist seit Päckchen DD (10.11.2026) entfernt.)
 
@@ -433,7 +435,7 @@ def ist_profil(
             continue
         slots[slot] = round(row.pv_kw, 2)
     unvollstaendig = (
-        tag_traegt_vortagsenergie(ist_rows, "pv")
+        tag_traegt_vortagsenergie(ist_rows, "pv", sonnenfenster=sonnenfenster)
         or bool(verworfen and "pv" in verworfen)
     )
     return StundenProfil(

@@ -33,7 +33,7 @@ from backend.services.wetter.utils import wetter_symbol_aus_tag
 from backend.services.wetter.models import WETTER_MODELLE
 from backend.services.prognose_service import berechne_pv_ertrag_tag
 from backend.services.solcast_service import get_solcast_forecast, get_solcast_status
-from backend.services.solar_forecast_service import _solar_noon_hour
+from backend.services.solar_forecast_service import _solar_noon_hour, sonnenfenster_der_anlage
 from backend.services.prognose_kanon import kanon_tagesprognose, pv_invs_im_horizont
 from backend.api.routes.live_wetter import _get_lernfaktor_detail
 from backend.services.pv_orientation import resolve_system_losses
@@ -530,7 +530,8 @@ async def get_prognosen_vergleich(
     sfml = await _sfml_spalte(pq, heute)
     noxcast_erwartung = await _noxcast_erwartung_heute(pq)
 
-    ist = await _ist_heute(db, anlage_id, heute, now, ist_rows.zeilen, tagessumme_kwh=ist_rows.summe_kwh)
+    ist = await _ist_heute(db, anlage_id, heute, now, ist_rows.zeilen, tagessumme_kwh=ist_rows.summe_kwh,
+                           sonnenfenster=sonnenfenster_der_anlage(anlage.latitude, anlage.longitude))
 
     aktuelle_stunde = now.hour
     verbleibend = _verbleibend(pq, ist.ist_heute_kwh, ist.ist_bis_slot, kanon, solcast, sfml,
@@ -881,9 +882,10 @@ async def _sfml_spalte(pq, heute: date) -> _SfmlSpalte:
 
 
 async def _ist_heute(db: AsyncSession, anlage_id: int, heute: date, now: datetime, ist_rows,
-                     tagessumme_kwh: Optional[float] = None) -> _IstHeute:
+                     tagessumme_kwh: Optional[float] = None, sonnenfenster=None) -> _IstHeute:
     """IST-Ertrag heute über den zentralen Adapter (samt verworfener PV der Tageszeile). ``ist_rows`` und
-    ``tagessumme_kwh``: aus ``pv_ist_heute`` (N-852 — an einem Bestandstag mit sonstigem Erzeuger die Summe der PV-Zähler)."""
+    ``tagessumme_kwh``: aus ``pv_ist_heute`` (N-852 — an einem Bestandstag mit sonstigem Erzeuger die Summe der PV-Zähler).
+    ``sonnenfenster``: Ort der Anlage — ein Bündel nur aus Nachtstunden des Vortags macht den Tag nicht unvollständig (PR-2)."""
     # ── IST-Ertrag heute (zentraler Adapter) ──
     # Issue #135: pv_kw kann None sein (kein Zähler gemappt / Datenlücke). None-
     # Stunden fließen NICHT in die Summe ein und bleiben im Profil als Lücke
@@ -898,7 +900,8 @@ async def _ist_heute(db: AsyncSession, anlage_id: int, heute: date, now: datetim
     _kanal = [heute] if any(ist_beginn_raster(r) for r in ist_rows) else []
     # M-1 Hinweis H-1 (E-S5-2): ohne Marke `{}` wie vor S5 (die Lesestelle liefert nur Tage mit Marke).
     _tz_heute_verworfen = (await verworfen_der_tage(db, anlage_id, heute, heute, kanal=_kanal)).get(heute) or {}
-    ist_p = PvIstHeute(heute, list(ist_rows), tagessumme_kwh).profil(verworfen=_tz_heute_verworfen)
+    ist_p = PvIstHeute(heute, list(ist_rows), tagessumme_kwh).profil(verworfen=_tz_heute_verworfen,
+                                                                     sonnenfenster=sonnenfenster)
     ist_stundenprofil = _profil_zu_eintraegen(ist_p)
     ist_heute_kwh = ist_p.tageswert_kwh  # roh/ungerundet — für verbleibend-Rechnung
     ist_unvollstaendig = ist_p.unvollstaendig

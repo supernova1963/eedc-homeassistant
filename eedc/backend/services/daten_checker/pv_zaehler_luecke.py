@@ -108,6 +108,7 @@ class Zeitraum:
 def stunden_mit_sonne(tag: date, lat: Optional[float], lon: Optional[float]) -> list[int]:
     """Beginn (Unix-Sekunden, Ortszeit der Anlage = Ortszeit des Prozesses) jeder vollen Stunde des Tages, deren Mitte
     zwischen Sonnenauf- und -untergang liegt; ohne Koordinaten jede Stunde des Tages."""
+    from backend.core.berechnungen.spannen import stunde_mit_sonne
     from backend.services.solar_forecast_service import sonnenauf_unter_stunde
 
     beginn = int(datetime.combine(tag, time()).timestamp())
@@ -115,14 +116,8 @@ def stunden_mit_sonne(tag: date, lat: Optional[float], lon: Optional[float]) -> 
     stunden = list(range(beginn, ende, _STUNDE))
     if lat is None or lon is None:
         return stunden
-    auf, unter = sonnenauf_unter_stunde(tag.isoformat(), lat, lon)
-    out = []
-    for ts in stunden:
-        dt = datetime.fromtimestamp(ts)
-        mitte = dt.hour + dt.minute / 60 + 0.5
-        if auf <= mitte <= unter:
-            out.append(ts)
-    return out
+    auf_unter = sonnenauf_unter_stunde(tag.isoformat(), lat, lon)
+    return [ts for ts in stunden if stunde_mit_sonne(datetime.fromtimestamp(ts), auf_unter)]
 
 
 def zeitraeume(zeilen: Sequence[int], heute: date, jetzt_ts: int, lat: Optional[float],

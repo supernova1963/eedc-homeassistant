@@ -20,6 +20,7 @@ test_korrekturprofil_stunde_variante_a.py (Korrekturprofil-Fixture).
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
@@ -97,6 +98,76 @@ def test_u4_vortagsenergie_ist_dst_fest(monkeypatch):
         _t.tzset()
 
 
+#: PR-2: ein Ort in Süddeutschland (Sonnenuntergang Mitte Juni ≈ 21:10, Mitte Dezember ≈ 16:15).
+_ORT = (48.1, 11.6)
+
+
+@contextmanager
+def _in_berlin():
+    """Zone Europe/Berlin für den Block (die Sonnenzeiten sind Berliner Stunden, die Zeilen Ortszeit)."""
+    import os, time as _t
+    alt = os.environ.get("TZ")
+    os.environ["TZ"] = "Europe/Berlin"; _t.tzset()
+    try:
+        yield
+    finally:
+        if alt is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = alt
+        _t.tzset()
+
+
+def test_pr2_luecke_nur_aus_nachtstunden_traegt_keine_vortagsenergie():
+    """PR-2 (Gernot 21.12.2026): ein Zähler ohne Nachtzeilen — liegt in der Lücke vor der Morgenzeile keine Stunde mit
+    Sonne des Vortags, gehört die Menge zum Tag der Rückkehr (kein Bündel, beide Tage Vergleichstage). Gegenprobe im
+    selben Test: eine Lücke ab einer Stunde mit Sonne bündelt wie PR-1, ohne Koordinaten bleibt alles wie vor PR-2, ein
+    0-Bündel und die anderen Achsen bleiben unberührt. Sommer, Winter, beide Raster, beide Umstellungstage."""
+    from backend.services.solar_forecast_service import sonnenfenster_der_anlage
+
+    sonne = sonnenfenster_der_anlage(*_ORT)
+    assert sonnenfenster_der_anlage(None, 11.6) is None
+
+    def vt(row, achse="pv", fenster=sonne):
+        return zeile_traegt_vortagsenergie(row, achse, sonnenfenster=fenster)
+
+    def pruefen():
+        juni = date(2026, 6, 21)                                  # Vortag: Untergang ≈ 21:10
+        # Bestand, Slot 6 = [05, 06): n = 9 ab 21:00 (Mitte 21:30 nach Untergang) — nur Nacht
+        assert vt(_R(juni, 6, 0.8, {"pv": 9})) is False
+        assert vt(_R(juni, 6, 0.8, {"pv": 9}), fenster=None) is True          # ohne Ort wie vorher
+        assert vt(_R(juni, 6, 0.8, {"pv": 10})) is True                       # ab 20:00: Stunde mit Sonne
+        assert vt(_R(juni, 6, 0.0, {"pv": 9})) is False                       # 0-Bündel
+        assert zeile_traegt_vortagsenergie(SimpleNamespace(datum=juni, stunde=6, einspeisung_kw=0.8,
+                                                           spannen={"einspeisung": 9}),
+                                           "einspeisung", sonnenfenster=sonne) is True   # nur die PV-Achse
+        dez = date(2026, 12, 15)                                  # Vortag: Untergang ≈ 16:15
+        assert vt(_R(dez, 8, 1.5, {"pv": 12})) is False                       # ab 20:00 — Nacht
+        assert vt(_R(dez, 8, 1.5, {"pv": 16})) is False                       # ab 16:00 (Mitte 16:30) — Nacht
+        assert vt(_R(dez, 8, 1.5, {"pv": 17})) is True                        # ab 15:00 (Mitte 15:30): Sonne
+        assert vt(_R(dez, 8, 1.5, {"pv": 40})) is True                        # Lücke über mehrere Tage
+        # Mischzeile eines Kanal-Tags (Zeile h = [h, h+1), Tag ab 00:00): Zeile 5 mit n = 10 ab Vortag 20:00
+        misch = SimpleNamespace(datum=juni, stunde=5, pv_kw=0.8, spannen={"pv": 10}, raster="beginn")
+        assert vt(misch) is True                                               # 20:00–21:00 ist Stunde mit Sonne
+        misch.spannen = {"pv": 9}
+        assert vt(misch) is False
+        assert tage_um_mitternachtsbuendel({juni: [misch]}, "pv", sonnenfenster=sonne) == set()
+        assert tage_um_mitternachtsbuendel({juni: [misch]}, "pv") == {juni, juni - timedelta(days=1)}
+        # Frühjahr (29.03.: 02:00 fällt aus): Slot 6 endet 06:00 MESZ, n = 8 reicht bis 28.03. 21:00 MEZ — Nacht
+        maerz = date(2026, 3, 29)
+        assert vt(_R(maerz, 6, 0.3, {"pv": 8})) is False
+        assert vt(_R(maerz, 6, 0.3, {"pv": 10})) is False                     # ab 19:00 (Untergang ≈ 18:30)
+        assert vt(_R(maerz, 6, 0.3, {"pv": 12})) is True                      # ab 17:00: Sonne
+        # Herbst (25.10.: 02:00 doppelt): Slot 6 endet 06:00 MEZ, acht reale Stunden ab 24.10. 23:00 MESZ
+        okt = date(2026, 10, 25)
+        assert vt(_R(okt, 6, 0.3, {"pv": 8})) is False                        # kein Bündel über Mitternacht
+        assert vt(_R(okt, 6, 0.3, {"pv": 13})) is False                       # ab 18:00 MESZ — Nacht
+        assert vt(_R(okt, 6, 0.3, {"pv": 14})) is True                        # ab 17:00 (Untergang ≈ 17:59)
+
+    with _in_berlin():
+        pruefen()
+
+
 # ── vergleichstage (DB) ──────────────────────────────────────────────────
 
 
@@ -112,6 +183,15 @@ async def test_vergleichstage_bundel_und_verworfen(db):
     await db.commit()
     tage = await tage_ohne_tagesvergleich(db, a.id, "pv")
     assert tage == {d + timedelta(days=2), d + timedelta(days=3), d + timedelta(days=6)}
+    # PR-2: dieselben Zeilen an einer Anlage mit Ort, dazu eine Morgenzeile nach einer Nacht ohne Zeilen (Slot 7 mit
+    # n = 10 ab Vortag 21:00 — Untergang Ende Mai ≈ 20:50): sie trägt keine Vortagsenergie; das Bündel ab 18:00 bleibt.
+    b = await _anlage(db, latitude=_ORT[0], longitude=_ORT[1])
+    db.add(_tep(b.id, d + timedelta(days=3), 2, pv_kw=4.0, spannen={"pv": 8}))
+    db.add(_tep(b.id, d + timedelta(days=10), 7, pv_kw=0.5, spannen={"pv": 10}))
+    await db.commit()
+    with _in_berlin():
+        tage_b = await tage_ohne_tagesvergleich(db, b.id, "pv")
+    assert tage_b == {d + timedelta(days=2), d + timedelta(days=3)}
 
 
 # ── Korrekturprofil (Aggregator + Route) ──────────────────────────────────

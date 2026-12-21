@@ -37,6 +37,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Spanne, Lernfaktor und das Korrekturprofil zählen einen solchen Tag nicht mehr; in der Tabelle „Tage des Zeitraums“
   steht sein Ertrag mit „—“ und dem Grund „PV-Zähler deckt den Tag nicht ganz“, ebenso im Tooltip der grauen Kachel des
   Fehlerkalenders und unter „Stände eines Tages“. Eine kurze Lücke mitten am Tag zählt weiter. *Cockpit → Tag* zeigt weiter den Wert aus Home Assistant.
+- **Prognose: ein PV-Zähler ohne Werte in der Nacht verliert keine Vergleichstage mehr.** Meldet der PV-Zähler nachts keinen
+  Stand, trägt der erste Wert am Morgen die Menge seit dem letzten Wert am Abend. Trug er mehr als 0 kWh, galten der Vortag
+  und der Tag selbst als „kein Tagesvergleich“ — Prognosegüte, Spanne, Lernfaktor und Korrekturprofil hatten dann kaum
+  Tage. Beginnt die Lücke erst nach Sonnenuntergang des Vortags, gehört die Menge zum Tag des Morgens, und beide Tage
+  zählen. Beginnt sie vorher, bleibt es bei „kein Tagesvergleich“. Ohne Standort der Anlage gilt jede Stunde als Stunde
+  mit Sonne. Auch das Warnzeichen „IST-Daten unvollständig“ am heutigen Ertrag unter *Auswertungen → Prognose* entfällt
+  in diesem Fall.
 - **PV-Strings „Alle Jahre“: ohne Wert keine 0.** Trägt ein String in keinem Jahr einen Wert, zeigt die Gesamtsicht für ihn
   kein IST, keine Abweichung und keine Performance Ratio statt 0 kWh und −100 %; die Summe der Anlage zählt die Strings mit
   Wert. Im Diagramm „Performance-Entwicklung über Jahre“ ist ein Jahr ohne Performance Ratio eine Lücke statt eines Punkts.

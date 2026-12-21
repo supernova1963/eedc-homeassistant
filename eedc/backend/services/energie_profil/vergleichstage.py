@@ -10,7 +10,9 @@ PV-Über-Erfassung/PR im Daten-Checker) lassen deshalb **beide** Tage aus (Ü2),
 dazu jeden Tag mit einer verworfenen Menge auf der Achse (R4).
 
 Ein 0-Bündel (nachts, mameier) lässt beide Tage drin; ein Bündel innerhalb des
-Tages lässt den Tag drin (seine Energie gehört zu ihm).
+Tages lässt den Tag drin (seine Energie gehört zu ihm). **PR-2 (Gernot 21.12.2026), PV-Achse:** liegt in der Lücke vor
+der Zeile keine Stunde mit Sonne des Vortags am Ort der Anlage (ein Zähler, der nachts keine Zeilen schreibt), gehört
+die Menge zum Tag der Rückkehr — beide Tage bleiben drin; ohne Koordinaten der Anlage wie vorher.
 
 DB-Zugriff hier, die Regel im Layer (`core/berechnungen/spannen.py`, ADR-001).
 
@@ -35,7 +37,8 @@ from typing import Optional
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.berechnungen.spannen import tage_um_mitternachtsbuendel
+from backend.core.berechnungen.spannen import Sonnenfenster, tage_um_mitternachtsbuendel
+from backend.models.anlage import Anlage
 from backend.models.tages_energie_profil import TagesEnergieProfil
 
 #: Achse → Spalte, deren Wert „trägt Energie" beantwortet (wie im Layer).
@@ -111,6 +114,14 @@ async def _stunden_der_kanal_tage(
     return gemischt
 
 
+async def sonnenfenster_der_anlage_lesen(db: AsyncSession, anlage_id: int) -> Optional[Sonnenfenster]:
+    """Sonnenfenster am Ort der Anlage (PR-2) aus ihren Koordinaten; ``None`` ohne Koordinaten."""
+    from backend.services.solar_forecast_service import sonnenfenster_der_anlage
+
+    ort = (await db.execute(select(Anlage.latitude, Anlage.longitude).where(Anlage.id == anlage_id))).first()
+    return sonnenfenster_der_anlage(*ort) if ort is not None else None
+
+
 async def tage_ohne_tagesvergleich(
     db: AsyncSession,
     anlage_id: int,
@@ -126,7 +137,8 @@ async def tage_ohne_tagesvergleich(
     (beide inklusive); für ``bis`` wird der Folgetag mitgelesen, damit D = bis
     erkannt wird. HA-Bauform S5: an einem Kanal-Tag der Bilanz die
     Mischzeilen und ``verworfen`` ohne die Bilanz-Achsen, gerechnet nur an
-    Kandidaten-Tagen (Modul-Docstring).
+    Kandidaten-Tagen (Modul-Docstring). PV-Achse: ein Bündel, vor dem nur
+    Nachtstunden des Vortags liegen, lässt beide Tage drin (PR-2).
     """
     from backend.services.energie_profil.kanal_stunden import (
         tage_mit_kanal_luecke_ueber_mitternacht,
@@ -174,7 +186,8 @@ async def tage_ohne_tagesvergleich(
         if row.datum not in kanal:
             rows_je_tag[row.datum].append(row)
     gemischt = await _stunden_der_kanal_tage(db, anlage_id, kanal, spalte, rows_je_tag, ohne_sonstige=bool(ohne))
-    tage = tage_um_mitternachtsbuendel(rows_je_tag, achse)
+    sonne = await sonnenfenster_der_anlage_lesen(db, anlage_id) if achse == "pv" else None
+    tage = tage_um_mitternachtsbuendel(rows_je_tag, achse, sonnenfenster=sonne)
     # N-799 S2: fällt der Nachtragstag eines Stillstands über Mitternacht heraus (Energie auf der Achse), dann jeder Tag,
     # den das Fenster berührt — ein Drei-Tage-Lauf hat zwei Nulltage, die D − 1 allein nicht nennt.
     for nachtrag_tag, erster in stillstand.items():
