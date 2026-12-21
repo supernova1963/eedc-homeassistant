@@ -321,10 +321,6 @@ def _naechster(jm: Monat) -> Monat:
     return (jm[0] + 1, 1) if jm[1] == 12 else (jm[0], jm[1] + 1)
 
 
-def _monate(n: int) -> str:
-    return f"{fmt_zahl(n)} Monat" if n == 1 else f"{fmt_zahl(n)} Monaten"
-
-
 def _monate_nom(n: int) -> str:
     return f"{fmt_zahl(n)} Monat" if n == 1 else f"{fmt_zahl(n)} Monate"
 
@@ -335,7 +331,7 @@ def _befund(namen: Mapping[str, str], deckung: MonatsDeckung, je_feld: Mapping[s
     felder = [f for f in FELD_NAME if je_feld.get(f)]
     ziel = max(felder, key=lambda f: (len(je_feld[f]), max(je_feld[f]), f))
     if len(felder) == 1:
-        meldung = SATZ_EIN.format(feld=FELD_NAME[ziel], monate=_monate(len(je_feld[ziel])),
+        meldung = SATZ_EIN.format(feld=FELD_NAME[ziel], monate=_monate_nom(len(je_feld[ziel])),
                                   zeitraum=zeitraeume(je_feld[ziel]))
     else:
         meldung = SATZ_MEHR.format(n=fmt_zahl(len(felder)))
