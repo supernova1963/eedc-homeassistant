@@ -30,8 +30,11 @@ from datetime import date
 
 import pytest
 
+from backend.models import InvestitionMonatsdaten
+
 from backend.core.berechnungen.speicher_wirtschaftlichkeit import (
     GRUND_KEINE_ENTLADUNG,
+    GRUND_MONAT_OHNE_WERT,
     GRUND_ZU_WENIG_MONATE,
     SPEICHER_IST_MIN_MONATE,
     aggregiere_speicher_ist,
@@ -73,7 +76,10 @@ def test_monate_genug_aber_keine_entladung_heisst_keine_entladung():
 
 
 def test_entladung_fehlt_ganz_zaehlt_genauso():
-    """Ein fehlender Schlüssel ist dasselbe wie eine 0 — beides „nicht erfasst"."""
+    """Ohne Entladung in jeder Zeile gibt es keine Hochrechnung — derselbe Grund wie bei Entladung 0.
+
+    Seit 21.12.2026 ist der fehlende Schlüssel keine 0 mehr (Harte Regel Nr. 2): er zählt nicht als Monat mit
+    Entladung; der Grund bleibt «keine Entladung», weil kein Monat eine trägt."""
     zeilen = [{"ladung_kwh": 100.0} for _ in range(SPEICHER_IST_MIN_MONATE + 10)]
 
     assert speicher_ist_mit_grund(zeilen)[1] == GRUND_KEINE_ENTLADUNG
@@ -97,6 +103,31 @@ def test_bei_erfolg_gibt_es_keinen_grund():
     assert grund is None
     assert aggregat is not None
     assert aggregat.anzahl_monate == SPEICHER_IST_MIN_MONATE
+
+
+def test_monat_ohne_wert_rechnet_aus_den_monaten_mit_wert_hoch():
+    """Harte Regel Nr. 6 (21.12.2026): ein Monat ohne Entladung oder ohne Ladung zählt nicht als 0.
+
+    Hochgerechnet wird aus den Monaten mit Wert, das Aggregat trägt «unvollständig». Gegenprobe: trägt jede
+    Zeile beide Werte, ist das Ergebnis bitgleich zur Faltung bis dahin (Summe × 12 / Zeilen)."""
+    voll = [{"ladung_kwh": 100.0, "entladung_kwh": 85.0, "ladung_netz_kwh": 10.0} for _ in range(4)]
+    luecke = voll + [{"ladung_kwh": 100.0}, {"entladung_kwh": 85.0}]
+
+    aggregat, grund = speicher_ist_mit_grund(luecke)
+
+    assert grund is None and aggregat.unvollstaendig is True
+    assert aggregat.anzahl_monate == 5 and aggregat.jahres_faktor == 12.0 / 5
+    assert aggregat.entladung_kwh_jahr == pytest.approx(85.0 * 12)
+    assert aggregat.ladung_kwh_jahr == pytest.approx(100.0 * 12)
+    assert aggregat.ladung_netz_kwh_jahr == pytest.approx(40.0 * 12 / 5)
+
+    v = aggregiere_speicher_ist(voll)
+    assert v.unvollstaendig is False and v.anzahl_monate == 4
+    assert (v.entladung_kwh_jahr, v.ladung_kwh_jahr, v.ladung_netz_kwh_jahr) == (
+        4 * 85.0 * (12.0 / 4), 4 * 100.0 * (12.0 / 4), 4 * 10.0 * (12.0 / 4))
+    # eine gemessene 0 ist ein Wert (Nr. 2 c): vollständig, keine Lücke
+    null = voll + [{"ladung_kwh": 0.0, "entladung_kwh": 0.0}]
+    assert aggregiere_speicher_ist(null).unvollstaendig is False
 
 
 @pytest.mark.parametrize("zeilen", [
@@ -159,8 +190,8 @@ async def test_gemessener_wirkungsgrad_traegt_weiter_seine_eigene_quelle(db, mon
     """
     anlage = await _anlage(db)
     await _tarif(db, anlage.id, bezug=30.0, verguetung=8.5)
-    await _speicher(db, anlage.id, eta=95.0, imd_monate=34,
-                    ladung=100.0, entladung=85.0)
+    speicher = await _speicher(db, anlage.id, eta=95.0, imd_monate=34,
+                               ladung=100.0, entladung=85.0)
     _stelle(monkeypatch, _prognose(), _preis())
 
     sv = await _rechne(db, anlage)
@@ -169,6 +200,15 @@ async def test_gemessener_wirkungsgrad_traegt_weiter_seine_eigene_quelle(db, mon
     assert kosten.zusatz_attribute["wirkungsgrad_messung"] == "fenster_lang"
     assert kosten.zusatz_attribute["wirkungsgrad_quelle"] == "gemessen"
     assert kosten.zusatz_attribute["wirkungsgrad_prozent"] == 85.0
+
+    # 21.12.2026 (Harte Regel Nr. 6): ein Monat ohne Entladung — die Quote hat keinen Wert, der Sensor nennt
+    # `monat-ohne-wert` und fällt auf den gepflegten Wirkungsgrad zurück (wie bei den beiden anderen Gründen)
+    db.add(InvestitionMonatsdaten(investition_id=speicher.id, jahr=2025, monat=11,
+                                  verbrauch_daten={"ladung_kwh": 100.0}))
+    await db.commit()
+    kosten = (await _rechne(db, anlage))["eedc_speicher_strom_kosten_cent"]
+    assert kosten.zusatz_attribute["wirkungsgrad_messung"] == GRUND_MONAT_OHNE_WERT == "monat-ohne-wert"
+    assert kosten.zusatz_attribute["wirkungsgrad_quelle"] == "parameter"
 
 
 async def test_ohne_anschaffungsdatum_bleibt_es_zu_wenig_monate(db, monkeypatch):

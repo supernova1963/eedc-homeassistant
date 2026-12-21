@@ -1,7 +1,8 @@
 """N-705 — eine `inv:`-Zuordnung muss zur Ziel-Anlage gehören, sonst wird sie ignoriert und gemeldet.
 
-Vorlagen sind global (`templates.py`, ohne Anlagen-Bezug), das Löschen einer Investition räumt sie nicht auf, und
-SQLite vergibt freie IDs neu. Bis 12.10.2026 prüfte der Import die ID nicht: eine ID einer anderen Anlage schrieb in
+Vorlagen sind global (`templates.py`, ohne Anlagen-Bezug), und das Löschen einer Investition räumt sie nicht auf. Bis
+N-883 vergab SQLite freie IDs neu; seitdem kommt eine Nummer nicht wieder (`core/nummernvergabe.py`), eine Zuordnung kann
+aber weiter auf eine gelöschte oder eine andere Anlage zeigen. Bis 12.10.2026 prüfte der Import die ID nicht: eine ID einer anderen Anlage schrieb in
 die **fremde** Anlage (dieselbe PV stand danach in zwei Anlagen), eine gelöschte ID ergab einen FK-Fehler und 500.
 Jetzt: Zuordnung ignorieren (wie die Auswahl der Fläche «– Ignorieren –» zeigt) und es sagen — Vorschau wie Import.
 

@@ -458,13 +458,22 @@ def _kpis(mb, st: _Stunden) -> _Kpis:
 
 
 def _pv_tagesverteilung(pv_pro_tag, kanal_je_tag):
-    """Bester, schlechtester und Ø-Tag der PV; an Kanal-Tagen mit erfasster PV gilt die Kanal-Erzeugung."""
+    """Bester, schlechtester und Ø-Tag der PV; an Kanal-Tagen mit erfasster PV gilt die Kanal-Erzeugung.
+
+    HP-3 (docs/HA-PARITAET.md, Gernot 21.12.2026): ein Tag mit Lücke am Rand des PV-Zählers (Marke
+    ``KanalTag.randluecke_kategorien``, eine Stelle: ``bilanz_leser.randluecke``) zählt nicht — weder der Tag mit Teilwert
+    noch der Tag der Rückkehr mit der Menge der Lücke; beide sind Mengen des Zählers, aber keine Tagesmengen. Ein Tag mit
+    gemessener 0 zählt (Harte Regel Nr. 2 c; bis 21.12.2026 fiel er mit ``v > 0`` heraus)."""
+    from backend.services.kanal.pv_stunden import KATEGORIE_PV
+
+    je_tag = dict(pv_pro_tag)
     for d, k in kanal_je_tag.items():
         if k.bilanz.pv_erfasst:
-            pv_pro_tag[d] = k.bilanz.erzeugung_kwh
+            je_tag[d] = k.bilanz.erzeugung_kwh
+    rand = {d for d, k in kanal_je_tag.items() if KATEGORIE_PV in k.randluecke_kategorien}
 
     # Tagesverteilung PV
-    pv_tage = [v for v in pv_pro_tag.values() if v > 0]
+    pv_tage = [v for d, v in je_tag.items() if v is not None and d not in rand]
     pv_best = round(max(pv_tage), 2) if pv_tage else None
     pv_schlecht = round(min(pv_tage), 2) if pv_tage else None
     pv_schnitt = round(sum(pv_tage) / len(pv_tage), 2) if pv_tage else None

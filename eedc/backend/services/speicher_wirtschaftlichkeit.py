@@ -39,6 +39,7 @@ from backend.core.berechnungen.speicher_wirtschaftlichkeit import (  # noqa: F40
     SPEICHER_IST_MIN_MONATE,
     SpeicherErsparnisErgebnis,
     SpeicherIstAggregat,
+    GRUND_MONAT_OHNE_WERT,
     GRUND_ZU_WENIG_MONATE,
     aggregiere_speicher_ist,
     speicher_ist_mit_grund,  # A7: derselbe Lauf, plus der Grund
@@ -595,13 +596,20 @@ async def wirkungsgrad_ist_fuer_speicher_mit_grund(
         sagt dann über seine `quelle` selbst, ob ein Wert herauskam.
         Sonst `(None, grund)` mit dem Vokabular aus
         `core/berechnungen/speicher_wirtschaftlichkeit` (`zu-wenig-monate` ·
-        `keine-entladung`).
+        `keine-entladung` · `monat-ohne-wert`).
+
+    ⭐ **Monat ohne Wert** (Harte Regel «Zähler und HA-Parität» Nr. 6, 21.12.2026): trägt eine Zeile keine Ladung oder
+    keine Entladung (`SpeicherIstAggregat.unvollstaendig`), wäre der Wirkungsgrad eine Quote aus Summen über
+    verschiedene Monate — `(None, GRUND_MONAT_OHNE_WERT)`; die Aufrufer fallen wie bei den beiden anderen Gründen auf
+    den gepflegten Wert zurück.
     """
     from backend.core.investition_kennwerte import get_speicher_nutzbare_kapazitaet_kwh
 
     ist, grund = speicher_ist_mit_grund(list(verbrauch_daten_je_monat))
     if ist is None:
         return None, grund
+    if ist.unvollstaendig:
+        return None, GRUND_MONAT_OHNE_WERT
     if ist.jahres_faktor <= 0:
         # Kann nur bei `anzahl_monate <= 0` auftreten — das fängt schon die
         # Monatsschwelle oben ab. Die Wache bleibt trotzdem stehen: sie schützt

@@ -133,21 +133,22 @@ async def _mit_wp_zaehlern(db, anlage, investitionen_by_id, datum, zeilen: list)
     from backend.services.energie_profil.tage_werte_zusatz import wp_zaehler_je_geraet
     from backend.services.waerme_klima_block import mit_wp_zaehlern
 
-    if not zeilen:
+    wps = {str(i.id): i.bezeichnung for i in investitionen_by_id.values()
+           if i.typ == "waermepumpe" and i.ist_aktiv_im_monat(datum.year, datum.month)}
+    if not wps:
         return zeilen
     komp = (await db.execute(
         select(TagesZusammenfassung.komponenten_starts).where(
             TagesZusammenfassung.anlage_id == anlage.id, TagesZusammenfassung.datum == datum)
     )).scalar_one_or_none()
-    ids = {str(i.id) for i in investitionen_by_id.values()
-           if i.typ == "waermepumpe" and i.ist_aktiv_im_monat(datum.year, datum.month)}
-    starts = wp_zaehler_je_geraet(komp, "wp_starts_anzahl", ids)
-    stunden = wp_zaehler_je_geraet(komp, "wp_betriebsstunden", ids)
+    starts = wp_zaehler_je_geraet(komp, "wp_starts_anzahl", set(wps))
+    stunden = wp_zaehler_je_geraet(komp, "wp_betriebsstunden", set(wps))
+    # WK-13 (21.12.2026): ein Gerät nur mit Zählerwert bekommt seine Zeile (Name aus `wps`), auch ohne andere Zeilen.
     return mit_wp_zaehlern(zeilen, {
         inv_id: {"wp_starts": int(starts[inv_id]) if inv_id in starts else None,
                  "wp_betriebsstunden": stunden.get(inv_id)}
         for inv_id in set(starts) | set(stunden)
-    })
+    }, wps)
 
 
 async def _mit_emob_betrieb(db, anlage, investitionen_by_id, datum) -> list:

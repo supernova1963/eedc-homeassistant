@@ -361,7 +361,10 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
 > Zählers, nicht eine Menge aus seiner Leistung.
 
 - **Stunden-Verlauf** von Erzeugung, Verbrauch und Speicher — die graue Fläche **Restverbrauch** ist der Verbrauch, den
-  kein einzeln erfasstes Gerät erklärt
+  kein einzeln erfasstes Gerät erklärt; das **Stromnetz** zeigt Netzbezug (über der Nulllinie) und Einspeisung (darunter)
+  getrennt, jede Richtung mit dem Wert ihres Zählers, nicht miteinander verrechnet — der Legenden-Eintrag „Stromnetz“
+  schaltet beide. Die gestrichelte Linie **„Verfügbare Energie“** hat in einer Stunde ohne Wert keinen Punkt und bricht
+  dort ab; ein kleiner Punkt je Stunde hält auch eine einzelne Stunde zwischen zwei Lücken sichtbar
 - **Stundenwerte-Tabelle** mit den Spalten **Gesamtverbrauch** (= PV + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung, je Stunde nicht unter 0) und **Restverbrauch**
   (= Gesamtverbrauch − Wärmepumpe − Wallbox − sonstige erfasste Verbraucher); die Formel steht im Tooltip des Spaltenkopfs
 - **Tagesbilanz** als Kennzahl-Strip (Summen des Tages) — die Kachel **„Ø-Preis Netz“** zeigt den Netzbezugspreis des
@@ -383,7 +386,8 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
   und Ø Spreizung der Betriebsstunden, Gerätewahl ab zwei Wärmepumpen) — einzeln parkbar wie jedes Element
   ([§1.3](#13-das-block-modell-klappen-fokussieren-umsortieren-parken)); geparkt bleibt es auch, wenn du den Tag wechselst.
   Die Tabelle **„Zahlen je Gerät"** erscheint erst ab zwei Wärmepumpen; tragen mindestens zwei davon Kompressor-Starts
-  oder Betriebsstunden, stehen diese dort je Gerät, und die Kacheln zeigen die Summe ohne „Max/Tag"
+  oder Betriebsstunden, stehen diese dort je Gerät, und die Kacheln zeigen die Summe ohne „Max/Tag"; eine Wärmepumpe, die nur
+  Starts oder Betriebsstunden liefert, hat ihre Zeile mit „—“ bei Strom und Wärme; eine gemessene 0 kWh hält die Zeile
   ([Wärme & Klima](HANDBUCH_WAERME_KLIMA.md#wo-die-fläche-in-der-app-erscheint))
 
 > **Eigenverbrauch des Tages = derselbe wie in Monat, Jahr und Live.** Die Kachel rechnet
@@ -981,7 +985,7 @@ Typische Abweichungen: ±5 % normal (Wetter), ±10–15 % prüfen (Verschattung?
 - **„Hätte mehr Kapazität geholfen?"** (Block *Wirtschaftlichkeit*) — die Sizing-Frage, beantwortet aus deinen Stundenwerten. Siehe unten.
 - **„Größerer Speicher?"** (eigener Block) — die Anschlussfrage *wie viel* und *zu welchem Preis*, mit Schieberegler. Siehe unten.
 
-**Verlauf und Vergleich zeigen dieselbe Rechnung wie die Kennzahlen oben:** Die Vollzyklen je Monat sind entladene Energie ÷ Kapazität und ergeben zusammen die Kachel *Vollzyklen*; Ladung, Entladung und Netzladung je Monat ergeben die Summen, mit denen die Kacheln und die Arbitrage-Analyse rechnen. Ein Monat ohne Entladungswert zeigt „—“ statt 0 kWh und zählt in der Entladung, den Vollzyklen und dem Verlust der Kacheln und der Jahresbilanz nicht mit; hat kein Monat einen Wert, steht dort „—“.
+**Verlauf und Vergleich zeigen dieselbe Rechnung wie die Kennzahlen oben:** Die Vollzyklen je Monat sind entladene Energie ÷ Kapazität und ergeben zusammen die Kachel *Vollzyklen*; Ladung, Entladung und Netzladung je Monat ergeben die Summen, mit denen die Kacheln und die Arbitrage-Analyse rechnen. Ein Monat ohne Entladungswert zeigt „—“ statt 0 kWh und zählt in der Entladung, den Vollzyklen und dem Verlust der Kacheln und der Jahresbilanz nicht mit; hat kein Monat einen Wert, steht dort „—“. Fehlt einem Monat Ladung oder Entladung, zeigen Ersparnis, PV-Anteil, Arbitrage-Gewinn und Wirkungsgrad „—“ – eine Ersparnis aus einem Teil der Monate wäre zu niedrig, ein Wirkungsgrad aus ungleichen Teilsummen falsch. Ladung, Entladung und Durchsatz sind dann die Summe der Monate mit Wert; nennt der Daten-Checker den Monat („Entladung an einem Speicher nicht erfasst“, „Monatswert eines Geräts fehlt“), steht dort das Zeichen „siehe Daten-Checker“. In der Jahresbilanz steht das Zeichen am Jahr. Dasselbe gilt für einen Monat, für den der Speicher gar keinen Monatswert hat, obwohl die Anlage den Monat ab der Anschaffung führt: er zählt als Monat ohne Ladung und ohne Entladung, der Verlauf zeigt für ihn keinen Balken mit 0, und das Zeichen nennt „Speicher-Ladung fehlt“ für diesen Monat – dieselben Monate, die der Daten-Checker unter „Monatswert eines Geräts fehlt“ nennt. Fehlt einem Monat die Entladung, obwohl er keine Ladung über 0 trägt, nennt ihn kein Befund; dann steht „—“ ohne Zeichen.
 
 #### Hätte mehr Kapazität geholfen?
 

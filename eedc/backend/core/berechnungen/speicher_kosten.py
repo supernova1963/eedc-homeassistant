@@ -30,12 +30,13 @@ Die drei Stufen, in dieser Reihenfolge (`services/speicher_wirtschaftlichkeit
    Automation wäre er eine Behauptung über *dieses* Gerät.
 
 `wirkungsgrad_messung` nennt immer, welcher Weg es war — auch wenn die Messung
-gescheitert ist. Fünf Worte, und jedes verlangt einen anderen Handgriff:
+gescheitert ist. Sechs Worte, und jedes verlangt einen anderen Handgriff:
 
 | Wert | Was los ist | Was der Anwender tun kann |
 | --- | --- | --- |
 | `zu-wenig-monate` | weniger als `SPEICHER_IST_MIN_MONATE` erfasste Monate | warten — das wächst von allein |
 | `keine-entladung` | Monate genug, aber `entladung_kwh` ist leer | die Entladung des Speichers erfassen (Quelle zuordnen oder Wert pflegen) |
+| `monat-ohne-wert` | einer Monatszeile fehlt die Ladung oder die Entladung — der Wirkungsgrad wäre eine Quote aus Summen über verschiedene Monate | den Monat ergänzen (Daten-Checker sagt welchen) |
 | `keine-ladung` | im Fenster wurde gar nicht geladen | nichts — es gab nichts zu messen |
 | `fenster-zu-kurz` | kurzes Fenster **und** keine SoC-Werte am Rand | SoC-Sensor zuordnen |
 | `nicht-ermittelbar` | der Quotient ist unmöglich (> 100 %) | die erfassten Mengen prüfen (Daten-Checker sagt wo) |

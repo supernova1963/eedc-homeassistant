@@ -14,6 +14,27 @@ from backend.models.investition import Investition
 from backend.models.pvgis_prognose import PVGISPrognose
 
 
+def erwartete_monate(inv: Investition, monatsdaten: list[Monatsdaten]) -> list[tuple[int, int]]:
+    """Gibt sortierte Liste der Monate zurück, für die diese Investition Daten haben sollte.
+
+    Basis: alle vorhandenen Monatsdaten-Monate ab anschaffungsdatum der Investition.
+
+    Ohne Checker-Instanz aufrufbar, weil der Speicher-Hub (``investitionen/dashboard_speicher._monate_ohne_zeile``)
+    dieselbe Monatsmenge nimmt wie der Befund ``geraet_feld_fehlt_monate`` (21.12.2026) — eine Regel, ein Ort.
+    """
+    if not monatsdaten:
+        return []
+
+    start: tuple[int, int] | None = None
+    if inv.anschaffungsdatum:
+        start = (inv.anschaffungsdatum.year, inv.anschaffungsdatum.month)
+
+    return sorted(
+        (md.jahr, md.monat) for md in monatsdaten
+        if start is None or (md.jahr, md.monat) >= start
+    )
+
+
 class _CheckHelpers:
     """Geteilte Lookup-/Berechnungs-Hilfen für die Check-Mixins."""
 
@@ -71,21 +92,8 @@ class _CheckHelpers:
     def _erwartete_monate(
         self, inv: Investition, monatsdaten: list[Monatsdaten]
     ) -> list[tuple[int, int]]:
-        """Gibt sortierte Liste der Monate zurück, für die diese Investition Daten haben sollte.
-
-        Basis: alle vorhandenen Monatsdaten-Monate ab anschaffungsdatum der Investition.
-        """
-        if not monatsdaten:
-            return []
-
-        start: tuple[int, int] | None = None
-        if inv.anschaffungsdatum:
-            start = (inv.anschaffungsdatum.year, inv.anschaffungsdatum.month)
-
-        return sorted(
-            (md.jahr, md.monat) for md in monatsdaten
-            if start is None or (md.jahr, md.monat) >= start
-        )
+        """Gibt sortierte Liste der Monate zurück, für die diese Investition Daten haben sollte (``erwartete_monate``)."""
+        return erwartete_monate(inv, monatsdaten)
 
     def _get_pvgis_monat_map(self, prognose: Optional[PVGISPrognose]) -> dict[int, float]:
         """Baut Lookup Monat → erwartete kWh aus aktiver PVGIS-Prognose."""

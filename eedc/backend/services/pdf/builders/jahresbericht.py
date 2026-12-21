@@ -650,8 +650,9 @@ async def _monats_tabelle(
             "pv_erzeugung_kwh": pv, "pvgis_prognose_kwh": pvgis_by_month.get(m, 0),
             "eigenverbrauch_kwh": None, "einspeisung_kwh": None, "netzbezug_kwh": None,
             "autarkie_prozent": None,
+            # Harte Regel Nr. 6 (21.12.2026): ohne kWp «–», nicht 0,0 (Befund `pv_leistung_kwp_fehlt`).
             "spezifischer_ertrag": spezifischer_ertrag_kwh_kwp(
-                pv, _kwp_im_monat(investitionen, anlage, fakt.jahr, fakt.monat)) or 0.0,
+                pv, _kwp_im_monat(investitionen, anlage, fakt.jahr, fakt.monat)),
             "einsp_erloes_euro": None, "ev_ersparnis_euro": None,
             "sonstige_netto_euro": fakt.sonstiges.netto_euro, "netto_ertrag_euro": None,
         }
@@ -678,7 +679,8 @@ async def _monats_tabelle(
         # F-58: Nenner ist die Σ der im Monat aktiven Erzeuger. `mit_bkw=True`,
         # weil `pv` hier `fakt.erzeugung.pv_kwh` ist — Module PLUS
         # Balkonkraftwerk (die PV-Achse laut `monats_fakten`).
-        spez = spezifischer_ertrag_kwh_kwp(pv, _kwp_im_monat(investitionen, anlage, fakt.jahr, fakt.monat)) or 0.0
+        # Harte Regel Nr. 6 (21.12.2026): ohne kWp ``None`` («–»), bis dahin 0,0 (Befund `pv_leistung_kwp_fehlt`).
+        spez = spezifischer_ertrag_kwh_kwp(pv, _kwp_im_monat(investitionen, anlage, fakt.jahr, fakt.monat))
         zeile = await baue_finanz_zeile(
             db, anlage_id, finanz_zeile_eingabe(fakt), tarif_cache=_tarif_cache
         )
@@ -756,7 +758,7 @@ class _FinanzKpis:
     gesamtverbrauch: float
     autarkie_jahr: Optional[float]
     ev_quote: Optional[float]
-    spez_ertrag_jahr: float
+    spez_ertrag_jahr: Optional[float]
     sonstige_netto_gesamt: float
     dienstliche_ladekosten_gesamt: float
     finanz: object
@@ -786,9 +788,10 @@ def _finanz_kpis(anlage, jahr: Optional[int], investitionen, fakten, s: _FaktenS
     # F-58: wie die Monatszeilen — Σ der Erzeuger statt des gepflegten
     # Referenzwerts. Stichtag Jahresende, damit ein im Jahr zugebauter String
     # zählt und ein stillgelegter nicht mehr.
+    # Harte Regel Nr. 6 (21.12.2026): ohne kWp ``None`` («–»), bis dahin 0,0 (Befund `pv_leistung_kwp_fehlt`).
     spez_ertrag_jahr = spezifischer_ertrag_kwh_kwp(
         pv_gesamt, _kwp_im_monat(investitionen, anlage, jahr, 12),
-    ) or 0.0
+    )
 
     # #326: Sonstige Erträge/Ausgaben (manuell gepflegt) gehören in den
     # Netto-Ertrag — exakt wie Cockpit/Auswertungen. Die Monats-Fakten sind
@@ -1299,7 +1302,9 @@ def _spez_ertrag_der_zeile(inv, kwp, ist_kwh, monate, modul_prognose, pvgis_prog
             monatsgewichte=gewichte,
         )
     else:
-        spez = (ist_kwh / kwp) if kwp else 0
+        # Ohne kWp kein spezifischer Ertrag (Harte Regel Nr. 6, wie 4b an der Kopfkennzahl): `None` ⇒ «–»,
+        # nicht «0 kWh/kWp»; den Fall nennt der Befund `pv_leistung_kwp_fehlt` (21.12.2026).
+        spez = spezifischer_ertrag_kwh_kwp(ist_kwh, kwp)
     return spez
 
 

@@ -25,7 +25,9 @@ function round2(v: number): number {
   return Math.round(v * 100) / 100
 }
 
-interface ChartSerie { dataKey: string; label: string; farbe: string; stackId: 'quellen' | 'senken'; hideLabel?: boolean }
+/** `label` nennt die Reihe im Tooltip; `legende` (falls gesetzt) den Eintrag der Legende — beim Netz trägt die Legende
+ *  ein Paar («Stromnetz» schaltet Bezug und Einspeisung gemeinsam), der Tooltip jede Richtung mit ihrem Namen. */
+interface ChartSerie { dataKey: string; label: string; legende?: string; farbe: string; stackId: 'quellen' | 'senken'; hideLabel?: boolean }
 
 /** Rest-Serie „PV (übrige)" erst ab dieser Stundenleistung — darunter ist der
  *  Rest Rundung, und eine Legenden-Zeile für 0,01 kW verwirrt mehr als sie sagt.
@@ -78,8 +80,10 @@ export function baueChartSerien({
     r.push({ dataKey: es.key, label: es.label, farbe: EXTRA_SERIEN_FARBEN[i % EXTRA_SERIEN_FARBEN.length], stackId: 'quellen' }))
   r.push({ dataKey: 'bat_pos', label: 'Batterie', farbe: KATEGORIE_FARBEN.batterie, stackId: 'quellen' })
   r.push({ dataKey: 'bat_neg', label: 'Batterie \u2193', farbe: KATEGORIE_FARBEN.batterie, stackId: 'senken', hideLabel: true })
-  r.push({ dataKey: 'netz_pos', label: 'Stromnetz', farbe: KATEGORIE_FARBEN.netz, stackId: 'quellen' })
-  r.push({ dataKey: 'netz_neg', label: 'Stromnetz \u2193', farbe: KATEGORIE_FARBEN.netz, stackId: 'senken', hideLabel: true })
+  // Harte Regel Nr. 1/6 (21.12.2026): Netzbezug und Einspeisung sind zwei Zähler — jede Fläche trägt den Wert ihres
+  // Zählers, mit dem Namen der Tabelle darunter. Bis 21.12.2026 eine Fläche «Stromnetz» aus Bezug − Einspeisung.
+  r.push({ dataKey: 'netz_pos', label: 'Netzbezug', legende: 'Stromnetz', farbe: KATEGORIE_FARBEN.netz, stackId: 'quellen' })
+  r.push({ dataKey: 'netz_neg', label: 'Einspeisung', farbe: KATEGORIE_FARBEN.netz, stackId: 'senken', hideLabel: true })
   r.push({ dataKey: 'hausverbrauch', label: 'Restverbrauch', farbe: KATEGORIE_FARBEN.haushalt, stackId: 'senken' })
   // JayJayX (simon42 T89667 #309): die beiden **dedizierten** Gerätesenken sind
   // die einzigen, die bis hierher unbedingt im Stapel standen — bei ihm zwei
@@ -205,7 +209,6 @@ export function baueChartDaten({
   return Array.from({ length: stundenZahl(daten) }, (_, h) => {
     const s   = daten.find(d => d.stunde === h)
     const bat = s?.batterie_kw ?? 0
-    const ntz = (s?.netzbezug_kw ?? 0) - (s?.einspeisung_kw ?? 0)
     const vbrSons = extraVerbraucher.reduce((a, es) => a + Math.abs(Math.min(0, s?.komponenten?.[es.key] ?? 0)), 0)
     // `hausverbrauch` ist dieselbe Differenz wie in der Stundenwerte-Tabelle,
     // hier aber bewusst **ohne** die Unterdrückungs-Regel aus §3 des Konzepts
@@ -227,8 +230,10 @@ export function baueChartDaten({
       pv:           s?.pv_kw ?? 0,
       bat_pos:      Math.max(0, bat),
       bat_neg:      Math.min(0, bat),
-      netz_pos:     Math.max(0, ntz),
-      netz_neg:     Math.min(0, ntz),
+      // Je Richtung der Wert ihres Zählers, nicht verrechnet (Harte Regel Nr. 1; wie die Tabelle). Eine Stunde ohne
+      // Wert liegt auf der Nulllinie, der Tooltip zeigt dort keine Zahl (`tagTooltipWert`).
+      netz_pos:     s?.netzbezug_kw ?? 0,
+      netz_neg:     -(s?.einspeisung_kw ?? 0),
       hausverbrauch: -Math.max(0, (s?.verbrauch_kw ?? 0) - (s?.waermepumpe_kw ?? 0) - (s?.wallbox_kw ?? 0) - vbrSons),
       wb:           -(s?.wallbox_kw ?? 0),
       // Harte Regel Nr. 2 b/6 (21.12.2026): die Linie trägt die Regel der Tabelle — eine Funktion, `verfuegbareEnergie`.
@@ -383,7 +388,10 @@ export function TagVerlaufChart({ daten, extraSerien, erzeugerSerien = KEINE_SER
             formatter: tagTooltipWert,
           })} />
           <Legend content={<ChartLegende
-            formatter={(value) => chartSerien.find(cs => cs.dataKey === value)?.label ?? value}
+            formatter={(value) => {
+              const cs = chartSerien.find(c => c.dataKey === value)
+              return cs?.legende ?? cs?.label ?? value
+            }}
             onItemClick={(e) => toggleSerie(basisKey(String(e.dataKey ?? e.value)))}
           />} />
 
@@ -409,10 +417,11 @@ export function TagVerlaufChart({ daten, extraSerien, erzeugerSerien = KEINE_SER
               „Gesamterzeugung" im Tooltip wie eine Farb-/Wert-Dublette der PV-Zeile. Label
               „Gesamterzeugung" (groß) kommt aus CHART_LABELS (nameFormatter-Fallback oben).
               Harte Regel Nr. 2/4 (21.12.2026): eine Stunde ohne Wert hat keinen Punkt, die Linie bricht dort ab — kein
-              `connectNulls`, eine überbrückte Lücke wäre eine gezeichnete Interpolation (wie `JahrVerlaufChart`). */}
+              `connectNulls`, eine überbrückte Lücke wäre eine gezeichnete Interpolation (wie `JahrVerlaufChart`); die
+              kleinen Punkte halten eine einzelne Stunde zwischen zwei Lücken sichtbar (Bauform `JahrVerlaufChart`). */}
           <Line dataKey="gesamterzeugung" name="gesamterzeugung"
             stroke={achsen.referenz} strokeWidth={2} strokeDasharray={HILFSLINIE_DASH}
-            dot={false} legendType="none" />
+            dot={{ r: 2, fill: achsen.referenz, strokeWidth: 0 }} legendType="none" />
         </ComposedChart>
       </ResponsiveContainer>
     </div>

@@ -101,9 +101,40 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Ladung, zeigt die Monatsreihe dort jetzt „—“ statt 0 kWh, wie schon bei der Entladung; „Ladung gesamt“ ist die Summe der
   Monate mit Wert. Fehlt einem Monat Ladung oder Entladung, zeigen Wirkungsgrad, Verlust und Zyklen je Monat im Kopf „—“
   statt einer Zahl aus ungleichen Teilsummen, ebenso die PV-Ladung, wenn eine Ladung fehlt, und der Verlust des Jahres in
-  der Jahresbilanz; der Wirkungsgrad-Verlauf lässt einen Zeitraum mit einem solchen Monat als Lücke. Die Ersparnis in Euro
-  rechnet wie bisher. Im Block „SOLL/IST pro PV-String“ unter *Auswertungen → Prognose* zeigt die Summe der Anlage „—“ statt
+  der Jahresbilanz; der Wirkungsgrad-Verlauf lässt einen Zeitraum mit einem solchen Monat als Lücke. Ersparnis, PV-Anteil,
+  Arbitrage-Gewinn und IST-Wirkungsgrad folgen derselben Regel (siehe „Speicher-Hub: ohne Ladung oder Entladung eines
+  Monats keine Ersparnis“). Im Block „SOLL/IST pro PV-String“ unter *Auswertungen → Prognose* zeigt die Summe der Anlage „—“ statt
   0 kWh, wenn im Jahr kein String einen Wert hat.
+- **Speicher-Hub: ohne Ladung oder Entladung eines Monats keine Ersparnis.** Fehlte einem Monat der Wert für Ladung oder
+  Entladung, rechnete der Speicher-Hub Ersparnis, PV-Anteil, Arbitrage-Gewinn und IST-Wirkungsgrad aus den übrigen Monaten,
+  als wäre der Monat leer. Jetzt zeigen diese Kacheln „—“; Ladung, Entladung und Durchsatz sind die Summe der Monate mit
+  Wert und tragen das Zeichen „siehe Daten-Checker“, wenn ein Befund den Monat nennt („Entladung an einem
+  Speicher nicht erfasst“ bzw. „Monatswert eines Geräts fehlt“). In der Jahresbilanz steht das Zeichen am Jahr. Auch das Attribut
+  „Wirkungsgrad-Messung“ des Home-Assistant-Sensors nennt dann „monat-ohne-wert“ statt einer Zahl.
+  Dasselbe gilt für einen Monat, für den der Speicher gar keinen Monatswert hat, obwohl die Anlage den Monat führt (ab der
+  Anschaffung): der Hub zählt ihn als Monat ohne Ladung und ohne Entladung, zeigt für ihn keine Zeile mit 0, und Kopf und
+  Jahr tragen das Zeichen „siehe Daten-Checker“ zum Befund „Monatswert eines Geräts fehlt“ – Hub und Daten-Checker nennen
+  dieselben Monate.
+- **Cockpit → Tag: Netzbezug und Einspeisung stehen getrennt im Diagramm.** Die Fläche „Stromnetz“ verrechnete Bezug und
+  Einspeisung derselben Stunde zu einer Zahl. Jetzt zeigt das Diagramm den Bezug über und die Einspeisung unter der Nulllinie
+  getrennt, wie die Tabelle darunter. Ein einzelner Stundenwert der Linie „Verfügbare Energie“ zwischen zwei Lücken trägt
+  einen Punkt und bleibt sichtbar.
+- **Bester Tag, schwächster Tag und Ø je Tag ohne Tage mit Lücke am Rand.** Im PDF-Monatsbericht (und in der Schnittstelle der
+  Monatsauswertung des Energieprofils) zählte ein Tag, an dem der PV-Zähler nur einen Teil des Tages lieferte (erster Ausfalltag, Tag der Rückkehr), als schwächster Tag
+  und zog den Durchschnitt nach unten. Jetzt zählen solche Tage dort nicht; ein Tag mit gemessenen 0 kWh zählt. Der
+  PDF-Monatsbericht nennt „Tage ohne Lücke am Rand: N von M“, wenn Tage fehlen.
+- **PDF-Jahresbericht: Spezifischer Ertrag, Rendite und Summen ohne erfundene Zahl.** Ohne eingetragene kWp zeigt der
+  spezifische Ertrag „–“ statt 0 kWh/kWp, auch je Zeile des String-Vergleichs. Fehlt einem Monat die Wärmepumpe, zeigt die Rendite „–“ statt eines Prozentwerts
+  aus einem Teil der Monate. Zählt der Bericht einen Monat ohne Einspeisung oder Netzbezug, tragen die Summenzeile der
+  Monatstabelle, Einspeise-Erlös, Eigenverbrauchs-Ersparnis, Netto-Ertrag, Netto nach Betriebskosten und Amortisation
+  „unvollständig“.
+- **Wärmepumpe „Zahlen je Gerät“: jedes Gerät mit Wert hat seine Zeile.** Lieferte eine von mehreren Wärmepumpen an einem
+  Tag oder im laufenden Monat nur Kompressor-Starts oder Betriebsstunden, aber keinen Strom- und keinen Wärmewert, zählte
+  sie in der Summe der Kachel, fehlte aber in der Tabelle. Jetzt hat sie ihre Zeile, mit „—“ bei Strom und Wärme. Ebenso
+  bleibt eine Wärmepumpe mit gemessenen 0 kWh Strom oder Wärme in der Tabelle, auch wenn die andere Größe fehlt.
+- **T-Konto: die Wärmepumpen-Ersparnis trägt denselben Hinweis wie ihre Kachel.** Trug die Kachel der
+  Wärmepumpen-Ersparnis einen Vorbehalt (etwa „unvollständig“), stand die Zeile „WP-Ersparnis“ im T-Konto ohne ihn da.
+  Jetzt nennt die Zeile ihn ebenfalls.
 - **Summenzeilen über einen Teil der Zeilen heißen „unvollständig“.** Fehlte in einer Tabelle einer Zeile der Wert, zählte
   die Summenzeile die übrigen Zeilen und stand ohne Hinweis da; der Vergleich mit dem Vorjahr nannte dann eine Differenz
   und eine Prozentzahl aus ungleichen Teilen (etwa „30 Tage 175 · Vorperiode 1.588 · −89 %“, wenn der Zähler ab dem 7. des

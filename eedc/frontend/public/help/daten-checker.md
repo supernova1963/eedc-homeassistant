@@ -2584,7 +2584,8 @@ Der Gesamtverbrauch des Monats rechnet ohne die Entladung und steht damit falsch
 
 **Was eedc sieht**
 Für den genannten Speicher steht im Monat eine Ladung, aber keine Entladung. Ohne Entladung gibt es keinen gemessenen
-Wirkungsgrad und keine Speicher-Ersparnis — der HA-Sensor meldet dann `wirkungsgrad_messung: keine-entladung`. Eine
+Wirkungsgrad und keine Speicher-Ersparnis — der HA-Sensor meldet dann `wirkungsgrad_messung: monat-ohne-wert` (ohne
+drei Monate mit Entladung: `keine-entladung`). Eine
 erfasste 0 ist ein Wert: ein Monat, in dem der Speicher nichts abgegeben hat, wird nicht gemeldet.
 
 **Lösungsweg**

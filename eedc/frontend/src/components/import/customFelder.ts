@@ -107,8 +107,10 @@ export function mappingZielOptionen(
 /**
  * Eine gespeicherte Vorlage auf die gewählte Anlage zuschneiden (N-705).
  *
- * Vorlagen sind global (ohne Anlagen-Bezug), das Löschen einer Investition räumt
- * sie nicht auf, und SQLite vergibt freie IDs neu. Eine `inv:<id>:<feld>`-Zuordnung,
+ * Vorlagen sind global (ohne Anlagen-Bezug), und das Löschen einer Investition räumt
+ * sie nicht auf. Bis N-883 vergab SQLite freie IDs neu; seitdem kommt eine Nummer nicht
+ * wieder (`core/nummernvergabe.py`), eine Zuordnung kann aber weiter auf eine gelöschte
+ * oder eine andere Anlage zeigen. Eine `inv:<id>:<feld>`-Zuordnung,
  * die diese Anlage nicht anbietet (`analysis.investitions_felder`), zeigte die
  * Auswahl als „– Ignorieren –" an, blieb aber im Zustand — und der Import schrieb
  * damit in eine fremde Anlage. Jetzt fällt sie beim Laden heraus, und der Wizard

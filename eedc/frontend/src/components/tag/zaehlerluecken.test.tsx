@@ -216,6 +216,7 @@ describe('Tagesverlauf-Chart — Verfügbare Energie ohne Wert ist keine 0', () 
         stunde(4, { batterie_kw: -0.8 }),                       // Ladung: Wert mit Entladung 0
         stunde(5, { batterie_kw: 0.4 }),                        // nur Entladung
         stunde(6, { pv_kw: 1.0, batterie_kw: 0.5, komponenten: { bkw_7: 0.2 } }),
+        stunde(7, { pv_kw: 1.0, netzbezug_kw: 0.15, einspeisung_kw: 0.12, verbrauch_kw: 1.03 }), // beide Richtungen
       ],
       extraErzeuger: BKW, extraVerbraucher: [], erzeugerSerien: [], pvAufgeschluesselt: false, zeigePvRest: false,
     })
@@ -234,6 +235,19 @@ describe('Tagesverlauf-Chart — Verfügbare Energie ohne Wert ist keine 0', () 
     expect(tagTooltipWert(p[2].pv as number)).toBeNull()
     expect(tagTooltipWert(1.7)).toBe('▲ 1,70 kW')
     expect(tagTooltipWert(-0.4)).toBe('▼ 0,40 kW')
+
+    // Netz (Harte Regel Nr. 1, 21.12.2026): beide Richtungen einer Stunde stehen getrennt mit dem Wert ihres Zählers
+    // wie in der Tabelle — nicht verrechnet (vorher eine Fläche ▲ 0,03). Der Stapel bleibt im Gleichgewicht.
+    expect(p[7].netz_pos).toBe(0.15)
+    expect(p[7].netz_neg).toBe(-0.12)
+    expect(tagTooltipWert(p[7].netz_pos as number)).toBe('▲ 0,15 kW')
+    expect(tagTooltipWert(p[7].netz_neg as number)).toBe('▼ 0,12 kW')
+    const quellen = (p[7].pv as number) + (p[7].bat_pos as number) + (p[7].netz_pos as number)
+    const senken = (p[7].hausverbrauch as number) + (p[7].bat_neg as number) + (p[7].netz_neg as number)
+    expect(quellen + senken).toBeCloseTo(0, 10)
+    // Gegenprobe: eine Stunde ohne Netzwert liegt auf der Nulllinie und zeigt keine Zahl.
+    expect([p[3].netz_pos, Math.abs(p[3].netz_neg as number)]).toEqual([0, 0])
+    expect(tagTooltipWert(p[3].netz_neg as number)).toBeNull()
   })
 })
 

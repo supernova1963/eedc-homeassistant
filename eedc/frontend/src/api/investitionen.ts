@@ -4,6 +4,7 @@
 
 import { api } from './client'
 import type { Investition, InvestitionTyp } from '../types'
+import type { BefundVerweis } from './energie_profil'
 
 export interface InvestitionCreate {
   anlage_id: number
@@ -619,6 +620,10 @@ export interface SpeicherJahresWert {
   ladung_gesamt_kwh: number | null
   /** `null`, wenn ein Monat des Jahres keine Ladung oder keine Entladung trägt (Differenz mit fehlendem Eingang) */
   verlust_kwh: number | null
+  /** Ein Monat des Jahres trägt keine Ladung oder keine Entladung: die Summen zählen die vorhandenen Werte */
+  unvollstaendig?: boolean
+  /** Symbol «siehe Daten-Checker» am Jahr, je Befund eine Zeile; leer, wenn kein Befund den Fall deckt */
+  verweise?: BefundVerweis[]
 }
 
 export interface SpeicherDashboardResponse {
@@ -641,18 +646,24 @@ export interface SpeicherDashboardResponse {
     zyklen_pro_monat: number | null
     kapazitaet_kwh: number | null
     kapazitaet_fehlt?: boolean
-    ersparnis_euro: number
+    /** `null`, wenn ein Monat des Zeitraums keine Ladung oder keine Entladung trägt (21.12.2026, Harte Regel Nr. 6) */
+    ersparnis_euro: number | null
     /** PV-Hälfte von `ersparnis_euro` (#358) — die andere ist
      *  `arbitrage_gewinn_euro`. Beide sind disjunkt und summieren sich auf
      *  `ersparnis_euro`; die Aufstellung addiert sie, deshalb darf hier NICHT
-     *  wieder `ersparnis_euro` als PV-Posten stehen. */
-    pv_anteil_euro: number
+     *  wieder `ersparnis_euro` als PV-Posten stehen. `null` wie `ersparnis_euro`. */
+    pv_anteil_euro: number | null
     anzahl_monate: number
     // Arbitrage-Daten
     arbitrage_faehig: boolean
     arbitrage_kwh: number
     arbitrage_avg_preis_cent: number | null
-    arbitrage_gewinn_euro: number
+    /** `null` wie `ersparnis_euro` */
+    arbitrage_gewinn_euro: number | null
+    /** Ein Monat trägt keine Ladung oder keine Entladung: Mengen-Summen zählen die vorhandenen Werte */
+    unvollstaendig?: boolean
+    /** Symbol «siehe Daten-Checker» an den Mengen-Summen; leer, wenn kein Befund den Fall deckt */
+    datenlage_verweise?: BefundVerweis[]
     // Etappe C (#264): TEP-basierte KPIs — optional, Backend liefert sie nur
     // bei vorhandener Datenbasis (sonst Fallback auf arbitrage_avg_preis_cent
     // bzw. effizienz_prozent).

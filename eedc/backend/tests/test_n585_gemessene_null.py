@@ -341,7 +341,7 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
     from backend.api.routes.cockpit.komponenten import get_komponenten_zeitreihe
     from backend.api.routes.cockpit.uebersicht import get_cockpit_uebersicht
     from backend.core.berechnungen.waermepumpe_kennzahl import GRUND_KEIN_HEIZBETRIEB, GRUND_KEIN_STROM
-    from backend.models import InvestitionMonatsdaten
+    from backend.models import Investition, InvestitionMonatsdaten
     from backend.services.jahres_aggregat import baue_jahr
 
     zusatz = _zusatz(WP=("waermepumpe", None, {"stromverbrauch_kwh": _null, "waerme_kwh": _null}))
@@ -357,6 +357,13 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
         # Wärmepumpe führt in ihm keine — kein Wert statt 0 €, und die Übersicht nennt den Monat.
         assert (u.wp_ersparnis_euro, u.wp_ersparnis_monate_ohne_wert) == (None, 1)
         assert [(w["monat"], w["wp_ersparnis_euro"]) for w in kz["monatswerte"]] == [(mx.JUNI, None)]
+        # Paket A (21.12.2026, Harte Regel Nr. 6): fehlt die WP-Ersparnis eines Monats, ist die Rendite «–» — der
+        # Speicher bekommt Kosten, damit die Rendite ohne die Lücke eine Zahl wäre (Gegenprobe unten, Zeile WP 0/0).
+        akku = await db.get(Investition, ids["Akku"])
+        akku.anschaffungskosten_gesamt, akku.betriebskosten_jahr = 1000.0, 120.0
+        await db.commit()
+        u = await get_cockpit_uebersicht(anlage_id=aid, jahr=mx.JAHR, db=db)
+        assert (u.wp_ersparnis_euro, u.wp_ersparnis_monate_ohne_wert, u.jahres_rendite_prozent) == (None, 1, None)
         db.add(InvestitionMonatsdaten(investition_id=ids["WP"], jahr=mx.JAHR, monat=mx.JUNI,
                                       verbrauch_daten={"stromverbrauch_kwh": 0.0, "waerme_kwh": 0.0}))
         await db.commit()
@@ -365,6 +372,7 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
         kz = (await get_komponenten_zeitreihe(anlage_id=aid, jahr=mx.JAHR, db=db)).model_dump()
         # Gegenprobe Lauf 11: dieselbe Wärmepumpe mit Zeile Strom 0 und Wärme 0 (E4d, N-670) — eine 0 €, kein Monat fehlt.
         assert (u.wp_ersparnis_euro, u.wp_ersparnis_monate_ohne_wert) == (0.0, 0)
+        assert u.jahres_rendite_prozent is not None                         # Gegenprobe Paket A: ohne Lücke eine Zahl
         assert [(w["monat"], w["wp_ersparnis_euro"]) for w in kz["monatswerte"]] == [(mx.JUNI, 0.0)]
         j = await baue_jahr(db, aid, mx.JAHR, heute=mx.JETZT.date())
         kopf = j["kopf"] if isinstance(j["kopf"], dict) else j["kopf"].model_dump()
@@ -403,6 +411,20 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
         zaehler = [(g["investition_id"], g["wp_starts"], g["wp_starts_max_tag"], g["wp_betriebsstunden"],
                     g["wp_betriebsstunden_max_tag"]) for g in d["wp_geraete"]]
         assert (ids["WP"], 12, 12, 9.0, 9.0) in zaehler, zaehler
+        # Harte Regel Nr. 2 / WK-13 (21.12.2026): «WP 2» hat im Juni nur Zählerwerte, weder Strom noch Wärme — es
+        # bekommt seine Zeile, Strom und Wärme «—» (bis 21.12.2026 stand es nur in der Summe der Kachel).
+        assert (wp2.id, 3, 3, 1.5, 1.5) in zaehler, zaehler
+        assert [(g["strom_kwh"], g["waerme_kwh"], g["jaz"]) for g in d["wp_geraete"]
+                if g["investition_id"] == wp2.id] == [(None, None, None)]
+        # Dieselbe Regel am Tag (Tag-Detail, `_mit_wp_zaehlern`): auch ohne eine andere Zeile; Gegenprobe ohne Zählerwert.
+        from backend.api.routes.energie_profil.tag import _mit_wp_zaehlern
+        invs = {str(i.id): i for i in (await db.execute(
+            select(Investition).where(Investition.anlage_id == aid))).scalars()}
+        anlage = await db.get(Anlage, aid)
+        tag_zeilen = await _mit_wp_zaehlern(db, anlage, invs, mx.TAGE_JUNI[0], [])
+        assert [(z.investition_id, z.name, z.strom_kwh, z.waerme_kwh, z.wp_starts, z.wp_betriebsstunden)
+                for z in tag_zeilen] == [(ids["WP"], "WP", None, None, 12, 9.0), (wp2.id, "WP 2", None, None, 3, 1.5)]
+        assert await _mit_wp_zaehlern(db, anlage, invs, mx.TAGE_JUNI[1], []) == []
         j = await baue_jahr(db, aid, mx.JAHR, heute=mx.JETZT.date())
         kopf = j["kopf"] if isinstance(j["kopf"], dict) else j["kopf"].model_dump()
         assert [(g["investition_id"], g["wp_starts"], g["wp_betriebsstunden"]) for g in kopf["wp_geraete"]
@@ -413,6 +435,7 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
             {"name": "WP 2", "starts": 3, "betriebsstunden": 1.5, "laufzeit_pro_start_h": 0.5}]
         assert ctx["waermepumpe"]["laufzeit_pro_start_h"] is None
         assert ctx["kpis"]["rendite_wp_ersparnis_luecke"] == VORBEHALT_UNVOLLSTAENDIG
+        assert ctx["kpis"]["rendite_prozent"] is None                       # Paket A: Rendite «–» bei Lücke
 
 
 def test_wp_strom_null_ohne_waerme_layer():

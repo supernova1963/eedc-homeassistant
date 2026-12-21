@@ -128,6 +128,28 @@ describe('KOMPONENTEN_ADAPTER', () => {
     // Zwei Alarme (Degradation + Durchsatz-Invariante)
     expect(g.hinweise).toHaveLength(2)
     expect(g.hinweise!.every((h) => h.ton === 'warning')).toBe(true)
+    // vollständig: kein Symbol an den Summen
+    expect(g.kennzahlen!.kpis.map((x) => x.verweis)).toEqual([undefined, undefined, undefined, undefined])
+  })
+
+  it('Speicher: fehlt einem Monat Ladung oder Entladung — Euro und Wirkungsgrad «—», Symbol an der Summe des Feldes', async () => {
+    // Harte Regel «Zähler und HA-Parität» Nr. 6 (21.12.2026): das Backend sendet Ersparnis, Arbitrage-Gewinn und den
+    // gemessenen Wirkungsgrad als `null`; der Client fällt nicht auf eine zweite Quelle zurück.
+    const ent = { code: 'md_geraet_entladung_fehlt', schwere: 'warning' as const, zeile: 'Speicher-Entladung fehlt: 06/2025 — siehe Daten-Checker.' }
+    getSpeicherDashboard.mockResolvedValue([{
+      investition: inv({ typ: 'speicher' }),
+      zusammenfassung: { vollzyklen: 40, effizienz_prozent: null, ist_wirkungsgrad_prozent: 80,
+        gesamt_entladung_kwh: 400, gesamt_ladung_kwh: 500, zyklen_pro_monat: 4, arbitrage_faehig: true, arbitrage_kwh: 50,
+        ersparnis_euro: null, pv_anteil_euro: null, arbitrage_gewinn_euro: null, verlust_kwh: null, pv_ladung_kwh: 450,
+        unvollstaendig: true, datenlage_verweise: [ent] },
+      monatsdaten: [{ jahr: 2025, monat: 6, verbrauch_daten: { ladung_kwh: 100 } }],
+    }])
+    const [g] = await KOMPONENTEN_ADAPTER.speicher.fetch(1)
+    expect(g.status.map((x) => [x.value, x.verweis?.code])).toEqual([
+      ['40', undefined], ['—', undefined], ['400', 'md_geraet_entladung_fehlt'], ['—', undefined]])
+    expect(g.kennzahlen!.kpis.slice(0, 2).map((x) => x.verweis?.code)).toEqual([undefined, 'md_geraet_entladung_fehlt'])
+    expect(g.sekundaer!.kpis.find((x) => x.title === 'Arbitrage-Gewinn')!.value).toBe('—')
+    expect(g.wirtschaftlichkeit).toBeUndefined()
   })
 
   // ── A6 (N-365): „Zyklen/Monat" nennt seinen Divisor ──────────────────────

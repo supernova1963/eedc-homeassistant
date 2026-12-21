@@ -542,6 +542,10 @@ Anlagenname und Standort stehen immer im Dokument, wie in jedem anderen Bericht 
 - **Verlauf** — ein Balken je Tag des Monats. ⚠ **Tage ohne gemessene Erzeugung bekommen keinen
   Balken**, auch keinen der Höhe null: Eine Null-Säule neben echten Werten würde behaupten, an
   diesem Tag sei nichts erzeugt worden. Wie viele Tage gemessen wurden, steht als Zeile darunter.
+  Bester Tag, schwächster Tag und Ø je Tag zählen nur Tage, die der PV-Zähler ganz deckt: ein Tag mit
+  Lücke am Rand (erster Ausfalltag, Tag der Rückkehr) behält seinen Balken, zählt dort aber nicht;
+  dann nennt die Zeile „Tage ohne Lücke am Rand: N von M“, aus wie vielen Tagen die drei Aussagen
+  stammen. Ein Tag mit gemessenen 0 kWh zählt.
 - **Typisches Tagesprofil** — die Ø-Leistung je Stunde über den Monat, PV und Verbrauch.
 - **Spitzenstunden** für Netzbezug und Einspeisung, je die fünf höchsten.
 

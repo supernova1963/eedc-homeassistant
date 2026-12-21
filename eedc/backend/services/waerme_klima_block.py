@@ -174,14 +174,26 @@ class WpGeraetZeile(BaseModel):
     wp_betriebsstunden_max_tag: Optional[float] = None
 
 
-def mit_wp_zaehlern(zeilen: list[WpGeraetZeile], je_geraet: dict[str, dict]) -> list[WpGeraetZeile]:
+def mit_wp_zaehlern(
+    zeilen: list[WpGeraetZeile], je_geraet: dict[str, dict], namen: Optional[dict[str, str]] = None,
+) -> list[WpGeraetZeile]:
     """Die Gerätezeilen mit ihren Starts und Betriebsstunden (WK-13) — ``je_geraet`` ``{inv_id: {feld: wert}}`` aus
     ``tage_werte_zusatz.wp_zaehler_je_geraet_zeitraum`` (Monat) bzw. dem Tageswert (Tag). Eine Zeile ohne Eintrag
-    bleibt, wie sie ist."""
+    bleibt, wie sie ist.
+
+    WK-13 und Harte Regel Nr. 2 (21.12.2026): ein Gerät mit Zählerwert (Starts oder Betriebsstunden, auch 0), das ohne
+    Strom und Wärme keine Zeile hat, bekommt seine Zeile — Name aus ``namen`` ``{inv_id: Bezeichnung}``, Strom, Wärme
+    und Arbeitszahlen ``None`` («—»). Bis 21.12.2026 stand es in der Summe der Kachel, aber in keiner Zeile."""
+    vorhanden = {str(z.investition_id) for z in zeilen}
+    neu = [
+        WpGeraetZeile(investition_id=int(inv_id), name=namen[inv_id], **werte)
+        for inv_id, werte in sorted(je_geraet.items(), key=lambda e: int(e[0]))
+        if inv_id not in vorhanden and namen and inv_id in namen and any(v is not None for v in werte.values())
+    ]
     return [
         z.model_copy(update=je_geraet[str(z.investition_id)]) if str(z.investition_id) in je_geraet else z
         for z in zeilen
-    ]
+    ] + neu
 
 
 #: Die Namen der Größen, die im Kasten stehen können. **Sie sind Bezeichner,
@@ -236,11 +248,13 @@ def geraete_zeilen(
 ) -> list[WpGeraetZeile]:
     """Die Tabelle *„Zahlen je Gerät"* — aus der einen Rechenstelle.
 
-    ⚠ **Geräte ohne jede Menge fallen heraus.** Ein im Zeitraum stillstehendes
+    ⚠ **Geräte ohne jeden Wert fallen heraus.** Ein im Zeitraum stillstehendes
     (oder stillgelegtes) Gerät als Zeile aus Strichen zu zeigen wäre genau die
     Strich-Flut, gegen die die D-Sicht gebaut ist. Ein Gerät mit Strom **oder**
     Wärme bleibt — auch wenn seine Arbeitszahl gesperrt ist: Dann trägt die
-    Zeile die Mengen und den Grund, und das ist eine Auskunft.
+    Zeile die Mengen und den Grund, und das ist eine Auskunft. Ein Wert ist auch
+    eine gemessene 0 (Harte Regel Nr. 2 c); ein Gerät nur mit Starts oder
+    Betriebsstunden ergänzt ``mit_wp_zaehlern`` (WK-13).
     """
     zeilen: list[WpGeraetZeile] = []
     for k in kennzahlen:
@@ -248,20 +262,21 @@ def geraete_zeilen(
         # E4d (Bauplan §8a, Rest N-585): ein Gerät, dessen Strom UND Wärme gemessen 0 sind, bleibt als Zeile stehen —
         # „kein Betrieb im Zeitraum" ist eine Auskunft mit Mengen 0 (und dem Zeitraum-Grund „—" ohne Text), kein
         # stillstehendes Gerät ohne Messung.
-        if m.strom_kwh <= 0 and m.waerme_kwh <= 0 and not getattr(m, "kein_betrieb", False):
+        bisher = m.strom_kwh > 0 or m.waerme_kwh > 0 or getattr(m, "kein_betrieb", False)
+        # Harte Regel Nr. 2 c (21.12.2026): auch EINE gemessene 0 (Strom oder Wärme) ist ein Wert — die Zeile bleibt;
+        # bis 21.12.2026 fiel sie mit `<= 0` heraus, wenn die andere Größe fehlte. Die fehlende Größe steht als «—».
+        strom_g = bool(getattr(m, "strom_gemessen", False))
+        waerme_g = bool(getattr(m, "waerme_gemessen", False))
+        if not (bisher or strom_g or waerme_g):
             continue
+        # P4: eine fehlende Wärme ist keine 0 — sie ist keine Zahl. Eine GEMESSENE 0 schon (E4d, Nr. 2 c).
+        waerme = _r(m.waerme_kwh, 1) if m.waerme_kwh > 0 or getattr(m, "kein_betrieb", False) or waerme_g else None
         zeilen.append(WpGeraetZeile(
             investition_id=m.inv_id,
             name=m.name,
-            strom_kwh=_r(m.strom_kwh, 1),
-            # P4: eine fehlende Wärme ist keine 0 — sie ist keine Zahl. Eine GEMESSENE 0 schon (E4d).
-            waerme_kwh=(
-                _r(m.waerme_kwh, 1) if m.waerme_kwh > 0 or getattr(m, "kein_betrieb", False) else None
-            ),
-            waerme_grund=(
-                k.gesamt.grund
-                if (m.waerme_kwh <= 0 and m.strom_kwh > 0) else None
-            ),
+            strom_kwh=_r(m.strom_kwh, 1) if bisher or strom_g else None,
+            waerme_kwh=waerme,
+            waerme_grund=k.gesamt.grund if (waerme is None and m.strom_kwh > 0) else None,
             jaz=_r(k.gesamt.wert),
             jaz_grund=k.gesamt.grund,
             # P-433-2c: dieselben Layer-Werte, aus denen ``jaz`` entstand; ohne Zahl beide None.

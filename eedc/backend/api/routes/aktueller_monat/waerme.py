@@ -458,15 +458,17 @@ async def _wp_ersparnis_des_monats(*, resolved, _tages_wp_mengen, kanal_wp_zeile
     return wp_ersparnis, wp_ersparnis_berechnung_text, bool(_zeilen) and _ohne_wert > 0
 
 
-def _wp_zaehler_je_geraet(wp_geraete, tage_komp, wp_inv_id_strs) -> None:
+def _wp_zaehler_je_geraet(wp_geraete, tage_komp, wp_invs) -> None:
     """WK-13: setzt Starts und Betriebsstunden je Gerät in die Zeilen «Zahlen je Gerät» des Monats (Liste an Ort und
-    Stelle, damit die Route nicht wächst) — Σ und Max/Tag der Tageswerte des Geräts."""
-    if not wp_geraete:
+    Stelle, damit die Route nicht wächst) — Σ und Max/Tag der Tageswerte des Geräts; ein Gerät nur mit Zählerwert
+    bekommt seine Zeile (21.12.2026, Name aus ``wp_invs``)."""
+    if wp_geraete is None:
         return
     from backend.services.energie_profil.tage_werte_zusatz import wp_zaehler_je_geraet_zeitraum
     from backend.services.waerme_klima_block import mit_wp_zaehlern
 
-    wp_geraete[:] = mit_wp_zaehlern(wp_geraete, wp_zaehler_je_geraet_zeitraum(tage_komp, wp_inv_id_strs))
+    namen = {str(i.id): i.bezeichnung for i in wp_invs}
+    wp_geraete[:] = mit_wp_zaehlern(wp_geraete, wp_zaehler_je_geraet_zeitraum(tage_komp, set(namen)), namen)
 
 
 async def flags_und_wp_counter(*, anlage_id, db, investitionen, jahr, monat, wp_geraete=None):
@@ -525,7 +527,7 @@ async def flags_und_wp_counter(*, anlage_id, db, investitionen, jahr, monat, wp_
         starts_tagessummen: list[int] = []
         stunden_tagessummen: list[float] = []
         tage_komp = [komp_starts for (komp_starts,) in tz_result.all()]
-        _wp_zaehler_je_geraet(wp_geraete, tage_komp, wp_inv_id_strs)
+        _wp_zaehler_je_geraet(wp_geraete, tage_komp, wp_invs)
         for komp_starts in tage_komp:
             s = wp_zaehler_tagessumme(komp_starts, "wp_starts_anzahl", wp_inv_id_strs)
             if s is not None:

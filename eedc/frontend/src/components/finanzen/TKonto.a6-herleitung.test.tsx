@@ -189,3 +189,22 @@ describe('A6 — T-Konto Betriebskosten', () => {
     expect(screen.getAllByText('150,00 €/Jahr ÷ 12 (1 Investition)').length).toBeGreaterThan(0)
   })
 })
+
+describe('Paket A — Rückfallzeile WP-Ersparnis trägt den Vorbehalt', () => {
+  // Ohne Per-Investition-Zeilen steht die WP-Ersparnis als Aggregat-Zeile. Bis 21.12.2026 fehlte dort der Vorbehalt,
+  // den die Kachel (`KomponentenSektionen`) zeigt — eine Teilsumme sah aus wie die ganze Ersparnis (Harte Regel Nr. 6).
+  const wp = (vorbehalt: string | null) => ({
+    ...basis, investitionen_financials: [], wp_ersparnis_euro: 42, wp_ersparnis_vorbehalt: vorbehalt,
+  })
+
+  it('zeigt den Vorbehalt unter der Zeile, ohne Vorbehalt keinen Hinweis', () => {
+    const { unmount } = render(<TKonto d={wp('unvollständig: 1 Monat ohne Wert')} />)
+    expect(screen.getAllByText('WP-Ersparnis vs. Alternative').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('unvollständig: 1 Monat ohne Wert').length).toBeGreaterThan(0)
+    unmount()
+    // Gegenprobe: derselbe Fall ohne Vorbehalt — die Zeile steht, der Satz nicht.
+    render(<TKonto d={wp(null)} />)
+    expect(screen.getAllByText('WP-Ersparnis vs. Alternative').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/unvollständig: 1 Monat/)).toBeNull()
+  })
+})

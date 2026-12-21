@@ -14,10 +14,12 @@ import {
 } from 'recharts'
 import { CHART_COLORS, COLORS, VERLUST_FARBE, xAchse, achsenEinheit, achsenTick, ACHSEN_MARGIN_TOP, fmtZahl } from '../../lib'
 import { ChartLegende, eedcTooltipProps, Table, TableHead, TableBody } from '../ui'
+import BefundVerweis from '../ui/BefundVerweis'
 import { useLegendenToggle } from '../../hooks'
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
 import { Parkbar } from '../park'
 import type { SpeicherJahresWert } from '../../api/investitionen'
+import type { BefundVerweis as BefundVerweisDaten } from '../../api/energie_profil'
 import { mitAnzahl } from '../../lib/plural'
 
 const KEINE_IDS: string[] = []
@@ -33,6 +35,9 @@ interface JahrBilanz {
   /** `null` auch, wenn ein Monat des Jahres keine Ladung oder keine Entladung trägt */
   verlust: number | null
   ladungGesamt: number | null
+  /** Symbol «siehe Daten-Checker» am Jahr: einem Monat fehlt Ladung oder Entladung, ein Befund nennt ihn
+   *  (Harte Regel Nr. 6, die Summen zählen die vorhandenen Werte); leer ohne Befund */
+  verweise: BefundVerweisDaten[]
 }
 
 const SERIEN = [
@@ -56,6 +61,7 @@ export function prepSpeicherJahresbilanz(jahresbilanz: SpeicherJahresWert[]): Ja
     entladung: j.entladung_kwh,
     verlust: j.verlust_kwh,
     ladungGesamt: j.ladung_gesamt_kwh,
+    verweise: j.verweise ?? [],
   }))
 }
 
@@ -119,7 +125,12 @@ export function SpeicherJahresbilanz({ jahresbilanz, embed = false, melde }: { j
           <TableBody>
             {[...daten].reverse().map((d) => (
               <tr key={d.jahr} className="border-b border-gray-100 dark:border-gray-800">
-                <td className={`${ZELLE} text-gray-700 dark:text-gray-300`}>{d.jahr}</td>
+                <td className={`${ZELLE} text-gray-700 dark:text-gray-300`}>
+                  <span className="inline-flex items-center">
+                    {d.jahr}
+                    {d.verweise.length > 0 && <BefundVerweis verweise={d.verweise} />}
+                  </span>
+                </td>
                 <td className={`${ZELLE} text-right tabular-nums text-gray-900 dark:text-white`}>{fmt(d.pvLadung)} <span className="text-gray-400 dark:text-gray-500">({pct(d.pvLadung, d.ladungGesamt)})</span></td>
                 {hatNetz && <td className={`${ZELLE} text-right tabular-nums text-gray-900 dark:text-white`}>{fmt(d.netzLadung)} <span className="text-gray-400 dark:text-gray-500">({pct(d.netzLadung, d.ladungGesamt)})</span></td>}
                 <td className={`${ZELLE} text-right tabular-nums text-gray-900 dark:text-white`}>{fmt(d.entladung)} <span className="text-gray-400 dark:text-gray-500">({pct(d.entladung, d.ladungGesamt)})</span></td>

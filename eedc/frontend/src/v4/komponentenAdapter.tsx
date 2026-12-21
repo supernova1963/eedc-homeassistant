@@ -52,6 +52,7 @@ import type { KpiStripItem } from '../components/blocks'
 import type { VerteilungSegment, WertHerkunft } from '../components/blocks'
 import type { VerlaufBar, VerlaufRow } from './KomponentenVerlaufChart'
 import type { Investition } from '../types'
+import type { BefundVerweis as BefundVerweisDaten } from '../api/energie_profil'
 import { herleitungMengen } from './wpFunktionsGruppen'
 import { emobRestGastZeilen } from '../lib/emobRestGast'
 
@@ -270,6 +271,11 @@ function k(
   extra?: { subtitle?: string; formel?: string; berechnung?: string; subtitleUmbruch?: boolean },
 ): KpiStripItem {
   return { title, value, unit, color, icon, ...extra }
+}
+
+/** Symbol «siehe Daten-Checker» an einer Kachel (Style-Guide A7), nur wenn die Antwort einen Befund trägt. */
+function mitVerweis(item: KpiStripItem, verweis: BefundVerweisDaten | undefined): KpiStripItem {
+  return verweis ? { ...item, onClick: undefined, verweis } : item
 }
 
 /** KPI als **„nicht bewertet"** statt Fake-0 — abgeleitete Kennzahl, deren
@@ -581,7 +587,13 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
       ])
       return ds.map(({ investition: inv, zusammenfassung: z, monatsdaten: md }) => {
       // η-Alarm färbt die Wirkungsgrad-Kachel rot (IST-getreu, #264).
-      const wirkungsgradKpi = kpi(SPEICHER_KPI.wirkungsgrad, n0(z.ist_wirkungsgrad_prozent ?? z.effizienz_prozent), '%')
+      // Harte Regel Nr. 6 (21.12.2026): fehlt einem Monat Ladung oder Entladung, hat die Quote keinen Wert — kein
+      // Rückfall auf die zweite Quelle (der Rückfall umging bis dahin die Unterdrückung von `effizienz_prozent`).
+      const wirkungsgradKpi = kpi(SPEICHER_KPI.wirkungsgrad, n0(z.unvollstaendig ? null : (z.ist_wirkungsgrad_prozent ?? z.effizienz_prozent)), '%')
+      // Symbol «siehe Daten-Checker» an den Mengen-Summen: je Summe der Befund ihres Feldes (die Antwort trägt ihn nur,
+      // wenn ein Befund den fehlenden Monat nennt); die Summe zählt die vorhandenen Werte.
+      const verweisLadung = z.datenlage_verweise?.find((v) => v.code === 'geraet_feld_fehlt_monate')
+      const verweisEntladung = z.datenlage_verweise?.find((v) => v.code === 'md_geraet_entladung_fehlt')
       // R15-5a: Netzladung-Kosten als reiner AUSWEIS — die Energie läuft über
       // den Hauszähler, die Kosten stecken bereits in den Netzbezug-Kosten der
       // Anlage (kein neuer Kostenposten, sonst Doppelzählung).
@@ -625,15 +637,15 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
         status: [
           kpi(SPEICHER_KPI.vollzyklen, n0(z.vollzyklen)),
           wirkungsgradKpi,
-          kpi(SPEICHER_KPI.durchsatz, energie(z.gesamt_entladung_kwh).wert, energie(z.gesamt_entladung_kwh).einheit),
+          mitVerweis(kpi(SPEICHER_KPI.durchsatz, energie(z.gesamt_entladung_kwh).wert, energie(z.gesamt_entladung_kwh).einheit), verweisEntladung),
           kpi(SPEICHER_KPI.ersparnis, n0(z.ersparnis_euro), '€'),
         ],
         hinweise: hinweise.length ? hinweise : undefined,
         // ① Kennzahlen (IST-Summary-Karten): Ladung/Entladung gesamt, Zyklen/Monat, Verlust.
         kennzahlen: {
           titel: 'Kennzahlen', kpis: [
-            k('Ladung gesamt', n0(z.gesamt_ladung_kwh), 'kWh', 'blue', Battery),
-            k('Entladung gesamt', n0(z.gesamt_entladung_kwh), 'kWh', 'green', Zap),
+            mitVerweis(k('Ladung gesamt', n0(z.gesamt_ladung_kwh), 'kWh', 'blue', Battery), verweisLadung),
+            mitVerweis(k('Entladung gesamt', n0(z.gesamt_entladung_kwh), 'kWh', 'green', Zap), verweisEntladung),
             // A6 (K-3): Der Divisor stand auf keiner Fläche — „Anzahl Monate"
             // war eine Division, deren zweite Zahl nirgends zu sehen war.
             // `anzahl_monate` ist DERSELBE Wert, mit dem das Backend

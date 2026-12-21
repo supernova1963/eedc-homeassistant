@@ -22,18 +22,23 @@ describe('prepSpeicherJahresbilanz (Päckchen BB: die Faltung liegt im Backend)'
       { jahr: 2025, pv_ladung_kwh: 170, netzladung_kwh: 30, entladung_kwh: 170, ladung_gesamt_kwh: 200, verlust_kwh: 30 },
     ])
     expect(daten.map((d) => d.jahr)).toEqual([2024, 2025])
-    expect(daten[0]).toEqual({ jahr: 2024, pvLadung: 40, netzLadung: 10, entladung: 40, verlust: 7, ladungGesamt: 50 })
+    expect(daten[0]).toEqual({ jahr: 2024, pvLadung: 40, netzLadung: 10, entladung: 40, verlust: 7, ladungGesamt: 50, verweise: [] })
   })
 
   it('ein Jahr mit fehlendem Eingang: Summen der vorhandenen Werte, kein Verlust — der Client füllt nichts', () => {
     // Harte Regel «Zähler und HA-Parität» Nr. 6, Fall HP-2: das Backend sendet den Verlust des Jahres als `null`,
     // wenn einem Monat Ladung oder Entladung fehlt; ohne Monat mit Ladung auch keine Ladung.
+    // Seit 21.12.2026 trägt das Jahr die Befunde, die den fehlenden Monat nennen (Symbol «siehe Daten-Checker»).
+    const befund = { code: 'md_geraet_entladung_fehlt', schwere: 'warning' as const, zeile: 'Speicher-Entladung fehlt: 06/2025 — siehe Daten-Checker.' }
     const [mitLuecke, ohneLadung] = prepSpeicherJahresbilanz([
-      { jahr: 2025, pv_ladung_kwh: 30, netzladung_kwh: 0, entladung_kwh: 25, ladung_gesamt_kwh: 30, verlust_kwh: null },
+      { jahr: 2025, pv_ladung_kwh: 30, netzladung_kwh: 0, entladung_kwh: 25, ladung_gesamt_kwh: 30, verlust_kwh: null,
+        unvollstaendig: true, verweise: [befund] },
       { jahr: 2026, pv_ladung_kwh: null, netzladung_kwh: 0, entladung_kwh: 20, ladung_gesamt_kwh: null, verlust_kwh: null },
     ])
     expect([mitLuecke.ladungGesamt, mitLuecke.entladung, mitLuecke.verlust]).toEqual([30, 25, null])
+    expect(mitLuecke.verweise).toEqual([befund])
     expect([ohneLadung.pvLadung, ohneLadung.ladungGesamt, ohneLadung.verlust]).toEqual([null, null, null])
+    expect(ohneLadung.verweise).toEqual([])
   })
 
   it('ohne Jahre leer', () => {

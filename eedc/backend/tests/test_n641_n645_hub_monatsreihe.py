@@ -25,7 +25,7 @@ import pytest
 from backend.api.routes.investitionen.dashboard_sonstiges import get_sonstiges_dashboard
 from backend.api.routes.investitionen.dashboard_speicher import get_speicher_dashboard
 from backend.api.routes.investitionen.dashboard_waermepumpe import get_waermepumpe_dashboard
-from backend.models import Anlage, Investition, Strompreis
+from backend.models import Anlage, Investition, Monatsdaten, Strompreis
 from backend.models.investition import InvestitionMonatsdaten
 
 ANSCHAFFUNG = date(2024, 1, 1)
@@ -50,6 +50,47 @@ async def _inv(db, anlage, typ: str, name: str, **parameter) -> Investition:
 
 def _zeile(inv, monat: int, **vd) -> InvestitionMonatsdaten:
     return InvestitionMonatsdaten(investition_id=inv.id, jahr=2026, monat=monat, verbrauch_daten=vd)
+
+
+SPEICHER_BEFUNDE = ("geraet_feld_fehlt_monate", "md_geraet_entladung_fehlt")
+
+
+def _hub_befunde(karte) -> set[tuple[str, str]]:
+    """(Code, «MM/JJJJ») je Verweis des Hub-Kopfs — die Monate stehen in der Zeile «…: 06/2026, 07/2026 — …»."""
+    return {(v["code"], monat.strip())
+            for v in karte.zusammenfassung["datenlage_verweise"]
+            for monat in v["zeile"].split(": ", 1)[1].split(" — ")[0].split(",")}
+
+
+async def _checker_befunde(db, anlage, namen: dict[int, str]) -> dict[str, set[tuple[str, str]]]:
+    """Dieselben Paare aus dem echten Daten-Checker: «Speicher-Ladung fehlt» (Feld ``ladung_kwh``, Monate im Detail)
+    und «Entladung nicht erfasst» (je Monat, Monat im Sprung-Ziel)."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    from backend.services.daten_checker import DatenChecker
+
+    geladen = (await db.execute(select(Anlage).options(selectinload(Anlage.investitionen).selectinload(
+        Investition.monatsdaten)).where(Anlage.id == anlage.id).execution_options(populate_existing=True))).scalar_one()
+    monatsdaten = list((await db.execute(select(Monatsdaten).where(Monatsdaten.anlage_id == anlage.id)
+                                         .order_by(Monatsdaten.jahr, Monatsdaten.monat))).scalars())
+    checker = DatenChecker(db)
+    # Die zwei Prüfer, die die Befunde erzeugen (der Gesamtlauf `check_anlage` braucht Tabellen, die diese Welt nicht hat).
+    ergebnisse = checker._check_investitionen(geladen, monatsdaten) + await checker._check_monatsdaten_plausibilitaet(
+        geladen, monatsdaten)
+    befunde: dict[str, set[tuple[str, str]]] = {name: set() for name in namen.values()}
+    for e in ergebnisse:
+        if e.code not in SPEICHER_BEFUNDE or e.ziel is None or e.ziel.params.get("geraet") not in namen:
+            continue
+        if e.code == "geraet_feld_fehlt_monate":
+            if e.ziel.params.get("feld") != "ladung_kwh":
+                continue
+            monate = [m.strip() for m in e.details.split(",")]
+        else:
+            jahr, monat = e.ziel.params["erfassen"].split("-")
+            monate = [f"{monat}/{jahr}"]
+        befunde[namen[e.ziel.params["geraet"]]].update((e.code, m) for m in monate)
+    return befunde
 
 
 # ── Speicher (N-641, N-642) ─────────────────────────────────────────────────
@@ -85,8 +126,18 @@ async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
     Lauf 5 (Fall HP-2): die Ladung folgt derselben Regel — ohne Schlüssel kein Wert, eine gespeicherte 0 bleibt 0; die
     Summen «Ladung» und «Entladung» zählen die vorhandenen Werte. Verlust, PV-Ladung, Wirkungsgrad und Zyklen je Monat
     sind Differenzen bzw. Quoten: trägt eine Zeile des Zeitraums keine Ladung oder keine Entladung, hat der Zeitraum
-    keinen Wert (Jahr des Geräts «mit»: Verlust bis dahin 20 kWh aus Ladung 20 gegen Entladung 0 nur des Juni). Die
-    Ersparnis fasst dieser Lauf nicht an. Gegenprobe «voll»: gespeicherte 0 und vollständige Monate behalten jeden Wert."""
+    keinen Wert (Jahr des Geräts «mit»: Verlust bis dahin 20 kWh aus Ladung 20 gegen Entladung 0 nur des Juni).
+    Gegenprobe «voll»: gespeicherte 0 und vollständige Monate behalten jeden Wert.
+
+    21.12.2026 (Harte Regel Nr. 6): dasselbe gilt für Ersparnis, PV-Anteil, Arbitrage-Gewinn und den gemessenen
+    Wirkungsgrad (bis dahin rechneten sie mit den Teilsummen); Kopf und Jahr tragen «unvollständig» und das Symbol
+    «siehe Daten-Checker», je Befund eine Zeile, nur für Monate, die der Befund nennt (die Anlage hat dort eine
+    Monatszeile). Gegenprobe «voll»: Euro mit Wert, nicht unvollständig, kein Symbol.
+
+    Variante A (21.12.2026): ein Monat mit Monatszeile der Anlage ab der Anschaffung, für den der Speicher keine Zeile
+    hat, ist Nr. 2 b — der Wert fehlt («ohne» und «leer» im Juli): unvollständig, Euro und Wirkungsgrad ohne Wert, das
+    Symbol nennt «Speicher-Ladung fehlt» für den Monat; Monatsreihe und Jahresbilanz tragen für ihn keine Zeile mit 0.
+    Hub und Daten-Checker nennen je Speicher dieselben Paare (Code, Monat), in beide Richtungen."""
     anlage = await _anlage(db, "ohne Kapazität")
     ohne = await _inv(db, anlage, "speicher", "ohne")
     mit = await _inv(db, anlage, "speicher", "mit", kapazitaet_kwh=5.0)
@@ -101,6 +152,8 @@ async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
     db.add(_zeile(ohne_ladung, 7, ladung_kwh=30.0, entladung_kwh=5.0))
     db.add(_zeile(voll, 6, ladung_kwh=0.0, entladung_kwh=0.0))
     db.add(_zeile(voll, 7, ladung_kwh=30.0, entladung_kwh=25.0))
+    for monat in (6, 7):
+        db.add(Monatsdaten(anlage_id=anlage.id, jahr=2026, monat=monat))
     await db.commit()
 
     karten = {k.investition.bezeichnung: k for k in await get_speicher_dashboard(
@@ -138,8 +191,39 @@ async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
     assert zv["effizienz_prozent"] is not None and zv["zyklen_pro_monat"] is not None
     assert [j.verlust_kwh for j in voll_r.jahresbilanz] == [5.0]
     assert voll_r.effizienz_verlauf[-1]["effizienz_prozent"] is not None
-    # Die Ersparnis rechnet weiter mit Σ der vorhandenen Entladung (unverändert, nicht Teil dieses Laufs)
-    assert ol.zusammenfassung["ersparnis_euro"] > 0
+    # Euro und gemessener Wirkungsgrad: ohne Wert, sobald eine Zeile Ladung oder Entladung nicht trägt (Nr. 6)
+    euro = ("ersparnis_euro", "pv_anteil_euro", "arbitrage_gewinn_euro")
+    for name in ("mit", "leer", "ohne Ladung", "ohne"):
+        zu = karten[name].zusammenfassung
+        assert [zu[k] for k in euro] == [None] * 3, name
+        assert zu.get("ist_wirkungsgrad_prozent") is None and "eta_degradation_alarm" not in zu, name
+        assert zu["unvollstaendig"] is True and [j.unvollstaendig for j in karten[name].jahresbilanz] == [True], name
+    verweise = {name: [(v["code"], v["zeile"]) for v in karten[name].zusammenfassung["datenlage_verweise"]]
+                for name in ("mit", "leer", "ohne Ladung", "ohne")}
+    assert verweise == {
+        "mit": [("md_geraet_entladung_fehlt", "Speicher-Entladung fehlt: 07/2026 — siehe Daten-Checker.")],
+        "leer": [("md_geraet_entladung_fehlt", "Speicher-Entladung fehlt: 06/2026 — siehe Daten-Checker."),
+                 ("geraet_feld_fehlt_monate", "Speicher-Ladung fehlt: 07/2026 — siehe Daten-Checker.")],
+        "ohne Ladung": [("geraet_feld_fehlt_monate", "Speicher-Ladung fehlt: 06/2026 — siehe Daten-Checker.")],
+        # Monat ohne Zeile des Speichers (Variante A): die Monatsreihe trägt ihn nicht, das Jahr ist unvollständig
+        "ohne": [("geraet_feld_fehlt_monate", "Speicher-Ladung fehlt: 07/2026 — siehe Daten-Checker.")],
+    }
+    assert [[v.code for v in j.verweise] for j in ol.jahresbilanz] == [["geraet_feld_fehlt_monate"]]
+    assert [m.monat for m in karten["ohne"].monatsreihe] == [6]
+    assert [[v.code for v in j.verweise] for j in karten["ohne"].jahresbilanz] == [["geraet_feld_fehlt_monate"]]
+    # Der fehlende Monat steht im gleitenden Wirkungsgrad als Monat ohne Wert, der Juni davor behält seinen
+    assert [(e["monat"], e["effizienz_prozent"] is None) for e in karten["ohne"].effizienz_verlauf] == [
+        (6, False), (7, True)]
+    # Gegenprobe: der vollständige Speicher behält jeden Euro-Wert, ohne Marke und ohne Symbol
+    zu = karten["voll"].zusammenfassung
+    assert all(zu[k] is not None for k in euro) and zu["ersparnis_euro"] > 0
+    assert zu["unvollstaendig"] is False and zu["datenlage_verweise"] == []
+    assert [(j.unvollstaendig, j.verweise) for j in karten["voll"].jahresbilanz] == [(False, [])]
+    # Gleichlauf Symbol ⇔ Befund (Style-Guide A7): der echte Daten-Checker auf derselben Welt nennt je Speicher genau
+    # die Paare (Code, Monat), für die der Hub einen Verweis trägt — kein Symbol ohne Befund, kein Befund ohne Symbol.
+    hub = {name: _hub_befunde(k) for name, k in karten.items()}
+    checker = await _checker_befunde(db, anlage, {k.investition.id: name for name, k in karten.items()})
+    assert hub == checker, (hub, checker)
 
 
 @pytest.mark.asyncio

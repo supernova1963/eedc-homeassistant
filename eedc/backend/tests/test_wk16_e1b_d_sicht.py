@@ -505,9 +505,10 @@ async def test_die_schranke_zaehlt_den_beitrag_nicht_den_bestand(db):
     m = await _monat(db, a.id)
     assert m.wp_jaz == pytest.approx(3.0)
     assert m.wp_jaz_ist_schranke is False
-    assert [g.name for g in m.wp_geraete] == ["Wärmepumpe"], (
-        "ein Gerät ohne jede Menge ist keine Zeile aus Strichen"
-    )
+    # Harte Regel Nr. 2 c (21.12.2026): der gemessene Strom 0 ist ein Wert — das Gerät hat seine Zeile mit Strom 0 und
+    # Wärme «—» (bis 21.12.2026 fiel es heraus); im Nenner und in der Schranke steht es weiter nicht.
+    assert [(g.name, g.strom_kwh, g.waerme_kwh) for g in m.wp_geraete] == [
+        ("Wärmepumpe", 1000.0, 3000.0), ("Klimaanlage (aus)", 0.0, None)]
 
 
 @pytest.mark.asyncio

@@ -2071,6 +2071,27 @@ Zwei Pfade, in dieser Reihenfolge:
 > gibt es **keinen** rohen Rückfall, sondern den Grund `nicht-ermittelbar`. `speicher_soc_drift_flag` heißt
 > „kein belastbarer η" (F-22, Probe `test_rf47_aktueller_monat_phasen.py`).
 
+> **IST-Aggregat über Monate mit Wert (21.12.2026, Harte Regel «Zähler und HA-Parität» Nr. 6).** Die Faltung
+> `core/berechnungen/speicher_wirtschaftlichkeit.py::_aggregiere` (hinter `aggregiere_speicher_ist` und
+> `speicher_ist_mit_grund`) rechnet Entladung und Netzladung über die Monate hoch, deren Zeile eine Entladung trägt
+> (auch 0: `jahres_faktor = 12 ÷ Monate mit Entladung`), die Ladung über die Monate mit Ladung (eigener Faktor). Unter
+> `SPEICHER_IST_MIN_MONATE` Monaten mit Entladung gilt `keine-entladung`. Trägt eine Zeile keine Ladung oder keine
+> Entladung, ist `SpeicherIstAggregat.unvollstaendig` gesetzt, und `wirkungsgrad_ist_fuer_speicher_mit_grund` gibt
+> `(None, "monat-ohne-wert")` — eine Quote aus Summen über verschiedene Monate hat keinen Wert. Trägt jede Zeile beide,
+> ist das Ergebnis bitgleich zur Faltung davor (bis dahin zählte ein Monat ohne Wert mit `or 0` als 0). Im
+> **Speicher-Hub** (`investitionen/dashboard_speicher.py::_speicher_dashboard`) sind bei einer solchen Zeile
+> `ersparnis_euro`, `pv_anteil_euro`, `arbitrage_gewinn_euro` und `ist_wirkungsgrad_prozent` ohne Wert; die Mengen
+> bleiben Summen der vorhandenen Werte, `zusammenfassung.unvollstaendig` und `jahresbilanz[].unvollstaendig` sagen es,
+> `datenlage_verweise` bzw. `jahresbilanz[].verweise` tragen das Symbol «siehe Daten-Checker», wo
+> `geraet_feld_fehlt_monate` (Ladung) oder `md_geraet_entladung_fehlt` (Entladung bei Ladung > 0) den Monat nennt.
+> Ein Monat, für den der Checker eine Zeile des Speichers erwartet (`daten_checker/_helpers.py::erwartete_monate`: jede
+> Monatszeile der Anlage ab der Anschaffung, nur für heute aktive Geräte) und keine findet, zählt im Hub als Monat ohne
+> Ladung und ohne Entladung (`_monate_ohne_zeile`): `unvollstaendig`, Euro und Wirkungsgrad ohne Wert, der gleitende
+> Wirkungsgrad hat für jedes Fenster mit ihm keinen Wert; `monatsreihe` trägt ihn nicht (keine Zeile mit 0),
+> `jahresbilanz[]` markiert sein Jahr. Die Monate des Symbols zur Ladung sind dieselbe Menge wie die des Befunds.
+> `_aggregiere` bekommt weiter nur die vorhandenen Zeilen: für den HA-Sensor (`wirkungsgrad_messung`) setzt ein solcher
+> Monat `unvollstaendig` nicht (offen, siehe docs/HA-PARITAET.md, Zeile «Speicher-Hub, Ersparnis in Euro»).
+
 > **Der Layer-SoT `speicher_effizienz_prozent` klemmt bewusst NICHT**
 > („Diagnose statt stillem Cap"). Die Diagnose ist der Daten-Checker: meldet ein
 > Speicher **kumulativ** mehr Entladung als Ladung, ist das kein Carry-over mehr,

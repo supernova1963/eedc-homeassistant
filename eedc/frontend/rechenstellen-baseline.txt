@@ -7,7 +7,6 @@ components/live/EnergieFluss.tsx::netzRichtung::-::bezugKw,einspeisungKw	E-E
 components/live/GruppenListeOverlay.tsx::GruppenListeOverlay::/::(m.erzeugung_kw??0),kwp	E/P
 components/live/SolarAussicht3Tage.tsx::SolarAussicht3Tage::-::ursprungKwh,kopfKwh	E-E
 components/live/SolarAussicht3Tage.tsx::SolarAussicht3Tage::-::wetter.pv_prognose_heute_rollend_kwh!,wetter.pv_prognose_kwh!	E-E
-components/tag/TagVerlaufChart.tsx::baueChartDaten::-::(s?.netzbezug_kw??0),(s?.einspeisung_kw??0)	E-E
 components/waermepumpe/WaermepumpeModusSplit.tsx::WaermepumpeModusSplit::-::bezug,(z.gesamt_stromverbrauch_kwh||0)	E-E
 pages/StrompreiseTeile.tsx::StrompreisAktuellInfo::-::aktuellerStandard.netzbezug_arbeitspreis_cent_kwh,sp.netzbezug_arbeitspreis_cent_kwh	E-E
 pages/community/CommunityPVErtragTeile.tsx::usePVErtragDaten::-::spez_ertrag_anlage,spez_ertrag_durchschnitt	E-E

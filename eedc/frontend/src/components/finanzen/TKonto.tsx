@@ -341,6 +341,8 @@ export function baueTKonto(d: AktuellerMonatResponse, sonderkosten: number | nul
       formel: '(Wärme ÷ Wirkungsgrad × Preis Alternative + Zusatzkosten ÷ 12) − (Strom − Kühlstrom) × WP-Strompreis',
       berechnung: d.wp_ersparnis_berechnung ?? undefined,
       ergebnis: `= ${fmtCalc(d.wp_ersparnis_euro, 2)} €`,
+      // Paket A (21.12.2026): derselbe Vorbehalt wie die Kachel (`KomponentenSektionen`), etwa «unvollständig».
+      hinweis: d.wp_ersparnis_vorbehalt ?? undefined,
     } as TKontoPosten] : []),
     ...(!hasPerInv && d.emob_ersparnis_euro != null ? [{
       label: 'eMob-Ersparnis vs. Verbrenner',

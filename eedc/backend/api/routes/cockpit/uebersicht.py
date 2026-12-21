@@ -603,10 +603,13 @@ async def get_cockpit_uebersicht(
     # Erzeugung ohnehin 0, weil dann `ev_ersparnis` ihn trägt). Bis 2026-07-31
     # stand er hier zusätzlich — der ROI-Fortschritt war bei BKW-Besitzern um
     # die BKW-Ersparnis zu hoch.
-    # Lauf 11: ein Zeitraum ohne WP-Ersparnis-Wert geht hier wie bis dahin als 0 ein (Rendite unverändert, offener
-    # Punkt der Harten Regel Nr. 6 — Rendite und ROI sind Teil 2).
+    # Harte Regel Nr. 6 (21.12.2026): fehlt einem Monat die WP-Ersparnis (``wp_ersparnis_monate_ohne_wert`` > 0), ist
+    # die Rendite eine Quote mit fehlendem Eingang — «—» statt einer Zahl aus der Teilsumme. Bis 21.12.2026 ging die
+    # fehlende Ersparnis als 0 ein (Lauf 11, offener Punkt).
+    _wp_luecke = bool(wp_felder.get("wp_ersparnis_monate_ohne_wert"))
     kumulative_ersparnis = netto_ertrag + (wp_ersparnis or 0.0) + emob_ersparnis - betriebskosten_zeitraum
-    roi_fortschritt = (kumulative_ersparnis / investition_gesamt * 100) if investition_gesamt > 0 else None
+    roi_fortschritt = (
+        (kumulative_ersparnis / investition_gesamt * 100) if investition_gesamt > 0 and not _wp_luecke else None)
 
     # P4/§3 Regel 2: das Flag wird im selben Schritt ausgeliefert, in dem es
     # gesetzt wird. Grundgesamtheit ist `md_pv` — dieselbe Menge, aus der die

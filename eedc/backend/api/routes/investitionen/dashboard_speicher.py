@@ -50,8 +50,10 @@ from backend.core.berechnungen import (
     speicher_wirkungsgrad,
     vollzyklen as berechne_vollzyklen,
 )
+from backend.api.routes.energie_profil._shared import BefundVerweisResponse
 from backend.api.routes.investitionen.crud import InvestitionResponse
 from backend.api.routes.investitionen.dashboard_basis import InvestitionMonatsdatenResponse
+from backend.services.daten_checker._helpers import erwartete_monate
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,12 @@ class SpeicherJahresWert(BaseModel):
     #: Ladung − Entladung, nie < 0; ``None``, wenn eine Zeile des Jahres keine Ladung oder keine Entladung trägt
     #: (Differenz mit fehlendem Eingang, Fall HP-2)
     verlust_kwh: Optional[float]
+    #: Trägt eine Zeile des Jahres keine Ladung oder keine Entladung? Dann sind die Summen des Jahres die Summen der
+    #: vorhandenen Werte — «unvollständig» (Harte Regel «Zähler und HA-Parität» Nr. 6)
+    unvollstaendig: bool = False
+    #: Das Symbol «siehe Daten-Checker» an der Jahreszeile: je Befund, der einen Monat des Jahres nennt, eine Zeile
+    #: (``_monate_mit_befund``); ohne deckenden Befund leer
+    verweise: list[BefundVerweisResponse] = []
 
 
 class SpeicherDashboardResponse(BaseModel):
@@ -147,10 +155,14 @@ async def get_speicher_dashboard(
     )
     md_by_inv = await _monatsdaten_je_speicher(db, speicher_list)
     periode_von, periode_bis, eff_ladepreis = await _effektiver_ladepreis(db, anlage_id, speicher_list)
+    anlage_monatsdaten = (await db.execute(
+        select(Monatsdaten).where(Monatsdaten.anlage_id == anlage_id).order_by(Monatsdaten.jahr, Monatsdaten.monat)
+    )).scalars().all()
     ctx = _SpeicherKontext(
         db=db, anlage_id=anlage_id,
         eff_strompreis_cent=eff_strompreis_cent, eff_einspeise_cent=eff_einspeise_cent,
         md_by_inv=md_by_inv, periode_von=periode_von, periode_bis=periode_bis, eff_ladepreis=eff_ladepreis,
+        anlage_monatsdaten=list(anlage_monatsdaten),
     )
 
     dashboards = []
@@ -171,6 +183,8 @@ class _SpeicherKontext:
     periode_von: Optional[date]
     periode_bis: date
     eff_ladepreis: Any
+    #: Die Monatszeilen der Anlage — die Basis der Monate, für die der Daten-Checker eine Gerätezeile erwartet
+    anlage_monatsdaten: list
 
 
 @dataclass
@@ -307,6 +321,12 @@ async def _speicher_dashboard(ctx: _SpeicherKontext, speicher) -> SpeicherDashbo
     ]
 
     s = _speicher_summen(monatsdaten)
+    # Variante A (Entscheid 21.12.2026): ein Monat, für den der Daten-Checker eine Zeile des Speichers erwartet und
+    # keine findet, ist Harte Regel Nr. 2 b — der Wert fehlt. Er zählt als «ohne Ladung und ohne Entladung».
+    erwartet = _erwartete_monate_des_speichers(ctx, speicher)
+    ohne_zeile = _monate_ohne_zeile(erwartet, s.hub_reihe)
+    ohne_ladung = s.zeile_ohne_ladung or bool(ohne_zeile)
+    ohne_entladung = s.zeile_ohne_entladung or bool(ohne_zeile)
 
     # Effizienz — Σentladung/Σladung über die gesamte Historie. Über ein
     # langes Fenster mittelt sich der SoC-Übertrag aus (siehe
@@ -320,10 +340,13 @@ async def _speicher_dashboard(ctx: _SpeicherKontext, speicher) -> SpeicherDashbo
     )
     effizienz = _eta.prozent
     # Fall HP-2 (Harte Regel «Zähler und HA-Parität» Nr. 6): fehlt einer Zeile des Zeitraums Ladung oder Entladung, ist
-    # der Wirkungsgrad eine Quote aus ungleichen Teilsummen — der Kopf zeigt ihn nicht. Die Ersparnis rechnet unverändert
-    # mit ``effizienz`` (Auftrag Lauf 5: «Die Ersparnis in Euro fasst du nicht an»).
-    unvollstaendig = s.zeile_ohne_ladung or s.zeile_ohne_entladung
-    verlauf = gleitende_effizienz(s.monats_reihe)
+    # der Wirkungsgrad eine Quote aus ungleichen Teilsummen — der Kopf zeigt ihn nicht. Seit 21.12.2026 gilt dasselbe für
+    # die Ersparnis in Euro (PV-Anteil, Arbitrage-Gewinn) und den gemessenen Wirkungsgrad: sie rechnen mit der Entladung
+    # und dem Wirkungsgrad aus diesen Teilsummen — kein Wert.
+    unvollstaendig = ohne_ladung or ohne_entladung
+    # Der fehlende Monat steht in der Reihe des gleitenden Wirkungsgrads als Monat ohne Werte: ein Fenster, das ihn
+    # enthält, hat keinen Wert (HP-2), statt still über einen Monat mehr zu reichen
+    verlauf = gleitende_effizienz(sorted(s.monats_reihe + [(j, m, None, None) for j, m in ohne_zeile]))
     durchsatz = pruefe_speicher_durchsatz_konsistenz(s.gesamt_ladung, s.gesamt_entladung)
     if not durchsatz.konsistent:
         logger.warning(
@@ -346,11 +369,15 @@ async def _speicher_dashboard(ctx: _SpeicherKontext, speicher) -> SpeicherDashbo
     vollzyklen = (berechne_vollzyklen(s.gesamt_entladung, kapazitaet)
                   if kapazitaet is not None and s.entladung_mit_wert else None)
 
-    eta_ist = await _eta_ist(ctx, speicher, monatsdaten)
+    # Unvollständig: kein gemessener Wirkungsgrad (der Service sagt dann ``monat-ohne-wert``; die Wache hier deckt auch
+    # eine leere Zeile, die der Layer überspringt)
+    eta_ist = None if unvollstaendig else await _eta_ist(ctx, speicher, monatsdaten)
 
     _sp, arbitrage_avg_preis = _speicher_ersparnis(ctx, s, effizienz)
-    ersparnis = _sp.ersparnis_euro
-    arbitrage_gewinn = _sp.netz_anteil_euro
+    ersparnis = None if unvollstaendig else _sp.ersparnis_euro
+    pv_anteil = None if unvollstaendig else _sp.pv_anteil_euro
+    arbitrage_gewinn = None if unvollstaendig else _sp.netz_anteil_euro
+    monate_mit_befund = _monate_mit_befund(ctx, speicher, s.hub_reihe, erwartet) if unvollstaendig else {}
 
     zusammenfassung = {
         # Σ über die Monate mit Ladungswert; ohne einen davon kein Wert (Harte Regel Nr. 6)
@@ -364,37 +391,47 @@ async def _speicher_dashboard(ctx: _SpeicherKontext, speicher) -> SpeicherDashbo
         # trägt — kein Wert (HP-2)
         'zyklen_pro_monat': (
             (round(vollzyklen / len(monatsdaten), 1) if monatsdaten else 0)
-            if vollzyklen is not None and not s.zeile_ohne_entladung else None
+            if vollzyklen is not None and not ohne_entladung else None
         ),
         'kapazitaet_kwh': kapazitaet,
         # P4: die fehlende Kapazität sagt sich selbst, statt als 0 oder als
         # erfundene 10 durchzulaufen (N127). Das Frontend hängt daraus einen
         # Hinweis in das bestehende `hinweise`-Array des Speicher-Geräts.
         'kapazitaet_fehlt': kapazitaet is None,
-        'ersparnis_euro': round(ersparnis, 2),
+        # ``None``: eine Zeile trägt keine Ladung oder keine Entladung (Harte Regel Nr. 6, oben)
+        'ersparnis_euro': round(ersparnis, 2) if ersparnis is not None else None,
         # PV-Anteil und Arbitrage-Gewinn sind die beiden DISJUNKTEN Hälften
         # von `ersparnis_euro` (#358) — die Aufstellung im Hub addiert sie,
         # deshalb darf sich hier nichts überlappen.
-        'pv_anteil_euro': round(_sp.pv_anteil_euro, 2),
+        'pv_anteil_euro': round(pv_anteil, 2) if pv_anteil is not None else None,
         'anzahl_monate': len(monatsdaten),
         # Arbitrage-Daten
         'arbitrage_faehig': arbitrage_faehig,
         'arbitrage_kwh': round(s.gesamt_arbitrage_kwh, 1),
         'arbitrage_avg_preis_cent': round(arbitrage_avg_preis, 1) if arbitrage_avg_preis > 0 else None,
-        'arbitrage_gewinn_euro': round(arbitrage_gewinn, 2),
+        'arbitrage_gewinn_euro': round(arbitrage_gewinn, 2) if arbitrage_gewinn is not None else None,
         # Invariante: Σentladung ≤ Σladung — kumulativ unmöglich zu verletzen.
         'durchsatz_inkonsistent': not durchsatz.konsistent,
+        # Eine Zeile trägt keine Ladung oder keine Entladung: Summen der vorhandenen Werte, Quoten und Euro ohne Wert;
+        # dazu das Symbol «siehe Daten-Checker», je Befund eine Zeile (ohne deckenden Befund leer)
+        'unvollstaendig': unvollstaendig,
+        'datenlage_verweise': _verweise_kopf(monate_mit_befund),
     }
 
     _tep_kpis(zusammenfassung, ctx.eff_ladepreis, eta_ist, params)
-    _hub_kacheln(zusammenfassung, ladung_vollstaendig=not s.zeile_ohne_ladung, vollstaendig=not unvollstaendig)
+    _hub_kacheln(zusammenfassung, ladung_vollstaendig=not ohne_ladung, vollstaendig=not unvollstaendig)
+    # Die Monatsreihe trägt nur Monate mit Zeile — für den fehlenden Monat keine erfundene Zeile mit 0
     monatsreihe = _monatsreihe(s.hub_reihe, kapazitaet)
+
+    jahresbilanz = _jahresbilanz(monatsreihe, ohne_zeile)
+    for jw in jahresbilanz:
+        jw.verweise = _verweise(monate_mit_befund.get(jw.jahr, {}))
 
     return SpeicherDashboardResponse(
         investition=speicher,
         monatsdaten=monatsdaten,
         monatsreihe=monatsreihe,
-        jahresbilanz=_jahresbilanz(monatsreihe),
+        jahresbilanz=jahresbilanz,
         zusammenfassung=zusammenfassung,
         effizienz_verlauf=[asdict(m) for m in verlauf],
     )
@@ -428,14 +465,14 @@ def _speicher_summen(monatsdaten) -> _SpeicherSummen:
             zeile_ohne_ladung = True
         # Die Zeile des Monats ist der Monatsabschluss des Geräts: ein Schlüssel mit Wert gilt, auch 0 (Harte Regel
         # «Zähler und HA-Parität» Nr. 2 c, Nr. 7 — dieselbe Regel wie die Marke «speicher_entladung» der Monats-Fakten,
-        # ``imd_monatsaggregat._mengen_mit_wert``); ohne Schlüssel hat der Monat keine Entladung (Nr. 2 b). Ersparnis,
-        # Wirkungsgrad und Effizienz-Verlauf rechnen wie bisher mit der Summe der vorhandenen Werte.
+        # ``imd_monatsaggregat._mengen_mit_wert``); ohne Schlüssel hat der Monat keine Entladung (Nr. 2 b). Ersparnis
+        # und Wirkungsgrad haben dann seit 21.12.2026 keinen Wert (``_speicher_dashboard``, Nr. 6).
         md_entladung = d.get('entladung_kwh')
         if md_entladung is not None:
             entladung_mit_wert = True
         else:
             zeile_ohne_entladung = True
-        # Σ der vorhandenen Werte (Harte Regel Nr. 6) — dieselbe Zahl wie bis Lauf 4, die Ersparnis bleibt
+        # Σ der vorhandenen Werte (Harte Regel Nr. 6) — dieselbe Zahl wie bis Lauf 4
         gesamt_ladung += md_ladung if md_ladung is not None else 0
         gesamt_entladung += md_entladung if md_entladung is not None else 0
         monats_reihe.append((md.jahr, md.monat, md_ladung, md_entladung))
@@ -645,11 +682,15 @@ def _hub_kacheln(zusammenfassung: dict, *, ladung_vollstaendig: bool, vollstaend
     zusammenfassung['pv_ladung_kwh'] = speicher_pv_ladung_kwh(ladung, netz) if ladung_vollstaendig else None
 
 
-def _jahresbilanz(monatsreihe: list[SpeicherMonatsWert]) -> list[SpeicherJahresWert]:
+def _jahresbilanz(
+    monatsreihe: list[SpeicherMonatsWert], ohne_zeile: list[tuple[int, int]] = (),
+) -> list[SpeicherJahresWert]:
     """Σ der Monatsreihe je Jahr (Reihenfolge der Reihe), Verlust über den Layer (nie < 0), aufsteigend nach Jahr.
 
     Die Summen zählen die Monate mit Wert, ohne einen davon kein Wert (Harte Regel Nr. 6); der Verlust ist eine
-    Differenz — trägt ein Monat des Jahres keine Ladung oder keine Entladung, hat das Jahr keinen (Fall HP-2)."""
+    Differenz — trägt ein Monat des Jahres keine Ladung oder keine Entladung, hat das Jahr keinen (Fall HP-2).
+    ``ohne_zeile``: erwartete Monate ohne Zeile des Speichers (``_monate_ohne_zeile``) — ihr Jahr ist unvollständig;
+    ein Jahr, in dem jeder Monat fehlt, hat keine Zeile (ohne Monat mit Wert wäre jede Summe erfunden)."""
     summen: dict[int, list] = {}
     for mw in monatsreihe:
         y = summen.setdefault(mw.jahr, [None, 0, None, None, False])
@@ -661,13 +702,100 @@ def _jahresbilanz(monatsreihe: list[SpeicherMonatsWert]) -> list[SpeicherJahresW
             y[2] = (y[2] or 0) + mw.entladung_kwh
         if mw.ladung_kwh is None or mw.entladung_kwh is None:
             y[4] = True
+    for jahr, _monat in ohne_zeile:
+        if jahr in summen:
+            summen[jahr][4] = True
     return [
         SpeicherJahresWert(
             jahr=jahr, pv_ladung_kwh=pv, netzladung_kwh=netz, entladung_kwh=ent, ladung_gesamt_kwh=lad,
             verlust_kwh=speicher_verlust_kwh(lad, ent, nur_positiv=True) if not luecke else None,
+            unvollstaendig=luecke,
         )
         for jahr, (pv, netz, ent, lad, luecke) in sorted(summen.items())
     ]
+
+
+#: Die Zeilen des Symbols «siehe Daten-Checker» am Speicher-Hub, je Befund eine (Monate angehängt).
+ZEILE_BEFUND: dict[str, str] = {
+    "geraet_feld_fehlt_monate": "Speicher-Ladung fehlt",
+    "md_geraet_entladung_fehlt": "Speicher-Entladung fehlt",
+}
+
+
+def _erwartete_monate_des_speichers(ctx: _SpeicherKontext, speicher) -> list[tuple[int, int]]:
+    """Die Monate, für die der Daten-Checker eine Ladung des Speichers erwartet (Befund ``geraet_feld_fehlt_monate``).
+
+    Die Monatsmenge ist die des Checkers selbst (``daten_checker._helpers.erwartete_monate``: jede Monatszeile der
+    Anlage ab der Anschaffung); geprüft werden dort nur Geräte, die heute aktiv sind (``stammdaten.py``,
+    ``ist_aktiv_an(heute)``) — für ein anderes Gerät erwartet der Checker keinen Monat.
+    """
+    if not speicher.ist_aktiv_an(date.today()):
+        return []
+    return erwartete_monate(speicher, ctx.anlage_monatsdaten)
+
+
+def _monate_ohne_zeile(
+    erwartet: list[tuple[int, int]], hub_reihe: list[tuple[int, int, Optional[float], Optional[float], float]],
+) -> list[tuple[int, int]]:
+    """Die erwarteten Monate, für die der Speicher keine Zeile hat — der Wert fehlt (Harte Regel Nr. 2 b)."""
+    zeilen = {(jahr, monat) for jahr, monat, *_ in hub_reihe}
+    return [m for m in erwartet if m not in zeilen]
+
+
+def _monate_mit_befund(
+    ctx: _SpeicherKontext, speicher, hub_reihe: list[tuple[int, int, Optional[float], Optional[float], float]],
+    erwartet: list[tuple[int, int]],
+) -> dict[int, dict[str, list[str]]]:
+    """Die Monate ohne Ladung bzw. ohne Entladung, die ein Befund nennt: ``{jahr: {code: ["MM/JJJJ", …]}}``.
+
+    Liest die Reihe des Hubs (``_speicher_summen``: Ladung und Entladung je Monat, ``None`` ohne Schlüssel), nicht die
+    Monatszeilen selbst.
+
+    Ein Symbol «siehe Daten-Checker» (Style-Guide A7) steht nur, wo ein Befund den Monat nennt:
+
+    * ``geraet_feld_fehlt_monate`` (Feld «Speicher-Ladung»): jeder Monat der Menge des Checkers
+      (``_erwartete_monate_des_speichers``), dessen Zeile keine Ladung trägt oder der keine Zeile hat;
+    * ``md_geraet_entladung_fehlt`` (``monatsdaten_plausibilitaet._speicher_index``): die Zeile trägt keine Entladung,
+      aber eine Ladung über 0, die Anlage hat für den Monat eine Monatszeile, der Speicher ist nicht abgeschaltet
+      (``aktiv``); die Monate des Hubs sind schon auf die Betriebszeit gefiltert.
+
+    Eine Zeile ohne Entladung mit Ladung 0 oder ohne Ladung nennt kein Befund — dort steht «—» ohne Symbol.
+    """
+    anlage_monate = {(md.jahr, md.monat) for md in ctx.anlage_monatsdaten}
+    erwartet_menge = set(erwartet)
+    zeile_je_monat = {(jahr, monat): (ladung, entladung) for jahr, monat, ladung, entladung, _n in hub_reihe}
+    fehlt: dict[int, dict[str, list[str]]] = {}
+    for jahr, monat in sorted(erwartet_menge | set(zeile_je_monat)):
+        ladung, entladung = zeile_je_monat.get((jahr, monat), (None, None))
+        text = f"{monat:02d}/{jahr}"
+        if ladung is None and (jahr, monat) in erwartet_menge:
+            fehlt.setdefault(jahr, {}).setdefault("geraet_feld_fehlt_monate", []).append(text)
+        if (entladung is None and ladung is not None and float(ladung) > 0 and speicher.aktiv
+                and (jahr, monat) in anlage_monate):
+            fehlt.setdefault(jahr, {}).setdefault("md_geraet_entladung_fehlt", []).append(text)
+    return fehlt
+
+
+def _verweise(je_code: dict[str, list[str]]) -> list[BefundVerweisResponse]:
+    """Je Befund eine Zeile mit seinen Monaten (Schwere beider Befunde: Warnung)."""
+    from backend.services.daten_checker.kategorien import CheckSeverity
+
+    return [
+        BefundVerweisResponse(
+            code=code, schwere=CheckSeverity.WARNING.value,
+            zeile=f"{ZEILE_BEFUND[code]}: {', '.join(monate)} — siehe Daten-Checker.",
+        )
+        for code, monate in je_code.items()
+    ]
+
+
+def _verweise_kopf(fehlt: dict[int, dict[str, list[str]]]) -> list[dict]:
+    """Die Verweise des Kopfs: je Befund eine Zeile mit den Monaten aller Jahre, aufsteigend."""
+    alle: dict[str, list[str]] = {}
+    for jahr in sorted(fehlt):
+        for code, monate in fehlt[jahr].items():
+            alle.setdefault(code, []).extend(monate)
+    return [v.model_dump() for v in _verweise(alle)]
 
 
 def _monatsreihe(

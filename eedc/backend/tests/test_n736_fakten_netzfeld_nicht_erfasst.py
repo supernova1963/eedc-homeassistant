@@ -144,8 +144,25 @@ async def _jahresbericht_unvollstaendig(db, aid) -> list[str]:
 
     ctx = await build_jahresbericht_context(db, aid, J)
     html = _env.get_template("jahresbericht.html").render(**ctx, static_dir=str(_STATIC_DIR))
-    return re.findall(r'<span class="label">([^<]+)</span><span class="value">[^<]*</span>'
-                      r'<span class="muted unvollstaendig">unvollständig</span>', html)
+    marke = r'<span class="muted unvollstaendig">unvollständig</span>'
+    kacheln = re.findall(r'<span class="label">([^<]+)</span><span class="value">[^<]*</span>' + marke, html)
+    # Paket A (21.12.2026): auch die Zeile «Summe» der Monatstabelle und die Finanz-Zeilen tragen die Marke.
+    summe = re.findall(r'<td>(Summe)' + marke, html)
+    finanz = re.findall(r'<tr><th[^>]*>([^<]+?)(?:<br>[^\n]*?)?</th><td>[^<]*' + marke, html)
+    return kacheln + summe + finanz
+
+
+async def _jahresbericht_spez_ertrag(db, aid) -> tuple[float | None, str]:
+    """Kachel «Spez. Ertrag (Zeitraum)»: der Wert im Kontext und der gerenderte Text der Kachel."""
+    import re
+
+    from backend.services.pdf.builders.jahresbericht import build_jahresbericht_context
+    from backend.services.pdf.engine import _env, _STATIC_DIR
+
+    ctx = await build_jahresbericht_context(db, aid, J)
+    html = _env.get_template("jahresbericht.html").render(**ctx, static_dir=str(_STATIC_DIR))
+    text = re.search(r'Spez\. Ertrag \(Zeitraum\)</span><span class="value">([^<]*)</span>', html).group(1)
+    return ctx["kpis"]["spezifischer_ertrag"], text
 
 
 async def _nachhaltigkeit(db, aid):
@@ -203,7 +220,19 @@ async def test_jahresbericht_zeile_leer_und_kpis_ohne_den_monat(db):
     # ihn und bleiben ohne Wort. Gegenprobe: `test_erfasste_null_bleibt_ueberall_eine_null` (kein Monat offen, kein Wort).
     assert kpis["monate_netz_offen"] == 1
     assert await _jahresbericht_unvollstaendig(db, a.id) == [
-        "Eigenverbrauch", "Einspeisung", "Netzbezug", "Autarkie", "Eigenverbrauchsquote", "Netto-Ertrag"]
+        "Eigenverbrauch", "Einspeisung", "Netzbezug", "Autarkie", "Eigenverbrauchsquote", "Netto-Ertrag",
+        "Summe", "Einspeise-Erlös", "Eigenverbrauchs-Ersparnis", "Netto-Ertrag (vor Betriebskosten)",
+        "Netto nach Betriebskosten", "Amortisations-Fortschritt", "Rendite"]
+    # Paket A (21.12.2026, Harte Regel Nr. 6): ohne kWp ist der spezifische Ertrag «–», nicht «0,0 kWh/kWp» —
+    # dieselbe Welt, vorher mit 10 kWp der Wert (Gegenprobe), danach ohne Leistung am Modul und an der Anlage.
+    spez, text = await _jahresbericht_spez_ertrag(db, a.id)
+    assert spez == pytest.approx(120.0) and text == "120 kWh/kWp"
+    inv = (await db.execute(
+        select(Investition).where(Investition.anlage_id == a.id, Investition.typ == "pv-module"))).scalar_one()
+    inv.leistung_kwp = None
+    (await db.get(Anlage, a.id)).leistung_kwp = 0.0          # Spalte NOT NULL; 0 = keine Leistung gepflegt
+    await db.commit()
+    assert await _jahresbericht_spez_ertrag(db, a.id) == (None, "–")
 
 
 async def test_nachhaltigkeit_ohne_pv_co2_und_ohne_autarkie(db):

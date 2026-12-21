@@ -58,6 +58,9 @@ class SpeicherIstAggregat:
     ladung_kwh_jahr: float
     anzahl_monate: int
     jahres_faktor: float
+    #: Trägt eine Zeile keine Ladung oder keine Entladung? Dann sind Ladung und Entladung Summen über verschiedene
+    #: Monate — eine Quote daraus (Wirkungsgrad) hat keinen Wert (Harte Regel «Zähler und HA-Parität» Nr. 6).
+    unvollstaendig: bool = False
 
 
 #: Warum ein IST-Aggregat nicht zustande kam — das Vokabular von
@@ -66,6 +69,10 @@ class SpeicherIstAggregat:
 #: „warte noch" gegen „erfass die Entladung deines Speichers".
 GRUND_ZU_WENIG_MONATE = "zu-wenig-monate"
 GRUND_KEINE_ENTLADUNG = "keine-entladung"
+#: Das Aggregat kam zustande, aber eine Zeile trägt keine Ladung oder keine Entladung
+#: (`SpeicherIstAggregat.unvollstaendig`): der Wirkungsgrad wäre eine Quote aus ungleichen Teilsummen — kein Wert
+#: (Harte Regel «Zähler und HA-Parität» Nr. 6). Setzt der Service, nicht `speicher_ist_mit_grund`.
+GRUND_MONAT_OHNE_WERT = "monat-ohne-wert"
 
 
 def speicher_ist_mit_grund(
@@ -121,40 +128,58 @@ def aggregiere_speicher_ist(
 def _aggregiere(
     verbrauch_daten_je_monat: Iterable[dict],
 ) -> tuple[Optional[SpeicherIstAggregat], Optional[str]]:
-    """Die eine Faltung hinter beiden Einstiegen — ein Durchlauf, eine Regel."""
+    """Die eine Faltung hinter beiden Einstiegen — ein Durchlauf, eine Regel.
+
+    Hochgerechnet wird aus den **Monaten mit Wert** (Harte Regel «Zähler und HA-Parität» Nr. 6, wie die ROI-
+    Hochrechnung seit Etappe 1, Lauf 13): Entladung und Netzladung über die Monate, deren Zeile eine Entladung trägt
+    (auch 0), auf zwölf Monate; die Ladung über die Monate, deren Zeile eine Ladung trägt. Bis 21.12.2026 zählte ein
+    Monat ohne Wert mit ``or 0`` als 0 und senkte die Hochrechnung. ``anzahl_monate`` ist die Zahl der Monate mit
+    Entladung; ``unvollstaendig`` sagt, dass eine Zeile keine Ladung oder keine Entladung trägt. Trägt jede Zeile
+    beide, ist das Ergebnis bitgleich zur Faltung bis dahin.
+    """
     entladung_sum = 0.0
     ladung_netz_sum = 0.0
     ladung_sum = 0.0
-    monate = 0
+    zeilen = 0
+    monate_entladung = 0
+    monate_ladung = 0
 
     for data in verbrauch_daten_je_monat:
         if not data:
             continue
-        monate += 1
-        entladung_sum += float(data.get("entladung_kwh") or 0)
-        # `ladung_netz_kwh` ist der Kanon (siehe field_definitions.LEGACY_FELDNAMEN);
-        # Legacy-Key `speicher_ladung_netz_kwh` als Fallback für historische Rows.
-        ladung_netz_sum += float(
-            data.get("ladung_netz_kwh") or data.get("speicher_ladung_netz_kwh") or 0
-        )
-        ladung_sum += float(data.get("ladung_kwh") or 0)
+        zeilen += 1
+        entladung = data.get("entladung_kwh")
+        if entladung is not None:
+            monate_entladung += 1
+            entladung_sum += float(entladung)
+            # `ladung_netz_kwh` ist der Kanon (siehe field_definitions.LEGACY_FELDNAMEN);
+            # Legacy-Key `speicher_ladung_netz_kwh` als Fallback für historische Rows.
+            ladung_netz_sum += float(
+                data.get("ladung_netz_kwh") or data.get("speicher_ladung_netz_kwh") or 0
+            )
+        ladung = data.get("ladung_kwh")
+        if ladung is not None:
+            monate_ladung += 1
+            ladung_sum += float(ladung)
 
-    if monate < SPEICHER_IST_MIN_MONATE:
+    if zeilen < SPEICHER_IST_MIN_MONATE:
         return None, GRUND_ZU_WENIG_MONATE
-    if entladung_sum <= 0:
+    if monate_entladung < SPEICHER_IST_MIN_MONATE or entladung_sum <= 0:
         return None, GRUND_KEINE_ENTLADUNG
 
     # Auf 12 Monate hochrechnen — bei weniger als 12 erfassten Monaten ist das
     # eine konservative Annahme (Saison-Effekte werden geglättet). Bei ≥ 12
     # ist `jahres_faktor` < 1 und kürzt fair auf einen Jahreswert.
-    jahres_faktor = 12.0 / monate
+    jahres_faktor = 12.0 / monate_entladung
+    ladung_faktor = 12.0 / monate_ladung if monate_ladung else 0.0
 
     return SpeicherIstAggregat(
         entladung_kwh_jahr=entladung_sum * jahres_faktor,
         ladung_netz_kwh_jahr=ladung_netz_sum * jahres_faktor,
-        ladung_kwh_jahr=ladung_sum * jahres_faktor,
-        anzahl_monate=monate,
+        ladung_kwh_jahr=ladung_sum * ladung_faktor,
+        anzahl_monate=monate_entladung,
         jahres_faktor=jahres_faktor,
+        unvollstaendig=monate_entladung < zeilen or monate_ladung < zeilen,
     ), None
 
 
