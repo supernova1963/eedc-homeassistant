@@ -336,7 +336,9 @@ def _zr(delta):
 def test_n845_bedarf_regel_der_abgeleitete_kanal_eines_geraets_mit_zaehler_ist_keine_bedingung():
     """F8: Gerät 4 mit Kühl-Zähler. Deckt sein abgeleiteter Kanal den Zeitraum, steht er in der Zeile (Heizen 26,72 aus
     dem Kanal neben dem Zähler); deckt er ihn nicht, bleibt die Gruppe trotzdem ``kanal`` und die Zeile nur gemessen.
-    Gegenprobe: derselbe Kanal als Bedingung (ein Gerät ohne Zähler) ⇒ die Gruppe fällt auf den Bestand (W5)."""
+    Seit Lauf 14 (docs/HA-PARITAET.md §5) gilt dasselbe für ein Gerät ohne Betriebsart-Zähler (vorher W5: Bestand): nicht
+    deckend ⇒ ``kanal``, Zeile nur gemessen; deckend ⇒ die Zeile wie mit Zähler (Gegenprobe). Ohne ein Feld mit Zähler und
+    ohne deckenden Kanal bleibt die Gruppe beim Bestand."""
     from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
     from backend.services.kanal.wp_leser import _Bedarf, waehle_wp
 
@@ -352,8 +354,22 @@ def test_n845_bedarf_regel_der_abgeleitete_kanal_eines_geraets_mit_zaehler_ist_k
     ohne = waehle_wp(b, direkt)
     assert ohne.kanal and ohne.abgeleitet == frozenset() and set(ohne.zeilen[4]) == {
         "stromverbrauch_kwh", "betriebsart_strom_kuehlen_kwh"}
-    pflicht = waehle_wp(_Bedarf(direkt=b.direkt, abgeleitet={4}), direkt)
-    assert not pflicht.kanal
+    ohne_zaehler = _Bedarf(direkt={4: ["stromverbrauch_kwh"]}, abgeleitet={4})
+    nur_strom = {"inv:4:stromverbrauch_kwh": _zr(31.40)}
+    w = waehle_wp(ohne_zaehler, nur_strom)
+    assert w.kanal and w.abgeleitet == frozenset() and w.zeilen[4] == {"stromverbrauch_kwh": 31.40}
+    assert w.wahl.gruende == {}
+    gedeckt = waehle_wp(ohne_zaehler, {**nur_strom, **abgeleitet})
+    assert gedeckt.kanal and gedeckt.abgeleitet == frozenset({4}) and gedeckt.zeilen[4] == {
+        "stromverbrauch_kwh": 31.40, "modus_strom_heizen_kwh": 26.72, "modus_strom_warmwasser_kwh": 3.39,
+        "modus_strom_kuehlen_kwh": 0.03, "modus_abdeckung_h": 24.0}
+    # Ohne Feld mit Zähler: nicht deckend ⇒ Bestand (mit den Gründen des Kanals), deckend ⇒ kanal mit der abgeleiteten Zeile.
+    nur_mitschrift = _Bedarf(abgeleitet={4})
+    bestand = waehle_wp(nur_mitschrift, {})
+    assert not bestand.kanal and set(bestand.wahl.gruende) == set(abgeleitet)
+    nur_kanal = waehle_wp(nur_mitschrift, abgeleitet)
+    assert nur_kanal.kanal and nur_kanal.abgeleitet == frozenset({4}) and set(nur_kanal.zeilen[4]) == {
+        "modus_strom_heizen_kwh", "modus_strom_warmwasser_kwh", "modus_strom_kuehlen_kwh", "modus_abdeckung_h"}
 
 
 async def test_n845_regel_null_ein_zaehler_ganz_nach_keine_bleiben_gehoert_nicht_in_die_zeile(monkeypatch):
@@ -386,8 +402,9 @@ async def test_n845_regel_null_ein_zaehler_ganz_nach_keine_bleiben_gehoert_nicht
 async def test_n845_einstufung_im_bedarf_zaehlt_der_zaehler_im_zeitraum(monkeypatch):
     """F8 und F5 an der Einstufung selbst (`wp_leser._bedarf`, Nachmessung B3 iii/iii b/iv b), rein: Gerät 4 mit Stromzähler,
     «Strom Kühlbetrieb» ab 05.12. (davor bewusst leer) und ab 08.12. auf «Keine» mit «bleiben», abgeleiteter Kanal vorhanden.
-    - 04.12. (vor dem Beginn): der Zähler zählt nicht ⇒ das Gerät ist eines ohne Zähler, sein Kanal ist Bedingung — ohne
-      Kanal fällt die Gruppe auf den Bestand (wie am HEAD, N10 Regel 4).
+    - 04.12. (vor dem Beginn): der Zähler zählt nicht ⇒ das Gerät ist eines ohne Zähler; sein Kanal ist seit Lauf 14
+      (docs/HA-PARITAET.md §5) keine Bedingung mehr — ohne Kanal bleibt die Gruppe `kanal`, die Zeile nur der Stromzähler
+      (vorher: Bestand).
     - 06.12. (Zähler zählt): Kanal wahlweise — ohne Kanal bleibt die Gruppe `kanal`, die Zeile nur gemessen.
     - 09.12. (ganz nach der Grenze): der Zähler gehört nicht in die Zeile (F5), das Gerät ist wieder eines ohne Zähler."""
     from datetime import date
@@ -429,9 +446,10 @@ async def test_n845_einstufung_im_bedarf_zaehlt_der_zaehler_im_zeitraum(monkeypa
     assert (nach.direkt[4], nach.abgeleitet, nach.abgeleitet_wahlweise) == (
         ["stromverbrauch_kwh", "betriebsart_strom_kuehlen_kwh"], set(), {4})
     assert (keine.direkt[4], keine.abgeleitet, keine.abgeleitet_wahlweise) == (["stromverbrauch_kwh"], {4}, set())
-    # Die Wahl ohne abgeleiteten Kanal: vor dem Beginn Bestand, mit zählendem Zähler kanal (nur gemessen).
+    # Die Wahl ohne abgeleiteten Kanal: vor dem Beginn kanal mit dem Stromzähler, mit zählendem Zähler kanal (nur gemessen).
     ohne_kanal = {"inv:4:stromverbrauch_kwh": _zr(31.40), kuehl: _zr(0.15)}
-    assert not wp_leser.waehle_wp(vor, ohne_kanal).kanal
+    v = wp_leser.waehle_wp(vor, ohne_kanal)
+    assert v.kanal and v.abgeleitet == frozenset() and v.zeilen[4] == {"stromverbrauch_kwh": 31.40}
     w = wp_leser.waehle_wp(nach, ohne_kanal)
     assert w.kanal and w.abgeleitet == frozenset() and w.zeilen[4] == {"stromverbrauch_kwh": 31.40,
                                                                           "betriebsart_strom_kuehlen_kwh": 0.15}

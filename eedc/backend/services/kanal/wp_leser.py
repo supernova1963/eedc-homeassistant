@@ -15,10 +15,12 @@ Regel wie ``geraete_leser.waehle_gruppe``): ``kanal`` nur, wenn JEDER benötigte
 * für ein Gerät mit Betriebsart-Mitschrift der abgeleitete Strom je Betriebsart (``modus_strom.py``):
   ``modus_strom_heizen_kwh`` · ``modus_strom_warmwasser_kwh`` · ``modus_strom_kuehlen_kwh`` und ``modus_abdeckung_h`` —
   genau die Felder, die der Monatsabschluss für die Aufteilung speichert (``MODUS_SPLIT_FELDER``). Lüften/Entfeuchten
-  führt der Kanal, gelesen werden sie nicht (§5.4, D11). ⭐ **N-845, Bedarf-Regel (F8):** der abgeleitete Kanal eines
-  Geräts, dessen Betriebsart-Zähler im Zeitraum zählt, ist nie Bedingung der Gruppenwahl — deckt er den Zeitraum, steht er in der Zeile
-  (der Zähler ersetzt dort nur seine Betriebsart, ``betriebsart_gemessen.modus_strom_zeile``); sonst zeigt das Gerät nur
-  Gemessenes. Ein Betriebsart-Zähler, der den ganzen Zeitraum nach seiner Grenze «Keine» mit «Bisherige Werte bleiben»
+  führt der Kanal, gelesen werden sie nicht (§5.4, D11). ⭐ **Bedarf-Regel (docs/HA-PARITAET.md §5, Lauf 14; vorher
+  N-845 F8 nur für Geräte mit Betriebsart-Zähler):** der abgeleitete Kanal ist für kein Gerät Bedingung der Gruppenwahl —
+  Bedingung sind nur die Felder mit Zähler. Deckt er den Zeitraum, steht er in der Zeile (ein Betriebsart-Zähler ersetzt
+  dort nur seine Betriebsart, ``betriebsart_gemessen.modus_strom_zeile``); sonst zeigt das Gerät nur Gemessenes, und seine
+  Aufteilung kommt, wo der Bestand sie holt (die Tagesebene). Ein Zeitraum ganz ohne Feld mit Zähler und ohne deckenden
+  abgeleiteten Kanal bleibt beim Bestand. Ein Betriebsart-Zähler, der den ganzen Zeitraum nach seiner Grenze «Keine» mit «Bisherige Werte bleiben»
   steht (Regel-Null, ``kanal/regel_null.py``), gehört dort nicht in die Zeile (F5): seine gedachte 0 verdrängt nichts.
 
 Ergebnis je Gerät eine Zeile ``{feld: Δ}`` in der Form einer Monatszeile — **keine Regel im Leser**: K3, D1, die
@@ -73,10 +75,11 @@ class WpZeitraum:
 class _Bedarf:
     #: inv_id → Felder mit Zähler (alle müssen decken).
     direkt: dict[int, list[str]] = field(default_factory=dict)
-    #: Geräte mit abgeleitetem Strom je Betriebsart.
+    #: Geräte mit abgeleitetem Strom je Betriebsart ohne Betriebsart-Zähler, der im Zeitraum zählt.
     abgeleitet: set[int] = field(default_factory=set)
-    #: N-845 (F8): Geräte mit abgeleitetem Strom je Betriebsart **und** Betriebsart-Zähler — ihr abgeleiteter Kanal ist
-    #: keine Bedingung der Wahl (er steht in der Zeile, wenn er deckt).
+    #: N-845 (F8): Geräte mit abgeleitetem Strom je Betriebsart **und** Betriebsart-Zähler. Seit Lauf 14
+    #: (docs/HA-PARITAET.md §5) ist der abgeleitete Kanal beider Mengen keine Bedingung der Wahl (er steht in der Zeile,
+    #: wenn er deckt).
     abgeleitet_wahlweise: set[int] = field(default_factory=set)
 
     def keys(self) -> set[str]:
@@ -135,8 +138,9 @@ async def _bedarf(db: AsyncSession, stamm, aktiv, fenster: Optional[tuple[int, i
         if i.id not in stamm.abzuleiten:
             continue
         # N-845, F8: ein Gerät, dessen Betriebsart-Zähler im Zeitraum zählt (in ``direkt``: nicht vor seinem Beginn, nicht
-        # ganz in der Regel-Null), macht seinen abgeleiteten Kanal nie zur Bedingung der Wahl. Zählt der Zähler im
-        # Zeitraum nicht (vor dem Beginn, nach «Keine» mit «bleiben»), ist das Gerät dort eines ohne Zähler — wie bisher.
+        # ganz in der Regel-Null), steht in ``abgeleitet_wahlweise``; zählt der Zähler im Zeitraum nicht (vor dem Beginn,
+        # nach «Keine» mit «bleiben»), ist das Gerät dort eines ohne Zähler. Bedingung der Wahl ist der abgeleitete Kanal
+        # seit Lauf 14 für keines der beiden (docs/HA-PARITAET.md §5, ``waehle_wp``).
         zaehlt = (any(ist_betriebsart_strom_feld(f) for f in b.direkt.get(i.id, ())) if fenster is not None
                   else hat_gemessene_betriebsart_zaehler(i, inv_map, stamm.hat_feld))
         (b.abgeleitet_wahlweise if zaehlt else b.abgeleitet).add(i.id)
@@ -173,55 +177,67 @@ async def _am_tag_leer(db: AsyncSession, anlage_id: int, fenster: Optional[tuple
 def waehle_wp(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], *, lueckentag: bool = False) -> WpZeitraum:
     """Die Wahl der WP-Gruppe in EINEM Zeitraum und bei ``kanal`` die Zeilen. Reine Funktion. ``lueckentag``: der Zeitraum
     ist ein Tag — die Lückentag-Regel der Bilanz gilt (``geraete_leser.gedeckt_delta``, Fund-Päckchen E, N-818). HP-1
-    (docs/HA-PARITAET.md): ein gedeckter Kanal ohne Zeile hält die Wahl ``kanal``, sein Feld bleibt ohne Wert."""
+    (docs/HA-PARITAET.md): ein gedeckter Kanal ohne Zeile hält die Wahl ``kanal``, sein Feld bleibt ohne Wert.
+
+    Bedingung der Wahl sind nur die Felder mit Zähler (``bedarf.direkt``); der abgeleitete Strom je Betriebsart ist es für
+    kein Gerät (docs/HA-PARITAET.md §5, Lauf 14 — ``_abgeleitet_gedeckt``). Hat der Zeitraum kein Feld mit Zähler und
+    deckt kein abgeleiteter Kanal, bleibt die Gruppe beim Bestand."""
     from backend.services.kanal.geraete_leser import gedeckt_delta, ist_gedeckt
-    from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
 
     if bedarf.leer:
         return WpZeitraum(Quellenwahl(QUELLE_BESTAND, {"": GRUND_KEINE_EINGAENGE}, {}))
     gruende: dict[str, str] = {}
     zeilen: dict[int, dict[str, float]] = {}
-
-    def _nimm(inv_id: int, feld: str, key: str) -> None:
-        z = ergebnisse.get(key)
-        if not ist_gedeckt(z, lueckentag):
-            gruende[key] = GRUND_KEIN_KANAL if z is None else (z.grund or "nicht_voll")
-        elif (d := gedeckt_delta(z, lueckentag)) is not None:
-            zeilen.setdefault(inv_id, {})[feld] = d
-
     for inv_id, felder in bedarf.direkt.items():
         for f in felder:
-            _nimm(inv_id, f, f"inv:{inv_id}:{f}")
-    for inv_id in bedarf.abgeleitet:
-        for feld, modus in ABGELEITETE_FELDER.items():
-            _nimm(inv_id, feld, modus_strom_key(inv_id, modus))
-        _nimm(inv_id, MODUS_ABDECKUNG_FELD, abdeckung_key(inv_id))
+            key = f"inv:{inv_id}:{f}"
+            z = ergebnisse.get(key)
+            if not ist_gedeckt(z, lueckentag):
+                gruende[key] = _grund(z)
+            elif (d := gedeckt_delta(z, lueckentag)) is not None:
+                zeilen.setdefault(inv_id, {})[f] = d
     vorhanden = {k: ergebnisse[k] for k in bedarf.keys() if k in ergebnisse}
     if gruende:
         return WpZeitraum(Quellenwahl(QUELLE_BESTAND, gruende, vorhanden))
-    return WpZeitraum(Quellenwahl(QUELLE_KANAL, {}, vorhanden), zeilen,
-                      frozenset(bedarf.abgeleitet) | _wahlweise_gedeckt(bedarf, ergebnisse, zeilen, lueckentag))
+    gedeckt, offen = _abgeleitet_gedeckt(bedarf, ergebnisse, zeilen, lueckentag)
+    if not bedarf.direkt and not gedeckt:
+        # docs/HA-PARITAET.md §5 (Lauf 14): ohne ein Feld mit Zähler und ohne deckenden abgeleiteten Kanal hat die Gruppe im
+        # Zeitraum keinen Eingang aus Kanälen — sie bleibt beim Bestand (wie ``bedarf.leer``), nie «kanal» mit leerer Zeile.
+        return WpZeitraum(Quellenwahl(QUELLE_BESTAND, offen, vorhanden))
+    return WpZeitraum(Quellenwahl(QUELLE_KANAL, {}, vorhanden), zeilen, gedeckt)
 
 
-def _wahlweise_gedeckt(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], zeilen: dict[int, dict[str, float]],
-                       lueckentag: bool) -> frozenset[int]:
-    """N-845 (F8): die Geräte mit Betriebsart-Zähler, deren abgeleiteter Kanal den Zeitraum ganz deckt — ihre Felder
-    kommen in die Zeile (``zeilen``, an Ort und Stelle); ein nicht deckender bleibt draußen und ist kein Grund. HP-1: ein
-    gedeckter Kanal ohne Zeile bringt kein Feld mit (ohne Wert), das Gerät bleibt gedeckt."""
+def _grund(z: Optional[Zeitraum]) -> str:
+    return GRUND_KEIN_KANAL if z is None else (z.grund or "nicht_voll")
+
+
+def _abgeleitet_gedeckt(bedarf: _Bedarf, ergebnisse: dict[str, Zeitraum], zeilen: dict[int, dict[str, float]],
+                        lueckentag: bool) -> tuple[frozenset[int], dict[str, str]]:
+    """docs/HA-PARITAET.md §5 (Lauf 14; vorher N-845 F8 nur für Geräte mit Betriebsart-Zähler): der abgeleitete Kanal ist
+    für kein Gerät Bedingung der Wahl. Deckt er den Zeitraum ganz, kommen seine Felder in die Zeile (``zeilen``, an Ort und
+    Stelle) und das Gerät in die Rückgabe; ein nicht deckender bleibt draußen und ist kein Grund der Wahl — das Gerät zeigt
+    dort nur Gemessenes, seine Betriebsart-Aufteilung kommt, wo der Bestand sie heute holt (die Tagesebene,
+    ``energie_profil/modus_split_monat.py``). HP-1: ein gedeckter Kanal ohne Zeile bringt kein Feld mit (ohne Wert), das
+    Gerät bleibt gedeckt. Zweite Rückgabe: die Gründe der nicht deckenden Kanäle (nur für die Wahl ohne Feld mit Zähler)."""
     from backend.services.kanal.geraete_leser import gedeckt_delta, ist_gedeckt
     from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
 
     gedeckt: set[int] = set()
-    for inv_id in sorted(bedarf.abgeleitet_wahlweise):
+    offen: dict[str, str] = {}
+    for inv_id in sorted(bedarf.abgeleitet | bedarf.abgeleitet_wahlweise):
         felder = {**{feld: modus_strom_key(inv_id, modus) for feld, modus in ABGELEITETE_FELDER.items()},
                   MODUS_ABDECKUNG_FELD: abdeckung_key(inv_id)}
-        if all(ist_gedeckt(ergebnisse.get(key), lueckentag) for key in felder.values()):
-            werte = {feld: d for feld, key in felder.items() if (d := gedeckt_delta(ergebnisse.get(key), lueckentag))
-                     is not None}
-            if werte:
-                zeilen.setdefault(inv_id, {}).update(werte)
-            gedeckt.add(inv_id)
-    return frozenset(gedeckt)
+        fehlt = {key: _grund(ergebnisse.get(key)) for key in felder.values()
+                 if not ist_gedeckt(ergebnisse.get(key), lueckentag)}
+        if fehlt:
+            offen.update(fehlt)
+            continue
+        werte = {feld: d for feld, key in felder.items() if (d := gedeckt_delta(ergebnisse.get(key), lueckentag))
+                 is not None}
+        if werte:
+            zeilen.setdefault(inv_id, {}).update(werte)
+        gedeckt.add(inv_id)
+    return frozenset(gedeckt), offen
 
 
 @dataclass

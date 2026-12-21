@@ -2961,6 +2961,16 @@ behalten den Anteil im Rest — eedc rechnet die Historie nicht nach.
 >   Betriebsart geteilt: ein Wärmezähler ohne Funktionstrennung bleibt Gesamtwärme. Wie beim Abschluss entsteht aus dem
 >   abgeleiteten Heizstrom eine **geschätzte** Heizwärme (`Heizstrom × gepflegte JAZ`, gekennzeichnet, nie
 >   Kennzahl-Basis, §3.5c), wenn kein Heizwärme-Zähler da ist.
+> * **Was die Wahl bedingt (docs/HA-PARITAET.md §5, Etappe 1, Lauf 14, 21.12.2026):** Bedingung sind nur die Felder mit
+>   Zähler. Der abgeleitete Strom je Betriebsart ist es für kein Gerät (bis dahin nur für Geräte mit Betriebsart-Zähler
+>   nicht, N-845): führt er im Zeitraum keine Zeile oder beginnt er erst darin, bleibt die Gruppe beim Kanal, die
+>   Gerätezeile trägt nur die gemessenen Werte, und die Aufteilung je Betriebsart kommt für dieses Gerät, wo der Bestand
+>   sie holt — die Tagesebene (`energie_profil/modus_split_monat.py`); was die Stunden nicht tragen, ist «nicht
+>   aufgeteilt», nie 0. Das gilt auch am Tag, an dem ein Betriebsart-Zähler beginnt (Tagesregel, Nachtrag N10): der
+>   bisherige Wert zählt den ganzen Tag, die Aufteilung kommt aus der Tagesebene, der Zähler zählt ab dem Folgetag.
+>   Bis dahin fiel die ganze Gruppe auf den Bestand zurück, auch die Zähler mit Zeile. Ein Zeitraum
+>   ganz ohne Feld mit Zähler und ohne deckenden abgeleiteten Kanal bleibt beim Bestand (`wp_leser.waehle_wp`). Der Tag
+>   folgt derselben Wahl (`stunden_leser._wp`, Lückentag-Regel).
 > * **Abgeschlossene Monate bleiben**, wie sie sind (gespeichert schlägt gerechnet). Trägt eine Monatszeile keine
 >   gespeicherte Aufteilung, kommt die Ergänzung im gedeckten Monat aus dem Kanal (dieselben Regeln wie oben), sonst aus
 >   der Tagesebene — und die Tagesebene lädt gedeckte Monate gar nicht mehr.

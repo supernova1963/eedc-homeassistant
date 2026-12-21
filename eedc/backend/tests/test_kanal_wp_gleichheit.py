@@ -1,6 +1,8 @@
 """Die WP-Gruppe aus Kanälen — Wahl, Leser, Gleichheit (HA-Bauform E4d, Auftrag Punkt 2 und 5, N-630).
 
 * **Wahl** (``wp_leser.waehle_wp``, rein): ``kanal`` nur, wenn JEDER benötigte Kanal deckt; sonst ``bestand`` mit Grund.
+  Benötigt sind nur die Felder mit Zähler — der abgeleitete Strom je Betriebsart ist keine Bedingung (docs/HA-PARITAET.md
+  §5, Lauf 14; Probe am Datenstand M05 mit spät beginnender Mitschrift).
 * **Leser** am Datenstand der Achsen-Matrix (HA-Langzeitstatistik im Recorder-Schema, Spiegel, Mitschrift, abgeleiteter
   Kanal wie im Produkt): die Zeilen je Gerät in der Form einer Abschluss-Zeile.
 * **Kanal-Monat ohne Abschluss == Wert nach dem Abschluss** (Bauplan §7 E-c) und **(a) nach dem Abschluss == Bestand**
@@ -20,7 +22,7 @@ test_achsen_matrix.py (die Zellen als Richter).
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -99,9 +101,15 @@ def test_wahl_jeder_kanal_muss_decken():
     assert w.zeilen[1] == {"stromverbrauch_kwh": 10.0, "waerme_kwh": 30.0, "modus_strom_heizen_kwh": 7.0,
                            "modus_strom_warmwasser_kwh": 2.0, "modus_strom_kuehlen_kwh": 0.0,
                            "modus_abdeckung_h": 24.0}
+    # docs/HA-PARITAET.md §5 (Lauf 14): ein nicht deckender abgeleiteter Kanal ist keine Bedingung (vorher: Bestand) —
+    # die Gruppe bleibt «kanal», die Zeile trägt nur die Felder mit Zähler.
     erg[abdeckung_key(1)] = _z("a", 12.0, voll=False, grund="beginnt_nach_von")
     w = waehle_wp(b, erg)
-    assert not w.kanal and w.wahl.gruende == {abdeckung_key(1): "beginnt_nach_von"} and not w.zeilen
+    assert w.kanal and w.wahl.gruende == {} and w.abgeleitet == frozenset()
+    assert w.zeilen[1] == {"stromverbrauch_kwh": 10.0, "waerme_kwh": 30.0}
+    erg["inv:1:waerme_kwh"] = _z("w", 15.0, voll=False, grund="beginnt_nach_von")
+    w = waehle_wp(b, erg)
+    assert not w.kanal and w.wahl.gruende == {"inv:1:waerme_kwh": "beginnt_nach_von"} and not w.zeilen
     assert not waehle_wp(_Bedarf(), erg).kanal
 
 
@@ -147,6 +155,34 @@ async def test_leser_m05_der_abgeleitete_kanal_traegt_die_aufteilung():
         assert z.zeilen[wp] == pytest.approx({
             "stromverbrauch_kwh": 216.0, "waerme_kwh": 648.0, "modus_strom_heizen_kwh": 198.0,
             "modus_strom_warmwasser_kwh": 18.0, "modus_strom_kuehlen_kwh": 0.0, "modus_abdeckung_h": 720.0})
+        # docs/HA-PARITAET.md §5 (Lauf 14), dieselbe Welt: die Mitschrift der Betriebsart beginnt erst am 10.06. — der
+        # abgeleitete Kanal deckt den Juni nicht (vorher: die ganze Gruppe beim Bestand). Die Zähler tragen den Monat.
+        from sqlalchemy import delete, select
+
+        from backend.models.kanal import Kanal, KanalStatistik
+        from backend.services.kanal.modus_strom import abdeckung_key, modus_strom_key
+        from backend.services.monats_fakten import lade_monats_fakten
+
+        keys = [abdeckung_key(wp), *(modus_strom_key(wp, m) for m in ("heizen", "warmwasser", "kuehlen"))]
+        ids = (await ds.db.execute(select(Kanal.id).where(Kanal.anlage_id == ds.aid, Kanal.key.in_(keys)))).scalars().all()
+        assert len(ids) == 4
+        await ds.db.execute(delete(KanalStatistik).where(
+            KanalStatistik.kanal_id.in_(ids), KanalStatistik.start_ts < int(datetime(2026, 6, 10).timestamp())))
+        await ds.db.commit()
+        with am.umgebung(am.MATRIX_FORMEN["M05"], ds.svc):
+            spaet = (await wp_monate(ds.db, ds.aid, von=(2026, 6), bis=(2026, 6)))[(2026, 6)]
+            fk = (await lade_monats_fakten(ds.db, ds.aid, von=(2026, 6), bis=(2026, 6), inkl_nur_tageswerte=True))[0].wp
+        assert spaet.kanal and spaet.wahl.gruende == {} and spaet.abgeleitet == frozenset()
+        assert spaet.zeilen[wp] == pytest.approx({"stromverbrauch_kwh": 216.0, "waerme_kwh": 648.0})
+        with am.umgebung(am.MATRIX_FORMEN["M05"], ds.svc), patch("backend.services.kanal.wp_leser.wp_monate",
+                                                                  new=AsyncMock(return_value={})):
+            fb = (await lade_monats_fakten(ds.db, ds.aid, von=(2026, 6), bis=(2026, 6), inkl_nur_tageswerte=True))[0].wp
+        # Monats-Fakten: Strom und Wärme aus den Zählern; die Aufteilung je Betriebsart holt der Monat, wo der Bestand sie
+        # holt (die Tagesebene) — die Form M05 hat keinen Leistungspfad (N-846), also keine Aufteilung, keine 0 als Split.
+        assert (fk.strom_kwh, fk.waerme_kwh, fk.strom_gemessen, fk.waerme_gemessen) == (216.0, 648.0, True, True)
+        assert not fk.modus_gemessen and fk.modus_abdeckung_h == 0.0
+        # Gegenprobe wie vorher (Gruppe beim Bestand, kein Kanal-Monat): derselbe Monat ohne Abschluss ohne Strom und Wärme.
+        assert (fb.strom_gemessen, fb.waerme_gemessen, fb.modus_gemessen) == (False, False, False)
 
 
 @pytest.mark.parametrize("fid", ("M05", "M06", "M07"))

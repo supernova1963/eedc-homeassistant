@@ -152,6 +152,15 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Wärmepumpen und liefert eine davon in einem Monat weder Strom noch Wärme, zählte die Ersparnis nur die übrigen, ohne
   Hinweis. Jetzt steht an der Ersparnis „unvollständig“ — in *Cockpit → Monat*, in *Cockpit → Jahr* (sobald ein Monat
   des Jahres so ist), im PDF-Monatsbericht und im PDF-Jahresbericht an der Zeile „+ WP-Ersparnis“. Eine gemessene 0 zählt als Wert; mit einer Wärmepumpe ändert sich nichts.
+- **Wärmepumpe mit Betriebsmodus: die Zähler zählen auch vor dem Beginn der Mitschrift.** Erfasst eedc den Strom je
+  Betriebsart aus deinem Stromzähler und dem Betriebsmodus, und hatte diese Mitschrift an einem Tag oder in einem Monat
+  noch keine Werte (etwa weil der Betriebsmodus erst später zugeordnet wurde), nahm eedc für alle Wärmepumpen der Anlage
+  die gespeicherte Tageszeile — auch für die Strom- und Wärmezähler, die Werte hatten. Jetzt zeigen diese Zähler ihre
+  Menge wie in Home Assistant, in *Cockpit → Tag* und *Cockpit → Monat*; die Aufteilung nach Betriebsart kommt an
+  solchen Tagen aus den gespeicherten Stundenwerten, was sie nicht tragen, steht unter „nicht aufgeteilt“. Hat ein
+  zugeordneter Zähler an einem solchen Tag keine Werte, steht dort „—“ statt 0. In den Stundenwerten des Tages bleibt eine Stunde ohne
+  Zählerstand leer, ihre Menge steht wie in Home Assistant an der nächsten Stunde mit Stand. Ein Zeitraum, in dem noch
+  keiner deiner Wärmepumpen-Zähler zugeordnet war, zeigt weiter die gespeicherte Tageszeile.
 - ***Auswertungen → ROI*: hochgerechnet nur aus Monaten mit Netzwerten.** Für ein unvollständiges Jahr rechnete die
   PV-Zeile Einspeisung und Eigenverbrauch auf zwölf Monate hoch — dabei zählte ein Monat ohne erfasste Einspeisung und
   Netzbezug als Monat mit 0, und ein Monat mit Zählerdaten, aber ohne Monatszeile, trug seine Erzeugung bei, ohne
