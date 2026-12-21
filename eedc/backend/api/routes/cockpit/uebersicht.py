@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from backend.core.exceptions import not_found
 from backend.core.berechnungen.erzeuger_traeger import erzeuger_traeger
-from backend.core.berechnungen.waermepumpe_kennzahl import hub_hilft, systemarbeitszahl
+from backend.core.berechnungen.waermepumpe_kennzahl import hub_hilft, systemarbeitszahl, vorbehalt_mit_luecke
 from backend.core.investition_kennwerte import get_erzeuger_kwp, get_speicher_kapazitaet_kwh
 from backend.api.deps import get_db
 from backend.models.anlage import Anlage
@@ -1033,6 +1033,8 @@ async def _waermepumpe(db: AsyncSession, k: _Kontext, mengen: _Mengen) -> tuple[
     _wp_monate = [wp_ersparnis_monat_mit_luecke(f, inv_by_id) for f in fakten]
     _wp_werte = [w for w, _ in _wp_monate if w is not None]
     wp_ersparnis_monate_ohne_wert = sum(1 for _, fehlt in _wp_monate if fehlt)
+    # R1 (Lauf 13): ein Monat, in dem neben einer Wärmepumpe mit Wert einer anderen der Wert fehlt, macht die Summe
+    # «unvollständig» (`vorbehalt_mit_luecke` unten) — ein Monat ganz ohne Wert ist die Lücke des Monats, nicht des Geräts.
     wp_ersparnis: Optional[float] = (
         sum(_wp_werte) if _wp_werte or not wp_ersparnis_monate_ohne_wert else None)
     wp_felder = dict(
@@ -1061,7 +1063,7 @@ async def _waermepumpe(db: AsyncSession, k: _Kontext, mengen: _Mengen) -> tuple[
         wp_jaz_nenner_kwh=_wp_az.nenner_kwh,
         wp_waerme_abgeleitet=_wp_abgeleitet,
         wp_waerme_herkunft=_wp_herkunft,
-        wp_ersparnis_vorbehalt=_wp_vorbehalt,
+        wp_ersparnis_vorbehalt=vorbehalt_mit_luecke(_wp_vorbehalt, any(w is not None and fehlt for w, fehlt in _wp_monate)),
         wp_strom_heizen_kwh=round(_wp_strom_heizen, 1) if _wp_hat_split else None,
         wp_strom_warmwasser_kwh=round(_wp_strom_ww, 1) if _wp_hat_split else None,
         wp_jaz_heizen=(

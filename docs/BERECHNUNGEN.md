@@ -1271,6 +1271,16 @@ Die Übersicht summiert die Monate mit Wert und nennt die Monate ohne Wert (`wp_
 Monat mit Wert kein Wert. Standby und 0/0 bleiben die 0-€-Zeile oben; ein Monat ohne Wärmepumpe in Betrieb trägt 0.
 Die Jahresrendite rechnet mit der Summe der Monate mit Wert (offen, HA-PARITAET §5).
 
+**Monat mit fehlendem Gerät** (Etappe 1, Lauf 13; Harte Regel Nr. 6): trägt im Monat mindestens eine Wärmepumpe eine Zeile,
+eine andere in Betrieb aber weder Strom noch Wärme (keine Zeile; eine gemessene 0 ist ein Wert), ist die Summe der Zeilen
+unvollständig. Der Vorbehalt der Ersparnis beginnt dann mit «unvollständig»
+(`core/berechnungen/waermepumpe_kennzahl.py::vorbehalt_mit_luecke`): Kachel und Untertitel in *Cockpit → Monat*
+(`aktueller_monat/waerme.py::_wp_ersparnis_des_monats`), *Cockpit → Übersicht* und *Cockpit → Jahr*, sobald ein Monat des
+Jahres so ist (`cockpit/uebersicht.py`), PDF-Monatsbericht am Posten «Ersparnis», PDF-Jahresbericht an der Zeile «+ WP-Ersparnis» der Rendite
+(`jahresbericht._RenditeFortschritt.wp_ersparnis_luecke`, Kontext `kpis.rendite_wp_ersparnis_luecke`). Ein Monat ganz ohne
+Wert ist nicht so markiert (er hat keinen Wert, siehe oben). Mit einer Wärmepumpe ändert sich nichts. Nicht markiert ist
+die Rückfall-Zeile des T-Kontos ohne Zeilen je Gerät.
+
 #### E-Mob-Ersparnis im Cockpit
 
 ```
@@ -5808,6 +5818,17 @@ Wenn weniger als 12 Monate Daten:
        Faktor = 12 / Anzahl_Monate
 ```
 
+**Nur Monate mit erfasstem Netz (Etappe 1, Lauf 13, Harte Regel Nr. 6).** Mengen, Monatszahl und PVGIS-Gewicht der
+PV-Zeilen lesen dieselben Monate: die, in denen der Monat eine Monatsdaten-Zeile hat und Einspeisung wie Netzbezug erfasst
+sind (`MonatsFakt.meta.netz_erfasst`; eine 0 ohne Herkunft gilt als nicht erfasst, N-734). Ein Monat ohne erfasstes Netz
+geht weder mit 0 in die Mengen noch in die Monatszahl; der Hinweis «… aus N Monaten» nennt diese Zahl, ohne einen solchen
+Monat steht «Keine Monatsdaten» wie bisher. Vorher zählte die Monatszahl die Monatsdaten-Zeilen, die Mengen aber jeden
+Monats-Fakt — ein Monat mit Fakten ohne Monatsdaten-Zeile oder mit nicht erfasstem Netz trug seine Erzeugung bei, ohne
+gezählt zu werden. Code: `api/routes/investitionen/roi_pv.py` (`_netz_erfasste_monate`, `_jahreswerte_einzeljahr`,
+`_jahreswerte_durchschnitt`). Leser: *Auswertungen → ROI* (PV-Zeilen) und der PDF-Finanzbericht (`get_roi_dashboard`);
+die USt-Hochrechnung folgt den PV-Zeilen. Eigene Hochrechnungen mit eigener Regel haben die Aussichten
+(`finanz_eingaenge.py`) und der HA-Export.
+
 ---
 
 ## 6b. Energieprofil-Berechnungen (Tages-Aggregation)
@@ -7788,8 +7809,44 @@ Sensor wp_betriebsstunden (je WP)   = dasselbe für die Betriebsstunden; ohne ei
 der Tag den Schlüssel der Wärmepumpe mit 0 Starts bzw. 0 h, ist der Tageswert 0, und die Kachel steht mit 0; ohne Schlüssel
 bleibt er `None`. Dieselbe Regel lesen *Cockpit → Monat* (`aktueller_monat/waerme.py`: Summe der Tage, Max/Tag), der
 Komponenten-Hub der Wärmepumpe (`dashboard_waermepumpe._starts_des_tages`/`_stunden_des_tages`), der PDF-Jahresbericht
-(`jahresbericht._wp_zaehler_summen`) und die Sensoren. Bei mehreren Wärmepumpen summiert der Tageswert der Betriebsstunden
-über die Geräte (Fachregel WK-7 nennt nur die Bezeichnung; ob «Summe» oder «längste Laufzeit» gilt, ist offen).
+(`jahresbericht_waermepumpe._wp_zaehler_summen`) und die Sensoren.
+
+**Mehrere Wärmepumpen: Starts und Betriebsstunden gehören dem Gerät (Fachregel WK-13, gemeinsam entschieden 21.12.2026).**
+Angezeigt werden sie je Gerät; die Summe über die Geräte steht nur als Zusammenfassung daneben, Kennzahlen daraus (Max/Tag,
+Laufzeit je Start, Starts je Betriebsstunde) gibt es nur je Gerät.
+
+```
+WpGeraetZeile.wp_starts / wp_betriebsstunden (Tag)    = Tageswert des Geräts aus komponenten_starts (Schlüssel mit 0 ⇒ 0,
+                                                          ohne Schlüssel None; energie_profil/tag.py::_mit_wp_zaehlern)
+WpGeraetZeile.wp_starts / wp_betriebsstunden (Monat)  = Σ der Tageswerte des Geräts im Monat, *_max_tag = größter Tageswert
+                                                          (tage_werte_zusatz.py::wp_zaehler_je_geraet_zeitraum)
+WpGeraetZeile.wp_starts / wp_betriebsstunden (Jahr)   = Σ der Monatswerte des Geräts, *_max_tag = größtes Max/Tag der Monate
+                                                          (core/berechnungen/ergebnis.py::_wp_geraete_mit_zaehlern)
+```
+
+*Cockpit → Tag, Monat, Jahr*, Block Wärmepumpe: tragen mindestens zwei Geräte einen Zählerwert, zeigt die Tabelle «Zahlen
+je Gerät» die Spalten «Starts» und «Betriebsstunden (h)» (am Tag «Betriebszeit»), Max/Tag des Geräts als Hinweis an der
+Zelle (`KomponentenSektionen.tsx::GeraeteKennzahlen`, `wpZaehlerJeGeraet`); die Kacheln «Kompressor-Starts» und
+«Betriebsstunden» bleiben die Summe über die Geräte, ohne Untertitel «Max/Tag». Mit einem Gerät bleibt alles wie vorher.
+Grenze: ein Gerät mit Zählerwert, aber ohne Strom und Wärme im Zeitraum, hat keine Zeile in «Zahlen je Gerät». **Summe über
+die Geräte bleiben** (Zusammenfassung im Sinne von WK-13): die Stundentabelle (`/stunden`, `TagesEnergieProfil.wp_starts_anzahl`
+/`wp_betriebsstunden` je Stunde) und *Auswertungen → Tabelle*.
+
+*PDF-Jahresbericht*, Abschnitt Wärmepumpe (`services/pdf/builders/jahresbericht_waermepumpe.py::_wp_zaehler`): Starts und
+Betriebsstunden je Gerät sind die Summe seiner Tageswerte im Jahr aus `komponenten_starts` (nur Wärmepumpen in Betrieb,
+Werte ≥ 0). Trägt ein Gerät einen Wert, bleibt der Abschnitt wie vorher (Summe, «Ø Laufzeit pro Start»). Tragen mindestens
+zwei Geräte einen Wert, steht je Gerät eine Zeile «Name · Starts · Betriebsstunden · Ø Laufzeit pro Start» des Geräts, die
+beiden Summen-Zeilen tragen «(Summe der Geräte)», eine gemeinsame «Ø Laufzeit pro Start» gibt es nicht (WK-13).
+
+```
+laufzeit_je_start(starts, stunden) = (round(stunden / starts, 2), round(starts / stunden, 3)),
+                                     None, None wenn ein Eingang fehlt oder ≤ 0 ist
+                                     (core/berechnungen/waermepumpe_kennzahl.py)
+```
+
+Leser: PDF-Jahresbericht (Ø Laufzeit pro Start je Gerät bzw. des einen Geräts) und der Komponenten-Hub der Wärmepumpe
+(`dashboard_waermepumpe._betriebszaehler`: «Ø Laufzeit pro Start» und Starts je Betriebsstunde aus den seit Anschaffung erfassten
+Tageswerten des Geräts) — eine Formel, ein Ort.
 
 **Fund-Päckchen F (F6, Entscheid Master 23.11.2026):** bis dahin reskalierte `verteile_counter_auf_stunden` die Stunden auf
 den Tageswert — an Lückentagen verteilt (gemessen, Welt `golden-master/funde-f-2026-11-23/test_mess_f6_counter_welt.py`: 5

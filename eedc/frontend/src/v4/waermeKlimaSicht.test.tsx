@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { baueKomponentenBloecke } from './KomponentenSektionen'
 import {
   ACHSE, GROESSE, geraetZelle, imKasten, jazAnzeige, kennzahlUntertitel,
@@ -280,6 +280,30 @@ describe('D-Sicht 3 — die Tabelle „Zahlen je Gerät" steht im Block', () => 
     // ⛔ **Eine Klimaanlage ohne Wärmemessung bekommt keine Zahl** — auch nicht
     // über die Anlagensumme. E1 gilt je Gerät unverändert.
     expect(screen.getByText('200')).toBeInTheDocument()
+  })
+
+  it('WK-13 (Lauf 13): Starts und Betriebsstunden je Gerät, Max/Tag als title — die Kachel bleibt die Summe', () => {
+    const zwei: Partial<AktuellerMonatResponse> = {
+      ...MELDER, wp_starts_max_tag: 9, wp_betriebsstunden_max_tag: 7.5,
+      wp_starts_summe_monat: 140, wp_betriebsstunden_summe_monat: 210,
+      wp_geraete: [
+        { ...MELDER.wp_geraete![0], wp_starts: 120, wp_starts_max_tag: 8, wp_betriebsstunden: 180.4,
+          wp_betriebsstunden_max_tag: 6.5 },
+        { ...MELDER.wp_geraete![1], wp_starts: 20, wp_starts_max_tag: 2, wp_betriebsstunden: 29.6,
+          wp_betriebsstunden_max_tag: 1.5 },
+      ],
+    }
+    rendere(zwei)
+    expect(screen.getByText('Starts')).toBeInTheDocument()
+    expect(screen.getByText('Betriebsstunden (h)')).toBeInTheDocument()
+    expect(screen.getByText('120')).toHaveAttribute('title', 'Max/Tag: 8')
+    expect(screen.getByText('180')).toBeInTheDocument()
+    expect(screen.queryByText(/^Max\/Tag:/)).toBeNull()   // die Kachel nennt kein Max/Tag der Summe mehr
+    // Gegenprobe: nur EIN Gerät mit Zählerwert ⇒ keine Spalten, die Kachel trägt ihr Max/Tag wie bisher.
+    cleanup()
+    rendere({ ...zwei, wp_geraete: [zwei.wp_geraete![0], { ...MELDER.wp_geraete![1] }] })
+    expect(screen.queryByText('Betriebsstunden (h)')).toBeNull()
+    expect(screen.getByText('Max/Tag: 9')).toBeInTheDocument()
   })
 
   it('ohne Geräte-Zeilen gibt es die Tabelle nicht', () => {

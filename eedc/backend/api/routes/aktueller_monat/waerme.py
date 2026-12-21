@@ -149,11 +149,14 @@ async def waerme_klima_monat(*, resolved=None, _tages_wp_mengen, kanal_wp_zeilen
         abgrenzung=monats_fakt.wp.abgrenzung_stoerung if monats_fakt is not None else None,
     )
 
-    wp_ersparnis, wp_ersparnis_berechnung_text = await _wp_ersparnis_des_monats(
+    wp_ersparnis, wp_ersparnis_berechnung_text, _wp_geraet_fehlt = await _wp_ersparnis_des_monats(
         resolved=resolved, _tages_wp_mengen=_tages_wp_mengen, kanal_wp_zeilen=kanal_wp_zeilen, anlage_id=anlage_id,
         db=db, get_val=get_val, investitionen=investitionen, jahr=jahr, monat=monat, monats_fakt=monats_fakt,
         monats_gaspreis=monats_gaspreis,
     )
+    # R1 (Lauf 13, Harte Regel Nr. 6): fehlt einer aktiven Wärmepumpe der Wert, trägt die Summe «unvollständig».
+    from backend.core.berechnungen.waermepumpe_kennzahl import vorbehalt_mit_luecke
+    wp_ersparnis_vorbehalt = vorbehalt_mit_luecke(wp_ersparnis_vorbehalt, _wp_geraet_fehlt)
 
     # G20-2 (Gernot 2026-07-20): Die eMob-Ersparnis-Aggregation folgt weiter unten
     # als **Summe der Per-Fahrzeug-Ersparnisse** (dieselben Werte wie die
@@ -378,7 +381,10 @@ async def _wp_ersparnis_des_monats(*, resolved, _tages_wp_mengen, kanal_wp_zeile
                                    monat, monats_fakt, monats_gaspreis):
     """N-609 (RF-67): die WP-Ersparnis des Monats als Σ der cent-gerundeten Gerätezeilen und ihre Herleitung.
 
-    Rückgabe ``(wp_ersparnis, wp_ersparnis_berechnung_text)`` — beide ``None`` ohne Gerätezeile.
+    Rückgabe ``(wp_ersparnis, wp_ersparnis_berechnung_text, geraet_fehlt)`` — die ersten beiden ``None`` ohne
+    Gerätezeile. ``geraet_fehlt`` (R1, Lauf 13): es gibt eine Gerätezeile, und einer weiteren aktiven Wärmepumpe fehlen
+    Wärme und Strom zugleich (die Quelle führt für sie im Monat nichts) — die Summe ist dann unvollständig. Ein Gerät
+    mit gemessener 0 ist kein fehlendes Gerät.
     """
     # ⭐ N-609 (04.10.2026): auch ohne Gerätezeile ist die WP-Ersparnis die Σ der Gerätezeilen — je
     # Wärmepumpe mit IHREN Parametern über die eine Zeilenregel (`wp_ersparnis_zeile`). Hier stand bis dahin
@@ -405,6 +411,7 @@ async def _wp_ersparnis_des_monats(*, resolved, _tages_wp_mengen, kanal_wp_zeile
         if i.typ == "waermepumpe" and i.ist_aktiv_im_monat(jahr, monat)
     ]
     _zeilen = []
+    _ohne_wert = 0
     for _inv in _wp_aktiv:
         _w = _resolved.get(f"inv_{_inv.id}_{_WP_WAERME_D1_SUFFIX}")
         _s = _resolved.get(f"inv_{_inv.id}_{_WP_STROM_K3_SUFFIX}")
@@ -435,6 +442,8 @@ async def _wp_ersparnis_des_monats(*, resolved, _tages_wp_mengen, kanal_wp_zeile
         )
         if _z is not None:
             _zeilen.append((_inv, _z, _waerme_g, _strom_g))
+        elif _w is None and _s is None:
+            _ohne_wert += 1
     if _zeilen:
         wp_ersparnis = round(sum(round(_z.ersparnis_euro, 2) for _, _z, _, _ in _zeilen), 2)
         # Die Herleitung nennt bei mehreren Geräten jedes — dieselbe Form wie `wp_aggregat_aus_zeilen`.
@@ -446,13 +455,26 @@ async def _wp_ersparnis_des_monats(*, resolved, _tages_wp_mengen, kanal_wp_zeile
     else:
         wp_ersparnis = None
         wp_ersparnis_berechnung_text = None
-    return wp_ersparnis, wp_ersparnis_berechnung_text
+    return wp_ersparnis, wp_ersparnis_berechnung_text, bool(_zeilen) and _ohne_wert > 0
 
 
-async def flags_und_wp_counter(*, anlage_id, db, investitionen, jahr, monat):
+def _wp_zaehler_je_geraet(wp_geraete, tage_komp, wp_inv_id_strs) -> None:
+    """WK-13: setzt Starts und Betriebsstunden je Gerät in die Zeilen «Zahlen je Gerät» des Monats (Liste an Ort und
+    Stelle, damit die Route nicht wächst) — Σ und Max/Tag der Tageswerte des Geräts."""
+    if not wp_geraete:
+        return
+    from backend.services.energie_profil.tage_werte_zusatz import wp_zaehler_je_geraet_zeitraum
+    from backend.services.waerme_klima_block import mit_wp_zaehlern
+
+    wp_geraete[:] = mit_wp_zaehlern(wp_geraete, wp_zaehler_je_geraet_zeitraum(tage_komp, wp_inv_id_strs))
+
+
+async def flags_und_wp_counter(*, anlage_id, db, investitionen, jahr, monat, wp_geraete=None):
     """Komponenten-Flags und WP-Counter pro Monat aus der TagesZusammenfassung (#169/#238).
 
     Aus `get_aktueller_monat` Zeilen 1537-1618 (Stand vor dem Umzug) byte-identisch herausgeloest — Vorlage 2.
+    Fachregel WK-13 (21.12.2026): ``wp_geraete`` (die Zeilen «Zahlen je Gerät») bekommt an Ort und Stelle die Starts
+    und Betriebsstunden je Gerät aus denselben Tageszeilen (``_wp_zaehler_je_geraet``).
     """
     # ── Komponenten-Flags ──
     # #239 detLAN: pro Monat filtern, nicht pro Anlage. Sonst wird die
@@ -502,7 +524,9 @@ async def flags_und_wp_counter(*, anlage_id, db, investitionen, jahr, monat):
         # nicht; ein Monat, dessen Tage nur 0 tragen, zeigt 0 statt «—».
         starts_tagessummen: list[int] = []
         stunden_tagessummen: list[float] = []
-        for (komp_starts,) in tz_result.all():
+        tage_komp = [komp_starts for (komp_starts,) in tz_result.all()]
+        _wp_zaehler_je_geraet(wp_geraete, tage_komp, wp_inv_id_strs)
+        for komp_starts in tage_komp:
             s = wp_zaehler_tagessumme(komp_starts, "wp_starts_anzahl", wp_inv_id_strs)
             if s is not None:
                 starts_tagessummen.append(int(s))

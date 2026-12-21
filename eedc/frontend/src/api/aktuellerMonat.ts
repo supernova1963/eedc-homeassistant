@@ -100,6 +100,12 @@ export interface WpGeraetZeile {
   /** P-433-2c: Stunden je Betriebsart **dieses Tages** aus der Betriebsart-Mitschrift (`{heizen: 9.4, …}`) — nur
    *  das Tag-Detail liefert es; Monat/Jahr und Geräte ohne HA-Modus-Sensor `null`. Kein Leerlauf. */
   betrieb_stunden?: Record<string, number> | null
+  /** Fachregel WK-13: Kompressor-Starts und Betriebsstunden **dieses Geräts** im Zeitraum — am Tag der Tageswert, in
+   *  Monat und Jahr die Summe der Tage mit dem Maximum eines Tages (`…_max_tag`). `null` ohne Zählerwert. */
+  wp_starts?: number | null
+  wp_starts_max_tag?: number | null
+  wp_betriebsstunden?: number | null
+  wp_betriebsstunden_max_tag?: number | null
 }
 
 /** Eine Zeile des Kastens „Was noch möglich wäre" (D-Sicht 1) — **eine je

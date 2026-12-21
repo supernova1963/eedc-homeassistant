@@ -164,6 +164,24 @@ class WpGeraetZeile(BaseModel):
     #: (``energie_profil/tag.py::_mit_betrieb_stunden``); Monat und Jahr liefern ``None``. ``None`` auch ohne
     #: Mitschrift (kein HA-Modus-Sensor, vor Beginn der Mitschrift). Kein Leerlauf (benannte Grenze des Layers).
     betrieb_stunden: Optional[dict[str, float]] = None
+    #: Fachregel WK-13 (21.12.2026): Kompressor-Starts und Betriebsstunden **dieses Geräts** im Zeitraum — am Tag der
+    #: Tageswert, in Monat und Jahr Σ der Tageswerte mit dem Maximum eines Tages (``…_max_tag``, nur Monat und Jahr).
+    #: Quelle ``TagesZusammenfassung.komponenten_starts`` (``tage_werte_zusatz.wp_zaehler_je_geraet``); ``None`` ohne
+    #: Schlüssel, ein Schlüssel mit 0 ist 0 (Harte Regel Nr. 2). Die Summe über die Geräte bleibt die Kachel.
+    wp_starts: Optional[int] = None
+    wp_starts_max_tag: Optional[int] = None
+    wp_betriebsstunden: Optional[float] = None
+    wp_betriebsstunden_max_tag: Optional[float] = None
+
+
+def mit_wp_zaehlern(zeilen: list[WpGeraetZeile], je_geraet: dict[str, dict]) -> list[WpGeraetZeile]:
+    """Die Gerätezeilen mit ihren Starts und Betriebsstunden (WK-13) — ``je_geraet`` ``{inv_id: {feld: wert}}`` aus
+    ``tage_werte_zusatz.wp_zaehler_je_geraet_zeitraum`` (Monat) bzw. dem Tageswert (Tag). Eine Zeile ohne Eintrag
+    bleibt, wie sie ist."""
+    return [
+        z.model_copy(update=je_geraet[str(z.investition_id)]) if str(z.investition_id) in je_geraet else z
+        for z in zeilen
+    ]
 
 
 #: Die Namen der Größen, die im Kasten stehen können. **Sie sind Bezeichner,

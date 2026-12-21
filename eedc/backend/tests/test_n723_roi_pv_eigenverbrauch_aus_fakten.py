@@ -115,3 +115,31 @@ async def test_alle_jahre_liest_dieselben_fakten(db):
     a, wr = await _anlage(db, "bhkw")
     zeile, _k = await _roi_und_cockpit(db, a, wr, jahr=None)
     assert zeile.jahres_einsparung == pytest.approx(2640.0, abs=0.01)
+
+
+
+@pytest.mark.asyncio
+async def test_r3_hochrechnung_nur_aus_monaten_mit_erfasstem_netz(db):
+    """R3 (Etappe 1 Lauf 13, Harte Regel Nr. 6): hochgerechnet wird aus den Monaten mit erfasstem Netz — Mengen und
+    Monatszahl auf denselben Monaten. Dezember mit Monatszeile ohne Netz, November ganz ohne Monatszeile (die PV steht
+    in den Fakten): aus 10 Monaten × 12/10 dieselben 1 824 € wie das volle Jahr. Am alten Stand (8a88304a2) gemessen:
+    der Dezember zählte als Monat mit Einspeisung 0 und voller PV als Eigenverbrauch, der November trug seine PV ohne
+    gezählt zu werden — Einspeisung 4 364 und Eigenverbrauch 6 109 kWh im Jahr (rund 2 182 € statt 1 824 €)."""
+    from sqlalchemy import delete, update
+
+    a, wr = await _anlage(db, "rein")
+    await db.execute(update(Monatsdaten).where(Monatsdaten.anlage_id == a.id, Monatsdaten.monat == 12)
+                     .values(einspeisung_kwh=0.0, netzbezug_kwh=0.0))   # 0 ohne Herkunft: nicht erfasst (N-734)
+    await db.execute(delete(Monatsdaten).where(Monatsdaten.anlage_id == a.id, Monatsdaten.monat == 11))
+    await db.commit()
+    for jahr, hinweis in ((J, f"Lineare Hochrechnung für {J} aus 10 Monaten"),
+                          (None, "Jahresdurchschnitt (Ø aus 1 Jahren), hochgerechnet auf 12 Monate")):
+        zeile, _k = await _roi_und_cockpit(db, a, wr, jahr=jahr)
+        d = zeile.detail_berechnung
+        assert (d["hinweis"], d["einspeisung_kwh_jahr"], d["eigenverbrauch_kwh_jahr"]) == (hinweis, 4800.0, 4800.0), d
+        assert zeile.jahres_einsparung == pytest.approx(1824.0, abs=0.01)
+    # Kein Monat mit erfasstem Netz ⇒ wie bisher «Keine Monatsdaten».
+    await db.execute(update(Monatsdaten).where(Monatsdaten.anlage_id == a.id).values(netzbezug_kwh=0.0))
+    await db.commit()
+    zeile, _k = await _roi_und_cockpit(db, a, wr)
+    assert zeile.detail_berechnung["hinweis"] == f"Keine Monatsdaten für {J}"

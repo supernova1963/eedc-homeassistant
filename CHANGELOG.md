@@ -148,8 +148,27 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Tageswerte vom ersten bis zum letzten Tag des Monats reichen. „Wallbox/E-Auto“ zeigt die gespeicherte Ladung der
   Wallbox. Dasselbe gilt im PDF-Monatsbericht. Fehlt der Restverbrauch, zeigt die Sicht bei ihm und bei den Anteilen der
   Verbraucher „—“.
+- **Wärmepumpe: „unvollständig“ an der Ersparnis, wenn einem von mehreren Geräten der Monat fehlt.** Hast du mehrere
+  Wärmepumpen und liefert eine davon in einem Monat weder Strom noch Wärme, zählte die Ersparnis nur die übrigen, ohne
+  Hinweis. Jetzt steht an der Ersparnis „unvollständig“ — in *Cockpit → Monat*, in *Cockpit → Jahr* (sobald ein Monat
+  des Jahres so ist), im PDF-Monatsbericht und im PDF-Jahresbericht an der Zeile „+ WP-Ersparnis“. Eine gemessene 0 zählt als Wert; mit einer Wärmepumpe ändert sich nichts.
+- ***Auswertungen → ROI*: hochgerechnet nur aus Monaten mit Netzwerten.** Für ein unvollständiges Jahr rechnete die
+  PV-Zeile Einspeisung und Eigenverbrauch auf zwölf Monate hoch — dabei zählte ein Monat ohne erfasste Einspeisung und
+  Netzbezug als Monat mit 0, und ein Monat mit Zählerdaten, aber ohne Monatszeile, trug seine Erzeugung bei, ohne
+  mitgezählt zu werden. Jetzt kommen Mengen, Monatszahl und PVGIS-Gewichtung aus denselben Monaten: denen mit erfasster
+  Einspeisung und erfasstem Netzbezug. Der Hinweis „… aus N Monaten“ nennt diese Zahl. Dasselbe gilt im PDF-Finanzbericht.
+- **PDF-Jahresbericht: die Kachel „Abgabe an Dritte“ steht einmal.** Bei einer Anlage mit Abgabe an Dritte stand die
+  Kachel in den Jahres-Kennzahlen fünfmal.
 
 ### Added
+
+- **Wärmepumpe: Kompressor-Starts und Betriebsstunden je Gerät.** Mit mehreren Wärmepumpen, die Starts oder
+  Betriebsstunden liefern, zeigt die Tabelle „Zahlen je Gerät“ in *Cockpit → Tag*, *Monat* und *Jahr* beide Werte je
+  Gerät — in Monat und Jahr mit dem höchsten Tageswert des Geräts („Max/Tag“) beim Überfahren der Zahl. Die Kacheln
+  bleiben die Summe über alle Geräte, ohne „Max/Tag“, weil dieser Wert keinem Gerät gehört. Mit einer Wärmepumpe bleibt
+  alles, wie es war. Die Stundentabelle und *Auswertungen → Tabelle* zeigen weiter die Summe. Im PDF-Jahresbericht
+  steht in diesem Fall je Gerät eine Zeile mit Starts, Betriebsstunden und „Ø Laufzeit pro Start“; die Summen-Zeilen
+  heißen „(Summe der Geräte)“, eine gemeinsame „Ø Laufzeit pro Start“ über alle Geräte gibt es nicht mehr.
 
 - **Symbol „siehe Daten-Checker“ am fehlenden Wert.** Fehlt in *Cockpit → Tag* der Wert für PV-Erzeugung, Einspeisung
   oder Netzbezug, weil der zugeordnete Zähler an diesem Tag keine Werte geliefert hat, steht neben dem „—“ das Zeichen des

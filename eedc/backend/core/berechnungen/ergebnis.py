@@ -774,6 +774,28 @@ def _falte_speicher(ctx: _FaltKontext) -> dict[str, Any]:
     }
 
 
+def _wp_geraete_mit_zaehlern(geraete: list, monate: list[dict]) -> list:
+    """Fachregel WK-13 (21.12.2026): die Gerätezeilen des Jahres mit Starts und Betriebsstunden **je Gerät** — Σ der
+    Monatswerte des Geräts (``wp_geraete`` der zwölf Monatsantworten), Max/Tag als Maximum ihrer Max/Tag. Ein Feld ohne
+    Monatswert bleibt ``None``; die Zeilen selbst (Mengen, Arbeitszahlen) kommen unverändert aus der Übersicht."""
+    je_geraet: dict[Any, list[dict]] = {}
+    for m in monate:
+        for z in m.get("wp_geraete") or []:
+            je_geraet.setdefault(z.get("investition_id"), []).append(z)
+    out = []
+    for g in geraete:
+        zm = je_geraet.get(g.get("investition_id"), [])
+        stunden = summe(z.get("wp_betriebsstunden") for z in zm)
+        out.append({
+            **g,
+            "wp_starts": summe(z.get("wp_starts") for z in zm),
+            "wp_starts_max_tag": _max(z.get("wp_starts_max_tag") for z in zm),
+            "wp_betriebsstunden": round(stunden, 1) if stunden is not None else None,
+            "wp_betriebsstunden_max_tag": _max(z.get("wp_betriebsstunden_max_tag") for z in zm),
+        })
+    return out
+
+
 def _falte_wp(ctx: _FaltKontext) -> dict[str, Any]:
     """Wärmepumpe: Σ Mengen; ``wp_modus_nicht_aufgeteilt_kwh`` aus der Übersicht, sonst max(0, Strom − Σ Modi); die
     WP-Kennzahlen (JAZ, Gründe, Geräte, Kälte) aus der Übersicht des Jahres (P12), ohne sie wie im Client."""
@@ -840,7 +862,7 @@ def _falte_wp(ctx: _FaltKontext) -> dict[str, Any]:
             "wp_jaz_ohne_zusatzheizung_hinweis", "wp_jaz_ohne_zusatzheizung_zaehler_kwh",
             "wp_jaz_ohne_zusatzheizung_nenner_kwh",
         )},
-        "wp_geraete": kz("wp_geraete", []),
+        "wp_geraete": _wp_geraete_mit_zaehlern(kz("wp_geraete", []), monate),
         "wp_moeglich": kz("wp_moeglich", []),
         "wp_kaelte_kwh": (k.get("wp_kaelte_kwh") if k is not None else summe(f("wp_kaelte_kwh"))),
         "wp_strom_warmwasser_kwh": summe(f("wp_strom_warmwasser_kwh")),

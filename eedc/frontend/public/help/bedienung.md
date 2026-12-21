@@ -382,7 +382,8 @@ Die **Tag**-Sicht bringt den feingranularen Stunden-Tag ins Cockpit: ein ausgew�
   steht dort das Element **„Temperaturen"** (Vorlauf, Rücklauf, Spreizung und Warmwasser je Stunde, darüber Ø Vorlauf
   und Ø Spreizung der Betriebsstunden, Gerätewahl ab zwei Wärmepumpen) — einzeln parkbar wie jedes Element
   ([§1.3](#13-das-block-modell-klappen-fokussieren-umsortieren-parken)); geparkt bleibt es auch, wenn du den Tag wechselst.
-  Die Tabelle **„Zahlen je Gerät"** erscheint erst ab zwei Wärmepumpen
+  Die Tabelle **„Zahlen je Gerät"** erscheint erst ab zwei Wärmepumpen; tragen mindestens zwei davon Kompressor-Starts
+  oder Betriebsstunden, stehen diese dort je Gerät, und die Kacheln zeigen die Summe ohne „Max/Tag"
   ([Wärme & Klima](HANDBUCH_WAERME_KLIMA.md#wo-die-fläche-in-der-app-erscheint))
 
 > **Eigenverbrauch des Tages = derselbe wie in Monat, Jahr und Live.** Die Kachel rechnet
@@ -1740,9 +1741,10 @@ Der interaktive Überblick über alle Monatswerte in einer sortierbaren Tabelle 
 >   als „WP Strom Heizen/WW" der Monatsansicht.** Die Monatsspalten sind deine **getrennten Zähler** — Summanden:
 >   Heizen + Warmwasser ergeben den Gesamtstrom. Die Tagesspalten sind eine **Teilmenge** des Gesamtstroms aus
 >   mitgeschriebenen Betriebsart-Stunden. **Addiere sie nie** — sonst zählt derselbe Strom doppelt.
-> - **Starts und Betriebszeit** sind die Tageszähler deines Herstellers, summiert über die Wärmepumpen wie in
->   *Cockpit → Monat*; die Betriebszeit steht in ganzen Minuten. Eine Monatsspalte gibt es dafür nicht — die
->   Summe über den Monat steht in *Cockpit → Monat*.
+> - **Starts und Betriebszeit** sind die Tageszähler deines Herstellers, hier summiert über die Wärmepumpen — wie die
+>   Kacheln in *Cockpit → Monat*; die Betriebszeit steht in ganzen Minuten. Je Gerät stehen sie ab zwei Geräten mit
+>   Zählerwert in *Cockpit → Tag, Monat, Jahr* in der Tabelle *Zahlen je Gerät*. Eine Monatsspalte gibt es dafür nicht —
+>   die Summe über den Monat steht in *Cockpit → Monat*.
 > - **„Vollzyklen (Entladung)"** ist Entladung ÷ Kapazität des Tages — nicht dasselbe wie die **SoC-Hübe** unter
 >   „Tagesdetail" (Hub des Ladestands).
 > - **Nur in der Tagesansicht (*Cockpit → Tag*)** stehen die Arbeitszahlen des Tages (gesamt und je Funktion), die

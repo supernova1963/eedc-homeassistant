@@ -35,6 +35,7 @@ from backend.core.berechnungen import (
     vollzyklen as berechne_vollzyklen,
 )
 from backend.core.berechnungen.dienstliche_ladekosten import DIENSTLICHE_LADEKOSTEN_HINWEIS
+from backend.core.berechnungen.waermepumpe_kennzahl import VORBEHALT_UNVOLLSTAENDIG
 from backend.core.investition_kennwerte import get_speicher_kapazitaet_kwh
 from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
 from backend.services.waermepumpe_jahreskennzahlen import waermepumpe_jahreskennzahlen
@@ -58,6 +59,7 @@ from backend.models.anlage import Anlage
 from backend.models.investition import Investition
 from backend.models.monatsdaten import Monatsdaten
 from backend.services.prognose_auswahl import lade_aktive_prognose
+from backend.services.pdf.builders.jahresbericht_waermepumpe import _kontext_waermepumpe, _wp_zaehler
 from backend.services.pv_monatswerte import lade_pv_je_monat
 from backend.core.berechnungen.anlagen_kwp import anlagen_kwp
 from backend.core.berechnungen.erzeuger_traeger import (
@@ -131,7 +133,7 @@ async def build_jahresbericht_context(
     rf = await _rendite_und_fortschritt(db, anlage_id, jahr)
     co2_pv, co2_wp, co2_emob, co2_gesamt = _co2_bilanz(investitionen, fakten, t.zeilen_fakten, b, s)
     g = _geraete_kennzahlen(investitionen, fakten, b, s)
-    wp_starts_summe, wp_betriebsstunden_summe, wp_laufzeit_pro_start = await _wp_zaehler(
+    wp_z = await _wp_zaehler(
         db, anlage_id, jahr, investitionen, b.hat_waermepumpe,
     )
     sv = await _string_vergleich(
@@ -197,6 +199,8 @@ async def build_jahresbericht_context(
             "rendite_prozent": rf.rendite,
             "rendite_nenner_euro": rf.rendite_nenner_euro,
             "rendite_wp_ersparnis_euro": rf.wp_ersparnis_euro,
+            # Schlüssel nur mit Lücke — der Kontext ohne Lücke bleibt, wie er war.
+            **({"rendite_wp_ersparnis_luecke": rf.wp_ersparnis_luecke} if rf.wp_ersparnis_luecke else {}),
             "rendite_emob_ersparnis_euro": rf.emob_ersparnis_euro,
             "amortisation_prozent": rf.amortisation_pct,
             "amortisation_kapitaleinsatz_euro": rf.kapitaleinsatz_euro,
@@ -210,7 +214,7 @@ async def build_jahresbericht_context(
             "effizienz_prozent": g.speicher_eff,
         },
         "waermepumpe": _kontext_waermepumpe(
-            b.hat_waermepumpe, fakten, s, g, wp_starts_summe, wp_betriebsstunden_summe, wp_laufzeit_pro_start,
+            b.hat_waermepumpe, fakten, s, g, wp_z,
         ),
         "emob": {
             "vorhanden": b.hat_emobilitaet,
@@ -867,6 +871,8 @@ class _RenditeFortschritt:
     rendite_nenner_euro: Optional[float]
     wp_ersparnis_euro: Optional[float]
     emob_ersparnis_euro: Optional[float]
+    #: R1 (Lauf 13): «unvollständig», wenn einer von mehreren Wärmepumpen im Zeitraum der Wert fehlt — sonst None.
+    wp_ersparnis_luecke: Optional[str]
     amortisation_pct: Optional[float]
     kapitaleinsatz_euro: Optional[float]
 
@@ -920,6 +926,10 @@ async def _rendite_und_fortschritt(
         rendite_nenner_euro=u.investition_mehrkosten_euro if u is not None else None,
         wp_ersparnis_euro=u.wp_ersparnis_euro if u is not None else None,
         emob_ersparnis_euro=u.emob_ersparnis_euro if u is not None else None,
+        wp_ersparnis_luecke=(
+            VORBEHALT_UNVOLLSTAENDIG
+            if u is not None and (u.wp_ersparnis_vorbehalt or "").startswith(VORBEHALT_UNVOLLSTAENDIG) else None
+        ),
         amortisation_pct=amortisation_pct,
         kapitaleinsatz_euro=kapitaleinsatz,
     )
@@ -1023,64 +1033,6 @@ def _geraete_kennzahlen(investitionen, fakten, b: _Bestand, s: _FaktenSummen) ->
         speicher_zyklen=speicher_zyklen, speicher_eff=speicher_eff, wpk=_wpk, wp_cop=wp_cop,
         emob_pv_anteil=emob_pv_anteil,
     )
-
-
-async def _wp_zaehler(db: AsyncSession, anlage_id: int, jahr: Optional[int], investitionen, hat_waermepumpe: bool):
-    """Abschnitt 9 (WP-Counter) — (Starts, Betriebsstunden, Ø Laufzeit je Start) oder None je Größe."""
-    # ── WP-Counter (#238): Kompressor-Starts + Betriebsstunden über den
-    # Berichtszeitraum aus TagesZusammenfassung.komponenten_starts summiert.
-    # Quelle/Logik analog zum Monatsbericht (aktueller_monat.py); respektiert
-    # Anschaffungs-/Stilllegungsdatum je WP über ist_aktiv_im_monat.
-    wp_starts_summe: Optional[int] = None
-    wp_betriebsstunden_summe: Optional[float] = None
-    if hat_waermepumpe:
-        wp_starts_summe, wp_betriebsstunden_summe = await _wp_zaehler_summen(db, anlage_id, jahr, investitionen)
-    # Ø Laufzeit pro Start (h) als Auslegungs-Indikator — nur wenn beides vorhanden.
-    wp_laufzeit_pro_start = (
-        round(wp_betriebsstunden_summe / wp_starts_summe, 2)
-        if wp_starts_summe and wp_betriebsstunden_summe else None
-    )
-    return wp_starts_summe, wp_betriebsstunden_summe, wp_laufzeit_pro_start
-
-
-async def _wp_zaehler_summen(db: AsyncSession, anlage_id: int, jahr: Optional[int], investitionen):
-    """Die Tageszähler der im jeweiligen Monat aktiven Wärmepumpen — (Starts, Stunden), je None ohne Zähler."""
-    wp_starts_summe: Optional[int] = None
-    wp_betriebsstunden_summe: Optional[float] = None
-    from backend.models.tages_energie_profil import TagesZusammenfassung
-    from sqlalchemy import extract as _extract
-    wp_invs = [i for i in investitionen if i.typ == "waermepumpe"]
-    tz_stmt = (
-        select(TagesZusammenfassung.datum, TagesZusammenfassung.komponenten_starts)
-        .where(TagesZusammenfassung.anlage_id == anlage_id)
-        .where(TagesZusammenfassung.komponenten_starts.is_not(None))
-    )
-    if jahr is not None:
-        tz_stmt = tz_stmt.where(_extract("year", TagesZusammenfassung.datum) == jahr)
-    tz_res = await db.execute(tz_stmt)
-    starts_total = 0
-    stunden_total = 0.0
-    hat_starts = hat_stunden = False
-    for datum_, komp in tz_res.all():
-        aktive_ids = {
-            str(i.id) for i in wp_invs
-            if i.ist_aktiv_im_monat(datum_.year, datum_.month)
-        }
-        if not aktive_ids:
-            continue
-        for inv_id_str, c in ((komp or {}).get("wp_starts_anzahl") or {}).items():
-            if inv_id_str in aktive_ids and isinstance(c, (int, float)) and c >= 0:
-                starts_total += int(c)
-                hat_starts = True
-        for inv_id_str, h in ((komp or {}).get("wp_betriebsstunden") or {}).items():
-            if inv_id_str in aktive_ids and isinstance(h, (int, float)) and h >= 0:
-                stunden_total += float(h)
-                hat_stunden = True
-    if hat_starts:
-        wp_starts_summe = starts_total
-    if hat_stunden:
-        wp_betriebsstunden_summe = round(stunden_total, 1)
-    return wp_starts_summe, wp_betriebsstunden_summe
 
 
 @dataclass
@@ -1401,55 +1353,6 @@ def _kontext_tarif(zeitraeume: list[_TarifZeitraum]) -> dict:
         for z in zeitraeume
     ] if len(zeitraeume) > 1 else []
     return kontext
-
-
-def _kontext_waermepumpe(
-    hat_waermepumpe, fakten, s: _FaktenSummen, g: _GeraeteKennzahlen, wp_starts_summe, wp_betriebsstunden_summe,
-    wp_laufzeit_pro_start,
-) -> dict:
-    """Kontext „waermepumpe" — Mengen, Arbeitszahlen mit Grund, Zähler."""
-    wp_waerme, _wpk = s.wp_waerme, g.wpk
-    return {
-        "vorhanden": hat_waermepumpe,
-        # F-43: **Anzeige** trennt „nicht gemessen" von „gemessene 0", die
-        # Rechnung oben nicht (dort ist 0 der richtige Summand). `WpFakten`
-        # trägt `float = 0.0` als Default; ohne diese Trennung rendert
-        # `fmt_kwh(0.0)` ein „0 kWh", während der COP daneben korrekt „–"
-        # sagt — dieselbe Tabelle, zwei Wahrheiten. Eine Klimaanlage ohne
-        # Wärmemengenzähler bekam so drei erfundene Nullen.
-        # Konvention übernommen, nicht erfunden: `aktueller_monat.py`
-        # trägt einen Monatswert ebenfalls nur `if wert > 0` ein — deshalb
-        # sagen Cockpit → Monat und (darüber aggregiert) → Jahr längst „—".
-        # Das PDF war der einzige Konsument, der es nicht tat.
-        # HA-Bauform E4d (Bauplan §8a, Rest N-585): eine GEMESSENE 0 ist ein Wert — „0 kWh" statt „—", wenn ein
-        # Monat des Berichts die Wärme gemessen hat (`WpFakten.waerme_gemessen`; „kein Betrieb", kein fehlender Zähler).
-        "waerme_kwh": (
-            wp_waerme if wp_waerme > 0 or any(f.wp.waerme_gemessen for f in fakten) else None
-        ),
-        # N-673: dieselbe Trennung für die Aufteilung — gemessen (auch 0) ⇒ Wert, ungemessen ⇒ „—".
-        "heizung_kwh": s.wp_heizung,
-        "warmwasser_kwh": s.wp_warmwasser,
-        "strom_kwh": s.wp_strom,
-        "cop": g.wp_cop,
-        "cop_grund": _wpk.arbeitszahl.grund,
-        "cop_hinweis": _wpk.arbeitszahl.hinweis,
-        # Kennzahlen je Funktion nur, wo getrennt gemessen wurde (R2) — sonst
-        # trägt der Grund, warum nicht.
-        "hat_split": _wpk.hat_split,
-        "jaz_heizen": _wpk.je_funktion.heizen.wert,
-        "jaz_heizen_grund": _wpk.je_funktion.heizen.grund,
-        "jaz_warmwasser": _wpk.je_funktion.warmwasser.wert,
-        "jaz_warmwasser_grund": _wpk.je_funktion.warmwasser.grund,
-        # Kühlen wie Heizen/Warmwasser: Zeile mit Wert oder mit Grund (S3) —
-        # dieselbe Regel wie Monatsbericht und Cockpit → Jahr.
-        "jaz_kuehlen": _wpk.kuehlen.wert,
-        "jaz_kuehlen_grund": _wpk.kuehlen.grund,
-        "waerme_herkunft": _wpk.herkunft if _wpk.abgeleitet else None,
-        "ersparnis_vorbehalt": _wpk.vorbehalt,
-        "starts_summe": wp_starts_summe,
-        "betriebsstunden_summe": wp_betriebsstunden_summe,
-        "laufzeit_pro_start_h": wp_laufzeit_pro_start,
-    }
 
 
 def _kontext_investitionen(investitionen, inv_by_id) -> list[dict]:

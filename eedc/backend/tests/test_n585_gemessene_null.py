@@ -369,6 +369,50 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
         j = await baue_jahr(db, aid, mx.JAHR, heute=mx.JETZT.date())
         kopf = j["kopf"] if isinstance(j["kopf"], dict) else j["kopf"].model_dump()
         assert (kopf["wp_jaz"], kopf["wp_jaz_grund"]) == (None, GRUND_KEIN_HEIZBETRIEB), kopf["wp_jaz_grund"]
+        # R1 (Lauf 13), dieselbe Welt: eine Wärmepumpe allein trägt keinen Lücken-Vermerk — eine zweite, aktive
+        # Wärmepumpe ohne Zeile im Juni macht die Summe der ersten «unvollständig»: in Monat, Übersicht und Jahr.
+        from backend.core.berechnungen.waermepumpe_kennzahl import VORBEHALT_UNVOLLSTAENDIG
+        from backend.models import Investition
+        assert (u.wp_ersparnis_vorbehalt, kopf["wp_ersparnis_vorbehalt"]) == (None, None)
+        wp1 = await db.get(Investition, ids["WP"])
+        db.add(Investition(anlage_id=aid, typ="waermepumpe", bezeichnung="WP 2", aktiv=True,
+                           anschaffungsdatum=wp1.anschaffungsdatum, parameter=dict(wp1.parameter or {})))
+        await db.commit()
+        db.expire_all()                                      # die Anlage lädt ihre Investitionen neu
+        d = await _monat(db, aid, mx.JUNI)
+        assert (d["wp_ersparnis_euro"], d["wp_ersparnis_vorbehalt"]) == (0.0, VORBEHALT_UNVOLLSTAENDIG), d[
+            "wp_ersparnis_vorbehalt"]
+        u = await get_cockpit_uebersicht(anlage_id=aid, jahr=mx.JAHR, db=db)
+        assert (u.wp_ersparnis_euro, u.wp_ersparnis_vorbehalt) == (0.0, VORBEHALT_UNVOLLSTAENDIG)
+        j = await baue_jahr(db, aid, mx.JAHR, heute=mx.JETZT.date())
+        kopf = j["kopf"] if isinstance(j["kopf"], dict) else j["kopf"].model_dump()
+        assert kopf["wp_ersparnis_vorbehalt"] == VORBEHALT_UNVOLLSTAENDIG
+        # G1/G3 (Lauf 13, WK-13), dieselbe Welt mit zwei Wärmepumpen: Zähler beider Geräte am selben Juni-Tag. Monat
+        # und Jahr tragen den Wert je Gerät (Summe der Tage, Max/Tag des Geräts); der Jahresbericht eine Zeile je Gerät
+        # ohne gemeinsame Laufzeit je Start und am Posten «+ WP-Ersparnis» der Rendite die Lücke (R1).
+        from backend.models.tages_energie_profil import TagesZusammenfassung
+        from backend.services.pdf.builders.jahresbericht import build_jahresbericht_context
+        wp2 = (await db.execute(select(Investition).where(
+            Investition.anlage_id == aid, Investition.bezeichnung == "WP 2"))).scalar_one()
+        tag = (await db.execute(select(TagesZusammenfassung).where(
+            TagesZusammenfassung.anlage_id == aid, TagesZusammenfassung.datum == mx.TAGE_JUNI[0]))).scalar_one()
+        tag.komponenten_starts = {"wp_starts_anzahl": {str(ids["WP"]): 12, str(wp2.id): 3},
+                                  "wp_betriebsstunden": {str(ids["WP"]): 9.0, str(wp2.id): 1.5}}
+        await db.commit()
+        d = await _monat(db, aid, mx.JUNI)
+        zaehler = [(g["investition_id"], g["wp_starts"], g["wp_starts_max_tag"], g["wp_betriebsstunden"],
+                    g["wp_betriebsstunden_max_tag"]) for g in d["wp_geraete"]]
+        assert (ids["WP"], 12, 12, 9.0, 9.0) in zaehler, zaehler
+        j = await baue_jahr(db, aid, mx.JAHR, heute=mx.JETZT.date())
+        kopf = j["kopf"] if isinstance(j["kopf"], dict) else j["kopf"].model_dump()
+        assert [(g["investition_id"], g["wp_starts"], g["wp_betriebsstunden"]) for g in kopf["wp_geraete"]
+                if g["investition_id"] == ids["WP"]] == [(ids["WP"], 12, 9.0)]
+        ctx = await build_jahresbericht_context(db, aid, jahr=mx.JAHR)
+        assert ctx["waermepumpe"]["zaehler_je_geraet"] == [
+            {"name": "WP", "starts": 12, "betriebsstunden": 9.0, "laufzeit_pro_start_h": 0.75},
+            {"name": "WP 2", "starts": 3, "betriebsstunden": 1.5, "laufzeit_pro_start_h": 0.5}]
+        assert ctx["waermepumpe"]["laufzeit_pro_start_h"] is None
+        assert ctx["kpis"]["rendite_wp_ersparnis_luecke"] == VORBEHALT_UNVOLLSTAENDIG
 
 
 def test_wp_strom_null_ohne_waerme_layer():

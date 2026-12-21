@@ -480,20 +480,11 @@ async def _betriebszaehler(db: AsyncSession, kx: _HubKontext, wp) -> _Betriebsza
     # Ratios aus den seit-Anschaffung erfassten Summen (gleicher Zeitraum
     # für Starts und Stunden — die zwei Lebensdauer-Counter können zu
     # unterschiedlichen Zeitpunkten in Betrieb genommen worden sein).
-    oe_laufzeit_pro_start_h: Optional[float] = None
-    starts_pro_betriebsstunde: Optional[float] = None
-    if (
-        betriebsstunden_summe_erfasst is not None
-        and kompressor_starts_summe_erfasst is not None
-        and kompressor_starts_summe_erfasst > 0
-        and betriebsstunden_summe_erfasst > 0
-    ):
-        oe_laufzeit_pro_start_h = round(
-            betriebsstunden_summe_erfasst / kompressor_starts_summe_erfasst, 2
-        )
-        starts_pro_betriebsstunde = round(
-            kompressor_starts_summe_erfasst / betriebsstunden_summe_erfasst, 3
-        )
+    # Formel im Layer (WK-13, Lauf 13) — der PDF-Jahresbericht liest dieselbe.
+    from backend.core.berechnungen.waermepumpe_kennzahl import laufzeit_je_start
+    oe_laufzeit_pro_start_h, starts_pro_betriebsstunde = laufzeit_je_start(
+        kompressor_starts_summe_erfasst, betriebsstunden_summe_erfasst
+    )
     return _Betriebszaehler(
         kompressor_starts_gesamt, kompressor_starts_summe_erfasst, kompressor_starts_max_tag,
         betriebsstunden_gesamt, betriebsstunden_summe_erfasst, betriebsstunden_max_tag,

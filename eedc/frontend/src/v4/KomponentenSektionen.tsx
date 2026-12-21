@@ -254,9 +254,12 @@ function FunktionsGruppenListe({ fg }: { fg: FunktionsGruppen }) {
  *  Tabellen-SoT wie überall: `Table`/`TableHead`/`TableBody`, `ZELLE`/
  *  `KOPF_ZELLE`, Header-Farbe `text-gray-500 dark:text-gray-400`, Einheit in
  *  RUNDEN Klammern (Style-Guide B2, `check:tabellen`). */
-function GeraeteKennzahlen({ zeilen, istSchranke }: {
+function GeraeteKennzahlen({ zeilen, istSchranke, mitZaehlern = false, istTag = false }: {
   zeilen: WpGeraetZeile[]
   istSchranke?: boolean | null
+  /** WK-13: Spalten Starts und Betriebsstunden je Gerät (`wpZaehlerJeGeraet`). */
+  mitZaehlern?: boolean
+  istTag?: boolean
 }) {
   /** Eine Zahlen-Zelle: Zahl · „—" mit Grund · leer (nicht geltende Achse). */
   const ZZ = ({ wert, grund, achse, zeile }: {
@@ -285,6 +288,8 @@ function GeraeteKennzahlen({ zeilen, istSchranke }: {
             <th className={`${KOPF_ZELLE} text-right`}>Heizen</th>
             <th className={`${KOPF_ZELLE} text-right`}>Warmwasser</th>
             <th className={`${KOPF_ZELLE} text-right`}>Kühlen</th>
+            {mitZaehlern && <th className={`${KOPF_ZELLE} text-right`}>Starts</th>}
+            {mitZaehlern && <th className={`${KOPF_ZELLE} text-right`}>{istTag ? 'Betriebszeit' : 'Betriebsstunden (h)'}</th>}
           </tr>
         </TableHead>
         <TableBody>
@@ -300,6 +305,20 @@ function GeraeteKennzahlen({ zeilen, istSchranke }: {
               <ZZ wert={g.jaz_heizen} grund={g.jaz_heizen_grund} achse={ACHSE.heizen} zeile={g} />
               <ZZ wert={g.jaz_warmwasser} grund={g.jaz_warmwasser_grund} achse={ACHSE.warmwasser} zeile={g} />
               <ZZ wert={g.jaz_kuehlen} grund={g.jaz_kuehlen_grund} />
+              {/* WK-13: die Zähler des Geräts; Max/Tag (Monat, Jahr) als Tooltip wie der Untertitel der Kachel. */}
+              {mitZaehlern && (
+                <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}
+                  title={!istTag && g.wp_starts_max_tag != null ? `Max/Tag: ${g.wp_starts_max_tag}` : undefined}>
+                  {g.wp_starts != null ? g.wp_starts.toLocaleString('de-DE') : '—'}
+                </td>
+              )}
+              {mitZaehlern && (
+                <td className={`${ZELLE} text-right text-gray-900 dark:text-white tabular-nums`}
+                  title={!istTag && g.wp_betriebsstunden_max_tag != null
+                    ? `Max/Tag: ${fmtStundenDauer(g.wp_betriebsstunden_max_tag, '—')}` : undefined}>
+                  {istTag ? fmtStundenDauer(g.wp_betriebsstunden, '—') : fmtCalc(g.wp_betriebsstunden, 0, '—')}
+                </td>
+              )}
             </tr>
           ))}
         </TableBody>
@@ -314,6 +333,12 @@ function GeraeteKennzahlen({ zeilen, istSchranke }: {
       )}
     </div>
   )
+}
+
+/** Fachregel WK-13 (21.12.2026): Starts und Betriebsstunden gehören dem Gerät — sie stehen als Spalten in «Zahlen je
+ *  Gerät», sobald mindestens zwei Geräte einen Zählerwert tragen; bei einem bleibt es bei der Kachel. */
+export function wpZaehlerJeGeraet(zeilen: WpGeraetZeile[]): boolean {
+  return zeilen.filter((g) => g.wp_starts != null || g.wp_betriebsstunden != null).length >= 2
 }
 
 /** **D-Sicht 1: der Kasten „Was noch möglich wäre"** — einmal je Sicht.
@@ -946,12 +971,15 @@ export function baueKomponentenBloecke(
     // `wp_starts_summe_monat`/`wp_betriebsstunden_summe_monat` (period-neutraler Slot).
     // Harte Regel «Zähler und HA-Parität» Nr. 2: führt der Zähler 0 Starts bzw. 0 Stunden, steht die Kachel mit 0 —
     // nur ohne Wert (kein Zähler, keine Zeile) entfällt sie.
+    // WK-13: tragen mehrere Geräte Zählerwerte, ist die Kachel die Zusammenfassung — Max/Tag gibt es dann nur je Gerät
+    // (Tooltip in «Zahlen je Gerät»), nicht über die Summe.
+    const zaehlerJeGeraet = wpZaehlerJeGeraet(d.wp_geraete ?? [])
     const startsZeigen = istTag ? d.wp_starts_summe_monat != null : d.wp_starts_max_tag != null
     if (startsZeigen) kpis.push({
       title: 'Kompressor-Starts', color: 'gray', icon: Power,
       value: d.wp_starts_summe_monat != null ? d.wp_starts_summe_monat.toLocaleString('de-DE') : String(d.wp_starts_max_tag),
       formel: istTag ? 'Kompressor-Starts an diesem Tag' : 'Σ aller Tagessummen im Monat',
-      subtitle: istTag ? undefined : `Max/Tag: ${d.wp_starts_max_tag}`,
+      subtitle: istTag || zaehlerJeGeraet ? undefined : `Max/Tag: ${d.wp_starts_max_tag}`,
     })
     const betriebZeigen = istTag ? d.wp_betriebsstunden_summe_monat != null : d.wp_betriebsstunden_max_tag != null
     if (betriebZeigen) kpis.push({
@@ -960,7 +988,7 @@ export function baueKomponentenBloecke(
       value: istTag ? fmtStundenDauer(d.wp_betriebsstunden_summe_monat, '—')
                     : fmtCalc(d.wp_betriebsstunden_summe_monat ?? d.wp_betriebsstunden_max_tag, 0, '—'),
       formel: istTag ? 'Betriebsstunden an diesem Tag' : 'Σ aller Tages-Betriebsstunden im Monat',
-      subtitle: istTag ? undefined : `Max/Tag: ${fmtStundenDauer(d.wp_betriebsstunden_max_tag, '—')}`,
+      subtitle: istTag || zaehlerJeGeraet ? undefined : `Max/Tag: ${fmtStundenDauer(d.wp_betriebsstunden_max_tag, '—')}`,
     })
     // W-4 (SOLL §4.1) → Bauschnitt 8: die Arbeitszahl je Funktion steht bei den
     // Mengen, aus denen sie entsteht — nicht als eigene KPI-Kachel oben. Dort
@@ -1131,7 +1159,8 @@ export function baueKomponentenBloecke(
     // (wie «Was noch möglich wäre» ohne Inhalt); der Link in den Hub darunter bleibt. Eine Regel für alle Perioden.
     if (wpGeraeteZeilen.length >= 2) wpEls.push({
       id: 'el:wp-geraete-zahlen', titel: 'Zahlen je Gerät',
-      node: <GeraeteKennzahlen zeilen={wpGeraeteZeilen} istSchranke={d.wp_jaz_ist_schranke} />,
+      node: <GeraeteKennzahlen zeilen={wpGeraeteZeilen} istSchranke={d.wp_jaz_ist_schranke}
+        mitZaehlern={zaehlerJeGeraet} istTag={istTag} />,
     })
     // ── Weg zu den Gerätezahlen (Konzept §4, SOLL §3.3/S3) ────────────────
     // S3 sagt: Eine Sicht, die weniger zeigt, sagt **warum**. Der Link ist die

@@ -497,6 +497,23 @@ async def test_n609_nur_im_monat_aktive_waermepumpen_tragen_eine_zeile(waerme):
     out = await waerme([a, b], [_kennzahl(a), _kennzahl(b)], resolved=_resolved_je_geraet(1, 2))
     assert out["wp_ersparnis"] == 10.0
     assert "\n" not in out["wp_ersparnis_berechnung_text"]
+    assert out["wp_ersparnis_vorbehalt"] is None          # stillgelegt ist kein fehlendes Gerät
+    # R1 (Lauf 13, Harte Regel Nr. 6): der zweiten AKTIVEN Wärmepumpe fehlen Wärme und Strom ⇒ die Summe der ersten
+    # trägt «unvollständig»; eine gemessene 0 ist kein fehlendes Gerät; eine Wärmepumpe allein sieht nie eine Lücke.
+    from backend.core.berechnungen.waermepumpe_kennzahl import VORBEHALT_UNVOLLSTAENDIG
+    b = _inv(2)
+    luecke = await waerme([a, b], [_kennzahl(a), _kennzahl(b)], resolved=_resolved_je_geraet(1))
+    assert (luecke["wp_ersparnis"], luecke["wp_ersparnis_vorbehalt"]) == (10.0, VORBEHALT_UNVOLLSTAENDIG)
+    w, s = waerme_mod._WP_WAERME_D1_SUFFIX, waerme_mod._WP_STROM_K3_SUFFIX
+    null = await waerme([a, b], [_kennzahl(a), _kennzahl(b)],
+                        resolved=_resolved_je_geraet(1) | {f"inv_2_{w}": (0.0, None), f"inv_2_{s}": (0.0, None)})
+    assert (null["wp_ersparnis"], null["wp_ersparnis_vorbehalt"]) == (10.0, None)
+    assert (await waerme([a, b], [_kennzahl(a), _kennzahl(b)], resolved=_resolved_je_geraet(1, 2)))[
+        "wp_ersparnis_vorbehalt"] is None
+    allein = await waerme([a], [_kennzahl(a)], resolved=_resolved_je_geraet(1))
+    assert (allein["wp_ersparnis"], allein["wp_ersparnis_vorbehalt"]) == (10.0, None)
+    keiner = await waerme([a, b], [_kennzahl(a), _kennzahl(b)])
+    assert (keiner["wp_ersparnis"], keiner["wp_ersparnis_vorbehalt"]) == (None, None)
 
 
 @pytest.mark.asyncio

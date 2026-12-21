@@ -698,6 +698,24 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
   `eedc/frontend/src/v4/komponentenAdapter.tsx` (Hub, Gesamt),
   `eedc/frontend/src/components/komponenten/ueberblick/UeberblickKarte.tsx` («Arbeitszahl heute»)
 
+#### WK-13 · Starts und Betriebsstunden gehören dem Gerät
+
+- **Regel:** **Starts und Betriebsstunden gehören dem Gerät.** Angezeigt werden sie je Gerät; eine Summe über die Geräte
+  steht nur als Zusammenfassung daneben. Kennzahlen daraus (Laufzeit je Start, Starts je Betriebsstunde, Max/Tag) gibt es
+  nur je Gerät. Grund: Kompressor-Starts und Betriebsstunden sind Verschleiß- und Auslegungsgrößen eines Verdichters; eine
+  Summe über eine Wärmepumpe und eine Klimaanlage beschreibt kein Gerät. Folgt WK-1 (Kennzahlen gehören einem Gerät).
+  «Zeit ist nicht additiv» (WK-7, W-17) bleibt die Regel der Beobachtungszeit je Betriebsart und ist hier nicht gemeint.
+- **Status:** gemeinsam entschieden (21.12.2026)
+- **Entscheid:** Gernot 21.12.2026: «pro Gerät ist wichiger als eine Summe aller Geräte, die aber in einer Zusammenfassung
+  nicht ausgeschlossen ist» und «ja» zum Wortlaut der Regel
+  (`~/.claude/plans/auftrag-bau-etappe1-lauf13-waermepumpe-je-geraet-2026-12-21.md`)
+- **Quelle:** BERECHNUNGEN Abschnitt «WP-Kompressor-Starts» (Absatz «Eine 0 des Zählers ist 0», Satz zu mehreren
+  Wärmepumpen)
+- **Gelesen an:** `eedc/backend/services/energie_profil/tage_werte_zusatz.py::wp_zaehler_je_geraet_zeitraum`,
+  `eedc/backend/services/waerme_klima_block.py::WpGeraetZeile`,
+  `eedc/frontend/src/v4/KomponentenSektionen.tsx::GeraeteKennzahlen` (Tabelle «Zahlen je Gerät»),
+  `eedc/backend/services/pdf/builders/jahresbericht_waermepumpe.py::_wp_zaehler` (PDF-Jahresbericht je Gerät)
+
 ### Verbotene Wendungen
 
 (keine)

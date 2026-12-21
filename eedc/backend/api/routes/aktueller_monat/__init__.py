@@ -948,7 +948,7 @@ async def _berechne_monat(
     wp_block_geraete = _out["wp_block_geraete"]
     wp_block_moeglich = _out["wp_block_moeglich"]
     # ── flags_und_wp_counter (Vorlage 2: Abschnitt in waerme.py, Schnittstelle 5 ein / 9 aus) ──
-    _out = await flags_und_wp_counter(anlage_id=anlage_id, db=db, investitionen=investitionen, jahr=jahr, monat=monat)
+    _out = await flags_und_wp_counter(anlage_id=anlage_id, db=db, investitionen=investitionen, jahr=jahr, monat=monat, wp_geraete=wp_block_geraete)
     hat_balkonkraftwerk = _out["hat_balkonkraftwerk"]
     hat_emobilitaet = _out["hat_emobilitaet"]
     hat_sonstiges = _out["hat_sonstiges"]

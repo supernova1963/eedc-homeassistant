@@ -206,6 +206,62 @@ async def test_jahresbericht_html_listet_speicher_als_komponente(db):
     assert html.count("Batteriespeicher") >= 1
     # Kosten der Komponente werden ausgewiesen (8.000,00 €).
     assert "8.000,00" in html
+    # Etappe 1, Lauf 13 (K1): die Kennzahl «Abgabe an Dritte» steht genau einmal — bis dahin stand dieselbe Zeile
+    # fünfmal in der Vorlage. Ohne Abgabe (diese Anlage) steht sie nicht.
+    assert "Abgabe an Dritte" not in html
+    ctx["kpis"]["abgabe_dritte_kwh"] = 123.0
+    html = _env.get_template("jahresbericht.html").render(**ctx, static_dir=str(_STATIC_DIR))
+    assert html.count("Abgabe an Dritte") == 1
+
+
+async def test_wk13_starts_und_betriebsstunden_je_geraet(db):
+    """WK-13 (Etappe 1, Lauf 13, G3): Starts und Betriebsstunden gehören dem Gerät. Welt des WP-Zählers (#238,
+    ``_seed_wp``: Wärmepumpe A, 2 Tage im April 2026, Σ 20 Starts / 50 h). Gegenprobe zuerst: ein Gerät mit Wert —
+    auch neben einer zweiten Wärmepumpe ohne Wert — lässt Kontext und Bericht, wie sie waren. Dann tragen beide Geräte
+    an denselben Tagen Werte: je Gerät eine Zeile mit der Laufzeit je Start des Geräts (Formel des Komponenten-Hubs),
+    die Summe bleibt als Zusammenfassung, eine gemeinsame Laufzeit je Start gibt es nicht."""
+    from sqlalchemy import select
+
+    from backend.models.tages_energie_profil import TagesZusammenfassung
+    from backend.services.pdf.engine import _env, _STATIC_DIR
+    from backend.tests.test_betriebsstunden_sichtbarkeit_238 import _seed_wp
+
+    anlage_id, wp_a = await _seed_wp(db)
+    wp_b = Investition(anlage_id=anlage_id, typ="waermepumpe", bezeichnung="Klima Büro",
+                       anschaffungsdatum=date(2024, 1, 1), aktiv=True, parameter={})
+    db.add(wp_b)
+    await db.commit()
+
+    def _html(ctx):
+        return _env.get_template("jahresbericht.html").render(**ctx, static_dir=str(_STATIC_DIR))
+
+    ctx = await build_jahresbericht_context(db, anlage_id, jahr=2026)
+    wp = ctx["waermepumpe"]
+    assert (wp["starts_summe"], wp["betriebsstunden_summe"], wp["laufzeit_pro_start_h"]) == (20, 50.0, 2.5)
+    assert "zaehler_je_geraet" not in wp, "ein Gerät mit Wert ⇒ Kontext unverändert"
+    assert "Summe der Geräte" not in _html(ctx) and "Ø Laufzeit pro Start" in _html(ctx)
+
+    # Beide Geräte an denselben Tagen: B 4 Starts / 6 h am 1.4., am 2.4. 0 Starts und keine Stunden (Schlüssel fehlt).
+    zeilen = (await db.execute(select(TagesZusammenfassung).where(
+        TagesZusammenfassung.anlage_id == anlage_id, TagesZusammenfassung.datum >= date(2026, 4, 1)))).scalars().all()
+    for z in zeilen:
+        komp = {k: dict(v) for k, v in z.komponenten_starts.items()}
+        komp["wp_starts_anzahl"][str(wp_b.id)] = 4 if z.datum.day == 1 else 0
+        if z.datum.day == 1:
+            komp["wp_betriebsstunden"][str(wp_b.id)] = 6.0
+        z.komponenten_starts = komp
+    await db.commit()
+    ctx = await build_jahresbericht_context(db, anlage_id, jahr=2026)
+    wp = ctx["waermepumpe"]
+    assert (wp["starts_summe"], wp["betriebsstunden_summe"]) == (24, 56.0), "die Summe bleibt als Zusammenfassung"
+    assert wp["laufzeit_pro_start_h"] is None, "keine gemeinsame Laufzeit je Start über zwei Verdichter"
+    assert wp["zaehler_je_geraet"] == [
+        {"name": "Test-WP", "starts": 20, "betriebsstunden": 50.0, "laufzeit_pro_start_h": 2.5},
+        {"name": "Klima Büro", "starts": 4, "betriebsstunden": 6.0, "laufzeit_pro_start_h": 1.5},
+    ]
+    html = _html(ctx)
+    assert html.count("(Summe der Geräte)") == 2 and "Ø Laufzeit pro Start</th>" not in html
+    assert "<th>Klima Büro</th><td>4 Starts · 6,0 h · Ø Laufzeit pro Start 1,50 h</td>" in html
 
 
 # ── #303 Gegencheck kingcap1: interne Konsistenz Summary ⟺ Monats-Zeilen ─────

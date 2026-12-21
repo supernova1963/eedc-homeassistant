@@ -12,7 +12,7 @@ Module + DC-Speicher) und die Orphan-Module.
 
 from typing import Optional, Any
 from dataclasses import dataclass
-from sqlalchemy import select, func
+from sqlalchemy import select, func, tuple_
 from datetime import date
 from backend.core.investition_kennwerte import (
     get_bkw_kwp,
@@ -399,32 +399,49 @@ async def _pv_erzeugung_je_monat(
     }, verluste_je_monat, ev_je_monat
 
 
+def _netz_erfasste_monate(ctx: _PvKontext) -> set[tuple[int, int]]:
+    """R3 (Etappe 1 Lauf 13, Harte Regel «Zähler und HA-Parität» Nr. 6): die Monate, aus denen die ROI-Jahresformel
+    hochrechnet — die mit Monatszeile und erfasstem Netz (``meta.netz_erfasst``: Netzbezug UND Einspeisung). Mengen,
+    Monatszahl und PVGIS-Gewicht stehen auf DENSELBEN Monaten; bis Lauf 13 zählte die Monatszahl jede Monatszeile, die
+    PV-Mengen jeden Monat der Fakten — ein Monat ohne Netz ging als Einspeisung 0 in die Hochrechnung ein, ein Monat
+    ohne Zeile mit seiner PV, aber ohne Zählung."""
+    return {f.schluessel for f in (ctx.anlage_fakten or []) if f.meta.netz_erfasst}
+
+
+def _nur_erfasste(je_monat: dict, erfasst: set) -> list[float]:
+    """Die Werte je ``(jahr, monat)`` aus den netz-erfassten Monaten (R3)."""
+    return [wert for schluessel, wert in je_monat.items() if schluessel in erfasst]
+
+
 async def _jahreswerte_durchschnitt(ctx: _PvKontext, md_query, pv_module_ids, bkw_invs) -> "_Jahreswerte | dict":
     """Alle Jahre: Jahresdurchschnitt, unter 12 Monaten je Jahr hochgerechnet (RF-29: Zweig `jahr is None`).
 
-    Ohne Monatsdaten das Hinweis-Dict, das der Aufrufer als ``(0, 0, hinweis)`` zurückgibt.
+    Ohne Monatsdaten das Hinweis-Dict, das der Aufrufer als ``(0, 0, hinweis)`` zurückgibt. R3 (Lauf 13): gezählt und
+    summiert werden nur die netz-erfassten Monate (`_netz_erfasste_monate`).
     """
     # Alle Jahre: Jahresdurchschnitt
-    md_count_query = select(
-        func.count().label('total_records'),
-        func.count(func.distinct(Monatsdaten.jahr)).label('anzahl_jahre')
-    ).where(Monatsdaten.anlage_id == ctx.anlage_id)
-    count_result = await ctx.db.execute(md_count_query)
-    count_row = count_result.one()
-    total_records = count_row.total_records
-    anzahl_jahre = count_row.anzahl_jahre or 1
+    erfasst = _netz_erfasste_monate(ctx)
+    nur_erfasst = tuple_(Monatsdaten.jahr, Monatsdaten.monat).in_(sorted(erfasst))
+    schluessel_result = await ctx.db.execute(
+        select(Monatsdaten.jahr, Monatsdaten.monat).where(Monatsdaten.anlage_id == ctx.anlage_id, nur_erfasst)
+    )
+    md_schluessel = schluessel_result.all()
+    total_records = len(md_schluessel)
+    anzahl_jahre = len({j for j, _ in md_schluessel}) or 1
 
-    md_query = md_query.group_by(Monatsdaten.monat)
+    # Je Monat über die Jahre summiert wie vor Lauf 13 — dieselbe Summations-Reihenfolge, sonst weicht die Einspeisung
+    # in der letzten Stelle ab (Golden Master `investitionen`, 21.12.2026: 0,01 € im Amortisationsverlauf).
+    md_query = md_query.where(nur_erfasst).group_by(Monatsdaten.monat)
     md_result = await ctx.db.execute(md_query)
     md_by_month = {r.monat: r for r in md_result.all()}
 
     # PV-Erzeugung aus InvestitionMonatsdaten
     pv_erzeugung_data, verluste_je_monat, ev_je_monat = await _pv_erzeugung_je_monat(ctx, pv_module_ids, bkw_invs)
-    total_erzeugung = sum(pv_erzeugung_data.values())
+    total_erzeugung = sum(_nur_erfasste(pv_erzeugung_data, erfasst))
 
     total_einspeisung = sum(r.einspeisung or 0 for r in md_by_month.values())
-    total_verluste = sum(verluste_je_monat.values())
-    total_ev = sum(ev_je_monat.values())
+    total_verluste = sum(_nur_erfasste(verluste_je_monat, erfasst))
+    total_ev = sum(_nur_erfasste(ev_je_monat, erfasst))
     anzahl_monate = len(md_by_month)
 
     if not (anzahl_monate > 0 and anzahl_jahre > 0):
@@ -459,23 +476,25 @@ async def _jahreswerte_durchschnitt(ctx: _PvKontext, md_query, pv_module_ids, bk
 async def _jahreswerte_einzeljahr(ctx: _PvKontext, md_query, pv_module_ids, bkw_invs) -> "_Jahreswerte | dict":
     """Einzelnes Jahr: linear oder PVGIS-gewichtet hochgerechnet (RF-29: Zweig `jahr` gesetzt).
 
-    Ohne Monatsdaten des Jahres das Hinweis-Dict, das der Aufrufer als ``(0, 0, hinweis)`` zurückgibt.
+    Ohne Monatsdaten des Jahres das Hinweis-Dict, das der Aufrufer als ``(0, 0, hinweis)`` zurückgibt. R3 (Lauf 13):
+    Mengen, Monatszahl und PVGIS-Gewicht nur aus den netz-erfassten Monaten (`_netz_erfasste_monate`).
     """
     jahr = ctx.jahr
     # Einzelnes Jahr
+    erfasst = _netz_erfasste_monate(ctx)
     md_query = md_query.group_by(Monatsdaten.monat)
     md_result = await ctx.db.execute(md_query)
-    md_by_month = {r.monat: r for r in md_result.all()}
+    md_by_month = {r.monat: r for r in md_result.all() if (jahr, r.monat) in erfasst}
 
     # PV-Erzeugung aus InvestitionMonatsdaten für dieses Jahr
     pv_erzeugung_data, verluste_je_monat, ev_je_monat = await _pv_erzeugung_je_monat(
         ctx, pv_module_ids, bkw_invs, jahr,
     )
-    total_erzeugung = sum(pv_erzeugung_data.values())
+    total_erzeugung = sum(_nur_erfasste(pv_erzeugung_data, erfasst))
 
     total_einspeisung = sum(r.einspeisung or 0 for r in md_by_month.values())
-    total_verluste = sum(verluste_je_monat.values())
-    total_ev = sum(ev_je_monat.values())
+    total_verluste = sum(_nur_erfasste(verluste_je_monat, erfasst))
+    total_ev = sum(_nur_erfasste(ev_je_monat, erfasst))
     anzahl_monate = len(md_by_month)
     vorhandene_monate = sorted(md_by_month.keys())
 

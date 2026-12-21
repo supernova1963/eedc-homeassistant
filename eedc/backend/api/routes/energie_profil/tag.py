@@ -126,6 +126,30 @@ async def _mit_betrieb_stunden(db, anlage, investitionen_by_id, datum, zeilen: l
     ]
 
 
+async def _mit_wp_zaehlern(db, anlage, investitionen_by_id, datum, zeilen: list) -> list:
+    """Fachregel WK-13 (21.12.2026): die Gerätezeilen des Tages mit Kompressor-Starts und Betriebsstunden **je Gerät**
+    aus ``TagesZusammenfassung.komponenten_starts`` — dieselbe Tageszeile und dieselbe Gerätemenge (aktiv im Monat) wie
+    der Tageswert der Kachel (``tage_werte_zusatz._wp_zaehler``). Ohne Schlüssel bleibt das Feld ``None``."""
+    from backend.services.energie_profil.tage_werte_zusatz import wp_zaehler_je_geraet
+    from backend.services.waerme_klima_block import mit_wp_zaehlern
+
+    if not zeilen:
+        return zeilen
+    komp = (await db.execute(
+        select(TagesZusammenfassung.komponenten_starts).where(
+            TagesZusammenfassung.anlage_id == anlage.id, TagesZusammenfassung.datum == datum)
+    )).scalar_one_or_none()
+    ids = {str(i.id) for i in investitionen_by_id.values()
+           if i.typ == "waermepumpe" and i.ist_aktiv_im_monat(datum.year, datum.month)}
+    starts = wp_zaehler_je_geraet(komp, "wp_starts_anzahl", ids)
+    stunden = wp_zaehler_je_geraet(komp, "wp_betriebsstunden", ids)
+    return mit_wp_zaehlern(zeilen, {
+        inv_id: {"wp_starts": int(starts[inv_id]) if inv_id in starts else None,
+                 "wp_betriebsstunden": stunden.get(inv_id)}
+        for inv_id in set(starts) | set(stunden)
+    })
+
+
 async def _mit_emob_betrieb(db, anlage, investitionen_by_id, datum) -> list:
     """P-433-2b K3 (Karte «Betrieb heute» E-Mobilität): je aktiver Wallbox/E-Auto und Mitschrift-Feld
     (``MITSCHRIFT_LIVE_FELDER``) die Stunden je Zustand — Tagesleser ``kanal_stunden.zustand_anteile_je_stunde``, Formel
@@ -1385,9 +1409,9 @@ async def _antwort(ctx: _TagKontext) -> TagDetailResponse:
     # über dieselbe Frage, und die Dedup-Regel des Kastens hinge dann an einer
     # zweiten Liste.
     # P-433-2c: am Tag tragen die Zeilen zusätzlich die Stunden je Betriebsart (Phase, nicht im Block-Bauer).
-    _wp_block_geraete = await _mit_betrieb_stunden(
+    _wp_block_geraete = await _mit_wp_zaehlern(db, anlage, investitionen_by_id, datum, await _mit_betrieb_stunden(
         db, anlage, investitionen_by_id, datum, geraete_zeilen(ctx.wp_kennzahlen_je_geraet),
-    )
+    ))
 
     # ── Aktive Geräte je Typ (Namen) für die „aggregiert aus …"-Hinweise ──
     #

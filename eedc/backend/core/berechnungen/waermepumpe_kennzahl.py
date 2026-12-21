@@ -551,6 +551,32 @@ def ersparnis_vorbehalt(
     return " · ".join(teile) if teile else None
 
 
+#: Etappe 1 Lauf 13 (R1, Harte Regel «Zähler und HA-Parität» Nr. 6): die Ersparnis ist die Summe über die Wärmepumpen
+#: mit Wert; fehlt einer aktiven Wärmepumpe der Wert, steht dasselbe Wort an der Zahl wie an jeder unvollständigen Summe.
+VORBEHALT_UNVOLLSTAENDIG = "unvollständig"
+
+
+def vorbehalt_mit_luecke(vorbehalt: Optional[str], geraet_fehlt: bool) -> Optional[str]:
+    """Der Vorbehalt an der WP-Ersparnis, vorn ergänzt um «unvollständig», wenn einer aktiven Wärmepumpe der Wert fehlt
+    (R1, Lauf 13). Ohne Lücke bleibt der Vorbehalt, wie er ist — eine Anlage mit einer Wärmepumpe sieht nie eine Lücke:
+    hat sie keinen Wert, hat die Summe keinen."""
+    if not geraet_fehlt:
+        return vorbehalt
+    return " · ".join(t for t in (VORBEHALT_UNVOLLSTAENDIG, vorbehalt) if t)
+
+
+def laufzeit_je_start(starts: Optional[float], stunden: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+    """«Ø Laufzeit pro Start» (h, 2 Stellen) und «Starts pro Betriebsstunde» (3 Stellen) EINES Geräts (WK-13).
+
+    Beide nur, wenn Starts und Stunden über denselben Zeitraum desselben Geräts vorliegen und beide > 0 sind — sonst
+    ``(None, None)``. Eine Summe über mehrere Geräte geht hier nicht hinein: die Kennzahl gehört dem Verdichter (WK-1).
+    Leser: Komponenten-Hub (``dashboard_waermepumpe._betriebszaehler``) und PDF-Jahresbericht (Abschnitt Wärmepumpe).
+    """
+    if starts is None or stunden is None or starts <= 0 or stunden <= 0:
+        return None, None
+    return round(stunden / starts, 2), round(starts / stunden, 3)
+
+
 def abgrenzungs_grund(
     *,
     abgrenzung_stoerung: Optional[str] = None,
