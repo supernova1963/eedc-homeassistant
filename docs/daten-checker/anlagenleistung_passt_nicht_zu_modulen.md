@@ -3,8 +3,8 @@
 ## Was eedc sieht
 Die «Leistung (kWp)» der Anlage weicht um mehr als 0,1 kWp von der Summe deiner aktiven PV-Module ab — sowohl ohne als
 auch mit Balkonkraftwerk gerechnet. eedc rechnet spezifischen Ertrag, Performance Ratio und die Plausibilitätsprüfungen
-mit der Modulsumme; auch der Community-Vergleich teilt den Ertrag je Monat durch die Leistung, die eedc mit dem Monat
-sendet (Module und Balkonkraftwerk). Die Anlagenleistung bestimmt dort die Größenklasse, mit der du verglichen wirst.
+mit der Summe der Erzeuger (Module und Balkonkraftwerke); auch der Community-Vergleich teilt den Ertrag je Monat durch
+diese Leistung, die eedc mit dem Monat sendet. Die Anlagenleistung bestimmt dort die Größenklasse, mit der du verglichen wirst.
 Solange beide auseinanderliegen, stehst du dort in der Gruppe einer anderen Anlagengröße als der, die du auswertest.
 
 ## Lösungsweg
@@ -16,4 +16,4 @@ Solange beide auseinanderliegen, stehst du dort in der Gruppe einer anderen Anla
 
 ## Was ohne Handlung gilt
 eedc überschreibt keine der beiden Angaben: Die Auswertungen und «Ertrag je kWp» in der Community rechnen mit der Summe
-der Erzeuger, die Größenklasse in der Community mit der Anlagenleistung.
+der Erzeuger (Module und Balkonkraftwerke), die Größenklasse in der Community mit der Anlagenleistung.

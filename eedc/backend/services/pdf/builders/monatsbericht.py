@@ -635,20 +635,28 @@ def _abschnitte_kategorien(kategorien: list[Any]) -> list[Abschnitt]:
          "el:kategorien-verbrauch"),
     )
     for schluessel, titel, gruppe, park_id in gruppen:
+        # Lesedurchgang 21.12.2026: dieselbe Regel wie die Sicht (`MonatAuswertungBloecke::kategorieSegmente`,
+        # `VerteilungsBalken`) — eine gemessene 0 bleibt eine Zeile mit 0; ist die Summe 0, entfällt der Abschnitt;
+        # fehlt der Restverbrauch, steht er mit «–», und es gibt keinen Anteil und keine Leiste aus einer Teilsumme
+        # (Harte Regel Nr. 2 c und Nr. 6).
         posten = [
             k for k in kategorien
             if k.kategorie in ENERGIE_KATEGORIEN
             and ENERGIE_KATEGORIEN[k.kategorie][1] == gruppe
-            and abs(k.kwh) > 0
         ]
-        if not posten:
+        summe = sum(abs(k.kwh) for k in posten)
+        if summe <= 0:
             continue
-        summe = sum(abs(k.kwh) for k in posten) or 1.0
+        vollstaendig = gruppe != "verbraucher" or any(k.kategorie == "haushalt" for k in posten)
         zeilen = [
             _z(ENERGIE_KATEGORIEN[k.kategorie][0], fmt_kwh(abs(k.kwh)),
-               hinweis=(fmt_pct(k.anteil_prozent) if k.anteil_prozent is not None else None))
+               hinweis=(fmt_pct(k.anteil_prozent) if vollstaendig and k.anteil_prozent is not None else None))
             for k in posten
         ]
+        if not vollstaendig:
+            zeilen.append(_z(ENERGIE_KATEGORIEN["haushalt"][0], fmt_kwh(None)))
+            aus.append(Abschnitt(schluessel, titel, "energie", zeilen, park_id=park_id))
+            continue
         # ⛔ Die Farbe kommt aus der Kategorie, nicht aus der Reihenfolge: Ein
         # Palettenindex hätte derselben Kategorie je nach Datenlage einen
         # anderen Ton gegeben — Regel 0a verlangt das Gegenteil.

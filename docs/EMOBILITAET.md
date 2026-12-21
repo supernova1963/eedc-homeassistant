@@ -116,7 +116,10 @@ heißt `EmobFakten.ladung_mit_pv_wert_kwh`. **Eine 0 aus Home Assistant an «Lad
 schlägt sie als «0 — kein Zuwachs» vor (HA-Statistik und MQTT), Statistik-Import, Vorschau und «Aus HA laden» übernehmen
 sie, eine gespeicherte 0 ersetzt der Import nur mit «überschreiben» (Regel 4; seit N-881 an jedem Zählerfeld, die Liste
 `HEIMLADE_MENGEN_FELDER` ist entfallen — BERECHNUNGEN «Eine 0 aus Home Assistant ist 0»). Steht der PV-Zähler, obwohl mit PV geladen wurde, zeigt eedc 0 % — wie Home Assistant den Zähler
-führt; den abgeleiteten Anteil gibt es erst, wenn der Anwender das Feld leert.
+führt; den abgeleiteten Anteil gibt es erst, wenn der Anwender das Feld leert und so speichert. Die 0 aus Home Assistant
+bleibt dabei ein Vorschlag: beim nächsten Öffnen des Monats setzt der Monatsabschluss sie wieder ins leere Feld (Vorgabe
+N-843), und der Statistik-Import schreibt sie ohne «überschreiben» in das leere Feld (Vorschau «fehlt lokal»), außer der
+Monat wird dort abgewählt (gemessen 21.12.2026 an einer Testwelt mit HA-Stub).
 
 **4.5 Netzladung und Preis.** Vorrang der Netzladung für Geld: Zähler «Netzbezug zum Wallbox-Tarif» → evcc-Regel bzw.
 Ladung − PV → Tagesquote. Die Netzladung kostet den Wallbox-Tarif des Monats, die PV-Ladung den Preis, zu dem der

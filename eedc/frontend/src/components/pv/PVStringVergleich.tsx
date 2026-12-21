@@ -562,7 +562,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
                   : []),
                 {
                   label: 'kWh/kWp',
-                  wert: s.spezifischer_ertrag_kwh_kwp != null ? fmtZahl(s.spezifischer_ertrag_kwh_kwp, 0) : '-',
+                  wert: s.spezifischer_ertrag_kwh_kwp != null ? fmtZahl(s.spezifischer_ertrag_kwh_kwp, 0) : '—',
                 },
               ]}
             />
@@ -660,7 +660,7 @@ export function PVStringVergleich({ anlageId, embed = false, melde }: Props) {
                   <PerformanceBadge ratio={s.performance_ratio_gesamt} />
                 </td>}
                 <td className={`${ZELLE} text-right text-gray-600 dark:text-gray-400`}>
-                  {s.spezifischer_ertrag_kwh_kwp != null ? fmtZahl(s.spezifischer_ertrag_kwh_kwp, 0) : '-'}
+                  {s.spezifischer_ertrag_kwh_kwp != null ? fmtZahl(s.spezifischer_ertrag_kwh_kwp, 0) : '—'}
                 </td>
               </tr>
             ))}

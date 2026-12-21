@@ -207,4 +207,30 @@ describe('Paket A — Rückfallzeile WP-Ersparnis trägt den Vorbehalt', () => {
     expect(screen.getAllByText('WP-Ersparnis vs. Alternative').length).toBeGreaterThan(0)
     expect(screen.queryByText(/unvollständig: 1 Monat/)).toBeNull()
   })
+
+  it('auch die Zeile je Wärmepumpe trägt den Vorbehalt, die Zeile eines anderen Geräts nicht', () => {
+    // Lesedurchgang 21.12.2026: im Regelfall (Zeilen je Komponente) stand der Vorbehalt nur an der Rückfall-Zeile,
+    // die dann gar nicht erscheint. Die Antwort führt ihn für die Summe — jede WP-Zeile trägt ihn.
+    const geraet = (id: number, bezeichnung: string, typ: string) => ({
+      investition_id: id, bezeichnung, typ,
+      betriebskosten_monat_euro: 0, betriebskosten_jahr_euro: 0,
+      erloes_euro: null, ersparnis_euro: 20, ersparnis_label: 'Ersparnis vs. Alternative',
+      formel: null, berechnung: null, erloes_formel: null,
+      sonstige_ertraege_euro: 0, sonstige_ausgaben_euro: 0,
+    })
+    const d = (vorbehalt: string | null) => ({
+      ...basis, wp_ersparnis_euro: 40, wp_ersparnis_vorbehalt: vorbehalt,
+      investitionen_financials: [geraet(4, 'WP Keller', 'waermepumpe'), geraet(5, 'WP Garage', 'waermepumpe'),
+        geraet(6, 'Speicher', 'speicher')],
+    })
+    const { unmount } = render(<TKonto d={d('unvollständig: 1 Monat ohne Wert')} />)
+    expect(screen.getAllByText('WP Keller — Ersparnis vs. Alternative').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Speicher — Ersparnis vs. Alternative').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('unvollständig: 1 Monat ohne Wert')).toHaveLength(2)
+    unmount()
+    // Gegenprobe: ohne Vorbehalt kein Satz an den Gerätezeilen.
+    render(<TKonto d={d(null)} />)
+    expect(screen.getAllByText('WP Keller — Ersparnis vs. Alternative').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/unvollständig: 1 Monat/)).toBeNull()
+  })
 })

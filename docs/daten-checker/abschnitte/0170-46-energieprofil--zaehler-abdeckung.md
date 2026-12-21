@@ -45,9 +45,10 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > angekommen ist. **Das Fenster ist eine Woche:** Bleibt ein Befund stehen, obwohl du per MQTT publizierst, kam auf diesem
 > Topic seit über sieben Tagen nichts an. Dann prüfe deinen Publisher, nicht die Zuordnung.
 
-> **Ein „—“ in der Tagesansicht im Cockpit sagt selbst, woran es liegt.** Drei Lagen führen dorthin, und nur die erste
-> ist eine Aufgabe für dich: *Kein Zähler zugeordnet* · *Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände
-> vor* · *Der Zähler ist an diesem Tag zurückgesprungen*. Der mittlere Fall ist der Regelfall kurz nach einer Zuordnung:
+> **Am „—“ in der Tagesansicht im Cockpit steht das Symbol „siehe Daten-Checker“, wenn ein Befund den Fall nennt; der
+> Befund nennt den Grund.** Drei Lagen führen zu einem „—“, und nur die erste ist eine Aufgabe für dich: *kein Zähler
+> zugeordnet* · *Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände vor* · *der Zähler ist an diesem Tag
+> zurückgesprungen*. Der mittlere Fall ist der Regelfall kurz nach einer Zuordnung:
 > Der **Monats**wert steht da, weil er aus der Langzeitstatistik von Home Assistant kommt — **Tages**werte entstehen erst
 > ab der Zuordnung. Für einen Tag ohne Zählerstände bildet eedc keinen Tageswert.
 
@@ -58,8 +59,10 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > zählen nicht mit. Ein **Balkonkraftwerk, an dem PV-Module hängen**, braucht keinen eigenen Zähler — die Module tragen
 > seine Erzeugung.
 
-> **Hinweis:** Diese Kategorie prüft nur das **Vorhandensein** der Zuordnung — ob der Zähler tatsächlich Daten liefert,
-> prüfen die MQTT-Topic-Abdeckung ([§4.8](#48-mqtt-topic-abdeckung)) bzw. Sensor-Mapping – HA-Statistics
+> **Hinweis:** Diese Kategorie prüft die **Zuordnung** und, für zugeordnete Zähler, ob sie **Werte liefern**: Stundenwerte
+> der PV-Zähler, Tageswerte der übrigen Zähler und Monatswerte für PV-Erzeugung, Einspeisung und Netzbezug (die drei Kästen
+> unten). Ob auf einem MQTT-Topic überhaupt etwas ankommt bzw. ob ein Sensor in Home Assistant eine Statistik führt, prüfen
+> die MQTT-Topic-Abdeckung ([§4.8](#48-mqtt-topic-abdeckung)) bzw. Sensor-Mapping – HA-Statistics
 > ([§4.9](#49-sensor-mapping--ha-statistics)). Unmögliche Stundenwerte erfasst [§4.7](#47-energieprofil--plausibilitaet).
 
 > **Ausnahme PV-Zähler: liefert er Stundenwerte?** Für die PV-Zähler (PV-Module, Balkonkraftwerk, Anlagenzähler «PV
@@ -79,5 +82,11 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > und ein Tag mit 0 kWh haben einen Wert und stehen dort nicht. Ein solcher Tag hat für den Zähler wie in Home Assistant
 > keinen Wert («—», der mittlere Fall im Kasten oben), auch solange die Lücke andauert; liefert er wieder, steht die Menge
 > der Lücke in der ersten Stunde danach.
+
+> **Monatswerte: hat der Zähler für abgeschlossene Monate eine Menge?** Für PV-Erzeugung, Einspeisung und Netzbezug prüft
+> diese Kategorie, ob ein zugeordneter Zähler für einen abgeschlossenen Monat ab seinem ersten Wert keine Menge hat und
+> auch kein Monatsabschluss das Feld trägt. Dann zeigt die Monatsansicht im Cockpit für das Feld «—», und der Hinweis
+> [Zähler hat für abgeschlossene Monate keinen Monatswert](#zaehler_ohne_monatswert) nennt das Feld, die Zeiträume und die
+> Zahl der Monate, mit dem Knopf **«Zur Zuordnung»**. Ein Monat mit 0 kWh hat einen Wert und steht dort nicht.
 
 ---

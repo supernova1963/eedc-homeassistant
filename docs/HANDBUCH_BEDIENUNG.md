@@ -69,7 +69,7 @@ Deine Klapp-Zustände, die Reihenfolge und die geparkten Elemente werden **pro S
 
   Die Farbe eines Symbols folgt der Schwere (grün = ok, blau = Info, amber = Warnung, rot = Fehler, grau = kein Zustand).
 
-- **Symbol «siehe Daten-Checker» am Wert:** Das Zeichen des Daten-Checkers aus der Status-Fußzeile steht auch direkt neben einem Wert, der fehlt («—»), wenn der Daten-Checker den Grund kennt — etwa in *Cockpit → Tag* an **PV-Erzeugung**, **Einspeisung** oder **Netzbezug**, wenn der zugeordnete Zähler an diesem Tag keine Werte geliefert hat. Fährst du mit der Maus darüber, erscheint eine Zeile mit dem Grund; ein Klick öffnet den passenden Befund im Daten-Checker mit seinem Lösungsweg. Auf dem Handy zeigt das erste Antippen die Zeile, das zweite öffnet den Befund. Die Farbe folgt der Schwere des Befunds. Der Daten-Checker nennt solche Tage für die letzten 90 Tage. In *Cockpit → Monat* steht das Zeichen an einem Wert, der für einen abgeschlossenen Monat fehlt, wenn der Daten-Checker den Monat nennt («Monat ohne Monatswert» oder «nicht erfasst»); in *Cockpit → Jahr* steht es über dem Vergleich (IST, Vorjahr, Ø) neben dem Hinweis «Summe unvollständig» — mit der Anzahl der Befunde, je Befund einer Zeile mit Größe und Monaten, und ein Klick öffnet den ersten. Steht das Zeichen, steht daneben kein Satz zum Grund. Nennt kein Befund den Monat (etwa vor dem ersten Wert des Zählers oder im laufenden Monat), steht am «—» nichts.
+- **Symbol «siehe Daten-Checker» am Wert:** Das Zeichen des Daten-Checkers aus der Status-Fußzeile steht auch direkt neben einem Wert, der fehlt («—»), wenn der Daten-Checker den Grund kennt — etwa in *Cockpit → Tag* an **PV-Erzeugung**, **Einspeisung** oder **Netzbezug**, wenn der zugeordnete Zähler an diesem Tag keine Werte geliefert hat. Fährst du mit der Maus darüber, erscheint eine Zeile mit dem Grund; ein Klick öffnet den passenden Befund im Daten-Checker mit seinem Lösungsweg. Auf dem Handy zeigt das erste Antippen die Zeile, das zweite öffnet den Befund. Die Farbe folgt der Schwere des Befunds. Der Daten-Checker nennt solche Tage für die letzten 90 Tage. In *Cockpit → Monat* steht das Zeichen an einem Wert, der für einen abgeschlossenen Monat fehlt, wenn der Daten-Checker den Monat nennt («Zähler hat für abgeschlossene Monate keinen Monatswert» oder «Einspeisung oder Netzbezug nicht erfasst»); in *Cockpit → Jahr* steht es über dem Vergleich (IST, Vorjahr, Ø) neben dem Hinweis «Summe unvollständig» — mit der Anzahl der Befunde, je Befund einer Zeile mit Größe und Monaten, und ein Klick öffnet den ersten. Steht das Zeichen, steht daneben kein Satz zum Grund. Nennt kein Befund den Monat (etwa vor dem ersten Wert des Zählers oder im laufenden Monat), steht am «—» nichts.
 
 - **Ladezeit und „Stand HH:MM“:** Die aufwendigen Zahlen (Monat, Jahr, Finanzen, ROI, Aussichten, Daten-Checker u. a.) rechnet
   eedc im Hintergrund vorab und hält sie bereit — die Sicht erscheint dann ohne Wartezeit. Im Kopf von *Cockpit → Tag*,
@@ -640,7 +640,7 @@ Die **Monat**-Sicht ist das Referenz-Muster der Zeit-Achse: ein ausgewählter Mo
 Die Sicht zeigt zusätzlich:
 
 - **Performance Ratio (Ø Monat)** als Kennzahl
-- **Erzeugung & Verbrauch nach Kategorie** — eine kompakte Anteils-Leiste über alle Erzeuger- und Verbraucher-Kategorien, aus denselben Monatswerten wie die Kennzahlen (mit Monatsabschluss aus dem Abschluss). Ein Balken steht nur, wo die Kennzahl daneben einen Wert hat — in einem vergangenen Monat ohne Abschluss nur, wenn die Tageswerte vom ersten bis zum letzten Tag des Monats reichen; eine Kategorie ohne Wert hat keinen Balken, der Restverbrauch nur, wenn jeder einzeln erfasste Verbraucher einen Wert hat — sonst zeigen er und die Anteile der Verbraucher «—». «Wallbox/E-Auto» zeigt die gespeicherte Ladung der Wallbox.
+- **Erzeugung & Verbrauch nach Kategorie** — eine kompakte Anteils-Leiste über alle Erzeuger- und Verbraucher-Kategorien, aus denselben Monatswerten wie die Kennzahlen (mit Monatsabschluss aus dem Abschluss). Ein Balken steht nur, wo die Kennzahl daneben einen Wert hat — in einem vergangenen Monat ohne Abschluss nur, wenn die Tageswerte vom ersten bis zum letzten Tag des Monats reichen; eine Kategorie ohne Wert hat keinen Balken, der Restverbrauch nur, wenn jeder einzeln erfasste Verbraucher einen Wert hat — sonst zeigen er und die Anteile der Verbraucher «—». «Wallbox / E-Auto» zeigt die gespeicherte Ladung der Wallbox; ist keine Wallbox in Betrieb, die Heimladung, die beim E-Auto unter «Heim: gesamt» eingetragen ist.
 
 Aus dem feingranularen Stunden-Bestand des Monats kommen:
 
@@ -763,7 +763,7 @@ Die **Jahr/Gesamt**-Sicht fasst die Anlage über ein ganzes Jahr zusammen — vo
 > („—“) und nennt den Monat als fehlenden Posten.
 > **Monat ohne Wert.** Führt für einen vergangenen Monat keine Quelle eine Menge (kein Monatsabschluss, und Home
 > Assistant bzw. MQTT haben für den Monat keine Zeile), fällt er nicht still aus dem Jahr: über dem Vergleich steht
-> «Summe unvollständig» mit dem Zeichen des Daten-Checkers, der den Monat als «Monat ohne Monatswert» nennt (Größe,
+> «Summe unvollständig» mit dem Zeichen des Daten-Checkers, der den Monat unter «Zähler hat für abgeschlossene Monate keinen Monatswert» nennt (Größe,
 > Zähler, Monate, Lösungsweg an der Quelle). Nur wenn an keiner Größe des Monats das Zeichen steht, steht dort weiter der Satz
 > („Feb 2026 ohne Wert — für diesen Monat liegt keine Menge vor; die Summen des Jahres sind unvollständig.“).
 > eedc setzt für ihn keine 0 ein.
@@ -1074,8 +1074,9 @@ Zusätzlich: **Arbeitszahl Heizen / Arbeitszahl Warmwasser getrennt** (Block „
 > **Arbeitszahl, JAZ, COP:** Die **Arbeitszahl** ist Wärme ÷ Strom über den Zeitraum, den die Sicht zeigt — der Name nennt
 > diesen Zeitraum. An einem Tag, einem Monat, einem Saison-Fenster („Saison-Arbeitszahl") und über die ganze Laufzeit
 > (Komponenten → Wärmepumpe, Aussicht) steht **„Arbeitszahl"**, an der Live-Zahl des laufenden Tages im Überblick
-> **„Arbeitszahl heute"**. **JAZ** (Jahresarbeitszahl) steht nur an einer Zahl für ein Jahr (*Cockpit → Jahr*,
-> PDF-Jahresbericht) und am Planwert der Stammdaten „Jahresarbeitszahl (JAZ)", der ein Jahreswert ist. **COP** und
+> **„Arbeitszahl heute"**. **JAZ** (Jahresarbeitszahl) steht in den Sichten deiner Wärmepumpe nur an einer Zahl für ein
+> Jahr (*Cockpit → Jahr*, PDF-Jahresbericht) und am Planwert der Stammdaten „Jahresarbeitszahl (JAZ)", der ein Jahreswert
+> ist; die Community-Reiter nennen den Vergleichswert weiter „JAZ", auch für einen kürzeren Vergleichszeitraum. **COP** und
 > **SCOP** sind Werte aus dem Datenblatt — du trägst sie als Eingabefelder ein; eedc misst sie nicht. Der Sensor, den eedc
 > an Home Assistant meldet, heißt weiter **„COP Durchschnitt"** (Arbeitszahl über die ganze Laufzeit). *(Bis v4.4.2 stand
 > an Monats- und Gesamtzahlen „JAZ" und am Tag „AZ heute".)*
@@ -1320,7 +1321,7 @@ Zahl, die Wallbox oder evcc diesem Auto zuordnen. Was eedc daraus nicht lösen k
   sie wie jeden Wert — im Monatsabschluss als Vorschlag „0 — kein Zuwachs“, im Statistik-Import und mit „Aus HA laden“
   ([Einstellungen §6.4](HANDBUCH_EINSTELLUNGEN.md#64-statistik-import)). Stand der PV-Zähler der Wallbox, obwohl sie mit
   Sonnenstrom geladen hat, zeigt eedc deshalb 0 % statt des berechneten Anteils — so, wie Home Assistant den Zähler führt.
-  Willst du den berechneten Anteil, leere das Feld „Ladung PV“ des Monats.
+  Das ist ein Fehler an der Quelle: prüfe den Sensor in Home Assistant und trag im Monatsabschluss den richtigen Wert ein.
 - **Kilometer.** evcc kennt den Kilometerstand je Ladevorgang, aber keine gefahrenen Kilometer. Die Kilometer kommen aus einem
   Sensor des Fahrzeugs oder von Hand.
 - **Plug-in-Hybrid.** eedc prüft nicht, ob dein Kilometer-Sensor nur die elektrisch gefahrenen Kilometer zählt, und erkennt

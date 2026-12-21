@@ -9,7 +9,7 @@ Erzeuger angelegt sind.
 ## Lösungsweg
 1. Am Befund **«Anlage bearbeiten»** klicken — das Anlagen-Formular öffnet sich am Feld «Leistung (kWp)».
 2. Die installierte Modulleistung (DC) eintragen, also die Summe deiner PV-Module — nicht die Summe der
-   Wechselrichter-Leistungen. Ein Balkonkraftwerk gehört nicht dazu, es ist eine eigene Anlage. **«Speichern»**.
+   Wechselrichter-Leistungen. Ein Balkonkraftwerk gehört nicht dazu, es ist eine eigene Komponente. **«Speichern»**.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile steht mit der Leistung unter den bestandenen
    Prüfungen.
 

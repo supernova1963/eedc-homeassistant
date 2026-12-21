@@ -679,3 +679,35 @@ def test_bester_tag_ohne_tage_mit_luecke_am_rand():
     assert _pv_tagesverteilung(dict(pv_pro_tag), kanal) == (50.8, 0.0, 23.6)
     kanal_ohne = {date(2025, 11, 5): kt(134.3, False), date(2025, 11, 7): kt(50.8, False)}
     assert _pv_tagesverteilung(dict(pv_pro_tag), kanal_ohne) == (134.3, 0.0, 51.28)
+
+
+def test_kategorien_wie_die_sicht_null_bleibt_restverbrauch_fehlt():
+    """Lesedurchgang 21.12.2026: «Erzeugung & Verbrauch nach Kategorie» im PDF nach derselben Regel wie die Sicht
+    (``MonatAuswertungBloecke::kategorieSegmente``, ``VerteilungsBalken``): eine gemessene 0 ist eine Zeile mit 0 (Harte
+    Regel Nr. 2 c); fehlt der Restverbrauch, steht er mit «–», ohne Anteil und ohne Leiste aus einer Teilsumme (Nr. 6);
+    eine Gruppe mit Summe 0 entfällt. Gegenprobe mit Restverbrauch im selben Test."""
+    from backend.api.routes.energie_profil._shared import KategorieSumme as K
+    from backend.services.pdf.builders.monatsbericht import _abschnitte_kategorien
+
+    def je_titel(kategorien: list) -> dict:
+        return {a.titel: a for a in _abschnitte_kategorien(kategorien)}
+
+    ohne_rest = je_titel([K(kategorie="pv_module", kwh=300.0, anteil_prozent=100.0),
+                          K(kategorie="bkw", kwh=0.0, anteil_prozent=0.0),
+                          K(kategorie="waermepumpe", kwh=120.0, anteil_prozent=None),
+                          K(kategorie="wallbox_eauto", kwh=0.0, anteil_prozent=None)])
+    erz = {z.label: (z.wert, z.hinweis) for z in ohne_rest["Erzeugung nach Kategorie"].zeilen}
+    assert erz["Balkonkraftwerk"] == ("0 kWh", "0,0 %")              # die 0 bleibt eine Zeile
+    assert len(ohne_rest["Erzeugung nach Kategorie"].balken) == 2
+    verb = ohne_rest["Verbrauch nach Kategorie"]
+    assert {z.label: (z.wert, z.hinweis) for z in verb.zeilen} == {
+        "Wärmepumpe": ("120 kWh", None), "Wallbox / E-Auto": ("0 kWh", None), "Restverbrauch": ("–", None)}
+    assert not verb.balken                                           # keine Leiste aus einer Teilsumme
+
+    mit_rest = je_titel([K(kategorie="waermepumpe", kwh=120.0, anteil_prozent=30.0),
+                         K(kategorie="haushalt", kwh=280.0, anteil_prozent=70.0)])
+    verb = mit_rest["Verbrauch nach Kategorie"]
+    assert [(z.label, z.hinweis) for z in verb.zeilen] == [("Wärmepumpe", "30,0 %"), ("Restverbrauch", "70,0 %")]
+    assert [round(b.anteil) for b in verb.balken] == [30, 70]
+    assert "Erzeugung nach Kategorie" not in mit_rest
+    assert je_titel([K(kategorie="bkw", kwh=0.0, anteil_prozent=None)]) == {}   # Summe 0: kein Abschnitt

@@ -565,9 +565,9 @@ def _anlagenwert_ueber_geraeten(kat, prefix: str, anlagenzeile: Monatsdaten, fak
             f"die PV-Quellen tragen zusammen {fmt_zahl(erz.pv_kwh, 1)} kWh — {fmt_zahl(differenz, 1)} kWh weniger"
             + (f"; {len(null_module) + len(null_bkw)} Quelle(n) mit 0 kWh" if null_module or null_bkw else "")
             + ". eedc rechnet mit der Summe der Geräte: jede Quelle mit eigenem Wert behält ihn, auch eine 0. Hat eine "
-            "Quelle wirklich nichts erzeugt, ist nichts zu tun. Stand ihr Zähler in Home Assistant still, das Feld «PV-Erzeugung» "
-            "(Balkonkraftwerk: «Erzeugung») dieser Quelle im Monat leeren (dann füllt der Anlagenwert ihren Anteil) oder den "
-            "richtigen Wert eintragen."
+            "Quelle wirklich nichts erzeugt, ist nichts zu tun. Stand ihr Zähler in Home Assistant still, ist das ein Fehler "
+            "an der Quelle: den Sensor in Home Assistant prüfen und im Monat in «PV-Erzeugung» (Balkonkraftwerk: «Erzeugung») "
+            "dieser Quelle den richtigen Wert eintragen."
         ),
         ziel=ziel_monat_label(prefix, geraet=sprung, feld="pv_erzeugung_kwh"),
     )]

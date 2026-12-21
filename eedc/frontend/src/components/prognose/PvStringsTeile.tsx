@@ -136,7 +136,7 @@ export function exportPvStringsCsv(data: PVStringsResponse, selectedYear: number
   const rows = data.strings.map(s => [
     s.bezeichnung, s.leistung_kwp, s.ausrichtung || '-', s.prognose_jahr_kwh, s.ist_jahr_kwh ?? '-',
     s.abweichung_jahr_prozent ?? '-',
-    s.performance_ratio_jahr ? formatProzent(s.performance_ratio_jahr * 100).text : '-',
+    s.performance_ratio_jahr != null ? formatProzent(s.performance_ratio_jahr * 100).text : '-',
     s.spezifischer_ertrag_kwh_kwp ?? '-',
   ])
   exportToCSV(headers, rows, `pv_strings_${selectedYear === 'all' ? 'alle_jahre' : selectedYear}.csv`)
@@ -334,7 +334,7 @@ export function PvStringTabelle({ data }: { data: PVStringsResponse }) {
                 <td className={`${ZELLE} text-right font-medium ${s.ist_jahr_kwh == null ? 'text-gray-500 dark:text-gray-400' : (s.abweichung_jahr_prozent || 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                   {s.ist_jahr_kwh == null ? '—' : <>{(s.abweichung_jahr_prozent || 0) >= 0 ? '+' : ''}{s.abweichung_jahr_prozent != null ? formatProzent(s.abweichung_jahr_prozent).text : '0 %'}</>}
                 </td>
-                <td className={`${ZELLE} text-right text-purple-600`}>{s.spezifischer_ertrag_kwh_kwp != null ? fmtZahl(s.spezifischer_ertrag_kwh_kwp, 0) : '-'}</td>
+                <td className={`${ZELLE} text-right text-purple-600`}>{s.spezifischer_ertrag_kwh_kwp != null ? fmtZahl(s.spezifischer_ertrag_kwh_kwp, 0) : '—'}</td>
               </tr>
             ))}
           </TableBody>

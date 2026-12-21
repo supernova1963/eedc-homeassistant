@@ -588,7 +588,7 @@ Erzeuger angelegt sind.
 **Lösungsweg**
 1. Am Befund **«Anlage bearbeiten»** klicken — das Anlagen-Formular öffnet sich am Feld «Leistung (kWp)».
 2. Die installierte Modulleistung (DC) eintragen, also die Summe deiner PV-Module — nicht die Summe der
-   Wechselrichter-Leistungen. Ein Balkonkraftwerk gehört nicht dazu, es ist eine eigene Anlage. **«Speichern»**.
+   Wechselrichter-Leistungen. Ein Balkonkraftwerk gehört nicht dazu, es ist eine eigene Komponente. **«Speichern»**.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile steht mit der Leistung unter den bestandenen
    Prüfungen.
 
@@ -696,8 +696,8 @@ und lässt sich wieder aktivieren.
 **Was eedc sieht**
 Die «Leistung (kWp)» der Anlage weicht um mehr als 0,1 kWp von der Summe deiner aktiven PV-Module ab — sowohl ohne als
 auch mit Balkonkraftwerk gerechnet. eedc rechnet spezifischen Ertrag, Performance Ratio und die Plausibilitätsprüfungen
-mit der Modulsumme; auch der Community-Vergleich teilt den Ertrag je Monat durch die Leistung, die eedc mit dem Monat
-sendet (Module und Balkonkraftwerk). Die Anlagenleistung bestimmt dort die Größenklasse, mit der du verglichen wirst.
+mit der Summe der Erzeuger (Module und Balkonkraftwerke); auch der Community-Vergleich teilt den Ertrag je Monat durch
+diese Leistung, die eedc mit dem Monat sendet. Die Anlagenleistung bestimmt dort die Größenklasse, mit der du verglichen wirst.
 Solange beide auseinanderliegen, stehst du dort in der Gruppe einer anderen Anlagengröße als der, die du auswertest.
 
 **Lösungsweg**
@@ -709,7 +709,7 @@ Solange beide auseinanderliegen, stehst du dort in der Gruppe einer anderen Anla
 
 **Was ohne Handlung gilt**
 eedc überschreibt keine der beiden Angaben: Die Auswertungen und «Ertrag je kWp» in der Community rechnen mit der Summe
-der Erzeuger, die Größenklasse in der Community mit der Anlagenleistung.
+der Erzeuger (Module und Balkonkraftwerke), die Größenklasse in der Community mit der Anlagenleistung.
 
 #### Modulleistung weit über der Wechselrichter-Leistung <a name="wr_modulleistung_vielfach"></a>
 
@@ -2741,9 +2741,9 @@ nur Quellen ohne Wert. Ein Monat, den die Kanäle mit einem Anlagenzähler decke
 1. In Home Assistant unter *Einstellungen → Werkzeuge → Statistik* (ältere Versionen: *Entwicklerwerkzeuge → Statistik*) den
    Sensor der Quelle mit 0 kWh suchen und prüfen, ob er im Monat gezählt hat.
 2. Hat die Quelle in diesem Monat wirklich nichts erzeugt, ist nichts zu tun — die Meldung bleibt als Hinweis stehen.
-3. Stand ihr Zähler still: am Befund **«Monat öffnen»** klicken — der Monat öffnet sich bei der Quelle. Das Feld
-   der Erzeugung dieser Quelle — «PV-Erzeugung» am PV-Modul oder Wechselrichter, «Erzeugung» am Balkonkraftwerk — leeren
-   (dann füllt der «PV-Gesamtwert der Anlage» ihren Anteil) oder den richtigen Wert eintragen und speichern. Die Zuordnung des Sensors steht unter [Datenquellen](eedc:/einstellungen/datenquellen).
+3. Stand ihr Zähler still, ist das ein Fehler an der Quelle: am Befund **«Monat öffnen»** klicken — der Monat öffnet sich
+   bei der Quelle. Im Feld der Erzeugung dieser Quelle — «PV-Erzeugung» am PV-Modul oder Wechselrichter, «Erzeugung» am
+   Balkonkraftwerk — den richtigen Wert eintragen und speichern. Die Zuordnung des Sensors steht unter [Datenquellen](eedc:/einstellungen/datenquellen).
 4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — der Monat ist aus der Zeile verschwunden.
 
 **Was ohne Handlung gilt**
@@ -2848,9 +2848,10 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > angekommen ist. **Das Fenster ist eine Woche:** Bleibt ein Befund stehen, obwohl du per MQTT publizierst, kam auf diesem
 > Topic seit über sieben Tagen nichts an. Dann prüfe deinen Publisher, nicht die Zuordnung.
 
-> **Ein „—“ in der Tagesansicht im Cockpit sagt selbst, woran es liegt.** Drei Lagen führen dorthin, und nur die erste
-> ist eine Aufgabe für dich: *Kein Zähler zugeordnet* · *Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände
-> vor* · *Der Zähler ist an diesem Tag zurückgesprungen*. Der mittlere Fall ist der Regelfall kurz nach einer Zuordnung:
+> **Am „—“ in der Tagesansicht im Cockpit steht das Symbol „siehe Daten-Checker“, wenn ein Befund den Fall nennt; der
+> Befund nennt den Grund.** Drei Lagen führen zu einem „—“, und nur die erste ist eine Aufgabe für dich: *kein Zähler
+> zugeordnet* · *Zähler zugeordnet, aber für diesen Tag liegen keine Zählerstände vor* · *der Zähler ist an diesem Tag
+> zurückgesprungen*. Der mittlere Fall ist der Regelfall kurz nach einer Zuordnung:
 > Der **Monats**wert steht da, weil er aus der Langzeitstatistik von Home Assistant kommt — **Tages**werte entstehen erst
 > ab der Zuordnung. Für einen Tag ohne Zählerstände bildet eedc keinen Tageswert.
 
@@ -2861,8 +2862,10 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > zählen nicht mit. Ein **Balkonkraftwerk, an dem PV-Module hängen**, braucht keinen eigenen Zähler — die Module tragen
 > seine Erzeugung.
 
-> **Hinweis:** Diese Kategorie prüft nur das **Vorhandensein** der Zuordnung — ob der Zähler tatsächlich Daten liefert,
-> prüfen die MQTT-Topic-Abdeckung ([§4.8](#48-mqtt-topic-abdeckung)) bzw. Sensor-Mapping – HA-Statistics
+> **Hinweis:** Diese Kategorie prüft die **Zuordnung** und, für zugeordnete Zähler, ob sie **Werte liefern**: Stundenwerte
+> der PV-Zähler, Tageswerte der übrigen Zähler und Monatswerte für PV-Erzeugung, Einspeisung und Netzbezug (die drei Kästen
+> unten). Ob auf einem MQTT-Topic überhaupt etwas ankommt bzw. ob ein Sensor in Home Assistant eine Statistik führt, prüfen
+> die MQTT-Topic-Abdeckung ([§4.8](#48-mqtt-topic-abdeckung)) bzw. Sensor-Mapping – HA-Statistics
 > ([§4.9](#49-sensor-mapping--ha-statistics)). Unmögliche Stundenwerte erfasst [§4.7](#47-energieprofil--plausibilitaet).
 
 > **Ausnahme PV-Zähler: liefert er Stundenwerte?** Für die PV-Zähler (PV-Module, Balkonkraftwerk, Anlagenzähler «PV
@@ -2882,6 +2885,12 @@ dem Energieprofil. Live-Anzeigen aus den Leistungs-Sensoren (W) funktionieren we
 > und ein Tag mit 0 kWh haben einen Wert und stehen dort nicht. Ein solcher Tag hat für den Zähler wie in Home Assistant
 > keinen Wert («—», der mittlere Fall im Kasten oben), auch solange die Lücke andauert; liefert er wieder, steht die Menge
 > der Lücke in der ersten Stunde danach.
+
+> **Monatswerte: hat der Zähler für abgeschlossene Monate eine Menge?** Für PV-Erzeugung, Einspeisung und Netzbezug prüft
+> diese Kategorie, ob ein zugeordneter Zähler für einen abgeschlossenen Monat ab seinem ersten Wert keine Menge hat und
+> auch kein Monatsabschluss das Feld trägt. Dann zeigt die Monatsansicht im Cockpit für das Feld «—», und der Hinweis
+> [Zähler hat für abgeschlossene Monate keinen Monatswert](#zaehler_ohne_monatswert) nennt das Feld, die Zeiträume und die
+> Zahl der Monate, mit dem Knopf **«Zur Zuordnung»**. Ein Monat mit 0 kWh hat einen Wert und steht dort nicht.
 
 ---
 
@@ -3123,7 +3132,7 @@ die Export-Sensoren «Prognose-Abweichung heute» und «Prognose-Abweichung auff
 Ein Zähler der Anlage — Netzbezug, Einspeisung, Ladung oder Entladung des Speichers, Ladung der Wallbox, Strom der
 Wärmepumpe oder ein sonstiger Erzeuger oder Verbraucher — hatte an mindestens einem ganzen Tag der letzten 90 Tage keinen
 einzigen Stundenwert, obwohl er davor schon Werte geliefert hat. Die Meldung nennt den Zähler (bei mehreren ihre Zahl); die
-Details nennen je Zähler den Zeitraum («seit …», solange die Lücke andauert, sonst «von … bis …») und die Zahl der Tage
+Details nennen je Zähler den Zeitraum («seit …», wenn die Tage ohne Wert eine Lücke bilden, die andauert; sonst «von … bis …», bei andauernder Lücke mit «, dauert an») und die Zahl der Tage
 ohne Wert. Der Zeitraum beginnt am Tag nach dem letzten Wert des Zählers, auch wenn das länger als 90 Tage her ist; die
 Zahl der Tage zählt dann nur die letzten 90 Tage («89 der letzten 90 Tage»). Ein Tag, an dem nur einzelne Stunden fehlen, hat einen Wert und steht hier nicht; ebenso ein Tag, an dem der
 Zähler 0 kWh meldet. Der heutige Tag zählt erst, wenn er vorbei ist. PV-Zähler nennt der Hinweis

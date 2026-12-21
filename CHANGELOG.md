@@ -11,32 +11,163 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Fixed
 
-- **Ein Tag ohne Daten in Home Assistant zeigt „—“, nicht 0.** Hatte ein zugeordneter Zähler für einen ganzen Tag keine
-  Zeile in Home Assistant bzw. keine Zählerstände über MQTT (etwa weil das Gerät offline war), zeigte eedc für diesen Tag
-  0 kWh — als wäre nichts geflossen. Jetzt steht dort „—“: in *Cockpit → Tag*, in der Tagesleiste, im Energieprofil und in
-  der Tagestabelle, an Netz, PV, Speicher, Wallbox, Wärmepumpe und Sonstigem, für Home Assistant und MQTT gleich. Die Menge
-  des Ausfalls geht nicht verloren: sie steht wie in Home Assistant an der ersten Stunde, für die der Zähler wieder eine
-  Zeile führt, und der Monat bleibt vollständig. Ohne Einspeisung zeigt auch der Einspeiseerlös des Tages „—“ statt
-  0,00 €. Ein Gerät mit Zähler wird an einem solchen Tag nicht mehr aus seiner Leistung gefüllt — auch die Ladung des
-  Tages im Block „E-Mobilität“ nicht, wenn der Ladezähler der Wallbox keinen Wert liefert —, und ein PV-Gerät mit Zähler
-  bekommt keinen Anteil am Anlagenzähler. Ein vergangener Monat, für den keine Quelle eine Menge führt, nennt der Daten-Checker
-  („Zähler hat für abgeschlossene Monate keinen Monatswert“, siehe unten); *Cockpit → Monat* und *Cockpit → Jahr* zeigen
-  dort das Zeichen „siehe Daten-Checker“. Die Prognosegüte zählt einen solchen Tag nicht mehr als Tag mit
-  0 kWh Ertrag.
-- **Ein Ausfall, der bis heute andauert, zeigt dasselbe wie in Home Assistant.** Lieferte ein Zähler seit einem Zeitpunkt
-  keine Daten mehr und war er bis heute nicht zurück, fiel eedc für die vergangenen Tage dieses Ausfalls auf die
-  gespeicherte Tageszeile zurück — an allen Zählern des Tages, bis der Zähler wieder lieferte. Jetzt zeigt ein
-  abgeschlossener Tag dasselbe wie bei einem Ausfall mit Rückkehr: am ersten Ausfalltag die Menge bis zum letzten Wert des
-  Zählers, an den Tagen danach „—“ — nur bei diesem Zähler; die übrigen Zähler zeigen ihre Werte. Die Tage stehen auch in
-  der Tagesliste und in *Cockpit → Tag*, als Zeile ohne Zahl, wenn keine Quelle mehr liefert. Monat und Jahr zählen diese
-  Tage ebenso; ein gespeicherter Monatsabschluss geht vor. Der laufende Tag bleibt, wie er war. Dasselbe gilt für den
-  Tag, an dem ein Feld mit „Keine“ endet: liefert der Zähler an diesem Tag vor dem Zeitpunkt keinen Wert, zeigt der Tag
-  „—“ statt einer Menge aus den Zählerständen.
+- **Ein Tag ohne Daten zeigt „—“, ein Tag mit 0 zeigt 0 — wie in Home Assistant.** Hatte ein zugeordneter Zähler für
+  einen ganzen Tag keine Zeile in Home Assistant bzw. keine Zählerstände über MQTT (etwa weil das Gerät offline war),
+  zeigte eedc für diesen Tag 0 kWh — als wäre nichts geflossen. Jetzt steht dort „—“: in *Cockpit → Tag*, in der
+  Tagesleiste, im Energieprofil und in der Tagestabelle, an Netz, PV, Speicher, Wallbox, Wärmepumpe und Sonstigem, für
+  Home Assistant und MQTT gleich. Die Menge des Ausfalls geht nicht verloren: sie steht wie in Home Assistant an der
+  ersten Stunde, für die der Zähler wieder eine Zeile führt, und der Monat bleibt vollständig. Ohne Einspeisung zeigt
+  auch der Einspeiseerlös des Tages „—“ statt 0,00 €. Ein vergangener Monat, für den keine Quelle eine Menge führt, nennt
+  der Daten-Checker („Zähler hat für abgeschlossene Monate keinen Monatswert“, siehe unten); *Cockpit → Monat* und
+  *Cockpit → Jahr* zeigen dort das Zeichen „siehe Daten-Checker“.
+  Umgekehrt zeigte eedc „—“, wo Home Assistant bzw. die MQTT-Zählerreihe für einen Tag eine Zeile mit 0 führte – der
+  Speicher hat nicht geladen oder nicht entladen, ein PV-Modul oder Balkonkraftwerk hat nichts erzeugt –; an einem
+  PV-Gerät mit Zähler stand statt der 0 sogar die Menge aus seiner Leistung. Jetzt steht dort 0: in *Cockpit → Tag*, im
+  Energieprofil, in der Tagestabelle samt der Spalten je Erzeuger und in der Speicher-Tabelle von *Cockpit → Jahr*; ein
+  Monat, dessen Tage an einem solchen Zähler nur 0 tragen, zeigt in *Cockpit → Monat* 0 statt „—“.
+  An einem Tag, an dem ein zugeordneter Zähler keine Zeile hat, füllt eedc seinen Wert nicht mehr aus einem anderen Weg:
+  nicht aus der Leistung des Geräts — auch die Ladung des Tages im Block „E-Mobilität“ nicht, und die Karte „Heute“ der
+  E-Mobilität zeigt „—“ statt der Ladung aus der Leistung, wenn der Ladezähler der Wallbox für heute keinen Wert liefert —,
+  nicht aus der gespeicherten Tageszeile (Sonstiges und Wärmepumpe – in *Cockpit → Tag*, im Wärme-Verlauf und in der
+  Aufteilung nach Betriebsart), nicht aus den eigenen Zählerständen im Tagesdetail; ein PV-Gerät mit Zähler bekommt
+  keinen Anteil am Anlagenzähler. Die Prognosegüte zählt einen Tag, an dem kein PV-Zähler eine Zeile hat, nicht mehr als
+  Tag mit 0 kWh Ertrag, auch wenn andere Zähler an diesem Tag Werte führen.
+  **Ein Ausfall, der bis heute andauert,** zeigt jetzt dasselbe wie ein Ausfall mit Rückkehr. Lieferte ein Zähler seit
+  einem Zeitpunkt keine Daten mehr, fiel eedc für die vergangenen Tage dieses Ausfalls auf die gespeicherte Tageszeile
+  zurück — an allen Zählern des Tages, bis der Zähler wieder lieferte. Jetzt zeigt ein abgeschlossener Tag am ersten
+  Ausfalltag die Menge bis zum letzten Wert des Zählers, an den Tagen danach „—“ — nur bei diesem Zähler; die übrigen
+  Zähler zeigen ihre Werte. Die Tage stehen auch in der Tagesliste und in *Cockpit → Tag*, als Zeile ohne Zahl, wenn
+  keine Quelle mehr liefert. Monat und Jahr zählen diese Tage ebenso; ein gespeicherter Monatsabschluss geht vor. Der
+  laufende Tag bleibt, wie er war. Dasselbe gilt für den Tag, an dem ein Feld mit „Keine“ endet: liefert der Zähler an
+  diesem Tag vor dem Zeitpunkt keinen Wert, zeigt der Tag „—“ statt einer Menge aus den Zählerständen.
+- **Was aus einer 0 folgt, ist auch 0 — und was aus keinem Wert folgt, „—“.** Mehrere abgeleitete Zahlen zeigten bei einer
+  gemessenen 0 „—“ oder bei fehlenden Daten 0. Hat der Speicher in einem Monat oder an einem Tag 0 kWh entladen, zeigen
+  *Cockpit → Tag*, *Cockpit → Monat*, *Cockpit → Jahr*, PDF-Monats- und -Jahresbericht, „Monat teilen“, der Block „Hätte
+  mehr Kapazität geholfen?“ im Speicher-Hub und der Home-Assistant-Sensor „Vollzyklen“ jetzt 0 Vollzyklen statt „—“, die
+  Auslastung 0 % – auch in der Speicher-Tabelle von *Cockpit → Jahr*; ohne Entladungswert bleibt „—“. Liegt an einem Tag
+  die Erzeugung in keiner Stunde über dem Verbrauch, ist der Überschuss 0 statt leer (ebenso das Defizit, wenn der
+  Verbrauch in keiner Stunde über der Erzeugung liegt) – in der Tagesliste, im Energieprofil und in der Monatssumme; ein
+  Tag, den eedc vor dem Update gespeichert hat, zeigt 0, wenn seine Stundenwerte für die Richtung zusammen 0 ergeben,
+  sonst bleibt er, wie er gespeichert ist; auch das Umlegen von Tagen nach einem Zählerwechsel schreibt eine 0 als 0.
+  Zählt die Wärmepumpe an einem Tag 0 Kompressor-Starts oder 0 Betriebsstunden, zeigen *Cockpit → Tag*,
+  *Cockpit → Monat*, die Tagestabelle, der Wärmepumpen-Hub, der PDF-Jahresbericht und die Home-Assistant-Sensoren 0, und
+  die Kacheln „Kompressor-Starts“ und „Betriebsstunden“ bleiben stehen; ohne Zählerwert entfallen sie wie bisher. Die
+  Monatswerte des Wechselrichter-Connectors führen eine Erzeugung bzw. Speicher-Ladung und -Entladung von 0 kWh als 0,
+  statt das Gerät wegzulassen. Der saisonale Vergleich im Komponenten-Hub der PV-Anlage zeigt „IST Ø“ und „IST Summe“
+  eines Kalendermonats ohne ein Jahr mit Wert als Lücke statt 0. Die mittlere Autarkie der Nachhaltigkeit im Cockpit ist
+  leer statt 0 %, wenn kein Monat eine Autarkie hat.
+- **PV-Strings: ohne Wert keine 0 und keine −100 %.** Im Block „SOLL/IST pro PV-String“ unter *Auswertungen → Prognose*
+  hat ein Monat, für den ein String keinen Wert hat, kein IST, keine Abweichung und keine Performance Ratio („—“ statt
+  0 kWh und −100 %); der Monatsverlauf SOLL vs IST lässt einen solchen Monat als Lücke stehen, ein Monat mit 0 bleibt 0,
+  und die Abweichung des Verlaufs rechnet eedc im Backend. Ein String ohne einen Monat mit Wert im Jahr hat kein
+  Jahres-IST, keine Abweichung und keinen spezifischen Ertrag („—“ statt 0 kWh und −100 %); die Summe der Anlage zeigt
+  „—“ statt 0 kWh, wenn im Jahr kein String einen Wert hat. In der Gesamtsicht „Alle Jahre“ zeigt ein String, der in
+  keinem Jahr einen Wert trägt, kein IST, keine Abweichung und keine Performance Ratio statt 0 kWh und −100 %; die Summe
+  der Anlage zählt die Strings mit Wert. Im Diagramm „Performance-Entwicklung über Jahre“ ist ein Jahr ohne Performance
+  Ratio eine Lücke statt eines Punkts.
+- **Verteilungsbalken: ohne Wert „—“ statt „0 kWh · 0 %“.** Fehlte im Verteilungsbalken (*Cockpit → Tag*, *Monat*, *Jahr*:
+  Eigenverbrauch und Einspeisung; *Komponenten*, PV: „Erzeugung nach Modul“, mit weiteren Erzeugern „Erzeugung nach
+  Quelle“) einem Teil der Wert, stand er mit „0 kWh · 0 %“ da, als wäre nichts geflossen. Jetzt steht dort „—“ ohne
+  Balken; eine gemessene 0 bleibt 0 kWh. Die übrigen Teile zeigen dann ihre Kilowattstunden, aber keinen Anteil („—“
+  statt Prozent, kein Balken) — ein Anteil an einer unvollständigen Summe wäre zu hoch. Ein Modul, das in keinem Jahr
+  einen Wert hat, zeigt dort ebenfalls „—“.
+- **Summen über einen Teil der Zeilen oder Monate heißen „unvollständig“.** Fehlte in einer Tabelle einer Zeile der Wert,
+  zählte die Summenzeile die übrigen Zeilen und stand ohne Hinweis da; der Vergleich mit dem Vorjahr nannte dann eine
+  Differenz und eine Prozentzahl aus ungleichen Teilen (etwa „30 Tage 175 · Vorperiode 1.588 · −89 %“, wenn der Zähler ab
+  dem 7. des Monats keine Werte lieferte). Jetzt steht unter einer solchen Summe oder einem solchen Mittelwert das Wort
+  „unvollständig“, und Differenz und Prozent zeigen „—“ — auch, wenn der Vorperiode ein Wert fehlt. Eine 0 ist ein Wert
+  und macht nichts unvollständig. Das gilt für *Auswertungen → Tabelle* (Tage, Monate, Jahre; im CSV-Export steht in der
+  Summenzeile „(unvollständig: …)“ mit den betroffenen Spalten), für die Tabellenansicht der Diagramme, für „Speicher im
+  Jahr“ in *Cockpit → Jahr* (die Auslastung der Gesamtzeile und der Saison-Fenster zeigt dann „—“) und für „Monatliche
+  Details“ in *Auswertungen → Prognose* (ein Monat ohne Wert zeigt „—“ statt „-“; fehlt einem Monat der Wert, zeigen
+  Abweichung und Prozent des Jahres „—“). Die Gesamtzeile von „Speicher im Jahr“ trägt „unvollständig“ auch dann, wenn
+  der Speicher in einem Monat in Betrieb war, aber weder Ladung noch Entladung einen Wert hat — bisher fehlte der Monat
+  ohne Hinweis; ihren Solar-Anteil rechnet eedc nur aus den Monaten, in denen Ladung und Netzladung beide einen Wert
+  haben, statt aus ungleichen Teilen. In *Auswertungen → Finanzen* zeigt ein Kennwert ohne Wert in jedem Monat „—“ statt
+  0 €; zählt er nur einen Teil der Monate, steht „unvollständig“ dabei, und die Durchschnitte teilen durch die Monate mit
+  Wert statt durch alle. Ein Monat ohne Netto-Ertrag hat im Diagramm „Kumulierter Netto-Ertrag (PV)“ keinen Punkt mehr,
+  statt die Linie waagerecht weiterzuführen; im CSV-Export bleibt seine Zelle leer. Im Verlauf von *Cockpit → Jahr* ist
+  ein Monat ohne Wert eine Lücke statt einer 0.
+- **Cockpit → Jahr: die Linie „Autarkie“ überbrückt keinen Monat ohne Wert mehr.** In „Verlauf“ (Schalter „Autarkie %“)
+  und in „CO₂-Bilanz“ lief die Linie über einen Monat ohne Autarkie-Wert hinweg zum nächsten Monat, als gäbe es dazwischen
+  einen Wert. Jetzt bricht sie dort ab, wie das Liniendiagramm in Home Assistant bei einer fehlenden Periode; ein kleiner
+  Punkt je Monat hält auch einen einzelnen Monat zwischen zwei Lücken sichtbar. Eine 0 % bleibt ein Punkt bei 0.
+- **Cockpit → Tag: Netz getrennt, „Verfügbare Energie“ ohne Wert „—“.** Die Fläche „Stromnetz“ im Diagramm verrechnete
+  Bezug und Einspeisung derselben Stunde zu einer Zahl. Jetzt zeigt das Diagramm den Bezug über und die Einspeisung unter
+  der Nulllinie getrennt, wie die Tabelle darunter. Hatten in einer Stunde weder PV noch Speicher noch ein weiterer
+  Erzeuger einen Wert, stand in der Spalte „Verfügbare Energie“ der Stundenwerte-Tabelle 0,00 — als wäre nichts erzeugt
+  worden. Jetzt steht dort „—“; hat einer davon einen Wert, steht die Summe der vorhandenen Werte. Die Summenzeile zählt
+  die Stunden mit Wert und zeigt „—“, wenn keine Stunde einen hat. Ein negativer Rundungsrest steht in der Tabelle nicht
+  mehr als „-0,00“, sondern als „0,00“. Im Diagramm folgt die gestrichelte Linie „Verfügbare Energie“ derselben Regel:
+  eine Stunde ohne Wert hat dort keinen Punkt, die Linie setzt aus, statt auf 0 zu fallen; ein einzelner Stundenwert
+  zwischen zwei Lücken trägt einen Punkt und bleibt sichtbar.
+- ***Cockpit → Monat*: „Erzeugung & Verbrauch nach Kategorie“ passen zu den Kennzahlen.** Die Balken summierten die
+  Tage des Monats, die Kennzahlen darüber kommen aus den Monatswerten — mit Monatsabschluss aus dem Abschluss. Fehlten Tage
+  oder war der Monat abgeschlossen, standen Balken, die weit von der Kennzahl daneben lagen, und Balken neben „—“; ein
+  negativer Restverbrauch stand als positiver Balken. Jetzt kommen die Balken aus denselben Monatswerten wie die Kennzahlen:
+  eine Kategorie ohne Wert hat keinen Balken, eine 0 bleibt 0, der Restverbrauch steht nur, wenn jeder einzeln erfasste
+  Verbraucher einen Wert hat, und nie negativ. Fehlt der Restverbrauch, zeigt die Sicht bei ihm und bei den Anteilen der
+  Verbraucher „—“. In einem vergangenen Monat ohne Abschluss stehen Balken nur, wenn die Tageswerte vom ersten bis zum
+  letzten Tag des Monats reichen. „Wallbox / E-Auto“ zeigt die gespeicherte Ladung der Wallbox; ist keine Wallbox in
+  Betrieb, die Heimladung, die beim E-Auto unter „Heim: gesamt“ eingetragen ist. Der PDF-Monatsbericht folgt derselben
+  Regel: eine Kategorie mit 0 kWh steht dort mit 0, und fehlt der Restverbrauch, steht er mit „–“, und die Verbraucher
+  tragen keinen Anteil.
+- **Speicher-Hub: ohne vollständige Werte keine Quote und keine Ersparnis.** Fehlt im Speicher-Hub einem Monat der Wert für
+  Ladung oder Entladung, zeigt die Monatsreihe „—“ statt 0 kWh; „Ladung gesamt“ ist die Summe der Monate mit Wert, ebenso
+  Entladung, Vollzyklen und Verlust im Kopf und in der Jahresbilanz, ohne einen solchen Monat „—“. Fehlt einem Monat Ladung
+  oder Entladung, zeigen Wirkungsgrad, Verlust und Zyklen je Monat im Kopf „—“ statt einer Zahl aus ungleichen Teilsummen,
+  ebenso die PV-Ladung, wenn eine Ladung fehlt, und der Verlust des Jahres in der Jahresbilanz; der Wirkungsgrad-Verlauf
+  lässt einen Zeitraum mit einem solchen Monat als Lücke. Ersparnis, PV-Anteil, Arbitrage-Gewinn und IST-Wirkungsgrad
+  rechnete der Hub in diesem Fall aus den übrigen Monaten, als wäre der Monat leer; jetzt zeigen diese Kacheln „—“.
+  Ladung, Entladung und Durchsatz sind die Summe der Monate mit Wert und tragen das Zeichen „siehe Daten-Checker“, wenn
+  ein Befund den Monat nennt („Entladung an einem Speicher nicht erfasst“ bzw. „Monatswert eines Geräts fehlt“); in der
+  Jahresbilanz steht das Zeichen am Jahr. Im Speicher-Hub gilt dasselbe für einen Monat, für den der Speicher gar keinen
+  Monatswert hat, obwohl die Anlage den Monat führt (ab der Anschaffung): der Hub zählt ihn als Monat ohne Ladung und ohne
+  Entladung, zeigt für ihn keine Zeile mit 0, und Kopf und Jahr tragen das Zeichen „siehe Daten-Checker“ zum Befund
+  „Monatswert eines Geräts fehlt“ – Hub und Daten-Checker nennen dieselben Monate. Auch das Attribut
+  „Wirkungsgrad-Messung“ des Home-Assistant-Sensors „Speicherstrom kostet“ nennt bei einem Monat ohne Ladung oder
+  Entladung „monat-ohne-wert“; der Sensor rechnet dann mit dem gepflegten Wirkungsgrad, ohne einen gepflegten hat er
+  keinen Wert.
+- **Bester Tag, schwächster Tag und Ø je Tag ohne Tage mit Lücke am Rand.** Im PDF-Monatsbericht zählte ein Tag, an dem
+  der PV-Zähler nur einen Teil des Tages lieferte (erster Ausfalltag, Tag der Rückkehr), als schwächster Tag und zog den
+  Durchschnitt nach unten. Jetzt zählen solche Tage dort nicht; ein Tag mit gemessenen 0 kWh zählt. Der
+  PDF-Monatsbericht nennt „Tage ohne Lücke am Rand: N von M“, wenn er Tage mit Lücke am Rand auslässt.
+- **PDF-Jahresbericht: ohne erfundene Zahl.** Ohne eingetragene kWp zeigt der spezifische Ertrag „–“ statt 0 kWh/kWp,
+  auch je Zeile des String-Vergleichs. Fehlt einem Monat die Wärmepumpe, zeigt die Rendite „–“ statt eines Prozentwerts
+  aus einem Teil der Monate. Zählt der Bericht einen Monat ohne Einspeisung oder Netzbezug, tragen die Summenzeile der
+  Monatstabelle, Einspeise-Erlös, Eigenverbrauchs-Ersparnis, Netto-Ertrag, Netto nach Betriebskosten und Amortisation
+  „unvollständig“; zählt er einen Monat nur mit seiner PV-Erzeugung, weil Einspeisung oder Netzbezug nicht erfasst sind,
+  tragen auch die Kacheln Eigenverbrauch, Einspeisung, Netzbezug, Autarkie und Eigenverbrauchsquote „unvollständig“.
+  Fehlten einem Monat die Werte — noch keine Zählerdaten oder Einspeisung bzw. Netzbezug nicht erfasst —, stand er im
+  Diagramm „Autarkie“ als Punkt bei 0 %, und die Linie fiel dorthin ab. Jetzt hat er keinen Punkt; Linie und Fläche
+  setzen am nächsten Monat mit Wert wieder an. Eine gemessene 0 % bleibt ein Punkt. Bei einer Anlage mit Abgabe an
+  Dritte stand die Kachel „Abgabe an Dritte“ in den Jahres-Kennzahlen fünfmal, jetzt einmal.
+- **Wärmepumpe: Zahlen je Gerät, Ersparnis und Betriebsmodus.**
+  *Zahlen je Gerät:* Lieferte eine von mehreren Wärmepumpen an einem Tag oder im laufenden Monat nur Kompressor-Starts oder
+  Betriebsstunden, aber keinen Strom- und keinen Wärmewert, zählte sie in der Summe der Kachel, fehlte aber in der
+  Tabelle „Zahlen je Gerät“. Jetzt hat sie ihre Zeile, mit „—“ bei Strom und Wärme. Ebenso bleibt eine Wärmepumpe mit
+  gemessenen 0 kWh Strom oder Wärme in der Tabelle, auch wenn die andere Größe fehlt.
+  *Ersparnis:* Hast du mehrere Wärmepumpen und liefert eine davon in einem Monat weder Strom noch Wärme, zählte die
+  Ersparnis nur die übrigen, ohne Hinweis. Jetzt steht an der Ersparnis „unvollständig“ — in *Cockpit → Monat*, in
+  *Cockpit → Jahr* (sobald ein Monat des Jahres so ist), im PDF-Monatsbericht und im PDF-Jahresbericht an der Zeile
+  „+ WP-Ersparnis“. Eine gemessene 0 zählt als Wert; mit einer Wärmepumpe ändert sich nichts. Trug die Kachel der
+  Wärmepumpen-Ersparnis einen Vorbehalt (etwa „unvollständig“), standen die Zeilen der Wärmepumpen-Ersparnis im T-Konto
+  ohne ihn da; jetzt nennt ihn jede dieser Zeilen, auch die Zeile je Wärmepumpe.
+  *Betriebsmodus:* Erfasst eedc den Strom je Betriebsart aus deinem Stromzähler und dem Betriebsmodus, und hatte diese
+  Mitschrift an einem Tag oder in einem Monat noch keine Werte (etwa weil der Betriebsmodus erst später zugeordnet wurde),
+  nahm eedc für alle Wärmepumpen der Anlage die gespeicherte Tageszeile — auch für die Strom- und Wärmezähler, die Werte
+  hatten. Jetzt zeigen diese Zähler ihre Menge wie in Home Assistant, in *Cockpit → Tag* und *Cockpit → Monat*; die
+  Aufteilung nach Betriebsart kommt an solchen Tagen aus den gespeicherten Stundenwerten, was sie nicht tragen, steht
+  unter „nicht aufgeteilt“. Hat ein zugeordneter Zähler an einem solchen Tag keine Werte, steht dort „—“ statt 0. In den
+  Stundenwerten des Tages bleibt eine Stunde ohne Zählerstand leer, ihre Menge steht wie in Home Assistant an der
+  nächsten Stunde mit Stand. Ein Zeitraum, in dem noch keiner deiner Wärmepumpen-Zähler zugeordnet war, zeigt weiter die
+  gespeicherte Tageszeile.
 - **Prognose: ein Tag, an dem der PV-Zähler nur einen Teil des Tages liefert, ist kein Vergleichstag.** Der erste Tag eines
   Ausfalls und der Tag, an dem der Zähler zurückkehrt, tragen in Home Assistant nur einen Teil des Ertrags. Prognosegüte,
   Spanne, Lernfaktor und das Korrekturprofil zählen einen solchen Tag nicht mehr; in der Tabelle „Tage des Zeitraums“
   steht sein Ertrag mit „—“ und dem Grund „PV-Zähler deckt den Tag nicht ganz“, ebenso im Tooltip der grauen Kachel des
-  Fehlerkalenders und unter „Stände eines Tages“. Eine kurze Lücke mitten am Tag zählt weiter. *Cockpit → Tag* zeigt weiter den Wert aus Home Assistant.
+  Fehlerkalenders und unter „Stände eines Tages“. Eine kurze Lücke mitten am Tag zählt weiter. *Cockpit → Tag* zeigt
+  weiter den Wert aus Home Assistant.
 - **Prognose: ein PV-Zähler ohne Werte in der Nacht verliert keine Vergleichstage mehr.** Meldet der PV-Zähler nachts keinen
   Stand, trägt der erste Wert am Morgen die Menge seit dem letzten Wert am Abend. Trug er mehr als 0 kWh, galten der Vortag
   und der Tag selbst als „kein Tagesvergleich“ — Prognosegüte, Spanne, Lernfaktor und Korrekturprofil hatten dann kaum
@@ -44,175 +175,32 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   zählen. Beginnt sie vorher, bleibt es bei „kein Tagesvergleich“. Ohne Standort der Anlage gilt jede Stunde als Stunde
   mit Sonne. Auch das Warnzeichen „IST-Daten unvollständig“ am heutigen Ertrag unter *Auswertungen → Prognose* entfällt
   in diesem Fall.
-- **PV-Strings „Alle Jahre“: ohne Wert keine 0.** Trägt ein String in keinem Jahr einen Wert, zeigt die Gesamtsicht für ihn
-  kein IST, keine Abweichung und keine Performance Ratio statt 0 kWh und −100 %; die Summe der Anlage zählt die Strings mit
-  Wert. Im Diagramm „Performance-Entwicklung über Jahre“ ist ein Jahr ohne Performance Ratio eine Lücke statt eines Punkts.
-- **Verteilungsbalken: ohne Wert „—“ statt „0 kWh · 0 %“.** Fehlte im Verteilungsbalken (*Cockpit → Tag*, *Monat*, *Jahr*:
-  Eigenverbrauch und Einspeisung; *Komponenten*, PV: „Erzeugung nach Modul“) einem Teil der Wert, stand er mit
-  „0 kWh · 0 %“ da, als wäre nichts geflossen. Jetzt steht dort „—“ ohne Balken; eine gemessene 0 bleibt 0 kWh. Die übrigen
-  Teile zeigen dann ihre Kilowattstunden, aber keinen Anteil („—“ statt Prozent, kein Balken) — ein Anteil an einer
-  unvollständigen Summe wäre zu hoch. Ein Modul, das in keinem Jahr einen Wert hat, zeigt in „Erzeugung nach Modul“
-  ebenfalls „—“.
-- **Ein Tag mit 0 in Home Assistant zeigt 0, nicht „—“.** Führte Home Assistant bzw. die MQTT-Zählerreihe für einen Tag
-  eine Zeile mit 0 – der Speicher hat nicht geladen oder nicht entladen, ein PV-Modul oder Balkonkraftwerk hat nichts
-  erzeugt –, zeigte eedc an diesem Tag „—“; an einem PV-Gerät mit Zähler stand statt der 0 sogar die Menge aus seiner
-  Leistung. Jetzt steht dort 0: in *Cockpit → Tag*, im Energieprofil, in der Tagestabelle samt der Spalten je Erzeuger und
-  in der Speicher-Tabelle von *Cockpit → Jahr*; ein Monat, dessen Tage an einem solchen Zähler nur 0 tragen, zeigt in
-  *Cockpit → Monat* 0 statt „—“. „—“ bleibt für einen Tag, an dem der Zähler keine Zeile hat. An einem solchen Tag füllt
-  eedc den Wert eines zugeordneten Zählers auch nicht mehr aus einem anderen Weg: nicht aus der gespeicherten Tageszeile
-  (Sonstiges und Wärmepumpe – in *Cockpit → Tag*, im Wärme-Verlauf und in der Aufteilung nach Betriebsart), nicht aus den
-  eigenen Zählerständen im Tagesdetail, und die Karte „Heute“ der E-Mobilität zeigt „—“ statt der Ladung aus der Leistung,
-  wenn der Ladezähler der Wallbox für heute keinen Wert liefert. Die Prognosegüte zählt einen Tag, an dem kein PV-Zähler
-  eine Zeile hat, auch dann nicht mehr mit 0 kWh Ertrag, wenn andere Zähler an diesem Tag Werte führen.
-- **Was aus einer 0 folgt, ist auch 0 — und was aus keinem Wert folgt, „—“.** Mehrere abgeleitete Zahlen zeigten bei einer
-  gemessenen 0 „—“ oder bei fehlenden Daten 0. Jetzt gilt: Hat der Speicher in einem Monat oder an einem Tag 0 kWh entladen,
-  zeigen *Cockpit → Tag*, *Cockpit → Monat*, *Cockpit → Jahr*, PDF-Monats- und -Jahresbericht, „Monat teilen“, der Block
-  „Hätte mehr Kapazität geholfen?“ im Speicher-Hub und der Home-Assistant-Sensor „Vollzyklen“ 0 Vollzyklen statt „—“, die Auslastung 0 % – auch in der
-  Speicher-Tabelle von *Cockpit → Jahr*; ohne Entladungswert bleibt „—“. Liegt an einem Tag die Erzeugung in keiner
-  Stunde über dem Verbrauch, ist der Überschuss 0 statt leer (ebenso das Defizit, wenn der Verbrauch in keiner Stunde über
-  der Erzeugung liegt) – in der Tagesliste, im Energieprofil und in der Monatssumme;
-  ein Tag, den eedc vor dem Update gespeichert hat, zeigt 0, wenn seine Stundenwerte für die Richtung zusammen 0 ergeben,
-  sonst bleibt er, wie er gespeichert ist; auch das Umlegen von Tagen nach einem Zählerwechsel schreibt eine 0 als 0. Zählt die Wärmepumpe an einem Tag 0 Kompressor-Starts oder 0 Betriebsstunden, zeigen *Cockpit → Tag*,
-  *Cockpit → Monat*, die Tagestabelle, der Wärmepumpen-Hub, der PDF-Jahresbericht und die Home-Assistant-Sensoren 0, und
-  die Kacheln „Kompressor-Starts“ und „Betriebsstunden“ bleiben stehen; ohne Zählerwert entfallen sie wie bisher. Die
-  Monatswerte des Wechselrichter-Connectors (Schnittstelle `/connectors/monatswerte`) führen eine Erzeugung bzw.
-  Speicher-Ladung und -Entladung von 0 kWh als 0, statt das Gerät wegzulassen. Im Block „SOLL/IST pro PV-String“ unter
-  *Auswertungen → Prognose* hat ein Monat, für den ein String keinen Wert hat, kein IST, keine Abweichung und keine
-  Performance Ratio („—“ statt 0 kWh und −100 %); der Monatsverlauf SOLL vs IST lässt einen solchen Monat als Lücke stehen,
-  ein Monat mit 0 bleibt 0, und die Abweichung des Verlaufs rechnet eedc im Backend. Der saisonale Vergleich im
-  Komponenten-Hub der PV-Anlage zeigt „IST Ø“ und „IST Summe“ eines Kalendermonats ohne ein Jahr mit Wert als Lücke statt
-  0. Die Schnittstelle `/cockpit/nachhaltigkeit` liefert die mittlere Autarkie leer statt 0 %, wenn kein Monat eine
-  Autarkie hat. Im Speicher-Hub hat ein Monat ohne Entladungswert in der Monatsreihe „—“ statt 0 kWh; Entladung,
-  Vollzyklen und Verlust im Kopf und in der Jahresbilanz sind die Summe der Monate mit Wert, ohne einen solchen Monat „—“.
-  Im Block „SOLL/IST pro PV-String“ unter *Auswertungen → Prognose* hat ein String ohne einen Monat mit Wert im Jahr kein
-  Jahres-IST, keine Abweichung und
-  keinen spezifischen Ertrag („—“ statt 0 kWh und −100 %).
-- **MQTT: ein Zählerstand „unavailable“ zählt nicht mehr als 0.** Schickte ein Gerät an einem Energie-Topic statt einer
-  Zahl „unavailable“, „unknown“ oder einen leeren Wert, schrieb eedc den letzten Stand einfach weiter mit – die Stunden der
-  Störung bekamen 0 kWh, als wäre nichts geflossen; „nan“ oder „inf“ ging sogar als Zählerstand durch, und bei getrennter
-  Verbindung zum Broker schrieb eedc ebenfalls weiter. Jetzt schreibt eedc für diese Zeit keinen Stand mit – wie Home
-  Assistant, das für eine Stunde ohne gültigen Zustand keine Statistik-Zeile führt –, behält den letzten gültigen Stand für
-  Live, Monatsabschluss und Daten-Checker und schreibt ihn einmal mit, wenn er vor der Störung noch nicht mitgeschrieben war.
-  Mit der nächsten Zahl geht es weiter; die Menge der Lücke steht an der ersten Stunde danach, und der Monat bleibt
-  vollständig. Ein Gerät, das verbunden ist und nur nichts Neues meldet, gilt weiter mit seinem letzten Stand. Die
-  Live-Ansicht „Heute“ und „Gestern“ zeigt bei MQTT eine PV-Erzeugung von 0 kWh als 0, wenn deine PV-Module oder dein
-  Balkonkraftwerk eigene Zählerstände schicken, wie bei Home Assistant.
-- **Speicher-Hub und PV-Strings: ohne vollständige Werte keine Quote.** Fehlt im Speicher-Hub einem Monat der Wert für die
-  Ladung, zeigt die Monatsreihe dort jetzt „—“ statt 0 kWh, wie schon bei der Entladung; „Ladung gesamt“ ist die Summe der
-  Monate mit Wert. Fehlt einem Monat Ladung oder Entladung, zeigen Wirkungsgrad, Verlust und Zyklen je Monat im Kopf „—“
-  statt einer Zahl aus ungleichen Teilsummen, ebenso die PV-Ladung, wenn eine Ladung fehlt, und der Verlust des Jahres in
-  der Jahresbilanz; der Wirkungsgrad-Verlauf lässt einen Zeitraum mit einem solchen Monat als Lücke. Ersparnis, PV-Anteil,
-  Arbitrage-Gewinn und IST-Wirkungsgrad folgen derselben Regel (siehe „Speicher-Hub: ohne Ladung oder Entladung eines
-  Monats keine Ersparnis“). Im Block „SOLL/IST pro PV-String“ unter *Auswertungen → Prognose* zeigt die Summe der Anlage „—“ statt
-  0 kWh, wenn im Jahr kein String einen Wert hat.
-- **Speicher-Hub: ohne Ladung oder Entladung eines Monats keine Ersparnis.** Fehlte einem Monat der Wert für Ladung oder
-  Entladung, rechnete der Speicher-Hub Ersparnis, PV-Anteil, Arbitrage-Gewinn und IST-Wirkungsgrad aus den übrigen Monaten,
-  als wäre der Monat leer. Jetzt zeigen diese Kacheln „—“; Ladung, Entladung und Durchsatz sind die Summe der Monate mit
-  Wert und tragen das Zeichen „siehe Daten-Checker“, wenn ein Befund den Monat nennt („Entladung an einem
-  Speicher nicht erfasst“ bzw. „Monatswert eines Geräts fehlt“). In der Jahresbilanz steht das Zeichen am Jahr. Auch das Attribut
-  „Wirkungsgrad-Messung“ des Home-Assistant-Sensors nennt dann „monat-ohne-wert“ statt einer Zahl.
-  Dasselbe gilt für einen Monat, für den der Speicher gar keinen Monatswert hat, obwohl die Anlage den Monat führt (ab der
-  Anschaffung): der Hub zählt ihn als Monat ohne Ladung und ohne Entladung, zeigt für ihn keine Zeile mit 0, und Kopf und
-  Jahr tragen das Zeichen „siehe Daten-Checker“ zum Befund „Monatswert eines Geräts fehlt“ – Hub und Daten-Checker nennen
-  dieselben Monate.
-- **Cockpit → Tag: Netzbezug und Einspeisung stehen getrennt im Diagramm.** Die Fläche „Stromnetz“ verrechnete Bezug und
-  Einspeisung derselben Stunde zu einer Zahl. Jetzt zeigt das Diagramm den Bezug über und die Einspeisung unter der Nulllinie
-  getrennt, wie die Tabelle darunter. Ein einzelner Stundenwert der Linie „Verfügbare Energie“ zwischen zwei Lücken trägt
-  einen Punkt und bleibt sichtbar.
-- **Bester Tag, schwächster Tag und Ø je Tag ohne Tage mit Lücke am Rand.** Im PDF-Monatsbericht (und in der Schnittstelle der
-  Monatsauswertung des Energieprofils) zählte ein Tag, an dem der PV-Zähler nur einen Teil des Tages lieferte (erster Ausfalltag, Tag der Rückkehr), als schwächster Tag
-  und zog den Durchschnitt nach unten. Jetzt zählen solche Tage dort nicht; ein Tag mit gemessenen 0 kWh zählt. Der
-  PDF-Monatsbericht nennt „Tage ohne Lücke am Rand: N von M“, wenn Tage fehlen.
-- **PDF-Jahresbericht: Spezifischer Ertrag, Rendite und Summen ohne erfundene Zahl.** Ohne eingetragene kWp zeigt der
-  spezifische Ertrag „–“ statt 0 kWh/kWp, auch je Zeile des String-Vergleichs. Fehlt einem Monat die Wärmepumpe, zeigt die Rendite „–“ statt eines Prozentwerts
-  aus einem Teil der Monate. Zählt der Bericht einen Monat ohne Einspeisung oder Netzbezug, tragen die Summenzeile der
-  Monatstabelle, Einspeise-Erlös, Eigenverbrauchs-Ersparnis, Netto-Ertrag, Netto nach Betriebskosten und Amortisation
-  „unvollständig“.
-- **Wärmepumpe „Zahlen je Gerät“: jedes Gerät mit Wert hat seine Zeile.** Lieferte eine von mehreren Wärmepumpen an einem
-  Tag oder im laufenden Monat nur Kompressor-Starts oder Betriebsstunden, aber keinen Strom- und keinen Wärmewert, zählte
-  sie in der Summe der Kachel, fehlte aber in der Tabelle. Jetzt hat sie ihre Zeile, mit „—“ bei Strom und Wärme. Ebenso
-  bleibt eine Wärmepumpe mit gemessenen 0 kWh Strom oder Wärme in der Tabelle, auch wenn die andere Größe fehlt.
-- **T-Konto: die Wärmepumpen-Ersparnis trägt denselben Hinweis wie ihre Kachel.** Trug die Kachel der
-  Wärmepumpen-Ersparnis einen Vorbehalt (etwa „unvollständig“), stand die Zeile „WP-Ersparnis“ im T-Konto ohne ihn da.
-  Jetzt nennt die Zeile ihn ebenfalls.
-- **Summenzeilen über einen Teil der Zeilen heißen „unvollständig“.** Fehlte in einer Tabelle einer Zeile der Wert, zählte
-  die Summenzeile die übrigen Zeilen und stand ohne Hinweis da; der Vergleich mit dem Vorjahr nannte dann eine Differenz
-  und eine Prozentzahl aus ungleichen Teilen (etwa „30 Tage 175 · Vorperiode 1.588 · −89 %“, wenn der Zähler ab dem 7. des
-  Monats keine Werte lieferte). Jetzt steht unter einer solchen Summe oder einem solchen Mittelwert das Wort
-  „unvollständig“, und Differenz und Prozent zeigen „—“ — auch, wenn der Vorperiode ein Wert fehlt. Eine 0 ist ein Wert und
-  macht nichts unvollständig. Das gilt für *Auswertungen → Tabelle* (Tage, Monate, Jahre; im CSV-Export steht in der
-  Summenzeile „(unvollständig: …)“ mit den betroffenen Spalten), für die Tabellenansicht der Diagramme, für „Speicher im
-  Jahr“ in *Cockpit → Jahr* (die Auslastung der Gesamtzeile und der Saison-Fenster zeigt dann „—“) und für „Monatliche
-  Details“ in *Auswertungen → Prognose* (ein Monat ohne Wert zeigt „—“ statt „-“; fehlt einem Monat der Wert, zeigen
-  Abweichung und Prozent des Jahres „—“). In *Auswertungen → Finanzen* zeigt ein Kennwert ohne Wert in jedem Monat „—“
-  statt 0 €; zählt er nur einen Teil der Monate, steht „unvollständig“ davor, und die Durchschnitte teilen durch die Monate
-  mit Wert statt durch alle. Im Verlauf von *Cockpit → Jahr* ist ein Monat ohne Wert eine Lücke statt einer 0.
-- **Weitere Summen über einen Teil der Monate heißen „unvollständig“.** In *Cockpit → Jahr* trägt die Gesamtzeile von
-  „Speicher im Jahr“ jetzt auch dann „unvollständig“, wenn der Speicher in einem Monat in Betrieb war, aber weder Ladung
-  noch Entladung einen Wert hat — bisher fehlte der Monat ohne Hinweis. Den Solar-Anteil der Gesamtzeile rechnet eedc
-  jetzt nur aus den Monaten, in denen Ladung und Netzladung beide einen Wert haben, statt aus ungleichen Teilen. In
-  *Auswertungen → Finanzen* hat ein Monat ohne Netto-Ertrag im Diagramm „Kumulierter Netto-Ertrag (PV)“ keinen Punkt mehr,
-  statt die Linie waagerecht weiterzuführen; im CSV-Export bleibt seine Zelle leer. Die Schnittstelle von *Cockpit →
-  Übersicht* und der Komponenten-Zeitreihe liefert für einen Monat, in dem keine Wärmepumpe eine Zeile hat, keine
-  Wärmepumpen-Ersparnis mehr statt 0 € und nennt die Zahl solcher Monate; ein Standby-Monat bleibt 0 €.
-- **PDF-Jahresbericht: ein Monat ohne Wert hat im Autarkie-Diagramm keinen Punkt.** Fehlten einem Monat die Werte —
-  noch keine Zählerdaten oder Einspeisung bzw. Netzbezug nicht erfasst —, stand er im Diagramm „Autarkie“ als Punkt bei
-  0 %, und die Linie fiel dorthin ab. Jetzt hat er keinen Punkt; Linie und Fläche setzen am nächsten Monat mit Wert wieder
-  an. Eine gemessene 0 % bleibt ein Punkt. Zählt der Bericht einen Monat nur mit seiner PV-Erzeugung, weil Einspeisung oder
-  Netzbezug nicht erfasst sind, tragen die Kacheln Eigenverbrauch, Einspeisung, Netzbezug, Autarkie,
-  Eigenverbrauchsquote und Netto-Ertrag jetzt „unvollständig“.
-- **Cockpit → Jahr: die Linie „Autarkie“ überbrückt keinen Monat ohne Wert mehr.** In „Verlauf“ (Schalter „Autarkie %“)
-  und in „CO₂-Bilanz“ lief die Linie über einen Monat ohne Autarkie-Wert hinweg zum nächsten Monat, als gäbe es dazwischen
-  einen Wert. Jetzt bricht sie dort ab, wie das Liniendiagramm in Home Assistant bei einer fehlenden Periode; ein kleiner
-  Punkt je Monat hält auch einen einzelnen Monat zwischen zwei Lücken sichtbar. Eine 0 % bleibt ein Punkt bei 0.
-- **Daten-Checker: „seit …“ nennt den wirklichen Beginn der Lücke.** Begann die Lücke eines Zählers vor den letzten 90
-  Tagen, nannten „Zähler liefert an ganzen Tagen keine Werte“ und „PV-Zähler liefert keine Stundenwerte“ den ersten Tag
-  der 90 Tage als Beginn. Jetzt steht dort der Tag, an dem der Zähler aufgehört hat zu liefern, und die Zahl der Tage
-  heißt „… der letzten 90 Tage“.
 - **Home-Assistant-Sensor „Prognose-Abweichung heute“: ohne Messung kein −100 %.** Hatte der PV-Zähler am laufenden Tag
   noch keinen Stundenwert geliefert (etwa weil der Wechselrichter offline war), rechnete eedc für heute mit 0 kWh, und der
   Sensor stand ab der ersten Sonnenstunde auf −100 % — „Prognose-Abweichung auffällig“ konnte dann auf „an“ gehen. Jetzt
   sind beide Sensoren in diesem Fall „unbekannt“, bis der Zähler den ersten Wert des Tages liefert; eine gemessene 0 bleibt
   0. „PV-Prognose heute (nachgeführt)“ und die Anzeige „Bis jetzt“ bleiben, wie sie waren.
-- **MQTT: „nan“ oder „inf“ an einem Live-Topic ist kein Wert.** Schickte ein Gerät an einem Live-Topic (Leistung,
-  Ladestand, Temperatur) „nan“ oder „inf“, übernahm eedc das als Zahl in die Live-Ansicht und den gleitenden Mittelwert.
-  Jetzt wird ein solcher Wert verworfen, wie schon an den Energie-Topics; der letzte gültige Wert bleibt.
-- ***Cockpit → Monat*: „Erzeugung und Verbrauch nach Kategorie“ passen zu den Kennzahlen.** Die Balken summierten die
-  Tage des Monats, die Kennzahlen darüber kommen aus den Monatswerten — mit Monatsabschluss aus dem Abschluss. Fehlten Tage
-  oder war der Monat abgeschlossen, standen Balken, die weit von der Kennzahl daneben lagen, und Balken neben „—“; ein
-  negativer Restverbrauch stand als positiver Balken. Jetzt kommen die Balken aus denselben Monatswerten wie die Kennzahlen:
-  eine Kategorie ohne Wert hat keinen Balken, eine 0 bleibt 0, der Restverbrauch steht nur, wenn jeder einzeln erfasste
-  Verbraucher einen Wert hat, und nie negativ. In einem vergangenen Monat ohne Abschluss stehen Balken nur, wenn die
-  Tageswerte vom ersten bis zum letzten Tag des Monats reichen. „Wallbox/E-Auto“ zeigt die gespeicherte Ladung der
-  Wallbox. Dasselbe gilt im PDF-Monatsbericht. Fehlt der Restverbrauch, zeigt die Sicht bei ihm und bei den Anteilen der
-  Verbraucher „—“.
-- **Wärmepumpe: „unvollständig“ an der Ersparnis, wenn einem von mehreren Geräten der Monat fehlt.** Hast du mehrere
-  Wärmepumpen und liefert eine davon in einem Monat weder Strom noch Wärme, zählte die Ersparnis nur die übrigen, ohne
-  Hinweis. Jetzt steht an der Ersparnis „unvollständig“ — in *Cockpit → Monat*, in *Cockpit → Jahr* (sobald ein Monat
-  des Jahres so ist), im PDF-Monatsbericht und im PDF-Jahresbericht an der Zeile „+ WP-Ersparnis“. Eine gemessene 0 zählt als Wert; mit einer Wärmepumpe ändert sich nichts.
-- **Wärmepumpe mit Betriebsmodus: die Zähler zählen auch vor dem Beginn der Mitschrift.** Erfasst eedc den Strom je
-  Betriebsart aus deinem Stromzähler und dem Betriebsmodus, und hatte diese Mitschrift an einem Tag oder in einem Monat
-  noch keine Werte (etwa weil der Betriebsmodus erst später zugeordnet wurde), nahm eedc für alle Wärmepumpen der Anlage
-  die gespeicherte Tageszeile — auch für die Strom- und Wärmezähler, die Werte hatten. Jetzt zeigen diese Zähler ihre
-  Menge wie in Home Assistant, in *Cockpit → Tag* und *Cockpit → Monat*; die Aufteilung nach Betriebsart kommt an
-  solchen Tagen aus den gespeicherten Stundenwerten, was sie nicht tragen, steht unter „nicht aufgeteilt“. Hat ein
-  zugeordneter Zähler an einem solchen Tag keine Werte, steht dort „—“ statt 0. In den Stundenwerten des Tages bleibt eine Stunde ohne
-  Zählerstand leer, ihre Menge steht wie in Home Assistant an der nächsten Stunde mit Stand. Ein Zeitraum, in dem noch
-  keiner deiner Wärmepumpen-Zähler zugeordnet war, zeigt weiter die gespeicherte Tageszeile.
+- **MQTT: „unavailable“, „nan“ oder „inf“ ist kein Wert.** Schickte ein Gerät an einem Energie-Topic statt einer Zahl
+  „unavailable“, „unknown“ oder einen leeren Wert, schrieb eedc den letzten Stand einfach weiter mit – die Stunden der
+  Störung bekamen 0 kWh, als wäre nichts geflossen; „nan“ oder „inf“ ging sogar als Zählerstand durch, und bei getrennter
+  Verbindung zum Broker schrieb eedc ebenfalls weiter. Jetzt schreibt eedc für diese Zeit keinen Stand mit – wie Home
+  Assistant, das für eine Stunde ohne gültigen Zustand keine Statistik-Zeile führt –, behält den letzten gültigen Stand für
+  Live, Monatsabschluss und Daten-Checker und schreibt ihn einmal mit, wenn er vor der Störung noch nicht mitgeschrieben war.
+  Mit der nächsten Zahl geht es weiter; die Menge der Lücke steht an der ersten Stunde danach, und der Monat bleibt
+  vollständig. Ein Gerät, das verbunden ist und nur nichts Neues meldet, gilt weiter mit seinem letzten Stand. Schickte
+  ein Gerät an einem Live-Topic (Leistung, Ladestand, Temperatur) „nan“ oder „inf“, übernahm eedc das als Zahl in die
+  Live-Ansicht und den gleitenden Mittelwert; jetzt wird ein solcher Wert verworfen, der letzte gültige Wert bleibt. Die
+  Live-Ansicht „Heute“ und „Gestern“ zeigt bei MQTT eine PV-Erzeugung von 0 kWh als 0, wenn deine PV-Module oder dein
+  Balkonkraftwerk eigene Zählerstände schicken, wie bei Home Assistant.
+- **Daten-Checker „PV-Zähler liefert keine Stundenwerte“: der Beginn der Lücke stimmt.** Begann die Lücke eines PV-Zählers
+  vor den letzten 90 Tagen, nannte der Hinweis den ersten Tag der 90 Tage als Beginn. Jetzt steht dort der Zeitpunkt, an
+  dem der Zähler aufgehört hat zu liefern (Tag und Stunde), und die Zahl der Tage heißt „… der letzten 90 Tage“.
 - ***Auswertungen → ROI*: hochgerechnet nur aus Monaten mit Netzwerten.** Für ein unvollständiges Jahr rechnete die
   PV-Zeile Einspeisung und Eigenverbrauch auf zwölf Monate hoch — dabei zählte ein Monat ohne erfasste Einspeisung und
   Netzbezug als Monat mit 0, und ein Monat mit Zählerdaten, aber ohne Monatszeile, trug seine Erzeugung bei, ohne
   mitgezählt zu werden. Jetzt kommen Mengen, Monatszahl und PVGIS-Gewichtung aus denselben Monaten: denen mit erfasster
-  Einspeisung und erfasstem Netzbezug. Der Hinweis „… aus N Monaten“ nennt diese Zahl. Dasselbe gilt im PDF-Finanzbericht.
-- **PDF-Jahresbericht: die Kachel „Abgabe an Dritte“ steht einmal.** Bei einer Anlage mit Abgabe an Dritte stand die
-  Kachel in den Jahres-Kennzahlen fünfmal.
-- **Cockpit → Tag, Stundenwerte-Tabelle: „Verfügbare Energie“ ohne Wert zeigt „—“.** Hatten in einer Stunde weder PV
-  noch Speicher noch ein weiterer Erzeuger einen Wert, stand in der Spalte „Verfügbare Energie“ 0,00 — als wäre nichts
-  erzeugt worden. Jetzt steht dort „—“; hat einer davon einen Wert, steht die Summe der vorhandenen Werte. Die
-  Summenzeile zählt die Stunden mit Wert und zeigt „—“, wenn keine Stunde einen hat. Ein negativer Rundungsrest steht
-  in der Tabelle nicht mehr als „-0,00“, sondern als „0,00“.
-  Im Diagramm des Tagesverlaufs folgt die gestrichelte Linie „Verfügbare Energie“ derselben Regel: eine Stunde
-  ohne Wert hat dort keinen Punkt, die Linie setzt aus, statt auf 0 zu fallen.
+  Einspeisung und erfasstem Netzbezug. Der Hinweis zur Hochrechnung nennt, aus wie vielen dieser Monate hochgerechnet
+  ist. Dasselbe gilt im PDF-Finanzbericht.
 - **Daten-Checker „Keine Monatsdaten vorhanden“: der Lösungsweg nennt die Sensoren in Home Assistant.** Bis der erste
   Monat gespeichert ist, liefert eedc keine Sensoren an Home Assistant; der Lösungsweg sagt das jetzt.
 - **Eine neue Komponente oder Anlage übernimmt nichts mehr von einer gelöschten.** Nach dem Löschen konnte die nächste
@@ -235,7 +223,6 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   alles, wie es war. Die Stundentabelle und *Auswertungen → Tabelle* zeigen weiter die Summe. Im PDF-Jahresbericht
   steht in diesem Fall je Gerät eine Zeile mit Starts, Betriebsstunden und „Ø Laufzeit pro Start“; die Summen-Zeilen
   heißen „(Summe der Geräte)“, eine gemeinsame „Ø Laufzeit pro Start“ über alle Geräte gibt es nicht mehr.
-
 - **Symbol „siehe Daten-Checker“ am fehlenden Wert.** Fehlt in *Cockpit → Tag* der Wert für PV-Erzeugung, Einspeisung
   oder Netzbezug, weil der zugeordnete Zähler an diesem Tag keine Werte geliefert hat, steht neben dem „—“ das Zeichen des
   Daten-Checkers. Mit der Maus (auf dem Handy: einmal antippen) zeigt es den Grund in einer Zeile, ein Klick (zweites
@@ -246,28 +233,29 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   kein vollständiger Wert vor“ entfällt dafür; neben dem Zeichen steht kein Satz zum Grund, auch nicht „nicht erfasst“
   an einer Größe ohne Zähler. In *Cockpit → Jahr* steht es über dem Vergleich (IST, Vorjahr, Ø) neben
   „Summe unvollständig“, mit der Zahl der Befunde und je Befund einer Zeile mit Größe und Monaten; der Satz „… ohne Wert —
-  für diesen Monat liegt keine Menge vor“ steht nur noch für einen Monat, an dessen Größen kein Zeichen steht. Vor dem ersten Wert eines
-  Zählers und im laufenden Monat steht am „—“ nichts. Steht das Zeichen für eine Warnung, hat es jetzt
+  für diesen Monat liegt keine Menge vor“ steht nur noch für einen Monat, an dessen Größen kein Zeichen steht. Vor dem
+  ersten Wert eines Zählers und im laufenden Monat steht am „—“ nichts. Steht das Zeichen für eine Warnung, hat es jetzt
   dieselbe Farbe wie in der Status-Fußzeile (bisher ein helleres Gelb).
 - **Daten-Checker: „Zähler hat für abgeschlossene Monate keinen Monatswert“.** Ist PV-Erzeugung, Einspeisung oder
   Netzbezug ein Zähler zugeordnet und führt er für einen abgeschlossenen Monat keine Menge, ohne dass ein Monatsabschluss
-  das Feld trägt, nennt der Daten-Checker das Feld unter „Energieprofil — Zähler-Abdeckung“ mit Zähler, Zeiträumen und Zahl
+  das Feld trägt, nennt der Daten-Checker das Feld unter „Energieprofil – Zähler-Abdeckung“ mit Zähler, Zeiträumen und Zahl
   der Monate — ab dem Monat, in dem der Zähler seinen ersten Wert geliefert hat, ohne den laufenden Monat. „Zur Zuordnung“
   führt zum Zähler; der Lösungsweg nennt auch den Monatsabschluss. Ein Monat, den „Einspeisung oder Netzbezug nicht
   erfasst“ nennt, bleibt bei diesem Hinweis.
 - **Daten-Checker: „Zähler liefert an ganzen Tagen keine Werte“.** Hatte ein zugeordneter Zähler – Netzbezug,
   Einspeisung, Speicher, Wallbox, Wärmepumpe, Sonstiges – an einem ganzen Tag der letzten 90 Tage keinen einzigen
-  Stundenwert, nachdem er vorher schon geliefert hat, nennt der Daten-Checker ihn unter „Energieprofil — Zähler-Abdeckung“
-  mit Zeitraum und Zahl der Tage; „Zur Zuordnung“ führt zum Zähler. An einem solchen Tag zeigt eedc für den Zähler „—“; die
-  Menge steht an der ersten Stunde, in der er wieder liefert. Läuft die Quelle der Kanäle nicht, steht die Prüfung als
-  „nicht ausführbar“ da. Die Texte von „PV-Zähler liefert keine Stundenwerte“ und „Tage mit Mengen aus den gespeicherten
-  Stundenwerten“ sagen jetzt, dass ein Tag der Lücke „—“ zeigt, nicht 0.
+  Stundenwert, nachdem er vorher schon geliefert hat, nennt der Daten-Checker ihn unter „Energieprofil – Zähler-Abdeckung“
+  mit Zeitraum und Zahl der Tage; „Zur Zuordnung“ führt zum Zähler. Begann die Lücke vor den letzten 90 Tagen, nennt er
+  den Tag, an dem der Zähler aufgehört hat zu liefern, und die Zahl der Tage heißt „… der letzten 90 Tage“. An einem
+  solchen Tag zeigt eedc für den Zähler „—“; die Menge steht an der ersten Stunde, in der er wieder liefert. Läuft die
+  Quelle der Kanäle nicht, steht die Prüfung als „nicht ausführbar“ da. Die Texte von „PV-Zähler liefert keine
+  Stundenwerte“ und „Tage mit Mengen aus den gespeicherten Stundenwerten“ sagen jetzt, dass ein Tag der Lücke „—“ zeigt,
+  nicht 0.
 - **Daten-Checker: „Wallbox: Ladung passt nicht zu PV + Netz“.** Sind für einen Wallbox-Monat Ladung, PV-Ladung und
   Netz-Ladung gespeichert und ergeben PV + Netz nicht die Ladung, zeigte eedc als Ladung des Monats PV + Netz, ohne
   Hinweis. Jetzt nennt der Daten-Checker den Monat unter „Monatsdaten – Plausibilität“ mit den drei Zahlen; „Monat öffnen“
   führt zur Erfassung des Monats. Wer „Ladung gesamt“ und „Ladung PV“ prüft und speichert – auch ohne Änderung –,
   bekommt als Netz-Ladung Ladung gesamt minus Ladung PV.
-
 - **Community: „Ertrag je kWp“ mit derselben Leistung wie das Cockpit.** Die Community teilte den Ertrag jedes Monats durch
   die eingetragene Anlagenleistung aus den Stammdaten. Passte sie nicht zur Summe der PV-Module oder fehlte ein
   Balkonkraftwerk darin, stand auf energy.raunet.eu ein anderer Ertrag je kWp als in *Cockpit → Monat*. eedc sendet jetzt
@@ -301,9 +289,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   lokal“. **Sichtbare Folge:** steht der Zähler eines Strings, während der PV-Gesamtzähler läuft, zeigt eedc als
   PV-Erzeugung die Summe der Strings – im laufenden Monat sofort, im abgeschlossenen, sobald die 0 im Abschluss steht;
   bisher bekam der stehende String den Rest des Gesamtzählers. Autarkie, Eigenverbrauch und Ertrag je kWp folgen dieser
-  Zahl. Ein Sensor, der hängt, während die Sonne scheint, ist ein Fehler an der Quelle: den richtigen Wert eintragen oder
-  das Feld leeren, damit der Gesamtzähler es füllt. Steht der PV-Zähler der Wallbox, obwohl mit Sonnenstrom geladen wurde,
-  zeigt eedc 0 % wie Home Assistant; soll eedc den Anteil aus den Stundenwerten berechnen, leere das Feld „Ladung PV“.
+  Zahl. Ein Sensor, der hängt, während die Sonne scheint, ist ein Fehler an der Quelle: prüfe den Sensor in Home
+  Assistant und trag im Monatsabschluss den richtigen Wert ein. Steht der PV-Zähler der Wallbox, obwohl sie mit
+  Sonnenstrom geladen hat, zeigt eedc 0 % wie Home Assistant. Das ist ein Fehler an der Quelle: prüfe den Sensor in Home Assistant und trag im Monatsabschluss den richtigen Wert ein.
   **Auch eine 0 im Monatsabschluss ist 0.** Trägt der Abschluss eines vergangenen Monats eine 0 – eingetragen oder
   importiert –, zeigen *Cockpit → Monat* und *Cockpit → Jahr* jetzt 0; bisher füllte Home Assistant die 0 mit seinem
   Wert (etwa Speicher 0/0 im Abschluss, angezeigt 100/90 kWh aus Home Assistant). Das gilt für PV, Speicher,
@@ -320,7 +308,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   gespeicherten Wert; stimmt er nicht, berichtigst du ihn im Monat oder übernimmst den Wert mit dem Statistik-Import.
 - **Auswertungen → Prognose: NoxCast am Stand „Abend“ mit seiner Vorhersage.** Am Stand „Abend“ ging NoxCast mit
   „Erwartung heute“ in Prognosegüte und Quellen-Vergleich ein – am Abend ist das der Ertrag, den NoxCast selbst gezählt hat,
-  keine Vorhersage. NoxCast stand dort deshalb fast fehlerfrei da und alle anderen Quellen deutlich schlechter. Jetzt zählt
+  keine Vorhersage. Dort lag NoxCast deshalb nahe 0 % Abweichung, die anderen Quellen nicht. Jetzt zählt
   am Stand „Abend“ NoxCasts „Prognose heute“, die NoxCast um 6 Uhr festschreibt. eedc schreibt diesen Wert ab dem Update
   stündlich mit; für frühere Tage hat NoxCast am Stand „Abend“ keinen Wert, der Quellen-Vergleich zählt dort zunächst nur
   die Tage nach dem Update. Die übrigen Stände und „Stände eines Tages“ zeigen NoxCast wie bisher mit „Erwartung heute“.
@@ -331,18 +319,18 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   „Quellen-Vergleich“ nannte den abgefragten Zeitraum („im Zeitraum 17.11.–16.12.2026“), auch wenn nur drei Tage gezählt
   wurden. Jetzt nennt er den ersten und den letzten gezählten Tag und den Stand, für den die Zahlen gelten („Gezählt über
   3 gemeinsame Tage vom 14.12.2026 bis 16.12.2026 · Stand «Abend» (letzter Prognosewert des Tages)“). Die Erklärung des
-  Stands „Abend“ nennt NoxCast eigens.
-- **Auswertungen → Prognose: Zeitraum und Stand im Vollbild des Quellen-Vergleichs.** Im Vollbild des Blocks
-  „Quellen-Vergleich“ stehen Zeitraum und Stand jetzt oben im Kopf. Hat der gewählte Stand keine Zahlen für den Block,
-  bleibt die Wahl stehen, und du kannst zurückschalten.
+  Stands „Abend“ nennt NoxCast eigens. Im Vollbild des Blocks „Quellen-Vergleich“ stehen Zeitraum und Stand jetzt oben im
+  Kopf. Hat der gewählte Stand keine Zahlen für den Block, bleibt die Wahl stehen, und du kannst zurückschalten.
 - **Wärmepumpe: die Arbeitszahl heißt nach ihrem Zeitraum.** An einem Tag, einem Monat und in der Gesamtsicht stand
   dieselbe Zahl als „JAZ“ (Jahresarbeitszahl) oder „AZ“, obwohl sie nur über diesen Zeitraum gerechnet ist. Jetzt heißt
-  sie in *Cockpit → Tag* und *Cockpit → Monat*, im Wärmepumpen-Hub und in *Cockpit → Aussichten* „Arbeitszahl“, je
-  Funktion „Arbeitszahl Heizen“, „Arbeitszahl Warmwasser“, „Arbeitszahl Kühlen“ und „Arbeitszahl ohne Zusatzheizung“;
-  die Live-Zahl in *Komponenten → Wärmepumpe → Überblick* heißt „Arbeitszahl heute“, die Zahl über ein Saison-Fenster im
-  Wärmepumpen-Vergleich „Saison-Arbeitszahl“. „JAZ“ steht nur noch an der Zahl eines Jahres (*Cockpit → Jahr*,
-  PDF-Jahresbericht) und am Planwert „Jahresarbeitszahl (JAZ)“ in den Stammdaten. Die Zahlen selbst sind unverändert;
-  geparkte Kacheln bleiben geparkt, die Sensoren in Home Assistant behalten ihre Namen.
+  sie in *Cockpit → Tag* und *Cockpit → Monat*, im Wärmepumpen-Hub und in *Cockpit → Aussicht* „Arbeitszahl“, je
+  Funktion „Arbeitszahl · Heizen“, „Arbeitszahl · Warmwasser“, „Arbeitszahl · Kühlen“ (im Wärmepumpen-Hub ohne Punkt)
+  und „Arbeitszahl ohne Zusatzheizung“; die Live-Zahl in *Komponenten → Wärmepumpe → Überblick* heißt „Arbeitszahl
+  heute“, die Zahl über ein Saison-Fenster im Wärmepumpen-Vergleich „Saison-Arbeitszahl“. „JAZ“ steht in den Sichten
+  deiner Wärmepumpe nur noch an der Zahl eines Jahres (*Cockpit → Jahr*, PDF-Jahresbericht) und am Planwert
+  „Jahresarbeitszahl (JAZ)“ in den Stammdaten. Die Community-Reiter nennen den Vergleichswert weiter „JAZ“, auch für
+  einen kürzeren Vergleichszeitraum. Die Zahlen selbst sind unverändert; geparkte Kacheln bleiben geparkt, die Sensoren
+  in Home Assistant behalten ihre Namen.
 
 ## [4.4.2] - 2026-12-16
 

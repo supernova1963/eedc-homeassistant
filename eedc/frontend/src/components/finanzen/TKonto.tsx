@@ -294,9 +294,11 @@ export function baueTKonto(d: AktuellerMonatResponse, sonderkosten: number | nul
           formel: inv.formel ?? undefined,
           berechnung: gekappt ? undefined : (inv.berechnung ?? undefined),
           ergebnis: `= ${fmtCalc(ersparnis, 2)} €`,
+          // Lesedurchgang (21.12.2026): die Zeile einer Wärmepumpe trägt den Vorbehalt der Wärmepumpen-Ersparnis wie
+          // die Rückfall-Zeile unten; die Antwort führt ihn für die Summe, nicht je Gerät — also an jeder WP-Zeile.
           hinweis: gekappt
             ? `gekappt auf den Eigenverbrauch der Anlage (Gerät: ${fmtCalc(inv.ersparnis_euro, 2)} €)`
-            : undefined,
+            : inv.typ === 'waermepumpe' ? (d.wp_ersparnis_vorbehalt ?? undefined) : undefined,
         })
       }
       if ((inv.sonstige_ertraege_euro ?? 0) > 0) {
