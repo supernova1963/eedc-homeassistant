@@ -508,7 +508,10 @@ Die Infothek ist deine anlagengebundene Wissensbasis (Verträge, Datenblätter, 
 
 Die Kachel **Berichte & Dokumente** öffnet den Dokumente-Dialog der Anlage. Jede Karte lädt ihr PDF mit einem Klick; **die Einstellungen eines Dokuments stehen in seiner Karte** (Zeitraum beim Jahresbericht, Monat und Themen beim Monatsbericht). Für mehrere Berichte auf einmal gibt es oben rechts **„Mehrere als ZIP"** — dann wählen dieselben Karten aus, statt zu laden.
 
-- **Jahresbericht** (alle KPIs: Energie, Autarkie, Finanzen, CO₂; Diagramme; Monatstabellen; PV-String SOLL/IST).
+- **Jahresbericht** (alle KPIs: Energie, Autarkie, Finanzen, CO₂; Diagramme; Monatstabellen; PV-String SOLL/IST). Ein Monat
+  ohne Wert steht in der Monatstabelle mit „–“ und hat im Autarkie-Diagramm keinen Punkt. Sind in einem Monat Einspeisung oder
+  Netzbezug nicht erfasst, zählt er nur mit seiner PV-Erzeugung; die Kacheln Eigenverbrauch, Einspeisung, Netzbezug, Autarkie,
+  Eigenverbrauchsquote und Netto-Ertrag tragen dann „unvollständig“.
 - **Anlagendokumentation** (Stammdaten, Versorger, Tarif, Komponenten mit Parametern + verknüpften Infothek-Einträgen).
 - **Finanzbericht** und **Infothek-Dossier**.
 - **Monatsbericht** — die Zahlen **eines** Monats im Stil der Cockpit-Monatsansicht, mit Kennzahl-Kacheln, Anteils-Leisten und Diagrammen.

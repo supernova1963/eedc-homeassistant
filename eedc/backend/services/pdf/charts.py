@@ -266,27 +266,36 @@ def energie_fluss_chart(monats_labels: list[str], eigenverbrauch_kwh: list[float
     return _svg_to_data_uri(_wrap("".join(parts), height))
 
 
-def autarkie_chart(monats_labels: list[str], autarkie_prozent: list[float]) -> str:
-    """Linien-/Flächen-Chart für die monatliche Autarkie-Quote (%)."""
+def autarkie_chart(monats_labels: list[str], autarkie_prozent: list[Optional[float]]) -> str:
+    """Linien-/Flächen-Chart für die monatliche Autarkie-Quote (%).
+
+    Ein Monat ohne Wert (``None``: keine Zählerzeile oder Netz nicht erfasst) hat **keinen Punkt**; Linie und Fläche
+    brechen dort ab und setzen am nächsten Monat mit Wert wieder an (keine Linie über einen Monat ohne Wert). Eine
+    gemessene 0 ist ein Wert und bleibt ein Punkt bei 0 (Harte Regel «Zähler und HA-Parität» Nr. 2 und 6). Eine Reihe
+    ohne ``None`` zeichnet genau ein Segment, wie vor dem Bau."""
     height = 250.0
     labels = list(monats_labels)
-    werte = [float(v or 0) for v in autarkie_prozent]
+    werte = [None if v is None else float(v) for v in autarkie_prozent]
     n = max(1, len(labels))
 
-    rawmax = max(werte + [100.0])
+    rawmax = max([v for v in werte if v is not None] + [100.0])
     ystep = _nice_step(rawmax)
     ymax = ystep * math.ceil(rawmax / ystep) if ystep else 100.0
     ymax = ymax or 100.0
 
     parts, pl, pb, pw, ph = _axis_and_grid(labels, ymax, ystep, "Autarkie %", height)
 
-    pts = []
+    segmente: list[list[tuple[float, float]]] = [[]]
     for i, val in enumerate(werte):
+        if val is None:
+            if segmente[-1]:
+                segmente.append([])
+            continue
         cx = pl + pw * (i + 0.5) / n
         y = pb - ph * (val / ymax)
-        pts.append((cx, y))
+        segmente[-1].append((cx, y))
 
-    if pts:
+    for pts in (s for s in segmente if s):
         # Füllfläche unter der Linie
         area = f"{pts[0][0]:.1f},{pb:.1f} " + " ".join(f"{x:.1f},{y:.1f}" for x, y in pts) + f" {pts[-1][0]:.1f},{pb:.1f}"
         parts.append(f'<polygon points="{area}" fill="{_PRIMARY}" fill-opacity="0.15"/>')

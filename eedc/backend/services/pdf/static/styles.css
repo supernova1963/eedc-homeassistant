@@ -96,6 +96,8 @@ th {
 }
 .kpi .label { display: block; font-size: 8.5pt; color: var(--color-muted); }
 .kpi .value { display: block; font-size: 13pt; font-weight: 600; color: var(--color-primary-dark); }
+/* Etappe 1, Lauf 12: «unvollständig» unter dem Wert einer Kachel, deren Summe Monate ohne erfasstes Netz nicht enthält */
+.kpi .unvollstaendig { display: block; font-size: 7.5pt; }
 
 /*
  * Subtile 3-Farben-Linie links (1.5mm).

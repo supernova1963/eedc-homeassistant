@@ -128,7 +128,10 @@ export function JahrCo2Chart({ daten }: { daten: Co2ChartPunkt[] }) {
             <Bar yAxisId="co2" dataKey="co2Pv" name="PV/Eigenverbrauch" stackId="co2" fill={CHART_COLORS.co2Pv} hide={legende.istVersteckt('co2Pv')} />
             <Bar yAxisId="co2" dataKey="co2Wp" name="Wärmepumpe" stackId="co2" fill={CHART_COLORS.co2Wp} hide={legende.istVersteckt('co2Wp')} />
             <Bar yAxisId="co2" dataKey="co2Emob" name="E-Mobilität" stackId="co2" fill={CHART_COLORS.co2Emob} hide={legende.istVersteckt('co2Emob')} />
-            <Line yAxisId="pct" type="monotone" dataKey="autarkie" name="Autarkie" stroke={CHART_COLORS.autarkie} strokeWidth={2} dot={false} connectNulls hide={legende.istVersteckt('autarkie')} />
+            {/* Harte Regel Nr. 2/4 (Etappe 1, Lauf 12): ein Monat ohne Autarkie-Wert hat keinen Punkt, die Linie bricht dort
+                ab (kein `connectNulls`, wie das Liniendiagramm in Home Assistant bei einer fehlenden Periode); die kleinen
+                Punkte halten einen einzelnen Monat zwischen zwei Lücken sichtbar. Eine 0 bleibt ein Punkt bei 0. */}
+            <Line yAxisId="pct" type="monotone" dataKey="autarkie" name="Autarkie" stroke={CHART_COLORS.autarkie} strokeWidth={2} dot={{ r: 2, fill: CHART_COLORS.autarkie, strokeWidth: 0 }} hide={legende.istVersteckt('autarkie')} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>

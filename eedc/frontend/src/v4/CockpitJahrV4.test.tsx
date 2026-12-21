@@ -11,6 +11,8 @@
  * **Datenaufbereitung** (reine Funktionen) und die **Struktur** (Block, Parkbar,
  * Tabellen-Spalten) — keine Pixel.
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, fireEvent } from '@testing-library/react'
 import type { AggregierteMonatsdaten } from '../api/monatsdaten'
@@ -168,6 +170,18 @@ describe('CockpitJahrV4 — CO₂-Zeitreihe: Datenaufbereitung', () => {
     expect(punkte.map((p) => p.co2Wp)).toEqual([20, 20, 20])
     expect(punkte.map((p) => p.co2Emob)).toEqual([10, 10, 10])
     expect(punkte.map((p) => p.autarkie)).toEqual([66, 66, 66])
+    // Etappe 1, Lauf 12 (Harte Regel Nr. 2/4): ein Monat ohne Autarkie-Wert bleibt null, und die Linie überbrückt ihn
+    // nicht (kein `connectNulls`, Punkte je Monat; Deklaration am Quelltext, jsdom zeichnet keine Linien).
+    // Gegenprobe im selben Test: eine gelieferte 0 bleibt 0.
+    const mitLuecke = baueJahrCo2ChartDaten([
+      { ...co2Monat(2025, 1, 100, 130), autarkie_prozent: null },
+      { ...co2Monat(2025, 2, 100, 260), autarkie_prozent: 0 },
+    ], 2025)
+    expect(mitLuecke.map((p) => p.autarkie)).toEqual([null, 0])
+    const quelle = readFileSync(join(process.cwd(), 'src', 'v4', 'JahrCo2Chart.tsx'), 'utf8')
+    const linie = quelle.match(/<Line[^>]*dataKey="autarkie"[^>]*\/>/)?.[0] ?? ''
+    expect(linie).toMatch(/dot=\{\{ r: 2/)
+    expect(linie).not.toMatch(/connectNulls/)
   })
 
   it('sortiert aufsteigend nach Monat und beschriftet mit dem Kurznamen', () => {

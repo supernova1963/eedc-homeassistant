@@ -169,6 +169,9 @@ async def build_jahresbericht_context(
             "einspeisung_kwh": t.einsp_gesamt,
             "netzbezug_kwh": t.netz_gesamt,
             "gesamtverbrauch_kwh": k.gesamtverbrauch,
+            # Etappe 1, Lauf 12: Monate mit Zählerzeile ohne erfasstes Netz (dieselbe Bedingung wie in `_zeile_fuer`,
+            # dort `_zeile_netz_offen`) — die Kacheln ohne sie heißen «unvollständig» (Harte Regel Nr. 6).
+            "monate_netz_offen": sum(1 for f in fakten if f.meta.hat_zaehlerzeile and not f.meta.netz_erfasst),
             "autarkie_prozent": k.autarkie_jahr,
             "ev_quote_prozent": k.ev_quote,
             "spezifischer_ertrag": k.spez_ertrag_jahr,
@@ -608,8 +611,11 @@ async def _monats_tabelle(
         Tabelle druckt dafür „–" (`formatierung.LEER`), nicht „0 kWh", „0,0 %"
         und „0,00 €". Eine 0 ist eine Aussage (ADR-002/P4), ein Monat ohne
         Erfassung keine. Die Jahressummen laufen über die Fakten (`_zeile_fuer`),
-        nicht über diese Zeile, und bleiben unverändert; die Diagramme lesen
-        ``None`` wie bisher die 0 (`charts.py`: ``v or 0``).
+        nicht über diese Zeile, und bleiben unverändert. Das Autarkie-Diagramm
+        zeigt den Monat ohne Punkt, Linie und Fläche brechen dort ab (Etappe 1,
+        Lauf 12, `charts.autarkie_chart`); die Balken der beiden Mengen-Diagramme
+        haben für ihn keine Höhe (`charts.py`: ``v or 0``, ein Balken der Höhe 0
+        ist nicht zu sehen).
         """
         return {
             "jahr": j, "monat": m,
@@ -628,7 +634,8 @@ async def _monats_tabelle(
         ``_leere_zeile``), keine Finanz-Zeile, kein CO₂-PV, nicht in den Energie-Summen. Bis dahin rechnete die 0 einen
         Eigenverbrauch = PV und 100 % Autarkie. Die PV bleibt (Anzeige, spezifischer Ertrag) und die Sonstigen
         Positionen; der Netto-Ertrag der Zeile ist ohne Einspeise-Erlös und EV-Ersparnis nicht ermittelbar (Pflicht-
-        posten der Ergebnis-Leiter, ``berechne_ergebnis``) und steht auf ``None``."""
+        posten der Ergebnis-Leiter, ``berechne_ergebnis``) und steht auf ``None``. Etappe 1, Lauf 12: der Kontext zählt
+        diese Monate (``kpis.monate_netz_offen``) — die Kacheln ohne sie heißen «unvollständig»."""
         nonlocal pv_gesamt
         j, m = fakt.schluessel
         pv = fakt.erzeugung.pv_kwh

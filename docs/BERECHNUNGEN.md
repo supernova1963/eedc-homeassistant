@@ -71,6 +71,18 @@ Monatssumme der Tagesebene — nur dieses Feld und nur, wenn die Tagesebene es e
 mit der Marke „nicht erfasst" und gilt den Sichten nicht als gemessene 0; `meta.netz_erfasst` verlangt Monatszeile **und** beide
 Felder erfasst.
 
+**Im PDF-Jahresbericht** (`services/pdf/builders/jahresbericht.py::_monats_tabelle`; N-650, N-736; Etappe 1, Lauf 12): ein Monat
+ohne Zählerzeile steht in der Monatstabelle mit „–" und hat im Autarkie-Diagramm keinen Punkt — Linie und Fläche brechen dort ab
+und setzen am nächsten Monat mit Wert wieder an (`charts.autarkie_chart`); eine gemessene 0 bleibt ein Punkt bei 0. Ein Monat mit
+Zählerzeile, dessen Netz nicht erfasst ist, zählt mit seiner PV in PV-Erzeugung und spezifischen Ertrag, aber nicht in
+Eigenverbrauch, Einspeisung, Netzbezug, Autarkie, Eigenverbrauchsquote und Netto-Ertrag; gibt es im Berichtszeitraum einen solchen
+Monat (`kpis.monate_netz_offen` ab 1), tragen diese sechs Kacheln das Wort „unvollständig" (Harte Regel Nr. 6).
+
+**In *Cockpit → Jahr*** (`v4/JahrVerlaufChart.tsx`, `v4/JahrCo2Chart.tsx`; Etappe 1, Lauf 12): die Linie „Autarkie" in „Verlauf"
+und in „CO₂-Bilanz" überbrückt einen Monat ohne Autarkie-Wert nicht (kein `connectNulls`) — sie bricht dort ab, wie das
+Liniendiagramm in Home Assistant bei einer fehlenden Statistik-Periode (HA-Frontend `statistics-chart-data.ts`, gelesen
+21.12.2026); ein Punkt je Monat hält einen einzelnen Monat zwischen zwei Lücken sichtbar, eine 0 bleibt ein Punkt bei 0.
+
 > **Grundsatz: ein Zeitraum ist die Differenz zweier Stände** (HA-Bauform S1/S2). Mit Home Assistant spiegelt eedc für jeden
 > zugeordneten Zähler dessen Langzeitstatistik Stunde für Stunde (`kanal_statistik`; ohne HA die eigene Summe aus den
 > MQTT-Rohständen nach HAs Reset-Regel). Die Menge eines Tages, Monats oder Jahres ist **Stand am Ende − Stand am Anfang** — wie

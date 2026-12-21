@@ -222,8 +222,11 @@ export function JahrVerlaufChart({ monate }: { monate: AggregierteMonatsdaten[] 
               </>
             )}
 
+            {/* Harte Regel Nr. 2/4 (Etappe 1, Lauf 12): ein Monat ohne Autarkie-Wert hat keinen Punkt, die Linie bricht dort
+                ab (kein `connectNulls`, wie das Liniendiagramm in Home Assistant bei einer fehlenden Periode); die kleinen
+                Punkte halten einen einzelnen Monat zwischen zwei Lücken sichtbar. Eine 0 bleibt ein Punkt bei 0. */}
             {showAutarkie && view !== 'vergleich' && (
-              <Line yAxisId="pct" type="monotone" dataKey="autarkie" name="Autarkie" stroke={CHART_COLORS.autarkie} strokeWidth={2} dot={false} connectNulls hide={legende.istVersteckt('autarkie')} />
+              <Line yAxisId="pct" type="monotone" dataKey="autarkie" name="Autarkie" stroke={CHART_COLORS.autarkie} strokeWidth={2} dot={{ r: 2, fill: CHART_COLORS.autarkie, strokeWidth: 0 }} hide={legende.istVersteckt('autarkie')} />
             )}
           </ComposedChart>
         </ResponsiveContainer>

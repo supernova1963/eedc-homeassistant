@@ -135,6 +135,19 @@ async def _jahresbericht(db, aid) -> tuple[dict, dict]:
     return next(z for z in ctx["monats_zeilen"] if z["monat"] == M), ctx["kpis"]
 
 
+async def _jahresbericht_unvollstaendig(db, aid) -> list[str]:
+    """Etappe 1, Lauf 12: die Kennzahl-Kacheln des gerenderten Berichts, die «unvollständig» tragen (Beschriftung)."""
+    import re
+
+    from backend.services.pdf.builders.jahresbericht import build_jahresbericht_context
+    from backend.services.pdf.engine import _env, _STATIC_DIR
+
+    ctx = await build_jahresbericht_context(db, aid, J)
+    html = _env.get_template("jahresbericht.html").render(**ctx, static_dir=str(_STATIC_DIR))
+    return re.findall(r'<span class="label">([^<]+)</span><span class="value">[^<]*</span>'
+                      r'<span class="muted unvollstaendig">unvollständig</span>', html)
+
+
 async def _nachhaltigkeit(db, aid):
     from backend.api.routes.cockpit.nachhaltigkeit import get_nachhaltigkeit
 
@@ -186,6 +199,11 @@ async def test_jahresbericht_zeile_leer_und_kpis_ohne_den_monat(db):
     assert kpis["pv_erzeugung_kwh"] == pytest.approx(1200.0)
     assert kpis["eigenverbrauch_kwh"] == pytest.approx(0.0)         # vorher 1200
     assert kpis["autarkie_prozent"] == pytest.approx(0.0)           # vorher 100,0
+    # Etappe 1, Lauf 12: die Kacheln ohne den Monat heißen «unvollständig» — die PV und der spezifische Ertrag zählen
+    # ihn und bleiben ohne Wort. Gegenprobe: `test_erfasste_null_bleibt_ueberall_eine_null` (kein Monat offen, kein Wort).
+    assert kpis["monate_netz_offen"] == 1
+    assert await _jahresbericht_unvollstaendig(db, a.id) == [
+        "Eigenverbrauch", "Einspeisung", "Netzbezug", "Autarkie", "Eigenverbrauchsquote", "Netto-Ertrag"]
 
 
 async def test_nachhaltigkeit_ohne_pv_co2_und_ohne_autarkie(db):
@@ -269,6 +287,8 @@ async def test_erfasste_null_bleibt_ueberall_eine_null(db, quelle):
     assert (zeile["einspeisung_kwh"], zeile["eigenverbrauch_kwh"]) == (0.0, 1200.0)
     assert zeile["autarkie_prozent"] == pytest.approx(80.0)
     assert kpis["autarkie_prozent"] == pytest.approx(80.0)
+    assert kpis["monate_netz_offen"] == 0                           # Etappe 1, Lauf 12: die erfasste 0 ist ein Wert
+    assert await _jahresbericht_unvollstaendig(db, a.id) == []      # … und keine Kachel heißt «unvollständig»
     monat, _ = await _nachhaltigkeit(db, a.id)
     assert monat.autarkie_prozent == pytest.approx(80.0)
     assert monat.co2_pv_kg == pytest.approx(456.0)                  # 1200 × 0,38 — hier ist der EV gemessen

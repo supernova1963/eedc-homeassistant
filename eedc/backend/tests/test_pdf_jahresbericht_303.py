@@ -46,6 +46,32 @@ def test_charts_robust_bei_leeren_daten():
     charts.pv_erzeugung_chart([], [])
     charts.autarkie_chart(["Jan"], [0])
     charts.energie_fluss_chart(["Jan"], [0], [0], [0])
+    # Etappe 1, Lauf 12: ein Monat ohne Wert (``None``) wirft in keinem der drei Diagramme.
+    charts.pv_erzeugung_chart(["Jan", "Feb"], [None, 10.0], [None, 12.0])
+    charts.energie_fluss_chart(["Jan", "Feb"], [None, 5.0], [None, 2.0], [None, 3.0])
+    charts.autarkie_chart(["Jan"], [None])
+
+
+def _svg(uri: str) -> str:
+    import base64
+    return base64.b64decode(uri.split(",", 1)[1]).decode("utf-8")
+
+
+def test_autarkie_chart_monat_ohne_wert_hat_keinen_punkt():
+    """Etappe 1, Lauf 12 (Harte Regel Nr. 2/6): ``None`` ⇒ kein Punkt, Linie und Fläche brechen ab und setzen am
+    nächsten Monat mit Wert wieder an; eine gemessene 0 bleibt ein Punkt (Gegenprobe im selben Test). Eine Reihe ohne
+    ``None`` zeichnet ein Segment wie vor dem Bau. Bis Lauf 11 stand hier ``float(v or 0)`` — der leere Monat lag
+    als Punkt bei 0 auf der Linie."""
+    labels = ["Jan", "Feb", "Mär", "Apr", "Mai"]
+    luecke = _svg(charts.autarkie_chart(labels, [40.0, None, 0.0, 55.0, None]))
+    assert luecke.count("<circle") == 3                 # Jan, Mär (die 0), Apr — Feb und Mai ohne Punkt
+    assert luecke.count("<polyline") == 2 and luecke.count("<polygon") == 2   # [Jan] · [Mär, Apr]
+    voll = _svg(charts.autarkie_chart(labels, [40.0, 10.0, 0.0, 55.0, 70.0]))
+    assert voll.count("<circle") == 5 and voll.count("<polyline") == 1 and voll.count("<polygon") == 1
+    # Gegenprobe: dieselbe Reihe mit 0 statt None zeichnet den Punkt — 0 und «kein Wert» sind zwei Zustände.
+    null = _svg(charts.autarkie_chart(labels, [40.0, 0.0, 0.0, 55.0, 0.0]))
+    assert null.count("<circle") == 5 and null.count("<polyline") == 1
+    assert _svg(charts.autarkie_chart(labels, [None] * 5)).count("<circle") == 0
 
 
 # ── Fixture: Anlage mit PV + Speicher (+ optional E-Auto/V2H) ────────────────
@@ -270,3 +296,8 @@ async def test_n650_monat_ohne_erfassung_traegt_keinen_wert(db):
     assert zeile is not None
     zellen = re.findall(r"<td>(.*?)</td>", zeile.group(1), re.S)
     assert zellen and all(z.strip() == LEER for z in zellen), zellen
+    # Etappe 1, Lauf 12: das Autarkie-Diagramm zeigt den März nicht — elf Punkte, die Linie bricht dort ab
+    # ([Jan, Feb] · [Apr … Dez]). Bis Lauf 11 lag der März als Punkt bei 0 auf der Linie.
+    svg = _svg(ctx["charts"]["autarkie"])
+    assert svg.count("<circle") == 11
+    assert svg.count("<polyline") == 2

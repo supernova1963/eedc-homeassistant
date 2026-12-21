@@ -117,6 +117,16 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   statt die Linie waagerecht weiterzuführen; im CSV-Export bleibt seine Zelle leer. Die Schnittstelle von *Cockpit →
   Übersicht* und der Komponenten-Zeitreihe liefert für einen Monat, in dem keine Wärmepumpe eine Zeile hat, keine
   Wärmepumpen-Ersparnis mehr statt 0 € und nennt die Zahl solcher Monate; ein Standby-Monat bleibt 0 €.
+- **PDF-Jahresbericht: ein Monat ohne Wert hat im Autarkie-Diagramm keinen Punkt.** Fehlten einem Monat die Werte —
+  noch keine Zählerdaten oder Einspeisung bzw. Netzbezug nicht erfasst —, stand er im Diagramm „Autarkie“ als Punkt bei
+  0 %, und die Linie fiel dorthin ab. Jetzt hat er keinen Punkt; Linie und Fläche setzen am nächsten Monat mit Wert wieder
+  an. Eine gemessene 0 % bleibt ein Punkt. Zählt der Bericht einen Monat nur mit seiner PV-Erzeugung, weil Einspeisung oder
+  Netzbezug nicht erfasst sind, tragen die Kacheln Eigenverbrauch, Einspeisung, Netzbezug, Autarkie,
+  Eigenverbrauchsquote und Netto-Ertrag jetzt „unvollständig“.
+- **Cockpit → Jahr: die Linie „Autarkie“ überbrückt keinen Monat ohne Wert mehr.** In „Verlauf“ (Schalter „Autarkie %“)
+  und in „CO₂-Bilanz“ lief die Linie über einen Monat ohne Autarkie-Wert hinweg zum nächsten Monat, als gäbe es dazwischen
+  einen Wert. Jetzt bricht sie dort ab, wie das Liniendiagramm in Home Assistant bei einer fehlenden Periode; ein kleiner
+  Punkt je Monat hält auch einen einzelnen Monat zwischen zwei Lücken sichtbar. Eine 0 % bleibt ein Punkt bei 0.
 - **Daten-Checker: „seit …“ nennt den wirklichen Beginn der Lücke.** Begann die Lücke eines Zählers vor den letzten 90
   Tagen, nannten „Zähler liefert an ganzen Tagen keine Werte“ und „PV-Zähler liefert keine Stundenwerte“ den ersten Tag
   der 90 Tage als Beginn. Jetzt steht dort der Tag, an dem der Zähler aufgehört hat zu liefern, und die Zahl der Tage

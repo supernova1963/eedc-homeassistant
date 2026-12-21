@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { baueJahrChartDaten, jahrTooltipWert, stapelUnterzeile } from './JahrVerlaufChart'
@@ -39,13 +41,20 @@ describe('baueJahrChartDaten', () => {
 
   // Harte Regel Nr. 2/4 (Etappe 1, Lauf 8): ein Monat ohne Wert bleibt null («—» in der Tabellen-Ablesung, Lücke im
   // Chart), keine 0. Gegenprobe im selben Test: eine gelieferte 0 bleibt 0.
+  // Etappe 1, Lauf 12: dasselbe für die Linie «Autarkie» — der Monat ohne Wert bleibt null, und die Linie überbrückt
+  // ihn nicht (kein `connectNulls`, Punkte je Monat). jsdom zeichnet keine Recharts-Linien
+  // ([[reference_recharts_bars_jsdom]]), geprüft wird die Serien-Deklaration am Quelltext.
   it('ein Monat ohne Wert bleibt null, eine 0 bleibt 0', () => {
     const [ohne, null_] = baueJahrChartDaten([
-      md(2025, 5, { einspeisung_kwh: null, speicher_ladung_kwh: null, eauto_km: null }),
-      md(2025, 6, { einspeisung_kwh: 0, speicher_ladung_kwh: 0, eauto_km: 0 }),
+      md(2025, 5, { einspeisung_kwh: null, speicher_ladung_kwh: null, eauto_km: null, autarkie_prozent: null }),
+      md(2025, 6, { einspeisung_kwh: 0, speicher_ladung_kwh: 0, eauto_km: 0, autarkie_prozent: 0 }),
     ])
-    expect([ohne.einspeisung, ohne.speicherLadung, ohne.eautoKm]).toEqual([null, null, null])
-    expect([null_.einspeisung, null_.speicherLadung, null_.eautoKm]).toEqual([0, 0, 0])
+    expect([ohne.einspeisung, ohne.speicherLadung, ohne.eautoKm, ohne.autarkie]).toEqual([null, null, null, null])
+    expect([null_.einspeisung, null_.speicherLadung, null_.eautoKm, null_.autarkie]).toEqual([0, 0, 0, 0])
+    const quelle = readFileSync(join(process.cwd(), 'src', 'v4', 'JahrVerlaufChart.tsx'), 'utf8')
+    const linie = quelle.match(/<Line[^>]*dataKey="autarkie"[^>]*\/>/)?.[0] ?? ''
+    expect(linie).toMatch(/dot=\{\{ r: 2/)
+    expect(linie).not.toMatch(/connectNulls/)
   })
 
   // N-621: der Anteil eines Balkonkraftwerks ohne eigenen Wert am gespeicherten Anlagenwert steckt im
