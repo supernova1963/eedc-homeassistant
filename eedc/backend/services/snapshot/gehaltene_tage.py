@@ -70,7 +70,8 @@ async def lade(db: AsyncSession, anlage_id: int) -> dict[str, dict[date, tuple[s
 async def loeschen(db: AsyncSession, anlage_id: int) -> None:
     """Den Vermerk einer gelöschten Anlage mitlöschen (Abschnitt 4b, Punkt 3) — gerufen von jedem Weg, der eine Anlage löscht
     (``anlagen.delete_anlage``, Import «ersetzen», Demo löschen). Sonst bliebe er stehen und träfe eine neue Anlage, die die
-    Datenbank unter derselben Nummer anlegt (SQLite vergibt die höchste freie Nummer erneut)."""
+    Datenbank unter derselben Nummer anlegt (bis N-883 vergab SQLite die höchste freie Nummer erneut; seither sperrt
+    ``core/nummernvergabe.py`` sie)."""
     from sqlalchemy import delete
 
     from backend.models.settings import Settings

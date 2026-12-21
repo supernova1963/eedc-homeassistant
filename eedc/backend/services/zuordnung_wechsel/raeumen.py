@@ -2,8 +2,9 @@
 
 Die Anlage räumt ``ON DELETE CASCADE`` (mit ``PRAGMA foreign_keys=ON``, ``core/database.py``). Ein Gerät und ein Innengerät
 räumen ausdrücklich — aus demselben Grund wie die Messreihen (N-668, ``api/routes/investitionen/crud.py::_entferne_messreihen``):
-die Schlüssel tragen nur die ID, und SQLite vergibt die ID der zuletzt angelegten Investition neu; blieben die Zeilen liegen,
-gälte der Wechsel der gelöschten für die nächste Investition mit dieser ID.
+die Schlüssel tragen nur die ID, und bis N-883 vergab SQLite die ID der zuletzt angelegten Investition neu (seither sperrt
+``core/nummernvergabe.py`` sie); blieben die Zeilen liegen, gälte der Wechsel der gelöschten für die nächste Investition mit
+dieser ID.
 """
 
 from __future__ import annotations

@@ -24,8 +24,9 @@ einer anderen Installation gehört; der Gerätename zeigt es dem Anwender, der e
 entscheidet nicht). Nach einem Löschen ohne Broker (``ablegen_nach_loeschen``) und in Ablagen von vor N-837 fehlt er.
 
 Nicht eingerichteter Export ⇒ die Zeile wird gelöscht; nicht erreichbarer Broker ⇒ ``pruefbar: false`` ohne Nummern (ein
-altes Ergebnis bleibt nicht stehen). Gelesen werden nur Nummern, zu denen es heute keine Anlage gibt (SQLite vergibt die
-höchste Nummer nach dem Löschen erneut — die neue Anlage publiziert dann über die Reste).
+altes Ergebnis bleibt nicht stehen). Gelesen werden nur Nummern, zu denen es heute keine Anlage gibt (bis N-883 vergab
+SQLite die höchste Nummer nach dem Löschen erneut, und die neue Anlage publizierte dann über die Reste; seither sperrt
+``core/nummernvergabe.py`` sie).
 """
 
 from __future__ import annotations

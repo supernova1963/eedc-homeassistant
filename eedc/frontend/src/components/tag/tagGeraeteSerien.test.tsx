@@ -203,7 +203,7 @@ function wpSerienliste(
 }
 
 /** Σ aller Senkenflächen einer Stunde — genau die Höhe, die K1 festnagelt. */
-function senkenSumme(punkt: Record<string, number | string>, keys: string[]): number {
+function senkenSumme(punkt: Record<string, number | string | null>, keys: string[]): number {
   return keys.reduce((a, k) => a + (typeof punkt[k] === 'number' ? (punkt[k] as number) : 0), 0)
 }
 
@@ -402,7 +402,7 @@ const pvStunde = (pvKw: number, a: number, b: number) => stunde({
   verbrauch_kw: 0, komponenten: { pv_7: a, pv_9: b },
 })
 
-function quellenSumme(punkt: Record<string, number | string>, keys: string[]): number {
+function quellenSumme(punkt: Record<string, number | string | null>, keys: string[]): number {
   return keys.reduce((a, k) => a + (typeof punkt[k] === 'number' ? punkt[k] as number : 0), 0)
 }
 

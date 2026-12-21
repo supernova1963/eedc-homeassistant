@@ -180,6 +180,8 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   erzeugt worden. Jetzt steht dort „—“; hat einer davon einen Wert, steht die Summe der vorhandenen Werte. Die
   Summenzeile zählt die Stunden mit Wert und zeigt „—“, wenn keine Stunde einen hat. Ein negativer Rundungsrest steht
   in der Tabelle nicht mehr als „-0,00“, sondern als „0,00“.
+  Im Diagramm des Tagesverlaufs folgt die gestrichelte Linie „Verfügbare Energie“ derselben Regel: eine Stunde
+  ohne Wert hat dort keinen Punkt, die Linie setzt aus, statt auf 0 zu fallen.
 - **Daten-Checker „Keine Monatsdaten vorhanden“: der Lösungsweg nennt die Sensoren in Home Assistant.** Bis der erste
   Monat gespeichert ist, liefert eedc keine Sensoren an Home Assistant; der Lösungsweg sagt das jetzt.
 - **Eine neue Komponente oder Anlage übernimmt nichts mehr von einer gelöschten.** Nach dem Löschen konnte die nächste

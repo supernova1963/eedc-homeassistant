@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import {
-  berechneHausverbrauch, alsAnzeigewert, erfassteSenken, verfuegbareEnergie, zellenText, TagWerteTabelle,
+  berechneHausverbrauch, alsAnzeigewert, erfassteSenken, verfuegbareEnergie, zellenText, csvZahl, TagWerteTabelle,
 } from './TagWerteTabelle'
 import type { StundenWert, SerieInfo } from '../../api/energie_profil'
 
@@ -227,6 +227,14 @@ describe('Verfügbare Energie — ohne Summanden mit Wert kein Wert', () => {
     expect(zellenText(-0.01, 2)).toBe('-0,01')
     expect(zellenText(-1.25, 2)).toBe('-1,25')
     expect(zellenText(1234.5, 2)).toBe('1.234,50')
+    // Dieselbe Regel in der CSV (Maschinenformat: Punkt, keine Tausender) — vorher «-0.00».
+    expect(csvZahl(-0.001, 2)).toBe('0.00')
+    expect(csvZahl(-0.004, 2)).toBe('0.00')
+    expect(csvZahl(-0, 2)).toBe('0.00')
+    expect(csvZahl(-0.01, 2)).toBe('-0.01')
+    expect(csvZahl(-0.0004, 3)).toBe('0.000')
+    expect(csvZahl(1234.5, 2)).toBe('1234.50')
+    expect(csvZahl(-0.4, 0)).toBe('0')
 
     // Gerendert: Spalte und Σ-Zeile auf derselben Datenlage.
     localStorage.removeItem('eedc_tagesprofil_visible_cols')

@@ -315,7 +315,8 @@ def _sicherheits_text(lg: _Lage) -> str:
 
 def _gleiches_geraet(z: tuple, b: tuple) -> bool:
     """M-12 mit NM-6 (Entscheid Gernot 8.12.2026): dasselbe Gerät = dieselbe Nummer, dieselbe Art **und** dasselbe Anlegedatum
-    (``investitionen.created_at``; leer auf beiden Seiten gilt als gleich) — SQLite vergibt die Nummer eines gelöschten Geräts neu."""
+    (``investitionen.created_at``; leer auf beiden Seiten gilt als gleich) — bis N-883 vergab SQLite die Nummer eines gelöschten Geräts neu;
+    seither sperrt ``core/nummernvergabe.py`` sie."""
     return z[0] == b[0] and str(z[2] or "") == str(b[2] or "")
 
 

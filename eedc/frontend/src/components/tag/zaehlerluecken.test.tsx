@@ -22,7 +22,7 @@ import {
   TagWerteTabelle, spanneDerZeile, summeVerbrauchTag, verworfenHerkunft,
   zeileOhneEigeneMenge, TEXT_ZEILE_ENTHAELT, TEXT_ZEILE_SPAETER,
 } from './TagWerteTabelle'
-import { baueChartDaten, stundenTooltipLabel } from './TagVerlaufChart'
+import { baueChartDaten, stundenTooltipLabel, tagTooltipWert } from './TagVerlaufChart'
 import { baueTagesMeldung } from '../../pages/datenCheckerMeldungen'
 import { baueTagAlsMonat } from '../../v4/TagKomponenten'
 import { tagWerte } from '../../test/factories'
@@ -197,6 +197,43 @@ describe('Tagesverlauf-Chart — Stunde als Bereich je Raster (HA-Bauform S4, S4
   it('Bestandstag (Ende): Slot 11 ist „10–11", Slot 0 „23–24"', () => {
     const p = bau('ende')
     expect([p[11].stunde, p[0].stunde]).toEqual(['10–11', '23–24'])
+  })
+})
+
+/**
+ * Harte Regel «Zähler und HA-Parität» Nr. 2 b, Nr. 4, Nr. 6 (21.12.2026): die Linie «Verfügbare Energie» trägt die
+ * Regel der Stundentabelle (`verfuegbareEnergie`) — ohne Summanden mit Wert kein Punkt (und keine überbrückte Lücke),
+ * sonst die Summe der vorhandenen; eine gemessene 0 bleibt 0. Die Flächen bleiben für die Zeichnung auf der Nulllinie;
+ * der Tooltip zeigt für eine Reihe ohne Wert keine Zahl.
+ */
+describe('Tagesverlauf-Chart — Verfügbare Energie ohne Wert ist keine 0', () => {
+  const BKW: SerieInfo[] = [{ key: 'bkw_7', label: 'Balkon', typ: 'balkonkraftwerk', kategorie: 'pv', seite: 'quelle' }]
+  it('Lücke ohne Wert und ohne Zeile, echte 0 bleibt 0, Summe der vorhandenen; Tooltip ohne erfundene 0', () => {
+    const p = baueChartDaten({
+      daten: [
+        stunde(2, { netzbezug_kw: 0.3 }),                       // Zeile, aber kein Summand mit Wert
+        stunde(3, { pv_kw: 0, batterie_kw: null }),             // gemessene PV-0
+        stunde(4, { batterie_kw: -0.8 }),                       // Ladung: Wert mit Entladung 0
+        stunde(5, { batterie_kw: 0.4 }),                        // nur Entladung
+        stunde(6, { pv_kw: 1.0, batterie_kw: 0.5, komponenten: { bkw_7: 0.2 } }),
+      ],
+      extraErzeuger: BKW, extraVerbraucher: [], erzeugerSerien: [], pvAufgeschluesselt: false, zeigePvRest: false,
+    })
+    expect(p[0].gesamterzeugung).toBeNull()                    // Stunde ohne Zeile
+    expect(p[2].gesamterzeugung).toBeNull()                    // Zeile ohne Summanden mit Wert (vorher 0)
+    expect(p[3].gesamterzeugung).toBe(0)                       // Gegenprobe: echte 0 bleibt 0
+    expect(p[4].gesamterzeugung).toBe(0)
+    expect(p[5].gesamterzeugung).toBe(0.4)
+    expect(p[6].gesamterzeugung).toBe(1.7)
+    // Flächen bleiben für die Zeichnung auf der Nulllinie.
+    expect([p[2].pv, p[2].bat_pos, p[2].bkw_7]).toEqual([0, 0, 0])
+
+    // Tooltip: «kein Wert» und Nulllinie stehen nicht da, ein Wert schon — nie «0,00» für eine Reihe ohne Wert.
+    expect(tagTooltipWert(null)).toBeNull()
+    expect(tagTooltipWert(undefined)).toBeNull()
+    expect(tagTooltipWert(p[2].pv as number)).toBeNull()
+    expect(tagTooltipWert(1.7)).toBe('▲ 1,70 kW')
+    expect(tagTooltipWert(-0.4)).toBe('▼ 0,40 kW')
   })
 })
 

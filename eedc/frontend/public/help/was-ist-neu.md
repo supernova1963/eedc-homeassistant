@@ -75,7 +75,7 @@
 
 **PDF-Jahresbericht: „Abgabe an Dritte“ steht einmal.** Bei einer Anlage mit Abgabe an Dritte stand die Kachel in den Jahres-Kennzahlen fünfmal.
 
-**Cockpit → Tag: „Verfügbare Energie“ ohne Wert zeigt „—“.** Hatten in einer Stunde weder deine PV-Anlage noch dein Speicher noch ein weiterer Erzeuger einen Wert, stand in der Stundenwerte-Tabelle unter „Verfügbare Energie“ 0,00. Jetzt steht dort „—“; hat einer davon einen Wert, steht die Summe der Werte, die da sind. Statt „-0,00“ steht „0,00“. → [Bedienung: Tag](HANDBUCH_BEDIENUNG.md#22-tag)
+**Cockpit → Tag: „Verfügbare Energie“ ohne Wert zeigt „—“.** Hatten in einer Stunde weder deine PV-Anlage noch dein Speicher noch ein weiterer Erzeuger einen Wert, stand in der Stundenwerte-Tabelle unter „Verfügbare Energie“ 0,00. Jetzt steht dort „—“; hat einer davon einen Wert, steht die Summe der Werte, die da sind. Statt „-0,00“ steht „0,00“. Im Diagramm des Tagesverlaufs hat die gestrichelte Linie „Verfügbare Energie“ in einer solchen Stunde keinen Punkt, statt auf 0 zu fallen. → [Bedienung: Tag](HANDBUCH_BEDIENUNG.md#22-tag)
 
 **Daten-Checker „Keine Monatsdaten vorhanden“: auch ohne Sensoren in Home Assistant.** Der Lösungsweg sagt jetzt, dass eedc keine Sensoren an Home Assistant liefert, bis dein erster Monat gespeichert ist. → [Daten-Checker: Keine Monatsdaten vorhanden](HANDBUCH_DATEN_CHECKER.md#keine_monatsdaten)
 

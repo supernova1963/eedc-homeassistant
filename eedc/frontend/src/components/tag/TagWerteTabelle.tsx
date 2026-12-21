@@ -125,6 +125,15 @@ export function zellenText(v: number, dec: number): string {
 }
 
 /**
+ * Dieselbe Regel für die CSV-Zelle: Maschinenformat (Punkt, keine Tausender), ein negativer Rest, der auf die Stellen
+ * gerundet 0 ist, ohne Minus — bis 21.12.2026 stand er dort als «-0.00», in der Tabelle als «0,00».
+ */
+export function csvZahl(v: number, dec: number): string {
+  const text = v.toFixed(dec) /* de-de-allow: CSV-Zellenwert (maschinenlesbar, kein Display) */
+  return /^-0(\.0*)?$/.test(text) ? text.slice(1) : text
+}
+
+/**
  * Rohwert einer Komponenten-Serie → **Anzeigewert** für Tabelle, Σ-Zeile und CSV.
  *
  * **Der Befund (N-261).** `TagesEnergieProfil.komponenten` trägt die Vorzeichen-
@@ -496,13 +505,13 @@ export function TagWerteTabelle({
       stundenBereich(row.h, row.s?.raster ?? tagesRaster),
       ...allCols.map(c => {
         const v = row.vals[c.key]
-        return v != null ? v.toFixed(c.decimals) : '' /* de-de-allow: CSV-Zellenwert (maschinenlesbar, kein Display) */
+        return v != null ? csvZahl(v, c.decimals) : ''
       }),
     ])
     // Summenzeile
     csvRows.push(['Σ/kWh', ...allCols.map(c => {
       const v = summen[c.key]
-      return v != null ? v.toFixed(c.decimals) : '—' /* de-de-allow: CSV-Zellenwert (maschinenlesbar, kein Display) */
+      return v != null ? csvZahl(v, c.decimals) : '—'
     })])
     exportToCSV(headers, csvRows, `energieprofil_${datum}.csv`) /* de-de-allow: Dateiname (ISO sortierbar) */
   }
