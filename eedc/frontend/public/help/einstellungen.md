@@ -515,7 +515,9 @@ Die Kachel **Berichte & Dokumente** öffnet den Dokumente-Dialog der Anlage. Jed
 - **Jahresbericht** (alle KPIs: Energie, Autarkie, Finanzen, CO₂; Diagramme; Monatstabellen; PV-String SOLL/IST). Ein Monat
   ohne Wert steht in der Monatstabelle mit „–“ und hat im Autarkie-Diagramm keinen Punkt. Sind in einem Monat Einspeisung oder
   Netzbezug nicht erfasst, zählt er nur mit seiner PV-Erzeugung; die Kacheln Eigenverbrauch, Einspeisung, Netzbezug, Autarkie,
-  Eigenverbrauchsquote und Netto-Ertrag tragen dann „unvollständig“.
+  Eigenverbrauchsquote und Netto-Ertrag tragen dann „unvollständig“. Hat der Berichtszeitraum keinen einzigen Monat mit
+  PV-Erzeugung, Einspeisung und Netzbezug, zeigen Eigenverbrauch, Autarkie, Eigenverbrauchsquote, Einspeise-Erlös und
+  Eigenverbrauchs-Ersparnis „–“ statt 0.
 - **Anlagendokumentation** (Stammdaten, Versorger, Tarif, Komponenten mit Parametern + verknüpften Infothek-Einträgen).
 - **Finanzbericht** und **Infothek-Dossier**.
 - **Monatsbericht** — die Zahlen **eines** Monats im Stil der Cockpit-Monatsansicht, mit Kennzahl-Kacheln, Anteils-Leisten und Diagrammen.

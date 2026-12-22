@@ -32,6 +32,7 @@ from datetime import date
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.attributes import flag_modified
 
 from backend.api.routes.data_import import ApplyMonthInput, ApplyRequest, apply_import
 from backend.models import Anlage, Investition, InvestitionMonatsdaten, Monatsdaten
@@ -152,6 +153,20 @@ async def _jahresbericht_unvollstaendig(db, aid) -> list[str]:
     return kacheln + summe + finanz
 
 
+async def _jahresbericht_gerendert(db, aid) -> tuple[dict[str, str], str]:
+    """22.12.2026: die Kacheln des gerenderten Berichts (Beschriftung → Text) und das ganze HTML."""
+    import re
+
+    from backend.services.pdf.builders.jahresbericht import build_jahresbericht_context
+    from backend.services.pdf.engine import _env, _STATIC_DIR
+
+    ctx = await build_jahresbericht_context(db, aid, J)
+    html = _env.get_template("jahresbericht.html").render(**ctx, static_dir=str(_STATIC_DIR))
+    kacheln = dict(re.findall(r'<span class="label">([^<]+)</span><span class="value">([^<]*)</span>', html))
+    kacheln |= dict(re.findall(r'<tr><th>(Einspeise-Erlös|Eigenverbrauchs-Ersparnis)</th><td>([^<]*)', html))
+    return kacheln, html
+
+
 async def _jahresbericht_spez_ertrag(db, aid) -> tuple[float | None, str]:
     """Kachel «Spez. Ertrag (Zeitraum)»: der Wert im Kontext und der gerenderte Text der Kachel."""
     import re
@@ -230,8 +245,17 @@ async def test_jahresbericht_zeile_leer_und_kpis_ohne_den_monat(db):
         ("eigenverbrauch_kwh", "einspeisung_kwh", "netzbezug_kwh", "autarkie_prozent",
          "einsp_erloes_euro", "ev_ersparnis_euro", "netto_ertrag_euro"))
     assert kpis["pv_erzeugung_kwh"] == pytest.approx(1200.0)
-    assert kpis["eigenverbrauch_kwh"] == pytest.approx(0.0)         # vorher 1200
-    assert kpis["autarkie_prozent"] == pytest.approx(0.0)           # vorher 100,0
+    # 22.12.2026 (Harte Regel Nr. 2 b/6): kein Monat in der Bilanz ⇒ «–», nicht 0 (vorher 1200 bzw. 100,0 %, seit Lauf 12
+    # 0 kWh und 0,0 % mit «unvollständig»). Gegenprobe (ein Bilanz-Monat mit 0 bleibt 0): `test_erfasste_null_bleibt_…`.
+    assert [kpis[k] for k in ("eigenverbrauch_kwh", "gesamtverbrauch_kwh", "einspeisung_kwh", "netzbezug_kwh",
+                              "autarkie_prozent", "ev_quote_prozent", "einspeise_erloes_euro",
+                              "ev_ersparnis_euro")] == [None] * 8, kpis           # ohne Finanz-Zeile kein 0 €
+    kacheln, html = await _jahresbericht_gerendert(db, a.id)   # das Template druckt «–», kein «None», kein Formatfehler
+    assert {k: kacheln[k] for k in ("Eigenverbrauch", "Einspeisung", "Netzbezug", "Autarkie", "Eigenverbrauchsquote",
+                                    "Einspeise-Erlös", "Eigenverbrauchs-Ersparnis")} == dict.fromkeys(
+        ("Eigenverbrauch", "Einspeisung", "Netzbezug", "Autarkie", "Eigenverbrauchsquote", "Einspeise-Erlös",
+         "Eigenverbrauchs-Ersparnis"), "–"), kacheln
+    assert "None" not in html
     # Etappe 1, Lauf 12: die Kacheln ohne den Monat heißen «unvollständig» — die PV und der spezifische Ertrag zählen
     # ihn und bleiben ohne Wort. Gegenprobe: `test_erfasste_null_bleibt_ueberall_eine_null` (kein Monat offen, kein Wort).
     assert kpis["monate_netz_offen"] == 1
@@ -249,6 +273,16 @@ async def test_jahresbericht_zeile_leer_und_kpis_ohne_den_monat(db):
     (await db.get(Anlage, a.id)).leistung_kwp = 0.0          # Spalte NOT NULL; 0 = keine Leistung gepflegt
     await db.commit()
     assert await _jahresbericht_spez_ertrag(db, a.id) == (None, "–")
+    # 22.12.2026 (Harte Regel Nr. 2 b): derselbe Monat ganz ohne Zählerzeile (nur die PV am Modul) — Netz, EV und
+    # Geldposten «–» wie oben, nicht 0 in Zeile und Summe; die Kacheln heißen «unvollständig». Vorher 0 kWh überall.
+    await db.delete((await db.execute(select(Monatsdaten).where(Monatsdaten.anlage_id == a.id))).scalar_one())
+    await db.commit()
+    zeile, kpis = await _jahresbericht(db, a.id)
+    assert zeile["pv_erzeugung_kwh"] == pytest.approx(1200.0)
+    assert [zeile[k] for k in ("eigenverbrauch_kwh", "einspeisung_kwh", "netzbezug_kwh", "autarkie_prozent",
+                               "netto_ertrag_euro")] == [None] * 5, zeile
+    assert (kpis["monate_netz_offen"], kpis["monate_bilanz_offen"], kpis["monate_pv_offen"]) == (1, 1, 0), kpis
+    assert {"Eigenverbrauch", "Einspeisung", "Netzbezug", "Summe"} <= set(await _jahresbericht_unvollstaendig(db, a.id))
 
 
 async def test_nachhaltigkeit_ohne_pv_co2_und_ohne_autarkie(db):
@@ -389,6 +423,34 @@ async def test_erfasste_null_bleibt_ueberall_eine_null(db, quelle):
     z = await _tabelle(db, a.id)
     assert (z["einspeisung_kwh"], z["netzbezug_kwh"], z["eigenverbrauch_kwh"]) == (0.0, 300.0, 1200.0)
     assert z["autarkie_prozent"] == pytest.approx(80.0)
+    # 22.12.2026, Gegenprobe zur Regel «kein Bilanz-Monat ⇒ –»: ein Bilanz-Monat mit gemessener PV 0 bleibt eine Zahl —
+    # EV 0 kWh, Autarkie 0,0 % (Harte Regel Nr. 2 c).
+    imd = (await db.execute(select(InvestitionMonatsdaten))).scalar_one()
+    imd.verbrauch_daten = {**imd.verbrauch_daten, "pv_erzeugung_kwh": 0.0}
+    flag_modified(imd, "verbrauch_daten")
+    await db.commit()
+    _, kpis = await _jahresbericht(db, a.id)
+    assert (kpis["pv_erzeugung_kwh"], kpis["eigenverbrauch_kwh"], kpis["autarkie_prozent"]) == (0.0, 0.0, 0.0), kpis
+    assert (kpis["einspeise_erloes_euro"], kpis["ev_ersparnis_euro"]) == (0.0, 0.0), kpis   # Finanz-Zeile mit 0
+    # 22.12.2026 (Harte Regel Nr. 2 b/6): dieselbe Zeile ohne PV-Wert (Modul-Zeile entfernt) — im PDF-Jahresbericht
+    # stehen Einspeisung und Netzbezug, PV, EV, Autarkie und Netto «–»; der Monat zählt nicht in die Bilanz.
+    await db.execute(InvestitionMonatsdaten.__table__.delete())
+    await db.commit()
+    zeile, kpis = await _jahresbericht(db, a.id)
+    assert (zeile["einspeisung_kwh"], zeile["netzbezug_kwh"]) == (0.0, 300.0), zeile
+    assert [zeile[k] for k in ("pv_erzeugung_kwh", "spezifischer_ertrag", "eigenverbrauch_kwh", "autarkie_prozent",
+                               "netto_ertrag_euro")] == [None] * 5, zeile
+    assert (kpis["einspeisung_kwh"], kpis["netzbezug_kwh"]) == (0.0, 300.0), kpis   # Netz erfasst: die 0 bleibt
+    assert [kpis[k] for k in ("eigenverbrauch_kwh", "gesamtverbrauch_kwh", "autarkie_prozent",
+                              "ev_quote_prozent", "einspeise_erloes_euro",
+                              "ev_ersparnis_euro")] == [None] * 6, kpis               # kein Bilanz-Monat ⇒ «–», nicht 0
+    assert (kpis["monate_netz_offen"], kpis["monate_pv_offen"], kpis["monate_bilanz_offen"]) == (0, 1, 1), kpis
+    marken = set(await _jahresbericht_unvollstaendig(db, a.id))
+    assert {"PV-Erzeugung", "Eigenverbrauch", "Autarkie", "Netto-Ertrag", "Summe"} <= marken, marken
+    assert not {"Einspeisung", "Netzbezug"} & marken, marken
+    kacheln, html = await _jahresbericht_gerendert(db, a.id)
+    assert (kacheln["Eigenverbrauch"], kacheln["Autarkie"], kacheln["Einspeise-Erlös"]) == ("–", "–", "–"), kacheln
+    assert "None" not in html
 
 
 # ─── (b): die Tagesebene füllt nur das nicht erfasste Feld ─────────────────────────────────────────────────────────────

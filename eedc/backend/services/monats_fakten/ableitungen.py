@@ -19,6 +19,7 @@ from backend.core.berechnungen import (
 )
 from backend.core.berechnungen.bkw_finanz import BkwEigenverbrauchsAnteil, bkw_eigenverbrauch_anteil
 from backend.core.berechnungen.pv_verteilung import eigenverbrauch_ohne_verluste_kwh
+from backend.core.berechnungen.speicher_bilanz import SpeicherPaarSummen, speicher_paar_summen
 from backend.services.eauto_wirtschaftlichkeit import ART_GEMESSEN, ART_REST
 from backend.services.finanz_zeilen import FinanzZeileEingabe
 from backend.services.monats_fakten.fakten import EmobFakten, MonatsFakt, MonatsSchluessel
@@ -369,6 +370,22 @@ def speicher_entladung_der_fakten(fakten: Iterable[MonatsFakt]) -> Optional[floa
     trägt — eine Summe zählt die vorhandenen Werte (Nr. 6), ohne einen davon ist sie kein Wert."""
     werte = [w for w in (speicher_entladung_mit_wert(f) for f in fakten) if w is not None]
     return sum(werte) if werte else None
+
+
+def speicher_ladung_mit_wert(fakt: MonatsFakt) -> Optional[float]:
+    """Die Ladung des Monats, wenn sie einen Wert hat — auch 0 (Harte Regel Nr. 2 c): die Marke ``speicher_ladung`` in
+    ``meta.mengen_mit_wert`` oder eine Menge über 0; sonst ``None`` (Nr. 2 b). Dieselbe Regel wie die Entladung."""
+    lad = fakt.speicher.ladung_kwh
+    return lad if "speicher_ladung" in fakt.meta.mengen_mit_wert or lad > 0 else None
+
+
+def speicher_paar_der_fakten(fakten: Iterable[MonatsFakt]) -> SpeicherPaarSummen:
+    """Ladung, Entladung und Netzladung über genau die Monate, die Ladung UND Entladung mit Wert tragen (R-Q,
+    ``speicher_paar_summen``) — der Eingang des Wirkungsgrads im PDF-Jahresbericht wie am Speicher-Hub."""
+    return speicher_paar_summen([
+        (f.jahr, f.monat, speicher_ladung_mit_wert(f), speicher_entladung_mit_wert(f), f.speicher.netzladung_kwh)
+        for f in fakten
+    ])
 
 
 def pv_erzeugungs_monate(fakten: Iterable[MonatsFakt]) -> set[MonatsSchluessel]:

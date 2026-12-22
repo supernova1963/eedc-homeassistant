@@ -325,7 +325,12 @@ ein Symbol mit ihrer Anzahl und je Befund eine Zeile ([KONZEPT-STYLE-GUIDE.md](K
 weder ein Symbol hat noch vor dem ersten Wert seines Zählers liegt (etwa ein Feld ohne Zähler); trägt ein Feld des
 Monats ein Symbol, entfällt er.
 Derselbe Abschnitt gilt am Speicher-Hub: trägt eine Monatszeile keine Ladung oder keine Entladung, zählen die Summen die
-vorhandenen Werte, Wirkungsgrad, Verlust und Zyklen je Monat zeigen «—» (Regel 1 oben).
+vorhandenen Werte. Wirkungsgrad, Verlust, Ersparnis, PV-Anteil, Arbitrage-Gewinn und IST-Wirkungsgrad rechnen über genau
+die Monate, die Ladung und Entladung tragen (R-Q in docs/HA-PARITAET.md §5, Entscheid 22.12.2026), wie Cockpit → Jahr,
+ROI und der HA-Sensor; die Zyklen je Monat teilen durch die Monate, deren Entladung zählt. Der Wert trägt das Symbol
+«siehe Daten-Checker», wenn ein Befund den Monat nennt; «—» steht nur, wenn kein Monat beide Werte trägt. Der
+PDF-Jahresbericht rechnet den Wirkungsgrad seines Speicher-Abschnitts ebenso und schreibt «unvollständig» an die
+Speicher-Kennzahlen, wenn ein Monat nicht zählt.
 
 ### §3a Zählerlücken wie HA — wann eine Zähler-Stunde gar keine Teilsumme ist (26.09.2026)
 

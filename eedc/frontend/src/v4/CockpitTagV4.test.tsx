@@ -70,9 +70,10 @@ describe('CockpitTagV4 — Einzeltag', () => {
 
   it('zeigt Header (Status-Badge) + Auswahl (Rail/Stepper) + Aktualisieren', async () => {
     renderView()
-    // gestern ≠ heute → „abgeschlossen"-Badge (analog Monat läuft/abgeschlossen).
-    expect(await screen.findByText('abgeschlossen')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Aktualisieren' })).toBeInTheDocument()
+    // gestern ≠ heute → keine Marke (Gernot 22.12.2026: ein vergangener Tag trägt kein «abgeschlossen», nur der
+    // laufende sagt «heute»; die Auswahl-Leiste nennt den heutigen Tag weiter).
+    expect(await screen.findByRole('button', { name: 'Aktualisieren' })).toBeInTheDocument()
+    expect(screen.queryByText('abgeschlossen')).not.toBeInTheDocument()
     // Stepper-Navigation (mobil) + Datums-Direktsprung (Rail/Stepper).
     expect(screen.getByRole('button', { name: 'voriger Tag mit Daten' })).toBeInTheDocument()
     expect(screen.getAllByLabelText('Datum wählen').length).toBeGreaterThan(0)

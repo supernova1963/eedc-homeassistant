@@ -586,14 +586,20 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
         investitionenApi.list(anlageId).catch(() => [] as Investition[]),
       ])
       return ds.map(({ investition: inv, zusammenfassung: z, monatsdaten: md }) => {
-      // η-Alarm färbt die Wirkungsgrad-Kachel rot (IST-getreu, #264).
-      // Harte Regel Nr. 6 (21.12.2026): fehlt einem Monat Ladung oder Entladung, hat die Quote keinen Wert — kein
-      // Rückfall auf die zweite Quelle (der Rückfall umging bis dahin die Unterdrückung von `effizienz_prozent`).
-      const wirkungsgradKpi = kpi(SPEICHER_KPI.wirkungsgrad, n0(z.unvollstaendig ? null : (z.ist_wirkungsgrad_prozent ?? z.effizienz_prozent)), '%')
       // Symbol «siehe Daten-Checker» an den Mengen-Summen: je Summe der Befund ihres Feldes (die Antwort trägt ihn nur,
       // wenn ein Befund den fehlenden Monat nennt); die Summe zählt die vorhandenen Werte.
       const verweisLadung = z.datenlage_verweise?.find((v) => v.code === 'geraet_feld_fehlt_monate')
       const verweisEntladung = z.datenlage_verweise?.find((v) => v.code === 'md_geraet_entladung_fehlt')
+      // R-Q (22.12.2026): Wirkungsgrad, Verlust und Ersparnis rechnet das Backend über die Monate mit Ladung UND
+      // Entladung — fehlt einem Monat eine der beiden, trägt der Wert das Symbol des Befunds, der den Monat nennt;
+      // ohne Wert («—», kein Monat trägt beide) kein Symbol.
+      const verweisPaar = verweisLadung ?? verweisEntladung
+      const mitPaarVerweis = (item: KpiStripItem, wert: number | null | undefined, verweis = verweisPaar) =>
+        wert != null ? mitVerweis(item, verweis) : item
+      // η-Alarm färbt die Wirkungsgrad-Kachel rot (IST-getreu, #264). Der gemessene Wirkungsgrad hat bei einem Monat
+      // ohne Wert keinen (wie der HA-Sensor); dann steht der Wirkungsgrad der Paar-Monate.
+      const wirkungsgradWert = z.ist_wirkungsgrad_prozent ?? z.effizienz_prozent
+      const wirkungsgradKpi = mitPaarVerweis(kpi(SPEICHER_KPI.wirkungsgrad, n0(wirkungsgradWert), '%'), wirkungsgradWert)
       // R15-5a: Netzladung-Kosten als reiner AUSWEIS — die Energie läuft über
       // den Hauszähler, die Kosten stecken bereits in den Netzbezug-Kosten der
       // Anlage (kein neuer Kostenposten, sonst Doppelzählung).
@@ -638,7 +644,7 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
           kpi(SPEICHER_KPI.vollzyklen, n0(z.vollzyklen)),
           wirkungsgradKpi,
           mitVerweis(kpi(SPEICHER_KPI.durchsatz, energie(z.gesamt_entladung_kwh).wert, energie(z.gesamt_entladung_kwh).einheit), verweisEntladung),
-          kpi(SPEICHER_KPI.ersparnis, n0(z.ersparnis_euro), '€'),
+          mitPaarVerweis(kpi(SPEICHER_KPI.ersparnis, n0(z.ersparnis_euro), '€'), z.ersparnis_euro),
         ],
         hinweise: hinweise.length ? hinweise : undefined,
         // ① Kennzahlen (IST-Summary-Karten): Ladung/Entladung gesamt, Zyklen/Monat, Verlust.
@@ -648,17 +654,17 @@ export const KOMPONENTEN_ADAPTER: Record<string, KompAdapter> = {
             mitVerweis(k('Entladung gesamt', n0(z.gesamt_entladung_kwh), 'kWh', 'green', Zap), verweisEntladung),
             // A6 (K-3): Der Divisor stand auf keiner Fläche — „Anzahl Monate"
             // war eine Division, deren zweite Zahl nirgends zu sehen war.
-            // `anzahl_monate` ist DERSELBE Wert, mit dem das Backend
-            // `zyklen_pro_monat` bildet (beide `len(monatsdaten)`,
-            // `dashboards.py:1813-1815` gegen `:1827`) — keine Client-Rechnung.
-            k('Zyklen/Monat', n1(z.zyklen_pro_monat), undefined, 'purple', Activity, {
-              formel: 'Vollzyklen ÷ Anzahl Monate',
-              berechnung: (z.vollzyklen != null && z.anzahl_monate > 0)
-                ? `${n1(z.vollzyklen)} Vollzyklen ÷ ${z.anzahl_monate} ${z.anzahl_monate === 1 ? 'Monat' : 'Monate'}`
+            // `zyklen_monate` ist DERSELBE Wert, mit dem das Backend
+            // `zyklen_pro_monat` bildet (die Monate, deren Entladung in den
+            // Vollzyklen zählt; 22.12.2026) — keine Client-Rechnung.
+            mitPaarVerweis(k('Zyklen/Monat', n1(z.zyklen_pro_monat), undefined, 'purple', Activity, {
+              formel: 'Vollzyklen ÷ Monate mit Entladung',
+              berechnung: (z.vollzyklen != null && z.zyklen_monate > 0)
+                ? `${n1(z.vollzyklen)} Vollzyklen ÷ ${z.zyklen_monate} ${z.zyklen_monate === 1 ? 'Monat' : 'Monate'}`
                 : undefined,
-            }),
+            }), z.zyklen_pro_monat, verweisEntladung),
             // Päckchen BB: die Differenz kommt aus dem Backend (`zusammenfassung.verlust_kwh`, Layer `speicher_bilanz`).
-            k('Verlust', n0(z.verlust_kwh), 'kWh', 'gray', TrendingUp, { formel: 'Ladung − Entladung' }),
+            mitPaarVerweis(k('Verlust', n0(z.verlust_kwh), 'kWh', 'gray', TrendingUp, { formel: 'Ladung − Entladung' }), z.verlust_kwh),
           ],
         },
         // ① Sekundär: Arbitrage (Netzladung) — schlanker Hinweis, Tiefe in #142/B11 (K-O2).

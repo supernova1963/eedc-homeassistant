@@ -129,8 +129,9 @@ describe('CockpitJahrV4 — Jahr', () => {
 
   it('zeigt Jahres-Kopf (Status-Badge) + Auswahl (Rail/Stepper)', async () => {
     renderView()
-    expect(await screen.findByText('abgeschlossen')).toBeInTheDocument()
-    expect(screen.getAllByText('2025').length).toBeGreaterThan(0)
+    // 2025 ist vergangen → keine Marke (Gernot 22.12.2026); «läuft» steht nur am laufenden Jahr (Kopf, Auswahl-Leiste).
+    expect((await screen.findAllByText('2025')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('abgeschlossen')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'voriges Jahr' })).toBeInTheDocument()
   })
 

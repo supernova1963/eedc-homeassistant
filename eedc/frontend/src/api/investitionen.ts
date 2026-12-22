@@ -638,15 +638,18 @@ export interface SpeicherDashboardResponse {
     gesamt_ladung_kwh: number | null
     /** Σ der Monate mit Entladungswert; `null`, wenn keiner einen trägt */
     gesamt_entladung_kwh: number | null
-    /** `null` auch, wenn ein Monat keine Ladung oder keine Entladung trägt (Quote mit fehlendem Eingang) */
+    /** Über die Monate mit Ladung und Entladung (R-Q); `null`, wenn kein Monat beide trägt */
     effizienz_prozent: number | null
     // N127: alle drei sind `null`, wenn keine Kapazität gepflegt ist — ohne sie
     // gibt es keine Zyklenzahl. Vorher rechnete das Backend still mit 10 kWh.
     vollzyklen: number | null
+    /** Vollzyklen ÷ `zyklen_monate` */
     zyklen_pro_monat: number | null
+    /** Die Monate, deren Entladung in den Vollzyklen zählt — der Nenner von `zyklen_pro_monat` */
+    zyklen_monate: number
     kapazitaet_kwh: number | null
     kapazitaet_fehlt?: boolean
-    /** `null`, wenn ein Monat des Zeitraums keine Ladung oder keine Entladung trägt (21.12.2026, Harte Regel Nr. 6) */
+    /** Über die Monate mit Ladung und Entladung (R-Q, 22.12.2026); `null`, wenn kein Monat beide trägt */
     ersparnis_euro: number | null
     /** PV-Hälfte von `ersparnis_euro` (#358) — die andere ist
      *  `arbitrage_gewinn_euro`. Beide sind disjunkt und summieren sich auf
@@ -660,7 +663,8 @@ export interface SpeicherDashboardResponse {
     arbitrage_avg_preis_cent: number | null
     /** `null` wie `ersparnis_euro` */
     arbitrage_gewinn_euro: number | null
-    /** Ein Monat trägt keine Ladung oder keine Entladung: Mengen-Summen zählen die vorhandenen Werte */
+    /** Ein Monat trägt keine Ladung oder keine Entladung: Mengen-Summen zählen die vorhandenen Werte, Wirkungsgrad,
+     *  Verlust und Ersparnis die Monate mit beiden (R-Q) */
     unvollstaendig?: boolean
     /** Symbol «siehe Daten-Checker» an den Mengen-Summen; leer, wenn kein Befund den Fall deckt */
     datenlage_verweise?: BefundVerweis[]
@@ -679,7 +683,8 @@ export interface SpeicherDashboardResponse {
     // Päckchen BB (Layer `speicher_bilanz`, aus den gerundeten Feldern darüber): Kachel «Verlust» (Ladung − Entladung,
     // ungeklemmt; ohne Entladungswert null), «Netzladung-Kosten» (Netzladung × Ø-Ladepreis, ohne Preis null),
     // Segment «PV-Ladung».
-    // Seit 19.12.2026 auch `null`, wenn ein Monat keine Ladung (PV-Ladung) bzw. keine Ladung oder Entladung (Verlust) trägt.
+    // Seit 19.12.2026 `null`, wenn ein Monat keine Ladung trägt (PV-Ladung); der Verlust läuft seit 22.12.2026 über die
+    // Monate mit Ladung und Entladung (R-Q) und ist `null`, wenn kein Monat beide trägt.
     verlust_kwh: number | null
     netzladung_kosten_euro: number | null
     pv_ladung_kwh: number | null

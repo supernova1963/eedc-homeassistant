@@ -1,6 +1,6 @@
 /**
  * JahrRahmen — Sicht-Rahmen der Cockpit/Jahr-Sicht. {@link JahrHeader} ist das
- * Pendant zu {@link MonatHeader}: Titel (Jahr) + Status-Badge (läuft/abgeschlossen)
+ * Pendant zu {@link MonatHeader}: Titel (Jahr) + Status-Badge «läuft» (nur das laufende Jahr)
  * + Aktualisieren + Quellen-Provenance (aus `feld_quellen` der aggregierten Monate).
  */
 import type { AktuellerMonatResponse } from '../api/aktuellerMonat'
@@ -33,13 +33,10 @@ export function JahrHeader({ jahr, laedtJahr, laufend, d, onReload, reloading, s
     <div className="flex items-center justify-between gap-3 flex-wrap">
       <div className="flex items-center gap-2.5">
         <h1 className="text-lg font-bold text-gray-900 dark:text-white">{jahr}</h1>
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-          laufend
-            ? LAUFEND_ZUSTAND.badge
-            : 'bg-gray-50 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
-        }`}>
-          {laufend ? 'läuft' : 'abgeschlossen'}
-        </span>
+        {/* Ein vergangener Zeitraum trägt keine Marke (Gernot 22.12.2026) — nur der laufende sagt «läuft». */}
+        {laufend && (
+          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${LAUFEND_ZUSTAND.badge}`}>läuft</span>
+        )}
         {laedtJahr != null && (
           <span
             className={PROVENANZ_BADGE}

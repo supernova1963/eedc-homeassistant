@@ -68,3 +68,22 @@ async def test_moeglicher_wirkungsgrad_bleibt_derselbe(db):
 
     assert pdf == pytest.approx(90.0)
     assert round(pdf, 1) == cockpit.speicher_effizienz_prozent
+    assert (await build_jahresbericht_context(db, aid, 2025))["speicher"]["monate_offen"] == 0
+
+    # R-Q (Entscheid Gernot 22.12.2026): fehlt einem Monat die Entladung (03) oder die ganze Zeile (07), rechnet der
+    # Wirkungsgrad über die zehn Monate mit Ladung UND Entladung — 900 ÷ 1 000 = 90 %, nicht 900 ÷ 1 100 = 81,8 % —, und
+    # die Speicher-Kennzahlen heißen «unvollständig»; die Mengen-Summen zählen die vorhandenen Werte.
+    from sqlalchemy import delete, select
+    from sqlalchemy.orm.attributes import flag_modified
+
+    sp_id = (await db.execute(select(Investition.id).where(Investition.typ == "speicher"))).scalar_one()
+    maerz = (await db.execute(select(InvestitionMonatsdaten).where(
+        InvestitionMonatsdaten.investition_id == sp_id, InvestitionMonatsdaten.monat == 3))).scalar_one()
+    maerz.verbrauch_daten = {"ladung_kwh": 100.0}
+    flag_modified(maerz, "verbrauch_daten")
+    await db.execute(delete(InvestitionMonatsdaten).where(
+        InvestitionMonatsdaten.investition_id == sp_id, InvestitionMonatsdaten.monat == 7))
+    await db.commit()
+    sp = (await build_jahresbericht_context(db, aid, 2025))["speicher"]
+    assert (sp["effizienz_prozent"], sp["monate_offen"]) == (pytest.approx(90.0), 2)
+    assert (sp["ladung_kwh"], sp["entladung_kwh"]) == (pytest.approx(1100.0), pytest.approx(900.0))

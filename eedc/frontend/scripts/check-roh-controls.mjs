@@ -73,7 +73,7 @@ const ROH_INFRA = new Map([
   ['src/components/ui/Checkbox.tsx', 1],
   ['src/components/ui/CollapsibleSection.tsx', 1],
   ['src/components/ui/CsvExportButton.tsx', 1],
-  ['src/components/ui/DestructiveActionDialog.tsx', 2],
+  ['src/components/ui/DestructiveActionDialog.tsx', 1],
   ['src/components/ui/FormSection.tsx', 1],
   ['src/components/ui/Input.tsx', 1],
   ['src/components/ui/KPICard.tsx', 1],

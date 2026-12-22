@@ -2,7 +2,7 @@
  * MonatRahmen — Sicht-Rahmen-Bausteine der Cockpit/Monat-Sicht (IA v4 E3 Slice 2e,
  * O5/B5/O4).
  *
- * - {@link MonatHeader}: PageHeader (Titel + „läuft"/„abgeschlossen"-Status-Badge
+ * - {@link MonatHeader}: PageHeader (Titel + „läuft"-Status-Badge nur am laufenden Monat
  *   + Quellen-Provenance-Badges aus `feld_quellen`).
  * - {@link finanzTeaserBlock}: Finanz-Teaser-Block — Netto-Ertrag + Aufschlüsselung
  *   + Cross-Link „volle Finanzrechnung →" nach Auswertungen (T-Konto lebt dort, B5/F2-a).
@@ -61,13 +61,10 @@ export function MonatHeader({ titel, laedtTitel, laufend, d, onReload, reloading
     <div className="flex items-center justify-between gap-3 flex-wrap">
       <div className="flex items-center gap-2.5">
         <h1 className="text-lg font-bold text-gray-900 dark:text-white">{titel}</h1>
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-          laufend
-            ? LAUFEND_ZUSTAND.badge
-            : 'bg-gray-50 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
-        }`}>
-          {laufend ? 'läuft' : 'abgeschlossen'}
-        </span>
+        {/* Ein vergangener Zeitraum trägt keine Marke (Gernot 22.12.2026) — nur der laufende sagt «läuft». */}
+        {laufend && (
+          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${LAUFEND_ZUSTAND.badge}`}>läuft</span>
+        )}
         {laedtTitel && (
           <span
             className={PROVENANZ_BADGE}

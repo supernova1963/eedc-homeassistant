@@ -132,37 +132,54 @@ describe('KOMPONENTEN_ADAPTER', () => {
     expect(g.kennzahlen!.kpis.map((x) => x.verweis)).toEqual([undefined, undefined, undefined, undefined])
   })
 
-  it('Speicher: fehlt einem Monat Ladung oder Entladung — Euro und Wirkungsgrad «—», Symbol an der Summe des Feldes', async () => {
-    // Harte Regel «Zähler und HA-Parität» Nr. 6 (21.12.2026): das Backend sendet Ersparnis, Arbitrage-Gewinn und den
-    // gemessenen Wirkungsgrad als `null`; der Client fällt nicht auf eine zweite Quelle zurück.
+  it('Speicher: fehlt einem Monat Ladung oder Entladung — Wirkungsgrad, Verlust und Euro der Paar-Monate mit Symbol', async () => {
+    // R-Q (Entscheid 22.12.2026): das Backend rechnet Wirkungsgrad, Verlust und Ersparnis über die Monate mit Ladung
+    // UND Entladung; der gemessene Wirkungsgrad ist dann wie der HA-Sensor `null`, die Kachel zeigt den Wirkungsgrad
+    // der Paar-Monate. Jeder dieser Werte trägt das Symbol des Befunds, der den Monat nennt; Zyklen/Monat das der
+    // Entladung. Bis 21.12.2026 standen sie als «—».
     const ent = { code: 'md_geraet_entladung_fehlt', schwere: 'warning' as const, zeile: 'Speicher-Entladung fehlt: 06/2025 — siehe Daten-Checker.' }
+    const zusammenfassung = { vollzyklen: 40, effizienz_prozent: 80, ist_wirkungsgrad_prozent: null,
+      gesamt_entladung_kwh: 400, gesamt_ladung_kwh: 500, zyklen_pro_monat: 20, zyklen_monate: 2,
+      arbitrage_faehig: true, arbitrage_kwh: 50, ersparnis_euro: 30, pv_anteil_euro: 25, arbitrage_gewinn_euro: 5,
+      verlust_kwh: 100, pv_ladung_kwh: 450, unvollstaendig: true, datenlage_verweise: [ent] }
     getSpeicherDashboard.mockResolvedValue([{
-      investition: inv({ typ: 'speicher' }),
-      zusammenfassung: { vollzyklen: 40, effizienz_prozent: null, ist_wirkungsgrad_prozent: 80,
-        gesamt_entladung_kwh: 400, gesamt_ladung_kwh: 500, zyklen_pro_monat: 4, arbitrage_faehig: true, arbitrage_kwh: 50,
-        ersparnis_euro: null, pv_anteil_euro: null, arbitrage_gewinn_euro: null, verlust_kwh: null, pv_ladung_kwh: 450,
-        unvollstaendig: true, datenlage_verweise: [ent] },
+      investition: inv({ typ: 'speicher' }), zusammenfassung,
       monatsdaten: [{ jahr: 2025, monat: 6, verbrauch_daten: { ladung_kwh: 100 } }],
     }])
     const [g] = await KOMPONENTEN_ADAPTER.speicher.fetch(1)
+    const md = 'md_geraet_entladung_fehlt'
     expect(g.status.map((x) => [x.value, x.verweis?.code])).toEqual([
-      ['40', undefined], ['—', undefined], ['400', 'md_geraet_entladung_fehlt'], ['—', undefined]])
-    expect(g.kennzahlen!.kpis.slice(0, 2).map((x) => x.verweis?.code)).toEqual([undefined, 'md_geraet_entladung_fehlt'])
-    expect(g.sekundaer!.kpis.find((x) => x.title === 'Arbitrage-Gewinn')!.value).toBe('—')
-    expect(g.wirtschaftlichkeit).toBeUndefined()
+      ['40', undefined], ['80', md], ['400', md], ['30', md]])
+    expect(g.kennzahlen!.kpis.map((x) => [x.title, x.verweis?.code])).toEqual([
+      ['Ladung gesamt', undefined], ['Entladung gesamt', md], ['Zyklen/Monat', md], ['Verlust', md]])
+    expect(g.kennzahlen!.kpis.find((x) => x.title === 'Zyklen/Monat')!.berechnung).toBe('40,0 Vollzyklen ÷ 2 Monate')
+    // Gegenprobe: kein Monat trägt beide Mengen — «—» ohne Symbol, keine Wirtschaftlichkeits-Aufstellung
+    getSpeicherDashboard.mockResolvedValue([{
+      investition: inv({ typ: 'speicher' }),
+      zusammenfassung: { ...zusammenfassung, effizienz_prozent: null, ersparnis_euro: null, pv_anteil_euro: null,
+        arbitrage_gewinn_euro: null, verlust_kwh: null },
+      monatsdaten: [{ jahr: 2025, monat: 6, verbrauch_daten: { ladung_kwh: 100 } }],
+    }])
+    const [leer] = await KOMPONENTEN_ADAPTER.speicher.fetch(1)
+    expect(leer.status.map((x) => [x.value, x.verweis?.code])).toEqual([
+      ['40', undefined], ['—', undefined], ['400', md], ['—', undefined]])
+    expect(leer.kennzahlen!.kpis.find((x) => x.title === 'Verlust')!.verweis).toBeUndefined()
+    expect(leer.sekundaer!.kpis.find((x) => x.title === 'Arbitrage-Gewinn')!.value).toBe('—')
+    expect(leer.wirtschaftlichkeit).toBeUndefined()
   })
 
   // ── A6 (N-365): „Zyklen/Monat" nennt seinen Divisor ──────────────────────
   //
   // Die Kachel zeigte eine Division, deren zweite Zahl NIRGENDS auf der Seite
   // stand: „Anzahl Monate" ist keine Kachel, keine Zweitzeile, keine Kopfzeile.
-  // `anzahl_monate` liegt fertig in derselben Antwort und ist DERSELBE Wert,
-  // mit dem das Backend `zyklen_pro_monat` bildet (beide `len(monatsdaten)`) —
-  // deshalb nachgerüstet statt als Ausnahme geführt.
+  // `zyklen_monate` liegt fertig in derselben Antwort und ist DERSELBE Wert,
+  // mit dem das Backend `zyklen_pro_monat` bildet (die Monate, deren Entladung
+  // zählt; bis 22.12.2026 `anzahl_monate`) — deshalb nachgerüstet statt als
+  // Ausnahme geführt.
   it('Speicher A6: Zyklen/Monat nennt Vollzyklen und Monate einzeln', async () => {
     getSpeicherDashboard.mockResolvedValue([{
       investition: inv({ typ: 'speicher' }),
-      zusammenfassung: { vollzyklen: 99.2, zyklen_pro_monat: 12.4, anzahl_monate: 8,
+      zusammenfassung: { vollzyklen: 99.2, zyklen_pro_monat: 12.4, zyklen_monate: 8,
         effizienz_prozent: 90, gesamt_entladung_kwh: 4100, gesamt_ladung_kwh: 4500,
         arbitrage_kwh: 0, ersparnis_euro: 286 },
       monatsdaten: [{ jahr: 2025, monat: 11, verbrauch_daten: { ladung_kwh: 100, entladung_kwh: 90 } }],
@@ -170,7 +187,7 @@ describe('KOMPONENTEN_ADAPTER', () => {
     const [g] = await KOMPONENTEN_ADAPTER.speicher.fetch(1)
     const zyklen = g.kennzahlen!.kpis.find((k) => k.title === 'Zyklen/Monat')!
     expect(zyklen.value).toBe('12,4')
-    expect(zyklen.formel).toBe('Vollzyklen ÷ Anzahl Monate')
+    expect(zyklen.formel).toBe('Vollzyklen ÷ Monate mit Entladung')
     expect(zyklen.berechnung).toBe('99,2 Vollzyklen ÷ 8 Monate')
   })
 
@@ -180,21 +197,21 @@ describe('KOMPONENTEN_ADAPTER', () => {
     // Rauschen — der Grund steht als Hinweis daneben.
     getSpeicherDashboard.mockResolvedValue([{
       investition: inv({ typ: 'speicher' }),
-      zusammenfassung: { vollzyklen: null, zyklen_pro_monat: null, anzahl_monate: 8,
+      zusammenfassung: { vollzyklen: null, zyklen_pro_monat: null, zyklen_monate: 8,
         kapazitaet_fehlt: true, effizienz_prozent: 90, gesamt_entladung_kwh: 4100,
         gesamt_ladung_kwh: 4500, arbitrage_kwh: 0, ersparnis_euro: 286 },
       monatsdaten: [{ jahr: 2025, monat: 11, verbrauch_daten: { ladung_kwh: 100, entladung_kwh: 90 } }],
     }])
     const [g] = await KOMPONENTEN_ADAPTER.speicher.fetch(1)
     const zyklen = g.kennzahlen!.kpis.find((k) => k.title === 'Zyklen/Monat')!
-    expect(zyklen.formel).toBe('Vollzyklen ÷ Anzahl Monate')
+    expect(zyklen.formel).toBe('Vollzyklen ÷ Monate mit Entladung')
     expect(zyklen.berechnung).toBeUndefined()
   })
 
   it('Speicher A6: EIN Monat heißt „Monat", nicht „Monate"', async () => {
     getSpeicherDashboard.mockResolvedValue([{
       investition: inv({ typ: 'speicher' }),
-      zusammenfassung: { vollzyklen: 3, zyklen_pro_monat: 3, anzahl_monate: 1,
+      zusammenfassung: { vollzyklen: 3, zyklen_pro_monat: 3, zyklen_monate: 1,
         effizienz_prozent: 90, gesamt_entladung_kwh: 100, gesamt_ladung_kwh: 110,
         arbitrage_kwh: 0, ersparnis_euro: 7 },
       monatsdaten: [{ jahr: 2025, monat: 11, verbrauch_daten: { ladung_kwh: 100, entladung_kwh: 90 } }],

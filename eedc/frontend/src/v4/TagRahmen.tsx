@@ -1,7 +1,7 @@
 /**
  * TagRahmen — Sicht-Rahmen der Cockpit/Tag-Sicht. {@link TagHeader} ist das
  * Pendant zu {@link MonatHeader}: Titel (langes Datum) + Status-Badge
- * (heute/abgeschlossen) + Aktualisieren + Quellen-Provenance (`TagWerte.datenquelle`).
+ * «heute» (nur am laufenden Tag) + Aktualisieren + Quellen-Provenance (`TagWerte.datenquelle`).
  */
 import type { TagWerte } from '../api/energie_profil'
 import { ReloadButton } from './ReloadButton'
@@ -55,13 +55,10 @@ export function TagHeader({ datum, laedtTag, laufend, tag, onReload, reloading, 
     <div className="flex items-center justify-between gap-3 flex-wrap">
       <div className="flex items-center gap-2.5">
         <h1 className="text-lg font-bold text-gray-900 dark:text-white">{langesDatum(datum)}</h1>
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-          laufend
-            ? LAUFEND_ZUSTAND.badge
-            : 'bg-gray-50 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
-        }`}>
-          {laufend ? 'heute' : 'abgeschlossen'}
-        </span>
+        {/* Ein vergangener Zeitraum trägt keine Marke (Gernot 22.12.2026) — nur der laufende sagt «heute». */}
+        {laufend && (
+          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${LAUFEND_ZUSTAND.badge}`}>heute</span>
+        )}
         {laedtTag && (
           <span
             className={PROVENANZ_BADGE}

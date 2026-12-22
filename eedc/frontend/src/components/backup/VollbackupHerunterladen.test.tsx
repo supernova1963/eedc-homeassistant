@@ -33,6 +33,7 @@ vi.mock('../../hooks', async (importOriginal) => ({
 import VollbackupHerunterladen, { KNOPF_ERSTELLEN, TEXT_FEHLER, TEXT_UMFANG } from './VollbackupHerunterladen'
 import WelcomeStep from '../setup-wizard/steps/WelcomeStep'
 import DestructiveActionDialog, { FRAGE_VOLLBACKUP, WARNSATZ, WARNSATZ_MEHRERE } from '../ui/DestructiveActionDialog'
+import { buttonClasses } from '../ui/Button'
 
 const HINWEIS = 'Die Datei enthält Kennwörter und Zugangsschlüssel deiner Anlage und deine Kundennummern. Bewahre sie geschützt auf und gib sie nicht weiter.'
 const datei = { marke: 'm1', dateiname: 'eedc_backup_Demo-Anlage_2026-12-08.zip', bytes: 270134, megabyte: 0.270134, gueltig_s: 900, hinweis: HINWEIS }
@@ -115,7 +116,10 @@ describe('Willkommens-Schritt und Lösch-Dialog (Vollbackup statt JSON)', () => 
     unmount()
     render(<MemoryRouter><DestructiveActionDialog isOpen onClose={() => undefined} onConfirm={() => undefined}
       title="Anlage löschen" itemLabel="x" warningMessage="y" anlageId={1} anlageName="Demo-Anlage" /></MemoryRouter>)
-    fireEvent.click(screen.getByText('Ohne Backup fortfahren'))
+    // Gernot 22.12.2026: «Ohne Backup fortfahren» ist ein zweiter Knopf (Variante secondary), kein grauer Textlink.
+    const ohne = screen.getByRole('button', { name: 'Ohne Backup fortfahren' })
+    expect(ohne.className).toBe(buttonClasses({ variant: 'secondary', size: 'sm', className: 'mt-3' }))
+    fireEvent.click(ohne)
     expect(loeschen().disabled).toBe(false)
   })
 

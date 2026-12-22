@@ -41,6 +41,38 @@ def speicher_verlust_kwh(
     return max(0.0, verlust) if nur_positiv else verlust
 
 
+@dataclass(frozen=True)
+class SpeicherPaarSummen:
+    """Σ Ladung, Σ Entladung und Σ Netzladung über genau die Monate, die Ladung **und** Entladung tragen (R-Q).
+
+    ``None`` je Menge, wenn kein Monat beide trägt; ``monate`` zählt die Paar-Monate."""
+    ladung_kwh: Optional[float]
+    entladung_kwh: Optional[float]
+    netzladung_kwh: Optional[float]
+    monate: int
+
+
+def speicher_paar_summen(reihe) -> SpeicherPaarSummen:
+    """Die Grundmenge der Speicher-Quoten und -Differenzen (Wirkungsgrad, Verlust, Ersparnis) eines Zeitraums — R-Q
+    (docs/HA-PARITAET.md §5, Harte Regel «Zähler und HA-Parität» Nr. 6), wie *Cockpit → Jahr* und der HA-Sensor.
+
+    ``reihe``: ``(jahr, monat, ladung, entladung, netzladung)`` je Monat mit Zeile; ``None`` heißt «kein Wert», eine 0
+    ist ein Wert. Ein Monat ohne Ladung oder ohne Entladung zählt nicht mit — keine Quote aus ungleichen Teilsummen.
+    Trägt jeder Monat beide Mengen, sind die Summen dieselben Zahlen wie die Summen über alle Monate (0 + x = x)."""
+    lad = ent = netz = 0.0
+    monate = 0
+    for _j, _m, ladung, entladung, netzladung in reihe:
+        if ladung is None or entladung is None:
+            continue
+        lad += ladung
+        ent += entladung
+        netz += netzladung if netzladung is not None else 0.0
+        monate += 1
+    if not monate:
+        return SpeicherPaarSummen(None, None, None, 0)
+    return SpeicherPaarSummen(lad, ent, netz, monate)
+
+
 def speicher_pv_ladung_kwh(ladung_kwh: Optional[float], netzladung_kwh: Optional[float]) -> Optional[float]:
     """PV-Ladung = Ladung − Netzladung (fehlende Netzladung zählt 0) — das Segment «PV-Ladung» des Speicher-Hubs.
 

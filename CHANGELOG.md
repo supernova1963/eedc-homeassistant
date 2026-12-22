@@ -112,19 +112,22 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Betrieb, die Heimladung, die beim E-Auto unter „Heim: gesamt“ eingetragen ist. Der PDF-Monatsbericht folgt derselben
   Regel: eine Kategorie mit 0 kWh steht dort mit 0, und fehlt der Restverbrauch, steht er mit „–“, und die Verbraucher
   tragen keinen Anteil.
-- **Speicher-Hub: ohne vollständige Werte keine Quote und keine Ersparnis.** Fehlt im Speicher-Hub einem Monat der Wert für
-  Ladung oder Entladung, zeigt die Monatsreihe „—“ statt 0 kWh; „Ladung gesamt“ ist die Summe der Monate mit Wert, ebenso
-  Entladung, Vollzyklen und Verlust im Kopf und in der Jahresbilanz, ohne einen solchen Monat „—“. Fehlt einem Monat Ladung
-  oder Entladung, zeigen Wirkungsgrad, Verlust und Zyklen je Monat im Kopf „—“ statt einer Zahl aus ungleichen Teilsummen,
-  ebenso die PV-Ladung, wenn eine Ladung fehlt, und der Verlust des Jahres in der Jahresbilanz; der Wirkungsgrad-Verlauf
-  lässt einen Zeitraum mit einem solchen Monat als Lücke. Ersparnis, PV-Anteil, Arbitrage-Gewinn und IST-Wirkungsgrad
-  rechnete der Hub in diesem Fall aus den übrigen Monaten, als wäre der Monat leer; jetzt zeigen diese Kacheln „—“.
-  Ladung, Entladung und Durchsatz sind die Summe der Monate mit Wert und tragen das Zeichen „siehe Daten-Checker“, wenn
-  ein Befund den Monat nennt („Entladung an einem Speicher nicht erfasst“ bzw. „Monatswert eines Geräts fehlt“); in der
-  Jahresbilanz steht das Zeichen am Jahr. Im Speicher-Hub gilt dasselbe für einen Monat, für den der Speicher gar keinen
-  Monatswert hat, obwohl die Anlage den Monat führt (ab der Anschaffung): der Hub zählt ihn als Monat ohne Ladung und ohne
+- **Speicher-Hub: Wirkungsgrad und Ersparnis aus den Monaten mit vollständigen Werten.** Fehlt im Speicher-Hub einem
+  Monat der Wert für Ladung oder Entladung, zeigt die Monatsreihe „—“ statt 0 kWh; „Ladung gesamt“ ist die Summe der
+  Monate mit Wert, ebenso Entladung, Vollzyklen und Verlust in der Jahresbilanz, ohne einen solchen Monat „—“.
+  Wirkungsgrad, Verlust, Ersparnis, PV-Anteil, Arbitrage-Gewinn und IST-Wirkungsgrad rechnet der Hub dann über die
+  Monate, die Ladung und Entladung tragen – so wie *Cockpit → Jahr*, *Auswertungen → ROI* und der Home-Assistant-Sensor –,
+  statt aus ungleichen Teilsummen; die Zyklen je Monat teilen die Vollzyklen durch die Monate mit Entladungswert. „—“
+  steht nur, wenn kein Monat beide Werte trägt. Die PV-Ladung zeigt „—“, wenn eine Ladung fehlt, ebenso der Verlust des
+  Jahres in der Jahresbilanz; der Wirkungsgrad-Verlauf lässt einen Zeitraum mit einem solchen Monat als Lücke. Ladung,
+  Entladung, Durchsatz, Wirkungsgrad, Verlust und Ersparnis tragen das Zeichen „siehe Daten-Checker“, wenn ein Befund den
+  Monat nennt („Entladung an einem Speicher nicht erfasst“ bzw. „Monatswert eines Geräts fehlt“); in der Jahresbilanz
+  steht das Zeichen am Jahr. Im Speicher-Hub gilt dasselbe für einen Monat, für den der Speicher gar keinen Monatswert
+  hat, obwohl die Anlage den Monat führt (ab der Anschaffung): der Hub zählt ihn als Monat ohne Ladung und ohne
   Entladung, zeigt für ihn keine Zeile mit 0, und Kopf und Jahr tragen das Zeichen „siehe Daten-Checker“ zum Befund
-  „Monatswert eines Geräts fehlt“ – Hub und Daten-Checker nennen dieselben Monate. Auch das Attribut
+  „Monatswert eines Geräts fehlt“ – Hub und Daten-Checker nennen dieselben Monate. Im PDF-Jahresbericht rechnet der
+  Abschnitt „Batteriespeicher“ den Wirkungsgrad ebenso über die Monate mit beiden Werten, und Ladung, Entladung,
+  Vollzyklen und Wirkungsgrad tragen „unvollständig“, wenn ein Monat nicht zählt. Auch das Attribut
   „Wirkungsgrad-Messung“ des Home-Assistant-Sensors „Speicherstrom kostet“ nennt bei einem Monat ohne Ladung oder
   Entladung „monat-ohne-wert“; der Sensor rechnet dann mit dem gepflegten Wirkungsgrad, ohne einen gepflegten hat er
   keinen Wert.
@@ -148,6 +151,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   „Spez. Ertrag (Zeitraum)“ sowie die Summenzeile tragen „unvollständig“. Eine gespeicherte 0 bleibt 0. Dazu passt die
   Monatsübersicht jetzt auch im Gesamtzeitraum in die Seitenbreite, die Kacheln der Jahres-Kennzahlen sind gleich hoch,
   und „unvollständig“ steht in einer eigenen Zeile unter dem Wert.
+- **PDF-Jahresbericht: ein Monat ohne Zählerwerte druckt keine 0.** Hatte ein Monat des Berichts gar keine Zählerwerte,
+  stand er in der Monatstabelle mit 0 kWh Einspeisung, 0 kWh Netzbezug und 0 kWh Eigenverbrauch. Jetzt zeigen
+  Einspeisung, Netzbezug und alles, was daraus folgt, „–“; die PV-Erzeugung steht nur, wenn sie einen Wert hat, und die
+  Kacheln dazu tragen „unvollständig“. Hat ein Monat Einspeisung und Netzbezug, aber keinen Wert für die PV-Erzeugung,
+  zeigen PV, spezifischer Ertrag, Eigenverbrauch, Autarkie und Netto-Ertrag des Monats „–“, Einspeisung und Netzbezug
+  bleiben stehen, und Eigenverbrauch, Autarkie, Eigenverbrauchsquote und die Geldposten des Jahres tragen
+  „unvollständig“. Eine gespeicherte 0 bleibt 0.
 - **Home-Assistant-Sensoren Jahresersparnis, ROI und Amortisation: nur die Monate, deren Ertrag zählt.** Die
   Jahresersparnis rechnet den Netto-Ertrag auf zwölf Monate hoch. Bisher teilte sie durch alle Monate mit
   Monatsabschluss, auch durch die, deren Ertrag nicht in der Anlagenbilanz steht (Einspeisung oder Netzbezug nicht
@@ -350,6 +360,12 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   „Jahresarbeitszahl (JAZ)“ in den Stammdaten. Die Community-Reiter nennen den Vergleichswert weiter „JAZ“, auch für
   einen kürzeren Vergleichszeitraum. Die Zahlen selbst sind unverändert; geparkte Kacheln bleiben geparkt, die Sensoren
   in Home Assistant behalten ihre Namen.
+- **Cockpit: ein vergangener Tag, Monat oder Jahr ohne Marke „abgeschlossen“.** Im Kopf von *Cockpit → Tag*, *Monat* und
+  *Jahr* stand neben einem vergangenen Zeitraum „abgeschlossen“, auch wenn für den Monat noch kein Monatsabschluss
+  gespeichert ist. Jetzt trägt ein vergangener Zeitraum keine Marke; der laufende Tag zeigt weiter „heute“, der laufende
+  Monat und das laufende Jahr „läuft“.
+- **Lösch-Dialog: „Ohne Backup fortfahren“ ist ein Knopf.** Statt eines kleinen grauen Textes unter dem Backup-Knopf steht
+  dort jetzt ein zweiter Knopf; er tut dasselbe wie bisher und gibt „Endgültig löschen“ frei.
 
 ## [4.4.2] - 2026-12-16
 

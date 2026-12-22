@@ -108,7 +108,11 @@ describe('MonatHeader — C1/C2 Sicht-Aktionen', () => {
     const { rerender } = render(<MonatHeader titel="Mai 2026" laufend d={d} onReload={onReload} />)
     screen.getByRole('button', { name: /Aktualisieren/ }).click()
     expect(onReload).toHaveBeenCalledOnce()
+    // Marke nur am laufenden Monat; ein vergangener trägt keine (Gernot 22.12.2026).
+    expect(screen.getByText('läuft')).toBeInTheDocument()
     rerender(<MonatHeader titel="Apr 2026" laufend={false} d={d} onReload={onReload} />)
+    expect(screen.queryByText('läuft')).not.toBeInTheDocument()
+    expect(screen.queryByText('abgeschlossen')).not.toBeInTheDocument()
     screen.getByRole('button', { name: /Aktualisieren/ }).click()
     expect(onReload).toHaveBeenCalledTimes(2)
     rerender(<MonatHeader titel="Apr 2026" laufend={false} d={d} />)
@@ -117,9 +121,12 @@ describe('MonatHeader — C1/C2 Sicht-Aktionen', () => {
 
   it('Jahr: Aktualisieren auch im vergangenen Jahr (Gernot 3.12.2026)', () => {
     const onReload = vi.fn()
-    render(<JahrHeader jahr={2025} laufend={false} d={d} onReload={onReload} />)
+    const { rerender } = render(<JahrHeader jahr={2025} laufend={false} d={d} onReload={onReload} />)
     screen.getByRole('button', { name: /Aktualisieren/ }).click()
     expect(onReload).toHaveBeenCalledOnce()
+    expect(screen.queryByText('abgeschlossen')).not.toBeInTheDocument()
+    rerender(<JahrHeader jahr={2026} laufend d={d} onReload={onReload} />)
+    expect(screen.getByText('läuft')).toBeInTheDocument()
   })
 
   it('C2: Abschluss-Cross-Link nur laufend + offene Abschlüsse, zeigt auf Einstellungen/Daten', () => {

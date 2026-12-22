@@ -135,9 +135,14 @@ async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
     Monatszeile). Gegenprobe «voll»: Euro mit Wert, nicht unvollständig, kein Symbol.
 
     Variante A (21.12.2026): ein Monat mit Monatszeile der Anlage ab der Anschaffung, für den der Speicher keine Zeile
-    hat, ist Nr. 2 b — der Wert fehlt («ohne» und «leer» im Juli): unvollständig, Euro und Wirkungsgrad ohne Wert, das
-    Symbol nennt «Speicher-Ladung fehlt» für den Monat; Monatsreihe und Jahresbilanz tragen für ihn keine Zeile mit 0.
-    Hub und Daten-Checker nennen je Speicher dieselben Paare (Code, Monat), in beide Richtungen."""
+    hat, ist Nr. 2 b — der Wert fehlt («ohne» und «leer» im Juli): unvollständig, das Symbol nennt «Speicher-Ladung
+    fehlt» für den Monat; Monatsreihe und Jahresbilanz tragen für ihn keine Zeile mit 0. Hub und Daten-Checker nennen
+    je Speicher dieselben Paare (Code, Monat), in beide Richtungen.
+
+    R-Q (Entscheid Gernot 22.12.2026): Wirkungsgrad, Verlust und Ersparnis des Kopfs rechnen über genau die Monate, die
+    Ladung und Entladung tragen (wie *Cockpit → Jahr*, ROI und HA-Sensor), Zyklen je Monat teilen durch die Monate mit
+    Entladung; «—» nur, wenn kein Monat beide trägt («leer»). Die Jahresbilanz bleibt: ein Jahr mit Lücke hat keinen
+    Verlust. Gegenprobe «leer»: kein Paar-Monat, kein Wert."""
     anlage = await _anlage(db, "ohne Kapazität")
     ohne = await _inv(db, anlage, "speicher", "ohne")
     mit = await _inv(db, anlage, "speicher", "mit", kapazitaet_kwh=5.0)
@@ -164,12 +169,14 @@ async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
     assert [(m.monat, m.entladung_kwh, m.vollzyklen) for m in mit_r.monatsreihe] == [(6, 0.0, 0.0), (7, None, None)]
     assert (mit_r.zusammenfassung["gesamt_entladung_kwh"], mit_r.zusammenfassung["vollzyklen"]) == (0.0, 0.0)
     assert [(j.entladung_kwh, j.verlust_kwh) for j in mit_r.jahresbilanz] == [(0.0, None)]
+    # Paar-Monat Juni (10 gegen 0): Verlust 10, Wirkungsgrad 0 %; Zyklen je Monat 0 ÷ 1 Monat mit Entladung
     assert (mit_r.zusammenfassung["verlust_kwh"], mit_r.zusammenfassung["effizienz_prozent"],
-            mit_r.zusammenfassung["zyklen_pro_monat"]) == (None, None, None)
+            mit_r.zusammenfassung["zyklen_pro_monat"], mit_r.zusammenfassung["zyklen_monate"]) == (10.0, 0.0, 0.0, 1)
     leer_r = karten["leer"]
     assert [(m.entladung_kwh, m.vollzyklen) for m in leer_r.monatsreihe] == [(None, None)]
     z = leer_r.zusammenfassung
     assert (z["gesamt_entladung_kwh"], z["vollzyklen"], z["zyklen_pro_monat"], z["verlust_kwh"]) == (None, None, None, None)
+    assert (z["effizienz_prozent"], z["effizienz_quelle"]) == (None, None)        # kein Monat trägt beide Mengen
     assert [(j.entladung_kwh, j.verlust_kwh, j.ladung_gesamt_kwh) for j in leer_r.jahresbilanz] == [(None, None, 10.0)]
 
     ol = karten["ohne Ladung"]
@@ -177,8 +184,10 @@ async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
         (6, None, None, 20.0), (7, 30.0, 30.0, 5.0)]
     z = ol.zusammenfassung
     assert (z["gesamt_ladung_kwh"], z["gesamt_entladung_kwh"]) == (30.0, 25.0)      # Σ der vorhandenen Werte
-    assert (z["verlust_kwh"], z["pv_ladung_kwh"], z["effizienz_prozent"], z["effizienz_quelle"]) == (None,) * 4
-    assert z["zyklen_pro_monat"] == pytest.approx(2.5)                              # jede Zeile trägt die Entladung
+    # Paar-Monat Juli (30 gegen 5); die PV-Ladung ist eine Differenz ungleicher Teilsummen der Ladung — kein Wert
+    assert (z["verlust_kwh"], z["pv_ladung_kwh"]) == (25.0, None)
+    assert (z["effizienz_prozent"], z["effizienz_quelle"] is not None) == (pytest.approx(16.7), True)
+    assert (z["zyklen_pro_monat"], z["zyklen_monate"]) == (pytest.approx(2.5), 2)  # jede Zeile trägt die Entladung
     assert [(j.ladung_gesamt_kwh, j.pv_ladung_kwh, j.entladung_kwh, j.verlust_kwh) for j in ol.jahresbilanz] == [
         (30.0, 30.0, 25.0, None)]
     assert [e["effizienz_prozent"] for e in ol.effizienz_verlauf] == [None, None]
@@ -191,11 +200,11 @@ async def test_n641_ohne_kapazitaet_keine_zyklenzahl_wie_der_kopf(db):
     assert zv["effizienz_prozent"] is not None and zv["zyklen_pro_monat"] is not None
     assert [j.verlust_kwh for j in voll_r.jahresbilanz] == [5.0]
     assert voll_r.effizienz_verlauf[-1]["effizienz_prozent"] is not None
-    # Euro und gemessener Wirkungsgrad: ohne Wert, sobald eine Zeile Ladung oder Entladung nicht trägt (Nr. 6)
+    # Euro über die Paar-Monate (R-Q): mit Wert, sobald ein Monat Ladung und Entladung trägt; «leer» hat keinen
     euro = ("ersparnis_euro", "pv_anteil_euro", "arbitrage_gewinn_euro")
     for name in ("mit", "leer", "ohne Ladung", "ohne"):
         zu = karten[name].zusammenfassung
-        assert [zu[k] for k in euro] == [None] * 3, name
+        assert [zu[k] is None for k in euro] == [name == "leer"] * 3, name
         assert zu.get("ist_wirkungsgrad_prozent") is None and "eta_degradation_alarm" not in zu, name
         assert zu["unvollstaendig"] is True and [j.unvollstaendig for j in karten[name].jahresbilanz] == [True], name
     verweise = {name: [(v["code"], v["zeile"]) for v in karten[name].zusammenfassung["datenlage_verweise"]]

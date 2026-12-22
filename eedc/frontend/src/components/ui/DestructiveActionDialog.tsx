@@ -104,13 +104,10 @@ export default function DestructiveActionDialog({
             {mehrere
               ? <VollbackupHerunterladen anlageId={anlageId} anlagenname={anlageName} vorwahl="alle" onHeruntergeladen={() => setBackupCreated(true)} />
               : <VollbackupHerunterladen anlageId={anlageId} nurDieseAnlage onHeruntergeladen={() => setBackupCreated(true)} />}
-            <button
-              type="button"
-              onClick={() => setSkipBackup(true)}
-              className="mt-2 text-xs text-gray-500 dark:text-gray-400 hover:underline"
-            >
+            {/* Ein zweiter Knopf statt eines grauen Textlinks (Gernot 22.12.2026) — unter dem Backup-Knopf, Verhalten gleich. */}
+            <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={() => setSkipBackup(true)}>
               Ohne Backup fortfahren
-            </button>
+            </Button>
           </div>
         )}
 

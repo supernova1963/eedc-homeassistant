@@ -1676,10 +1676,11 @@ Layer seine Monatsreihe unverändert (ohne `or 0`); ohne gepflegte Kapazität bl
 trägt für einen Monat ohne Entladungswert keinen Wert, eine gespeicherte 0 bleibt 0 (`dashboard_speicher::_speicher_summen`, ein
 Schlüssel mit Wert gilt wie in `imd_monatsaggregat`); die Kopfzahlen (Entladung, Vollzyklen, Verlust) und die Jahresbilanz sind die
 Summe über die Monate mit Wert, ohne einen solchen Monat «—» (seit 19.12.2026). Die Ladung folgt derselben Regel (Kopf «Ladung
-gesamt», Monatsreihe). Trägt eine Zeile des Zeitraums keine Ladung oder keine Entladung, zeigt der Kopf Wirkungsgrad, Verlust
-und Zyklen je Monat ohne Wert, die PV-Ladung ohne Wert, wenn eine Ladung fehlt, und die Jahresbilanz für das Jahr keinen Verlust
-(Differenz und Quote mit fehlendem Eingang, HA-PARITAET HP-2; `_SpeicherSummen.zeile_ohne_ladung`/`zeile_ohne_entladung`,
-`_hub_kacheln`). Ein Fenster des Effizienz-Verlaufs mit einem Monat ohne Wert hat keinen Wert
+gesamt», Monatsreihe). Trägt eine Zeile des Zeitraums keine Ladung oder keine Entladung, rechnet der Kopf Wirkungsgrad und
+Verlust über genau die Monate mit Ladung UND Entladung (R-Q, Entscheid 22.12.2026: `core/berechnungen/speicher_bilanz.py::
+speicher_paar_summen`, «—» nur ohne einen solchen Monat), die Zyklen je Monat als Vollzyklen ÷ Monate mit Entladungswert
+(`zusammenfassung.zyklen_monate`); die PV-Ladung hat ohne Wert, wenn eine Ladung fehlt, und die Jahresbilanz für das Jahr
+keinen Verlust (HA-PARITAET HP-2; `_SpeicherSummen.zeile_ohne_ladung`/`zeile_ohne_entladung`, `_hub_kacheln`). Ein Fenster des Effizienz-Verlaufs mit einem Monat ohne Wert hat keinen Wert
 (`core/berechnungen/speicher.py::gleitende_effizienz`). Die Ersparnis in Euro rechnet unverändert mit den Teilsummen (offen,
 HA-PARITAET §5).
 
@@ -2085,18 +2086,23 @@ Zwei Pfade, in dieser Reihenfolge:
 > Entladung, ist `SpeicherIstAggregat.unvollstaendig` gesetzt, und `wirkungsgrad_ist_fuer_speicher_mit_grund` gibt
 > `(None, "monat-ohne-wert")` — eine Quote aus Summen über verschiedene Monate hat keinen Wert. Trägt jede Zeile beide,
 > ist das Ergebnis bitgleich zur Faltung davor (bis dahin zählte ein Monat ohne Wert mit `or 0` als 0). Im
-> **Speicher-Hub** (`investitionen/dashboard_speicher.py::_speicher_dashboard`) sind bei einer solchen Zeile
-> `ersparnis_euro`, `pv_anteil_euro`, `arbitrage_gewinn_euro` und `ist_wirkungsgrad_prozent` ohne Wert; die Mengen
+> **Speicher-Hub** (`investitionen/dashboard_speicher.py::_speicher_dashboard`) rechnen bei einer solchen Zeile
+> `ersparnis_euro`, `pv_anteil_euro` und `arbitrage_gewinn_euro` mit Entladung, Netzladung und Wirkungsgrad der Monate
+> mit Ladung UND Entladung (`speicher_paar_summen`, seit 22.12.2026; vorher ohne Wert), `ist_wirkungsgrad_prozent` wie
+> der HA-Sensor über `wirkungsgrad_ist_fuer_speicher`; ohne einen Paar-Monat haben die Euro keinen Wert; die Mengen
 > bleiben Summen der vorhandenen Werte, `zusammenfassung.unvollstaendig` und `jahresbilanz[].unvollstaendig` sagen es,
 > `datenlage_verweise` bzw. `jahresbilanz[].verweise` tragen das Symbol «siehe Daten-Checker», wo
 > `geraet_feld_fehlt_monate` (Ladung) oder `md_geraet_entladung_fehlt` (Entladung bei Ladung > 0) den Monat nennt.
 > Ein Monat, für den der Checker eine Zeile des Speichers erwartet (`daten_checker/_helpers.py::erwartete_monate`: jede
 > Monatszeile der Anlage ab der Anschaffung, nur für heute aktive Geräte) und keine findet, zählt im Hub als Monat ohne
-> Ladung und ohne Entladung (`_monate_ohne_zeile`): `unvollstaendig`, Euro und Wirkungsgrad ohne Wert, der gleitende
+> Ladung und ohne Entladung (`_monate_ohne_zeile`): `unvollstaendig`, er zählt in Euro und Wirkungsgrad nicht, der gleitende
 > Wirkungsgrad hat für jedes Fenster mit ihm keinen Wert; `monatsreihe` trägt ihn nicht (keine Zeile mit 0),
 > `jahresbilanz[]` markiert sein Jahr. Die Monate des Symbols zur Ladung sind dieselbe Menge wie die des Befunds.
 > `_aggregiere` bekommt weiter nur die vorhandenen Zeilen: für den HA-Sensor (`wirkungsgrad_messung`) setzt ein solcher
-> Monat `unvollstaendig` nicht (offen, siehe docs/HA-PARITAET.md, Zeile «Speicher-Hub, Ersparnis in Euro»).
+> Monat `unvollstaendig` nicht (siehe docs/HA-PARITAET.md, Zeile «Speicher-Hub, Ersparnis in Euro»). Der
+> **PDF-Jahresbericht** rechnet den Wirkungsgrad seines Abschnitts Batteriespeicher über dieselben Paar-Monate der
+> Monats-Fakten (`monats_fakten/ableitungen.py::speicher_paar_der_fakten`, Marken «speicher_ladung»/«speicher_entladung»)
+> und trägt `speicher.unvollstaendig`, wenn ein Monat eines aktiven Speichers nicht zählt.
 
 > **Der Layer-SoT `speicher_effizienz_prozent` klemmt bewusst NICHT**
 > („Diagnose statt stillem Cap"). Die Diagnose ist der Daten-Checker: meldet ein
