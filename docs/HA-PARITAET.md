@@ -132,6 +132,33 @@ bereinigen?»: «Ja»):
   etwa über einen Integral-Helfer). **Noch nicht gebaut** (eigene Etappe «Leistung nur Live»): bis dahin bildet der
   Bestand an einigen Stellen noch einen Wert aus der Leistung — nicht als Muster nehmen.
 
+Abweichung von der Harten Regel — entschieden (Gernot 28.08.2026; bestätigt 22.12.2026 auf die Frage des Masters «Soll
+ich deinen Entscheid so eintragen: eigene Summe bleibt wie gebaut, sonst „—“ statt einer Restzahl?»: «Ja»):
+
+- **BS-1 · Zähler mit täglichem Zurücksetzen an einer Quelle ohne Home Assistant (MQTT).** eedc setzt fortlaufende
+  Zählerstände voraus; ein Zähler, den die Quelle jeden Tag auf 0 setzt («… heute»), ist keiner. Nr. 1 verlangt für
+  Quellen ohne Home Assistant die Reset-Erkennung wie in Home Assistant — davon weicht eedc hier ab:
+  - **Mit eigener Summe** (eedc führt für das Feld einen Kanal aus den MQTT-Ständen): Tag, Monat und Jahr rechnen wie
+    Home Assistant, ein Zurücksetzen gilt als Neubeginn, die Summe läuft weiter; der Monatsabschluss schlägt diese
+    Summe vor. Das bleibt, wie es gebaut ist (HA-Bauform, Stufe 4).
+  - **Wo eedc aus den Ständen keine Menge bildet** — Live «heute» und «gestern», Tage aus der Zeit vor der eigenen
+    Summe, Felder ohne eigene Summe — steht kein Wert («—»), keine Restzahl; eedc summiert die Standreihe dort nicht
+    und rechnet nichts hoch.
+
+  Grund: Datenqualität, nicht Technik. Gernot 28.08.2026: «Es geht weniger um die Unterstützung des Zählers mit
+  Tages-Reset, als um Datenqualitätssicherung. Ich möchte die Einschränkung bestehen lassen — auch wenn sie mit diesem
+  Bau theoretisch aufhebbar wäre.» Die Menge aus den Ständen eines solchen Zählers verliert, was zwischen dem letzten
+  Stand vor dem Zurücksetzen und dem Zurücksetzen gezählt wurde. Den Lösungsweg nennt der Daten-Checker-Befund
+  `zaehler_ruecksprung` (den fortlaufenden Stand senden; einen Helfer in Home Assistant auf Zurücksetzen «nie»
+  stellen). Größenordnung (gezählt 22.12.2026): an den Datenkopien echter Anlagen kein solcher Zähler, an zwei
+  Lab-Kopien je 6–8 Zählerreihen. **Stand im Code:** die Ablehnung ohne eigene Summe ist gebaut
+  (`services/snapshot/reader.py`, Kasten «Tages-Reset»; `services/mqtt_energy_history_service.py::mqtt_monats_deltas`),
+  der Befund sagt je Feld, ob eedc es über eine eigene Summe rechnet. **Noch nicht gebaut:** Live «heute» und
+  «gestern» zeigen für einen solchen Zähler eine Restzahl (der Befund nennt sie «nicht verlässlich»); «—» kommt mit der
+  Etappe «Randpunkte und Reset». Dort wird auch festgelegt, woran eedc das tägliche Zurücksetzen von einem einmaligen
+  Reset und einem kleinen Rückgang trennt — diese beiden folgen Nr. 1. Die Code-Stellen bekommen dann die Kennung
+  `BS-1`. Konzept: [KONZEPT-WAERME-KLIMA.md](KONZEPT-WAERME-KLIMA.md) §2.2.
+
 ## §5 Wo der Code die Regel noch nicht einhält
 
 Arbeitsvorrat, kein Muster. Gemessen an Arbeitskopien am 18.12.2026 (Konzept «Tagesebene»); gebaut wird nach einem Bauplan
