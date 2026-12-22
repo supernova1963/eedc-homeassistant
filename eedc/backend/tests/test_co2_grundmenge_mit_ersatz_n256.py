@@ -26,7 +26,7 @@ from datetime import date
 import pytest
 
 from backend.core.berechnungen import ERSETZT_NICHTS
-from backend.core.calculations import co2_wp_ersparnis_kg
+from backend.core.calculations import berechne_co2_bilanz, co2_wp_ersparnis_kg
 from backend.models import (
     Anlage,
     Investition,
@@ -40,6 +40,7 @@ from backend.services.pdf.builders.jahresbericht import build_jahresbericht_cont
 WAERME_HEIZUNG_KWH = 800.0
 WAERME_WARMWASSER_KWH = 33.0
 STROM_KWH = 220.0
+EIGENVERBRAUCH_KWH = 50.0
 
 WP_ERSETZT_GAS = {
     "alter_energietraeger": "gas",
@@ -57,15 +58,19 @@ KLIMA_ERSETZT_NICHTS = {
 }
 
 
-async def _seed(db, *parametersaetze: dict) -> int:
-    """Anlage mit je einem Wärmepumpen-Gerät pro Parametersatz, alle gleich groß."""
+async def _seed(db, *parametersaetze: dict, kuehlen_kwh: tuple[float, ...] = ()) -> int:
+    """Anlage mit je einem Wärmepumpen-Gerät pro Parametersatz, alle gleich groß.
+
+    ``kuehlen_kwh``: Kühlstrom je Gerät und Monat (abgeleitetes Feld der Monatszeile, Teil von
+    ``stromverbrauch_kwh``), in der Reihenfolge der Parametersätze (N-885).
+    """
     anlage = Anlage(anlagenname="Test", leistung_kwp=10.0, latitude=48.0)
     db.add(anlage)
     await db.flush()
     for monat in range(1, 13):
         db.add(Monatsdaten(
             anlage_id=anlage.id, jahr=2025, monat=monat,
-            netzbezug_kwh=100.0, einspeisung_kwh=200.0, eigenverbrauch_kwh=50.0,
+            netzbezug_kwh=100.0, einspeisung_kwh=200.0, eigenverbrauch_kwh=EIGENVERBRAUCH_KWH,
         ))
     geraete = []
     for nr, parameter in enumerate(parametersaetze, start=1):
@@ -79,7 +84,7 @@ async def _seed(db, *parametersaetze: dict) -> int:
         geraete.append(inv)
     await db.flush()
     for monat in range(1, 13):
-        for inv in geraete:
+        for nr, inv in enumerate(geraete):
             # ⛔ **N-379 (03.09.2026) — die Fixture stellte einen Zustand her, den
             # es in der Produktion nicht gibt.** Sie gab JEDEM Gerät ein
             # `warmwasser_kwh`, auch der Split-Klimaanlage — die hat seit N-304
@@ -104,6 +109,8 @@ async def _seed(db, *parametersaetze: dict) -> int:
                     **({} if ist_klima
                        else {"warmwasser_kwh": WAERME_WARMWASSER_KWH}),
                     "stromverbrauch_kwh": STROM_KWH,
+                    **({"modus_strom_kuehlen_kwh": kuehlen_kwh[nr]}
+                       if nr < len(kuehlen_kwh) else {}),
                 },
             ))
     await db.flush()
@@ -173,21 +180,83 @@ async def test_klimaanlage_erzeugt_keine_gas_ersparnis(db):
 
 
 async def test_co2_wert_stammt_aus_dem_kanonischen_helfer(db):
-    """Die Zahl ist nicht nur gleich, sie ist auch die richtige.
+    """Die Zahl ist nicht nur gleich, sie ist auch die richtige — in jedem anlagenweiten Leser.
 
     Ein Vergleich zweier Berichte allein liefe auch dann grün, wenn beide
     dieselbe falsche Zahl trügen. Deshalb hier gegen `co2_wp_ersparnis_kg`
     (ADR-001/DI-1, die einzige erlaubte Konstruktions-Stelle) mit den Mengen
     **eines** Geräts nachgerechnet.
+
+    ⭐ N-885: beide Geräte kühlen auch. Der Vergleich zieht nur den Kühlstrom der
+    Wärmepumpe ab, die Gas ersetzt — und das in jedem Leser: Auswertungen →
+    CO₂ (Σ der Monate), Cockpit-Übersicht, Community-Monatswert, PDF-Jahresbericht
+    und der HA-Sensor «CO2 Einsparung» (= Gesamt der Übersicht).
     """
-    anlage_id = await _seed(db, WP_ERSETZT_GAS, KLIMA_ERSETZT_NICHTS)
+    from sqlalchemy import select
+
+    from backend.api.routes.cockpit.nachhaltigkeit import get_nachhaltigkeit
+    from backend.api.routes.cockpit.uebersicht import get_cockpit_uebersicht
+    from backend.api.routes.ha_export import calculate_anlage_sensors
+    from backend.services.monats_co2 import co2_bilanz_aus_fakt
+
+    kuehlen_wp, kuehlen_klima = 30.0, 60.0
+    anlage_id = await _seed(
+        db, WP_ERSETZT_GAS, KLIMA_ERSETZT_NICHTS, kuehlen_kwh=(kuehlen_wp, kuehlen_klima),
+    )
     kontext = await build_jahresbericht_context(db, anlage_id, jahr=2025)
 
     erwartet = co2_wp_ersparnis_kg(
         12 * (WAERME_HEIZUNG_KWH + WAERME_WARMWASSER_KWH),
         12 * STROM_KWH,
+        strom_kuehlen_kwh=12 * kuehlen_wp,
     )
     assert kontext["co2"]["wp_kg"] == pytest.approx(erwartet, rel=1e-6)
+
+    fakten = await lade_monats_fakten(db, anlage_id)
+    assert sum(f.wp.strom_kuehlen_mit_ersatz_kwh for f in fakten) == pytest.approx(12 * kuehlen_wp)
+    assert sum(f.wp.modus_strom_kuehlen_kwh for f in fakten) == pytest.approx(
+        12 * (kuehlen_wp + kuehlen_klima)
+    )
+    community = sum(co2_bilanz_aus_fakt(f, {}).co2_wp_kg for f in fakten)
+    assert community == pytest.approx(erwartet, rel=1e-6)
+
+    nachhaltigkeit = await get_nachhaltigkeit(anlage_id=anlage_id, db=db)
+    assert nachhaltigkeit.co2_wp_kg == pytest.approx(erwartet, abs=0.1)
+
+    uebersicht = await get_cockpit_uebersicht(anlage_id=anlage_id, jahr=None, db=db)
+    assert uebersicht.co2_wp_kg == pytest.approx(erwartet, abs=0.1)
+
+    anlage = (await db.execute(select(Anlage).where(Anlage.id == anlage_id))).scalar_one()
+    sensoren = await calculate_anlage_sensors(db, anlage)
+    ha = next(s for s in sensoren if s.definition.key == "co2_ersparnis_kg")
+    # Der HA-Sensor trägt das Gesamt (PV + WP); sein PV-Anteil kommt aus dem Eigenverbrauch der
+    # Monatszeilen dieses Aufbaus, der WP-Anteil muss `erwartet` sein.
+    assert ha.value == pytest.approx(
+        berechne_co2_bilanz(
+            eigenverbrauch_kwh=12 * EIGENVERBRAUCH_KWH,
+            wp_waerme_kwh=12 * (WAERME_HEIZUNG_KWH + WAERME_WARMWASSER_KWH),
+            wp_strom_kwh=12 * STROM_KWH,
+            wp_strom_kuehlen_kwh=12 * kuehlen_wp,
+        ).co2_gesamt_kg,
+        abs=0.1,
+    )
+    assert uebersicht.co2_gesamt_kg == pytest.approx(
+        uebersicht.co2_pv_kg + erwartet, abs=0.2
+    )
+
+    # Gegenproben auf derselben Welt: die Regel vor N-885 lieferte andere Zahlen.
+    # (a) Anlagenmengen (Übersicht/HA bis 4.4.2): Wärme, Strom und Kühlstrom beider Geräte.
+    anlagenmengen = co2_wp_ersparnis_kg(
+        24 * (WAERME_HEIZUNG_KWH + WAERME_WARMWASSER_KWH),
+        24 * STROM_KWH,
+        strom_kuehlen_kwh=12 * (kuehlen_wp + kuehlen_klima),
+    )
+    # (b) Teilmengen ohne Kühlstrom (PDF-Jahresbericht bis 4.4.2).
+    ohne_kuehlen = co2_wp_ersparnis_kg(
+        12 * (WAERME_HEIZUNG_KWH + WAERME_WARMWASSER_KWH), 12 * STROM_KWH,
+    )
+    for alt in (anlagenmengen, ohne_kuehlen):
+        assert abs(alt - erwartet) > 10.0, "Gegenprobe trennt die Regeln nicht"
 
 
 async def test_alle_ersetzen_nichts_weist_keine_co2_ersparnis_aus(db):
@@ -197,7 +266,31 @@ async def test_alle_ersetzen_nichts_weist_keine_co2_ersparnis_aus(db):
     ist die Zusicherung, dass das Paket eine Näherung ersetzt und keine Regel
     zurückgedreht hat.
     """
+    from sqlalchemy import select
+
+    from backend.api.routes.cockpit.nachhaltigkeit import get_nachhaltigkeit
+    from backend.api.routes.cockpit.uebersicht import get_cockpit_uebersicht
+    from backend.api.routes.ha_export import calculate_anlage_sensors
+    from backend.services.monats_co2 import co2_bilanz_aus_fakt
+
     anlage_id = await _seed(db, KLIMA_ERSETZT_NICHTS, KLIMA_ERSETZT_NICHTS)
     kontext = await build_jahresbericht_context(db, anlage_id, jahr=2025)
 
     assert kontext["co2"]["wp_kg"] == 0
+    # N-885: kein Gerät ersetzt eine Heizung ⇒ auch die übrigen anlagenweiten Leser
+    # zeigen keinen WP-Anteil (bis 4.4.2 rechneten Übersicht, HA-Sensor, Auswertungen
+    # und Community mit den Mengen der Anlage).
+    fakten = await lade_monats_fakten(db, anlage_id)
+    assert sum(f.wp.waerme_kwh for f in fakten) > 0, "Aufbau kaputt: keine Wärme"
+    assert sum(co2_bilanz_aus_fakt(f, {}).co2_wp_kg for f in fakten) == 0
+    assert (await get_nachhaltigkeit(anlage_id=anlage_id, db=db)).co2_wp_kg == 0
+    uebersicht = await get_cockpit_uebersicht(anlage_id=anlage_id, jahr=None, db=db)
+    assert uebersicht.co2_wp_kg == 0
+    anlage = (await db.execute(select(Anlage).where(Anlage.id == anlage_id))).scalar_one()
+    sensoren = await calculate_anlage_sensors(db, anlage)
+    ha = next(s for s in sensoren if s.definition.key == "co2_ersparnis_kg")
+    # HA-Sensor: nur der PV-Anteil aus dem Eigenverbrauch der Monatszeilen, kein WP-Anteil.
+    assert (ha.value or 0) == pytest.approx(
+        berechne_co2_bilanz(eigenverbrauch_kwh=12 * EIGENVERBRAUCH_KWH).co2_gesamt_kg, abs=0.1
+    )
+    assert uebersicht.co2_gesamt_kg == pytest.approx(uebersicht.co2_pv_kg, abs=0.1)

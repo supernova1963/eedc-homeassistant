@@ -171,11 +171,11 @@ async def get_nachhaltigkeit(
                 fakt.erzeugung.verluste_grund,
             # N-736: und nur mit erfassten Netzfeldern (`meta.netz_erfasst`) — eine 0 ohne Herkunft ist keine Einspeisung.
             ) if fakt.meta.hat_zaehlerzeile and fakt.meta.netz_erfasst and fakt.meta.erzeuger_aktiv else 0.0,
-            wp_waerme_kwh=fakt.wp.waerme_kwh,
-            wp_strom_kwh=fakt.wp.strom_kwh,
-            # #263 K-2 (E-B): Kühlen ersetzt keine Heizung — sein Strom
-            # gehört nicht in die vermiedene Heiz-Emission.
-            wp_strom_kuehlen_kwh=fakt.wp.modus_strom_kuehlen_kwh,
+            # N-885 (N-88/F2b, N-256): nur die Geräte, die eine Heizung ersetzen — deren Wärme, Strom und Kühlstrom
+            # (#263 K-2, E-B: Kühlen ersetzt keine Heizung); dieselben drei Mengen wie `co2_bilanz_aus_fakt`.
+            wp_waerme_kwh=fakt.wp.waerme_mit_ersatz_kwh,
+            wp_strom_kwh=fakt.wp.strom_mit_ersatz_kwh,
+            wp_strom_kuehlen_kwh=fakt.wp.strom_kuehlen_mit_ersatz_kwh,
             emob_km=fakt.emob.km,
             # CO₂ wie Geld (Gernot 15.12.2026): ohne die Ladung der Hybride ohne erfasste km (E-19 Satz 3).
             emob_netz_ladung_kwh=emob_ladung_der_co2_bilanz(fakt.emob)[1],

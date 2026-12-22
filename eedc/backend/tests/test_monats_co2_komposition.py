@@ -74,16 +74,36 @@ class TestWaermepumpeKommtAn:
         ohne = co2_bilanz_aus_fakt(
             fakt(kennzahlen=kennzahlen(0.0)), eauto_parameter={}
         )
+        # N-885: der fossile Vergleich liest die Teilmengen der Geräte, die eine
+        # Heizung ersetzt haben — hier ersetzt das eine Gerät, beide Mengen gleich.
         mit = co2_bilanz_aus_fakt(
             fakt(
                 kennzahlen=kennzahlen(0.0),
-                wp=WpFakten(waerme_kwh=4000.0, strom_kwh=1000.0),
+                wp=WpFakten(
+                    waerme_kwh=4000.0, strom_kwh=1000.0,
+                    waerme_mit_ersatz_kwh=4000.0, strom_mit_ersatz_kwh=1000.0,
+                ),
             ),
             eauto_parameter={},
         )
         assert ohne.co2_wp_kg == 0.0
         assert mit.co2_wp_kg > 0.0
         assert mit.co2_gesamt_kg > ohne.co2_gesamt_kg
+
+    def test_geraet_ohne_ersetzte_heizung_bewegt_nichts(self):
+        """N-885: Wärme und Strom ohne ersetzte Heizung gehen nicht in den Vergleich.
+
+        Dieselben Anlagenmengen wie oben, aber kein Gerät hat eine Heizung ersetzt
+        (Teilmengen 0) — der WP-Anteil ist 0, nicht der Wert aus den Anlagenmengen.
+        """
+        nichts = co2_bilanz_aus_fakt(
+            fakt(
+                kennzahlen=kennzahlen(0.0),
+                wp=WpFakten(waerme_kwh=4000.0, strom_kwh=1000.0),
+            ),
+            eauto_parameter={},
+        )
+        assert nichts.co2_wp_kg == 0.0
 
     def test_kuehlstrom_wird_getrennt_uebergeben(self):
         """#263 K-2: Kühlen ersetzt keine Heizung.
@@ -93,22 +113,36 @@ class TestWaermepumpeKommtAn:
         durchgereicht.
         """
         gemeinsam = dict(kennzahlen=kennzahlen(0.0))
+        mengen = dict(
+            waerme_kwh=4000.0, strom_kwh=1000.0,
+            waerme_mit_ersatz_kwh=4000.0, strom_mit_ersatz_kwh=1000.0,
+        )
         heizend = co2_bilanz_aus_fakt(
-            fakt(**gemeinsam, wp=WpFakten(waerme_kwh=4000.0, strom_kwh=1000.0)),
+            fakt(**gemeinsam, wp=WpFakten(**mengen)),
             eauto_parameter={},
         )
+        # N-885: abgezogen wird der Kühlstrom der ersetzenden Geräte.
         kuehlend = co2_bilanz_aus_fakt(
             fakt(
                 **gemeinsam,
                 wp=WpFakten(
-                    waerme_kwh=4000.0,
-                    strom_kwh=1000.0,
+                    **mengen,
                     modus_strom_kuehlen_kwh=400.0,
+                    strom_kuehlen_mit_ersatz_kwh=400.0,
                 ),
             ),
             eauto_parameter={},
         )
         assert kuehlend.co2_wp_kg != heizend.co2_wp_kg
+        # Gegenprobe N-885: Kühlstrom eines Geräts ohne ersetzte Heizung (nur in
+        # der Anlagenmenge) bewegt den Vergleich nicht.
+        fremd_kuehlend = co2_bilanz_aus_fakt(
+            fakt(**gemeinsam, wp=WpFakten(
+                **{**mengen, "strom_kwh": 1400.0}, modus_strom_kuehlen_kwh=400.0,
+            )),
+            eauto_parameter={},
+        )
+        assert fremd_kuehlend.co2_wp_kg == pytest.approx(heizend.co2_wp_kg)
 
 
 class TestEmobilitaetKommtAn:
@@ -244,7 +278,10 @@ class TestGesamtsumme:
         bilanz = co2_bilanz_aus_fakt(
             fakt(
                 kennzahlen=kennzahlen(2000.0),
-                wp=WpFakten(waerme_kwh=6000.0, strom_kwh=1500.0),
+                wp=WpFakten(
+                    waerme_kwh=6000.0, strom_kwh=1500.0,
+                    waerme_mit_ersatz_kwh=6000.0, strom_mit_ersatz_kwh=1500.0,
+                ),
                 emob=EmobFakten(
                     km=12000.0, km_je_fahrzeug={7: 12000.0}, ladung_netz_kwh=500.0
                 ),

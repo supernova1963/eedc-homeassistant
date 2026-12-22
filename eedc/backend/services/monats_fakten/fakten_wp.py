@@ -63,6 +63,11 @@ class WpFakten:
     #: Wärme nur der Geräte, die laut Pflege eine Heizung ersetzt haben, in kWh (N-256, ``roh._falte_wp``) — Teilmenge
     #: von ``waerme_kwh``, Grundmenge des fossilen Vergleichs.
     waerme_mit_ersatz_kwh: float = 0.0
+    #: Strom im Kühlbetrieb nur der Geräte, die laut Pflege eine Heizung ersetzt haben, in kWh (N-885) — Teilmenge von
+    #: ``strom_mit_ersatz_kwh`` und von ``modus_strom_kuehlen_kwh``; Σ der Kühlanteile ``je_geraet`` dieser Geräte
+    #: (``bau._wp_fakten``). Die dritte Eingabe des fossilen Vergleichs: Kühlen ersetzt keine Heizung (#263 K-2, E-B),
+    #: sein Strom wird vor dem Vergleich abgezogen. ⚠ Nie zu ``strom_kwh`` addieren.
+    strom_kuehlen_mit_ersatz_kwh: float = 0.0
     #: ⭐ **N-673 (Fachentscheid Master Wärme/Klima, 11.10.2026): eine ungemessene Aufteilung ist keine Angabe.**
     #: ``None``, wenn kein aktives Gerät des Monats die Achse misst (``heizung_gemessen``/``warmwasser_gemessen``) —
     #: eine Wärmepumpe nur mit Gesamtwärme hat keine Heizwärme 0, sondern eine unbekannte Aufteilung (K1: nur eine

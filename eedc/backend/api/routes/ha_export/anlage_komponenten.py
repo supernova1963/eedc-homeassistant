@@ -15,6 +15,7 @@ from backend.core.investition_kennwerte import (
 )
 from backend.core.berechnungen import (
     berechne_wp_alternativkosten_ersparnis,
+    ersetzt_keine_heizung,
     imd_typ_beitrag,
     speicher_wirkungsgrad,
     vollzyklen as berechne_vollzyklen,
@@ -31,6 +32,7 @@ from backend.models.investition import InvestitionMonatsdaten
 from backend.core.investition_parameter import (
     PARAM_E_AUTO,
     PARAM_E_AUTO_DEFAULTS,
+    PARAM_WAERMEPUMPE,
     ist_privates_eauto,
     km_des_monats,
 )
@@ -318,7 +320,12 @@ def alternativkosten_und_co2(
     # DI-2: WP-CO₂-Aggregate (gemessene Wärme/Strom) über den kanonischen
     # Zeilen-Helper `imd_typ_beitrag` — dieselbe Wärme-/Strom-Auflösung wie das
     # Cockpit (waerme_kwh-Vorrang, sonst Heizung+Warmwasser; WP-Split-Strom).
-    wp_ids = {w.id for w in waermepumpen}
+    # N-885 (N-88/F2b, N-256): nur die Geräte, die eine Heizung ersetzen — deren Wärme, Strom und Kühlstrom, dieselbe
+    # Grundmenge wie `WpFakten.*_mit_ersatz_kwh` in Cockpit, Auswertung und PDF.
+    wp_ids = {
+        w.id for w in waermepumpen
+        if not ersetzt_keine_heizung((w.parameter or {}).get(PARAM_WAERMEPUMPE["ALTER_ENERGIETRAEGER"]))
+    }
     co2_wp_waerme_kwh = 0.0
     co2_wp_strom_kwh = 0.0
     co2_wp_kuehlen_kwh = 0.0

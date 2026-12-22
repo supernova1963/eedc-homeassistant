@@ -62,11 +62,12 @@ def co2_bilanz_aus_fakt(
         eigenverbrauch_kwh=eigenverbrauch_ohne_verluste_kwh(
             fakt.kennzahlen.eigenverbrauch_kwh, fakt.erzeugung.wandlungsverluste_kwh, fakt.erzeugung.verluste_grund,
         ),
-        wp_waerme_kwh=fakt.wp.waerme_kwh,
-        wp_strom_kwh=fakt.wp.strom_kwh,
-        # #263 K-2 (E-B): Kühlen ersetzt keine Heizung — sein Strom gehört
-        # nicht in die vermiedene Heiz-Emission.
-        wp_strom_kuehlen_kwh=fakt.wp.modus_strom_kuehlen_kwh,
+        # N-885 (N-88/F2b, N-256): der fossile Vergleich nur über die Geräte, die eine Heizung ersetzen — deren Wärme,
+        # deren Strom, deren Kühlstrom (#263 K-2, E-B: Kühlen ersetzt keine Heizung). Ein Gerät ohne Ersatz zählt
+        # nur über den Eigenverbrauch der PV-Zeile.
+        wp_waerme_kwh=fakt.wp.waerme_mit_ersatz_kwh,
+        wp_strom_kwh=fakt.wp.strom_mit_ersatz_kwh,
+        wp_strom_kuehlen_kwh=fakt.wp.strom_kuehlen_mit_ersatz_kwh,
         emob_km=fakt.emob.km,
         # CO₂ wie Geld (Gernot 15.12.2026): ohne die Ladung der Hybride ohne erfasste km (E-19 Satz 3).
         emob_netz_ladung_kwh=emob_ladung_der_co2_bilanz(fakt.emob)[1],

@@ -572,10 +572,11 @@ async def get_cockpit_uebersicht(
     )
     _co2 = berechne_co2_bilanz(
         eigenverbrauch_kwh=eigenverbrauch_ohne_verluste,
-        wp_waerme_kwh=mengen.wp_waerme,
-        wp_strom_kwh=mengen.wp_strom,
-        # #263 K-2 (E-B): Kühlen ersetzt keine Heizung.
-        wp_strom_kuehlen_kwh=sum(f.wp.modus_strom_kuehlen_kwh for f in fakten),
+        # N-885 (N-88/F2b, N-256): nur die Geräte, die eine Heizung ersetzen — deren Wärme, Strom und Kühlstrom
+        # (#263 K-2, E-B); `mengen.wp_*` bleiben die Mengen der Anlage für die Anzeige.
+        wp_waerme_kwh=sum(f.wp.waerme_mit_ersatz_kwh for f in fakten),
+        wp_strom_kwh=sum(f.wp.strom_mit_ersatz_kwh for f in fakten),
+        wp_strom_kuehlen_kwh=sum(f.wp.strom_kuehlen_mit_ersatz_kwh for f in fakten),
         emob_km=emob_km,
         # CO₂ wie Geld (Gernot 15.12.2026): ohne die Ladung der Hybride in Monaten ohne erfasste km.
         emob_netz_ladung_kwh=sum(emob_ladung_der_co2_bilanz(f.emob)[1] for f in fakten),

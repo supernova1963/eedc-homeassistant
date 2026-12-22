@@ -242,7 +242,7 @@ async def build_jahresbericht_context(
             "wp_kg": co2_wp,
             "emob_kg": co2_emob,
             "gesamt_kg": co2_gesamt,
-            # Harte Regel Nr. 6: die Summe fehlt ein Posten (Wärmepumpe ohne Strom im Zeitraum, `_co2_bilanz`)
+            # Harte Regel Nr. 6: der Summe fehlt ein Posten (Wärmepumpe ohne Strom im Zeitraum, `_co2_bilanz`)
             "gesamt_unvollstaendig": co2_wp is None,
         },
         "monats_zeilen": t.monats_zeilen,
@@ -474,6 +474,7 @@ class _FaktenSummen:
     wp_strom: float
     wp_waerme_mit_ersatz: float
     wp_strom_mit_ersatz: float
+    wp_strom_kuehlen_mit_ersatz: float
     emob_km: float
     emob_v2h: float
     emob_ladung: float
@@ -540,6 +541,8 @@ def _fakten_summen(fakten) -> _FaktenSummen:
     # N-256: die Grundmenge des fossilen Vergleichs — nur Geräte mit Ersatz.
     wp_waerme_mit_ersatz = sum(f.wp.waerme_mit_ersatz_kwh for f in fakten)
     wp_strom_mit_ersatz = sum(f.wp.strom_mit_ersatz_kwh for f in fakten)
+    # N-885 (#263 K-2, E-B): der Kühlstrom derselben Geräte — Kühlen ersetzt keine Heizung.
+    wp_strom_kuehlen_mit_ersatz = sum(f.wp.strom_kuehlen_mit_ersatz_kwh for f in fakten)
     # #263 K-2 (Konzept §3.5): abgeleitete Wärme trägt keine JAZ.
     wp_waerme_abgeleitet = sum(f.wp.waerme_abgeleitet_kwh for f in fakten)
     # DI-3: Dienstwagen zählen NICHT in km/CO₂/Heimladung/V2H des Berichts —
@@ -563,7 +566,7 @@ def _fakten_summen(fakten) -> _FaktenSummen:
         abgabe_gesamt=abgabe_gesamt, wp_heizung=wp_heizung, wp_warmwasser=wp_warmwasser, wp_strom=wp_strom,
         wp_waerme_mit_ersatz=wp_waerme_mit_ersatz, wp_strom_mit_ersatz=wp_strom_mit_ersatz, emob_km=emob_km,
         emob_v2h=emob_v2h, emob_ladung=emob_ladung, emob_pv=emob_pv, emob_netz=emob_netz,
-        emob_ladung_mit_pv_wert=emob_ladung_mit_pv_wert,
+        emob_ladung_mit_pv_wert=emob_ladung_mit_pv_wert, wp_strom_kuehlen_mit_ersatz=wp_strom_kuehlen_mit_ersatz,
     )
 
 
@@ -1007,7 +1010,7 @@ async def _rendite_und_fortschritt(
 def _co2_bilanz(investitionen, fakten, zeilen_fakten, b: _Bestand, s: _FaktenSummen):
     """Abschnitt 9 (CO₂) — (PV, Wärmepumpe, E-Mobilität, gesamt) in kg."""
     hat_waermepumpe, hat_emobilitaet = b.hat_waermepumpe, b.hat_emobilitaet
-    wp_waerme_mit_ersatz, wp_strom_mit_ersatz = s.wp_waerme_mit_ersatz, s.wp_strom_mit_ersatz
+    wp_waerme_mit_ersatz, wp_strom_mit_ersatz, wp_kuehlen = s.wp_waerme_mit_ersatz, s.wp_strom_mit_ersatz, s.wp_strom_kuehlen_mit_ersatz
     # DI-1: WP-CO₂ über den kanonischen Helper — vermiedenes Gas-CO₂ MINUS
     # WP-Strom-CO₂, deckungsgleich mit Cockpit/Social. Früher `wp_waerme × f_gas`
     # (ohne Wirkungsgrad, ohne Strom-Abzug) → WP-Ersparnis deutlich zu hoch.
@@ -1024,12 +1027,13 @@ def _co2_bilanz(investitionen, fakten, zeilen_fakten, b: _Bestand, s: _FaktenSum
     # Lage „Wärmepumpe ersetzt Gas + Split-Klimaanlage ersetzt nichts" wurde
     # damit auch die Wärme der Klimaanlage als vermiedenes Gas gebucht — eine
     # Ersparnis, die es nie gab. Die Teilsummen kommen aus der Schicht, hier
-    # wird nichts mehr gefiltert (P10).
+    # wird nichts mehr gefiltert (P10). N-885: dazu der Kühlstrom derselben Geräte (#263 K-2, E-B) — bis 22.12.2026
+    # fehlte er hier, und der Bericht lag um Kühlstrom × Stromfaktor unter den anderen Sichten.
     # Harte Regel Nr. 2 b/Nr. 6 (22.12.2026): ohne einen Monat mit Strom der Wärmepumpe fehlt der Eingang — kein Wert
     # statt «0 kg»; die Gesamt-Zeile zählt die vorhandenen Posten und heißt «unvollständig» (Kontext `co2`).
     co2_wp = (
         0 if not hat_waermepumpe
-        else co2_wp_ersparnis_kg(wp_waerme_mit_ersatz, wp_strom_mit_ersatz) if _wp_strom_erfasst(fakten)
+        else co2_wp_ersparnis_kg(wp_waerme_mit_ersatz, wp_strom_mit_ersatz, strom_kuehlen_kwh=wp_kuehlen) if _wp_strom_erfasst(fakten)
         else None
     )
     # N-555 (Nebenfund 1): die E-Mob-CO₂ aus der EINEN Rechenregel

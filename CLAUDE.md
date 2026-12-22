@@ -110,11 +110,11 @@ cd eedc/frontend && npm run lint && npx tsc --noEmit && npm run test
 `~/claude/eedc-werkzeug-daten/`; neues dauerhaftes Werkzeug entsteht dort, nicht in `~/.claude/plans`.
 Vor einem Release: Kandidat ins HAOS-Lab (`bash ~/claude/eedc-werkzeug/lab/lab-rc.sh <rc> <version>`, Lab `192.168.50.20`),
 Gernot klickt durch, dann `./scripts/release.sh <version>` (bumpt fünf Versionsdateien, taggt, pusht beide Repos, baut Images).
-**Ladezeit-Tabelle wöchentlich nachts (Gernot 9.12.2026; vorher 2.12.2026: vor jedem Release in der Sitzung):**
+**Ladezeit-Tabelle einmal wöchentlich nachts (Gernot 9.12.2026, gekürzt 22.12.2026):**
 `~/claude/eedc-werkzeug/ladezeiten/wochenlauf.sh` fährt samstags um 03:00 `tabelle.sh` — misst je Sicht die Zeit bis zum Inhalt an
 den zwei Mess-Datensätzen und vergleicht mit dem vorigen Lauf; das Ergebnis steht in `~/.cache/eedc/ladezeiten/letzter.txt` und wird
-zu Sitzungsbeginn gelesen. Vor einem Release gilt die jüngste Wochen-Tabelle; einen eigenen Lauf gibt es nur in der Nacht davor und
-nur, wenn das Release ändert, wie Sichten ihre Daten laden. Eine Sicht, die langsamer geworden ist, wird vor dem Release eingewertet.
+zu Sitzungsbeginn gelesen. Einen weiteren Lauf gibt es nur bei Verdacht aus externer Kommunikation oder bei einer internen
+Auffälligkeit — keinen eigenen Lauf vor einem Release. Eine Sicht, die langsamer geworden ist, wird eingewertet.
 Grenze: Wechsel in laufender App höchstens 2 s, App-Start direkt auf eine Sicht höchstens 3 s (Mess-Datensatz des Melders, Dev-Box);
 Ausnahmen Daten-Checker-Seite und erster Aufruf des Tages.
 Danach `gh run list` in **beiden** Repos prüfen. Galerie-Screenshots nur auf Nachfrage (`scripts/galerie-screenshots.mjs`).

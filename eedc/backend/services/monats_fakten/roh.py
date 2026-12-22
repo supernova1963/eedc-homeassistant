@@ -113,6 +113,9 @@ class _RohMonat:
         self.wp_waerme = 0.0
         self.wp_strom_mit_ersatz = 0.0
         self.wp_waerme_mit_ersatz = 0.0
+        #: N-885: die Geräte, deren Strom und Wärme in ``*_mit_ersatz`` stehen — ihr Kühlanteil (``wp_je_geraet``,
+        #: samt Nachtrag F-52) ist die dritte Eingabe des fossilen Vergleichs (``bau._wp_fakten``).
+        self.wp_geraete_mit_ersatz: set[int] = set()
         self.wp_heizung = 0.0
         self.wp_warmwasser = 0.0
         self.wp_strom_heizen = 0.0
@@ -498,6 +501,7 @@ class _RohMonat:
         ):
             self.wp_strom_mit_ersatz += b.wp_strom
             self.wp_waerme_mit_ersatz += b.wp_waerme
+            self.wp_geraete_mit_ersatz.add(inv.id)
         self.wp_heizung += b.wp_heizung
         self.wp_warmwasser += b.wp_warmwasser
         self.wp_strom_heizen += b.wp_strom_heizen

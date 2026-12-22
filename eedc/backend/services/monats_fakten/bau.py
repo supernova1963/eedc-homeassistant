@@ -792,6 +792,11 @@ def _wp_fakten(roh: _RohMonat) -> WpFakten:
         strom_kwh=roh.wp_strom,
         strom_mit_ersatz_kwh=roh.wp_strom_mit_ersatz,
         waerme_mit_ersatz_kwh=roh.wp_waerme_mit_ersatz,
+        # N-885: der Kühlanteil derselben Geräte wie die zwei Teilmengen darüber — aus den Mengen je Gerät, damit der
+        # Nachtrag des Modus-Splits (F-52, `laden._ergaenze_modus_split_ohne_abschluss`) mitzählt.
+        strom_kuehlen_mit_ersatz_kwh=sum(
+            g[2] for inv_id, g in roh.wp_je_geraet.items() if inv_id in roh.wp_geraete_mit_ersatz
+        ),
         waerme_kwh=roh.wp_waerme,
         # N-673: ohne Messung der Achse keine Angabe (None), eine gemessene 0 bleibt 0.
         heizung_kwh=roh.wp_heizung if (roh.wp_heizung_gemessen or roh.wp_heizung > 0) else None,

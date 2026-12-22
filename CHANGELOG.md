@@ -158,6 +158,19 @@ eedc zeigt Zählerwerte jetzt durchgehend so, wie Home Assistant sie führt: Ein
   keinen Stromwert, stand im Abschnitt „Wärmepumpe“ „Stromverbrauch 0 kWh“ neben „kein Stromverbrauch erfasst“ und in der
   CO₂-Bilanz „CO₂-Einsparung Wärmepumpe 0 kg“. Jetzt zeigen beide „–“, und die CO₂-Summe trägt „unvollständig“. Eine
   gemessene 0 kWh bleibt 0.
+- **CO₂-Einsparung der Wärmepumpe: überall dieselbe Regel.** Verglichen mit der alten Heizung werden nur die
+  Wärmepumpen, bei denen unter „Energieträger der Vergleichsheizung“ ein Energieträger steht: ihre Wärme gegen ihren
+  Strom, ohne den Strom ihres Kühlbetriebs. Nicht alle Sichten hielten sich daran. Das ändert sich:
+  - *Wärmepumpe neben einem Klimagerät mit „Kein Vergleich“:* *Auswertungen → CO₂*, *Cockpit → Jahr*, der
+    PDF-Monatsbericht („davon Wärmepumpe“), der Home-Assistant-Sensor „CO2 Einsparung“ und der Community-Wert „CO₂
+    eingespart“ zogen den Strom des Klimageräts von der Einsparung ab. Jetzt zeigen sie denselben Wert wie die Seite der
+    Wärmepumpe und der PDF-Jahresbericht.
+  - *Wärmepumpe mit „Kein Vergleich“:* Dieselben Sichten zeigten eine CO₂-Einsparung gegenüber einer Gasheizung, die es
+    nicht gibt. Jetzt ist der Anteil der Wärmepumpe 0; ihr Strom zählt weiter über den Eigenverbrauch in der PV-Zeile.
+  - *Wärmepumpe mit Kühlbetrieb:* Der PDF-Jahresbericht zog den Strom des Kühlbetriebs nicht ab und zeigte eine zu
+    kleine Einsparung. Jetzt zeigt er denselben Wert wie die übrigen Sichten.
+
+  Die übrigen Anlagen ändern sich nicht. Der Community-Wert ändert sich mit der nächsten Übertragung.
 - **PDF-Jahresbericht: ein Monat ohne Monatsabschluss druckt keine 0.** Hatte ein Monat des Berichts keinen
   Monatsabschluss, stand er in der Monatstabelle mit 0 kWh Einspeisung und 0 kWh Netzbezug – und damit mit der ganzen
   PV-Erzeugung als Eigenverbrauch und 100 % Autarkie. Jetzt zeigen Einspeisung, Netzbezug und alles, was daraus folgt,

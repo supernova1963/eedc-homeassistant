@@ -302,6 +302,10 @@ monatsgroesse:
     abschnitt: "BERECHNUNGEN.md#35d-arbeitszahl-je-funktion-und-die-arbeitszahl-kühlen-w-4--w-5"
   "WpFakten.strom_heizen_kwh":
     abschnitt: "BERECHNUNGEN.md#die-achsen-strom-heizen-und-strom-warmwasser-des-monats"
+  "WpFakten.strom_kuehlen_mit_ersatz_kwh":
+    abschnitt: "BERECHNUNGEN.md#mit-eigenem-wärmepumpen-tarif--netzbezug-zum-wp-tarif-oder-grenze-n-767-n-770"
+    test: "backend/tests/test_co2_grundmenge_mit_ersatz_n256.py"
+    hinweis: "Regel im Kasten «Faltung der Teilmengen (N-256)» unter diesem Abschnitt; Teilmenge von `modus_strom_kuehlen_kwh` (N-885)."
   "WpFakten.strom_kwh":
     abschnitt: "BERECHNUNGEN.md#die-strommenge-eines-geräts--der-gesamtzähler-ist-die-menge-k1k3"
     test: "backend/tests/test_k3_gesamtzaehler_ist_die_menge.py"
