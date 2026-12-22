@@ -26,7 +26,7 @@ vi.mock('../api/investitionen', () => ({
       gesamt_kapitaleinsatz: 15000,
       gesamt_jahres_einsparung: 1500,
       gesamt_roi_prozent: 10,
-      gesamt_amortisation_jahre: 10,
+      gesamt_amortisation_jahre: 20.9,
       gesamt_co2_einsparung_kg: 2000,
       benzinpreis_hinweis_euro: 1.7,
       berechnungen: [{
@@ -56,5 +56,8 @@ describe('AuswertungenRoiV4 (Sub 5)', () => {
     expect(screen.queryByText('CO2-Einsparung')).not.toBeInTheDocument()
     // R1/R2: 20.000 € mit Tausenderpunkt (KPI-Wert + €-Einheit getrennt).
     expect(screen.getByText('20.000')).toBeInTheDocument()
+    // Amortisation mit Dezimalkomma (de-DE), nicht «20.9» (22.12.2026).
+    expect(document.body.textContent).toContain('20,9')
+    expect(document.body.textContent).not.toContain('20.9')
   })
 })

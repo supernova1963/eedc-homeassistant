@@ -195,7 +195,7 @@ async def monatsfakten_und_energie(*, anlage, db, investitionen, monatsdaten):
         monatsgewichte=spez_gewichte,
     )
     _loc = locals()  # nur gebundene Namen zurueckgeben — ein bedingt gesetzter Name bleibt sonst UnboundLocal
-    return {k: _loc[k] for k in ("_preis_messung", "_tarif_cache", "autarkie", "batterie_entladung", "batterie_ladung", "direktverbrauch", "eigenverbrauch", "eigenverbrauch_ohne_verluste", "einspeisung", "erzeugung_bilanz", "ev_quote", "fakten", "gesamtverbrauch", "netzbezug", "pv_erzeugung", "spez_ertrag",) if k in _loc}
+    return {k: _loc[k] for k in ("_bilanz_monate", "_preis_messung", "_tarif_cache", "autarkie", "batterie_entladung", "batterie_ladung", "direktverbrauch", "eigenverbrauch", "eigenverbrauch_ohne_verluste", "einspeisung", "erzeugung_bilanz", "ev_quote", "fakten", "gesamtverbrauch", "netzbezug", "pv_erzeugung", "spez_ertrag",) if k in _loc}
 
 
 async def finanz_aggregat(*, _preis_messung, _tarif_cache, anlage, db, fakten, strompreis):

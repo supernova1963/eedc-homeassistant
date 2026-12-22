@@ -311,15 +311,16 @@ export function roiKpiItems(
     {
       title: 'Jährliche Einsparung', value: formatGeld(roiData.gesamt_jahres_einsparung).wert, unit: '€',
       color: 'green', icon: TrendingUp, parkId: 'kpi:einsparung',
-      subtitle: roiData.gesamt_roi_prozent ? `ROI: ${roiData.gesamt_roi_prozent} %` : 'ROI: -',
+      // Harte Regel Nr. 2 c: 0 % ist ein Wert, nur ohne Wert «—»; Zahl mit Komma (fmtZahl).
+      subtitle: `ROI: ${roiData.gesamt_roi_prozent != null ? `${fmtZahl(roiData.gesamt_roi_prozent, 1)} %` : '—'}`,
       sicht: 'Gesamt-Anlage · Jahres-Prognose · Mehrkosten-Ansatz',
       formel: 'Σ Einsparungen aller Investitionen',
       berechnung: roiData.gesamt_relevante_kosten > 0 ? 'ROI = Einsparung ÷ Kapitaleinsatz × 100' : undefined,
-      ergebnis: roiData.gesamt_roi_prozent ? `= ${roiData.gesamt_roi_prozent} % ROI` : undefined,
+      ergebnis: roiData.gesamt_roi_prozent != null ? `= ${fmtZahl(roiData.gesamt_roi_prozent, 1)} % ROI` : undefined,
     },
     {
-      title: 'Amortisation', value: roiData.gesamt_amortisation_jahre ? `${roiData.gesamt_amortisation_jahre}` : '—',
-      unit: roiData.gesamt_amortisation_jahre ? 'Jahre' : undefined,
+      title: 'Amortisation', value: fmtZahl(roiData.gesamt_amortisation_jahre, 1),
+      unit: roiData.gesamt_amortisation_jahre != null ? 'Jahre' : undefined,
       color: 'orange', icon: Clock, parkId: 'kpi:amortisation',
       // Radiocarbonat (Forum v4.0.0): „Ich fand es schöner mit der voraussichtlichen
       // Jahreszahl der Amortisierung." Dauer bleibt der Hauptwert, das Jahr steht dabei.
@@ -337,7 +338,7 @@ export function roiKpiItems(
       // steht ausgeschrieben, sonst ergäbe der Rechenweg eine andere Zahl als
       // das Ergebnis daneben.
       berechnung: roiData.gesamt_jahres_einsparung > 0 ? nennerText(roiData) + ` ÷ ${formatGeld(roiData.gesamt_jahres_einsparung).text}/Jahr` : undefined,
-      ergebnis: roiData.gesamt_amortisation_jahre ? `= ${roiData.gesamt_amortisation_jahre} Jahre` : undefined,
+      ergebnis: roiData.gesamt_amortisation_jahre != null ? `= ${fmtZahl(roiData.gesamt_amortisation_jahre, 1)} Jahre` : undefined,
     },
   ]
   // N-137: Die Gegen-Kachel zur Amortisation. Sie beantwortet dieselbe Frage,
@@ -412,7 +413,7 @@ export function RoiAmortisationChart({ vm }: { vm: RoiAnalyseVM }) {
           </LineChart>
         </ResponsiveContainer>
       </div>
-      {roiData.gesamt_amortisation_jahre && (
+      {roiData.gesamt_amortisation_jahre != null && (
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 text-center">
           Break-Even nach ca. {fmtZahl(roiData.gesamt_amortisation_jahre, 1)} Jahren
           {roiData.gesamt_amortisation_jahr ? ` — voraussichtlich ${roiData.gesamt_amortisation_jahr}` : ''}
@@ -671,15 +672,15 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
                       {unbewertet ? leerwert : formatGeld(b.jahres_einsparung).text}
                     </td>
                     <td className={`${ZELLE} text-right`}>
-                      {unbewertet ? leerwert : b.roi_prozent ? (
+                      {unbewertet ? leerwert : b.roi_prozent != null ? (
                         <FormelTooltip
                           sicht="Pro Investition · Jahres-ROI · Mehrkosten-Ansatz · Prognose"
                           formel="Jahresersparnis ÷ Kapitaleinsatz × 100"
                           berechnung={`${formatGeld(b.jahres_einsparung).text} ÷ ${zeilenNenner(b)} × 100`}
-                          ergebnis={`= ${b.roi_prozent} % p.a.`}
+                          ergebnis={`= ${fmtZahl(b.roi_prozent, 1)} % p.a.`}
                         >
                           <span className={b.roi_prozent >= 10 ? `${GELD_TEXT_CLASS.ersparnis} cursor-help border-b border-dotted border-green-400` : 'text-gray-900 dark:text-white cursor-help border-b border-dotted border-gray-400'}>
-                            {b.roi_prozent} %
+                            {fmtZahl(b.roi_prozent, 1)} %
                           </span>
                         </FormelTooltip>
                       ) : (
@@ -687,7 +688,7 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
                       )}
                     </td>
                     <td className={`${ZELLE} text-right`}>
-                      {unbewertet ? leerwert : b.amortisation_jahre ? (
+                      {unbewertet ? leerwert : b.amortisation_jahre != null ? (
                         <FormelTooltip
                           // Konzept §5/§8-6: die Annahme kommt aus dem Backend
                           // (Modell A oder C, je nach gepflegten Betriebskosten
@@ -696,10 +697,10 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
                             b.amortisation_annahme ? ` · ${amortisationAnnahmeZeile(b.amortisation_annahme)}` : ''}`}
                           formel="Kapitaleinsatz ÷ Jahresersparnis"
                           berechnung={`${zeilenNenner(b)} ÷ ${formatGeld(b.jahres_einsparung).text}/Jahr`}
-                          ergebnis={`= ${b.amortisation_jahre} Jahre`}
+                          ergebnis={`= ${fmtZahl(b.amortisation_jahre, 1)} Jahre`}
                         >
                           <span className={b.amortisation_jahre <= 10 ? `${GELD_TEXT_CLASS.ersparnis} cursor-help border-b border-dotted border-green-400` : 'text-orange-500 cursor-help border-b border-dotted border-orange-400'}>
-                            {b.amortisation_jahre} J.
+                            {fmtZahl(b.amortisation_jahre, 1)} J.
                           </span>
                         </FormelTooltip>
                       ) : (
@@ -750,21 +751,21 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
               <td className={`${ZELLE} text-gray-900 dark:text-white`}>Gesamt</td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white`}>{formatGeld(roiData.gesamt_relevante_kosten).text}</td>
               <td className={`${ZELLE} text-right ${GELD_TEXT_CLASS.ersparnis}`}>{formatGeld(roiData.gesamt_jahres_einsparung).text}</td>
-              <td className={`${ZELLE} text-right text-gray-900 dark:text-white`}>{roiData.gesamt_roi_prozent ? `${roiData.gesamt_roi_prozent} %` : '—'}</td>
+              <td className={`${ZELLE} text-right text-gray-900 dark:text-white`}>{roiData.gesamt_roi_prozent != null ? `${fmtZahl(roiData.gesamt_roi_prozent, 1)} %` : '—'}</td>
               <td className={`${ZELLE} text-right text-gray-900 dark:text-white`}>
                 {/* Konzept §5/§8-6: auch die Summenzeile ist eine Dauer-Anzeige
                     und nennt ihre Annahme — sonst wäre sie die eine Stelle der
                     Sicht, an der die Zahl ohne Voraussetzung dasteht. */}
-                {roiData.gesamt_amortisation_jahre ? (
+                {roiData.gesamt_amortisation_jahre != null ? (
                   <FormelTooltip
                     sicht={`Gesamt-Anlage · Mehrkosten-Ansatz · MODELL (hochgerechnet)${
                       roiData.amortisation_annahme ? ` · ${amortisationAnnahmeZeile(roiData.amortisation_annahme)}` : ''}`}
                     formel="Kapitaleinsatz ÷ Jahresersparnis"
                     berechnung={nennerText(roiData) + ` ÷ ${formatGeld(roiData.gesamt_jahres_einsparung).text}/Jahr`}
-                    ergebnis={`= ${roiData.gesamt_amortisation_jahre} Jahre`}
+                    ergebnis={`= ${fmtZahl(roiData.gesamt_amortisation_jahre, 1)} Jahre`}
                   >
                     <span className="cursor-help border-b border-dotted border-gray-400">
-                      {roiData.gesamt_amortisation_jahre} J.
+                      {fmtZahl(roiData.gesamt_amortisation_jahre, 1)} J.
                     </span>
                   </FormelTooltip>
                 ) : '—'}

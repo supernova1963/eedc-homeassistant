@@ -25,7 +25,7 @@ import {
   useRoiAnalyse, roiKpiItems,
   RoiAmortisationChart, RoiTypBalken, RoiVergleichBar, RoiDetailTabelle, RoiHinweis,
 } from '../components/roi/RoiAnalyse'
-import { formatGeld } from '../lib'
+import { formatGeld, fmtZahl } from '../lib'
 import { useSelectedAnlage, useAktuellerStrompreis } from '../hooks'
 import { AnlageLeer } from './OnboardingLeer'
 
@@ -97,8 +97,8 @@ function RoiInner() {
       // Konzept §5/§8-6: die Zusammenfassung ist bei zugeklapptem Block die
       // EINZIGE sichtbare Dauer-Anzeige — die Annahme gehört deshalb hierher
       // und nicht nur in die Kachel darunter.
-      summary: `${formatGeld(roiData.gesamt_investition).text} investiert · ${roiData.gesamt_amortisation_jahre
-        ? `${roiData.gesamt_amortisation_jahre} J. Amortisation${roiData.gesamt_amortisation_jahr ? ` (≈ ${roiData.gesamt_amortisation_jahr})` : ''}${
+      summary: `${formatGeld(roiData.gesamt_investition).text} investiert · ${roiData.gesamt_amortisation_jahre != null
+        ? `${fmtZahl(roiData.gesamt_amortisation_jahre, 1)} J. Amortisation${roiData.gesamt_amortisation_jahr ? ` (≈ ${roiData.gesamt_amortisation_jahr})` : ''}${
           roiData.amortisation_annahme ? ` · ${roiData.amortisation_annahme}` : ''}`
         : 'Amortisation offen'}`,
       render: () => <KpiStrip kpis={roiKpiItems(roiData, false, vm.fortschritt)} />,

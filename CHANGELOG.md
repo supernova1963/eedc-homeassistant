@@ -142,6 +142,25 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   Diagramm „Autarkie“ als Punkt bei 0 %, und die Linie fiel dorthin ab. Jetzt hat er keinen Punkt; Linie und Fläche
   setzen am nächsten Monat mit Wert wieder an. Eine gemessene 0 % bleibt ein Punkt. Bei einer Anlage mit Abgabe an
   Dritte stand die Kachel „Abgabe an Dritte“ in den Jahres-Kennzahlen fünfmal, jetzt einmal.
+- **PDF-Jahresbericht: ein Monat ohne PV-Wert zeigt „–“ statt 0 kWh.** Hatte ein Monat keinen Wert für die
+  PV-Erzeugung — kein Zähler, keine Zeile, kein Monatsabschluss mit PV —, stand er in der Monatstabelle mit 0 kWh PV und
+  0 kWh/kWp. Jetzt zeigt die Zeile „–“, der Monat zählt nicht in die PV-Summe, und die Kacheln „PV-Erzeugung“ und
+  „Spez. Ertrag (Zeitraum)“ sowie die Summenzeile tragen „unvollständig“. Eine gespeicherte 0 bleibt 0. Dazu passt die
+  Monatsübersicht jetzt auch im Gesamtzeitraum in die Seitenbreite, die Kacheln der Jahres-Kennzahlen sind gleich hoch,
+  und „unvollständig“ steht in einer eigenen Zeile unter dem Wert.
+- **Home-Assistant-Sensoren Jahresersparnis, ROI und Amortisation: nur die Monate, deren Ertrag zählt.** Die
+  Jahresersparnis rechnet den Netto-Ertrag auf zwölf Monate hoch. Bisher teilte sie durch alle Monate mit
+  Monatsabschluss, auch durch die, deren Ertrag nicht in der Anlagenbilanz steht (Einspeisung oder Netzbezug nicht
+  erfasst, noch kein Erzeuger in Betrieb) — die Jahresersparnis war zu niedrig, ROI zu niedrig und Amortisation zu lang.
+  Jetzt teilt sie durch die Monate, deren Ertrag in der Bilanz steht. Der Sensor „Erfasste Monate“ bleibt, wie er war.
+- **Cockpit → Monat und Cockpit → Jahr: das Zeichen „siehe Daten-Checker“ auch an der PV-Erzeugung.** Hatte ein
+  vergangener Monat keine PV-Quelle, stand an der PV-Erzeugung „—“ ohne Zeichen, obwohl der Daten-Checker den Monat unter
+  „PV-Erzeugung fehlt in … Monat(en)“ nennt. Jetzt steht dort das Zeichen und führt zu diesem Befund; *Cockpit → Jahr* nennt den Monat
+  in der Liste der Befunde mit „Keine PV-Quelle“. Eine gespeicherte 0 kWh bleibt ohne Zeichen.
+- **Auswertungen → ROI: Dezimalkomma und eine 0 ist ein Wert.** ROI, Amortisation und Rendite standen mit Dezimalpunkt
+  („20.9 Jahre“), und ein Wert von genau 0 zeigte „—“ bzw. fehlte. Jetzt steht „20,9 Jahre“, und eine 0 zeigt „0,0“.
+- **Einstellungen → Monatsdaten: ein fehlender Wert zeigt „—“.** Tabelle und Vergleich mit der Home-Assistant-Statistik
+  zeigten für einen fehlenden Wert „-“ bzw. „–“; jetzt steht dort „—“ wie überall sonst.
 - **Wärmepumpe: Zahlen je Gerät, Ersparnis und Betriebsmodus.**
   *Zahlen je Gerät:* Lieferte eine von mehreren Wärmepumpen an einem Tag oder im laufenden Monat nur Kompressor-Starts oder
   Betriebsstunden, aber keinen Strom- und keinen Wärmewert, zählte sie in der Summe der Kachel, fehlte aber in der

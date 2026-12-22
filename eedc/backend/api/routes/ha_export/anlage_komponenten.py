@@ -355,7 +355,7 @@ def ertrag_und_amortisation(
     bisherige_wp_ersparnis,
     emob_posten,
     jahres_ertraege_ges,
-    monatsdaten,
+    bilanz_monate,
     netto_ertrag,
     relevante_kosten,
     sonstige_ausgaben_gesamt,
@@ -403,7 +403,11 @@ def ertrag_und_amortisation(
     # Monaten; WP und E-Autos bringen ihre eigene Laufzeit mit. Vorher lief
     # alles durch `len(monatsdaten)`, und jede nachgerüstete Komponente wurde
     # dadurch verdünnt — bei vollem Kostenanteil im Nenner.
-    anzahl_monate = len(monatsdaten)
+    # Harte Regel Nr. 6 (wie Auswertungen → ROI, R3): gezählt werden nur die Monate, deren Ertrag in der Bilanz
+    # steht — `_bilanz_monate` aus `monatsfakten_und_energie` (Zählerzeile, erfasstes Netz, aktiver Erzeuger). Bis
+    # 22.12.2026 zählte jede Monatszeile, auch ein Monat ohne erfasstes Netz, und verdünnte Ersparnis, ROI und
+    # Amortisation.
+    anzahl_monate = len(bilanz_monate)
     ersparnis_posten = [
         ErsparnisPosten("Anlagenbilanz", bilanz_ohne_sonstige, anzahl_monate),
         *wp_posten,

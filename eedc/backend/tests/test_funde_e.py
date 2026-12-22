@@ -334,7 +334,9 @@ async def _hp1_monat_ohne_menge(w, bis: datetime, monkeypatch) -> None:
     assert [v.zeile for v in (await jahr()).datenlage_verweise] == [
         "Nicht erfasst: Netzbezug (Okt, Nov, Dez)", "Ohne Monatswert: PV-Erzeugung (Dez)"]
     # Gegenprobe ohne zugeordneten Grundzähler: die Monate von «… nicht erfasst» tragen ihr Symbol weiter (eine Regel, ein
-    # Ort), ``zaehler_ohne_monatswert`` nennt keinen Monat.
+    # Ort), ``zaehler_ohne_monatswert`` nennt keinen Monat. Der abgeschlossene Dezember hat eine Monatszeile und am
+    # PV-Modul keinen Wert — dort nennt ``pv_erzeugung_fehlt_monate`` den Monat, und das «—» der PV-Erzeugung trägt dessen
+    # Symbol (22.12.2026; bis dahin stand es ohne Symbol, mit Satz).
     from backend.api.routes.aktueller_monat import quellen_leser
 
     async def _ohne_zaehler(db, anlage):
@@ -343,12 +345,13 @@ async def _hp1_monat_ohne_menge(w, bis: datetime, monkeypatch) -> None:
     with monkeypatch.context() as mp:
         mp.setattr(quellen_leser, "zugeordnete_grundzaehler", _ohne_zaehler)
         assert [(v.code, v.zeile) for v in (await jahr()).datenlage_verweise] == [
-            ("md_feld_nicht_erfasst", "Nicht erfasst: Netzbezug (Okt, Nov, Dez)")]
+            ("md_feld_nicht_erfasst", "Nicht erfasst: Netzbezug (Okt, Nov, Dez)"),
+            ("pv_erzeugung_fehlt_monate", "Keine PV-Quelle: PV-Erzeugung (Dez)")]
         dez = await monat(2026, 12)
-        assert {f: v.code for f, v in dez.datenlage_verweise.items()} == {"netzbezug_kwh": "md_feld_nicht_erfasst"}
-        # H5 an einem Feld ohne Zähler: der Netzbezug trägt das Symbol und keinen Satz; die PV-Erzeugung ohne Symbol
-        # behält ihren Satz (Gegenprobe im selben Monat).
-        assert set(dez.datenlage_gruende) == {"pv_erzeugung_kwh"}, dez.datenlage_gruende
+        assert {f: v.code for f, v in dez.datenlage_verweise.items()} == {
+            "netzbezug_kwh": "md_feld_nicht_erfasst", "pv_erzeugung_kwh": "pv_erzeugung_fehlt_monate"}
+        # H5 an beiden Feldern: ein Feld mit Symbol hat keinen Satz.
+        assert not set(dez.datenlage_gruende) & set(dez.datenlage_verweise), dez.datenlage_gruende
         # H2, Gegenprobe: ohne Abschluss trägt der Dezember kein Symbol (kein Zähler, kein «… nicht erfasst»), und kein Feld
         # liegt vor einem ersten Wert — der Satz «… ohne Wert» bleibt (nichts fällt still aus der Summe, Nr. 6).
         await w.db.execute(text("delete from monatsdaten where anlage_id = :a"), {"a": w.a.id})

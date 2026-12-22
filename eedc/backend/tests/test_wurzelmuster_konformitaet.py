@@ -2655,7 +2655,7 @@ P10_FALT_SCHREIBEN_IMPORT_CHECKER: frozenset[str] = frozenset({
     "backend/services/daten_checker/emob.py::_check_emob_pool_pflege",
     "backend/services/daten_checker/emob.py::_check_emob_pv_ueber_gesamt",
     # Energieprofil: PV-Erzeugung der Module gegen das Anlagen-Aggregat (P7).
-    "backend/services/daten_checker/energieprofil.py::_check_pv_erzeugung",
+    "backend/services/daten_checker/energieprofil.py::pv_monats_lage",
     # Monatsdaten: Erfassungsort, Waisen-Gerätewerte, Plausibilität, Werte in
     # nicht geführten Feldern, WP-Monatswerte.
     "backend/services/daten_checker/monatsdaten.py::_check_erfassungsort_positionen",

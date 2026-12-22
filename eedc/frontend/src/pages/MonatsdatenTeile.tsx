@@ -28,7 +28,7 @@ import { monatsdatenApi, type AggregierteMonatsdaten } from '../api/monatsdaten'
 import { haStatisticsApi, type Monatswerte, type VerfuegbarerMonat } from '../api/haStatistics'
 import { investitionenApi, type InvestitionMonatsdaten } from '../api/investitionen'
 import type { Monatsdaten } from '../types'
-import { MONAT_KURZ, fmtZahl } from '../lib'
+import { MONAT_KURZ, fmtZahl, LEER_TOKEN } from '../lib'
 import { ERZEUGER_INVESTITION_TYPEN } from '../lib/erzeugerSpalten'
 import {
   ermittleStartAnker,
@@ -413,7 +413,7 @@ export function MonatsdatenVerwaltung({ anlageId, kopfZusatz }: { anlageId: numb
   }
 
   const formatValue = (val: number | null, format?: 'kwh' | 'percent') => {
-    if (val === null || val === undefined || isNaN(val)) return '-'
+    if (val === null || val === undefined || isNaN(val)) return LEER_TOKEN
     switch (format) {
       case 'percent':
         return `${fmtZahl(val, 1)} %`
@@ -1042,7 +1042,7 @@ function VergleichsZeile({
     }
   }
 
-  const formatVal = (val: number | null) => (val !== null ? fmtZahl(val, 1) : '–')
+  const formatVal = (val: number | null) => (val !== null ? fmtZahl(val, 1) : LEER_TOKEN)
 
   // Hervorhebung wenn unterschiedlich
   const isDifferent = vorhandenVal !== null && haVal !== null && Math.abs((haVal - vorhandenVal)) > 0.1
@@ -1057,7 +1057,7 @@ function VergleichsZeile({
         {formatVal(haVal)}
       </td>
       <td className={`py-2 px-3 text-right font-medium ${diffClass}`}>
-        {diff !== null ? (diff >= 0 ? '+' : '') + fmtZahl(diff, 1) : '–'}
+        {diff !== null ? (diff >= 0 ? '+' : '') + fmtZahl(diff, 1) : LEER_TOKEN}
       </td>
     </tr>
   )

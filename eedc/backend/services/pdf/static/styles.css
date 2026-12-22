@@ -89,6 +89,10 @@ th {
 .muted { color: var(--color-muted); }
 .kpi {
   display: inline-block;
+  vertical-align: top;
+  /* Jahresbericht: Kacheln einer Reihe gleich hoch, auch wenn nur einige «unvollständig» tragen
+     (Bezeichnung + Wert + Marke bei Zeilenhöhe 1,45) */
+  min-height: 15mm;
   background: var(--color-bg-soft);
   border-left: 3px solid var(--color-primary);
   padding: 2mm 3mm;
@@ -96,8 +100,18 @@ th {
 }
 .kpi .label { display: block; font-size: 8.5pt; color: var(--color-muted); }
 .kpi .value { display: block; font-size: 13pt; font-weight: 600; color: var(--color-primary-dark); }
-/* Etappe 1, Lauf 12: «unvollständig» unter dem Wert einer Kachel, deren Summe Monate ohne erfasstes Netz nicht enthält */
-.kpi .unvollstaendig { display: block; font-size: 7.5pt; }
+/* Etappe 1, Lauf 12: «unvollständig» unter dem Wert einer Kachel oder Zelle, deren Summe Monate ohne Wert nicht
+   enthält — eigene Zeile, damit es nicht am Wert klebt («Summeunvollständig») */
+.unvollstaendig { display: block; font-size: 7.5pt; font-weight: normal; }
+
+/* Jahresbericht «Monatsübersicht»: sieben Spalten im Satzspiegel (150 mm), auch mit «September 2023» und
+   fünfstelligen Summen im Gesamtzeitraum — feste Spaltenbreiten statt Breite nach Inhalt */
+table.monats-tabelle { table-layout: fixed; font-size: 7.5pt; }
+table.monats-tabelle th, table.monats-tabelle td { padding: 1.2mm 1mm; }
+table.monats-tabelle col.monat { width: 17%; }
+table.monats-tabelle col.menge { width: 14.5%; }
+table.monats-tabelle col.quote { width: 11%; }
+table.monats-tabelle col.geld { width: 14%; }
 
 /*
  * Subtile 3-Farben-Linie links (1.5mm).

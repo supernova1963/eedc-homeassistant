@@ -279,7 +279,7 @@ async def calculate_anlage_sensors(
         investitionen=investitionen,
         monatsdaten=monatsdaten,
     )
-    _entpacke(w, _out, "_preis_messung", "_tarif_cache", "autarkie", "batterie_entladung", "batterie_ladung",
+    _entpacke(w, _out, "_bilanz_monate", "_preis_messung", "_tarif_cache", "autarkie", "batterie_entladung", "batterie_ladung",
               "direktverbrauch", "eigenverbrauch", "eigenverbrauch_ohne_verluste", "einspeisung", "erzeugung_bilanz",
               "ev_quote", "fakten", "gesamtverbrauch", "netzbezug", "pv_erzeugung", "spez_ertrag")
     # ── finanz_aggregat (Vorlage 8b: Phase in anlage_energie.py, Schnittstelle 6 ein / 6 aus) ──
@@ -346,7 +346,7 @@ async def calculate_anlage_sensors(
         bisherige_wp_ersparnis=w["bisherige_wp_ersparnis"],
         emob_posten=w["emob_posten"],
         jahres_ertraege_ges=w["jahres_ertraege_ges"],
-        monatsdaten=monatsdaten,
+        bilanz_monate=w["_bilanz_monate"],
         netto_ertrag=w["netto_ertrag"],
         relevante_kosten=w["relevante_kosten"],
         sonstige_ausgaben_gesamt=w["sonstige_ausgaben_gesamt"],

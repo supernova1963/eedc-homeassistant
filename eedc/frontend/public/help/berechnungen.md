@@ -3738,7 +3738,13 @@ abgezogen. Die Annahme-Zeile `amortisation_annahme` („inkl. N €/Jahr Betrieb
 > HA-Sensoren `jahres_ersparnis_euro`, `roi_prozent` und `amortisation_jahre`
 > teilen nicht alles durch die Monatszahl der *Anlage*: jeder Posten (auch Wärmepumpen- und E-Auto-Ersparnis)
 > bringt seine eigene Monatszahl mit — eine nachgerüstete Komponente wird nicht verdünnt, während ihre Kosten voll im
-> Nenner stehen —, und der Sensor-Rechenweg schreibt sie aus.
+> Nenner stehen —, und der Sensor-Rechenweg schreibt sie aus. Der Posten der Anlage (Netto-Ertrag aus Einspeisung
+> und Eigenverbrauch) zählt als Monatszahl die Monate der Anlagenbilanz — Zählerzeile, Netz erfasst, Erzeuger in
+> Betrieb (N-659) —, also genau die Monate, deren Ertrag in seiner Summe steht; ein Monat mit Monatsabschluss
+> außerhalb der Bilanz verdünnt ihn nicht (Harte Regel Nr. 6; seit 22.12.2026, Code
+> `ha_export/anlage_energie.py::monatsfakten_und_energie` → `_bilanz_monate`,
+> `anlage_komponenten.py::ertrag_und_amortisation`). Der Sensor `anzahl_monate_erfasst` zählt weiter alle Monate
+> mit Abschluss.
 
 **Und zwei verschiedene Amortisations-Angaben — Modell neben Messung:**
 

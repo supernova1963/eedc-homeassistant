@@ -97,7 +97,7 @@
 
 <h2>{% if ist_gesamtzeitraum %}Gesamt-Kennzahlen{% else %}Jahres-Kennzahlen{% endif %}</h2>
 <div>
-  <span class="kpi"><span class="label">PV-Erzeugung</span><span class="value">{{ fmt_kwh(kpis.pv_erzeugung_kwh) }}</span></span>
+  <span class="kpi"><span class="label">PV-Erzeugung</span><span class="value">{{ fmt_kwh(kpis.pv_erzeugung_kwh) }}</span>{% if kpis.monate_pv_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
   <span class="kpi"><span class="label">Eigenverbrauch</span><span class="value">{{ fmt_kwh(kpis.eigenverbrauch_kwh) }}</span>{% if kpis.monate_netz_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
   <span class="kpi"><span class="label">Einspeisung</span><span class="value">{{ fmt_kwh(kpis.einspeisung_kwh) }}</span>{% if kpis.monate_netz_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
   {% if kpis.abgabe_dritte_kwh %}<span class="kpi"><span class="label">Abgabe an Dritte</span><span class="value">{{ fmt_kwh(kpis.abgabe_dritte_kwh) }}</span></span>{% endif %}
@@ -115,7 +115,7 @@
      Rechnung angeglichen ist (eigenes Paket, die Zahl steht im
      Community-Benchmark), macht wenigstens das Etikett den Unterschied
      sichtbar. #}
-  <span class="kpi"><span class="label">Spez. Ertrag (Zeitraum)</span><span class="value">{{ fmt_num(kpis.spezifischer_ertrag) }}{% if kpis.spezifischer_ertrag is not none %} kWh/kWp{% endif %}</span></span>
+  <span class="kpi"><span class="label">Spez. Ertrag (Zeitraum)</span><span class="value">{{ fmt_num(kpis.spezifischer_ertrag) }}{% if kpis.spezifischer_ertrag is not none %} kWh/kWp{% endif %}</span>{% if kpis.monate_pv_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
   <span class="kpi"><span class="label">Netto-Ertrag</span><span class="value">{{ fmt_eur(kpis.netto_ertrag_euro) }}</span>{% if kpis.monate_netz_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
 </div>
 <p class="muted" style="font-size:8pt; margin-top:2mm;">
@@ -189,7 +189,10 @@
 
 <div class="page-break"></div>
 <h2>Monatsübersicht</h2>
-<table>
+<table class="monats-tabelle">
+  <colgroup>
+    <col class="monat"><col class="menge"><col class="menge"><col class="menge"><col class="menge"><col class="quote"><col class="geld">
+  </colgroup>
   <thead>
     <tr>
       <th>Monat</th><th>PV</th><th>Eigenverbr.</th><th>Einspeisung</th><th>Netzbezug</th><th>Autarkie</th><th>Ertrag</th>
@@ -208,8 +211,8 @@
     </tr>
     {% endfor %}
     <tr style="font-weight:bold; background:#f5f7fa;">
-      {# Harte Regel Nr. 6: die Summe zählt die vorhandenen Monate und trägt die Marke, sobald ein Netz-Wert fehlt. #}
-      <td>Summe{% if kpis.monate_netz_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</td>
+      {# Harte Regel Nr. 6: die Summe zählt die vorhandenen Monate und trägt die Marke, sobald ein Netz- oder PV-Wert fehlt. #}
+      <td>Summe{% if kpis.monate_netz_offen or kpis.monate_pv_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</td>
       <td>{{ fmt_kwh(kpis.pv_erzeugung_kwh) }}</td>
       <td>{{ fmt_kwh(kpis.eigenverbrauch_kwh) }}</td>
       <td>{{ fmt_kwh(kpis.einspeisung_kwh) }}</td>

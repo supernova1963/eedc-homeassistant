@@ -27,6 +27,8 @@ nennt, gleich ob die Quelle läuft.
 **Eine Regel, ein Ort.** :meth:`MonatsDeckung.verweis` entscheidet, ob ein Befund den Monat eines Felds nennt und welches
 Symbol am «—» steht — Cockpit → Monat (``aktueller_monat``), über dessen Monate Cockpit → Jahr (``jahres_aggregat``)
 und dieser Befund fragen dieselbe Funktion. Die Antwort trägt Code, Schwere und die eine Zeile; der Client bildet nichts.
+Am «—» der PV-Erzeugung zeigt das Symbol, wo dieser Befund den Monat nicht nennt, auf ``pv_erzeugung_fehlt_monate``, wenn
+der ihn nennt — Monate aus derselben Funktion wie dessen Prüfung (``energieprofil.pv_monats_lage``, 22.12.2026).
 
 Schwesterdateien: ``zaehler_luecke.py`` (Tage ohne Zeile), ``verweis.py`` (Symbol an den Tageswerten).
 """
@@ -49,6 +51,12 @@ CODE = "zaehler_ohne_monatswert"
 #: Code und Schwere des bestehenden Befunds, auf den das Symbol eines Netzfelds zeigt, das er nennt.
 CODE_NICHT_ERFASST = "md_feld_nicht_erfasst"
 SCHWERE_NICHT_ERFASST = CheckSeverity.ERROR
+#: Code und Schwere des bestehenden Befunds, auf den das Symbol der PV-Erzeugung zeigt, wenn er den Monat nennt (keine
+#: PV-Quelle im Monat: weder Werte je Modul noch ein Gesamtwert — ``energieprofil.pv_monats_lage``).
+CODE_PV_FEHLT = "pv_erzeugung_fehlt_monate"
+SCHWERE_PV_FEHLT = CheckSeverity.ERROR
+#: Das Feld der PV-Erzeugung in Cockpit → Monat.
+FELD_PV = "pv_erzeugung_kwh"
 #: Schwere des Befunds — wie die Schwester; auch die Farbe des Symbols «siehe Daten-Checker» am Wert.
 SCHWERE = CheckSeverity.INFO
 
@@ -73,6 +81,8 @@ SATZ_WEG = ("Zu tun ist etwas an der Quelle: prüfen, ob der Sensor in Home Assi
 ZEILE_VERWEIS = "Der Zähler hat für diesen Monat keinen Monatswert — siehe Daten-Checker."
 #: Dieselbe Zeile, wenn ``md_feld_nicht_erfasst`` den Monat nennt.
 ZEILE_NICHT_ERFASST = "Die Monatszeile führt dieses Feld nicht — siehe Daten-Checker."
+#: Dieselbe Zeile an der PV-Erzeugung, wenn ``pv_erzeugung_fehlt_monate`` den Monat nennt.
+ZEILE_PV_FEHLT = "Für diesen Monat gibt es keine PV-Quelle — siehe Daten-Checker."
 
 Monat = tuple[int, int]
 
@@ -90,12 +100,13 @@ class MonatsDeckung:
 
     ``zaehler``: Feld → Kanal-Schlüssel der heute zugeordneten Zähler · ``erster``: Feld → Monat der ersten Zeile eines
     seiner Zähler (fehlt: noch keine Zeile) · ``nicht_erfasst``: ``(feld, jahr, monat)``, die ``md_feld_nicht_erfasst``
-    nennt · ``laufend``: der laufende Monat."""
+    nennt · ``pv_fehlt``: die Monate, die ``pv_erzeugung_fehlt_monate`` nennt · ``laufend``: der laufende Monat."""
 
     laufend: Monat
     zaehler: Mapping[str, frozenset[str]] = field(default_factory=dict)
     erster: Mapping[str, Monat] = field(default_factory=dict)
     nicht_erfasst: frozenset[tuple[str, int, int]] = frozenset()
+    pv_fehlt: frozenset[Monat] = frozenset()
 
     def faellt(self, feld: str, jahr: int, monat: int) -> bool:
         """Liegt der Monat für dieses Feld im Bereich des Befunds (Regel im Kopf) — ohne die Frage nach dem Wert?"""
@@ -106,13 +117,16 @@ class MonatsDeckung:
     def verweis(self, feld: str, jahr: int, monat: int):
         """Das Symbol am «—» dieses Felds in diesem Monat (nur zu fragen, wenn die Sicht keinen Wert zeigt): auf
         ``md_feld_nicht_erfasst``, wenn der den Monat nennt, sonst auf diesen Befund, wenn der Monat in seinem Bereich
-        liegt, sonst keins. Die eine Entscheidung für Befund, Cockpit → Monat und Cockpit → Jahr."""
+        liegt, sonst an der PV-Erzeugung auf ``pv_erzeugung_fehlt_monate``, wenn der den Monat nennt, sonst keins. Die
+        eine Entscheidung für Befund, Cockpit → Monat und Cockpit → Jahr."""
         if (jahr, monat) >= self.laufend:
             return None
         if (feld, jahr, monat) in self.nicht_erfasst:
             return _verweis(CODE_NICHT_ERFASST, SCHWERE_NICHT_ERFASST, ZEILE_NICHT_ERFASST)
         if self.faellt(feld, jahr, monat):
             return _verweis(CODE, SCHWERE, ZEILE_VERWEIS)
+        if feld == FELD_PV and (jahr, monat) in self.pv_fehlt:
+            return _verweis(CODE_PV_FEHLT, SCHWERE_PV_FEHLT, ZEILE_PV_FEHLT)
         return None
 
     def vor_erstem_wert(self, feld: str, jahr: int, monat: int) -> bool:
@@ -125,7 +139,8 @@ class MonatsDeckung:
 #: Cockpit → Jahr: die Beschriftung der Summen, wenn ein Befund einen Monat des Jahres nennt (Regel Nr. 6).
 BESCHRIFTUNG_JAHR = "Summe unvollständig"
 #: Die eine Zeile je Befund am Symbol des Jahres: die Felder mit ihren Monaten.
-ZEILE_JAHR: Mapping[str, str] = {CODE: "Ohne Monatswert: {teile}", CODE_NICHT_ERFASST: "Nicht erfasst: {teile}"}
+ZEILE_JAHR: Mapping[str, str] = {CODE: "Ohne Monatswert: {teile}", CODE_NICHT_ERFASST: "Nicht erfasst: {teile}",
+                                  CODE_PV_FEHLT: "Keine PV-Quelle: {teile}"}
 _RANG = {CheckSeverity.ERROR.value: 0, CheckSeverity.WARNING.value: 1, CheckSeverity.INFO.value: 2}
 
 
@@ -206,8 +221,9 @@ async def lade_monats_deckung(
     mit_nicht_erfasst: bool = True,
 ) -> MonatsDeckung:
     """Die Deckung einer Anlage für die Monate ``von``…``bis`` (ohne Angabe: alle) — die Zuordnung, die erste Zeile je
-    Feld und die Monate, die ``md_feld_nicht_erfasst`` nennt (``mit_nicht_erfasst=False``: ohne sie, für die Vorauswahl
-    des Befunds, der sie danach für die verbliebenen Monate lädt)."""
+    Feld, die Monate, die ``md_feld_nicht_erfasst`` nennt, und die, die ``pv_erzeugung_fehlt_monate`` nennt
+    (``mit_nicht_erfasst=False``: ohne beide, für die Vorauswahl des Befunds, der die ersten danach für die verbliebenen
+    Monate lädt und die zweiten nicht braucht)."""
     from backend.api.routes.aktueller_monat.quellen_leser import zugeordnete_grundzaehler
 
     # Auch ohne zugeordneten Zähler: die Monate von ``md_feld_nicht_erfasst`` tragen ihr Symbol (eine Regel, ein Ort).
@@ -215,7 +231,31 @@ async def lade_monats_deckung(
     return MonatsDeckung(
         laufend=laufend, zaehler=zaehler, erster=await _erster_monat(db, anlage.id, zaehler) if zaehler else {},
         nicht_erfasst=await nicht_erfasst_monate(db, anlage.id, von, bis) if mit_nicht_erfasst else frozenset(),
+        pv_fehlt=await pv_fehlt_monate(db, anlage.id) if mit_nicht_erfasst else frozenset(),
     )
+
+
+async def pv_fehlt_monate(db, anlage_id: int) -> frozenset[Monat]:
+    """Die Monate, die ``pv_erzeugung_fehlt_monate`` nennt — dieselbe Funktion wie der Befund
+    (``energieprofil.pv_monats_lage``) mit denselben Eingängen wie der Checker-Lauf (alle Investitionen der Anlage mit
+    ihren Monatswerten, die Monatszeilen der Anlage, heute)."""
+    from sqlalchemy.orm import selectinload
+
+    from backend.models.investition import Investition
+    from backend.models.monatsdaten import Monatsdaten
+
+    from .energieprofil import pv_monats_lage
+
+    investitionen = (await db.execute(
+        select(Investition).where(Investition.anlage_id == anlage_id).options(selectinload(Investition.monatsdaten))
+    )).scalars().all()
+    monatsdaten = (await db.execute(
+        select(Monatsdaten).where(Monatsdaten.anlage_id == anlage_id).order_by(Monatsdaten.jahr, Monatsdaten.monat)
+    )).scalars().all()
+    lage = pv_monats_lage(investitionen, list(monatsdaten), date.today())
+    if lage is None:
+        return frozenset()
+    return frozenset((int(label[3:]), int(label[:2])) for label in lage[0])
 
 
 async def verweise_des_monats(db, anlage: Anlage, kontext, jahr: int, monat: int, leer: list[str], jetzt: datetime):

@@ -41,6 +41,7 @@ from backend.core.berechnungen import (
     PV_STATUS_FEHLT,
 )
 
+from ._helpers import erwartete_monate
 from .kategorien import Aktion, CheckErgebnis, CheckKategorie, CheckSeverity
 from .ziele import ziel_datenquelle, ziel_monat_label
 from backend.core.zahlenformat import fmt_zahl
@@ -142,6 +143,117 @@ class _AbdeckungsKontext:
         return feld_hat_zaehler(
             felder.get(feld), f"inv:{inv_id}:{feld}", self.quellen_energy, self.mqtt_zaehler,
         )
+
+
+def pv_monats_lage(investitionen, monatsdaten: list[Monatsdaten], heute: date):
+    """Die Quellenlage der PV je erwartetem Monat (SoT ``klassifiziere_pv_monat``) — ``(fehlt, teil_luecke, verteilt,
+    ok_count, erstes_modul)`` mit Monats-Labels ``MM/JJJJ``; ``None`` ohne heute aktive PV-Module oder erwarteten Monat.
+
+    **Eine Regel, ein Ort (22.12.2026).** Der Befund ``pv_erzeugung_fehlt_monate`` (``_check_pv_erzeugung``) und das
+    Symbol «siehe Daten-Checker» am «—» der PV-Erzeugung in Cockpit → Monat
+    (``zaehler_ohne_monatswert.MonatsDeckung.verweis``, über dessen Monate Cockpit → Jahr) nehmen die Monate aus dieser
+    Funktion. ``investitionen``: alle der Anlage, mit geladenen ``monatsdaten``. Aus ``_check_pv_erzeugung`` herausgelöst,
+    Regel unverändert."""
+    pv_module = [i for i in investitionen if i.typ == "pv-module" and i.ist_aktiv_an(heute)]
+    if not pv_module:
+        return None  # „keine PV-Module" meldet bereits _check_stammdaten
+
+    # Erwartete Monate = Vereinigung der Pro-Modul-Erwartungen (jeweils ab
+    # anschaffungsdatum, nur Monate mit Monatsdaten-Zeile).
+    erwartete = sorted({m for inv in pv_module for m in erwartete_monate(inv, monatsdaten)})
+    if not erwartete:
+        return None
+
+    agg_map = {(md.jahr, md.monat): md.pv_erzeugung_kwh for md in monatsdaten}
+
+    # N-537: Der Checker kannte bis hierher nur das ANLAGEN-Aggregat. Ein
+    # Balkonkraftwerk mit `pv-module`-Kindern ist aber selbst das Aggregat
+    # seiner Kinder (N-266/N-536, `pv_monatswerte._lade_bkw_aggregate`,
+    # Stufe 2 der P7-Präzedenz). Ohne diese Zeilen meldete er
+    # `teil_luecke` — WARNING „teilgemessen, kein Aggregat" — für Monate,
+    # die die Rechnung über den BKW-Wert längst schließt, und der Anwender
+    # konnte die Warnung nicht abstellen.
+    #
+    # Die Kinder eines deckenden BKW zählen als ABGELEITET, nicht als
+    # gemessen: ihr Wert ist eine kWp-Zerlegung, keine Messung — genau die
+    # Rolle, die `n_abgeleitet` seit #352 beschreibt.
+    # Die Abtretung selbst kommt aus dem SoT (`abgetretene_bkw_ids`), nicht
+    # aus einer Handarbeit daneben — sonst stünde hier die einundzwanzigste
+    # eigene `if typ == balkonkraftwerk`-Fallunterscheidung.
+    abgetretene = abgetretene_bkw_ids(investitionen)
+    bkw_deckt: set[tuple[int, int, int]] = {
+        (b.id, imd.jahr, imd.monat)
+        for b in investitionen
+        if b.id in abgetretene
+        for imd in b.monatsdaten
+        if (imd.verbrauch_daten or {}).get("pv_erzeugung_kwh") is not None
+        or (imd.verbrauch_daten or {}).get("erzeugung_kwh") is not None
+    }
+    imd_map = {
+        (inv.id, imd.jahr, imd.monat): (imd.verbrauch_daten or {})
+        for inv in pv_module for imd in inv.monatsdaten
+    }
+    # #352: Ein gespeicherter Wert kann selbst eine kWp-Zerlegung sein
+    # (Import oder übernommener Connector-/Cloud-Vorschlag). Er steht in
+    # der Zeile, ist aber keine Messung — sonst meldet der Checker OK für
+    # einen Monat, in dem kein einziger String gemessen wurde.
+    abgeleitet_map = {
+        (inv.id, imd.jahr, imd.monat)
+        for inv in pv_module for imd in inv.monatsdaten
+        if isinstance(
+            (imd.source_provenance or {}).get("verbrauch_daten.pv_erzeugung_kwh"), dict
+        )
+        and (imd.source_provenance or {})
+        .get("verbrauch_daten.pv_erzeugung_kwh", {})
+        .get("abgeleitet")
+    }
+
+    fehlt: list[str] = []
+    teil_luecke: list[str] = []
+    verteilt: list[str] = []
+    ok_count = 0
+    erstes_modul: dict[str, int] = {}  # E4: Sprung auf das Feld des ersten aktiven Moduls im Monat
+
+    for (jahr, monat) in erwartete:
+        aktive = [inv for inv in pv_module if inv.ist_aktiv_im_monat(jahr, monat)]
+        if not aktive:
+            continue
+        n_gemessen = sum(
+            1 for inv in aktive
+            if imd_map.get((inv.id, jahr, monat), {}).get("pv_erzeugung_kwh") is not None
+            and (inv.id, jahr, monat) not in abgeleitet_map
+        )
+        n_abgeleitet = sum(
+            1 for inv in aktive
+            if imd_map.get((inv.id, jahr, monat), {}).get("pv_erzeugung_kwh") is not None
+            and (inv.id, jahr, monat) in abgeleitet_map
+        )
+        # N-537: ein Kind ohne eigenen Wert, dessen Balkonkraftwerk den
+        # Monat trägt, ist gedeckt — dieselbe Träger-Ebene wie in
+        # `ergaenze_kinder_deckung` auf der Stundenachse.
+        n_abgeleitet += sum(
+            1 for inv in aktive
+            if imd_map.get((inv.id, jahr, monat), {}).get("pv_erzeugung_kwh") is None
+            and inv.parent_investition_id is not None
+            and (inv.parent_investition_id, jahr, monat) in bkw_deckt
+        )
+        status = klassifiziere_pv_monat(
+            n_aktive_module=len(aktive),
+            n_gemessen=n_gemessen,
+            aggregat_kwh=agg_map.get((jahr, monat)),
+            n_abgeleitet=n_abgeleitet,
+        )
+        label = f"{monat:02d}/{jahr}"
+        erstes_modul[label] = aktive[0].id
+        if status == PV_STATUS_OK:
+            ok_count += 1
+        elif status == PV_STATUS_VERTEILT:
+            verteilt.append(label)
+        elif status == PV_STATUS_TEIL_LUECKE:
+            teil_luecke.append(label)
+        else:  # PV_STATUS_FEHLT
+            fehlt.append(label)
+    return fehlt, teil_luecke, verteilt, ok_count, erstes_modul
 
 
 class EnergieprofilChecks:
@@ -1268,110 +1380,9 @@ class EnergieprofilChecks:
         kat = CheckKategorie.INVESTITIONEN
         heute = date.today()
 
-        pv_module = [
-            i for i in anlage.investitionen
-            if i.typ == "pv-module" and i.ist_aktiv_an(heute)
-        ]
-        if not pv_module:
-            return ergebnisse  # „keine PV-Module" meldet bereits _check_stammdaten
-
-        # Erwartete Monate = Vereinigung der Pro-Modul-Erwartungen (jeweils ab
-        # anschaffungsdatum, nur Monate mit Monatsdaten-Zeile).
-        erwartete = sorted({
-            m for inv in pv_module for m in self._erwartete_monate(inv, monatsdaten)
-        })
-        if not erwartete:
+        if (lage := pv_monats_lage(anlage.investitionen, monatsdaten, date.today())) is None:
             return ergebnisse
-
-        agg_map = {(md.jahr, md.monat): md.pv_erzeugung_kwh for md in monatsdaten}
-
-        # N-537: Der Checker kannte bis hierher nur das ANLAGEN-Aggregat. Ein
-        # Balkonkraftwerk mit `pv-module`-Kindern ist aber selbst das Aggregat
-        # seiner Kinder (N-266/N-536, `pv_monatswerte._lade_bkw_aggregate`,
-        # Stufe 2 der P7-Präzedenz). Ohne diese Zeilen meldete er
-        # `teil_luecke` — WARNING „teilgemessen, kein Aggregat" — für Monate,
-        # die die Rechnung über den BKW-Wert längst schließt, und der Anwender
-        # konnte die Warnung nicht abstellen.
-        #
-        # Die Kinder eines deckenden BKW zählen als ABGELEITET, nicht als
-        # gemessen: ihr Wert ist eine kWp-Zerlegung, keine Messung — genau die
-        # Rolle, die `n_abgeleitet` seit #352 beschreibt.
-        # Die Abtretung selbst kommt aus dem SoT (`abgetretene_bkw_ids`), nicht
-        # aus einer Handarbeit daneben — sonst stünde hier die einundzwanzigste
-        # eigene `if typ == balkonkraftwerk`-Fallunterscheidung.
-        abgetretene = abgetretene_bkw_ids(anlage.investitionen)
-        bkw_deckt: set[tuple[int, int, int]] = {
-            (b.id, imd.jahr, imd.monat)
-            for b in anlage.investitionen
-            if b.id in abgetretene
-            for imd in b.monatsdaten
-            if (imd.verbrauch_daten or {}).get("pv_erzeugung_kwh") is not None
-            or (imd.verbrauch_daten or {}).get("erzeugung_kwh") is not None
-        }
-        imd_map = {
-            (inv.id, imd.jahr, imd.monat): (imd.verbrauch_daten or {})
-            for inv in pv_module for imd in inv.monatsdaten
-        }
-        # #352: Ein gespeicherter Wert kann selbst eine kWp-Zerlegung sein
-        # (Import oder übernommener Connector-/Cloud-Vorschlag). Er steht in
-        # der Zeile, ist aber keine Messung — sonst meldet der Checker OK für
-        # einen Monat, in dem kein einziger String gemessen wurde.
-        abgeleitet_map = {
-            (inv.id, imd.jahr, imd.monat)
-            for inv in pv_module for imd in inv.monatsdaten
-            if isinstance(
-                (imd.source_provenance or {}).get("verbrauch_daten.pv_erzeugung_kwh"), dict
-            )
-            and (imd.source_provenance or {})
-            .get("verbrauch_daten.pv_erzeugung_kwh", {})
-            .get("abgeleitet")
-        }
-
-        fehlt: list[str] = []
-        teil_luecke: list[str] = []
-        verteilt: list[str] = []
-        ok_count = 0
-        erstes_modul: dict[str, int] = {}  # E4: Sprung auf das Feld des ersten aktiven Moduls im Monat
-
-        for (jahr, monat) in erwartete:
-            aktive = [inv for inv in pv_module if inv.ist_aktiv_im_monat(jahr, monat)]
-            if not aktive:
-                continue
-            n_gemessen = sum(
-                1 for inv in aktive
-                if imd_map.get((inv.id, jahr, monat), {}).get("pv_erzeugung_kwh") is not None
-                and (inv.id, jahr, monat) not in abgeleitet_map
-            )
-            n_abgeleitet = sum(
-                1 for inv in aktive
-                if imd_map.get((inv.id, jahr, monat), {}).get("pv_erzeugung_kwh") is not None
-                and (inv.id, jahr, monat) in abgeleitet_map
-            )
-            # N-537: ein Kind ohne eigenen Wert, dessen Balkonkraftwerk den
-            # Monat trägt, ist gedeckt — dieselbe Träger-Ebene wie in
-            # `ergaenze_kinder_deckung` auf der Stundenachse.
-            n_abgeleitet += sum(
-                1 for inv in aktive
-                if imd_map.get((inv.id, jahr, monat), {}).get("pv_erzeugung_kwh") is None
-                and inv.parent_investition_id is not None
-                and (inv.parent_investition_id, jahr, monat) in bkw_deckt
-            )
-            status = klassifiziere_pv_monat(
-                n_aktive_module=len(aktive),
-                n_gemessen=n_gemessen,
-                aggregat_kwh=agg_map.get((jahr, monat)),
-                n_abgeleitet=n_abgeleitet,
-            )
-            label = f"{monat:02d}/{jahr}"
-            erstes_modul[label] = aktive[0].id
-            if status == PV_STATUS_OK:
-                ok_count += 1
-            elif status == PV_STATUS_VERTEILT:
-                verteilt.append(label)
-            elif status == PV_STATUS_TEIL_LUECKE:
-                teil_luecke.append(label)
-            else:  # PV_STATUS_FEHLT
-                fehlt.append(label)
+        fehlt, teil_luecke, verteilt, ok_count, erstes_modul = lage
 
         def _monate(liste: list[str]) -> str:
             txt = ", ".join(liste[:6])

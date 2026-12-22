@@ -198,6 +198,22 @@ async def test_uebersicht_und_ha_sensor_ohne_den_monat(db):
     assert s["eigenverbrauch_gesamt_kwh"] == pytest.approx(0.0)     # vorher 1200
     assert s["autarkie_prozent"] == pytest.approx(0.0)              # vorher 100,0
     assert s["eigenverbrauch_quote_prozent"] == pytest.approx(0.0)  # vorher 100,0
+    # 22.12.2026 (Harte Regel Nr. 6): die Jahresersparnis der Anlagenbilanz rechnet über die Monate, deren Ertrag in der
+    # Bilanz steht — ein zweiter, erfasster Monat (Juni: PV 1000, Einspeisung 600, Netzbezug 300 ⇒ EV 400 × 0,30 € +
+    # 600 × 0,08 € = 168 €) wird ×12 hochgerechnet, nicht ÷ 2 Monatszeilen (vorher 1008 €). Gegenprobe im selben Lauf:
+    # «Monate erfasst» zählt weiter jede Monatszeile.
+    from backend.services.provenance import seed_provenance
+
+    juni = Monatsdaten(anlage_id=a.id, jahr=J, monat=M - 1, einspeisung_kwh=600.0, netzbezug_kwh=300.0)
+    seed_provenance(juni, source="manual:form", writer="test", fields=["einspeisung_kwh", "netzbezug_kwh"])
+    db.add(juni)
+    inv = (await db.execute(
+        select(Investition).where(Investition.anlage_id == a.id, Investition.typ == "pv-module"))).scalar_one()
+    await factories.imd(db, inv.id, J, M - 1, {"pv_erzeugung_kwh": 1000.0})
+    await db.commit()
+    s = await _ha_sensoren(db, a.id)
+    assert (s["anzahl_monate_erfasst"], s["netto_ertrag_euro"]) == (2, pytest.approx(168.0)), s
+    assert s["jahres_ersparnis_euro"] == pytest.approx(168.0 * 12)  # vorher 1008,00 (÷ 2)
 
 
 async def test_community_teilt_den_monat_nicht(db):
@@ -279,14 +295,63 @@ async def test_cockpit_monat_und_jahr_unveraendert(db, monkeypatch):
     assert juli["autarkie_prozent"] == pytest.approx(66.7, abs=0.05)
 
 
-async def test_fall_g_ohne_pv_zeile_bleibt_bei_null(db):
-    """Fall G ohne Modul-Zeile: die Fakten sehen keine PV — es bleibt bei 0 (keine falsche Zahl, wie vorher)."""
+async def _pv_symbol_und_befund(db, aid, monkeypatch) -> tuple:
+    """Cockpit → Monat (ohne HA-Statistik): das Symbol am «—» der PV, Cockpit → Jahr: die Zeilen der Symbole, der Befund
+    ``pv_erzeugung_fehlt_monate``: ob er den Monat nennt."""
+    import backend.api.routes.aktueller_monat as am
+    from backend.api.routes.cockpit.jahr import get_cockpit_jahr
+    from backend.services.daten_checker import DatenChecker
+
+    async def _leer(*_a, **_k):
+        return {}
+
+    monkeypatch.setattr(am, "_collect_connector_data", _leer)
+    monkeypatch.setattr(am, "_collect_ha_statistics_data", _leer)
+    d = (await am.get_aktueller_monat(anlage_id=aid, jahr=J, monat=M, db=db)).model_dump()
+    verweis = (d["datenlage_verweise"].get("pv_erzeugung_kwh") or {}).get("code")
+    jahr = [v.zeile for v in (await get_cockpit_jahr(anlage_id=aid, jahr=J, db=db))["datenlage_verweise"]]
+    anlage = (await db.execute(select(Anlage).where(Anlage.id == aid).options(
+        selectinload(Anlage.investitionen).selectinload(Investition.monatsdaten), selectinload(Anlage.monatsdaten),
+    ).execution_options(populate_existing=True))).scalar_one()
+    befund = [r.details for r in DatenChecker(db)._check_pv_erzeugung(anlage, list(anlage.monatsdaten))
+              if r.code == "pv_erzeugung_fehlt_monate"]
+    return d["pv_erzeugung_kwh"], verweis, jahr, befund
+
+
+async def test_fall_g_ohne_pv_zeile_bleibt_bei_null(db, monkeypatch):
+    """Fall G ohne Modul-Zeile: die Fakten sehen keine PV — Übersicht bei 0 (wie vorher), der Jahresbericht «–»,
+    Cockpit → Monat «—» mit dem Symbol «siehe Daten-Checker» auf den Befund, der den Monat nennt."""
     a = await _fall_g(db, mit_pv_zeile=False)
+    # 22.12.2026: Befund und Symbol aus derselben Monatsliste (``energieprofil.pv_monats_lage``); vorher «—» ohne Symbol.
+    pv, verweis, jahr, befund = await _pv_symbol_und_befund(db, a.id, monkeypatch)
+    assert (pv, verweis) == (None, "pv_erzeugung_fehlt_monate"), (pv, verweis)
+    assert "Keine PV-Quelle: PV-Erzeugung (Jul)" in jahr, jahr
+    assert len(befund) == 1 and "07/2025" in befund[0], befund
     ue = await _uebersicht(db, a.id)
     assert (ue["pv_erzeugung_kwh"], ue["eigenverbrauch_kwh"], ue["autarkie_prozent"]) == (0.0, 0.0, 0.0)
     assert await _community(db, a.id) == []
     z = await _tabelle(db, a.id)
     assert z["eigenverbrauch_kwh"] is None and z["autarkie_prozent"] is None
+    # 22.12.2026 (Harte Regel Nr. 2 b/6): im PDF-Jahresbericht steht der Monat ohne PV-Wert mit «–», nicht «0 kWh», und
+    # die Kacheln PV-Erzeugung und spezifischer Ertrag heißen «unvollständig» (Befund ``pv_erzeugung_fehlt_monate``).
+    zeile, kpis = await _jahresbericht(db, a.id)
+    assert (zeile["pv_erzeugung_kwh"], zeile["spezifischer_ertrag"]) == (None, None), zeile
+    assert (kpis["pv_erzeugung_kwh"], kpis["spezifischer_ertrag"], kpis["monate_pv_offen"]) == (None, None, 1), kpis
+    marken = await _jahresbericht_unvollstaendig(db, a.id)
+    assert {"PV-Erzeugung", "Spez. Ertrag (Zeitraum)", "Summe"} <= set(marken), marken
+    # Gegenprobe in derselben Welt: eine gespeicherte 0 am Modul ist ein Wert (Nr. 2 c) — 0 kWh, keine PV-Marke.
+    inv = (await db.execute(
+        select(Investition).where(Investition.anlage_id == a.id, Investition.typ == "pv-module"))).scalar_one()
+    await factories.imd(db, inv.id, J, M, {"pv_erzeugung_kwh": 0.0})
+    await db.commit()
+    zeile, kpis = await _jahresbericht(db, a.id)
+    assert (zeile["pv_erzeugung_kwh"], kpis["pv_erzeugung_kwh"], kpis["monate_pv_offen"]) == (0.0, 0.0, 0), (zeile, kpis)
+    marken = await _jahresbericht_unvollstaendig(db, a.id)
+    assert not {"PV-Erzeugung", "Spez. Ertrag (Zeitraum)"} & set(marken), marken
+    # … und Cockpit → Monat zeigt die 0, kein Symbol, kein Befund für den Monat.
+    pv, verweis, jahr, befund = await _pv_symbol_und_befund(db, a.id, monkeypatch)
+    assert (pv, verweis, befund) == (0.0, None, []), (pv, verweis, befund)
+    assert not any(z.startswith("Keine PV-Quelle") for z in jahr), jahr
 
 
 async def test_fakt_traegt_die_flags(db):

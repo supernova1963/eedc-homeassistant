@@ -356,6 +356,14 @@ def speicher_entladung_mit_wert(fakt: MonatsFakt) -> Optional[float]:
     return e if "speicher_entladung" in fakt.meta.mengen_mit_wert or e > 0 else None
 
 
+def pv_kwh_mit_wert(fakt: MonatsFakt) -> Optional[float]:
+    """Die PV-Erzeugung des Monats (Module + Balkonkraftwerk), wenn sie einen Wert hat — auch 0 (Harte Regel «Zähler und
+    HA-Parität» Nr. 2 c): die Marke ``pv`` in ``meta.mengen_mit_wert`` (``bau._mengen_mit_wert``) oder eine Menge über
+    0; sonst ``None`` (Nr. 2 b, Befund ``pv_erzeugung_fehlt_monate``). Dieselbe Regel wie Cockpit → Monat."""
+    pv = fakt.erzeugung.pv_kwh
+    return pv if "pv" in fakt.meta.mengen_mit_wert or pv > 0 else None
+
+
 def speicher_entladung_der_fakten(fakten: Iterable[MonatsFakt]) -> Optional[float]:
     """Σ der Entladung über die Monate mit Wert (``speicher_entladung_mit_wert``); ``None``, wenn kein Monat einen Wert
     trägt — eine Summe zählt die vorhandenen Werte (Nr. 6), ohne einen davon ist sie kein Wert."""

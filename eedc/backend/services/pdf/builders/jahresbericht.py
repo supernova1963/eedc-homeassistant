@@ -40,6 +40,7 @@ from backend.core.investition_kennwerte import get_speicher_kapazitaet_kwh
 from backend.core.investition_parameter import ist_dienstlich, ist_gast_eauto
 from backend.services.waermepumpe_jahreskennzahlen import waermepumpe_jahreskennzahlen
 from backend.services.monats_fakten import finanz_zeile_eingabe, lade_monats_fakten, speicher_entladung_der_fakten
+from backend.services.monats_fakten.ableitungen import pv_kwh_mit_wert
 from backend.services.monats_co2 import co2_bilanz_aus_fakt
 from backend.core.calculations import co2_wp_ersparnis_kg
 from backend.core.berechnungen.pv_verteilung import verluste_grund_zeitraum
@@ -174,6 +175,9 @@ async def build_jahresbericht_context(
             # Etappe 1, Lauf 12: Monate mit Zählerzeile ohne erfasstes Netz (dieselbe Bedingung wie in `_zeile_fuer`,
             # dort `_zeile_netz_offen`) — die Kacheln ohne sie heißen «unvollständig» (Harte Regel Nr. 6).
             "monate_netz_offen": sum(1 for f in fakten if f.meta.hat_zaehlerzeile and not f.meta.netz_erfasst),
+            # Harte Regel Nr. 6 (22.12.2026): Monate, deren PV ohne Wert «–» zeigt (`_zeile_netz_offen`) — die Kacheln
+            # PV-Erzeugung und Spez. Ertrag und die Summenzeile heißen dann «unvollständig».
+            "monate_pv_offen": t.monate_pv_offen,
             "autarkie_prozent": k.autarkie_jahr,
             "ev_quote_prozent": k.ev_quote,
             "spezifischer_ertrag": k.spez_ertrag_jahr,
@@ -561,7 +565,9 @@ class _Tabelle:
     monats_zeilen: list
     finanz_zeilen: list
     zeilen_fakten: list
-    pv_gesamt: float
+    #: ``None``, wenn kein Monat einen PV-Wert trägt, aber einer ohne Wert dasteht (Harte Regel Nr. 6: eine Summe ohne
+    #: einen Wert ist kein Wert) — Kachel und Summenzeile «–», der spezifische Ertrag folgt.
+    pv_gesamt: Optional[float]
     erz_bilanz_gesamt: float
     einsp_gesamt: float
     netz_gesamt: float
@@ -573,6 +579,9 @@ class _Tabelle:
     #: Nachtrag N3 (R1): Σ der Autarkie-Zähler der Monate (``VerbrauchsKennzahlen.autarkie_zaehler_kwh``) — der Kopf
     #: nimmt die Autarkie aus derselben Regel wie jeder Monat (``autarkie_der_summen``).
     autark_gesamt: float = 0.0
+    #: Harte Regel Nr. 6 (22.12.2026): Monate mit Fakt, deren PV keinen Wert hat (``pv_kwh_mit_wert``) — sie stehen mit
+    #: «–» in der Tabelle, nicht in der Summe, und die Kacheln PV-Erzeugung und Spez. Ertrag heißen «unvollständig».
+    monate_pv_offen: int = 0
 
 
 async def _monats_tabelle(
@@ -588,6 +597,8 @@ async def _monats_tabelle(
     gv_gesamt = 0.0
     gv_eigen = False
     autark_gesamt = 0.0
+    monate_pv_offen = 0
+    pv_mit_wert = False
     # N-588: die Monate, die die Monatstabelle trägt — ihr CO₂-PV kommt je Monat aus dem Kanon (unten, Abschnitt 9).
     zeilen_fakten: list = []
 
@@ -639,11 +650,17 @@ async def _monats_tabelle(
         Eigenverbrauch = PV und 100 % Autarkie. Die PV bleibt (Anzeige, spezifischer Ertrag) und die Sonstigen
         Positionen; der Netto-Ertrag der Zeile ist ohne Einspeise-Erlös und EV-Ersparnis nicht ermittelbar (Pflicht-
         posten der Ergebnis-Leiter, ``berechne_ergebnis``) und steht auf ``None``. Etappe 1, Lauf 12: der Kontext zählt
-        diese Monate (``kpis.monate_netz_offen``) — die Kacheln ohne sie heißen «unvollständig»."""
-        nonlocal pv_gesamt
+        diese Monate (``kpis.monate_netz_offen``) — die Kacheln ohne sie heißen «unvollständig». Harte Regel Nr. 2/6
+        (22.12.2026): eine PV ohne Wert (``pv_kwh_mit_wert``) steht «–» statt «0 kWh» und geht nicht in die Summe; eine
+        gespeicherte 0 bleibt 0."""
+        nonlocal pv_gesamt, monate_pv_offen, pv_mit_wert
         j, m = fakt.schluessel
-        pv = fakt.erzeugung.pv_kwh
-        pv_gesamt += pv
+        pv = pv_kwh_mit_wert(fakt)
+        if pv is None:
+            monate_pv_offen += 1
+        else:
+            pv_gesamt += pv
+            pv_mit_wert = True
         return {
             "jahr": j, "monat": m,
             "monat_name": f"{MONATSNAMEN[m]} {j}" if ist_gesamtzeitraum else MONATSNAMEN[m],
@@ -659,8 +676,10 @@ async def _monats_tabelle(
 
     async def _zeile_fuer(fakt) -> dict:
         nonlocal pv_gesamt, erz_bilanz_gesamt, einsp_gesamt, netz_gesamt, ev_gesamt, gv_gesamt, gv_eigen, autark_gesamt
+        nonlocal pv_mit_wert
         if fakt.meta.hat_zaehlerzeile and not fakt.meta.netz_erfasst:
             return _zeile_netz_offen(fakt)
+        pv_mit_wert = True
         j, m = fakt.schluessel
         pv = fakt.erzeugung.pv_kwh
         einsp = fakt.zaehler.einspeisung_kwh
@@ -746,8 +765,9 @@ async def _monats_tabelle(
             )
     return _Tabelle(
         monats_zeilen=monats_zeilen, finanz_zeilen=finanz_zeilen, zeilen_fakten=zeilen_fakten,
-        pv_gesamt=pv_gesamt, erz_bilanz_gesamt=erz_bilanz_gesamt, einsp_gesamt=einsp_gesamt,
+        pv_gesamt=pv_gesamt if pv_mit_wert or not monate_pv_offen else None, erz_bilanz_gesamt=erz_bilanz_gesamt, einsp_gesamt=einsp_gesamt,
         netz_gesamt=netz_gesamt, ev_gesamt=ev_gesamt, gv_gesamt=gv_gesamt, gv_eigen=gv_eigen, autark_gesamt=autark_gesamt,
+        monate_pv_offen=monate_pv_offen,
     )
 
 

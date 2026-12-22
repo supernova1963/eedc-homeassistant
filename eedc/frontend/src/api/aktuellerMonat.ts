@@ -627,8 +627,8 @@ export interface AktuellerMonatResponse {
   datenlage_gruende?: Record<string, string>
   /**
    * HP-1: das Symbol «siehe Daten-Checker» am «—» eines Basis-Felds eines abgeschlossenen Monats — nur gesetzt, wenn
-   * ein Befund den Monat nennt (`zaehler_ohne_monatswert` oder `md_feld_nicht_erfasst`). Code, Schwere und Zeile kommen
-   * aus der Antwort; der Client bildet nichts.
+   * ein Befund den Monat nennt (`zaehler_ohne_monatswert` oder `md_feld_nicht_erfasst`, an der PV
+   * `pv_erzeugung_fehlt_monate`). Code, Schwere und Zeile kommen aus der Antwort; der Client bildet nichts.
    */
   datenlage_verweise?: Record<string, BefundVerweis>
 }
