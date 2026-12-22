@@ -7,7 +7,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unreleased]
+## [4.4.3] - 2026-12-23
+
+eedc zeigt Zählerwerte jetzt durchgehend so, wie Home Assistant sie führt: Ein Tag oder Monat ohne Daten zeigt „—“ statt 0, eine gemeldete 0 bleibt 0, und die Menge eines Ausfalls steht an der ersten Stunde nach der Rückkehr. Summen über einen Teil der Monate heißen „unvollständig“, und am fehlenden Wert führt das Zeichen „siehe Daten-Checker“ zum Befund mit Lösungsweg. Dazu kommen Wärmepumpen-Zahlen je Gerät, neue Befunde im Daten-Checker und Korrekturen an der Prognosegüte, an den Home-Assistant-Sensoren Jahresersparnis, ROI und Amortisation, am Speicher-Wirkungsgrad und am PDF-Jahresbericht.
 
 ### Fixed
 
@@ -149,12 +151,20 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
   PV-Erzeugung — kein Zähler, keine Zeile, kein Monatsabschluss mit PV —, stand er in der Monatstabelle mit 0 kWh PV und
   0 kWh/kWp. Jetzt zeigt die Zeile „–“, der Monat zählt nicht in die PV-Summe, und die Kacheln „PV-Erzeugung“ und
   „Spez. Ertrag (Zeitraum)“ sowie die Summenzeile tragen „unvollständig“. Eine gespeicherte 0 bleibt 0. Dazu passt die
-  Monatsübersicht jetzt auch im Gesamtzeitraum in die Seitenbreite, die Kacheln der Jahres-Kennzahlen sind gleich hoch,
-  und „unvollständig“ steht in einer eigenen Zeile unter dem Wert.
-- **PDF-Jahresbericht: ein Monat ohne Zählerwerte druckt keine 0.** Hatte ein Monat des Berichts gar keine Zählerwerte,
-  stand er in der Monatstabelle mit 0 kWh Einspeisung, 0 kWh Netzbezug und 0 kWh Eigenverbrauch. Jetzt zeigen
-  Einspeisung, Netzbezug und alles, was daraus folgt, „–“; die PV-Erzeugung steht nur, wenn sie einen Wert hat, und die
-  Kacheln dazu tragen „unvollständig“. Hat ein Monat Einspeisung und Netzbezug, aber keinen Wert für die PV-Erzeugung,
+  Monatsübersicht jetzt auch im Gesamtzeitraum in die Seitenbreite, die Kacheln der Jahres-Kennzahlen stehen in einem
+  festen Raster — vier gleich breite Kacheln je Zeile, gleich hoch, ein langer Wert bricht in seiner Kachel um, und eine
+  Kachel wird nicht mehr über den Seitenumbruch geteilt —, und „unvollständig“ steht in einer eigenen Zeile unter dem Wert.
+- **PDF-Jahresbericht: Wärmepumpe ohne erfassten Strom zeigt „–“ statt 0.** Hatte deine Wärmepumpe im Berichtszeitraum
+  keinen Stromwert, stand im Abschnitt „Wärmepumpe“ „Stromverbrauch 0 kWh“ neben „kein Stromverbrauch erfasst“ und in der
+  CO₂-Bilanz „CO₂-Einsparung Wärmepumpe 0 kg“. Jetzt zeigen beide „–“, und die CO₂-Summe trägt „unvollständig“. Eine
+  gemessene 0 kWh bleibt 0.
+- **PDF-Jahresbericht: ein Monat ohne Monatsabschluss druckt keine 0.** Hatte ein Monat des Berichts keinen
+  Monatsabschluss, stand er in der Monatstabelle mit 0 kWh Einspeisung und 0 kWh Netzbezug – und damit mit der ganzen
+  PV-Erzeugung als Eigenverbrauch und 100 % Autarkie. Jetzt zeigen Einspeisung, Netzbezug und alles, was daraus folgt,
+  „–“; die PV-Erzeugung des Monats bleibt stehen, wenn sie einen Wert hat. Der Jahresbericht rechnet wie die Übersicht
+  und die Home-Assistant-Sensoren nur mit Monaten, die einen Monatsabschluss haben; welche Monate fehlen, nennt
+  *Cockpit → Jahr*. Die Kacheln dazu tragen „unvollständig“, und ein Zeitraum ganz ohne solchen Monat zeigt in den
+  Kacheln „–“ statt 0 kWh und 0,0 %. Hat ein Monat Einspeisung und Netzbezug, aber keinen Wert für die PV-Erzeugung,
   zeigen PV, spezifischer Ertrag, Eigenverbrauch, Autarkie und Netto-Ertrag des Monats „–“, Einspeisung und Netzbezug
   bleiben stehen, und Eigenverbrauch, Autarkie, Eigenverbrauchsquote und die Geldposten des Jahres tragen
   „unvollständig“. Eine gespeicherte 0 bleibt 0.

@@ -348,6 +348,17 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
     async with _Lauf("F06", zusatz) as (db, aid, ids):
         u = await get_cockpit_uebersicht(anlage_id=aid, jahr=mx.JAHR, db=db)
         assert (u.wp_cop, u.wp_cop_grund) == (None, GRUND_KEIN_STROM)        # ohne Zeile: nicht erfasst
+        # PDF-Jahresbericht (22.12.2026, Harte Regel Nr. 2 b/Nr. 6), dieselbe Welt ohne Zeile der Wärmepumpe: Strom «–»
+        # statt «0 kWh», keine CO₂-Einsparung der Wärmepumpe, die Gesamt-Zeile zählt die übrigen Posten und heißt
+        # «unvollständig». Gegenprobe unten mit der Zeile Strom 0 / Wärme 0.
+        from backend.services.pdf.builders.jahresbericht import build_jahresbericht_context
+        from backend.services.pdf.engine import render_html
+        ctx = await build_jahresbericht_context(db, aid, jahr=mx.JAHR)
+        co2 = ctx["co2"]
+        assert (ctx["waermepumpe"]["strom_kwh"], co2["wp_kg"], co2["gesamt_unvollstaendig"]) == (None, None, True)
+        assert co2["gesamt_kg"] == pytest.approx(co2["pv_kg"] + max(0, co2["emob_kg"]))
+        html = render_html("jahresbericht.html", ctx)
+        assert "<th>Stromverbrauch</th><td>–</td>" in html and "(vs. Gas)</th><td>–</td>" in html
         db.add(InvestitionMonatsdaten(investition_id=ids["Akku"], jahr=mx.JAHR, monat=mx.JUNI,
                                       verbrauch_daten={"ladung_kwh": 10.0, "entladung_kwh": 8.0}))
         await db.commit()
@@ -374,6 +385,11 @@ async def test_wp_kein_betrieb_im_jahr_uebersicht_und_cockpit_jahr():
         assert (u.wp_ersparnis_euro, u.wp_ersparnis_monate_ohne_wert) == (0.0, 0)
         assert u.jahres_rendite_prozent is not None                         # Gegenprobe Paket A: ohne Lücke eine Zahl
         assert [(w["monat"], w["wp_ersparnis_euro"]) for w in kz["monatswerte"]] == [(mx.JUNI, 0.0)]
+        # Gegenprobe PDF-Jahresbericht: die gespeicherte 0 ist ein Wert (Nr. 2 c) — «0 kWh», die CO₂-Einsparung eine Zahl.
+        ctx = await build_jahresbericht_context(db, aid, jahr=mx.JAHR)
+        assert (ctx["waermepumpe"]["strom_kwh"], ctx["co2"]["gesamt_unvollstaendig"]) == (0.0, False)
+        assert ctx["co2"]["wp_kg"] is not None
+        assert "<th>Stromverbrauch</th><td>0 kWh</td>" in render_html("jahresbericht.html", ctx)
         j = await baue_jahr(db, aid, mx.JAHR, heute=mx.JETZT.date())
         kopf = j["kopf"] if isinstance(j["kopf"], dict) else j["kopf"].model_dump()
         assert (kopf["wp_jaz"], kopf["wp_jaz_grund"]) == (None, GRUND_KEIN_HEIZBETRIEB), kopf["wp_jaz_grund"]

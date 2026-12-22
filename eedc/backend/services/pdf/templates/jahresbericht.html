@@ -96,14 +96,14 @@
 {% endif %}
 
 <h2>{% if ist_gesamtzeitraum %}Gesamt-Kennzahlen{% else %}Jahres-Kennzahlen{% endif %}</h2>
-<div>
+<div class="kpi-raster">
   <span class="kpi"><span class="label">PV-Erzeugung</span><span class="value">{{ fmt_kwh(kpis.pv_erzeugung_kwh) }}</span>{% if kpis.monate_pv_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
   <span class="kpi"><span class="label">Eigenverbrauch</span><span class="value">{{ fmt_kwh(kpis.eigenverbrauch_kwh) }}</span>{% if kpis.monate_bilanz_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
   <span class="kpi"><span class="label">Einspeisung</span><span class="value">{{ fmt_kwh(kpis.einspeisung_kwh) }}</span>{% if kpis.monate_netz_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
   {% if kpis.abgabe_dritte_kwh %}<span class="kpi"><span class="label">Abgabe an Dritte</span><span class="value">{{ fmt_kwh(kpis.abgabe_dritte_kwh) }}</span></span>{% endif %}
   <span class="kpi"><span class="label">Netzbezug</span><span class="value">{{ fmt_kwh(kpis.netzbezug_kwh) }}</span>{% if kpis.monate_netz_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
 </div>
-<div>
+<div class="kpi-raster">
   <span class="kpi"><span class="label">Autarkie</span><span class="value">{{ fmt_pct(kpis.autarkie_prozent) }}</span>{% if kpis.monate_bilanz_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
   <span class="kpi"><span class="label">Eigenverbrauchsquote</span><span class="value">{{ fmt_pct(kpis.ev_quote_prozent) }}</span>{% if kpis.monate_bilanz_offen %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</span>
   {# N70: „Spez. Ertrag" heißt im Cockpit und im HA-Sensor die auf ein volles
@@ -295,9 +295,9 @@
 <table>
   <tbody>
     <tr><th style="width:45%">CO₂ aus PV-Eigenverbrauch</th><td>{{ fmt_num(co2.pv_kg) }} kg</td></tr>
-    {% if waermepumpe.vorhanden %}<tr><th>CO₂-Einsparung Wärmepumpe (vs. Gas)</th><td>{{ fmt_num(co2.wp_kg) }} kg{% if waermepumpe.ersparnis_vorbehalt %} <span class="muted">{{ waermepumpe.ersparnis_vorbehalt }}</span>{% endif %}</td></tr>{% endif %}
+    {% if waermepumpe.vorhanden %}<tr><th>CO₂-Einsparung Wärmepumpe (vs. Gas)</th><td>{{ fmt_num(co2.wp_kg) }}{% if co2.wp_kg is not none %} kg{% endif %}{% if waermepumpe.ersparnis_vorbehalt %} <span class="muted">{{ waermepumpe.ersparnis_vorbehalt }}</span>{% endif %}</td></tr>{% endif %}
     {% if emob.vorhanden %}<tr><th>CO₂-Einsparung E-Mobilität</th><td>{{ fmt_num(co2.emob_kg) }} kg</td></tr>{% endif %}
-    <tr style="font-weight:bold;"><th>Gesamt</th><td>{{ fmt_num(co2.gesamt_kg) }} kg</td></tr>
+    <tr style="font-weight:bold;"><th>Gesamt</th><td>{{ fmt_num(co2.gesamt_kg) }} kg{% if co2.gesamt_unvollstaendig %}<span class="muted unvollstaendig">unvollständig</span>{% endif %}</td></tr>
   </tbody>
 </table>
 

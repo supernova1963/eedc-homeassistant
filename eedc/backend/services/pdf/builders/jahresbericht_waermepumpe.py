@@ -99,6 +99,17 @@ async def _wp_zaehler_summen(db: AsyncSession, anlage_id: int, jahr: Optional[in
     return wp_starts_summe, wp_betriebsstunden_summe, je_geraet
 
 
+def _wp_strom_erfasst(fakten) -> bool:
+    """Hat ein Monat des Berichts Strom einer Wärmepumpe — gemessen, auch 0 (``WpFakten.strom_gemessen``), oder > 0?
+
+    Harte Regel «Zähler und HA-Parität» Nr. 2: ohne einen solchen Monat fehlt der Stromverbrauch («–», Nr. 2 b) und mit
+    ihm jede Zahl, die ihn als Eingang hat (Nr. 6) — die CO₂-Einsparung der Wärmepumpe; eine gemessene 0 bleibt 0
+    (Nr. 2 c). Bis 22.12.2026 druckte der Bericht den Vorgabewert ``WpFakten.strom_kwh = 0.0`` als «0 kWh» neben
+    «kein Stromverbrauch erfasst» und «0 kg» CO₂. Dieselbe Trennung wie ``waerme_kwh`` unten (E4d) und die Community.
+    """
+    return any(f.wp.strom_gemessen or f.wp.strom_kwh > 0 for f in fakten)
+
+
 def _kontext_waermepumpe(
     hat_waermepumpe, fakten, s: _FaktenSummen, g: _GeraeteKennzahlen, wp_z: _WpZaehler,
 ) -> dict:
@@ -124,7 +135,7 @@ def _kontext_waermepumpe(
         # N-673: dieselbe Trennung für die Aufteilung — gemessen (auch 0) ⇒ Wert, ungemessen ⇒ „—".
         "heizung_kwh": s.wp_heizung,
         "warmwasser_kwh": s.wp_warmwasser,
-        "strom_kwh": s.wp_strom,
+        "strom_kwh": s.wp_strom if _wp_strom_erfasst(fakten) else None,
         "cop": g.wp_cop,
         "cop_grund": _wpk.arbeitszahl.grund,
         "cop_hinweis": _wpk.arbeitszahl.hinweis,

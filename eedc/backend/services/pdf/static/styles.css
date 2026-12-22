@@ -98,6 +98,24 @@ th {
   padding: 2mm 3mm;
   margin: 1mm 1mm 1mm 0;
 }
+/* Jahresbericht «Jahres-Kennzahlen»: festes Raster — vier Kacheln je Zeile, gleich breit, unabhängig von der Breite der
+   Werte und davon, ob eine Kachel entfällt (bis 22.12.2026 brachen die Kacheln je nach Wertbreite 4 + 3 + 1 um).
+   CSS-Grid trägt WeasyPrint ab 62 (ausgeliefert 70, requirements.lock); `minmax(0, 1fr)` hält die Spalten gleich, auch
+   wenn ein Wert breiter ist — er bricht in der Kachel um (`hyphens` braucht `lang="de"` aus base.html). */
+.kpi-raster {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2mm;
+  margin: 0 0 2mm 0;
+}
+.kpi-raster .kpi {
+  margin: 0;
+  padding: 2mm 2.5mm;
+  hyphens: auto;
+  overflow-wrap: break-word;
+  /* Eine Kachel nie über den Seitenumbruch teilen (sonst Bezeichnung unten, Wert oben auf der Folgeseite). */
+  break-inside: avoid;
+}
 .kpi .label { display: block; font-size: 8.5pt; color: var(--color-muted); }
 .kpi .value { display: block; font-size: 13pt; font-weight: 600; color: var(--color-primary-dark); }
 /* Etappe 1, Lauf 12: «unvollständig» unter dem Wert einer Kachel oder Zelle, deren Summe Monate ohne Wert nicht

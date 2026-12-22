@@ -60,7 +60,9 @@ from backend.models.anlage import Anlage
 from backend.models.investition import Investition
 from backend.models.monatsdaten import Monatsdaten
 from backend.services.prognose_auswahl import lade_aktive_prognose
-from backend.services.pdf.builders.jahresbericht_waermepumpe import _kontext_waermepumpe, _wp_zaehler
+from backend.services.pdf.builders.jahresbericht_waermepumpe import (
+    _kontext_waermepumpe, _wp_strom_erfasst, _wp_zaehler,
+)
 from backend.services.pv_monatswerte import lade_pv_je_monat
 from backend.core.berechnungen.anlagen_kwp import anlagen_kwp
 from backend.core.berechnungen.erzeuger_traeger import (
@@ -240,6 +242,8 @@ async def build_jahresbericht_context(
             "wp_kg": co2_wp,
             "emob_kg": co2_emob,
             "gesamt_kg": co2_gesamt,
+            # Harte Regel Nr. 6: die Summe fehlt ein Posten (Wärmepumpe ohne Strom im Zeitraum, `_co2_bilanz`)
+            "gesamt_unvollstaendig": co2_wp is None,
         },
         "monats_zeilen": t.monats_zeilen,
         "string_vergleiche": sv.string_vergleiche,
@@ -1021,9 +1025,12 @@ def _co2_bilanz(investitionen, fakten, zeilen_fakten, b: _Bestand, s: _FaktenSum
     # damit auch die Wärme der Klimaanlage als vermiedenes Gas gebucht — eine
     # Ersparnis, die es nie gab. Die Teilsummen kommen aus der Schicht, hier
     # wird nichts mehr gefiltert (P10).
+    # Harte Regel Nr. 2 b/Nr. 6 (22.12.2026): ohne einen Monat mit Strom der Wärmepumpe fehlt der Eingang — kein Wert
+    # statt «0 kg»; die Gesamt-Zeile zählt die vorhandenen Posten und heißt «unvollständig» (Kontext `co2`).
     co2_wp = (
         0 if not hat_waermepumpe
-        else co2_wp_ersparnis_kg(wp_waerme_mit_ersatz, wp_strom_mit_ersatz)
+        else co2_wp_ersparnis_kg(wp_waerme_mit_ersatz, wp_strom_mit_ersatz) if _wp_strom_erfasst(fakten)
+        else None
     )
     # N-555 (Nebenfund 1): die E-Mob-CO₂ aus der EINEN Rechenregel
     # (`core/calculations.py::berechne_co2_bilanz`, ADR-001/DI-2), zusammengestellt
@@ -1039,7 +1046,7 @@ def _co2_bilanz(investitionen, fakten, zeilen_fakten, b: _Bestand, s: _FaktenSum
         )
         if hat_emobilitaet else 0
     )
-    co2_gesamt = co2_pv + max(0, co2_wp) + max(0, co2_emob)
+    co2_gesamt = co2_pv + sum(max(0, x) for x in (co2_wp, co2_emob) if x is not None)
     return co2_pv, co2_wp, co2_emob, co2_gesamt
 
 
