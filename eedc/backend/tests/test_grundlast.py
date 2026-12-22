@@ -11,7 +11,9 @@ Jahr), und ein Fehler sitzt praktisch immer im Filter, nicht im Median.
 
 from __future__ import annotations
 
-from backend.core.berechnungen import berechne_grundlast
+from datetime import datetime
+
+from backend.core.berechnungen import berechne_grundlast, monatsfenster, tage_bis_volle_stunde
 
 
 def test_median_ungerade():
@@ -54,3 +56,31 @@ def test_leere_liste_keine_grundlast():
 def test_tage_null_keine_grundlast():
     k = berechne_grundlast(nacht_verbrauch_kw=[0.4], gesamtverbrauch_kwh=100.0, tage=0)
     assert k.grundlast_kw is None
+
+
+def test_laufender_monat_zaehlt_bis_zur_vollen_stunde():
+    """N-886: im laufenden Monat reicht der Gesamtverbrauch bis zur letzten vollen Stunde — die Grundlast-Energie
+    zählt dieselbe Zeit, nicht den vollen laufenden Tag. Gegenprobe im selben Test: der volle Tag (`monatsfenster`,
+    bleibt dem SOLL) stellte am 1. um 12 Uhr die Grundlast von 24 Stunden gegen den Verbrauch von 12 Stunden."""
+    assert tage_bis_volle_stunde(2026, 12, datetime(2026, 12, 1, 12, 5)) == 0.5
+    assert tage_bis_volle_stunde(2026, 12, datetime(2026, 12, 2, 12, 0)) == 1.5
+    assert tage_bis_volle_stunde(2026, 12, datetime(2026, 12, 6, 4, 16)) == 5 + 4 / 24
+    assert tage_bis_volle_stunde(2026, 12, datetime(2026, 12, 1, 0, 30)) == 0.0   # noch keine volle Stunde
+    assert tage_bis_volle_stunde(2026, 11, datetime(2026, 12, 1, 12, 0)) == 30.0  # vergangener Monat: alle Tage
+    assert tage_bis_volle_stunde(2025, 2, datetime(2026, 12, 1, 12, 0)) == 28.0
+    assert tage_bis_volle_stunde(2027, 1, datetime(2026, 12, 31, 23, 0)) == 0.0   # künftiger Monat
+    assert tage_bis_volle_stunde(2026, 12, datetime(2026, 12, 31, 23, 59)) == 30 + 23 / 24
+
+    # 1. um 12 Uhr, 0,5 kW Sockel, 12 kWh Verbrauch in 12 Stunden: 6 kWh Sockel, die Hälfte.
+    jetzt = datetime(2026, 12, 1, 12, 5)
+    k = berechne_grundlast(nacht_verbrauch_kw=[0.5], gesamtverbrauch_kwh=12.0,
+                           tage=tage_bis_volle_stunde(2026, 12, jetzt))
+    assert (k.grundlast_kw, k.grundlast_kwh, k.grundlast_anteil_prozent) == (0.5, 6.0, 50.0)
+    # Gegenprobe: mit dem vollen laufenden Tag doppelt so hoch.
+    voll = berechne_grundlast(nacht_verbrauch_kw=[0.5], gesamtverbrauch_kwh=12.0,
+                              tage=monatsfenster(2026, 12, heute=jetzt.date()).tage)
+    assert (voll.grundlast_kwh, voll.grundlast_anteil_prozent) == (12.0, 100.0)
+    # Ein vergangener Monat bleibt beim vollen Kalender.
+    nov = berechne_grundlast(nacht_verbrauch_kw=[0.5], gesamtverbrauch_kwh=720.0,
+                             tage=tage_bis_volle_stunde(2026, 11, jetzt))
+    assert (nov.grundlast_kwh, nov.grundlast_anteil_prozent) == (360.0, 50.0)

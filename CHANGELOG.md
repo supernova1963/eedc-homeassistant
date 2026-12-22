@@ -114,6 +114,10 @@ eedc zeigt Zählerwerte jetzt durchgehend so, wie Home Assistant sie führt: Ein
   Betrieb, die Heimladung, die beim E-Auto unter „Heim: gesamt“ eingetragen ist. Der PDF-Monatsbericht folgt derselben
   Regel: eine Kategorie mit 0 kWh steht dort mit 0, und fehlt der Restverbrauch, steht er mit „–“, und die Verbraucher
   tragen keinen Anteil.
+- ***Cockpit → Monat*: der Grundlast-Anteil im laufenden Monat stimmt auch am Monatsanfang.** Die Kachel „Grundlast
+  (Nacht-Sockel)“ rechnete die Grundlast für den heutigen Tag schon ganz, der Verbrauch daneben reicht aber nur bis zur letzten
+  vollen Stunde — am 1. um 12 Uhr stand so der doppelte Anteil. Jetzt zählt die Grundlast genauso bis zur letzten vollen
+  Stunde; vergangene Monate bleiben unverändert.
 - **Speicher-Hub: Wirkungsgrad und Ersparnis aus den Monaten mit vollständigen Werten.** Fehlt im Speicher-Hub einem
   Monat der Wert für Ladung oder Entladung, zeigt die Monatsreihe „—“ statt 0 kWh; „Ladung gesamt“ ist die Summe der
   Monate mit Wert, ebenso Entladung, Vollzyklen und Verlust in der Jahresbilanz, ohne einen solchen Monat „—“.

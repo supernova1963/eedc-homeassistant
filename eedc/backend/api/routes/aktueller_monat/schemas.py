@@ -755,7 +755,7 @@ class AktuellerMonatResponse(BaseModel):
     # Grundlast (Nacht-Sockel; R12-1 ersetzt PVGIS-SOLL/IST). `grundlast_kwh` ist
     # additiv → Cockpit/Jahr summiert die Monate (analog soll_pv_kwh).
     grundlast_kw: Optional[float] = None              # Median der Nacht-Stunden-Leistung
-    grundlast_kwh: Optional[float] = None             # geschätzte Grundlast-Energie (kW × 24 × Tage)
+    grundlast_kwh: Optional[float] = None             # geschätzte Grundlast-Energie (kW × 24 × Tage, laufender Monat bis zur vollen Stunde)
     grundlast_anteil_prozent: Optional[float] = None  # Anteil am Gesamtverbrauch
 
     # Betriebskosten (anteilig, Σ betriebskosten_jahr / 12 der im Monat aktiven Investitionen — N-602)

@@ -38,6 +38,7 @@ from backend.core.berechnungen import (
     berechne_grundlast,
     monatsfenster,
     merge_datenquellen,
+    tage_bis_volle_stunde,
     teilzeitraum_felder,
 )
 from backend.core.monatswert_grund import monatswert_grund, monatswert_grund_text
@@ -971,12 +972,13 @@ async def _berechne_monat(
 
     # ── Grundlast (Nacht-Sockel, R12-1: ersetzt PVGIS-SOLL/IST in Cockpit/Monat
     # + Jahr; Formel im Berechnungs-Layer, Median wie der Live-Wert). Im aktuellen
-    # Monat nur die bisherigen Tage hochrechnen, sonst alle Kalendertage. ──
-    grundlast_tage = fenster.tage
+    # Monat nur bis zur letzten vollen Stunde hochrechnen — so weit reicht der
+    # Gesamtverbrauch (N-886; der volle laufende Tag verdoppelte am 1. um 12 Uhr
+    # den Anteil) —, sonst alle Kalendertage. `fenster.tage` bleibt dem SOLL. ──
     grundlast = berechne_grundlast(
         nacht_verbrauch_kw=await _load_grundlast_nacht_kw(anlage_id, jahr, monat, db),
         gesamtverbrauch_kwh=gesamtverbrauch,
-        tage=grundlast_tage,
+        tage=tage_bis_volle_stunde(jahr, monat, now),
     )
 
     # N-838 / HP-1: die Zuordnung je Feld und das Symbol «siehe Daten-Checker» am «—» nur, wo ein Grund-Feld leer ist.

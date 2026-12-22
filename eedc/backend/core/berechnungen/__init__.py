@@ -394,6 +394,7 @@ from backend.core.berechnungen.monatsfenster import (
     monatsfenster_investition,
     soll_im_laufmonat,
     soll_ist_monat,
+    tage_bis_volle_stunde,
 )
 
 __all__ = [
@@ -407,6 +408,7 @@ __all__ = [
     "monatsfenster_investition",
     "soll_im_laufmonat",
     "soll_ist_monat",
+    "tage_bis_volle_stunde",
     "MonatsBilanz",
     "TagesBilanz",
     "bilanz_aus_stundenrows",

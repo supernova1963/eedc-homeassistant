@@ -15,6 +15,10 @@ Definition:
     grundlast_kwh  = grundlast_kw × 24 × Tage   (Sockel läuft rund um die Uhr)
     anteil_prozent = grundlast_kwh / gesamtverbrauch_kwh × 100
 
+`Tage` = die Zeit, über die der Gesamtverbrauch reicht: ein vergangener Monat alle Kalendertage, der laufende Monat
+bis zur letzten vollen Stunde (Bruchteil, `monatsfenster.tage_bis_volle_stunde`, N-886) — der volle laufende Tag
+stellte die Grundlast eines ganzen Tages gegen den Verbrauch bis jetzt (am 1. um 12 Uhr Anteil doppelt so hoch).
+
 `grundlast_kwh` ist bewusst **additiv** gehalten, damit die Cockpit/Jahr-Sicht
 (Client-Aggregation `JahrAggregat`) die Monatswerte summieren und den Anteil aus
 den Summen neu bilden kann — analog zu `soll_pv_kwh`.
@@ -45,13 +49,14 @@ def berechne_grundlast(
     *,
     nacht_verbrauch_kw: list[float],
     gesamtverbrauch_kwh: float | None,
-    tage: int,
+    tage: float,
 ) -> GrundlastKennzahlen:
     """Grundlast-Kennzahlen aus den gesammelten Nacht-Stunden-Leistungen.
 
     `nacht_verbrauch_kw` = bereits gefilterte Stundenmittel-Leistungen der
-    Nachtstunden (0–5 Uhr) über den Zeitraum; `tage` = abgedeckte Kalendertage
-    (für die Energie-Hochrechnung des Sockels). Fehlen Stundendaten (leere Liste),
+    Nachtstunden (0–5 Uhr) über den Zeitraum; `tage` = abgedeckte Tage, auch als
+    Bruchteil (für die Energie-Hochrechnung des Sockels; der laufende Monat bis zur
+    letzten vollen Stunde, N-886). Fehlen Stundendaten (leere Liste),
     ist die Grundlast nicht ermittelbar → alle Werte `None` (der Aufrufer fällt dann
     auf PVGIS-SOLL/IST zurück).
     """

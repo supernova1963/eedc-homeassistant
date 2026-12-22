@@ -4119,8 +4119,25 @@ Gekürzt wird der **Nenner**, nicht das Zeitfenster des IST — sonst verlöre d
 zum Monatsabschluss. Der laufende Tag zählt voll mit (ihn wegzulassen machte den Nenner kleiner und die Quote höher); innerhalb des
 Monats gilt Gleichverteilung. Ein Monat in der **Zukunft** hat null Tage und damit kein SOLL — die Sichten lassen die Quote weg, statt
 0 % zu melden. Abgeschlossene Monate bleiben unberührt. SoT der Formel: `core/berechnungen/monatsfenster.py` (auch die
-Grundlast-Hochrechnung und die Speicher-Auslastung zählen ihre Tage dort). Die Jahres-Sicht summiert die Monatswerte und erbt die
-Kürzung ohne eigene Rechnung; die Oberfläche weist das Fenster aus („anteilig · 4 von 31 Tagen").
+Speicher-Auslastung zählt ihre Tage dort; die Grundlast-Hochrechnung zählt dort mit eigener Regel, siehe unten). Die Jahres-Sicht
+summiert die Monatswerte und erbt die Kürzung ohne eigene Rechnung; die Oberfläche weist das Fenster aus („anteilig · 4 von 31 Tagen").
+
+**Die Grundlast des laufenden Monats zählt bis zur letzten vollen Stunde (N-886):** in *Cockpit → Monat* stehen die Tage der
+Grundlast-Energie im **Zähler** des Grundlast-Anteils, der Gesamtverbrauch daneben reicht bis zur letzten vollen Stunde
+(Kanal- und HA-Stundenzeilen). Der volle laufende Tag stellte am 1. um 12 Uhr die Grundlast von 24 Stunden gegen den Verbrauch von
+12 Stunden — der Anteil doppelt so hoch.
+
+```
+Tage_Grundlast  = (heutiger Tag − 1) + volle Stunden des heutigen Tages ÷ 24   im laufenden Monat, sonst alle Tage (Zukunft 0)
+Grundlast_kWh   = Grundlast_kW × 24 × Tage_Grundlast
+Grundlast-Anteil = Grundlast_kWh ÷ Gesamtverbrauch × 100
+```
+
+SoT: `core/berechnungen/monatsfenster.py::tage_bis_volle_stunde`, Formel `core/berechnungen/grundlast.py::berechne_grundlast`,
+Aufrufer `api/routes/aktueller_monat/__init__.py::_berechne_monat` mit der Uhr der Route. Das PVGIS-SOLL (Tage im Nenner) zählt
+weiter den vollen laufenden Tag. *Cockpit → Jahr* summiert die Monatswerte (`Grundlast-Anteil` in der Faltungstabelle oben) und erbt
+die Regel. Benannte Grenze, unter einer Stunde: in den ersten Minuten einer Stunde, bevor die Stundenzeile geschrieben ist, zählt die
+Grundlast eine Stunde mehr als der Verbrauch; reicht der Verbrauch aus MQTT-Rohwerten bis jetzt, zählt sie bis zu eine Stunde weniger.
 
 **Der Anschaffungsmonat zählt ebenso anteilig (F-34):** dieselbe Schieflage am anderen Ende — die Kante kommt aus den Stammdaten,
 nicht aus dem Kalender.
