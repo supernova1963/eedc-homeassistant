@@ -87,6 +87,9 @@ Version: [CHANGELOG.md](CHANGELOG.md) (oberster Abschnitt) bzw. `eedc/backend/co
 6. **Nichts öffentlich ohne Go** — Issue-Kommentare, Foren-Texte, #110-Änderungen legt die Session vor, Gernot entscheidet (GitHub
    darf die Session nach dem Go selbst posten; Foren postet Gernot).
 7. **Doku gehört zum Fix:** CHANGELOG `[Unreleased]`, `docs/WAS-IST-NEU.md`, betroffenes Handbuch; `./scripts/sync-help.sh` spiegelt.
+   **Schreibregel (Gernot 23.12.2026):** Ein Dokument unter `docs/` trägt die geltende Regel und ihren Grund, nicht ihren Hergang;
+   Datum, Anlass und was vorher galt stehen im Commit-Text. Ausnahme: entschiedene Fälle mit Datum in `docs/HA-PARITAET.md` und
+   `docs/FACHREGELN.md`.
 
 ## Entwicklung und Gates
 
