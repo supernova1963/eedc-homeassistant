@@ -200,7 +200,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **45 Kategorien** mit **212 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **45 Kategorien** mit **213 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -365,6 +365,7 @@ eedc prüft **45 Kategorien** mit **212 Befunden** (gezählt an `CheckKategorie`
 | [Strompreis-Tarife vorhanden](#strompreise_ok) `strompreise_ok` | §4.2 | bestanden | — |
 | [Einspeisung wird mit 0 ct/kWh gerechnet](#einspeisung_null_cent) `einspeisung_null_cent` | §4.2 | Sprung | Tarif bearbeiten |
 | [Monate vor dem ersten Tarif](#monate_vor_erstem_tarif) `monate_vor_erstem_tarif` | §4.2 | Sprung | Tarif bearbeiten |
+| [Tarifwechsel im Monat](#tarifwechsel_im_monat) `tarifwechsel_im_monat` | §4.2 | Sprung | Monat öffnen |
 | [Lücke zwischen Tarifen](#strompreis_luecke) `strompreis_luecke` | §4.2 | Sprung | Tarif anlegen |
 | [Zeittarif ohne Stundenwerte](#zeittarif_ohne_stundenwerte) `zeittarif_ohne_stundenwerte` | §4.2 | Sprung | Sensor zuordnen |
 | [Zwei Tarife beginnen am selben Tag](#tarife_gleicher_tag) `tarife_gleicher_tag` | §4.2 | Sprung | Tarif bearbeiten |
@@ -789,8 +790,8 @@ von selbst.
 ### 4.2 Strompreise
 
 **Was wird geprüft:** ob mindestens ein allgemeiner Tarif besteht, ob ab der Inbetriebnahme jeder Zeitraum von einem
-Tarif gedeckt ist, ob für vorhandene Wärmepumpe bzw. Wallbox ein eigener Tarif besteht, ob Zeitfenster gemessene
-Stundenwerte haben und ob die Preise plausibel sind.
+Tarif gedeckt ist, ob ein Tarif mitten im Monat gewechselt hat, ob für vorhandene Wärmepumpe bzw. Wallbox ein eigener
+Tarif besteht, ob Zeitfenster gemessene Stundenwerte haben und ob die Preise plausibel sind.
 
 > **Die beiden Hinweise zu Spezialtarifen (Wärmepumpe, Laden) sind Auskunft und bleiben bei Einheitstarif dauerhaft
 > stehen.** Ob jemand einen Spezialtarif *hat*, lässt sich in den Daten nicht von „noch nicht eingetragen“
@@ -866,6 +867,32 @@ Preis, sondern mit der Vorbelegung von eedc (bzw. mit einem im Monat gepflegten 
 Netzbezug und Einspeisung dieser Monate werden mit der Vorbelegung bewertet; Kosten, Ersparnis und Amortisation weichen
 entsprechend ab.
 
+#### Tarifwechsel im Monat <a name="tarifwechsel_im_monat"></a>
+
+**Was eedc sieht**
+Ein allgemeiner Tarif mit anderem Bezugspreis beginnt nicht am Monatsersten, sondern an einem späteren Tag des Monats. Für
+einen Monat gilt in eedc immer der Tarif vom Monatsersten; der neue Tarif wirkt ab dem Folgemonat. Den Ausgleich für den
+Wechselmonat bringt der Durchschnittspreis aus deiner Abrechnung im Feld «Ø Strompreis» — dort steht noch keiner.
+
+**Lösungsweg**
+1. Läuft der Monat noch, ist nichts zu tun — trage den Preis beim Monatsabschluss ein.
+2. Am Befund **«Monat öffnen»** klicken — der Monat öffnet sich am Feld «Ø Strompreis».
+3. Den durchschnittlichen Arbeitspreis des Monats aus deiner Abrechnung in ct/kWh eintragen. Steht am leeren Feld
+   «Vorschlag: …», kannst du ihn über **«andere Quelle»** übernehmen: eedc hat dafür den Netzbezug jedes Tages mit dem
+   Arbeitspreis gewichtet, der an diesem Tag galt.
+4. **«Speichern & abschließen»** klicken; war der Monat noch nicht erfasst, heißt der Knopf
+   **«Monat erfassen & abschließen»**.
+5. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
+
+**Was ohne Handlung gilt**
+Der ganze Monat rechnet nach dem Tarif vom Monatsersten; hat eedc für den Monat Stundenpreise mitgeschrieben, mit deren
+Durchschnitt. Der neue Tarif gilt ab dem folgenden Monat.
+
+Das Feld gleicht nur den Arbeitspreis des allgemeinen Tarifs aus. Grundpreis, Einspeisevergütung und eigene Tarife für
+Wärmepumpe oder Wallbox richten sich im Wechselmonat weiter nach dem Monatsersten. Einen Vorschlag gibt es nur, wenn jeder
+Tag des Monats einen Netzbezug hat, beide Tarife einen festen Arbeitspreis haben und kein eigener Tarif für Wärmepumpe
+oder Wallbox gilt.
+
 #### Lücke zwischen Tarifen <a name="strompreis_luecke"></a>
 
 **Was eedc sieht**
@@ -897,8 +924,8 @@ und Amortisation zu niedrig.
 **Lösungsweg**
 1. Am Befund **«Sensor zuordnen»** klicken — die Datenquellen-Zuordnung öffnet sich am Feld für den Netzbezug. Den
    Sensor deines Netzbezugszählers zuordnen.
-2. Ohne Sensor: Steht der Tarif auf der Vertragsart «Dynamischer Tarif», zeigt der Monatsabschluss das Feld
-   «Ø Strompreis (dynamisch)» — dort den Durchschnittspreis aus deiner Abrechnung eintragen; er gilt vor dem Tarif.
+2. Ohne Sensor: im Monatsabschluss im Feld «Ø Strompreis» den Durchschnittspreis aus deiner Abrechnung eintragen; er
+   gilt vor dem Tarif.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden, sobald Stundenwerte vorliegen.
 
 **Was ohne Handlung gilt**
@@ -2189,16 +2216,19 @@ nie Empfänger des Rests und zählt nur mit einer Zahl an «Heim: gesamt».
 
 **Was eedc sieht**
 In den genannten Monaten der letzten zwölf übersteigen die eigenen Heimlade-Werte der Autos (privat und dienstlich)
-die Ladung der Wallbox um mehr als 10 kWh und zugleich mehr als 10 % (die größere der beiden Grenzen). Mögliche
-Ursachen: Streudaten am Auto, eine Quelle an „Heim: gesamt“, die auch das Laden unterwegs zählt, oder ein Auto, das an der
-Steckdose statt an der Wallbox geladen hat. Der Rest der Wallbox, der sonst an Autos ohne Zahl je Auto geht, ist in
+die Ladung der Wallbox um mehr als 10 kWh und zugleich mehr als 10 % (die größere der beiden Grenzen). Die
+Wallbox ist die Summe aller Ladungen an ihr. Mögliche Ursachen: Die Wallbox trägt nicht alle Ladungen (zum Beispiel ein
+von Hand erfasster Monatswert, der nur eines der Autos enthält), Streudaten am Auto, eine Quelle an „Heim: gesamt“, die
+auch das Laden unterwegs zählt, oder ein Auto, das an der Steckdose statt an der Wallbox geladen hat. Der Rest der Wallbox, der sonst an Autos ohne Zahl je Auto geht, ist in
 diesen Monaten 0.
 
 **Lösungsweg**
 1. Am Befund **«Monat öffnen»** klicken — der Monatsabschluss des ersten genannten Monats öffnet sich am Feld
    «Heim: gesamt» des Autos.
-2. Die Heimlade-Werte der Autos («Heim: PV», «Heim: Netz», «Heim: gesamt») mit der Ladung der Wallbox vergleichen und
-   den falschen Wert korrigieren; dasselbe für die übrigen genannten Monate.
+2. Zuerst im selben Monat «Ladung gesamt» der Wallbox prüfen: Enthält der Wert die Ladungen aller Autos? Fehlt eines,
+   dort die ganze Ladung der Wallbox eintragen. Stimmt die Wallbox, die Werte an «Heim: gesamt» der Autos prüfen (in
+   älteren Monaten auch gespeicherte Werte an «Heim: PV» und «Heim: Netz») und den falschen Wert korrigieren. Dasselbe für
+   die übrigen genannten Monate.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden. Hat ein Auto wirklich an der
    Steckdose geladen, stimmen die Werte, und die Zeile bleibt für diese Monate stehen.
 
@@ -2275,7 +2305,8 @@ Ein Dienstwagen behält beide Felder und wird hier nicht gemeldet.
 
 **Lösungsweg**
 1. Am Befund **«Zuordnung prüfen»** klicken — die Datenquellen-Zuordnung öffnet sich beim E-Auto am genannten Feld. Dort
-   **«Keine»** wählen, bei «Heim: PV» und bei «Heim: Netz».
+   **«Keine»** wählen, bei «Heim: PV» und bei «Heim: Netz»; fragt eedc «Was soll mit den bisherigen Werten geschehen?»,
+   **«Bisherige Werte bleiben — danach zählt das Feld 0»** wählen und **«Übernehmen»** klicken.
 2. Den PV-Wert der Ladeseite an die Wallbox: in der Datenquellen-Zuordnung bei der Wallbox **«Ladung PV»** zuordnen und,
    falls noch nicht geschehen, **«Ladung gesamt»**. Hat die Anlage keine private Wallbox, legst du die Ladeseite zuerst
    unter *Einstellungen → Komponenten* im Block «Wallbox» mit **«+»** als Wallbox an und speicherst; danach ordnest du

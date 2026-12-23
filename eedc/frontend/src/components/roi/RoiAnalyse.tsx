@@ -23,7 +23,7 @@ import {
   BarChart, Bar, Cell, LabelList, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   LineChart, Line,
 } from 'recharts'
-import { Card, Alert, LoadingSpinner, EmptyState, FormelTooltip, QuelleBadge, ChartLegende, Table, TableHead, TableBody, TableFoot } from '../ui'
+import { Card, Alert, LoadingSpinner, EmptyState, FormelTooltip, SimpleTooltip, QuelleBadge, ChartLegende, Table, TableHead, TableBody, TableFoot } from '../ui'
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
 import ChartTooltip from '../ui/ChartTooltip'
 import { useLegendenToggle } from '../../hooks'
@@ -796,6 +796,29 @@ export function RoiHinweis() {
       <strong>Hinweis:</strong> Die Berechnungen sind Prognosen basierend auf den eingegebenen Parametern.
       Die tatsächlichen Einsparungen können je nach Nutzungsverhalten und Energiepreisen abweichen.
     </Alert>
+  )
+}
+
+/** Tooltip der Zeile «bisher im Schnitt». */
+export const ROI_BISHER_TOOLTIP =
+  'mit den Preisen der bisherigen Monate; der Abstand zeigt die Wirkung der Preisänderungen'
+
+/**
+ * Zweite Zeile unter dem Anlagenwert: «bisher im Schnitt» — die Werte der HA-Sensoren (`roi_prozent`,
+ * `amortisation_jahre`, `jahres_ersparnis_euro`) aus der Antwort, ohne Rechnung im Client. Fehlt ein Wert: «—».
+ */
+export function RoiBisherImSchnitt({ roiData }: { roiData: ROIDashboardResponse }) {
+  const b = roiData.bisher_im_schnitt
+  if (!b) return null
+  const wert = (v: number | null, text: (n: number) => string) => (v != null ? text(v) : '—')
+  return (
+    <p className="text-sm text-gray-600 dark:text-gray-300" data-roi-bisher>
+      <SimpleTooltip text={ROI_BISHER_TOOLTIP}>
+        bisher im Schnitt: ROI {wert(b.roi_prozent, (n) => `${fmtZahl(n, 1)} %`)}
+        {' · '}Amortisation {wert(b.amortisation_jahre, (n) => `${fmtZahl(n, 1)} Jahre`)}
+        {' · '}{wert(b.jahres_ersparnis_euro, (n) => `${formatGeld(n).text}/Jahr`)}
+      </SimpleTooltip>
+    </p>
   )
 }
 

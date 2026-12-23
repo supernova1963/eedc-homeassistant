@@ -362,12 +362,14 @@ class EmobChecks:
                 details=(
                     f"In {len(ueberschuss_monate)} Monaten der letzten "
                     f"{self.EMOB_POOL_FENSTER_MONATE} übersteigen die Heimlade-Werte "
-                    f"der Autos die Wallbox ({beispiele}). Mögliche Ursachen: Streudaten am "
-                    "Auto, eine Quelle an „Heim: gesamt“, die auch das Laden unterwegs zählt, oder ein "
-                    "Auto, das an der Steckdose statt an der Wallbox geladen hat. eedc rechnet "
+                    f"der Autos die Wallbox ({beispiele}). Mögliche Ursachen: Die Wallbox trägt "
+                    "nicht alle Ladungen (zum Beispiel ein von Hand erfasster Monatswert, der nur "
+                    "eines der Autos enthält), Streudaten am Auto, eine Quelle an „Heim: gesamt“, die "
+                    "auch das Laden unterwegs zählt, oder ein Auto, das an der Steckdose statt an der "
+                    "Wallbox geladen hat. eedc rechnet "
                     "mit den erfassten Werten weiter; der Rest der Wallbox ist in diesen "
-                    "Monaten 0. Prüfe die Heimlade-Werte der Autos („Heim: PV“, „Heim: Netz“, "
-                    "„Heim: gesamt“) für diese Monate."
+                    "Monaten 0. Prüfe für diese Monate zuerst „Ladung gesamt“ der Wallbox — sie ist die "
+                    "Summe aller Ladungen an ihr —, dann die Werte an „Heim: gesamt“ der Autos."
                 ),
             ))
         for i, monate in sorted(dienstwagen_monate.items()):

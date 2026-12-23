@@ -704,10 +704,9 @@ class StammdatenChecks(StammdatenInvestitionenChecks):
                     "Arbeitspreis aus den Stammdaten, also mit dem Hochtarif: deine "
                     "Stromkosten stehen damit zu hoch, und Ersparnis und "
                     "Amortisation entsprechend zu niedrig. Abhilfe: den Netzbezug "
-                    "als Sensor zuordnen. Steht der Tarif auf der Vertragsart "
-                    "„Dynamischer Tarif\", zeigt der Monatsabschluss zusätzlich das Feld "
-                    "„Ø Strompreis (dynamisch)\" — dort gilt der Durchschnittspreis aus "
-                    "deiner Abrechnung vor dem Tarif."
+                    "als Sensor zuordnen. Oder im Monatsabschluss im Feld „Ø Strompreis\" "
+                    "den Durchschnittspreis aus deiner Abrechnung eintragen — er gilt vor "
+                    "dem Tarif."
                 ),
                 ziel=ziel_datenquelle(feld="netzbezug_kwh"),
             ))

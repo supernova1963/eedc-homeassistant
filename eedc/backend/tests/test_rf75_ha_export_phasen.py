@@ -82,6 +82,37 @@ async def test_ohne_monatsdaten_kein_sensor_und_kein_weiteres_laden(db):
     assert kontext == {}, "der Frühausstieg füllt den Kontext nicht"
 
 
+async def test_roi_seite_bisher_im_schnitt_ist_der_wert_der_sensoren(db, monkeypatch):
+    """*Auswertungen → ROI*, Zeile «bisher im Schnitt» (23.12.2026): die Route trägt je Größe die Zahl des HA-Sensors;
+    ohne Monatsdaten und bei gewähltem Jahr keine Zahl statt einer 0."""
+    from backend.api.routes.ha_export import calculate_anlage_sensors
+    from backend.api.routes.investitionen.roi import roi_dashboard_route
+    from backend.models import Anlage, Strompreis
+
+    async def _zeile(anlage_id, jahr=None):
+        r = await roi_dashboard_route(anlage_id=anlage_id, strompreis_cent=None, einspeiseverguetung_cent=None,
+                                      benzinpreis_euro=None, jahr=jahr, db=db)
+        return r.bisher_im_schnitt and r.bisher_im_schnitt.model_dump()
+
+    _stelle_prognose_und_preis(monkeypatch)
+    anlage = await _anlage(db)
+    pv = await _geraet(db, anlage, "pv-module", {}, {(2025, 6): {"pv_erzeugung_kwh": 1000.0}})
+    pv.leistung_kwp = 10.0
+    leer = Anlage(anlagenname="ohne Monate", leistung_kwp=5.0, installationsdatum=date(2024, 1, 1))
+    db.add_all([leer, Strompreis(anlage_id=anlage.id, gueltig_ab=date(2024, 1, 1), verwendung="allgemein",
+                                 netzbezug_arbeitspreis_cent_kwh=30.0, einspeiseverguetung_cent_kwh=8.0)])
+    await db.commit()
+
+    sensoren = {s.definition.key: s.value for s in await calculate_anlage_sensors(db, anlage, skip_jitter=True)}
+    zeile = await _zeile(anlage.id)
+
+    stellen = {"roi_prozent": 1, "amortisation_jahre": 1, "jahres_ersparnis_euro": 2}
+    assert zeile == {k: round(sensoren[k], n) for k, n in stellen.items()}
+    assert zeile["jahres_ersparnis_euro"] > 0, "die Welt trägt eine Ersparnis, sonst prüft der Test nichts"
+    assert await _zeile(leer.id) == {"roi_prozent": None, "amortisation_jahre": None, "jahres_ersparnis_euro": None}
+    assert await _zeile(anlage.id, jahr=2026) is None
+
+
 async def test_kopf_laedt_monatsdaten_tarif_investitionen_in_dieser_reihenfolge(db, monkeypatch):
     from backend.api.routes.ha_export import calculate_anlage_sensors
 

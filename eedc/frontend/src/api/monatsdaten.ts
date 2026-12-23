@@ -18,7 +18,7 @@ export interface MonatsdatenCreate {
   batterie_entladung_kwh?: number
   batterie_ladung_netz_kwh?: number
   batterie_ladepreis_cent?: number
-  netzbezug_durchschnittspreis_cent?: number
+  netzbezug_durchschnittspreis_cent?: number | null
   kraftstoffpreis_euro?: number
   gaspreis_cent_kwh?: number
   globalstrahlung_kwh_m2?: number
@@ -41,7 +41,7 @@ export interface MonatsdatenUpdate {
   batterie_entladung_kwh?: number
   batterie_ladung_netz_kwh?: number
   batterie_ladepreis_cent?: number
-  netzbezug_durchschnittspreis_cent?: number
+  netzbezug_durchschnittspreis_cent?: number | null
   kraftstoffpreis_euro?: number
   gaspreis_cent_kwh?: number
   globalstrahlung_kwh_m2?: number

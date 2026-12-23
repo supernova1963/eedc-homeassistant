@@ -160,3 +160,48 @@ describe('N9 P7 — ein gespeichertes Feld leeren', () => {
     expect(g.km_gefahren).toBe(1000)
   })
 })
+
+describe('N-887 (#455) — «Ø Strompreis» richtet sich nach dem Monat des Formulars', () => {
+  const PREIS = 'netzbezug_durchschnittspreis_cent'
+
+  /** Formular des Monats 9/2026 bei einem heutigen Festpreis-Tarif; `gespeichert` = der Ø der Monatszeile. */
+  async function oeffne(statusFeld: FeldStatus | null, gespeichert: number | null) {
+    zustand.rows = []
+    zustand.status = statusMit('e-auto', [])
+    if (statusFeld) zustand.status.basis_felder.push(statusFeld)
+    const onSubmit = vi.fn((_d: MonatsdatenSubmitData) => Promise.resolve())
+    render(
+      <MonatsdatenForm
+        anlageId={1} onSubmit={onSubmit} onCancel={() => {}} voreingestellterMonat={{ jahr: 2026, monat: 9 }}
+        monatsdaten={{ id: 1, anlage_id: 1, jahr: 2026, monat: 9, einspeisung_kwh: 300, netzbezug_kwh: 200,
+          [PREIS]: gespeichert } as never}
+      />,
+    )
+    await waitFor(() => expect(document.body.textContent).toMatch(/\d+ fertig/))
+    for (const knopf of screen.queryAllByRole('button', { expanded: false })) fireEvent.click(knopf)
+    return onSubmit
+  }
+
+  it('Tarifwechsel im Monat (Feld in der Feldliste des Backends): sichtbar; Eingabe geht mit', async () => {
+    const onSubmit = await oeffne(feld(PREIS), null)
+    fireEvent.change(await waitFor(() => { const el = eingabe(PREIS); expect(el).not.toBeNull(); return el! }),
+      { target: { value: '36.6' } })
+    fireEvent.submit(document.querySelector('form')!)
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0][PREIS]).toBe(36.6)
+  })
+
+  it('ohne Wechsel und ohne gespeicherten Wert: kein Feld', async () => {
+    await oeffne(null, null)
+    expect(eingabe('netzbezug_kwh')).not.toBeNull()
+    expect(eingabe(PREIS)).toBeNull()
+  })
+
+  it('gespeicherter Ø geleert: geht als null mit (löschen)', async () => {
+    const onSubmit = await oeffne(feld(PREIS, { wert: 36 }), 36)
+    fireEvent.change(eingabe(PREIS)!, { target: { value: '' } })
+    fireEvent.submit(document.querySelector('form')!)
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0]).toHaveProperty(PREIS, null)
+  })
+})

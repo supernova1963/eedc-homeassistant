@@ -1468,6 +1468,12 @@ Beide rechnen gegen **dieselbe** Investitionssumme, deshalb lassen sich die Zahl
 „bisherige Erträge ÷ Kapitaleinsatz" mit genau den Zahlen, aus denen die Prozent entstehen: sonstige Ausgaben und
 Erträge stehen dabei im Kapitaleinsatz, nicht noch einmal bei den Erträgen.
 
+**Darunter: „bisher im Schnitt"** (seit 4.4.4). Die Kacheln „Jährliche Einsparung" und „Amortisation" bewerten deine
+gemessenen Mengen mit dem **heute** gültigen Tarif. Die Zeile darunter nennt ROI, Amortisation und €/Jahr der ganzen
+Anlage mit den Preisen der **bisherigen** Monate — dieselben Werte wie die Home-Assistant-Sensoren `roi_prozent`,
+`amortisation_jahre` und `jahres_ersparnis_euro`. Der Abstand zeigt die Wirkung der Preisänderungen. Fehlt ein Wert, etwa
+weil noch kein Monat erfasst ist, steht dort „—".
+
 > **Unter welcher Annahme die Dauer gilt.** Der Fortschritt unterstellt nichts — er zählt, was
 > geflossen ist. Eine **Dauer** dagegen muss etwas über die Zukunft unterstellen, und eedc
 > unterstellt: **es geht nie wieder etwas kaputt**. Das steht jetzt neben jeder Dauer:

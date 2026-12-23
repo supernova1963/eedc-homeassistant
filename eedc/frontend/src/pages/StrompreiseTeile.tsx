@@ -721,8 +721,8 @@ function ZeitfensterFelder({ fenster, onChange, hochtarifCent }: {
         <p className="text-xs text-gray-500 dark:text-gray-400">
           Der gewichtete Monatspreis entsteht aus deinen <strong>gemessenen</strong> Stundenwerten.
           Trägst du Monatswerte von Hand ein, gibt es die Stundenaufteilung nicht — dann rechnet
-          eedc mit dem Preis oben. Bei der Vertragsart „Dynamischer Tarif" zeigt der Monatsabschluss
-          das Feld „Ø Strompreis (dynamisch)"; der Durchschnittspreis aus deiner Abrechnung gilt dort vor dem Tarif.
+          eedc mit dem Preis oben. Im Monatsabschluss kannst du im Feld „Ø Strompreis"
+          den Durchschnittspreis aus deiner Abrechnung eintragen; er gilt dort vor dem Tarif.
         </p>
       )}
     </div>

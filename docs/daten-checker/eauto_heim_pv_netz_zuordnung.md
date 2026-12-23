@@ -8,7 +8,8 @@ Ein Dienstwagen behält beide Felder und wird hier nicht gemeldet.
 
 ## Lösungsweg
 1. Am Befund **«Zuordnung prüfen»** klicken — die Datenquellen-Zuordnung öffnet sich beim E-Auto am genannten Feld. Dort
-   **«Keine»** wählen, bei «Heim: PV» und bei «Heim: Netz».
+   **«Keine»** wählen, bei «Heim: PV» und bei «Heim: Netz»; fragt eedc «Was soll mit den bisherigen Werten geschehen?»,
+   **«Bisherige Werte bleiben — danach zählt das Feld 0»** wählen und **«Übernehmen»** klicken.
 2. Den PV-Wert der Ladeseite an die Wallbox: in der Datenquellen-Zuordnung bei der Wallbox **«Ladung PV»** zuordnen und,
    falls noch nicht geschehen, **«Ladung gesamt»**. Hat die Anlage keine private Wallbox, legst du die Ladeseite zuerst
    unter *Einstellungen → Komponenten* im Block «Wallbox» mit **«+»** als Wallbox an und speicherst; danach ordnest du

@@ -3761,7 +3761,7 @@ abgezogen. Die Annahme-Zeile `amortisation_annahme` („inkl. N €/Jahr Betrieb
 | **Amortisationsdauer** — Jahre **und Break-Even-Jahr** | Auswertungen → ROI | **MODELL:** `Relevante Kosten ÷ prognostizierte Jahres-Einsparung`, konstant hochgerechnet. Anker des Kalenderjahres ist das **früheste Anschaffungsjahr** der Investitionen; ohne gepflegtes Anschaffungsdatum bleibt es beim Jahres-Index ohne Jahreszahl. |
 | **Amortisations-Fortschritt** | Auswertungen → ROI (Kachel daneben), Jahresbericht-PDF | **MESSUNG:** die tatsächlich erzielten Netto-Erträge seit Inbetriebnahme, geteilt durch dieselben relevanten Kosten. Formel-SoT `core/berechnungen/amortisation.py`; der Jahresbericht-PDF übernimmt die Zahl der Kachel (`get_finanz_prognose`, N-699): im Gesamtzeitraum bis heute, im **Einzeljahr kumuliert bis zum 31.12. des Berichtsjahres** (`stichtag`: Investitionen mit Anschaffung bis zum Stichtag, Monatswerte und Monats-Fakten bis zu seinem Monat — ein Stand 31.12.2024 kennt kein 2025 gekauftes Auto). |
 | **Amortisation (Prognose)** | PDF-Finanzbericht | **Dieselbe Zahl wie *Auswertungen → ROI*** — sie kommt aus dem ROI-Dashboard, damit alle vier Sichten dieselbe Zahl nennen (auch neben dem pflegbaren **„Ertrag/Jahr"** an Wallbox/Sonstiges). |
-| **Amortisation (HA-Sensor)** | `sensor.*_amortisation_jahre` | `Kapitaleinsatz ÷ Jahres-Ersparnis`, wobei die Jahres-Ersparnis aus der **gemessenen Historie** annualisiert wird — je Posten mit seiner eigenen Laufzeit. Trägt denselben Nenner wie die drei anderen, aber einen Ist- statt Modell-Zähler; die Zahl liegt deshalb je nach Anlage über oder unter der Modell-Sicht. Beide rechnen die gemessenen Monate auf zwölf Monate hoch; *Auswertungen → ROI* bewertet sie mit dem heute gültigen Tarif, der Sensor mit den Preisen der jeweiligen Monate — sein Wert ist der bisherige Schnitt, der Abstand zeigt die Wirkung der Preisänderungen. |
+| **Amortisation (HA-Sensor)** | `sensor.*_amortisation_jahre` | `Kapitaleinsatz ÷ Jahres-Ersparnis`, wobei die Jahres-Ersparnis aus der **gemessenen Historie** annualisiert wird — je Posten mit seiner eigenen Laufzeit. Trägt denselben Nenner wie die drei anderen, aber einen Ist- statt Modell-Zähler; die Zahl liegt deshalb je nach Anlage über oder unter der Modell-Sicht. Beide rechnen die gemessenen Monate auf zwölf Monate hoch; *Auswertungen → ROI* bewertet sie mit dem heute gültigen Tarif, der Sensor mit den Preisen der jeweiligen Monate — sein Wert ist der bisherige Schnitt, der Abstand zeigt die Wirkung der Preisänderungen. Die Seite nennt beides: unter den Kacheln zum heutigen Tarif steht die Zeile „bisher im Schnitt" mit ROI, Amortisation und €/Jahr aus derselben Rechenstelle wie die Sensoren (`ha_export/anlage_sensoren.py::ertrag_bisher_im_schnitt`, Feld `bisher_im_schnitt` der Route `GET /api/investitionen/roi/{id}`; gerundet wie die Sensoren, ohne Wert „—"; nicht bei gewähltem Jahr und nicht im PDF). |
 
 > Die beiden ersten beantworten dieselbe Frage verschieden — „laut Rechnung in 9,2 Jahren" gegen
 > „4.800 € von 12.000 € sind drin". Das ist gewollt und in beiden Tooltips ausgeschrieben; Bedingung
@@ -5800,6 +5800,22 @@ Für Nutzer mit dynamischem Stromtarif (z.B. Tibber, aWATTar) kann der tatsächl
 3. zeitfenster  bei HT/NT der über den Netzbezug gewichtete Tarifpreis
 4. stamm        Strompreis.netzbezug_arbeitspreis_cent_kwh
 ```
+
+**Wann das Feld „Ø Strompreis" erscheint** (`services/vorschlag_vorgabe.py`, `services/tarifwechsel.py`): bei dynamischem
+Tarif und bei Zeitfenstern (Tarif zum Monatsersten), in einem Monat mit **Tarifwechsel** — nach dem Monatsersten beginnt ein
+Standard-Tarif mit anderem Preis — und immer dann, wenn der Monat schon einen Ø trägt. Der Tarif eines Monats bleibt der zum
+Monatsersten (ADR-002/P8); im Wechselmonat bringt erst der eingetragene Ø den Mischpreis, für den Monat und seine Tage.
+
+**Vorschlag „nach Tagen gewichtet"** im Wechselmonat (`core/berechnungen/tarifwechsel.py`):
+
+```text
+Ø = Σ (Netzbezug des Tages × Arbeitspreis des am Tag gültigen Standard-Tarifs) / Σ Netzbezug der Tage
+```
+
+Er wird nur angeboten, nie vorausgefüllt, und nur, wenn jeder Tag des Monats einen Netzbezug trägt und alle beteiligten
+Tarife Festpreise sind (dynamisch und Zeitfenster haben keinen einen Tagespreis). Mit eigenem Wärmepumpen- oder Wallbox-Tarif
+gibt es keinen Vorschlag: der Bezug am Hauszähler enthält dann Strom, der zu einem anderen Preis abgerechnet wird. Ohne
+eingetragenen Ø nennt der Daten-Checker den Monat (`tarifwechsel_im_monat`).
 
 Jede gelieferte Zahl trägt ihre **Herkunft** (`netzbezug_preis_herkunft`) und bei
 Stufe 2 zusätzlich die **Abdeckung** — ein Ø aus 40 % der Stunden hat dieselbe

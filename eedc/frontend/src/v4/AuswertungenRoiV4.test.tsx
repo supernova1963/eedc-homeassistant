@@ -28,6 +28,7 @@ vi.mock('../api/investitionen', () => ({
       gesamt_roi_prozent: 10,
       gesamt_amortisation_jahre: 20.9,
       gesamt_co2_einsparung_kg: 2000,
+      bisher_im_schnitt: { roi_prozent: 10.3, amortisation_jahre: null, jahres_ersparnis_euro: 2875.66 },
       benzinpreis_hinweis_euro: 1.7,
       berechnungen: [{
         investition_id: 1, investition_typ: 'speicher', investition_bezeichnung: 'BYD HVS 10',
@@ -59,5 +60,8 @@ describe('AuswertungenRoiV4 (Sub 5)', () => {
     // Amortisation mit Dezimalkomma (de-DE), nicht «20.9» (22.12.2026).
     expect(document.body.textContent).toContain('20,9')
     expect(document.body.textContent).not.toContain('20.9')
+    // Zweite Zeile: die Werte der HA-Sensoren aus der Antwort; ein fehlender Wert ist «—», keine 0.
+    expect(screen.getByText(/^bisher im Schnitt/).textContent)
+      .toBe('bisher im Schnitt: ROI 10,3 % · Amortisation — · 2.876 €/Jahr')
   })
 })

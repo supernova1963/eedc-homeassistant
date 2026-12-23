@@ -154,6 +154,18 @@
     "block": "monatsdaten",
     "params": {
      "erfassen": "2026-01",
+     "feld": "netzbezug_durchschnittspreis_cent"
+    },
+    "anker": "netzbezug_durchschnittspreis_cent"
+   },
+   "pfad": "/einstellungen/daten?erfassen=2026-01&feld=netzbezug_durchschnittspreis_cent"
+  },
+  {
+   "ziel": {
+    "bereich": "daten",
+    "block": "monatsdaten",
+    "params": {
+     "erfassen": "2026-01",
      "feld": "netzbezug_kwh"
     },
     "anker": "netzbezug_kwh"

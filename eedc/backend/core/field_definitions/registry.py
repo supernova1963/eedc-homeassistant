@@ -43,7 +43,9 @@ BASIS_FELDER = [
 #                            Zeittarif mit Fenstern (N-267). Beides stellt
 #                            dieselbe Frage: „welcher EINE Preis beschreibt
 #                            diesen Monat?" — deshalb dasselbe Feld und keine
-#                            zweite Bedingung. Der Name ist historisch.
+#                            zweite Bedingung. Seit N-887 (#455) ebenso ein
+#                            Monat mit Tarifwechsel und einer mit gespeichertem
+#                            Ø. Der Name ist historisch.
 #   "variable_einspeisung" — der Tarif trägt „Einspeisevergütung wechselt
 #                            monatlich" (#392) — bewusst eine EIGENE Bedingung,
 #                            nicht `dynamischer_tarif`: gruaGits Fall ist fixer
@@ -60,7 +62,7 @@ BEDINGTE_BASIS_FELDER = [
         "bedingung_basis": "dynamischer_tarif",
         "mapping_key": "strompreis",
         "gruppe": "preise",
-        "hinweis": "Dein abgerechneter Ø-Arbeitspreis dieses Monats (ct/kWh) — er schlägt jede Berechnung. Trägst du nichts ein, rechnet eedc mit dem verbrauchsgewichteten Ø deiner mitgeschriebenen Stundenpreise (Tibber/aWATTar/EPEX) und bei einem Zeittarif (HT/NT) mit dem über deinen Netzbezug gewichteten Tarifpreis. Erst wenn beides fehlt — etwa bei handgetragenen Monatswerten — gilt der Preis aus den Stammdaten.",
+        "hinweis": "Dein abgerechneter Ø-Arbeitspreis dieses Monats (ct/kWh) — er schlägt jede Berechnung. Wechselt der Tarif im Lauf des Monats, trägst du hier den Ø aus deiner Abrechnung ein: ohne Eintrag gilt der Tarif vom Monatsersten für den ganzen Monat. Trägst du nichts ein, rechnet eedc mit dem verbrauchsgewichteten Ø deiner mitgeschriebenen Stundenpreise (Tibber/aWATTar/EPEX) und bei einem Zeittarif (HT/NT) mit dem über deinen Netzbezug gewichteten Tarifpreis. Erst wenn beides fehlt — etwa bei handgetragenen Monatswerten — gilt der Preis aus den Stammdaten.",
     },
     {
         "feld": "einspeise_durchschnittspreis_cent",

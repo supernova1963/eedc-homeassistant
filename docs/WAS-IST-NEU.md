@@ -9,6 +9,16 @@
 
 ---
 
+## v4.4.4 — Dezember 2026
+
+**Tarifwechsel mitten im Monat: du kannst den Preis des Monats eintragen.** eedc rechnet einen Monat mit dem Tarif, der am Monatsersten gilt; ein neuer Tarif ab Monatsmitte wirkt ab dem Folgemonat. Für den Wechselmonat zeigt der Monatsabschluss jetzt das Feld „Ø Strompreis“: Trag dort den Ø-Arbeitspreis aus deiner Abrechnung ein, er gilt für den Monat und seine Tage. Liegt für jeden Tag ein Netzbezug vor, bietet eedc bei Festpreis-Tarifen einen nach Tagen gewichteten Vorschlag an. Der Daten-Checker nennt den Monat, solange der Preis fehlt. Leerst du das Feld wieder, gilt der Tarif. Mehr dazu unter [Strompreise](HANDBUCH_EINSTELLUNGEN.md#22-strompreise).
+
+**Auswertungen → ROI zeigt auch den bisherigen Schnitt.** Die Kacheln rechnen mit deinem heutigen Tarif. Darunter steht jetzt „bisher im Schnitt“ mit ROI, Amortisation und €/Jahr zu den Preisen der bisherigen Monate – dieselben Werte wie deine Home-Assistant-Sensoren. Der Abstand zeigt, was die Preisänderungen ausmachen.
+
+**Daten-Checker: Laden deine Autos zu Hause mehr als die Wallbox, beginnt der Lösungsweg an der Wallbox.** Zuerst prüfst du „Ladung gesamt“ der Wallbox, danach „Heim: gesamt“ der Autos.
+
+---
+
 ## v4.4.3 — 23. Dezember 2026
 
 **Ein Tag ohne Daten zeigt „—“ statt 0.** Hatte einer deiner Zähler für einen ganzen Tag keine Daten in Home Assistant oder über MQTT – etwa weil das Gerät offline war –, stand an diesem Tag 0 kWh, als wäre nichts geflossen. Jetzt zeigt eedc dort „—“, in *Cockpit → Tag*, in der Tagesleiste und im Energieprofil, auch beim Einspeiseerlös. Die Energie geht nicht verloren: wie in Home Assistant steht sie an der ersten Stunde, in der der Zähler wieder Daten liefert, und dein Monat bleibt vollständig. Fehlt einem vergangenen Monat der Wert eines Zählers, nennt ihn der Daten-Checker, und *Cockpit → Monat* und *Cockpit → Jahr* zeigen dort das Zeichen „siehe Daten-Checker“. Mehr in der [Bedienung](HANDBUCH_BEDIENUNG.md#22-tag).

@@ -82,7 +82,7 @@ describe('finanzTeaserBlock', () => {
     if (!isValidElement(node)) throw new Error('render() ergab kein Element')
     render(node)
     expect(screen.getByText(/32,50 ct\/kWh/)).toBeInTheDocument()
-    expect(screen.getByText(/\(flex\)/)).toBeInTheDocument()
+    expect(screen.getByText(/\(eingetragen\)/)).toBeInTheDocument()
     expect(screen.getByText(/Einspeisung 8,20 ct\/kWh/)).toBeInTheDocument()
   })
 

@@ -123,11 +123,11 @@ export function finanzTeaserBlock(d: AktuellerMonatResponse, park: ParkApi = NOO
           {hatTarif && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400 dark:text-gray-500 mt-2">
               {/* E4 (R3b, Regel-0a-STUFE-3-AUSNAHME, Gernot 2026-07-05): der flexible
-                  Ø-Netzbezugspreis wird bewusst BLAU hervorgehoben (Hinweis „dynamischer
-                  Tarif aktiv"), obwohl die Strompreis-Rolle Purple ist — dokumentierte
+                  Ø-Netzbezugspreis wird bewusst BLAU hervorgehoben (Hinweis „eingetragener
+                  Ø gilt", N-887), obwohl die Strompreis-Rolle Purple ist — dokumentierte
                   Ausnahme (Style-Guide-Ausnahmen-Liste); Zwilling in finanzen/TKonto.tsx. */}
               {d.netzbezug_durchschnittspreis_cent != null
-                ? <span>Netzbezug Ø <span className="text-blue-500 dark:text-blue-400 font-medium">{fmtCalc(d.netzbezug_durchschnittspreis_cent, 2)} ct/kWh</span> (flex)</span>
+                ? <span>Netzbezug Ø <span className="text-blue-500 dark:text-blue-400 font-medium">{fmtCalc(d.netzbezug_durchschnittspreis_cent, 2)} ct/kWh</span> (eingetragen)</span>
                 : d.netzbezug_preis_cent != null && <span>Netzbezug {fmtCalc(d.netzbezug_preis_cent, 2)} ct/kWh</span>}
               {d.einspeise_preis_cent != null && <span>Einspeisung {fmtCalc(d.einspeise_preis_cent, 2)} ct/kWh</span>}
             </div>

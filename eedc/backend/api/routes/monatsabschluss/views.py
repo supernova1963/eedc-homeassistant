@@ -47,10 +47,12 @@ from backend.services.provenance import (
     ABGELEITET_KAPAZITAET_ANTEIL,
     ABGELEITET_KWP_ANTEIL,
 )
+from backend.services.tarifwechsel import Tarifwechsel, lade_tarifwechsel, vorschlag_nach_tagen
 from backend.services.vorschlag_service import Vorschlag, VorschlagQuelle, VorschlagService
-from backend.services.vorschlag_vorgabe import RECHNUNG_KRAFTSTOFF_REIHE, RECHNUNG_STROMPREIS_STUNDEN
+from backend.services.vorschlag_vorgabe import RECHNUNG_KRAFTSTOFF_REIHE, RECHNUNG_STROMPREIS_STUNDEN, RECHNUNG_TARIFWECHSEL_TAGE
 from backend.services.zaehlerstaende import lade_zaehlerstaende
 from backend.core.berechnungen.preis_reihe import ist_dynamisch
+from backend.core.zahlenformat import fmt_zahl
 
 from ._shared import (
     MONAT_NAMEN,
@@ -258,6 +260,8 @@ class MonatsabschlussKontext:
     #: N-770/N-771 (F1): Verwendungen mit eigenem Tarif im Monat — das Feld «Netzbezug zum WP-/Wallbox-Tarif» steht
     #: ohne eigenen Tarif nur mit Beleg im Formular (R1).
     eigene_tarife: frozenset[str] = frozenset()
+    #: N-887: der Tarifwechsel in diesem Monat — schaltet «Ø Strompreis» frei und trägt dessen Vorschlag nach Tagen.
+    tarifwechsel: Optional[Tarifwechsel] = None
     #: A2 Punkt 1 (Entscheid Gernot 5.12.2026): E-Autos, denen «Heim: gesamt/PV/Netz» nicht mehr angeboten werden
     #: (``services/emob_heim_felder_angebot.py`` — dieselbe Antwort wie die CSV-Vorlage).
     eautos_ohne_heim_felder: frozenset[int] = frozenset()
@@ -294,9 +298,12 @@ async def lade_monatsdaten(
 
 
 async def lade_basis_feldliste(
-    db: AsyncSession, anlage: Anlage, anlage_id: int, jahr: int, monat: int
+    db: AsyncSession, anlage: Anlage, anlage_id: int, jahr: int, monat: int, *, oe_strompreis_noetig: bool = False,
 ) -> tuple[list, Optional["StrompreisAggregat"]]:
     """Die Basis-Felder dieses Monats — bedingte Felder mit dem Stichtag aufgelöst.
+
+    ``oe_strompreis_noetig`` (N-887, #455): der Aufrufer weiß, dass «Ø Strompreis» in diesem Monat gebraucht wird — der Tarif
+    wechselt im Monat (``services/tarifwechsel.py``) oder es steht schon ein Ø gespeichert, der änderbar bleiben muss.
 
     Returns:
         ``(feldliste, preis_messung)``. Die Messung ist das Ergebnis der
@@ -353,7 +360,8 @@ async def lade_basis_feldliste(
     _messung = await berechne_monats_durchschnittspreis(anlage_id, jahr, monat, db)
     hat_gemessene_preise = bool(_messung and _messung.gewichtet_cent is not None)
     hat_dynamischen_tarif = bool(
-        hat_gemessene_preise
+        oe_strompreis_noetig
+        or hat_gemessene_preise
         or (
             allgemein_tarif
             and (ist_dynamisch(allgemein_tarif) or hat_zeitfenster(allgemein_tarif))
@@ -717,8 +725,11 @@ async def baue_kontext(
         basis_mapping, inv_mappings, jahr, monat, db=db, anlage_id=anlage_id,
     )
 
+    tarifwechsel = await lade_tarifwechsel(db, anlage_id, jahr, monat)
     alle_basis_felder, preis_messung = await lade_basis_feldliste(
-        db, anlage, anlage_id, jahr, monat
+        db, anlage, anlage_id, jahr, monat,
+        oe_strompreis_noetig=(
+            tarifwechsel is not None or getattr(monatsdaten, "netzbezug_durchschnittspreis_cent", None) is not None),
     )
 
     return MonatsabschlussKontext(
@@ -744,6 +755,7 @@ async def baue_kontext(
         mqtt_inv_energy=mqtt_inv_energy,
         alle_basis_felder=alle_basis_felder,
         preis_messung=preis_messung,
+        tarifwechsel=tarifwechsel,
         zaehler_ende=await lade_zaehler_ende(db, anlage_id, jahr, monat),
         wechsel_im_monat=await lade_wechsel_im_monat(db, anlage_id, jahr, monat),
         keine_im_monat=await lade_keine_im_monat(db, anlage_id, jahr, monat),
@@ -768,6 +780,25 @@ def _beschreibung_zaehlerstand(ctx, inv_id: int) -> str:
 # =============================================================================
 # Basis-Felder und optionale Felder
 # =============================================================================
+
+async def _vorschlag_tarifwechsel(ctx: MonatsabschlussKontext) -> Optional[Vorschlag]:
+    """«Ø Strompreis» im Monat mit Tarifwechsel (N-887, #455): nach Tagen gewichtet, nur zur Auswahl.
+
+    Nicht, wenn Wärmepumpe oder Wallbox einen eigenen Tarif hat: der Netzbezug des Hauszählers trägt dann auch Strom, der
+    nicht zum allgemeinen Tarif abgerechnet wird.
+    """
+    if ctx.tarifwechsel is None or ctx.eigene_tarife:
+        return None
+    ergebnis = await vorschlag_nach_tagen(ctx.db, ctx.anlage, ctx.tarifwechsel)
+    if ergebnis is None:
+        return None
+    teile = " + ".join(
+        f"{fmt_zahl(kwh, 1)} kWh ({a.von.strftime('%d.%m.')}–{a.bis.strftime('%d.%m.')}) × "
+        f"{fmt_zahl(a.tarif.netzbezug_arbeitspreis_cent_kwh, 2)} ct" for a, kwh in ergebnis.mengen)
+    return Vorschlag(
+        wert=ergebnis.preis_cent, quelle=VorschlagQuelle.BERECHNUNG, konfidenz=85,
+        beschreibung=f"Tarifwechsel, nach Tagen gewichtet: {teile}", rechnung=RECHNUNG_TARIFWECHSEL_TAGE)
+
 
 async def _bedingte_basis_vorschlaege(
     ctx: MonatsabschlussKontext,
@@ -804,6 +835,8 @@ async def _bedingte_basis_vorschlaege(
                 ),
                 rechnung=RECHNUNG_STROMPREIS_STUNDEN,
             ))
+        elif (nach_tagen := await _vorschlag_tarifwechsel(ctx)) is not None:
+            vorschlaege.insert(0, nach_tagen)
         # 2. HA-Sensor-Vorschlag als Fallback (Momentanwert, weniger genau)
         if strategie == "sensor" and sensor_id:
             ha_state_svc = get_ha_state_service()

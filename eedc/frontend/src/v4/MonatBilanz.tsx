@@ -236,7 +236,7 @@ function preisFormel(d: AktuellerMonatResponse): string {
       return 'Ø über die Monate — je Monat abgerechneter Ø, gemessene Stundenpreise, Zeittarif (HT/NT), Tarif-Arbeitspreis oder ohne Tarif die Vorbelegung, über den Netzbezug gewichtet' + kosten
     default:
       return d.netzbezug_durchschnittspreis_cent != null
-        ? 'Ø-Bezugspreis (dynamischer Tarif, verbrauchsgewichtet)' + kosten
+        ? 'Ø-Bezugspreis, im Monat eingetragen' + kosten
         : 'Arbeitspreis aus dem Strompreis-Tarif' + kosten
   }
 }

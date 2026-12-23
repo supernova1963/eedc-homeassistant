@@ -264,6 +264,11 @@ Monat wirkt damit auf der Slot-Ebene **sofort** und auf der Monatsebene erst im 
 > Monatsmitte gilt erst im Folgemonat") und bleibt dort wörtlich gültig. Die Slot-Ebene war dort
 > nie geregelt.
 
+> **Eingabeweg im Wechselmonat** (N-887, #455, 23.12.2026): Die Regel bleibt, auch die benannte Grenze der Slot-Ebene (die
+> Tage eines Monats rechnen mit dem Tarif zum Monatsersten). Den Mischpreis des Wechselmonats trägt der Anwender im
+> Monatsabschluss im Feld „Ø Strompreis" ein (Stufe „abgerechnet" der Preis-Kaskade); das Feld erscheint dort auch bei
+> Festpreis, mit einem nach Tagen gewichteten Vorschlag, und der Daten-Checker nennt den Monat (`tarifwechsel_im_monat`).
+
 ### P-8 · Null und negative Preise sind Werte [F]
 
 Eine Kaskade prüft **„vorhanden"**, nie **„größer null"**. Bei dynamischen Tarifen sind

@@ -143,6 +143,14 @@ Verwalte deine Stromtarife als Tabelle mit Gültigkeitszeiträumen — die Basis
 
 > **Dynamischer Strompreis (Tibber/aWATTar/EPEX):** Den zugehörigen Sensor ordnest du nicht mehr hier, sondern unter **Einstellungen → Datenquellen** dem Feld „Strompreis" zu (siehe [§7](#7-datenquellen--feld-zentrische-zuordnung)). Ohne eigenen Sensor blendet eedc automatisch den EPEX-Börsenpreis (DE/AT via aWATTar) als Overlay im Live-Tagesverlauf ein.
 
+> **Tarifwechsel mitten im Monat.** eedc rechnet einen Monat mit dem Tarif, der am **Monatsersten** gilt. Ein Tarif, der
+> mitten im Monat beginnt, wirkt also ab dem Folgemonat; im Wechselmonat rechnen alle Tage mit dem alten Preis. Den genauen Preis des Wechselmonats trägst du beim Monatsabschluss im Feld **„Ø Strompreis"** ein — den
+> Ø-Arbeitspreis aus deiner Abrechnung. Er gilt dann für den Monat und für seine Tage. Ist die Abrechnung noch nicht da,
+> bietet eedc bei Festpreis-Tarifen einen nach Tagen gewichteten Vorschlag an (Netzbezug der Tage vor dem Wechsel zum alten,
+> ab dem Wechsel zum neuen Preis), sofern für jeden Tag des Monats ein Netzbezug vorliegt. Hast du für Wärmepumpe oder
+> Wallbox einen eigenen Tarif, macht eedc keinen Vorschlag; das Feld ist trotzdem da. Der Daten-Checker nennt den
+> Wechselmonat, solange dort kein Preis steht.
+
 > **Zeittarif (HT/NT) — ein anderer Preis zu bestimmten Uhrzeiten.** Zahlst du z. B. täglich von
 > 19 bis 20 Uhr nur die Hälfte, trägst du das im Tarif unter **„Zeitfenster (HT/NT)"** ein: Von,
 > Bis, der Preis in diesem Fenster und die Wochentage. Ein Fenster darf über Mitternacht laufen
@@ -159,9 +167,9 @@ Verwalte deine Stromtarife als Tabelle mit Gültigkeitszeiträumen — die Basis
 > zugeordneten Sensor läuft. Trägst du Monatswerte von Hand ein, gibt es die Stundenaufteilung
 > nicht: dann rechnet eedc mit dem Arbeitspreis oben, also mit dem **Hochtarif**. Das ist zu
 > hoch, aber nachvollziehbar — geschätzt wird nichts. Der Daten-Check sagt dir das. Der Weg daraus:
-> den Netzbezug als Sensor zuordnen. Steht der Tarif auf der Vertragsart **„Dynamischer Tarif"**,
-> zeigt der Monatsabschluss zusätzlich das Feld **„Ø Strompreis (dynamisch)"** — dort gilt der
-> Durchschnittspreis aus deiner Abrechnung vor dem Tarif.
+> den Netzbezug als Sensor zuordnen. Ohne Sensor trägst du den Durchschnittspreis aus deiner
+> Abrechnung im Monatsabschluss im Feld **„Ø Strompreis"** ein — er gilt vor dem Tarif. Das Feld erscheint bei
+> dynamischem Tarif, bei Zeitfenstern und in einem Monat mit Tarifwechsel.
 >
 > **Feiertage kennt eedc nicht.** Wochentage ja, Feiertage nein — ein Feiertagskalender gilt je
 > Bundesland bzw. Kanton, und ein falscher würde still einen falschen Preis erzeugen. Behandelt
@@ -616,6 +624,7 @@ Der Block zeigt die Tabelle aller erfassten Monate inline (sortierbar, mit Spalt
 - **Je Komponente (Energie-Daten in kWh):** PV-Erzeugung pro String; Speicher-Ladung/-Entladung/-Netzladung; WP Strom sowie WP Wärme Heizen/WW (die beiden Wärme-Spalten sind **thermisch**, nicht der Strom); E-Auto km/Verbrauch/externe Ladung; Wallbox-Ladung; BKW Erzeugung/Eigenverbrauch (Einspeisung wird berechnet). **Den BKW-Eigenverbrauch lässt du leer:** eedc leitet ihn aus der Bilanz am Hauszähler ab; eingetragen wirkt er nur in einem Monat ohne Erzeugung. Dieselbe Entity auf Erzeugung und Eigenverbrauch ist deshalb nicht nötig; ohne Quelle („Keine") steht die Zeile in den Datenquellen auf „optional".
 - **Wärmepumpe: der Wärme-Vorschlag ist eine Schätzung — und er rechnet nur mit dem Strom derselben Funktion.** Ohne Wärmemengenzähler schlägt eedc die Heizwärme als *Strom × JAZ* vor (das Feld sagt „geschätzt"). Basis ist der gemessene **Heizstrom**: der Betriebsart-Zähler „Strom Heizbetrieb", sonst „Strom Heizen" der getrennten Messung, sonst der Gesamtstrom — der aber nur, wenn im Monat kein Kühl-, Lüft- oder Warmwasser-Strom daneben steht (sonst wäre er nicht der Heizstrom, und es gibt keinen Vorschlag). Einen **Warmwasser**-Vorschlag gibt es nur mit getrennter Strommessung; ohne sie steckt die Gesamtwärme im Heizwärme-Vorschlag. Übernimmst du den Vorschlag, merkt sich eedc, dass der Wert geschätzt ist: Ersparnis und CO₂ rechnen damit weiter, eine **Arbeitszahl** entsteht daraus nicht — sie gäbe nur deine eingetragene JAZ zurück.
 - **E-Auto: Tachostand statt gefahrene Kilometer.** Wer die Monatskilometer nicht kennt, trägt beim E-Auto den **Tachostand** am Monatsende ein — so, wie er im Auto steht. eedc rechnet daraus die gefahrenen Kilometer (Stand dieses Monats minus Stand des Vormonats), zeigt die Rechnung direkt unter dem Feld und trägt sie auf Wunsch in „Gefahrene km" ein. Der erste Monat hat noch keinen Anfang: dort trägst du die Kilometer einmal selbst ein, ab dem zweiten rechnet eedc. Läuft der Stand einmal rückwärts (Auto gewechselt), sagt eedc das und schlägt nichts vor. ⚠ Der Tachostand ist nur für die **Handeingabe** gedacht — ein Kilometerstand-Sensor (Auto-Integration, OBD, MQTT) gehört weiterhin auf „Gefahrene km", dort bildet eedc die Differenz selbst.
+- **Ø Strompreis (ct/kWh):** der Ø-Arbeitspreis aus deiner Abrechnung. Das Feld erscheint bei dynamischem Tarif, bei Zeitfenstern (HT/NT) und in einem Monat, in dem der Tarif gewechselt hat (siehe [Strompreise](#22-strompreise)). Ein eingetragener Wert gilt vor dem Tarif; leerst du das Feld und speicherst, rechnet eedc den Monat wieder mit dem Tarif.
 - **Vergleichspreise (optional):** eine eigene Untergruppe — **Ø Benzinpreis (€/L)** und **Ø Gas-/Ölpreis (ct/kWh)** als Monatsdurchschnitte für die Alternativ-Vergleiche (E-Auto / Wärmepumpe). Sie sind **nicht Teil der kWh-Bilanz** und erscheinen nur, wenn eine E-Auto- oder Wärmepumpe-Komponente vorhanden ist. (Bewusst aus den kWh-Feldern herausgezogen, damit Energie-Werte und Preis-Annahmen nicht vermischt werden.)
 - **Sonstige Positionen (G19-1):** frei erfassbare Kosten und Erlöse je Monat (Reparaturen, Wartung, THG-Quote, sonstige Erträge). Sie fließen als eigene Zeilen in die Finanz-Summen ein — siehe [Auswertungen → Finanzen](HANDBUCH_BEDIENUNG.md#41-finanzen). In der **Wirtschaftlichkeit** wirken sie genau einmal: eine Ausgabe erhöht deinen Kapitaleinsatz, ein Ertrag mindert ihn. **Wiederkehrende** Beträge gehören stattdessen an die Komponente (*Kosten/Jahr* bzw. *Ertrag/Jahr*, beim zweiten Erzeuger *Einspeise-Erlös*) — nur dort wirken sie auch in der Prognose.
 

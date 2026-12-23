@@ -172,7 +172,7 @@ export function baueTKonto(d: AktuellerMonatResponse, sonderkosten: number | nul
   // 26,25" neben einem Tarif, der 30,00 nennt.
   // Reihenfolge = Vorrang: der eingetragene Monats-Ø schlägt den gerechneten.
   const preisBez = d.netzbezug_durchschnittspreis_cent != null
-    ? 'Ø-Preis flex'
+    ? 'Ø-Preis eingetragen'
     : d.netzbezug_preis_zeittarif
       ? 'Ø-Preis HT/NT'
       : 'Netzbezugspreis'
@@ -380,7 +380,7 @@ export function baueTKonto(d: AktuellerMonatResponse, sonderkosten: number | nul
       berechnung: d.netzbezug_kwh != null && netzPreis != null ? [
         `${fmt(d.netzbezug_kwh, 1)} kWh × ${fmtCalc(netzPreis, 2)} ct/kWh + Grundpreis`,
         d.netzbezug_durchschnittspreis_cent != null
-          ? '(flex. Tarif, Monatsdurchschnitt)'
+          ? '(eingetragener Ø des Monats)'
           : d.netzbezug_preis_zeittarif
             ? '(Zeittarif, über die Stunden gewichtet)'
             : null,
@@ -758,11 +758,11 @@ export function TKonto({ d, sonderkosten = null }: { d: AktuellerMonatResponse; 
       {/* Tarif-Info */}
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400 dark:text-gray-500 px-1">
         {/* E4 (R3b, Regel-0a-STUFE-3-AUSNAHME, Gernot 2026-07-05): flexibler
-            Ø-Netzbezugspreis bewusst BLAU hervorgehoben (Hinweis „dynamischer Tarif
-            aktiv") statt Strompreis-Purple — dokumentierte Ausnahme (Style-Guide-
+            Ø-Netzbezugspreis bewusst BLAU hervorgehoben (Hinweis „eingetragener Ø
+            gilt" — dynamischer Tarif oder Tarifwechsel im Monat, N-887) statt Strompreis-Purple — dokumentierte Ausnahme (Style-Guide-
             Ausnahmen-Liste); Zwilling in v4/MonatRahmen.tsx. */}
         {d.netzbezug_durchschnittspreis_cent != null
-          ? <span>Netzbezug Ø <span className="text-blue-500 font-medium">{fmtCalc(d.netzbezug_durchschnittspreis_cent, 2)} ct/kWh</span> (flex)</span>
+          ? <span>Netzbezug Ø <span className="text-blue-500 font-medium">{fmtCalc(d.netzbezug_durchschnittspreis_cent, 2)} ct/kWh</span> (eingetragen)</span>
           : d.netzbezug_preis_cent != null && (
             d.netzbezug_preis_zeittarif
               ? <span>Netzbezug Ø <span className="text-blue-500 font-medium">{fmtCalc(d.netzbezug_preis_cent, 2)} ct/kWh</span> (HT/NT)</span>

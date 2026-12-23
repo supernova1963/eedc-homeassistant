@@ -10,7 +10,8 @@
 > Entscheid und Quelle in [`docs/FACHREGELN.md`](FACHREGELN.md), Bereich «E-Mobilität», Sätze E-1 bis E-20. Dieses
 > Dokument erklärt und verbindet sie, es entscheidet nichts. Formeln stehen in [`docs/BERECHNUNGEN.md`](BERECHNUNGEN.md),
 > Felder und Größen in den erzeugten Übersichten. Widerspricht ein Satz hier den Fachregeln oder dem Code, ist das ein
-> Fehler: anhalten und melden. Stand 16.12.2026, nach Stufe 4 des Vorhabens «E-Mobilität abschließen».
+> Fehler: anhalten und melden. Stand 16.12.2026, nach Stufe 4 des Vorhabens «E-Mobilität abschließen»; ergänzt
+> 23.12.2026 (§5: Situation 20 und Absatz «Demo-Datensatz»).
 > Ersetzt das Konzept vom 28.8.2026 (`docs/archive/KONZEPT-WALLBOX-EAUTO-2026-08-28.md`).
 
 ## 1. Grundsätze
@@ -176,7 +177,8 @@ Was eedc je Anlagen-Variante zeigt, woher die Zahl kommt und welcher Befund grei
 (Wallbox 200 kWh, davon 80 PV; Monats-Fakten und E-Auto-Hub) · **S4** = `stufe4/mess/tabelle-s4.txt` (Cockpit,
 Verbrauch je 100 km) und `stufe4/sb/tabelle-sb.txt` (Feldpaar der Sendung) · **T** = Test in
 `eedc/backend/tests/test_n555_stufe2_messung_je_auto.py` · **evcc** = `analyse-evcc-abgleich-2026-12-14.md`
-(Kopie einer Anlage vom 6.12.2026). «nicht gemessen» heißt: kein Beleg vorhanden.
+(Kopie einer Anlage vom 6.12.2026) · **Lab** = Demo-Anlage im Test-Lab, Modell-Daten, über die Routen gelesen am
+23.12.2026. «nicht gemessen» heißt: kein Beleg vorhanden.
 
 | Nr | Situation | Was eedc zeigt | Woher die Zahl |
 | --- | --- | --- | --- |
@@ -199,6 +201,7 @@ Verbrauch je 100 km) und `stufe4/sb/tabelle-sb.txt` (Feldpaar der Sendung) · **
 | 17 | Ohne Wallbox, nur Fahrverbrauch | Cockpit 18,0; im Paar nur Extern 25/500 | Fahrverbrauch (Schätzung) |
 | 18 | evcc: Wallbox-Zähler + PV aus evcc | Netz = Ladung − evcc-PV, siehe §7 | Wallbox, evcc |
 | 19 | evcc-Fahrzeug-Zähler an «Heim: gesamt» | Ladevorgänge je Auto (Regel 9) | Sprünge des Zählers |
+| 20 | Zahlen je Auto zusammen über der Wallbox | Autos tragen ihre Zahlen, Rest der Wallbox 0 | Zahl je Auto |
 
 | Nr | Befund | Beleg |
 | --- | --- | --- |
@@ -221,6 +224,25 @@ Verbrauch je 100 km) und `stufe4/sb/tabelle-sb.txt` (Feldpaar der Sendung) · **
 | 17 | — | S4 Lagen o2, o3 |
 | 18 | `evcc_netzladung_abweichung` (nur mit Zähler des Versorgers) | evcc, Abweichung 3 (eine Anlage) |
 | 19 | `emob_autos_mehr_als_wallbox` | nicht gemessen an echten Daten (evcc, «nicht geprüft») |
+| 20 | `emob_autos_mehr_als_wallbox` | Lab, 04–06/2026 (z. B. 06/2026: Autos 435 kWh, Wallbox 130 kWh) |
+
+**Zu Situation 20: zuerst die Wallbox prüfen.** Die Wallbox ist die Summe aller Ladungen an ihr (§1 Nr. 4). Liegen die
+Zahlen je Auto zusammen über ihr, ist entweder der Wallbox-Wert unvollständig oder eine Zahl je Auto zu hoch. Am Lab
+war es der Wallbox-Wert: ein zweites Auto war ergänzt worden, der von Hand erfasste Monatswert der Wallbox trug aber
+nur die Ladung des ersten (208 / 39 / 130 kWh statt 438 / 307 / 435 kWh). Berichtigt wurde «Ladung gesamt» und
+«Ladung PV» der Wallbox, nicht die Zahlen je Auto; danach ist der Befund weg. Befund-Text und Lösungsweg nennen die
+Wallbox-Seite seit 4.4.4 als erste Ursache.
+
+**Demo-Datensatz.** Der Demo-Datensatz des Produkts (`api/routes/import_export/demo_data.py`) ist Situation 2: eine
+Wallbox, ein Elektroauto mit km. Die Heimladung samt PV-Teil steht an der Wallbox (`_demo_monat_wallbox`), das Auto
+trägt keine Werte an «Heim: gesamt / PV / Netz» (E-14). Frisch geladen zeigt der Daten-Checker aus §6 nur `kein_ladetarif`,
+`vergleichspreis_fehlt` und das bestandene `emob_doppelzaehlung_ok` (gemessen 23.12.2026 an einer leeren Datenbank über
+die Routen).
+Die Demo-Anlage im Test-Lab ist ein eigener Bestand mit zwei Autos; ihr Lieferant schickte bis 23.12.2026 Werte an
+«Heim: PV» und «Heim: Netz» je Auto (Stand vor E-14) — die Zuordnungen sind gelöst («Bisherige Werte bleiben»), die
+vier Topics gestrichen; seither tragen die Autos dort keine Zahl je Auto, der Rest der Wallbox geht nach km (4.1).
+Ein Befund an der Lab-Demo-Anlage ist deshalb zuerst am frisch geladenen Demo-Datensatz gegenzuprüfen, bevor
+`demo_data.py` geändert wird.
 
 ## 6. Daten-Checker
 

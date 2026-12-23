@@ -63,7 +63,8 @@ export interface MonatsdatenSubmitData {
   pv_erzeugung_kwh?: number | null
   batterie_ladung_kwh?: number
   batterie_entladung_kwh?: number
-  netzbezug_durchschnittspreis_cent?: number
+  /** `null` = gespeicherten Ø entfernen (N-887), fehlend = unverändert lassen. */
+  netzbezug_durchschnittspreis_cent?: number | null
   einspeise_durchschnittspreis_cent?: number
   kraftstoffpreis_euro?: number
   gaspreis_cent_kwh?: number
@@ -228,7 +229,7 @@ export default function MonatsdatenForm({
 
   // Strompreis für dynamischen Tarif prüfen
   const { strompreis } = useAktuellerStrompreis(anlageId)
-  const hatDynamischenTarif = strompreis?.vertragsart === 'dynamisch'
+  const tarifHeuteDynamisch = strompreis?.vertragsart === 'dynamisch'
   // #392: variable Einspeisevergütung — Monatssatz-Feld einblenden
   const hatVariableEinspeisung = strompreis?.einspeisung_variabel === true
 
@@ -605,6 +606,13 @@ export default function MonatsdatenForm({
     }
     return map
   }, [status])
+
+  // N-887 (#455): ob der Monat dieses Formulars «Ø Strompreis» braucht, entscheidet das Backend — es liefert das Feld mit
+  // dem Tarif zum Monatsersten, bei Tarifwechsel im Monat und bei schon gespeichertem Ø. Der heutige Tarif allein kennt den
+  // Monat nicht; er bleibt als zweiter Weg stehen, damit das Feld bei dynamischem Tarif wie bisher erscheint.
+  const zeigeOeStrompreis = tarifHeuteDynamisch
+    || basisStatus.netzbezug_durchschnittspreis_cent != null
+    || monatsdaten?.netzbezug_durchschnittspreis_cent != null
 
   const invStatus = useMemo(() => {
     const map: Record<number, Record<string, FeldStatus>> = {}
@@ -988,7 +996,10 @@ export default function MonatsdatenForm({
         pv_erzeugung_kwh: pvErz,
         batterie_ladung_kwh: battLadung,
         batterie_entladung_kwh: battEntladung,
-        netzbezug_durchschnittspreis_cent: formData.netzbezug_durchschnittspreis_cent ? parseFloat(formData.netzbezug_durchschnittspreis_cent) : undefined,
+        // N-887: ein gespeicherter Ø, der jetzt leer ist, geht als `null` raus (löschen) — wie `pv_erzeugung_kwh` oben.
+        netzbezug_durchschnittspreis_cent: formData.netzbezug_durchschnittspreis_cent
+          ? parseFloat(formData.netzbezug_durchschnittspreis_cent)
+          : (monatsdaten?.netzbezug_durchschnittspreis_cent != null ? null : undefined),
         einspeise_durchschnittspreis_cent: formData.einspeise_durchschnittspreis_cent !== '' ? parseFloat(formData.einspeise_durchschnittspreis_cent) : undefined,
         kraftstoffpreis_euro: formData.kraftstoffpreis_euro ? parseFloat(formData.kraftstoffpreis_euro) : undefined,
         gaspreis_cent_kwh: formData.gaspreis_cent_kwh ? parseFloat(formData.gaspreis_cent_kwh) : undefined,
@@ -1099,14 +1110,14 @@ export default function MonatsdatenForm({
             onBestaetigen={() => bestaetigeFeld('netzbezug_kwh')}
             containerRef={(el) => { feldRefs.current.netzbezug_kwh = el }}
           />
-          {hatDynamischenTarif && (
+          {zeigeOeStrompreis && (
             <AssistenzFeld
-              label="Ø Strompreis (dynamisch)"
+              label="Ø Strompreis"
               name="netzbezug_durchschnittspreis_cent"
               min="0"
               value={formData.netzbezug_durchschnittspreis_cent}
               onChange={(v) => setFormData(prev => ({ ...prev, netzbezug_durchschnittspreis_cent: v }))}
-              hint="Monatsdurchschnitt bei dynamischem Tarif (ct/kWh)"
+              hint="Abgerechneter Ø-Arbeitspreis des Monats (ct/kWh) — bei dynamischem Tarif, Zeittarif oder Tarifwechsel im Monat"
               feldStatus={basisStatus.netzbezug_durchschnittspreis_cent}
             bestaetigt={bestaetigteFelder.has('netzbezug_durchschnittspreis_cent')}
             onBestaetigen={() => bestaetigeFeld('netzbezug_durchschnittspreis_cent')}

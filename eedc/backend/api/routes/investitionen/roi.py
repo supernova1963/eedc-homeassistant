@@ -467,6 +467,15 @@ class AmortisationsVerlaufJahr(BaseModel):
     kapitaleinsatz_kumuliert_euro: float
     einsparung_kumuliert_euro: float
 
+class RoiBisherImSchnitt(BaseModel):
+    """Der Anlagenwert mit den Preisen der bisherigen Monate — dieselben Werte wie die HA-Sensoren `roi_prozent`,
+    `amortisation_jahre` und `jahres_ersparnis_euro` (`ha_export/anlage_sensoren.py::ertrag_bisher_im_schnitt`), gerundet
+    wie dort. ``None`` = der Sensor trägt keinen Wert (die Seite zeigt «—»)."""
+    roi_prozent: Optional[float] = None
+    amortisation_jahre: Optional[float] = None
+    jahres_ersparnis_euro: Optional[float] = None
+
+
 class ROIDashboardResponse(BaseModel):
     """Gesamte ROI-Übersicht für eine Anlage."""
     anlage_id: int
@@ -508,6 +517,10 @@ class ROIDashboardResponse(BaseModel):
     # der Param-Default. Nur ein Hinweis — bei E-Auto-Berechnungen wird pro
     # Investition aufgelöst (Slider → per-Inv-Param → Monatsdaten → Default).
     benzinpreis_hinweis_euro: Optional[float] = None
+    # Zweite Zeile der Seite (23.12.2026): der Anlagenwert mit den Preisen der bisherigen Monate; die Zahlen darüber
+    # bewerten mit dem heutigen Tarif je Komponente. Nur an der Route (`roi_dashboard_route`), nicht im PDF und nicht
+    # bei einer Auswertung für ein einzelnes Jahr.
+    bisher_im_schnitt: Optional[RoiBisherImSchnitt] = None
 
 def _achse_gilt(params: dict, feld: str) -> bool:
     """Gilt diese Wärme-Achse am Gerät? — **die Registry antwortet, nie die Bauart.**
@@ -695,6 +708,32 @@ def _angezeigte_jahres_einsparung(
     return jahres_einsparung - betriebskosten
 
 @router.get("/roi/{anlage_id}", response_model=ROIDashboardResponse)
+async def roi_dashboard_route(
+    anlage_id: int,
+    strompreis_cent: Optional[float] = Query(None, description="Override: Strompreis in Cent/kWh (auto aus DB wenn leer)"),
+    einspeiseverguetung_cent: Optional[float] = Query(None, description="Override: Einspeisevergütung in Cent/kWh (auto aus DB wenn leer)"),
+    benzinpreis_euro: Optional[float] = Query(None, description="Override: Benzinpreis in Euro/Liter (Slider). Bei None: per-Inv-Param → letzter Monatsdaten-Preis → Default 1,65."),
+    jahr: Optional[int] = Query(None, description="Jahr für Auswertung (None = alle Jahre)"),
+    db: AsyncSession = Depends(get_db)
+):
+    """ROI-Übersicht der Anlage (`get_roi_dashboard`, heutiger Tarif) und dazu `bisher_im_schnitt` aus der Rechenstelle
+    der HA-Sensoren (Preise der bisherigen Monate)."""
+    # Import im Endpunkt: der Export-Router lädt beim Start nach den Investitionen.
+    from backend.api.routes.ha_export.anlage_sensoren import ertrag_bisher_im_schnitt
+
+    antwort = await get_roi_dashboard(
+        anlage_id=anlage_id, strompreis_cent=strompreis_cent, einspeiseverguetung_cent=einspeiseverguetung_cent,
+        benzinpreis_euro=benzinpreis_euro, jahr=jahr, db=db,
+    )
+    if jahr is None:
+        werte = await ertrag_bisher_im_schnitt(db, await db.get(Anlage, anlage_id))
+        antwort.bisher_im_schnitt = RoiBisherImSchnitt(**{
+            k: None if werte[k] is None else round(werte[k], stellen)
+            for k, stellen in (("roi_prozent", 1), ("amortisation_jahre", 1), ("jahres_ersparnis_euro", 2))
+        })
+    return antwort
+
+
 async def get_roi_dashboard(
     anlage_id: int,
     strompreis_cent: Optional[float] = Query(None, description="Override: Strompreis in Cent/kWh (auto aus DB wenn leer)"),

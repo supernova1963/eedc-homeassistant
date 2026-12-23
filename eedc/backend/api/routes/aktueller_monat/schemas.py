@@ -664,7 +664,7 @@ class AktuellerMonatResponse(BaseModel):
     # `netzbezug_durchschnittspreis_cent` beim dynamischen Tarif hat.
     netzbezug_preis_zeittarif: bool = False
     einspeise_preis_cent: Optional[float] = None
-    netzbezug_durchschnittspreis_cent: Optional[float] = None  # Flexibler Tarif (Monatsdurchschnitt)
+    netzbezug_durchschnittspreis_cent: Optional[float] = None  # Eingetragener Ø des Monats (dynamischer Tarif, Tarifwechsel)
     #: Gepflegte variable Einspeisevergütung des Monats (#392, `Monatsdaten`; ``None`` ohne Pflege) — bis N-610 nur im
     #: Vorjahres-Block. Eine andere Größe als ``einspeise_preis_cent`` (der aufgelöste Satz: gepflegt, sonst Tarif) —
     #: dasselbe Paar wie ``netzbezug_durchschnittspreis_cent`` / ``netzbezug_preis_cent``.

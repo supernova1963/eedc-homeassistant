@@ -24,7 +24,7 @@ def _v(quelle, rechnung=None, abgeleitet=None) -> Vorschlag:
     (_v(Q.BERECHNUNG, vv.RECHNUNG_LADEPREIS_BELASTBAR), True),
     (_v(Q.VORMONAT), False), (_v(Q.VORJAHR), False), (_v(Q.DURCHSCHNITT), False), (_v(Q.PARAMETER), False),
     (_v(Q.BERECHNUNG, vv.RECHNUNG_WAERME_JAZ, "jaz_vorschlag"), False), (_v(Q.BERECHNUNG, vv.RECHNUNG_LADEPREIS_DUENN), False),
-    (_v(Q.HA_SENSOR), False), (_v(Q.GESPEICHERT_TEIL), False),
+    (_v(Q.HA_SENSOR), False), (_v(Q.GESPEICHERT_TEIL), False), (_v(Q.BERECHNUNG, vv.RECHNUNG_TARIFWECHSEL_TAGE), False),
     # Gegenprobe: eine Rechnung ohne Kennung und eine unbekannte Quelle sind keine Vorgabe — die Quelle allein reicht nicht
     (_v(Q.BERECHNUNG), False), (_v(Q.CRON_SNAPSHOT), False),
 ], ids=lambda x: x if isinstance(x, bool) else vv.vorgabe_schluessel(x))

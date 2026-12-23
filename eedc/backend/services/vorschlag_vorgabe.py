@@ -29,6 +29,7 @@ RECHNUNG_KM_TACHOSTAND = "km_tachostand"            # km = Tachostand Ende − A
 RECHNUNG_WP_STROM_SUMME = "wp_strom_summe"          # WP-Gesamtstrom = Heizen + Warmwasser
 RECHNUNG_WAERME_JAZ = "waerme_jaz"                  # Wärme = Strom × JAZ (Schätzung)
 RECHNUNG_STROMPREIS_STUNDEN = "strompreis_stunden"  # Ø-Strompreis aus den Stundenpreisen des Monats
+RECHNUNG_TARIFWECHSEL_TAGE = "tarifwechsel_tage"    # Ø-Strompreis im Monat mit Tarifwechsel, nach Tagen gewichtet (N-887)
 RECHNUNG_KRAFTSTOFF_REIHE = "kraftstoff_reihe"      # Kraftstoffpreis aus der Monatsreihe
 RECHNUNG_LADEPREIS_BELASTBAR = "ladepreis_belastbar"  # Speicher-Ladepreis aus dyn. Tarif/Börsenpreis
 RECHNUNG_LADEPREIS_DUENN = "ladepreis_duenn"        # Speicher-Ladepreis auf dünner Basis
@@ -54,6 +55,7 @@ VORGABE_IM_FELD: dict[str, bool] = {
     "parameter": False,              # Jahresfahrleistung ÷ 12
     f"berechnung:{RECHNUNG_WAERME_JAZ}": False,
     f"berechnung:{RECHNUNG_LADEPREIS_DUENN}": False,
+    f"berechnung:{RECHNUNG_TARIFWECHSEL_TAGE}": False,   # Gernot 23.12.2026 (#455): anbieten, nicht vorausfüllen
     "ha_sensor": False,              # Momentanpreis, kein Monatsmittel (Gernot 7.12.: nur zur Auswahl)
     "gespeichert_teil": False,       # gespeicherte Werte erst ab einem Tag im Monat
 }

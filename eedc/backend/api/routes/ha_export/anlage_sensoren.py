@@ -11,6 +11,9 @@ Gate ist der Golden Master `plans/skript-golden-master-ha-export.py`.
 RF-75 (5.11.2026): auch der Kopf ist eine Phase — `_anlage_eingaenge` (Kontext `_AnlageEingaenge`, Frühausstieg ohne
 Monatsdaten), das `_out`-Entpacken je Phase läuft über `_entpacke` in die Werte-Tafel des Orchestrators, die S3b-Eingänge
 (Bezugspreise, Speicher-Wirkungsgrade) über `_s3b_eingaenge`. Die Vorlage-8b-Phasen sind unverändert.
+
+23.12.2026: die sechs Phasen bis `ertrag_und_amortisation` stehen in `_ertrag_phasen`, weil *Auswertungen → ROI* sie für die
+Zeile «bisher im Schnitt» ebenso braucht (`ertrag_bisher_im_schnitt`) — dieselbe Rechenstelle, keine zweite Formel.
 """
 # Reiner Umzug aus `api/routes/ha_export.py` (18.09.2026, Vorlage 8 des Refactorings grosser Dateien):
 # Code 1:1 uebernommen, kein Verhaltenswechsel. Die Fassade `__init__.py` haengt den Router ein und exportiert
@@ -221,50 +224,10 @@ async def _s3b_eingaenge(db: AsyncSession, anlage: Anlage, preis, monatsdaten, h
     return _bezugspreise, _speicher_eta
 
 
-async def calculate_anlage_sensors(
-    db: AsyncSession,
-    anlage: Anlage,
-    *,
-    skip_jitter: bool = False,
-    kontext_out: Optional[dict] = None,
-    jetzt: Optional[datetime] = None,
-) -> list[SensorValue]:
-    """
-    Berechnet alle Sensor-Werte für eine Anlage.
-
-    WICHTIG: PV-Erzeugung kommt aus InvestitionMonatsdaten (pro PV-Modul),
-    NICHT aus Monatsdaten.pv_erzeugung_kwh (Legacy-Feld!).
-    Einspeisung/Netzbezug kommen aus Monatsdaten (Zählerwerte).
-
-    ``skip_jitter`` (N-531): ``True`` auf den On-Demand-Wegen (REST-Sichten, Publish-Knopf) — der
-    Prognose-Kanon würfelt sonst vor jedem Open-Meteo-Abruf bis zu 30 s Wartezeit (s. `berechne_prognose_export`).
-
-    ``kontext_out`` (S3, 21.09.2026) ist ein **Ausgabe-Dict**: wer es mitgibt, bekommt darin den
-    ``FensterKontext`` dieser Anlage zurück (Schlüssel ``fenster``) und reicht ihn an
-    ``calculate_investition_sensors`` weiter; seit Stufe C3 (K3-9) dazu das Prognose-Dict des Laufs (Schlüssel
-    ``prognose``, Leser: Route «Heute steuern»).
-
-    ⭐ **Warum ein Ausgabe-Parameter und kein zweiter Rückgabewert:** Die Signatur
-    ``-> list[SensorValue]`` hat fünf Aufrufer, von denen drei den Kontext nicht brauchen (YAML-Snippet,
-    Abwahl-Sicht, Anlagen-Einzelsicht). Ein Tupel hätte alle fünf geändert, damit zwei etwas bekommen.
-    Der Kontext ist **eine Rechnung je Publish-Lauf** — Preisreihe, Überschussreihe und Kostenprofil
-    entstehen einmal, nicht einmal je Gerät; eine Anlage mit zwei Wärmepumpen und drei sonstigen
-    Verbrauchern riefe sonst fünfmal dieselbe Rechnung.
-
-    ``jetzt`` ist die Uhr der Steuerungs- und Plan-Sensoren — ein **Parameter** und kein
-    ``datetime.now()`` in der Phase selbst (dasselbe Muster wie ``grundlast_sensorwert``). Ohne
-    Angabe liest der Orchestrator die Prozessuhr; eine Probe setzt sie fest und muss damit nicht
-    auf die Stunde ihres Laufs wetten (N-167: vier von 24 Stunden rot ohne Code-Änderung).
-
-    **Form (RF-75, 5.11.2026):** reiner Orchestrator — Kopf-Phase `_anlage_eingaenge` (Kontext
-    `_AnlageEingaenge`, Frühausstieg ohne Monatsdaten), dann die Vorlage-8b-Phasen in fester Reihenfolge
-    («Reihenfolge ist Vertrag»), jede Rückgabe per `_entpacke` in die Werte-Tafel ``w``, dann
-    `prognose_und_preis_sensoren`, die Uhr, die S3b-Phase `_s3b_eingaenge`, der Fenster-Kontext, `steuerungs_sensoren`
-    und `preise_speicher_sensoren`.
-    """
-    e = await _anlage_eingaenge(db, anlage)
-    if e is None:
-        return []
+async def _ertrag_phasen(db: AsyncSession, anlage: Anlage, e: _AnlageEingaenge) -> dict:
+    """Die sechs Vorlage-8b-Phasen von den Monats-Fakten bis `ertrag_und_amortisation`, in fester Reihenfolge; Rückgabe ist
+    die Werte-Tafel ``w``. Eine Stelle für zwei Leser: die HA-Sensoren (`calculate_anlage_sensors`) und die Zeile «bisher im
+    Schnitt» in *Auswertungen → ROI* (`ertrag_bisher_im_schnitt`)."""
     monatsdaten = e.monatsdaten
     _tarife = e.tarife
     strompreis = e.strompreis
@@ -354,6 +317,75 @@ async def calculate_anlage_sensors(
         wp_posten=w["wp_posten"],
     )
     _entpacke(w, _out, "amortisation_jahre", "ersparnis_posten", "jahres_ersparnis", "kapitaleinsatz", "roi_prozent")
+    return w
+
+
+async def ertrag_bisher_im_schnitt(db: AsyncSession, anlage: Anlage) -> dict:
+    """ROI, Amortisation und €/Jahr mit den Preisen der bisherigen Monate — dieselben Werte wie die HA-Sensoren
+    `roi_prozent`, `amortisation_jahre` und `jahres_ersparnis_euro`, für *Auswertungen → ROI*.
+
+    ``None`` je Wert, wo der Sensor keinen trägt: ohne Monatsdaten alle drei, ohne positive Jahresersparnis ebenso (die
+    Bedingung der Sensoren in `anlage_sensorwerte.py`), ohne Kapitaleinsatz ROI und Amortisation."""
+    e = await _anlage_eingaenge(db, anlage)
+    if e is None:
+        return {"roi_prozent": None, "amortisation_jahre": None, "jahres_ersparnis_euro": None}
+    w = await _ertrag_phasen(db, anlage, e)
+    jahr = w["jahres_ersparnis"]
+    return {
+        "roi_prozent": w["roi_prozent"],
+        "amortisation_jahre": w["amortisation_jahre"],
+        "jahres_ersparnis_euro": jahr if jahr > 0 else None,
+    }
+
+
+async def calculate_anlage_sensors(
+    db: AsyncSession,
+    anlage: Anlage,
+    *,
+    skip_jitter: bool = False,
+    kontext_out: Optional[dict] = None,
+    jetzt: Optional[datetime] = None,
+) -> list[SensorValue]:
+    """
+    Berechnet alle Sensor-Werte für eine Anlage.
+
+    WICHTIG: PV-Erzeugung kommt aus InvestitionMonatsdaten (pro PV-Modul),
+    NICHT aus Monatsdaten.pv_erzeugung_kwh (Legacy-Feld!).
+    Einspeisung/Netzbezug kommen aus Monatsdaten (Zählerwerte).
+
+    ``skip_jitter`` (N-531): ``True`` auf den On-Demand-Wegen (REST-Sichten, Publish-Knopf) — der
+    Prognose-Kanon würfelt sonst vor jedem Open-Meteo-Abruf bis zu 30 s Wartezeit (s. `berechne_prognose_export`).
+
+    ``kontext_out`` (S3, 21.09.2026) ist ein **Ausgabe-Dict**: wer es mitgibt, bekommt darin den
+    ``FensterKontext`` dieser Anlage zurück (Schlüssel ``fenster``) und reicht ihn an
+    ``calculate_investition_sensors`` weiter; seit Stufe C3 (K3-9) dazu das Prognose-Dict des Laufs (Schlüssel
+    ``prognose``, Leser: Route «Heute steuern»).
+
+    ⭐ **Warum ein Ausgabe-Parameter und kein zweiter Rückgabewert:** Die Signatur
+    ``-> list[SensorValue]`` hat fünf Aufrufer, von denen drei den Kontext nicht brauchen (YAML-Snippet,
+    Abwahl-Sicht, Anlagen-Einzelsicht). Ein Tupel hätte alle fünf geändert, damit zwei etwas bekommen.
+    Der Kontext ist **eine Rechnung je Publish-Lauf** — Preisreihe, Überschussreihe und Kostenprofil
+    entstehen einmal, nicht einmal je Gerät; eine Anlage mit zwei Wärmepumpen und drei sonstigen
+    Verbrauchern riefe sonst fünfmal dieselbe Rechnung.
+
+    ``jetzt`` ist die Uhr der Steuerungs- und Plan-Sensoren — ein **Parameter** und kein
+    ``datetime.now()`` in der Phase selbst (dasselbe Muster wie ``grundlast_sensorwert``). Ohne
+    Angabe liest der Orchestrator die Prozessuhr; eine Probe setzt sie fest und muss damit nicht
+    auf die Stunde ihres Laufs wetten (N-167: vier von 24 Stunden rot ohne Code-Änderung).
+
+    **Form (RF-75, 5.11.2026):** reiner Orchestrator — Kopf-Phase `_anlage_eingaenge` (Kontext
+    `_AnlageEingaenge`, Frühausstieg ohne Monatsdaten), dann die Vorlage-8b-Phasen in fester Reihenfolge
+    («Reihenfolge ist Vertrag»), jede Rückgabe per `_entpacke` in die Werte-Tafel ``w``, dann
+    `prognose_und_preis_sensoren`, die Uhr, die S3b-Phase `_s3b_eingaenge`, der Fenster-Kontext, `steuerungs_sensoren`
+    und `preise_speicher_sensoren`.
+    """
+    e = await _anlage_eingaenge(db, anlage)
+    if e is None:
+        return []
+    monatsdaten = e.monatsdaten
+    strompreis = e.strompreis
+    investitionen = e.investitionen
+    w = await _ertrag_phasen(db, anlage, e)
     # ── speicher_kpis (Vorlage 8b: Phase in anlage_komponenten.py, Schnittstelle 4 ein / 3 aus) ──
     _out = speicher_kpis(
         batterie_entladung=w["batterie_entladung"],

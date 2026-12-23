@@ -53,6 +53,8 @@ Netzbezug hat für abgeschlossene Monate ab seinem ersten Wert keine Menge und k
 Monat zeigt dort «—» mit dem Symbol «siehe Daten-Checker»; Sprung an das Feld des Zählers in den Datenquellen; Sprung 137).
 **Seit «Wallbox-Monat» 212** (`emob_wallbox_ladung_ungleich_pv_netz` «Monat öffnen»: eine Wallbox-Zeile trägt eine gespeicherte
 Netz-Ladung, mit der PV + Netz nicht die Ladung ergibt, Sprung in den Monat ans Feld «Ladung gesamt»; Sprung 138).
+**Seit N-887 213** (`tarifwechsel_im_monat` «Monat öffnen»: ein Tarif mit anderem Bezugspreis beginnt mitten im Monat, und im
+Monat steht kein «Ø Strompreis», Sprung in den Monat an dieses Feld; Sprung 139).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -247,6 +249,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'strompreise_ok': Handgriff(OK, None, '42-strompreise'),  # Nr 141
     'einspeisung_null_cent': Handgriff(SPRUNG, 'Tarif bearbeiten', '42-strompreise'),  # Nr 142
     'monate_vor_erstem_tarif': Handgriff(SPRUNG, 'Tarif bearbeiten', '42-strompreise'),  # Nr 143
+    'tarifwechsel_im_monat': Handgriff(SPRUNG, 'Monat öffnen', '42-strompreise'),  # N-887
     'strompreis_luecke': Handgriff(SPRUNG, 'Tarif anlegen', '42-strompreise'),  # Nr 144
     'zeittarif_ohne_stundenwerte': Handgriff(SPRUNG, 'Sensor zuordnen', '42-strompreise'),  # Nr 145
     'tarife_gleicher_tag': Handgriff(SPRUNG, 'Tarif bearbeiten', '42-strompreise'),  # Nr 146

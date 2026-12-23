@@ -511,7 +511,7 @@ def _abschnitte_finanzen(d: Any) -> list[Abschnitt]:
             bilanz.append(_z(
                 "Netzbezugspreis Ø",
                 fmt_einheit(d.netzbezug_durchschnittspreis_cent, "ct/kWh"),
-                hinweis="dynamischer Tarif",
+                hinweis="im Monat eingetragen",
             ))
         elif d.netzbezug_preis_cent is not None:
             bilanz.append(_z(

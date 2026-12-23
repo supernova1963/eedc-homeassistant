@@ -4,7 +4,7 @@
  * Vier verschiebbare BlockShell-Blöcke (SPEC-AUSWERTUNGEN §0a), jeder aus einzeln
  * parkbaren Elementen (R6) — wie Sub 2/3/4:
  *   ① Wirtschaftlichkeit auf einen Blick — 3 KPIs (Investition · Einsparung ·
- *      Amortisation; CO₂-KPI entfällt, R4)
+ *      Amortisation; CO₂-KPI entfällt, R4), darunter die Zeile «bisher im Schnitt»
  *   ② Amortisation — Break-Even-Kurve
  *   ③ Verteilung & Vergleich — Typ-Balken (R18-5: Rangfolge + Werte) + Bar je Investition
  *   ④ Detailübersicht je Investition — Tabelle (+ Speicher-C-Panel #264,
@@ -23,7 +23,7 @@ import { BlockShell, BlockStackSkeleton, KpiStrip, type Block } from '../compone
 import { ParkProvider, ParkFuss, Parkbar, usePark } from '../components/park'
 import {
   useRoiAnalyse, roiKpiItems,
-  RoiAmortisationChart, RoiTypBalken, RoiVergleichBar, RoiDetailTabelle, RoiHinweis,
+  RoiAmortisationChart, RoiTypBalken, RoiVergleichBar, RoiDetailTabelle, RoiHinweis, RoiBisherImSchnitt,
 } from '../components/roi/RoiAnalyse'
 import { formatGeld, fmtZahl } from '../lib'
 import { useSelectedAnlage, useAktuellerStrompreis } from '../hooks'
@@ -91,7 +91,8 @@ function RoiInner() {
   // gerenderten Park-Elemente geparkt sind (Block ① parkt je KPI via roiKpiItems-parkId).
   const sichtbar = (ids: string[]) => !ids.every((id) => park.istGeparkt(id))
   const bloecke: Block[] = [
-    ...(sichtbar(['kpi:investition', 'kpi:einsparung', 'kpi:amortisation', 'kpi:amortisation-fortschritt']) ? [{
+    ...(sichtbar(['kpi:investition', 'kpi:einsparung', 'kpi:amortisation', 'kpi:amortisation-fortschritt',
+      ...(roiData.bisher_im_schnitt ? ['info:roi-bisher'] : [])]) ? [{
       id: 'wirtschaftlichkeit', title: 'Wirtschaftlichkeit auf einen Blick', icon: TrendingUp,
       farbe: 'text-green-500', defaultOpen: true,
       // Konzept §5/§8-6: die Zusammenfassung ist bei zugeklapptem Block die
@@ -101,7 +102,14 @@ function RoiInner() {
         ? `${fmtZahl(roiData.gesamt_amortisation_jahre, 1)} J. Amortisation${roiData.gesamt_amortisation_jahr ? ` (≈ ${roiData.gesamt_amortisation_jahr})` : ''}${
           roiData.amortisation_annahme ? ` · ${roiData.amortisation_annahme}` : ''}`
         : 'Amortisation offen'}`,
-      render: () => <KpiStrip kpis={roiKpiItems(roiData, false, vm.fortschritt)} />,
+      render: () => (
+        <div className="space-y-3">
+          <KpiStrip kpis={roiKpiItems(roiData, false, vm.fortschritt)} />
+          {roiData.bisher_im_schnitt && (
+            <Parkbar id="info:roi-bisher" titel="Bisher im Schnitt"><RoiBisherImSchnitt roiData={roiData} /></Parkbar>
+          )}
+        </div>
+      ),
     }] : []),
     ...(sichtbar(['chart:amortisation']) ? [{
       id: 'amortisation', title: 'Amortisation', icon: Clock, farbe: 'text-orange-500', defaultOpen: false,

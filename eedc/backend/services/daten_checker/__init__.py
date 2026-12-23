@@ -46,6 +46,7 @@ from .waermepumpe import WaermepumpeChecks
 from .zaehler import ZaehlerChecks
 from .datenquelle import DatenquelleChecks
 from .wp_tarif import WpTarifChecks
+from .tarifwechsel import TarifwechselChecks
 from .erfassung_stillstand import ErfassungStillstandChecks
 from .mqtt_export import MqttExportChecks
 from .prognosequelle import PrognosequelleChecks
@@ -70,6 +71,7 @@ class DatenChecker(
     ZaehlerChecks,
     DatenquelleChecks,
     WpTarifChecks,
+    TarifwechselChecks,
     ErfassungStillstandChecks,
     MqttExportChecks,
     PrognosequelleChecks,
@@ -140,6 +142,8 @@ class DatenChecker(
         ergebnisse.extend(self._check_strompreise(
             anlage, monatsdaten, hat_stundenwerte=hat_stundenwerte
         ))
+        # N-887 (#455): Tarifwechsel mitten im Monat ohne eingetragenen «Ø Strompreis».
+        ergebnisse.extend(self._check_tarifwechsel_im_monat(anlage, monatsdaten))
         # N-767: eigener Wärmepumpen-Tarif — der PV-Anteil der WP wird zum Haushaltstarif bewertet (benannte Grenze).
         ergebnisse.extend(await self._check_wp_eigener_tarif(anlage))
         ergebnisse.extend(self._check_investitionen(anlage, monatsdaten))

@@ -9,8 +9,8 @@ und Amortisation zu niedrig.
 ## Lösungsweg
 1. Am Befund **«Sensor zuordnen»** klicken — die Datenquellen-Zuordnung öffnet sich am Feld für den Netzbezug. Den
    Sensor deines Netzbezugszählers zuordnen.
-2. Ohne Sensor: Steht der Tarif auf der Vertragsart «Dynamischer Tarif», zeigt der Monatsabschluss das Feld
-   «Ø Strompreis (dynamisch)» — dort den Durchschnittspreis aus deiner Abrechnung eintragen; er gilt vor dem Tarif.
+2. Ohne Sensor: im Monatsabschluss im Feld «Ø Strompreis» den Durchschnittspreis aus deiner Abrechnung eintragen; er
+   gilt vor dem Tarif.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden, sobald Stundenwerte vorliegen.
 
 ## Was ohne Handlung gilt
