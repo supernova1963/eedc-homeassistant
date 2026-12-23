@@ -44,7 +44,9 @@ Pflichtlektüre mit Sperre (Konzept «E-Mobilität abschließen», Entscheidung 
   Hook mit ``permissionDecision: "deny"`` und nennt im Grund, was zu lesen ist. Frei bleiben: das Anlegen
   (``Write``) einer noch nicht vorhandenen Pflichtlektüre; eine Pflichtlektüre, die es nicht gibt, sperrt nichts.
 * Nach einer Zusammenfassung (``SessionStart`` «compact» oder «clear», ``PostCompact``) gilt jede Lektüre aller Merker der
-  Sitzung als nicht gelesen.
+  Sitzung als nicht gelesen. Trägt das Ereignis eine ``agent_id`` (Zusammenfassung einer Unter-Sitzung), gilt das seit
+  23.12.2026 nur für den Merker dieser Unter-Sitzung — wie bei «ausgegeben»; vorher musste die Haupt-Sitzung nach jeder
+  Zusammenfassung einer Unter-Sitzung ihre Pflichtlektüre erneut lesen.
 * **Grenze:** gesperrt werden nur die Datei-Werkzeuge. Eine Änderung über ``Bash`` (``sed -i``, Skripte, ``git``) sperrt
   der Hook nicht, ebenso wenig einen Vorschlag im Gespräch.
 * Ein Fehler endet auch hier still mit Exit 0 und **ohne** Sperre.
@@ -467,10 +469,18 @@ def _merke_lektuere(eingabe: dict, quelle: Path, wurzel: Path) -> None:
     _schreibe_merker(datei, d)
 
 
-def _lektuere_vergessen_in_der_sitzung(datei: Path) -> None:
-    """Nach einer Zusammenfassung gilt jede Pflichtlektüre aller Merker der Sitzung als nicht gelesen."""
+def _lektuere_vergessen_in_der_sitzung(datei: Path, nur_eigener: bool = False) -> None:
+    """Nach einer Zusammenfassung gilt jede Pflichtlektüre aller Merker der Sitzung als nicht gelesen.
+
+    ``nur_eigener`` (das Ereignis trägt eine ``agent_id``): nur ``datei`` selbst — die Zusammenfassung einer Unter-Sitzung
+    lässt die Lektüre der Haupt-Sitzung und der übrigen Unter-Sitzungen stehen (dieselbe Regel wie in
+    ``_vergessen_in_der_sitzung``). Ohne ``agent_id`` alle Merker der Sitzung.
+    """
     try:
-        nachbarn = sorted(datei.parent.glob("*.json")) if datei.parent.is_dir() else []
+        if nur_eigener:
+            nachbarn = [datei] if datei.is_file() else []
+        else:
+            nachbarn = sorted(datei.parent.glob("*.json")) if datei.parent.is_dir() else []
     except OSError:
         nachbarn = []
     for f in nachbarn:
@@ -566,7 +576,7 @@ def verarbeite(eingabe: dict, quelle: Path = QUELLE, wurzel: Path = WURZEL, jetz
     if ereignis in ("PostCompact", "SessionStart") and (ereignis == "PostCompact" or eingabe.get("source") in
                                                          ("compact", "clear")):
         try:
-            _lektuere_vergessen_in_der_sitzung(datei)
+            _lektuere_vergessen_in_der_sitzung(datei, nur_eigener=unter_sitzung)
         except Exception:  # noqa: BLE001 — die bisherige Ausgabe bleibt, was immer hier scheitert
             pass
     if ereignis == "PostCompact":
