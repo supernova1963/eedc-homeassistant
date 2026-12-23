@@ -10,8 +10,10 @@ Verhalten
 * ``PostToolUse`` (Read, Edit, Write, MultiEdit, NotebookEdit, Grep, Glob, Bash): aus den Pfad-Argumenten des Werkzeugs,
   aus dem Befehlstext von Bash und aus Trefferzeilen im Grep-/grep-Stil der Ausgabe («pfad:zeile:…») werden Pfade gelesen
   und gegen die Pfadmuster der Bereiche gehalten. Für jeden getroffenen Bereich, der in dieser Sitzung bzw. Unter-Sitzung
-  noch nicht ausgegeben wurde, kommt sein Abschnitt (Regeln mit Status und Entscheid/Quelle, verbotene Wendungen) als
-  ``additionalContext`` in die Sitzung.
+  noch nicht ausgegeben wurde, kommt sein Abschnitt (je Regel Kennung, Titel, Status, Stand und der Regeltext wörtlich;
+  dazu die verbotenen Wendungen) als ``additionalContext`` in die Sitzung. «Entscheid» und «Quelle» je Regel stehen nur
+  in ``docs/FACHREGELN.md`` — der Kopf der Ausgabe verweist dorthin (seit 23.12.2026: Ausgabe 28 statt 45 KB über alle
+  Bereiche).
 * ``SessionStart`` mit ``source`` ``compact`` (das Gespräch wurde zusammengefasst): gibt die Abschnitte aller Bereiche,
   die diese Sitzung schon gesehen hat, sofort wieder aus. ``source`` ``clear``: leert «ausgegeben» (der Kontext ist weg).
 * ``PostCompact`` (kommt laut Messung vom 13.12.2026 nach SessionStart «compact»): leert «ausgegeben» des eigenen Merkers
@@ -327,7 +329,8 @@ def abschnitt_text(b: Bereich, ausloeser: str) -> str:
     zeilen = [
         f"Fachregeln «{b.name}» aus docs/FACHREGELN.md (ausgelöst von {ausloeser}). Kein abgenommener "
         "Katalog, nicht vollständig; Status je Satz: «gemeinsam entschieden» = mit Gernot entschieden, «Vorschlag der "
-        "Sitzung» = gemeinsamer Entscheid steht aus. Vor jedem Satz, jeder Vorlage und jedem Bau in diesem Bereich lesen:",
+        "Sitzung» = gemeinsamer Entscheid steht aus. Entscheid und Quelle je Regel stehen in docs/FACHREGELN.md unter "
+        "der Kennung. Vor jedem Satz, jeder Vorlage und jedem Bau in diesem Bereich lesen:",
     ]
     for r in b.regeln:
         kopf = f"\n{r.kennung} · {r.titel} — {r.felder.get('Status', '?')}"
@@ -335,10 +338,6 @@ def abschnitt_text(b: Bereich, ausloeser: str) -> str:
             kopf += f" · {r.felder['Stand']}"
         zeilen.append(kopf)
         zeilen.append(f"  Regel: {r.felder.get('Regel', '')}")
-        if r.felder.get("Entscheid"):
-            zeilen.append(f"  Entscheid: {r.felder['Entscheid']}")
-        else:
-            zeilen.append(f"  Quelle: {r.felder.get('Quelle', '')}")
     if b.wendungen:
         zeilen.append("\nVerbotene Wendungen (nie als eigene Aussage): " + " · ".join(f"«{w}»" for w in b.wendungen))
     return "\n".join(zeilen)
