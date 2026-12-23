@@ -7,7 +7,7 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [4.4.4] - 2026-12-24
+## [4.4.4] - 2026-12-23
 
 In einem Monat mit Tarifwechsel kannst du jetzt den Ø-Strompreis aus deiner Abrechnung eintragen; der Daten-Checker nennt einen solchen Monat und führt direkt zum Feld. Auswertungen → ROI zeigt zusätzlich die Werte „bisher im Schnitt“, wie sie die Home-Assistant-Sensoren führen.
 
