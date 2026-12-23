@@ -9,7 +9,7 @@
 
 ---
 
-## v4.4.4 — 23. Dezember 2026
+## v4.4.4 — 24. Dezember 2026
 
 **Tarifwechsel mitten im Monat: du kannst den Preis des Monats eintragen.** eedc rechnet einen Monat mit dem Tarif, der am Monatsersten gilt; ein neuer Tarif ab Monatsmitte wirkt ab dem Folgemonat. Für den Wechselmonat zeigt der Monatsabschluss jetzt das Feld „Ø Strompreis“: Trag dort den Ø-Arbeitspreis aus deiner Abrechnung ein, er gilt für den Monat und seine Tage. Liegt für jeden Tag ein Netzbezug vor, bietet eedc bei Festpreis-Tarifen einen nach Tagen gewichteten Vorschlag an. Der Daten-Checker nennt den Monat, solange der Preis fehlt. Leerst du das Feld wieder, gilt der Tarif. Mehr dazu unter [Strompreise](HANDBUCH_EINSTELLUNGEN.md#22-strompreise).
 
