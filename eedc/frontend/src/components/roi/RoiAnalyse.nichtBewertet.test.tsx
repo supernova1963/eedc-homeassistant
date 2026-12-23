@@ -55,6 +55,21 @@ vi.mock('../../api', async (importOriginal) => ({
   },
 }))
 
+// Der gemessene Ertrag je Zeile: an der nicht bewerteten Zeile nur ihre Betriebskosten (−528 € wären −6,6 %).
+vi.mock('../../api/aussichten', () => ({
+  aussichtenApi: {
+    getFinanzPrognose: vi.fn(() => Promise.resolve({
+      amortisations_fortschritt_prozent: 27.4, amortisation_erreicht: false, bisherige_ertraege_euro: 5472,
+      investition_gesamt_euro: 20000, kapitaleinsatz_euro: 20000, amortisation_ertraege_euro: 5472,
+      amortisation_prognose_jahr: null, amortisation_annahme: null,
+      ertraege_je_investition: [
+        { investition_id: 1, bisherige_ertraege_euro: -528 },
+        { investition_id: 2, bisherige_ertraege_euro: 6000 },
+      ],
+    })),
+  },
+}))
+
 import { RoiAnalyse, RoiVergleichBar, useRoiAnalyse } from './RoiAnalyse'
 
 describe('RoiAnalyse — nicht bewertete Komponente', () => {
@@ -87,6 +102,13 @@ describe('RoiAnalyse — nicht bewertete Komponente', () => {
     expect(zellen).toContain('—')
     expect(zellen.some((t) => t === '0 €')).toBe(false)
     expect(zellen.some((t) => t === '0 %')).toBe(false)
+
+    // Spalte «Fortschritt»: an der nicht bewerteten Zeile „—", keine Quote aus den Betriebskosten allein;
+    // an der bewerteten Zeile daneben steht die gemessene Quote (6.000 € ÷ 12.000 €).
+    const pvZeile = screen.getByText('PV Dach').closest('tr')!
+    await waitFor(() => expect(pvZeile.querySelectorAll('td')[5].textContent).toBe('50,0 %'))
+    expect(zeile!.querySelectorAll('td')[5].textContent).toBe('—')
+    expect(zellen.some((t) => t?.includes('6,6'))).toBe(false)
   })
 
   it('Diagramm „Investitionen im Vergleich": kein Einsparungs-Wert, Tooltip zeigt „—" (N-888)', async () => {

@@ -35,6 +35,8 @@ In einem Monat mit Tarifwechsel kannst du jetzt den Ø-Strompreis aus deiner Abr
   und den Grund nennt der Daten-Checker.** Der Tooltip nannte „Jährliche Einsparung: 0 €/Jahr“, während die Tabelle „—“
   zeigt. Jetzt steht auch im Diagramm „—“. In der Tabelle führt das Symbol „siehe Daten-Checker“ am „—“ zum Befund mit Grund
   und Lösungsweg; die Texte unter der Tabelle entfallen. Neu ist dafür der Hinweis „in der ROI-Auswertung nicht bewertet“.
+  Auch die Spalte „Fortschritt“ zeigt an einer nicht bewerteten Zeile jetzt „—“ statt einer Prozentzahl, in der nur die
+  Betriebskosten der Komponente standen.
 
 ### Changed
 

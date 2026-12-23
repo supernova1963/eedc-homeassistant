@@ -702,9 +702,11 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
                       {(() => {
                         // MESSUNG neben dem Modell: was ist zurückgeflossen?
                         // Fehlt die Zeile in der Zerlegung, ist ihr Ertrag
-                        // nicht zurechenbar — dann „—", keine 0 (P4).
+                        // nicht zurechenbar — dann „—", keine 0 (P4). Ebenso an
+                        // einer nicht bewerteten Zeile: eedc kennt ihren Ertrag
+                        // nicht, im Zähler stünden nur ihre Betriebskosten.
                         const ertrag = ertragJeInv?.[b.investition_id]
-                        if (ertrag === undefined || !b.kapitaleinsatz || b.kapitaleinsatz <= 0) {
+                        if (unbewertet || ertrag === undefined || !b.kapitaleinsatz || b.kapitaleinsatz <= 0) {
                           return <span className="text-gray-400 dark:text-gray-500">—</span>
                         }
                         const prozent = (ertrag / b.kapitaleinsatz) * 100

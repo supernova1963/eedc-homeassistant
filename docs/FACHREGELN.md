@@ -637,10 +637,12 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 #### WK-8 · Eine Lüftungsanlage wird kein eigener Gerätetyp
 
 - **Regel:** Eine Lüftungsanlage bekommt keinen eigenen Investitionstyp; der Weg ist ein Sonstiges-Verbraucher.
-- **Status:** Vorschlag der Sitzung — gemeinsamer Entscheid steht aus
-- **Quelle:** Memory `project_waerme_klima_abgrenzungen.md` §1 mit Gernots Satz «Lüftungsanlage möchte ich auch nicht noch
-  einbauen. Die Lösung über Sonstige-Verbraucher ist OK.» — dort ohne Tagesdatum (Anlass: Forum nach dem Release v4.0.29
-  vom 27.8.2026); bis ein Datum belegt ist, steht der Satz hier als Vorschlag
+- **Status:** gemeinsam entschieden (23.12.2026)
+- **Entscheid:** Gernot 23.12.2026 in der Master-Sitzung zur vorgelegten Regel: «WK-8 ja» (Memory
+  `project_waerme_klima_abgrenzungen.md` §1, Nachtrag 23.12.2026). Sein früherer Satz dazu: «Lüftungsanlage möchte ich
+  auch nicht noch einbauen. Die Lösung über Sonstige-Verbraucher ist OK.»
+- **Quelle:** Memory `project_waerme_klima_abgrenzungen.md` §1 (der frühere Satz, dort ohne Tagesdatum; Anlass: Forum nach
+  dem Release v4.0.29 vom 27.8.2026)
 - **Gelesen an:** Memory wie Quelle (Begründung am Code dort: die Betriebsart-Ströme kürzten über `funktionsfremd_kwh` den
   Nenner der Arbeitszahl)
 
