@@ -144,7 +144,7 @@ class GeraetMengen:
     #: **weiche** Bedingung: Wer an seiner Brauchwasser-WP doch einen
     #: Heizzähler hat, dessen Menge zählt (jenes ``True``) — eine
     #: *Arbeitszahl Heizen* verspricht eedc ihm trotzdem nicht (dieses ohne
-    #: ``heizen``). Dieselbe Trennlinie zieht ``crud.py::_achse_gilt`` seit
+    #: ``heizen``). Dieselbe Trennlinie zieht ``roi_bewertung.py::achse_gilt`` seit
     #: WK-15c; ihr Docstring benennt sie.
     waerme_achsen: frozenset[str] = WP_WAERME_ACHSEN_BEIDE
     #: HA-Bauform E4d (Bauplan §8a, Rest N-585): Strom bzw. Wärme GEMESSEN, auch 0? Die Mengen darüber sind ``float``

@@ -287,7 +287,7 @@ export function getInitialParamData(
         // Warmwasser; fehlt dem Gerät eine der beiden Achsen, passt es als
         // Ganzes nicht — dann wird **keine** der beiden Zahlen gesetzt.
         // Registry-Spiegel statt `wp_art` (ADR-002/P13); Gegenstück im Backend:
-        // `crud.py::_wp_nicht_bewertbar`, das genau dieses Paar als offene
+        // `services/roi_bewertung.py::wp_nicht_bewertbar`, das genau dieses Paar als offene
         // Frage liest.
         ...(hatHeizAchse(params) && hatWarmwasserAchse(params)
           ? {

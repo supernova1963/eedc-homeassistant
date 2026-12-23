@@ -20,6 +20,7 @@ from backend.api.routes.strompreise import (
     resolve_strompreis_for_komponente,
 )
 from backend.utils.sonstige_positionen import berechne_sonstige_summen
+from backend.services.roi_bewertung import GRUND_VERBRAUCHSZAEHLER
 from backend.services.zaehlerstaende import lade_zaehlerstaende, zaehler_art, zaehler_einheit
 from backend.core.berechnungen.speicher_wirtschaftlichkeit import berechne_speicher_ersparnis
 from backend.core.calculations import CO2_FAKTOR_STROM_KG_KWH
@@ -482,11 +483,7 @@ async def _zaehler_zusammenfassung(
         # Bewusst KEINE der `gesamt_*`-, `ersparnis_*`- oder
         # `co2_*`-Größen: Ein Feld mit 0 wäre eine Behauptung.
         'bewertet': False,
-        'nicht_bewertet_grund': (
-            "Ein Verbrauchszähler wird in eedc erfasst und angezeigt, aber "
-            "nicht bewertet: Gas, Wasser oder Heizöl sind Haushaltskosten "
-            "und gehören nicht in die Wirtschaftlichkeit der PV-Anlage."
-        ),
+        'nicht_bewertet_grund': GRUND_VERBRAUCHSZAEHLER,
         'sonderkosten_euro': round(gesamt_sonstige_ausgaben, 2),
         'sonstige_ertraege_euro': round(gesamt_sonstige_ertraege, 2),
         'sonstige_ausgaben_euro': round(gesamt_sonstige_ausgaben, 2),

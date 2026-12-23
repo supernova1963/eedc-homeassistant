@@ -229,7 +229,7 @@ Karten-Zeilen aus «Noch nicht erhoben» herausnehmen und aus `eedc/backend/test
 - **Quelle:** BERECHNUNGEN «E-Mob-Ersparnis im Cockpit», Hinweis zu dienstlichen E-Autos (N-633; Formel unter
   «Dienstliche Ladekosten»)
 - **Gelesen an:** `eedc/backend/core/berechnungen/dienstliche_ladekosten.py` (PV-Teil × `netzbezug_preis_cent`);
-  `eedc/backend/api/routes/investitionen/roi_standalone.py::_eauto_nicht_bewertbar` (fragt zuerst `ist_dienstlich`)
+  `eedc/backend/services/roi_bewertung.py::eauto_nicht_bewertbar` (fragt zuerst `ist_dienstlich`)
 
 #### E-8 · Jeder E-Auto-Check prüft zuerst, ob es ein Dienstwagen ist
 

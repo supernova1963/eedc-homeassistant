@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
 from datetime import date
 from backend.core.exceptions import not_found
-from backend.core.field_definitions import URTEIL_GILT, feld_urteil, ist_abgabe_kategorie
+from backend.core.field_definitions import ist_abgabe_kategorie
 from backend.core.investition_kennwerte import (
     get_bkw_kwp,
     get_pv_kwp,
@@ -31,6 +31,7 @@ from backend.core.investition_kennwerte import (
 from backend.core.berechnungen.bkw_finanz import BKW_EIGENVERBRAUCH_ANTEIL_SCHAETZUNG, BKW_EINSPEISE_ANTEIL_SCHAETZUNG
 from backend.core.berechnungen.erzeuger_traeger import traegt_erzeugungsgroessen_selbst
 from backend.api.deps import get_db
+from backend.api.routes.energie_profil._shared import BefundVerweisResponse
 from backend.utils.investition_value import param_zahl
 from backend.models.investition import Investition, InvestitionTyp, InvestitionMonatsdaten
 from backend.utils.investition_filter import aktiv_im_jahr, sort_investitionen_nach_typ
@@ -49,8 +50,6 @@ from backend.core.investition_parameter import (
     PARAM_E_AUTO_DEFAULTS,
     PARAM_SPEICHER,
     PARAM_SPEICHER_DEFAULTS,
-    PARAM_WAERMEPUMPE,
-    PARAM_WAERMEPUMPE_DEFAULTS,
     SPEICHER_KOPPLUNG_DC,
 )
 from backend.core.wirtschaftlichkeit_defaults import EINSPEISEVERGUETUNG_DEFAULT_CENT
@@ -69,7 +68,6 @@ from backend.core.calculations import CO2_FAKTOR_STROM_KG_KWH
 from backend.services.monats_fakten import ist_pv_ladeanteil_prozent, lade_monats_fakten
 from backend.core.berechnungen import (
     einspeise_erloes_euro,
-    ersetzt_keine_heizung,
     relevante_kosten_aus_investitionen,
 )
 
@@ -264,6 +262,8 @@ class ROIBerechnung(BaseModel):
     amortisation_annahme: Optional[str] = None
     co2_einsparung_kg: Optional[float]
     detail_berechnung: dict[str, Any]
+    #: Symbol «siehe Daten-Checker» einer nicht bewerteten Zeile (`services/roi_bewertung.py`); leer, wenn bewertet.
+    verweise: list[BefundVerweisResponse] = []
     komponenten: Optional[list[ROIKomponente]] = None  # Für PV-Systeme
 
 @dataclass
@@ -521,160 +521,6 @@ class ROIDashboardResponse(BaseModel):
     # bewerten mit dem heutigen Tarif je Komponente. Nur an der Route (`roi_dashboard_route`), nicht im PDF und nicht
     # bei einer Auswertung für ein einzelnes Jahr.
     bisher_im_schnitt: Optional[RoiBisherImSchnitt] = None
-
-def _achse_gilt(params: dict, feld: str) -> bool:
-    """Gilt diese Wärme-Achse am Gerät? — **die Registry antwortet, nie die Bauart.**
-
-    WK-15c/R1 (ADR-002/P13). ``feld`` ist ``"heizenergie_kwh"`` (Heiz-Achse) oder
-    ``"warmwasser_kwh"`` (Warmwasser-Achse); `URTEIL_GILT` heißt *uneingeschränkt
-    vorhanden*. Eine **Brauchwasser**-WP hat keine Heiz-Achse (`!brauchwasser`,
-    weich), eine **Split-Klimaanlage** keinen Warmwasserkreis (`!luft_luft`,
-    hart — N-304).
-
-    ⚠ **`feld_urteil` und nicht `groesse_gibt_es_am_geraet`** — das liefert an der
-    Brauchwasser-WP `True`, weil die Bedingung dort weich ist („untypisch, nicht
-    unmöglich": wer doch einen kleinen Heizkreis hat, darf seinen Zähler
-    behalten). Für den **Lesepfad** einer gemessenen Menge ist das richtig; für
-    die Frage, ob eine **geschätzte** Achse eine Geldzahl tragen darf, ist es zu
-    weit. Dieselbe Trennlinie wie in `daten_checker/stammdaten.py` (WK-15b).
-    """
-    return feld_urteil("waermepumpe", feld, params) == URTEIL_GILT
-
-def _wp_nicht_bewertbar(params: dict) -> Optional[str]:
-    """Warum lässt sich diese Wärmepumpe nicht gegen eine Altanlage rechnen?
-
-    Gibt den Anzeige-Hinweis zurück (truthy) oder ``None``, wenn die Bewertung
-    laufen darf. **Drei** Gründe, alle **gepflegt statt geraten** (N-88/F2b):
-
-    1. **Es wurde nichts ersetzt.** Dann gibt es keinen Vergleichsgegenstand —
-       unabhängig von der Bauart. Ein Neubau ohne Vorgängerheizung, eine
-       Klimaanlage, die nur kühlt.
-    2. **An den Achsen dieses Geräts steht nur die alte Vorbelegung**
-       (12.000/3.000). Sie beschreibt ein Haus mit Heizung *und* Warmwasser;
-       fehlt dem Gerät eine der beiden Achsen, ist sie keine Antwort, sondern
-       eine offene Frage (WK-15c — der Absatz im Rumpf nennt die Messung).
-    3. **Es ist kein Wärmebedarf gepflegt.** Die ROI-Zeile ist eine *Prognose*
-       aus Bedarf × JAZ/COP, nicht die gemessene Ersparnis. Ohne Bedarf gäbe es
-       nichts zu rechnen — bis 2026-08-16 sprang hier ein Default von 12.000 +
-       3.000 kWh ein und erfand damit die Eingabe, die fehlte. **Ein Bedarf auf
-       einer Achse, die es am Gerät nicht gibt, zählt dabei nicht mit.**
-
-    ⚠ **Sichtbare Folge für Bestandsanlagen:** Eine Wärmepumpe, die nie über das
-    Investitionsformular gespeichert wurde (Import, Setup-Wizard), trug bisher
-    diese 12.000/3.000 stillschweigend und bekam daraus eine Zeile. Sie steht
-    jetzt als „nicht bewertet" da, bis der Bedarf gepflegt ist. Das ist der
-    Punkt: Die alte Zahl war keine Schätzung des Anwenders, sondern eine
-    Behauptung von eedc.
-    """
-    if ersetzt_keine_heizung(params.get(PARAM_WAERMEPUMPE["ALTER_ENERGIETRAEGER"])):
-        return (
-            'Nicht bewertet: Für dieses Gerät ist beim Energieträger der Vergleichsheizung '
-            '„Kein Vergleich" hinterlegt — es gibt also keine Heizung, gegen die sich '
-            'eine Ersparnis rechnen ließe. Stromverbrauch, PV-Anteil und Kosten '
-            'werden unverändert ausgewertet.'
-        )
-    # Bestandsschutz gegen den K-0b-Phantomwert, ohne Daten still zu ändern:
-    # Das Investitionsformular hat die Vorbelegung 12.000/3.000 bis v4.0.6
-    # MITGESPEICHERT, und seit K-0b sind die zwei Felder für Klimaanlagen
-    # unsichtbar — der Anwender konnte den Wert seither weder sehen noch
-    # korrigieren. Er als „gepflegt" zu lesen, gäbe genau diesen Geräten die
-    # 1.100 €/Jahr zurück, die K-0b abgeschafft hat.
-    #
-    # Deshalb: exakt die unveränderte Vorbelegung an einer Luft-Luft-WP zählt
-    # nicht als Antwort, sondern als offene Frage — Befund plus Weg heraus,
-    # statt eine Migration, die rät ([[feedback_kein_grosser_heiler_knopf]]).
-    # Wer wirklich damit heizt, trägt seinen echten Bedarf ein und bekommt die
-    # Bewertung; wer nur kühlt, wählt „nichts ersetzt". Für klassische
-    # Wärmepumpen bleibt die Vorbelegung eine brauchbare Schätzung und wird
-    # unverändert gerechnet — dort war sie immer sichtbar und änderbar.
-    # ⭐ **WK-15c: dieselbe Sperre, an der Achse statt an der Bauart.** Sie galt
-    # bis zum 14.09.2026 nur für `luft_luft` — und ließ damit genau den Fall
-    # durch, der sie ausgelöst hat: Das Formular belegt `heizwaermebedarf_kwh`
-    # auch an einer **Brauchwasser**-WP mit 12.000 vor (die Ausnahme in
-    # `investitionFormHelpers.ts` kannte nur `luft_luft`), und daraus wurden
-    # **714,29 €/Jahr und 1.721 kg CO₂** — gemessen; mit `heiz = 0` sind es
-    # 142,86 € und 344 kg. **571 € erfundene Ersparnis** für Heizwärme, die das
-    # Gerät nie abgibt. Exakt die K-0b-Bauform, nur eine Bauart weiter.
-    #
-    # Die Verallgemeinerung fragt die **Achsen**: Die Vorbelegung 12.000/3.000
-    # beschreibt ein Haus mit Heizung **und** Warmwasser. Fehlt dem Gerät eine
-    # der beiden Achsen, passt das Paar als Ganzes nicht — dann zählt es als
-    # offene Frage, nicht als Antwort. Wo **beide** Achsen gelten (klassische
-    # Wärmepumpe), bleibt es unverändert eine brauchbare Schätzung und wird
-    # gerechnet; dort war die Zahl immer sichtbar und änderbar.
-    #
-    # ⚠ **Die Bedingung ist ein Oberbegriff der alten, nicht ihr Ersatz:** Jedes
-    # Gerät, das bisher gesperrt war, bleibt gesperrt (`luft_luft` mit beiden
-    # Defaults erfüllt sie weiter). Neu gesperrt ist, wessen **geltende** Achse
-    # nur die Vorbelegung trägt — an einer Klimaanlage also auch dann, wenn
-    # jemand daneben einen Warmwasserbedarf gepflegt hat: Der zählt an einem
-    # Gerät ohne Warmwasserkreis ohnehin nicht mehr mit (N-304), und übrig
-    # bliebe allein die vorbelegte Heizwärme.
-    #
-    # ⛔ Ein gepflegter **Gesamtbedarf** (`waermebedarf_kwh`, nur über Importe
-    # erreichbar) ist eine echte Antwort und hebt die Sperre auf.
-    heiz_gilt = _achse_gilt(params, "heizenergie_kwh")
-    ww_gilt = _achse_gilt(params, "warmwasser_kwh")
-    nur_vorbelegung = (
-        not (heiz_gilt and ww_gilt)
-        and not params.get(PARAM_WAERMEPUMPE["WAERMEBEDARF_KWH"])
-        and (
-            not heiz_gilt
-            or params.get(PARAM_WAERMEPUMPE["HEIZWAERMEBEDARF_KWH"])
-            == PARAM_WAERMEPUMPE_DEFAULTS["heizwaermebedarf_kwh"]
-        )
-        and (
-            not ww_gilt
-            or params.get(PARAM_WAERMEPUMPE["WARMWASSERBEDARF_KWH"])
-            == PARAM_WAERMEPUMPE_DEFAULTS["warmwasserbedarf_kwh"]
-        )
-    )
-    if nur_vorbelegung:
-        # Der Weg heraus hängt daran, welche Achse das Gerät hat — ein Rat, der
-        # auf eine nicht vorhandene Achse zeigt, wäre so wenig auflösbar wie der
-        # Hinweis, den WK-15b abgeschafft hat.
-        weg = (
-            'Heizt du mit dem Gerät, trag deinen tatsächlichen Bedarf ein; '
-            'kühlst du nur, wähle beim Energieträger der Vergleichsheizung „Kein Vergleich".'
-            if heiz_gilt else
-            'Trag deinen tatsächlichen Warmwasserbedarf ein; hat das Gerät keine '
-            'frühere Anlage ersetzt, wähle beim Energieträger der Vergleichsheizung '
-            '„Kein Vergleich".'
-        )
-        return (
-            'Nicht bewertet: Bei diesem Gerät steht noch die alte Vorbelegung von '
-            '12.000 kWh Heizwärme und 3.000 kWh Warmwasser — Werte, die eedc früher '
-            f'selbst eingesetzt hat. {weg} Stromverbrauch, PV-Anteil und Kosten '
-            'werden unverändert ausgewertet.'
-        )
-    # ⚠ **Ein Bedarf auf einer Achse, die es am Gerät nicht gibt, ist kein
-    # Bedarf** (WK-15c). Sonst liefe der Rechenzweig unten an — und lieferte,
-    # weil er dieselbe Achse auf 0 setzt, eine **0-€-Zeile** statt der
-    # ehrlichen Auskunft „nicht bewertet": eine Null, die wie ein Messergebnis
-    # aussieht, ist die schlechtere Falschaussage (dieselbe Unterscheidung wie
-    # beim AC-Speicher ohne Kapazität).
-    hat_bedarf = bool(
-        params.get(PARAM_WAERMEPUMPE["WAERMEBEDARF_KWH"])
-        or (heiz_gilt and params.get(PARAM_WAERMEPUMPE["HEIZWAERMEBEDARF_KWH"]))
-        or (ww_gilt and params.get(PARAM_WAERMEPUMPE["WARMWASSERBEDARF_KWH"]))
-    )
-    if not hat_bedarf:
-        # Der Rat nennt nur Achsen, die es am Gerät gibt (WK-15c) — eine
-        # Brauchwasser-WP nach dem Heizwärmebedarf zu fragen, ist genau der
-        # Hinweis, den WK-15b im Daten-Checker abgeschafft hat.
-        felder = (
-            'den Heizwärme- und Warmwasserbedarf' if heiz_gilt and ww_gilt
-            else 'deinen Warmwasserbedarf' if ww_gilt
-            else 'deinen Heizwärmebedarf'
-        )
-        return (
-            'Nicht bewertet: Für dieses Gerät ist kein Wärmebedarf gepflegt. '
-            f'Trag {felder} pro Jahr ein (Energieausweis '
-            'oder Schätzung), oder wähle beim Energieträger der Vergleichsheizung '
-            '„Kein Vergleich", wenn es keine Vorgängerheizung gab. Stromverbrauch, '
-            'PV-Anteil und Kosten werden unverändert ausgewertet.'
-        )
-    return None
 
 def _angezeigte_jahres_einsparung(
     *, jahres_einsparung: float, betriebskosten: float, detail: Any

@@ -3658,8 +3658,8 @@ Gesamt-Amortisation (J.)   = Gesamt_Kapitaleinsatz / (Gesamt_Einsparung − Betr
 
 Eine **nicht bewertete** Zeile (Wärmepumpe ohne Wärmebedarf, Wallbox/Sonstiges ohne „Ertrag/Jahr", Plug-in-Hybrid ohne
 Jahresfahrleistung, Gastfahrzeug, **Dienstwagen** — E-7/E-8, Gernot 15.12.2026: «ROI „nicht bewertet", Kosten bleiben»,
-`investitionen/roi_standalone.py::_eauto_nicht_bewertbar`) zeigt in der Spalte
-*Jahres-Einsparung* „—" und trägt **0** zur Spaltensumme `gesamt_jahres_einsparung` bei — nicht `0 − Betriebskosten` (N-258:
+`services/roi_bewertung.py::nicht_bewertet`) zeigt in der Spalte
+*Jahres-Einsparung* „—" mit dem Symbol «siehe Daten-Checker» (den Grund nennt der Befund, aus derselben Funktion) und trägt **0** zur Spaltensumme `gesamt_jahres_einsparung` bei — nicht `0 − Betriebskosten` (N-258:
 eine Zahl in der Einsparungs-Spalte behauptete sonst eine negative Ersparnis eines Geräts, das eedc gar nicht bewertet). Ihre
 Betriebskosten fallen trotzdem an (beim Dienstwagen bleiben auch seine Mehrkosten in der Zeile und im Kapitaleinsatz): sie gehen als eigenes Argument `betriebskosten_jahr` in den Gesamt-`berechne_roi` und als
 negative Zeile `ErsparnisZeile(Zeilenjahr, −Betriebskosten)` in die Kalender-Treppe, damit Dauer und Break-Even-Jahr dieselbe
@@ -3931,7 +3931,9 @@ CO2_gesamt = CO2_PV + max(0, CO2_WP) + max(0, CO2_E-Mob)
 > „CO₂ Einsparung", WP-Dashboard, Community-Monatswert und der PDF-Jahresbericht** rufen dieselben Helfer mit denselben
 > WP-Eingaben (Teilmengen der ersetzenden Geräte, s. o. N-885) auf und zeigen daher **denselben Wert** — bis auf die
 > Klammer: *Auswertungen → CO₂* klammert den WP-Anteil je Monat bei 0 und summiert, die Übersicht rechnet einmal über den
-> Zeitraum; das WP-Dashboard rechnet je Gerät über dessen ganzen Zeitraum. Die WP- und E-Mob-Komponente werden für die Summe bei 0 geklammert (negative Einzelwerte
+> Zeitraum; das WP-Dashboard rechnet je Gerät über dessen ganzen Zeitraum. Und bis auf einen
+> **Monat ohne Monatsabschluss**: der HA-Export-Sensor zählt ihn erst mit dem Abschluss, die Cockpit-Kachel kann aus ihm schon
+> Mengen aus den Stundenwerten zählen (Heimladung, Wärmepumpe); der Daten-Checker nennt den Monat („MM/JJJJ fehlt“). Die WP- und E-Mob-Komponente werden für die Summe bei 0 geklammert (negative Einzelwerte
 > kürzen die Gesamtbilanz nicht). Erzeuger unter **„Sonstiges"** (BHKW, Windrad, Wasserkraft) speisen hinter
 > denselben Zähler: ihr selbst verbrauchter Strom steckt im Eigenverbrauch und zählt deshalb — wie im Geldwert
 > (§3.2) — auch im CO₂-PV-Anteil als **vermiedener Netzstrom** (0,38 kg/kWh); CO₂ folgt der Geldregel (P15).

@@ -12,7 +12,6 @@ Module sowie Wallbox/Sonstiges ueber den Ertrag/Jahr (Konzept §8/1, §9.2).
 
 from dataclasses import dataclass
 from typing import Any, Optional
-from backend.core.field_definitions import ist_abgabe_kategorie
 from backend.core.investition_kennwerte import (
     get_bkw_kwp,
     get_speicher_kopplung,
@@ -29,11 +28,11 @@ from backend.core.investition_parameter import (
     PARAM_E_AUTO_DEFAULTS,
     PARAM_WAERMEPUMPE,
     PARAM_WAERMEPUMPE_DEFAULTS,
-    ist_dienstlich,
-    ist_gastfahrzeug,
     ist_plug_in_hybrid,
 )
+from backend.services.daten_checker.roi_bewertung import roi_verweise
 from backend.services.eauto_wirtschaftlichkeit import resolve_eauto_benzinpreis
+from backend.services.roi_bewertung import NichtBewertet, achse_gilt, nicht_bewertet
 from backend.core.calculations import (
     berechne_eauto_einsparung,
     berechne_waermepumpe_einsparung,
@@ -49,10 +48,8 @@ from backend.core.berechnungen.kapitalrechnung import (
 from backend.api.routes.investitionen.roi import (
     ROIBerechnung,
     _RoiSummen,
-    _achse_gilt,
     _angezeigte_jahres_einsparung,
     _bkw_pauschal_beitrag,
-    _wp_nicht_bewertbar,
 )
 
 
@@ -132,10 +129,15 @@ async def standalone_zeilen(
         kosten = inv.anschaffungskosten_gesamt or 0
         alternativ = inv.anschaffungskosten_alternativ or 0
         relevante = ctx._relevante_kosten(inv)
-        jahres_einsparung, co2_einsparung, detail = await _bewertung_nach_typ(ctx, inv, params)
+        speicher = ctx.speicher_roi_by_inv.get(inv.id)
+        unbewertet = nicht_bewertet(
+            inv, fakten=ctx._anlage_fakten, speicher_ist=speicher.ist_aggregat if speicher is not None else None,
+        )
+        jahres_einsparung, co2_einsparung, detail = await _bewertung_nach_typ(ctx, inv, params, unbewertet)
         _zeile_abschliessen(
             ctx, summen, inv, kosten=kosten, alternativ=alternativ, relevante=relevante,
             jahres_einsparung=jahres_einsparung, co2_einsparung=co2_einsparung, detail=detail,
+            verweise=roi_verweise(unbewertet),
         )
     return {
         "gesamt_betriebskosten": summen.gesamt_betriebskosten,
@@ -172,25 +174,28 @@ class _StandaloneKontext:
     wp_strompreis: Any
 
 
-async def _bewertung_nach_typ(ctx: _StandaloneKontext, inv, params: dict) -> tuple[float, float, dict]:
-    """Die Typkette (RF-44): Jahres-Einsparung (brutto), CO2 und Detail einer Standalone-Zeile."""
+async def _bewertung_nach_typ(
+    ctx: _StandaloneKontext, inv, params: dict, unbewertet: Optional[NichtBewertet],
+) -> tuple[float, float, dict]:
+    """Die Typkette (RF-44): Jahres-Einsparung (brutto), CO2 und Detail einer Standalone-Zeile. Ob die Zeile bewertet
+    ist und warum nicht, sagt ``unbewertet`` (`services/roi_bewertung.py::nicht_bewertet`)."""
     jahres_einsparung = 0.0
     co2_einsparung = 0.0
     detail: dict[str, Any] = {}
 
     if inv.typ == InvestitionTyp.SPEICHER.value:
-        jahres_einsparung, co2_einsparung, detail = _speicher_bewertung(ctx, inv)
+        jahres_einsparung, co2_einsparung, detail = _speicher_bewertung(ctx, inv, unbewertet)
 
-    elif inv.typ == InvestitionTyp.E_AUTO.value and _eauto_nicht_bewertbar(params):
+    elif inv.typ == InvestitionTyp.E_AUTO.value and unbewertet is not None:
         # E-7/E-15/E-19 Satz 6: ein Dienstwagen und ein Gastfahrzeug haben keine Ersparnis des Haushalts; ein
         # Plug-in-Hybrid ohne elektrische Jahresfahrleistung keine Prognose — `nicht_bewertet` statt einer Null
         # (wie die Wärmepumpe ohne Bedarf).
-        detail = {'hinweis': _eauto_nicht_bewertbar(params), 'nicht_bewertet': True}
+        detail = {'hinweis': unbewertet.grund, 'nicht_bewertet': True}
 
     elif inv.typ == InvestitionTyp.E_AUTO.value:
         jahres_einsparung, co2_einsparung, detail = await _eauto_bewertung(ctx, params)
 
-    elif inv.typ == InvestitionTyp.WAERMEPUMPE.value and _wp_nicht_bewertbar(params):
+    elif inv.typ == InvestitionTyp.WAERMEPUMPE.value and unbewertet is not None:
         # N-88/F2b — der Nachfolger des `wp_art == luft_luft`-Sonderwegs.
         #
         # Bis 2026-08-16 stand hier: „Eine Split-Klimaanlage ersetzt keine
@@ -222,7 +227,7 @@ async def _bewertung_nach_typ(ctx: _StandaloneKontext, inv, params: dict) -> tup
         # dieselbe Unterscheidung wie beim AC-Speicher ohne Kapazität oben.
         # Die Anschaffungskosten zählen weiter (wie beim Wechselrichter ohne
         # PV-Module): unbewertet heißt nicht unsichtbar.
-        detail = {'hinweis': _wp_nicht_bewertbar(params), 'nicht_bewertet': True}
+        detail = {'hinweis': unbewertet.grund, 'nicht_bewertet': True}
 
     elif inv.typ == InvestitionTyp.WAERMEPUMPE.value:
         jahres_einsparung, co2_einsparung, detail = _wp_bewertung(ctx, params)
@@ -237,11 +242,11 @@ async def _bewertung_nach_typ(ctx: _StandaloneKontext, inv, params: dict) -> tup
         }
 
     else:
-        jahres_einsparung, co2_einsparung, detail = _ertragsfeld_bewertung(ctx, inv)
+        jahres_einsparung, co2_einsparung, detail = _ertragsfeld_bewertung(ctx, inv, unbewertet)
     return jahres_einsparung, co2_einsparung, detail
 
 
-def _speicher_bewertung(ctx: _StandaloneKontext, inv) -> tuple[float, float, dict]:
+def _speicher_bewertung(ctx: _StandaloneKontext, inv, unbewertet: Optional[NichtBewertet]) -> tuple[float, float, dict]:
     """Eigenstaendiger Speicher (RF-44): Ergebnis aus dem F-37-Vorablauf (`speicher_roi_by_inv`), Detail je Modus;
     ohne Kapazitaet nicht bewertet (N-89)."""
     jahres_einsparung = 0.0
@@ -271,9 +276,8 @@ def _speicher_bewertung(ctx: _StandaloneKontext, inv) -> tuple[float, float, dic
     lade_preis_eff, ladepreis_quelle = _roi.lade_preis_eff, _roi.ladepreis_quelle
     eff_ladepreis = ctx.speicher_ladepreis_anlage
     eta_ist = ctx.speicher_eta_by_inv.get(inv.id)
-    kapazitaet_fehlt = _roi.kapazitaet_fehlt
     result = _roi.result
-    if result is None:
+    if unbewertet is not None:
         # `jahres_einsparung`/`co2_einsparung` bleiben bei 0 — die
         # Gesamtsumme darf keinen Beitrag bekommen. Dass es ein
         # fehlender Wert und keine Null-Ersparnis ist, sagt `detail`
@@ -287,11 +291,7 @@ def _speicher_bewertung(ctx: _StandaloneKontext, inv) -> tuple[float, float, dic
         # (`v4/komponentenAdapter.tsx`), `nicht_bewertet` die
         # anzeigeseitige Folge.
         detail = {
-            'hinweis': (
-                'Keine Kapazität gepflegt — ohne sie lässt sich die '
-                'Ersparnis nicht abschätzen. Kapazität in der '
-                'Investitionspflege nachtragen.'
-            ),
+            'hinweis': unbewertet.grund,
             'kapazitaet_fehlt': True,
             'nicht_bewertet': True,
             'modus': 'prognose',
@@ -326,20 +326,6 @@ def _speicher_bewertung(ctx: _StandaloneKontext, inv) -> tuple[float, float, dic
         # ⛔ Degradations-Alarm entfallen (03.09.2026) — Begründung im
         # DC-Zweig oben, gleicher Sachverhalt.
     return jahres_einsparung, co2_einsparung, detail
-
-
-def _eauto_nicht_bewertbar(params: dict) -> Optional[str]:
-    """Der Grund, aus dem ein E-Auto keine Prognose bekommt (E-7, E-15, E-19 Satz 6) — sonst ``None``.
-
-    E-8: der Dienstwagen zuerst. Seine Kosten bleiben in der Zeile und im Kapitaleinsatz wie bei jeder nicht bewerteten
-    Zeile (Gernot 15.12.2026: «ROI „nicht bewertet", Kosten bleiben»)."""
-    if ist_dienstlich(params):
-        return 'Dienstwagen: die Ersparnis gehört nicht dem Haushalt'
-    if ist_gastfahrzeug(params):
-        return 'Gastfahrzeug: die Ladung gehört dem Gast — keine Ersparnis des Haushalts'
-    if ist_plug_in_hybrid(params) and param_zahl(params, PARAM_E_AUTO["JAHRESFAHRLEISTUNG_KM"]) is None:
-        return 'Plug-in-Hybrid ohne elektrische Jahresfahrleistung — keine Prognose'
-    return None
 
 
 async def _eauto_bewertung(ctx: _StandaloneKontext, params: dict) -> tuple[float, float, dict]:
@@ -433,7 +419,7 @@ def _wp_bewertung(ctx: _StandaloneKontext, params: dict) -> tuple[float, float, 
     alter_energietraeger = params.get(PARAM_WAERMEPUMPE["ALTER_ENERGIETRAEGER"], PARAM_WAERMEPUMPE_DEFAULTS["alter_energietraeger"])
     alter_preis = param_zahl(params, PARAM_WAERMEPUMPE["ALTER_PREIS_CENT_KWH"], PARAM_WAERMEPUMPE_DEFAULTS["alter_preis_cent_kwh"])
     alternativ_zusatzkosten = params.get(PARAM_WAERMEPUMPE["ALTERNATIV_ZUSATZKOSTEN_JAHR"], 0) or 0
-    # N-88/F2b: KEIN Default mehr — `_wp_nicht_bewertbar` oben laesst diesen
+    # N-88/F2b: KEIN Default mehr — `wp_nicht_bewertbar` (`services/roi_bewertung.py`) laesst diesen
     # Zweig nur mit gepflegtem Bedarf ueberhaupt laufen. Der frueher hier
     # stehende Rueckfall auf 12.000 + 3.000 kWh war die erfundene Eingabe
     # hinter dem K-0b-Phantomwert.
@@ -454,9 +440,9 @@ def _wp_bewertung(ctx: _StandaloneKontext, params: dict) -> tuple[float, float, 
     # an die Registry und gehört zum Aufrufer. `calculations.py` behält
     # deshalb auch seine Defaults 12.000/3.000 — sie greifen nur, wenn
     # ein Aufrufer `None` durchreicht, und das tut hier keiner (`or 0`).
-    if not _achse_gilt(params, "heizenergie_kwh"):
+    if not achse_gilt(params, "heizenergie_kwh"):
         heizwaermebedarf = 0
-    if not _achse_gilt(params, "warmwasser_kwh"):
+    if not achse_gilt(params, "warmwasser_kwh"):
         warmwasserbedarf = 0
 
     if effizienz_modus == 'getrennte_cops':
@@ -554,7 +540,7 @@ def _bkw_bewertung(ctx: _StandaloneKontext, inv) -> tuple[float, float, dict]:
     return jahres_einsparung, co2_einsparung, detail
 
 
-def _ertragsfeld_bewertung(ctx: _StandaloneKontext, inv) -> tuple[float, float, dict]:
+def _ertragsfeld_bewertung(ctx: _StandaloneKontext, inv, unbewertet: Optional[NichtBewertet]) -> tuple[float, float, dict]:
     """Wallbox, Sonstiges (RF-44): nur ueber den Jahres-Ertrag aus `jahresertrag_posten` (§8/1, §9.2); ohne ihn
     nicht bewertet."""
     # Wallbox, Sonstiges — die einzigen Typen, für die eedc **keine**
@@ -598,26 +584,15 @@ def _ertragsfeld_bewertung(ctx: _StandaloneKontext, inv) -> tuple[float, float, 
     # Vergangenheit nicht löschen"), während Aussichten und HA-Export
     # auf „heute aktiv" filtern, weil sie PROGNOSEN sind. Zwei Fragen,
     # zwei Umfänge — wer das einebnet, beantwortet eine davon falsch.
-    posten = jahresertrag_posten(inv, ctx._anlage_fakten)
     co2_einsparung = inv.co2_einsparung_prognose_kg or 0
-    if posten is None:
+    if unbewertet is not None:
         jahres_einsparung = 0
         detail = {
-            'hinweis': (
-                'Kein Erlös gepflegt — die abgegebenen Kilowattstunden '
-                'tragen ohne ihn kein Geld: weder als Eigenverbrauch '
-                'noch als Einspeisung, und eedc kennt deinen Satz '
-                'nicht. Der Erlös lässt sich am Gerät monatlich als '
-                '„Erlös (€)" pflegen; ersatzweise ein Jahresbetrag als '
-                '„Ertrag/Jahr (€)" in der Investitionspflege.'
-            ) if ist_abgabe_kategorie((inv.parameter or {}).get('kategorie')) else (
-                'Kein Ertrag/Jahr gepflegt — ohne ihn bewertet eedc diese '
-                'Zeile nicht. Der Wert lässt sich in der Investitionspflege '
-                'als „Ertrag/Jahr (€)" nachtragen.'
-            ),
+            'hinweis': unbewertet.grund,
             'nicht_bewertet': True,
         }
     else:
+        posten = jahresertrag_posten(inv, ctx._anlage_fakten)
         jahres_einsparung = jahres_ersparnis_euro([posten])
         detail = {
             'hinweis': (
@@ -631,7 +606,7 @@ def _ertragsfeld_bewertung(ctx: _StandaloneKontext, inv) -> tuple[float, float, 
 
 def _zeile_abschliessen(
     ctx: _StandaloneKontext, summen: _RoiSummen, inv, *, kosten, alternativ, relevante,
-    jahres_einsparung, co2_einsparung, detail,
+    jahres_einsparung, co2_einsparung, detail, verweise,
 ) -> None:
     """Der gemeinsame Abschluss je Zeile (RF-44): sonstige Positionen in den Nenner, Betriebskosten (Anzeige ueber
     `_angezeigte_jahres_einsparung`, N-258), `berechne_roi`, Treppe (N-525), Zeile, Summen."""
@@ -660,8 +635,7 @@ def _zeile_abschliessen(
         # Der gepflegte Betrag wirkt, wo er hingehört: im
         # **Kapitaleinsatz** (oben, `inv_kapitaleinsatz` — 8.000 → 7.820
         # bzw. 8.180) und in `sonstige_*_euro` im `detail`. Die Rücknahme
-        # nahm der Zeile obendrein ihren sichtbaren Grund: der Zusatz
-        # „· nicht bewertet" hängt am selben Flag.
+        # nahm der Zeile obendrein den Leerwert: „—" hängt am selben Flag.
     betriebskosten = inv.betriebskosten_jahr or 0
     netto_einsparung = _angezeigte_jahres_einsparung(
         jahres_einsparung=jahres_einsparung,
@@ -696,6 +670,7 @@ def _zeile_abschliessen(
         amortisation_annahme=annahme_dauer_text(betriebskosten_jahr_euro=betriebskosten),
         co2_einsparung_kg=round(co2_einsparung, 1) if co2_einsparung else None,
         detail_berechnung=detail,
+        verweise=verweise,
     ))
 
     summen.gesamt_investition += kosten

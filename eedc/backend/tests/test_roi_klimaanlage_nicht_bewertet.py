@@ -36,6 +36,7 @@ import pytest
 
 from backend.api.routes.investitionen.crud import get_roi_dashboard
 from backend.models import Anlage, Investition, InvestitionMonatsdaten
+import backend.models.mqtt_gateway_mapping  # noqa: F401 — Tabelle für den Daten-Checker-Lauf
 
 
 # Die Vorbelegung, die das Formular bis v4.0.6 mitgespeichert hat.
@@ -313,7 +314,7 @@ async def test_klassische_wp_mit_vorbelegung_rechnet_unveraendert(db):
 async def test_halb_gepflegter_bedarf_erfindet_die_andere_haelfte_nicht(db):
     """Der Restfall, den erst ein stummer Sprengsatz sichtbar gemacht hat.
 
-    `_wp_nicht_bewertbar` lässt den Rechenzweig schon bei EINEM gepflegten
+    `wp_nicht_bewertbar` lässt den Rechenzweig schon bei EINEM gepflegten
     Bedarfsfeld laufen (ODER über Gesamt-/Heiz-/Warmwasserbedarf). Wer nur den
     Warmwasserbedarf einträgt, hätte über den alten Default trotzdem 12.000 kWh
     Heizwärme zugerechnet bekommen — also erneut den Phantomwert, nur durch die
@@ -637,3 +638,68 @@ async def test_wk15c_gesamtbedarf_ist_eine_echte_antwort(db):
 
     assert zeile.detail_berechnung.get("nicht_bewertet") is not True
     assert zeile.detail_berechnung["alte_heizung_kosten_euro"] == pytest.approx(333.33, abs=0.01)
+
+
+# ============================================================================
+# N-888: den Grund nennt der Daten-Checker — die Zeile trägt nur den Verweis
+# ============================================================================
+
+_KM = "jahresfahrleistung_km"
+_KWH = "verbrauch_kwh_100km"
+_HYBRID = {"fahrzeugart": "plug_in_hybrid"}
+_NEU = "roi_nicht_bewertet"
+
+# Bezeichnung → (Typ, Parameter, weitere Felder, Befund-Code | None = bewertet, Bruchstück des Grunds)
+N888_GERAETE = {
+    "Speicher leer": ("speicher", {"kopplung": "ac"}, {}, "speicher_kapazitaet_fehlt", "Keine Kapazität"),
+    "Speicher alt": ("speicher", {"kopplung": "ac"}, {"stilllegungsdatum": date(2025, 6, 30)}, _NEU, "Keine Kapazität"),
+    "Speicher gut": ("speicher", {"kopplung": "ac", "kapazitaet_kwh": 10}, {}, None, ""),
+    "Dienstwagen": ("e-auto", {"ist_dienstlich": True, _KM: 9000}, {}, _NEU, "Dienstwagen"),
+    "Gast": ("e-auto", {"fahrzeugart": "gastfahrzeug"}, {}, _NEU, "Gastfahrzeug"),
+    "Hybrid leer": ("e-auto", _HYBRID, {}, "eauto_fahrleistung_fehlt", "Plug-in-Hybrid"),
+    "Hybrid ohne km": ("e-auto", {**_HYBRID, _KWH: 18}, {}, _NEU, "Plug-in-Hybrid"),
+    "Hybrid gut": ("e-auto", {**_HYBRID, _KWH: 18, _KM: 6000}, {}, None, ""),
+    "WP kein Vergleich": ("waermepumpe", {"wp_art": "luft_wasser", "alter_energietraeger": "nichts"}, {}, _NEU, "Kein Vergleich"),
+    "WP Vorbelegung": ("waermepumpe", {**GEPFLEGTE_PHANTOM_PARAMS, "wp_art": "luft_luft"}, {}, _NEU, "12.000"),
+    "WP ohne Bedarf": ("waermepumpe", {"wp_art": "luft_wasser"}, {}, "wp_heizwaermebedarf_fehlt", "Wärmebedarf"),
+    "WP Brauchwasser": ("waermepumpe", {"wp_art": "brauchwasser"}, {}, "wp_warmwasserbedarf_fehlt", "Warmwasserbedarf"),
+    "WP gut": ("waermepumpe", {**GEPFLEGTE_PHANTOM_PARAMS, "wp_art": "luft_wasser"}, {}, None, ""),
+    "Wallbox leer": ("wallbox", {}, {}, _NEU, "Kein Ertrag/Jahr"),
+    "Wallbox gut": ("wallbox", {}, {"einsparung_prognose_jahr": 200.0}, None, ""),
+    "Abgabe": ("sonstiges", {"kategorie": "abgabe"}, {}, _NEU, "Kein Erlös"),
+    "Gaszähler": ("sonstiges", {"kategorie": "zaehler"}, {}, _NEU, "Ein Verbrauchszähler wird in eedc erfasst"),
+    "BKW": ("balkonkraftwerk", {"leistung_wp": 800}, {}, None, ""),
+}
+
+
+async def test_n888_jede_nicht_bewertete_zeile_verweist_auf_genau_einen_befund(db):
+    """Je Grund: die Zeile trägt den Verweis, der Daten-Checker genau diesen Befund an diesem Gerät — mit derselben
+    Schwere, und beim eigenen Befund mit dem Wortlaut des Grunds aus der Zeile. Eine bewertete Zeile trägt nichts."""
+    from backend.services.daten_checker import DatenChecker
+
+    anlage = Anlage(anlagenname="N-888", leistung_kwp=10.0)
+    db.add(anlage)
+    await db.flush()
+    for name, (typ, parameter, felder, _, _) in N888_GERAETE.items():
+        db.add(Investition(anlage_id=anlage.id, typ=typ, bezeichnung=name, anschaffungsdatum=date(2024, 1, 1),
+                           anschaffungskosten_gesamt=1000.0, parameter=dict(parameter), **felder))
+    await db.commit()
+
+    zeilen = {z.investition_bezeichnung: z for z in (await _roi(db, anlage.id)).berechnungen}
+    befunde = (await DatenChecker(db).check_anlage(anlage.id)).ergebnisse
+    codes = {code for *_, code, _ in N888_GERAETE.values() if code}
+
+    assert set(zeilen) == set(N888_GERAETE)
+    for name, (_, _, _, code, bruchstueck) in N888_GERAETE.items():
+        zeile = zeilen[name]
+        treffer = [b for b in befunde if b.investition_id == zeile.investition_id and b.code in codes]
+        if code is None:
+            assert zeile.verweise == [] and not zeile.detail_berechnung.get("nicht_bewertet"), name
+            assert not [b for b in treffer if b.code == _NEU], name
+            continue
+        grund = zeile.detail_berechnung["hinweis"]
+        assert zeile.detail_berechnung["nicht_bewertet"] is True and bruchstueck in grund, name
+        assert [v.code for v in zeile.verweise] == [code], name
+        assert [(b.code, b.schwere.value) for b in treffer] == [(code, zeile.verweise[0].schwere)], name
+        if code == _NEU:
+            assert treffer[0].details == grund, name

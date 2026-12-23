@@ -200,7 +200,7 @@ Einzelne Befunde haben über Releases hinweg ihre Stufe gewechselt. Beispiele:
 ### 3.1 Alle Befunde <a name="alle-befunde"></a>
 
 <!-- erzeugt: scripts/daten-checker-handbuch.py §3 Anfang — nicht von Hand ändern -->
-eedc prüft **45 Kategorien** mit **213 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
+eedc prüft **45 Kategorien** mit **214 Befunden** (gezählt an `CheckKategorie` und am Katalog der Handgriffe). Jeder Befund trägt genau einen Handgriff: eine **Aktion** mit Vorschau, einen **Sprung** an die Stelle, wo du ihn behebst, oder die **Auskunft** «Was gilt»; bestandene Prüfungen stehen gefaltet im Kopf ihrer Kategorie.
 
 | Befund | Abschnitt | Klasse | Knopf |
 | --- | --- | --- | --- |
@@ -384,6 +384,7 @@ eedc prüft **45 Kategorien** mit **213 Befunden** (gezählt an `CheckKategorie`
 | [Ausrichtung oder Neigung der PV-Module fehlt](#pv_ausrichtung_fehlt) `pv_ausrichtung_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
 | [Leistung des Balkonkraftwerks fehlt](#bkw_leistung_wp_fehlt) `bkw_leistung_wp_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
 | [Wechselrichter-Leistung des Balkonkraftwerks fehlt](#wr_leistung_fehlt) `wr_leistung_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
+| [Komponente in der ROI-Auswertung nicht bewertet](#roi_nicht_bewertet) `roi_nicht_bewertet` | §4.3 | Sprung | Gerät bearbeiten |
 | [Kapazität des Speichers fehlt](#speicher_kapazitaet_fehlt) `speicher_kapazitaet_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
 | [Arbitrage aktiv, Ø Ladepreis fehlt](#arbitrage_ladepreis_fehlt) `arbitrage_ladepreis_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
 | [Arbitrage aktiv, Ø Entladepreis fehlt](#arbitrage_entladepreis_fehlt) `arbitrage_entladepreis_fehlt` | §4.3 | Sprung | Gerät bearbeiten |
@@ -1221,7 +1222,8 @@ parallele Zähler darin fehlt.
 **Was wird geprüft:** Je aktive Komponente die Pflicht- und Plausibilitätsangaben ihres Typs, danach je Komponententyp
 die Vollständigkeit der monatlichen Verbrauchs- bzw. Erzeugungswerte ab dem Anschaffungsdatum. Anschaffungsdatum und
 -kosten werden für alle Typen geprüft — Ausnahmen: ein Dienstwagen bekommt keine dieser Prüfungen, ein Verbrauchszähler
-keine Kosten-Frage. Die PV-Erzeugung wird anlagenweit geprüft, nicht je Modul.
+keine Kosten-Frage. Die PV-Erzeugung wird anlagenweit geprüft, nicht je Modul. Hat eine
+Komponente in der Auswertung «ROI» keine Bewertung, nennt der Daten-Checker den Grund.
 
 **Wohin die Knöpfe führen:** «Gerät bearbeiten» öffnet das Formular der Komponente beim fehlenden Feld
 (*Einstellungen → Komponenten*); «Monat öffnen» öffnet den Monatsabschluss des ersten betroffenen Monats beim Feld des
@@ -1765,6 +1767,39 @@ Wechselrichter-Leistung rechnet die Prognose mit der vollen Modulleistung — be
 **Was ohne Handlung gilt**
 Die Prognose des Balkonkraftwerks rechnet ungekappt mit der Modulleistung.
 
+#### Komponente in der ROI-Auswertung nicht bewertet <a name="roi_nicht_bewertet"></a>
+
+**Was eedc sieht**
+Für diese Komponente rechnet eedc in der Auswertung «ROI» keine jährliche Einsparung, kein ROI und keine Amortisation; dort
+steht «—» mit dem Symbol «siehe Daten-Checker». Den Grund nennt der Befund:
+
+- **Wallbox, Sonstiges — kein Ertrag/Jahr:** eedc kennt den Geldwert dieser Komponente nicht und rechnet nur mit dem
+  Betrag, den du angibst.
+- **Sonstiges, «Abgabe an Dritte» — kein Erlös:** die abgegebenen Kilowattstunden bringen nur das Geld, das du als Erlös
+  einträgst.
+- **Plug-in-Hybrid ohne Jahresfahrleistung:** eedc braucht die elektrisch gefahrenen Kilometer im Jahr und schätzt sie nicht.
+- **Wärmepumpe ohne eigenen Wärmebedarf:** es ist kein Bedarf eingetragen, oder an dem Gerät steht unverändert die frühere
+  Vorbelegung (12.000 und 3.000 kWh), die zu seiner Bauart nicht passt.
+- **Wärmepumpe mit «Kein Vergleich»**, **Dienstwagen**, **Gastfahrzeug**, **Verbrauchszähler:** hier gibt es keine
+  Ersparnis deines Haushalts, die eedc rechnen könnte. Die Zeile bleibt mit Absicht ohne Bewertung.
+- **Speicher ohne Kapazität**, der nicht mehr oder noch nicht in Betrieb ist.
+
+**Lösungsweg**
+1. Den Grund im Befund lesen. Bei «Kein Vergleich», Dienstwagen, Gastfahrzeug und Verbrauchszähler ist nichts zu tun.
+2. Sonst am Befund **«Gerät bearbeiten»** klicken — das Formular der Komponente öffnet sich.
+3. Den fehlenden Wert eintragen und speichern:
+   - Wallbox und Sonstiges: «Ertrag/Jahr (€)»
+   - Abgabe an Dritte: den Erlös je Monat im Monatsabschluss; ersatzweise hier «Ertrag/Jahr (€)»
+   - Plug-in-Hybrid: «Jahresfahrleistung (km)» mit den elektrisch gefahrenen Kilometern
+   - Wärmepumpe: «Heizwärmebedarf (kWh/Jahr)» oder «Warmwasserbedarf (kWh/Jahr)»; hat das Gerät keine Heizung ersetzt,
+     unter «Energieträger der Vergleichsheizung» «Kein Vergleich» wählen
+   - Speicher: «Kapazität (kWh)»
+4. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — nach einem eingetragenen Wert ist die Zeile verschwunden.
+
+**Was ohne Handlung gilt**
+Kosten und Betriebskosten der Komponente zählen in der ROI-Auswertung weiter mit, eine Einsparung nicht. Mengen, Strom und
+Kosten der Komponente in den übrigen Sichten ändern sich dadurch nicht.
+
 #### Kapazität des Speichers fehlt <a name="speicher_kapazitaet_fehlt"></a>
 
 **Was eedc sieht**
@@ -1778,7 +1813,8 @@ diese Kapazität zurück.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 **Was ohne Handlung gilt**
-Vollzyklen und die auf die Kapazität bezogenen Kennzahlen des Speichers rechnen nicht.
+Vollzyklen und die auf die Kapazität bezogenen Kennzahlen des Speichers rechnen nicht. Für einen eigenständigen
+Speicher ohne ausreichende Lade- und Entladewerte rechnet eedc auch keine Einsparung: in der Auswertung «ROI» steht «—».
 
 #### Arbitrage aktiv, Ø Ladepreis fehlt <a name="arbitrage_ladepreis_fehlt"></a>
 
@@ -1862,7 +1898,8 @@ beim Speicher ein Warnhinweis; nur diese Zeile nennt den Überschuss als Zahl.
 
 **Was eedc sieht**
 Am E-Auto ist weder die Jahresfahrleistung noch der Verbrauch je 100 km eingetragen. Ohne sie rechnet die Ersparnis
-gegenüber einem Verbrenner mit Vorgaben statt mit deinen Angaben. Dienstwagen werden nicht geprüft.
+gegenüber einem Verbrenner mit Vorgaben statt mit deinen Angaben; beim Plug-in-Hybrid rechnet sie
+ohne die elektrisch gefahrenen Kilometer nicht. Dienstwagen werden nicht geprüft.
 
 **Lösungsweg**
 1. Am Befund **«Gerät bearbeiten»** klicken — das Formular des E-Autos öffnet sich beim Feld
@@ -1872,7 +1909,8 @@ gegenüber einem Verbrenner mit Vorgaben statt mit deinen Angaben. Dienstwagen w
 
 **Was ohne Handlung gilt**
 Die Prognose der Ersparnis gegenüber einem Verbrenner rechnet mit den Vorgaben 15.000 km im Jahr und 18 kWh je 100 km
-statt mit deinen Angaben.
+statt mit deinen Angaben. Für einen Plug-in-Hybrid gibt es ohne Jahresfahrleistung keine Prognose; in
+der Auswertung «ROI» steht «—».
 
 #### Alternativkosten des E-Autos fehlen <a name="eauto_alternativkosten_fehlen"></a>
 
@@ -2012,8 +2050,8 @@ Die Einsparung gegenüber der Vergleichsheizung rechnet mit einem Standardpreis 
 
 **Was eedc sieht**
 An der Wärmepumpe ist kein Jahres-Heizwärmebedarf eingetragen. Ist auch kein «Warmwasserbedarf (kWh/Jahr)» gepflegt,
-rechnet die Jahres-Einsparungsschätzung gar nicht; die Zeile der Wirtschaftlichkeit trägt dann „Nicht bewertet“ samt
-Begründung. Mit gepflegtem Warmwasserbedarf rechnet sie allein aus diesem und fällt zu niedrig aus. Gefragt wird nur an
+rechnet die Jahres-Einsparungsschätzung gar nicht; in der Auswertung «ROI» steht dann «—» mit
+dem Symbol «siehe Daten-Checker». Mit gepflegtem Warmwasserbedarf rechnet sie allein aus diesem und fällt zu niedrig aus. Gefragt wird nur an
 Geräten mit Heiz-Achse — eine Split-Klimaanlage behält die Frage, weil viele mit ihr heizen. Der Hinweis bleibt aus,
 wenn bei «Energieträger der Vergleichsheizung» «Kein Vergleich» gewählt ist.
 
@@ -2025,7 +2063,7 @@ wenn bei «Energieträger der Vergleichsheizung» «Kein Vergleich» gewählt is
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 **Was ohne Handlung gilt**
-Die Jahres-Einsparung der Wärmepumpe bleibt „Nicht bewertet“, solange auch kein Warmwasserbedarf gepflegt ist; sonst
+Die Jahres-Einsparung der Wärmepumpe bleibt «—», solange auch kein Warmwasserbedarf gepflegt ist; sonst
 rechnet sie allein aus dem Warmwasserbedarf.
 
 #### Warmwasserbedarf der Wärmepumpe fehlt <a name="wp_warmwasserbedarf_fehlt"></a>

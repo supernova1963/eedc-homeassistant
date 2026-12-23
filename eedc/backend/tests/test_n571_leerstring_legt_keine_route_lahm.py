@@ -94,7 +94,7 @@ BASIS_SPEICHER = {
 }
 
 # Bedarf bewusst ABSEITS der Vorbelegung 12.000/3.000 — sonst sperrt
-# `_wp_nicht_bewertbar` („nur Vorbelegung") den ganzen Rechenzweig.
+# `wp_nicht_bewertbar` („nur Vorbelegung") den ganzen Rechenzweig.
 _BASIS_WP = {
     "leistung_kw": 8,
     "heizwaermebedarf_kwh": 11000,

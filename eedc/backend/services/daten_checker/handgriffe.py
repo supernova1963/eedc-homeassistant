@@ -55,6 +55,8 @@ Monat zeigt dort «—» mit dem Symbol «siehe Daten-Checker»; Sprung an das F
 Netz-Ladung, mit der PV + Netz nicht die Ladung ergibt, Sprung in den Monat ans Feld «Ladung gesamt»; Sprung 138).
 **Seit N-887 213** (`tarifwechsel_im_monat` «Monat öffnen»: ein Tarif mit anderem Bezugspreis beginnt mitten im Monat, und im
 Monat steht kein «Ø Strompreis», Sprung in den Monat an dieses Feld; Sprung 139).
+**Seit N-888 214** (`roi_nicht_bewertet` «Gerät bearbeiten»: eine Komponente hat in *Auswertungen → ROI* keine Bewertung, und kein
+Pflichtfeld-Befund nennt den Grund; Sprung an das Gerät; Sprung 140).
 
 `knopf_fuer` liefert den Knopf-Text der **Laufzeit**-Klasse (E5.7 L1): Aktion aus der Operation (`KNOPF_JE_OPERATION`),
 Sprung aus dem Katalog (`knopf`, bei einem Aktion-Code im Zweig ohne Reparaturweg `knopf_sprung`), Auskunft «Was gilt».
@@ -268,6 +270,7 @@ HANDGRIFFE: dict[str, Handgriff] = {
     'pv_ausrichtung_fehlt': Handgriff(SPRUNG, 'Gerät bearbeiten', '43-investitionen'),  # Nr 159
     'bkw_leistung_wp_fehlt': Handgriff(SPRUNG, 'Gerät bearbeiten', '43-investitionen'),  # Nr 160
     'wr_leistung_fehlt': Handgriff(SPRUNG, 'Gerät bearbeiten', '43-investitionen'),  # Nr 161
+    'roi_nicht_bewertet': Handgriff(SPRUNG, 'Gerät bearbeiten', '43-investitionen'),  # N-888
     'speicher_kapazitaet_fehlt': Handgriff(SPRUNG, 'Gerät bearbeiten', '43-investitionen'),  # Nr 162
     'arbitrage_ladepreis_fehlt': Handgriff(SPRUNG, 'Gerät bearbeiten', '43-investitionen'),  # Nr 163
     'arbitrage_entladepreis_fehlt': Handgriff(SPRUNG, 'Gerät bearbeiten', '43-investitionen'),  # Nr 164

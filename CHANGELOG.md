@@ -31,6 +31,10 @@ In einem Monat mit Tarifwechsel kannst du jetzt den Ø-Strompreis aus deiner Abr
   gewichteten Vorschlag an.
 - **Ein gespeicherter „Ø Strompreis“ lässt sich wieder entfernen.** Leerst du das Feld und speicherst, rechnet eedc den Monat
   wieder mit dem Tarif. Bisher blieb der alte Wert stehen.
+- **Auswertungen → ROI: Das Diagramm „Investitionen im Vergleich“ zeigt für eine nicht bewertete Investition keine 0 mehr,
+  und den Grund nennt der Daten-Checker.** Der Tooltip nannte „Jährliche Einsparung: 0 €/Jahr“, während die Tabelle „—“
+  zeigt. Jetzt steht auch im Diagramm „—“. In der Tabelle führt das Symbol „siehe Daten-Checker“ am „—“ zum Befund mit Grund
+  und Lösungsweg; die Texte unter der Tabelle entfallen. Neu ist dafür der Hinweis „in der ROI-Auswertung nicht bewertet“.
 
 ### Changed
 

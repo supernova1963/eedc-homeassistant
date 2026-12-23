@@ -11,4 +11,5 @@ diese Kapazität zurück.
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 ## Was ohne Handlung gilt
-Vollzyklen und die auf die Kapazität bezogenen Kennzahlen des Speichers rechnen nicht.
+Vollzyklen und die auf die Kapazität bezogenen Kennzahlen des Speichers rechnen nicht. Für einen eigenständigen
+Speicher ohne ausreichende Lade- und Entladewerte rechnet eedc auch keine Einsparung: in der Auswertung «ROI» steht «—».

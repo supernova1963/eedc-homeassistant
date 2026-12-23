@@ -157,7 +157,7 @@ CO2-Bilanz», «Monatliche CO2-Berechnung»; `core/calculations.py::berechne_co2
 Jahresfahrleistung (beim Hybrid die elektrische; leer ⇒ keine Prognose). Dienstwagen: «nicht bewertet», eingetragene
 Kosten bleiben im Kapitaleinsatz. Gast: nicht in der Kapitalrechnung; Kosten weist das Speichern ab. Wallbox: ohne
 gepflegtes «Ertrag/Jahr» «nicht bewertet». BERECHNUNGEN «3.4 E-Auto-Einsparung»;
-`api/routes/investitionen/roi_standalone.py::_eauto_nicht_bewertbar`.
+`services/roi_bewertung.py::eauto_nicht_bewertbar`.
 
 **4.11 Dienstliche Ladekosten** (E-7). Netz-Teil × Wallbox-Preis + PV-Teil × Netzbezugspreis (nicht
 Einspeisevergütung), ein eigener Posten der Ergebnis-Leiter. BERECHNUNGEN «Die Ergebnis-Leiter» (Punkt «Dienstliche

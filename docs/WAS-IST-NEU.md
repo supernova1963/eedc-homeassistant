@@ -15,6 +15,8 @@
 
 **Auswertungen → ROI zeigt auch den bisherigen Schnitt.** Die Kacheln rechnen mit deinem heutigen Tarif. Darunter steht jetzt „bisher im Schnitt“ mit ROI, Amortisation und €/Jahr zu den Preisen der bisherigen Monate – dieselben Werte wie deine Home-Assistant-Sensoren. Der Abstand zeigt, was die Preisänderungen ausmachen.
 
+**Auswertungen → ROI: Eine nicht bewertete Investition zeigt im Diagramm keine 0 mehr.** „Investitionen im Vergleich“ nannte dort „0 €/Jahr“ als jährliche Einsparung. Jetzt steht wie in der Tabelle „—“. Warum eedc eine Investition nicht bewertet und was du eintragen kannst, sagt der Daten-Checker: Das Symbol am „—“ in der Tabelle führt dorthin.
+
 **Daten-Checker: Laden deine Autos zu Hause mehr als die Wallbox, beginnt der Lösungsweg an der Wallbox.** Zuerst prüfst du „Ladung gesamt“ der Wallbox, danach „Heim: gesamt“ der Autos.
 
 ---

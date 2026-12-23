@@ -25,6 +25,7 @@ import {
 } from 'recharts'
 import { Card, Alert, LoadingSpinner, EmptyState, FormelTooltip, SimpleTooltip, QuelleBadge, ChartLegende, Table, TableHead, TableBody, TableFoot } from '../ui'
 import { ZELLE, KOPF_ZELLE } from '../ui/tabelleMasse'
+import BefundVerweis from '../ui/BefundVerweis'
 import ChartTooltip from '../ui/ChartTooltip'
 import { useLegendenToggle } from '../../hooks'
 import { KpiStrip, type KpiStripItem } from '../blocks'
@@ -124,6 +125,11 @@ export interface AmortisationsFortschrittVM {
   ertragJeInvestition: Record<number, number>
 }
 
+/** Zeile ohne Wirtschaftlichkeit (N-87): Tabelle und Diagramm zeigen den Leerwert statt einer 0. */
+function istNichtBewertet(b: ROIDashboardResponse['berechnungen'][number]): boolean {
+  return (b.detail_berechnung as { nicht_bewertet?: boolean } | undefined)?.nicht_bewertet === true
+}
+
 export interface RoiAnalyseVM {
   loading: boolean
   error: string | null
@@ -132,7 +138,9 @@ export interface RoiAnalyseVM {
   amortisationData: Array<{ jahr: number; kumulierte_einsparung: number; investition: number }>
   einsparungenByTyp: Array<{ name: string; value: number; color: string }>
   investitionenChart: Array<{
-    name: string; fullName: string; kosten: number; einsparung: number
+    name: string; fullName: string; kosten: number
+    /** null = nicht bewertet: der Wert fehlt, er ist keine 0. */
+    einsparung: number | null
     amortisation: number; typ: string; color: string
   }>
   /** null, solange die Aussichten-Prognose nicht da ist oder scheiterte. */
@@ -281,7 +289,7 @@ export function useRoiAnalyse({ anlageId, strompreis, einspeiseverguetung, benzi
       name: b.investition_bezeichnung.length > 15 ? b.investition_bezeichnung.substring(0, 15) + '...' : b.investition_bezeichnung,
       fullName: b.investition_bezeichnung,
       kosten: b.relevante_kosten,
-      einsparung: b.jahres_einsparung,
+      einsparung: istNichtBewertet(b) ? null : b.jahres_einsparung,
       amortisation: b.amortisation_jahre ?? 0,
       typ: b.investition_typ,
       color: TYP_COLORS[b.investition_typ] || TYP_COLORS['sonstiges'],
@@ -475,6 +483,12 @@ export function RoiTypBalken({ vm }: { vm: RoiAnalyseVM }) {
 /** Block ③b — Investitionen im Vergleich (Kosten vs. Einsparung, horizontale Bars). */
 export function RoiVergleichBar({ vm }: { vm: RoiAnalyseVM }) {
   const legende = useLegendenToggle()
+  const wertText = (value: number | null, name: string) => {
+    const kosten = name === 'Relevante Kosten'
+    if (legende.istVersteckt(kosten ? 'kosten' : 'einsparung')) return null
+    if (value == null) return '—'
+    return kosten ? `${fmtZahl(value, 0)} €` : `${fmtZahl(value, 0)} €/Jahr`
+  }
   return (
     <Card>
       <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Investitionen im Vergleich</h3>
@@ -485,7 +499,9 @@ export function RoiVergleichBar({ vm }: { vm: RoiAnalyseVM }) {
             {/* D9-F: Domain an Daten klemmen (Werte ≥ 0 → kein leerer Negativbereich) + € als Einheit. */}
             <XAxis type="number" domain={[0, 'auto']} tickFormatter={(v) => `${fmtZahl(v, 0)} €`} tick={{ fontSize: 10 }} /* achsen-allow: Wert-Achse waagerecht, Einheit/Format pro Tick (de-DE) */ />
             <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 10 }} /* achsen-allow: Kategorie-Namen (Investitionen) */ />
-            <Tooltip content={<ChartTooltip formatter={(value: number, name: string) => name === 'Relevante Kosten' ? `${fmtZahl(value, 0)} €` : `${fmtZahl(value, 0)} €/Jahr`} />} />
+            {/* `filterNull={false}`: sonst nimmt Recharts die Reihe ohne Wert aus dem Tooltip, statt „—" zu zeigen.
+                Damit kommen auch per Legende ausgeblendete Reihen an — der Formatter lässt sie weg. */}
+            <Tooltip filterNull={false} content={<ChartTooltip formatter={wertText} />} />
             <Legend content={<ChartLegende onItemClick={legende.onItemClick} />} />
             <Bar dataKey="kosten" fill={GELD_COLORS.kosten} name="Relevante Kosten" hide={legende.istVersteckt('kosten')} />
             <Bar dataKey="einsparung" fill={GELD_COLORS.ersparnis} name="Jährliche Einsparung" hide={legende.istVersteckt('einsparung')} />
@@ -573,20 +589,6 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
   // Aussichten (dort entsteht er, dort wird er zerlegt), Nenner aus dieser
   // Sicht — dieselbe Arbeitsteilung wie bei der Kachel darüber.
   const ertragJeInv = vm.fortschritt?.ertragJeInvestition
-  // N-374: warum eine Zeile vier leere Wert-Spalten hat — SICHTBAR unter der
-  // Tabelle statt nur im `title=` der „—"; der Anwender liest das „—" sonst als
-  // fehlende Datenpflege und hat keinen Anlass, die Zelle anzufassen.
-  // ⛔ Hier stand bis 2026-09-04 „ein natives `title=` hat auf dem Telefon keine
-  // Entsprechung" — falsch, s. `hooks/useTouchTitleTooltip` (N-390). Einmal je Investition am Fuß und nicht in den vier Spalten:
-  // derselbe Satz viermal in einer Zeile wäre keine Auskunft, sondern Rauschen.
-  // Der sichtbare Zusatz „· nicht bewertet" am Gerätenamen (N-87) bleibt, was er
-  // ist — er sagt DASS, die Zeile hier sagt WARUM.
-  const nichtBewertet = roiData.berechnungen.flatMap((b) => {
-    const d = b.detail_berechnung as { nicht_bewertet?: boolean; hinweis?: unknown } | undefined
-    if (d?.nicht_bewertet !== true) return []
-    const grund = String(d.hinweis ?? '').trim()
-    return grund ? [`${b.investition_bezeichnung} — ${grund}`] : []
-  })
   return (
     <Card>
       <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Detailübersicht</h3>
@@ -608,18 +610,11 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
               const cDetails = getSpeicherCDetails(b)
               const hatCDetail = cDetails.length > 0
               const isExpanded = expandedRows.has(b.investition_id)
-              // N-87: Komponenten, für die eedc bewusst KEINE Wirtschaftlichkeit
-              // konstruiert (heute: Split-Klimaanlage), zeigen den Leerwert `—`
-              // statt einer 0 — eine 0 wäre die Behauptung „spart nichts", hier
-              // fehlt der Wert aber. Gleiche Haltung wie `unbewertet()` im
-              // Komponenten-Hub. Der Grund steht im `hinweis` als Tooltip.
-              const unbewertet = (b.detail_berechnung as { nicht_bewertet?: boolean } | undefined)?.nicht_bewertet === true
-              const unbewertetGrund = unbewertet
-                ? String((b.detail_berechnung as { hinweis?: unknown } | undefined)?.hinweis ?? '')
-                : undefined
-              const leerwert = (
-                <span className="text-gray-400 dark:text-gray-500" title={unbewertetGrund}>—</span>
-              )
+              // N-87: eine Zeile ohne Bewertung zeigt den Leerwert `—` statt einer 0 — eine 0 wäre die
+              // Behauptung „spart nichts", hier fehlt der Wert. Warum, sagt der Daten-Checker; das Symbol neben
+              // dem „—" der Einsparung führt dorthin, einmal je Zeile (Style-Guide A7).
+              const unbewertet = istNichtBewertet(b)
+              const leerwert = <span className="text-gray-400 dark:text-gray-500">—</span>
               return (
                 <Fragment key={b.investition_id}>
                   <tr className="hover:bg-gray-50 dark:hover:bg-gray-800">
@@ -653,11 +648,6 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
                               const sp = b.komponenten?.filter((k) => k.typ === 'speicher') ?? []
                               return sp.length > 0 ? ` · inkl. Speicher ${sp.map((k) => k.bezeichnung).join(', ')}` : ''
                             })()}
-                            {/* N-87: der Leerwert in den Wert-Spalten braucht einen sichtbaren
-                                Grund — sonst liest er sich als fehlende Datenpflege. */}
-                            {unbewertet && (
-                              <span title={unbewertetGrund} className="cursor-help"> · nicht bewertet</span>
-                            )}
                           </p>
                         </div>
                       </div>
@@ -670,6 +660,7 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
                     </td>
                     <td className={`${ZELLE} text-right font-medium ${unbewertet ? '' : GELD_TEXT_CLASS.ersparnis}`}>
                       {unbewertet ? leerwert : formatGeld(b.jahres_einsparung).text}
+                      <BefundVerweis verweise={b.verweise ?? []} />
                     </td>
                     <td className={`${ZELLE} text-right`}>
                       {unbewertet ? leerwert : b.roi_prozent != null ? (
@@ -779,12 +770,6 @@ export function RoiDetailTabelle({ vm, zeigeCo2 = true }: { vm: RoiAnalyseVM; ze
             </tr>
           </TableFoot>
         </Table>
-        {/* N-374: der Grund zu „nicht bewertet", sichtbar. */}
-        {nichtBewertet.length > 0 && (
-          <ul className="mt-2 text-xs text-gray-500 dark:text-gray-400 space-y-0.5">
-            {nichtBewertet.map((z) => <li key={z}>Nicht bewertet: {z}</li>)}
-          </ul>
-        )}
     </Card>
   )
 }

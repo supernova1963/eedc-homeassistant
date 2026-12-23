@@ -2,8 +2,8 @@
 
 ## Was eedc sieht
 An der Wärmepumpe ist kein Jahres-Heizwärmebedarf eingetragen. Ist auch kein «Warmwasserbedarf (kWh/Jahr)» gepflegt,
-rechnet die Jahres-Einsparungsschätzung gar nicht; die Zeile der Wirtschaftlichkeit trägt dann „Nicht bewertet“ samt
-Begründung. Mit gepflegtem Warmwasserbedarf rechnet sie allein aus diesem und fällt zu niedrig aus. Gefragt wird nur an
+rechnet die Jahres-Einsparungsschätzung gar nicht; in der Auswertung «ROI» steht dann «—» mit
+dem Symbol «siehe Daten-Checker». Mit gepflegtem Warmwasserbedarf rechnet sie allein aus diesem und fällt zu niedrig aus. Gefragt wird nur an
 Geräten mit Heiz-Achse — eine Split-Klimaanlage behält die Frage, weil viele mit ihr heizen. Der Hinweis bleibt aus,
 wenn bei «Energieträger der Vergleichsheizung» «Kein Vergleich» gewählt ist.
 
@@ -15,5 +15,5 @@ wenn bei «Energieträger der Vergleichsheizung» «Kein Vergleich» gewählt is
 3. Erneut prüfen: im Daten-Checker **«Aktualisieren»** — die Zeile ist verschwunden.
 
 ## Was ohne Handlung gilt
-Die Jahres-Einsparung der Wärmepumpe bleibt „Nicht bewertet“, solange auch kein Warmwasserbedarf gepflegt ist; sonst
+Die Jahres-Einsparung der Wärmepumpe bleibt «—», solange auch kein Warmwasserbedarf gepflegt ist; sonst
 rechnet sie allein aus dem Warmwasserbedarf.

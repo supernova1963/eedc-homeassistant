@@ -28,7 +28,7 @@ JAHR = 2023
 WP_BETRIEBSKOSTEN = 200.0
 SONSTIGES_BETRIEBSKOSTEN = 300.0
 
-# Wärmepumpe mit allem außer dem Wärmebedarf ⇒ `_wp_nicht_bewertbar` (Grund 3).
+# Wärmepumpe mit allem außer dem Wärmebedarf ⇒ `wp_nicht_bewertbar` (Grund 3).
 WP_OHNE_BEDARF = {
     "wp_art": "luft_wasser",
     "effizienz_modus": "gesamt_jaz",

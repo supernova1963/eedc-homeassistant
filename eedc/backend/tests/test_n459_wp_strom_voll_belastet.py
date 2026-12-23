@@ -105,7 +105,7 @@ async def _seed_k1(db, *, name: str = "S1b", pv_anteil: float | None = None) -> 
         verbrauch_daten={"pv_erzeugung_kwh": 1000.0},
     ))
     # ⚠ **`waermebedarf_kwh` und `jaz` gehören dazu, sonst misst K2/K5 nichts.**
-    # Ohne gepflegten Wärmebedarf hält `_wp_nicht_bewertbar` die ganze ROI-Zeile
+    # Ohne gepflegten Wärmebedarf hält `wp_nicht_bewertbar` die ganze ROI-Zeile
     # an (N-88/F2b: kein erfundener Default mehr) — `berechne_waermepumpe_
     # einsparung` wird dann gar nicht gerufen. Gemessen am 13.09.2026: mit der
     # ersten Fassung dieser Fixture blieben beide Proben **grün, obwohl der

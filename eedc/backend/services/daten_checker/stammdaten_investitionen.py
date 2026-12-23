@@ -627,8 +627,8 @@ class StammdatenInvestitionenChecks:
                     ))
             # Ohne Heiz-Achse **fällt die Frage nicht weg, sie wechselt
             # die Achse.** Dieselbe Schätzung läuft für ein solches Gerät
-            # über den Warmwasserbedarf: `_wp_nicht_bewertbar`
-            # (`investitionen/roi.py`) lässt die ROI-Zeile nur mit
+            # über den Warmwasserbedarf: `wp_nicht_bewertbar`
+            # (`services/roi_bewertung.py`) lässt die ROI-Zeile nur mit
             # **einem** gepflegten Bedarf überhaupt rechnen und schreibt
             # sonst „Nicht bewertet: kein Wärmebedarf gepflegt" — ohne
             # diesen Zweig stünde der Anwender vor genau dieser Zeile,

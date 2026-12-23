@@ -50,6 +50,7 @@ from .tarifwechsel import TarifwechselChecks
 from .erfassung_stillstand import ErfassungStillstandChecks
 from .mqtt_export import MqttExportChecks
 from .prognosequelle import PrognosequelleChecks
+from .roi_bewertung import RoiBewertungChecks
 from .horizontprofil import HorizontprofilChecks
 from .pv_zaehler_luecke import PvZaehlerLueckeChecks
 from .zaehler_luecke import ZaehlerLueckeChecks
@@ -75,6 +76,7 @@ class DatenChecker(
     ErfassungStillstandChecks,
     MqttExportChecks,
     PrognosequelleChecks,
+    RoiBewertungChecks,
     HorizontprofilChecks,
     PvZaehlerLueckeChecks,
     ZaehlerLueckeChecks,
@@ -147,6 +149,8 @@ class DatenChecker(
         # N-767: eigener Wärmepumpen-Tarif — der PV-Anteil der WP wird zum Haushaltstarif bewertet (benannte Grenze).
         ergebnisse.extend(await self._check_wp_eigener_tarif(anlage))
         ergebnisse.extend(self._check_investitionen(anlage, monatsdaten))
+        # N-888: die Zeile der ROI-Auswertung ist nicht bewertet, und kein Pflichtfeld-Befund nennt den Grund.
+        ergebnisse.extend(await self._check_roi_nicht_bewertet(anlage))
         # N-597: Aufteilung nach Betriebsart, die der Abschluss nicht speichern kann.
         ergebnisse.extend(await self._check_modus_split_nicht_gespeichert(anlage))
         ergebnisse.extend(self._check_monatsdaten_vollstaendigkeit(anlage, monatsdaten))

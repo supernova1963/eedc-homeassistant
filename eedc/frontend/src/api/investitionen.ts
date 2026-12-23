@@ -102,6 +102,8 @@ export interface ROIBerechnung {
   amortisation_annahme: string | null
   co2_einsparung_kg: number | null
   detail_berechnung: Record<string, unknown>
+  /** Symbol «siehe Daten-Checker» einer nicht bewerteten Zeile; leer, wenn bewertet. */
+  verweise?: BefundVerweis[]
   komponenten?: ROIKomponente[]  // Für PV-Systeme: aufklappbare Unterkomponenten
 }
 
