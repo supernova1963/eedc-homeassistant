@@ -7,6 +7,45 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [4.4.4] - 2026-12-23
+
+In einem Monat mit Tarifwechsel kannst du jetzt den Ø-Strompreis aus deiner Abrechnung eintragen; der Daten-Checker nennt einen solchen Monat und führt direkt zum Feld. Auswertungen → ROI zeigt zusätzlich die Werte „bisher im Schnitt“, wie sie die Home-Assistant-Sensoren führen.
+
+### Added
+
+- **Daten-Checker: „Tarifwechsel im Monat“ (#455).** eedc rechnet einen Monat mit dem Tarif, der am Monatsersten gilt; ein
+  Tarif, der mitten im Monat beginnt, wirkt ab dem Folgemonat. Der Daten-Checker nennt einen solchen Monat jetzt, solange
+  dort kein Durchschnittspreis steht, und führt mit „Monat öffnen“ direkt zum Feld „Ø Strompreis“. Im laufenden Monat ist
+  es ein Hinweis: den Preis trägst du beim Monatsabschluss ein.
+- **Auswertungen → ROI: zweite Zeile „bisher im Schnitt“.** Die Kacheln rechnen mit dem heutigen Tarif. Darunter stehen
+  jetzt ROI, Amortisation und €/Jahr der Anlage mit den Preisen der bisherigen Monate – dieselben Werte wie die
+  Home-Assistant-Sensoren. Der Abstand zeigt die Wirkung der Preisänderungen.
+
+### Fixed
+
+- **Das Feld „Ø Strompreis“ gibt es auch in einem Monat mit Tarifwechsel (#455).** Bisher zeigten der Monatsabschluss und das
+  Formular unter Monatsdaten das Feld nur bei dynamischem Tarif; wer von einem Festpreis zum nächsten wechselte, konnte den
+  Preis des Wechselmonats nicht eintragen, und der neue Tarif blieb in diesem Monat ohne Wirkung. Jetzt erscheint das Feld
+  dort, ebenso bei einem Tarif mit Zeitfenstern (HT/NT). Der eingetragene Preis aus deiner Abrechnung gilt für den Monat und
+  für seine Tage. Liegt für jeden Tag des Monats ein Netzbezug vor, bietet eedc bei Festpreis-Tarifen einen nach Tagen
+  gewichteten Vorschlag an.
+- **Ein gespeicherter „Ø Strompreis“ lässt sich wieder entfernen.** Leerst du das Feld und speicherst, rechnet eedc den Monat
+  wieder mit dem Tarif. Bisher blieb der alte Wert stehen.
+- **Auswertungen → ROI: Das Diagramm „Investitionen im Vergleich“ zeigt für eine nicht bewertete Investition keine 0 mehr,
+  und den Grund nennt der Daten-Checker.** Der Tooltip nannte „Jährliche Einsparung: 0 €/Jahr“, während die Tabelle „—“
+  zeigt. Jetzt steht auch im Diagramm „—“. In der Tabelle führt das Symbol „siehe Daten-Checker“ am „—“ zum Befund mit Grund
+  und Lösungsweg; die Texte unter der Tabelle entfallen. Neu ist dafür der Hinweis „in der ROI-Auswertung nicht bewertet“.
+  Auch die Spalte „Fortschritt“ zeigt an einer nicht bewerteten Zeile jetzt „—“ statt einer Prozentzahl, in der nur die
+  Betriebskosten der Komponente standen.
+
+### Changed
+
+- **Daten-Checker, „Autos haben mehr zu Hause geladen, als die Wallbox gemessen hat“:** Meldung und Lösungsweg nennen als erste Ursache
+  eine zu niedrige „Ladung gesamt“ der Wallbox und führen zuerst dorthin, dann zu „Heim: gesamt“ der Autos. Der Lösungsweg
+  für einen Sensor an „Heim: PV“ oder „Heim: Netz“ nennt jetzt auch die Antwort auf die Frage nach den bisherigen Werten.
+
+---
+
 ## [4.4.3] - 2026-12-23
 
 eedc zeigt Zählerwerte jetzt durchgehend so, wie Home Assistant sie führt: Ein Tag oder Monat ohne Daten zeigt „—“ statt 0, eine gemeldete 0 bleibt 0, und die Menge eines Ausfalls steht an der ersten Stunde nach der Rückkehr. Summen über einen Teil der Monate heißen „unvollständig“, und am fehlenden Wert führt das Zeichen „siehe Daten-Checker“ zum Befund mit Lösungsweg. Dazu kommen Wärmepumpen-Zahlen je Gerät, neue Befunde im Daten-Checker und Korrekturen an der Prognosegüte, an den Home-Assistant-Sensoren Jahresersparnis, ROI und Amortisation, am Speicher-Wirkungsgrad und am PDF-Jahresbericht.
