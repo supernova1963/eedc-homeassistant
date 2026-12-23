@@ -1,6 +1,6 @@
 # Was ist neu
 
-> **Stand:** Dezember 2026 (v4.4.3)
+> **Stand:** Dezember 2026 (v4.4.4)
 > **Diese Seite** zeigt pro Version, was sich für dich als Anwender geändert hat — kürzer als der technische [CHANGELOG](https://github.com/supernova1963/eedc-homeassistant/blob/main/CHANGELOG.md), ausführlicher als die Schnellübersicht-Tabelle in der [Übersicht](BENUTZERHANDBUCH.md#was-ist-neu-seit-v316).
 >
 > **Kein Banner, kein Pop-up:** eedc zeigt diese Liste nicht ungefragt an. HA-App-Nutzer sehen den Changelog ohnehin schon im Add-on-Store, GitHub-Releases haben einen eigenen. Wer wissen will, was neu ist, schaut hier rein — Pull statt Push.
@@ -9,7 +9,7 @@
 
 ---
 
-## v4.4.4 — Dezember 2026
+## v4.4.4 — 23. Dezember 2026
 
 **Tarifwechsel mitten im Monat: du kannst den Preis des Monats eintragen.** eedc rechnet einen Monat mit dem Tarif, der am Monatsersten gilt; ein neuer Tarif ab Monatsmitte wirkt ab dem Folgemonat. Für den Wechselmonat zeigt der Monatsabschluss jetzt das Feld „Ø Strompreis“: Trag dort den Ø-Arbeitspreis aus deiner Abrechnung ein, er gilt für den Monat und seine Tage. Liegt für jeden Tag ein Netzbezug vor, bietet eedc bei Festpreis-Tarifen einen nach Tagen gewichteten Vorschlag an. Der Daten-Checker nennt den Monat, solange der Preis fehlt. Leerst du das Feld wieder, gilt der Tarif. Mehr dazu unter [Strompreise](HANDBUCH_EINSTELLUNGEN.md#22-strompreise).
 
